@@ -312,6 +312,78 @@ Para invalidar la sesión de **un** usuario sin rotar el `JWT_SECRET` global:
 > **todas** las sesiones de golpe, rotar `JWT_SECRET` (ver "Secret expuesto
 > en commit").
 
+### Aplicar migraciones antes de levantar la API
+
+El deploy no corre migraciones solo: `alembic upgrade head` es un paso
+manual, con confirmación humana (regla #1), entre el `pull` de la imagen
+nueva y el `up -d` (paso 5 del deploy en [`DEPLOY.md`](./DEPLOY.md)). La
+migración corre con la imagen nueva, en un contenedor efímero del servicio
+`api`: usa el mismo `env_file` (`apps/backend/.env`) y no toca los
+contenedores que están sirviendo.
+
+Antes de empezar: `BACKEND_IMAGE_TAG` en `infra/docker/.env` con el SHA a
+desplegar y la imagen ya bajada (`pull`), como en los pasos 3 y 4 del
+deploy. Todos los comandos van desde la raíz del repo en la VPS. Compose
+interpola el archivo entero, así que `REDIS_PASSWORD` tiene que estar en
+ese mismo `infra/docker/.env` aunque la migración no use Redis.
+`--no-deps` evita levantar Redis y el resto de los servicios: la migración
+solo necesita la DB.
+
+1. **Chequear que el contenedor apunte a la DB de producción.**
+   `alembic/env.py` prefiere `TEST_DATABASE_URL` sobre `DATABASE_URL`, así
+   que esa variable no tiene que existir en el entorno del contenedor. El
+   comando dice si está definida sin mostrar su valor:
+   ```sh
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api sh -c 'test -z "$TEST_DATABASE_URL" && echo "sin TEST_DATABASE_URL" || echo "TEST_DATABASE_URL definida: frenar"'
+   ```
+2. **Ver qué falta aplicar.**
+   ```sh
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic current
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic heads
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic history -r current:head
+   ```
+   Si `current` ya es el head, no hay migración: seguir con el `up -d`.
+3. **Backup** antes de tocar el esquema, desde una máquina con `pg_dump`:
+   `pg_dump $DATABASE_URL | gzip > backup-pre-migracion-$(date +%F-%H%M).sql.gz`.
+4. **Confirmación humana.** Antes de aplicar, pasarle al on-call la
+   revisión actual, el head y la lista del paso 2, y avisar que el backup
+   está hecho. Sin un OK explícito, no se aplica. Si alguna migración toca
+   tablas sagradas (memoria o `audit_log`), tuvo que entrar con la
+   aprobación de la regla #3 en su PR; si no la tuvo, frenar.
+5. **Aplicar.**
+   ```sh
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic upgrade head
+   ```
+6. **Verificar** que `alembic current` (paso 2) muestre el head y recién
+   ahí seguir con el `up -d` del deploy.
+
+**Si falla:**
+
+- No hacer `up -d` con la imagen nueva. Los contenedores que están
+  corriendo siguen con el código anterior y no se tocaron.
+- No pegar la salida completa en issues ni chats: un error de la DB puede
+  traer SQL con datos. Para el reporte alcanza con la revisión, el nombre
+  de la migración y la clase del error.
+- Ver en qué revisión quedó la DB con `alembic current`. `env.py` corre
+  todo el `upgrade` en una transacción y Postgres revierte el DDL que
+  falla, así que lo esperable es que siga en la revisión anterior, pero hay
+  que confirmarlo: una operación que corre fuera de la transacción (por
+  ejemplo un `CREATE INDEX CONCURRENTLY`) puede dejar cambios a medias.
+  - **Sigue en la revisión anterior:** el esquema no cambió. Corregir la
+    migración por PR, publicar una imagen nueva y repetir desde el paso 1 (con su SHA).
+  - **Quedó en otra revisión o con cambios a medias:** tratarlo como S1,
+    avisar al DBA y no correr `alembic downgrade` en producción sin review:
+    el downgrade puede borrar datos y, si toca tablas sagradas, necesita la
+    aprobación de la regla #3. Si hay que volver atrás, se decide entre
+    downgrade revisado o restaurar el backup del paso 3.
+- Fallas antes de tocar la DB:
+  - El contenedor no arranca por la config: `get_settings()` aplica el mismo
+    fail-fast que la app (ver "App no arranca por la config de IA").
+  - No conecta a la DB: ver "DB Supabase lenta o caída".
+  - `Can't locate revision`: la DB está en una revisión que la imagen no
+    conoce. Suele ser un `BACKEND_IMAGE_TAG` más viejo que el último
+    deploy: revisar el tag antes de seguir.
+
 ### App no arranca (RuntimeError del guard anti-prod)
 
 El backend tiene un guard (`app/core/db_guard.py`) que aborta el boot
@@ -328,7 +400,9 @@ que menciona el host que disparó el guard.
    ```sh
    DATABASE_URL=postgresql://postgres:test@localhost:5433/ynara_dev
    ```
-2. **Conexión a prod intencionada** (ej.: aplicar migración manual) —
+2. **Conexión a prod intencionada** (ej.: aplicar una migración a mano
+   desde fuera del contenedor de producción; el paso de migración del
+   deploy está en "Aplicar migraciones antes de levantar la API") —
    exportar la variable de override antes de arrancar:
    ```sh
    export YNARA_ALLOW_PROD_DB=1
