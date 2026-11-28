@@ -41,8 +41,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Misma versión de uv que ci.yml y la imagen del backend.
       - uses: astral-sh/setup-uv@v3
         with:
+          version: "0.13.7"
           enable-cache: true
           cache-dependency-glob: apps/backend/uv.lock
 

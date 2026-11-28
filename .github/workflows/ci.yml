@@ -10,12 +10,22 @@ on:
     branches: [main]
     paths:
       - 'apps/backend/**'
+      # La imagen de producción y el compose tienen tests de contrato en
+      # apps/backend/tests/core: un cambio ahí también corre esta CI.
+      - 'infra/docker/**'
       - '.github/workflows/ci.yml'
+      # El mismo test compara la versión de uv con la de este workflow.
+      - '.github/workflows/ci-docs-catalog.yml'
   push:
     branches: [main]
     paths:
       - 'apps/backend/**'
+      # La imagen de producción y el compose tienen tests de contrato en
+      # apps/backend/tests/core: un cambio ahí también corre esta CI.
+      - 'infra/docker/**'
       - '.github/workflows/ci.yml'
+      # El mismo test compara la versión de uv con la de este workflow.
+      - '.github/workflows/ci-docs-catalog.yml'
 
 concurrency:
   group: ci-backend-${{ github.ref }}
@@ -61,13 +71,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Versión de uv fijada: la misma que el stage `uv` de
+      # infra/docker/Dockerfile.backend (lo controla
+      # tests/core/test_infra_backend_image.py). Se suben juntas.
       - uses: astral-sh/setup-uv@v3
         with:
+          version: "0.13.7"
           enable-cache: true
           cache-dependency-glob: apps/backend/uv.lock
 
       - name: Set up Python
         run: uv python install 3.12
+
+      # La imagen de producción instala con `uv sync --locked`, que corta el build
+      # si uv.lock quedó desactualizado. Este paso lo avisa antes, en el PR.
+      - name: Check lockfile
+        run: uv lock --check
 
       # --extra dev instala el grupo dev (pytest, pytest-cov, ruff, pip-audit):
       # son optional-dependencies, uv sync NO las trae sin pedirlas.
