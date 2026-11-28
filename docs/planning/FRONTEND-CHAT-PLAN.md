@@ -207,21 +207,33 @@ data: {"session_id": "0193...", "actions": [ ... ], "finish_reason": "stop"}
 
 > **Importante para mobile**: el formato del **wire** (eventos SSE con nombre) es el mismo en las dos plataformas. Lo que cambia es **cómo se lee el stream** (browser `ReadableStream` vs `expo/fetch` en RN) — ver §3.4 y §6. El **parser** de eventos SSE es lógica pura, compartida.
 
-### 2.5 Errores (mirror de `apps/backend/app/llm/errors.py`)
+### 2.5 Errores (contrato real de `/v1/chat` y `/v1/chat/stream`)
 
-Los errores del backend que la UI distingue (`apps/backend/app/llm/errors.py`, todas heredan de `LlmError`):
+> **Actualización (noviembre 2026):** la v2 de esta sección suponía que el backend
+> mandaba al cliente el nombre de la clase `LlmError` y que la UI le daba un copy a
+> cada una. No es así: el backend nunca manda ese nombre. La tabla de abajo es lo
+> que el cliente recibe de verdad, leído de `apps/backend/app/llm/router.py`,
+> `apps/backend/app/api/v1/chat.py` y `apps/backend/app/main.py`.
 
-| Error | User-facing? | Copy sugerido |
+| Qué pasa en el backend | Qué recibe el cliente | Qué muestra la UI |
 |---|---|---|
-| `LlmTimeoutError` | sí | "Me colgué un segundo, ¿lo reintentás?" |
-| `LlmUnavailableError` | sí | "No te puedo responder ahora mismo. Probá en un rato." |
-| `LlmOverloadedError` | sí | "Estoy saturado, dame un momento y reintentá." |
-| `LlmBadRequestError` | sí (raro) | "No pude procesar eso. ¿Lo reformulás?" |
-| `LlmContextOverflowError` | sí | "Esta charla se hizo muy larga. Arrancá una nueva." |
-| `ModelNotServedError` | interno | genérico "Algo falló" (es config del server) |
-| `ToolParsingError` | interno | genérico (no exponer detalle de tools) |
+| Un `LlmError` del modelo o de los embeddings de la memoria (timeout, caída, saturación, request inválido, contexto excedido, credencial, rechazo del proveedor, tool mal parseada) | 200 con `finish_reason: "degraded"` y un texto genérico; en el stream, los `token` de ese texto y un `done` con `finish_reason: "degraded"` | `CHAT_PAUSED_COPY` ("La IA no está disponible ahora mismo…"). No pasa por `chatErrorCopy` |
+| `ModelNotServedError` (ningún backend sirve el modelo del modo: deploy roto) | 500 de texto plano, sin JSON y sin stream | `CHAT_ERROR_FALLBACK` ("Algo falló de mi lado…") |
+| Bug no anticipado o falla del `commit` | 500 de texto plano, sin JSON y sin stream | `CHAT_ERROR_FALLBACK` |
+| Sin token o token inválido, sesión ajena o inexistente, cambio de modo en una sesión abierta, rate-limit | 401, 404, 409 o 429 con `{"detail": "<texto>"}` (el 429 suma `Retry-After`) | `CHAT_ERROR_FALLBACK`; el 401 además intenta refrescar la sesión |
+| Request inválido | 422 con `{"detail": [...]}` | `CHAT_ERROR_FALLBACK` |
+| Falla al serializar el stream ya arrancado | evento `error` con `code: "stream_error"` | `CHAT_ERROR_FALLBACK` |
+| El cliente no puede parsear el stream | nada: el código `stream_parse_error` lo pone el cliente | `CHAT_ERROR_FALLBACK` |
 
-El mock devuelve `ApiErrorBody` (`{ error, detail, field? }`, ya existe) con un `error` que mapee a esta taxonomía. La UI mapea cada tipo a su copy humano (los marcados "interno" caen al genérico). El copy es **compartido** (vive en `packages/`, ver §3.3) para no divergir entre web y mobile. El toggle de dev del mock debe poder simular al menos `timeout`, `unavailable` y `overloaded`.
+Ninguna respuesta real trae la clave `error`, así que `extractErrorCode` devuelve
+`undefined` y todo error real del chat cae al genérico. Solo el mock de MSW arma
+`ApiErrorBody` (`{ error, detail, field? }`), con `error: "validation"`.
+
+El copy por tipo que proponía la v2 sigue en `CHAT_ERROR_COPY`
+(`packages/shared-schemas/src/chat-copy.ts`), indexado por nombre de clase, pero hoy no
+llega ninguna de sus claves. Para que la UI distinga un error, el backend tendría que
+mandar un código propio en el cuerpo o en el evento `error`. El copy es **compartido**
+(vive en `packages/`, ver §3.3) para no divergir entre web y mobile.
 
 ---
 
@@ -355,7 +367,7 @@ home  ──(escribir / elegir recomendación)──▶  crea sesión en el modo
 
 ### 4.5 Errores y resiliencia
 
-- **Timeout / unavailable**: burbuja de sistema con copy humano (§2.5) + botón reintentar. Nunca toast genérico.
+- **Timeout / unavailable**: el backend los absorbe como turno degradado, así que la UI muestra el estado "IA no disponible" (§2.5). Los errores que sí llegan (4xx, 500, `stream_error`) van en burbuja de sistema con el copy genérico + botón reintentar. Nunca toast genérico.
 - **Cancelación**: si el user detiene el stream, se conserva lo recibido hasta ahí, marcado como incompleto.
 - **Reduced-motion**: el cursor de streaming y las animaciones de entrada respetan `prefers-reduced-motion`. **[web]** + override del a11y store. **[mobile]** `AccessibilityInfo.isReduceMotionEnabled()`.
 
