@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { sendChatMessage } from "./chat";
+import { extractErrorCode, sendChatMessage } from "./chat";
 
-vi.mock("./api", () => ({
+vi.mock("./api", async () => ({
   api: { post: vi.fn() },
+  ApiError: (await import("@ynara/core/api")).ApiError,
 }));
 
 const mockedPost = vi.mocked(api.post);
@@ -37,5 +38,20 @@ describe("sendChatMessage", () => {
   it("tira si la respuesta no matchea el contrato (Zod)", async () => {
     mockedPost.mockResolvedValueOnce({ text: 123, session_id: "s" });
     await expect(sendChatMessage({ text: "x", mode: "vida" })).rejects.toThrow();
+  });
+});
+
+// Contrato real de errores del chat (ver packages/shared-schemas/src/chat-copy.ts): el
+// backend no manda la clave `error`, así que con respuestas reales no hay código.
+describe("extractErrorCode", () => {
+  it("devuelve undefined con los cuerpos que manda el backend real", () => {
+    expect(extractErrorCode({ detail: "demasiados intentos, intente mas tarde" })).toBeUndefined();
+    expect(extractErrorCode({ detail: [{ loc: ["body", "text"], msg: "x" }] })).toBeUndefined();
+    // 500 de texto plano: `response.json()` falla y el hook pasa null.
+    expect(extractErrorCode(null)).toBeUndefined();
+  });
+
+  it("lee `error` cuando viene, como en el mock de MSW", () => {
+    expect(extractErrorCode({ error: "validation", detail: "texto requerido" })).toBe("validation");
   });
 });
