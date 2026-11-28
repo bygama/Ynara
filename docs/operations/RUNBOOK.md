@@ -424,10 +424,10 @@ que menciona el host que disparó el guard.
    ```sh
    DATABASE_URL=postgresql://postgres:test@localhost:5433/ynara_dev
    ```
-2. **Conexión a prod intencionada** (ej.: aplicar una migración a mano
-   desde fuera del contenedor de producción; el paso de migración del
-   deploy está en "Aplicar migraciones antes de levantar la API") —
-   exportar la variable de override antes de arrancar:
+2. **Conexión a prod intencionada** (ej.: levantar la app a mano contra
+   la DB de producción, sin `ENVIRONMENT=production`, para reproducir un
+   problema; una migración no lo necesita, porque Alembic no pasa por el
+   guard) — exportar la variable de override antes de arrancar:
    ```sh
    export YNARA_ALLOW_PROD_DB=1
    ```
