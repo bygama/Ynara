@@ -76,18 +76,23 @@ desplegar y hacer rollback se usa siempre el SHA.
 
 ### Deploy
 
-El compose toma el tag de la imagen de `BACKEND_IMAGE_TAG` (sin setear, cae
-en `latest`). Va en `infra/docker/.env`, el `.env` junto al compose. Si ese
-archivo no existe, crearlo; si `REDIS_PASSWORD` hoy está exportada en la
-shell, conviene moverla ahí también, porque compose la necesita en todos
-sus comandos. Cualquier `docker compose ... up -d --force-recreate`
+El compose interpola cinco variables, que toma de la shell o del `.env`
+junto a él (`infra/docker/.env`), no del `env_file` de los servicios:
+`DOCKER_REGISTRY`, `BACKEND_IMAGE_TAG`, `REDIS_PASSWORD`,
+`CELERY_CONCURRENCY` y `CLOUDFLARE_TUNNEL_TOKEN`. Van todas en ese
+archivo: si no existe, crearlo, y si alguna hoy está exportada en la
+shell, moverla ahí. Cualquier `docker compose ... up -d --force-recreate`
 posterior (rotar una credencial, pasar al respaldo) lee ese archivo: con
-la variable solo en la shell, una sesión SSH nueva recrearía `api`,
-`worker` y `beat` sobre `latest`. Y si queda exportada, le gana al `.env`.
+una variable solo en la shell, una sesión SSH nueva recrearía los
+servicios sin ella. Sin `CLOUDFLARE_TUNNEL_TOKEN`, por ejemplo,
+`cloudflared` arranca con el token vacío y se corta el túnel. Y una
+variable exportada le gana al `.env`.
 
-Durante el deploy, el SHA nuevo se exporta en la shell y recién se
-escribe en `infra/docker/.env` cuando la migración salió bien: si falla,
-el archivo sigue con el tag de la imagen que está corriendo.
+`BACKEND_IMAGE_TAG` es el tag de la imagen de `api`, `worker` y `beat`;
+sin setear, cae en `latest`. Durante el deploy, el SHA nuevo se exporta
+en la shell y recién se escribe en `infra/docker/.env` cuando la
+migración salió bien: si falla, el archivo sigue con el tag de la imagen
+que está corriendo.
 
 1. Push de imagen a registry privado (`deploy-backend.yml`).
 2. SSH a la VPS. Todos los comandos van desde la raíz del repo y en la
