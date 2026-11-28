@@ -155,7 +155,7 @@ describe("chatErrorCopy", () => {
 
   it("cae al generico para errores internos", () => {
     expect(chatErrorCopy("ModelNotServedError")).toBe(CHAT_ERROR_FALLBACK);
-    expect(chatErrorCopy("MemoryRetrievalError")).toBe(CHAT_ERROR_FALLBACK);
+    expect(chatErrorCopy("ToolParsingError")).toBe(CHAT_ERROR_FALLBACK);
   });
 
   it("cae al generico para null/undefined/desconocido", () => {
