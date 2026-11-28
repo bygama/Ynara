@@ -17,8 +17,7 @@ export const CHAT_ERROR_FALLBACK = "Algo falló de mi lado. Probá de nuevo.";
  * Las claves son los nombres de las clases LlmError del backend. El endpoint
  * mapea cada excepcion a un code en el ApiErrorBody / evento error; este
  * objeto traduce ese code a texto. Los errores internos (ModelNotServedError,
- * ToolParsingError, MemoryRetrievalError) no estan aca a proposito: caen al
- * fallback.
+ * ToolParsingError) no estan aca a proposito: caen al fallback.
  */
 export const CHAT_ERROR_COPY: Record<string, string> = {
   LlmTimeoutError: "Me colgué un segundo, ¿lo reintentás?",
@@ -26,7 +25,6 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
   LlmOverloadedError: "Estoy saturado, dame un momento y reintentá.",
   LlmBadRequestError: "No pude procesar eso. ¿Lo reformulás?",
   LlmContextOverflowError: "Esta charla se hizo muy larga. Arrancá una nueva.",
-  ToolExecutionError: "No pude completar esa acción.",
 };
 
 /**
