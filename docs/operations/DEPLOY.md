@@ -77,38 +77,48 @@ desplegar y hacer rollback se usa siempre el SHA.
 ### Deploy
 
 El compose toma el tag de la imagen de `BACKEND_IMAGE_TAG` (sin setear, cae
-en `latest`). Va en `infra/docker/.env`, el `.env` junto al compose, y no
-exportada en la terminal. Si ese archivo no existe, crearlo; si
-`REDIS_PASSWORD` hoy está exportada en la shell, conviene moverla ahí
-también, porque compose la necesita en todos sus comandos. Cualquier
-`docker compose ... up -d --force-recreate` posterior (rotar una
-credencial, pasar al respaldo) lee ese archivo: con la variable solo en
-la shell, una sesión SSH nueva recrearía `api`, `worker` y `beat` sobre
-`latest`. Y si queda exportada, le gana al `.env`.
+en `latest`). Va en `infra/docker/.env`, el `.env` junto al compose. Si ese
+archivo no existe, crearlo; si `REDIS_PASSWORD` hoy está exportada en la
+shell, conviene moverla ahí también, porque compose la necesita en todos
+sus comandos. Cualquier `docker compose ... up -d --force-recreate`
+posterior (rotar una credencial, pasar al respaldo) lee ese archivo: con
+la variable solo en la shell, una sesión SSH nueva recrearía `api`,
+`worker` y `beat` sobre `latest`. Y si queda exportada, le gana al `.env`.
+
+Durante el deploy, el SHA nuevo se exporta en la shell y recién se
+escribe en `infra/docker/.env` cuando la migración salió bien: si falla,
+el archivo sigue con el tag de la imagen que está corriendo.
 
 1. Push de imagen a registry privado (`deploy-backend.yml`).
-2. SSH a la VPS.
-3. Anotar el SHA que está corriendo, para el rollback, y fijar el nuevo
-   editando la línea `BACKEND_IMAGE_TAG=<sha-a-desplegar>` de
-   `infra/docker/.env`:
+2. SSH a la VPS. Todos los comandos van desde la raíz del repo y en la
+   misma sesión.
+3. Guardar la imagen que está corriendo, para el rollback, con un tag
+   local `pre-deploy`:
    ```sh
-   docker inspect --format '{{.Config.Image}}' ynara-api   # tag actual
+   IMG=$(docker inspect --format '{{.Config.Image}}' ynara-api)
+   echo "$IMG"   # imagen y tag actuales
+   docker tag "$(docker inspect --format '{{.Image}}' ynara-api)" "${IMG%:*}:pre-deploy"
    ```
-   Si el tag actual es `latest` (el primer deploy por SHA, o uno hecho sin
-   `BACKEND_IMAGE_TAG`), no sirve para volver atrás: `deploy-backend.yml`
-   ya movió `latest` a la imagen nueva. El SHA anterior es el del run
-   exitoso de `deploy-backend.yml` previo al de este deploy, el segundo de
-   la lista:
+   El tag apunta al ID de la imagen que corre el contenedor, así que sirve
+   aunque su tag sea `latest`, que `deploy-backend.yml` ya movió a la
+   imagen nueva.
+4. Exportar el tag nuevo y bajar la imagen:
    ```sh
-   gh run list --repo bygama/Ynara --workflow deploy-backend.yml --status success --limit 2 --json headSha,createdAt
+   export BACKEND_IMAGE_TAG=<sha-a-desplegar>
+   docker compose -f infra/docker/docker-compose.yml pull api worker beat
    ```
-4. `docker compose -f infra/docker/docker-compose.yml pull api worker beat`.
    El `pull` baja la imagen pero no toca los contenedores que están
    corriendo.
 5. **Migraciones**, a mano y con confirmación humana, antes de levantar la
    imagen nueva: ver "Aplicar migraciones antes de levantar la API" en
-   [`RUNBOOK.md`](./RUNBOOK.md). Si falla, no seguir con el paso 6.
-6. `docker compose -f infra/docker/docker-compose.yml up -d`.
+   [`RUNBOOK.md`](./RUNBOOK.md). Si falla, `unset BACKEND_IMAGE_TAG` y no
+   seguir con el paso 6.
+6. Fijar el tag y levantar la imagen nueva: editar la línea
+   `BACKEND_IMAGE_TAG=<sha-a-desplegar>` de `infra/docker/.env` y después
+   ```sh
+   unset BACKEND_IMAGE_TAG
+   docker compose -f infra/docker/docker-compose.yml up -d
+   ```
 7. Verificar health: `curl https://api.ynara.app/v1/health`.
 8. Verificar los proveedores de IA: página System Health del panel admin
    (`GET /v1/admin/system`, bloque `ai`), con cada proveedor y los
@@ -119,12 +129,14 @@ Si `api`, `worker` o `beat` no arrancan por la config de IA, ver
 "App no arranca por la config de IA" en [`RUNBOOK.md`](./RUNBOOK.md).
 
 ### Rollback
-1. Volver al SHA anotado en el paso 3 del deploy: editar
-   `BACKEND_IMAGE_TAG=<sha-anterior>` en `infra/docker/.env` y después
+1. Volver a la imagen guardada en el paso 3 del deploy: editar
+   `BACKEND_IMAGE_TAG=pre-deploy` en `infra/docker/.env` y después
    ```sh
-   docker compose -f infra/docker/docker-compose.yml pull api worker beat
    docker compose -f infra/docker/docker-compose.yml up -d
    ```
+   Sin `pull`: `pre-deploy` existe solo en la VPS y el `pull` fallaría.
+   Si el paso 3 mostró un SHA, sirve también ese tag (con `pull`); si
+   mostró `latest`, no, porque ya apunta a la imagen nueva.
 2. Verificar (health, System Health y logs, como en el deploy).
 
 El rollback de la imagen no deshace migraciones. Si el deploy aplicó una,

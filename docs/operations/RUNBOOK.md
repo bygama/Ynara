@@ -321,11 +321,13 @@ migración corre con la imagen nueva, en un contenedor efímero del servicio
 `api`: usa el mismo `env_file` (`apps/backend/.env`) y no toca los
 contenedores que están sirviendo.
 
-Antes de empezar: `BACKEND_IMAGE_TAG` en `infra/docker/.env` con el SHA a
+Antes de empezar: `BACKEND_IMAGE_TAG` exportada en la shell con el SHA a
 desplegar y la imagen ya bajada (`pull`), como en los pasos 3 y 4 del
-deploy. Todos los comandos van desde la raíz del repo en la VPS. Compose
-interpola el archivo entero, así que `REDIS_PASSWORD` tiene que estar en
-ese mismo `infra/docker/.env` aunque la migración no use Redis.
+deploy. `infra/docker/.env` sigue con el tag que está corriendo hasta que
+la migración sale bien. Todos los comandos van desde la raíz del repo en
+la VPS y en esa misma sesión. Compose interpola el archivo entero, así
+que `REDIS_PASSWORD` tiene que estar en `infra/docker/.env` aunque la
+migración no use Redis.
 `--no-deps` evita levantar Redis y el resto de los servicios: la migración
 solo necesita la DB.
 
@@ -342,7 +344,8 @@ solo necesita la DB.
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic heads
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic history -r current:head
    ```
-   Si `current` ya es el head, no hay migración: seguir con el `up -d`.
+   Si `current` ya es el head, no hay migración: seguir con el paso 6 del
+   deploy.
 3. **Backup** antes de tocar el esquema, desde una máquina con `pg_dump`:
    `pg_dump $DATABASE_URL | gzip > backup-pre-migracion-$(date +%F-%H%M).sql.gz`.
 4. **Confirmación humana.** Antes de aplicar, pasarle al on-call la
@@ -355,12 +358,15 @@ solo necesita la DB.
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic upgrade head
    ```
 6. **Verificar** que `alembic current` (paso 2) muestre el head y recién
-   ahí seguir con el `up -d` del deploy.
+   ahí seguir con el paso 6 del deploy: fijar el tag en
+   `infra/docker/.env` y `up -d`.
 
 **Si falla:**
 
-- No hacer `up -d` con la imagen nueva. Los contenedores que están
-  corriendo siguen con el código anterior y no se tocaron.
+- No hacer `up -d` con la imagen nueva: `unset BACKEND_IMAGE_TAG`, así
+  esa sesión vuelve al tag de `infra/docker/.env`, que no cambió. Los
+  contenedores que están corriendo siguen con el código anterior y no
+  se tocaron.
 - No pegar la salida completa en issues ni chats: un error de la DB puede
   traer SQL con datos. Para el reporte alcanza con la revisión, el nombre
   de la migración y la clase del error.
