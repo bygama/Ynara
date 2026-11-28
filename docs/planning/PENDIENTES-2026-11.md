@@ -311,10 +311,10 @@ Ya está hecho; queda como línea de base.
       `app/services/admin_metrics.py`. [V]
 - [ ] **BE-02 · HNSW sin `ef_search` tuneado** (MEM-SACRED-02). Diferido por
       ADR-025; gate regla #3. [V]
-- [ ] **BE-03 · Código muerto.** `ToolExecutionError` y `MemoryRetrievalError`
-      nunca se lanzan (`app/llm/errors.py:101,114`; el docstring de `router.py:60`
-      miente), `OpenAIToolCallParser.accumulate()` sin llamadas (`parsers.py:57`),
-      `UserCreate` sin instanciar (`schemas/user.py:40`), `UserBase` en `__all__`. [V]
+- [ ] **BE-03 · Código muerto.** Queda `OpenAIToolCallParser.accumulate()` sin
+      llamadas (`app/llm/clients/parsers.py:51`). [V] *(`ToolExecutionError`,
+      `MemoryRetrievalError`, `UserCreate` y el export de `UserBase` se sacaron
+      en el PR #524.)*
 - [ ] **BE-04 · IDs sin descripción.** CORE-001/002/003, AR-05, ADMIN-001 y SVC-06
       figuran en la auditoría sin detalle; no se pudieron verificar. [sin verificar]
 - [x] **BE-05 · Idempotencia para `acks_late=True`** (STORES-01), necesaria si se

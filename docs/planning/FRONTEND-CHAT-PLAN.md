@@ -209,7 +209,7 @@ data: {"session_id": "0193...", "actions": [ ... ], "finish_reason": "stop"}
 
 ### 2.5 Errores (mirror de `apps/backend/app/llm/errors.py`)
 
-La taxonomía completa del backend (`apps/backend/app/llm/errors.py`, todas heredan de `LlmError`):
+Los errores del backend que la UI distingue (`apps/backend/app/llm/errors.py`, todas heredan de `LlmError`):
 
 | Error | User-facing? | Copy sugerido |
 |---|---|---|
@@ -220,8 +220,6 @@ La taxonomía completa del backend (`apps/backend/app/llm/errors.py`, todas here
 | `LlmContextOverflowError` | sí | "Esta charla se hizo muy larga. Arrancá una nueva." |
 | `ModelNotServedError` | interno | genérico "Algo falló" (es config del server) |
 | `ToolParsingError` | interno | genérico (no exponer detalle de tools) |
-| `ToolExecutionError` | sí (suave) | "No pude completar esa acción." |
-| `MemoryRetrievalError` | interno | genérico (degradar sin alarmar) |
 
 El mock devuelve `ApiErrorBody` (`{ error, detail, field? }`, ya existe) con un `error` que mapee a esta taxonomía. La UI mapea cada tipo a su copy humano (los marcados "interno" caen al genérico). El copy es **compartido** (vive en `packages/`, ver §3.3) para no divergir entre web y mobile. El toggle de dev del mock debe poder simular al menos `timeout`, `unavailable` y `overloaded`.
 
