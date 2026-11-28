@@ -17,10 +17,14 @@ export async function sendChatMessage(req: ChatRequest): Promise<ChatResponse> {
 }
 
 /**
- * Extrae el código de error del `ApiErrorBody` (`{ error: string, ... }`) para
- * mapearlo a copy humano con `chatErrorCopy`. El backend manda el nombre de la
- * clase `LlmError` en `error`; sin string ahí devuelve `undefined` (cae al
- * genérico).
+ * Extrae el código de error de un cuerpo `{ error: string, ... }` para mapearlo
+ * a copy humano con `chatErrorCopy`; sin string ahí devuelve `undefined` (cae
+ * al genérico).
+ *
+ * Hoy el backend real nunca manda la clave `error` en el chat: los 4xx llegan
+ * como `{ detail }` de FastAPI y el 500 es texto plano, así que con una
+ * respuesta real esto devuelve `undefined`. Solo el mock de MSW arma ese shape.
+ * El contrato completo está en `packages/shared-schemas/src/chat-copy.ts`.
  */
 export function extractErrorCode(source: ApiError | unknown): string | undefined {
   const body = source instanceof ApiError ? source.body : source;
