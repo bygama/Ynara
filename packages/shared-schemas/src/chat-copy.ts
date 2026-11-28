@@ -1,23 +1,36 @@
 /**
  * Copy de usuario del chat: compartido web + mobile para no divergir.
  *
- * El mapeo error a copy humano espeja la taxonomia de
- * apps/backend/app/llm/errors.py (ver tabla en el plan, seccion 2.5). Los
- * errores marcados "interno" caen al generico para no exponer detalle de
- * infra/tools/memoria al usuario. Todo el texto de usuario vive aca para
- * facilitar i18n futuro.
+ * Contrato real de errores de /v1/chat y /v1/chat/stream (ver el plan,
+ * seccion 2.5). El backend NO manda el nombre de una clase LlmError al
+ * cliente:
+ *
+ * - Un LlmError del modelo o de los embeddings de la memoria se absorbe en
+ *   route() como turno degradado: 200 (o evento `done`) con
+ *   finish_reason="degraded". La UI muestra CHAT_PAUSED_COPY; no pasa por
+ *   chatErrorCopy.
+ * - 401/404/409/429 llegan como `{"detail": "<texto>"}` y el 422 como
+ *   `{"detail": [...]}`, el shape de FastAPI, sin clave `error`.
+ * - ModelNotServedError (deploy roto) y cualquier bug no anticipado dan un
+ *   500 de texto plano, sin JSON.
+ * - El evento SSE `error` siempre trae code "stream_error". El cliente suma
+ *   "stream_parse_error" cuando el stream no parsea.
+ *
+ * Asi, hoy todo error real del chat cae a CHAT_ERROR_FALLBACK. Todo el texto
+ * de usuario vive aca para facilitar i18n futuro.
  */
 
 /** Copy generico cuando el codigo de error es interno o desconocido. */
 export const CHAT_ERROR_FALLBACK = "Algo falló de mi lado. Probá de nuevo.";
 
 /**
- * Codigos de error user-facing mapeados a copy rioplatense.
+ * Copy por codigo de error, con claves que llevan el nombre de una clase
+ * LlmError del backend.
  *
- * Las claves son los nombres de las clases LlmError del backend. El endpoint
- * mapea cada excepcion a un code en el ApiErrorBody / evento error; este
- * objeto traduce ese code a texto. Los errores internos (ModelNotServedError,
- * ToolParsingError) no estan aca a proposito: caen al fallback.
+ * Ninguna de estas claves llega hoy (ver el contrato arriba), ni desde el
+ * backend real ni desde el mock de MSW: solo las usan los tests. Quedan para
+ * cuando el backend mande un codigo propio en el cuerpo de error o en el
+ * evento SSE. Las claves que falten caen al fallback.
  */
 export const CHAT_ERROR_COPY: Record<string, string> = {
   LlmTimeoutError: "Me colgué un segundo, ¿lo reintentás?",
@@ -29,7 +42,8 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
 
 /**
  * Devuelve el copy humano para un codigo de error del chat.
- * Cae al generico si el codigo es interno o desconocido.
+ * Cae al generico si no hay codigo o si no esta en CHAT_ERROR_COPY, que es
+ * lo que pasa con todo error real del chat hoy.
  */
 export function chatErrorCopy(code: string | null | undefined): string {
   if (!code) {

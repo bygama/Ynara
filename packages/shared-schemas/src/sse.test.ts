@@ -55,12 +55,17 @@ describe("parseSseText", () => {
   });
 
   it("parsea un evento error", () => {
-    const text = 'event: error\ndata: {"code": "LlmTimeoutError", "message": "timeout"}\n\n';
+    // El backend solo emite este code en el evento `error` (apps/backend/app/api/v1/chat.py).
+    const text =
+      'event: error\ndata: {"code": "stream_error", "message": "No se pudo completar la respuesta"}\n\n';
 
     const events = parseSseText(text);
 
     expect(events).toEqual([
-      { type: "error", data: { code: "LlmTimeoutError", message: "timeout" } },
+      {
+        type: "error",
+        data: { code: "stream_error", message: "No se pudo completar la respuesta" },
+      },
     ]);
   });
 
