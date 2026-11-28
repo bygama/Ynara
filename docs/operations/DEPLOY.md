@@ -61,27 +61,77 @@ GitHub Actions:
 
 ### Build
 ```sh
-docker build -f infra/docker/Dockerfile.backend -t ynara-backend:latest .
+docker build -f infra/docker/Dockerfile.backend -t ynara-backend:$(git rev-parse HEAD) .
 ```
 
+La imagen instala las dependencias con `uv sync --locked --no-dev`: usa
+`uv.lock` tal cual y, si el lock falta o quedó desactualizado respecto de
+`pyproject.toml`, el build falla (no resuelve de nuevo). La versión de uv
+está fijada en el Dockerfile y en el `setup-uv` de `ci.yml`, y es la misma
+en los dos.
+
+`deploy-backend.yml` publica cada imagen con dos tags: el SHA del commit
+(`:<sha>`) y `:latest`. `latest` se mueve con cada publicación; para
+desplegar y hacer rollback se usa siempre el SHA.
+
 ### Deploy
-1. Push de imagen a registry privado.
+
+El compose toma el tag de la imagen de `BACKEND_IMAGE_TAG` (sin setear, cae
+en `latest`). Va en `infra/docker/.env`, el `.env` junto al compose, y no
+exportada en la terminal. Si ese archivo no existe, crearlo; si
+`REDIS_PASSWORD` hoy está exportada en la shell, conviene moverla ahí
+también, porque compose la necesita en todos sus comandos. Cualquier
+`docker compose ... up -d --force-recreate` posterior (rotar una
+credencial, pasar al respaldo) lee ese archivo: con la variable solo en
+la shell, una sesión SSH nueva recrearía `api`, `worker` y `beat` sobre
+`latest`. Y si queda exportada, le gana al `.env`.
+
+1. Push de imagen a registry privado (`deploy-backend.yml`).
 2. SSH a la VPS.
-3. `docker compose -f infra/docker/docker-compose.yml pull`.
-4. `docker compose -f infra/docker/docker-compose.yml up -d`.
-5. Verificar health: `curl https://api.ynara.app/v1/health`.
-6. Verificar los proveedores de IA: página System Health del panel admin
+3. Anotar el SHA que está corriendo, para el rollback, y fijar el nuevo
+   editando la línea `BACKEND_IMAGE_TAG=<sha-a-desplegar>` de
+   `infra/docker/.env`:
+   ```sh
+   docker inspect --format '{{.Config.Image}}' ynara-api   # tag actual
+   ```
+   Si el tag actual es `latest` (el primer deploy por SHA, o uno hecho sin
+   `BACKEND_IMAGE_TAG`), no sirve para volver atrás: `deploy-backend.yml`
+   ya movió `latest` a la imagen nueva. El SHA anterior es el del run
+   exitoso de `deploy-backend.yml` previo al de este deploy, el segundo de
+   la lista:
+   ```sh
+   gh run list --repo bygama/Ynara --workflow deploy-backend.yml --status success --limit 2 --json headSha,createdAt
+   ```
+4. `docker compose -f infra/docker/docker-compose.yml pull api worker beat`.
+   El `pull` baja la imagen pero no toca los contenedores que están
+   corriendo.
+5. **Migraciones**, a mano y con confirmación humana, antes de levantar la
+   imagen nueva: ver "Aplicar migraciones antes de levantar la API" en
+   [`RUNBOOK.md`](./RUNBOOK.md). Si falla, no seguir con el paso 6.
+6. `docker compose -f infra/docker/docker-compose.yml up -d`.
+7. Verificar health: `curl https://api.ynara.app/v1/health`.
+8. Verificar los proveedores de IA: página System Health del panel admin
    (`GET /v1/admin/system`, bloque `ai`), con cada proveedor y los
    embeddings en `ok`. `/v1/health/ready` mira solo la DB y Redis.
-7. Verificar logs: `docker compose logs -f api`.
+9. Verificar logs: `docker compose -f infra/docker/docker-compose.yml logs -f api`.
 
 Si `api`, `worker` o `beat` no arrancan por la config de IA, ver
 "App no arranca por la config de IA" en [`RUNBOOK.md`](./RUNBOOK.md).
 
 ### Rollback
-1. `docker compose pull <tag-anterior>`.
-2. `docker compose up -d`.
-3. Verificar.
+1. Volver al SHA anotado en el paso 3 del deploy: editar
+   `BACKEND_IMAGE_TAG=<sha-anterior>` en `infra/docker/.env` y después
+   ```sh
+   docker compose -f infra/docker/docker-compose.yml pull api worker beat
+   docker compose -f infra/docker/docker-compose.yml up -d
+   ```
+2. Verificar (health, System Health y logs, como en el deploy).
+
+El rollback de la imagen no deshace migraciones. Si el deploy aplicó una,
+el código anterior corre contra el esquema nuevo: con migraciones
+aditivas (columnas nullable, tablas o índices nuevos) eso funciona. Un
+`alembic downgrade` en producción no es parte del rollback: ver el
+RUNBOOK antes de considerarlo.
 
 ## Proveedores de IA
 
