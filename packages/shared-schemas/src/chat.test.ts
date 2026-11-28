@@ -158,6 +158,12 @@ describe("chatErrorCopy", () => {
     expect(chatErrorCopy("ToolParsingError")).toBe(CHAT_ERROR_FALLBACK);
   });
 
+  it("cae al generico para los codigos que el chat manda de verdad", () => {
+    // El evento SSE `error` del backend y el fallo de parseo del cliente.
+    expect(chatErrorCopy("stream_error")).toBe(CHAT_ERROR_FALLBACK);
+    expect(chatErrorCopy("stream_parse_error")).toBe(CHAT_ERROR_FALLBACK);
+  });
+
   it("cae al generico para null/undefined/desconocido", () => {
     expect(chatErrorCopy(null)).toBe(CHAT_ERROR_FALLBACK);
     expect(chatErrorCopy(undefined)).toBe(CHAT_ERROR_FALLBACK);
