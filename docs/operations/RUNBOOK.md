@@ -26,7 +26,7 @@
 | Estado de los proveedores de IA | Panel admin → System Health, o `GET /v1/admin/system` con JWT de admin: bloque `ai`, un `status` (`ok` / `down` / `unconfigured`) por proveedor y otro para embeddings |
 | Logs de la IA | Ver el comando de abajo |
 | Estado de la DB | `psql $DATABASE_URL -c "SELECT now();"` |
-| Backup ad-hoc | `pg_dump $DATABASE_URL | gzip > backup-$(date +%F).sql.gz` |
+| Backup ad-hoc | Cifrado y con `pipefail`, como en el paso 3 de "Aplicar migraciones antes de levantar la API" |
 
 Logs de la IA de la última media hora, en `api` y `worker` (sin contenido
 de usuario: solo nombres de proveedor, clases de error e ids, regla #4a):
@@ -331,13 +331,20 @@ migración no use Redis.
 `--no-deps` evita levantar Redis y el resto de los servicios: la migración
 solo necesita la DB.
 
-1. **Chequear que el contenedor apunte a la DB de producción.**
+1. **Chequear a qué DB apunta el contenedor.**
    `alembic/env.py` prefiere `TEST_DATABASE_URL` sobre `DATABASE_URL`, así
    que esa variable no tiene que existir en el entorno del contenedor. El
-   comando dice si está definida sin mostrar su valor:
+   primer comando dice si está definida sin mostrar su valor; el segundo
+   muestra solo el puerto de `DATABASE_URL`:
    ```sh
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api sh -c 'test -z "$TEST_DATABASE_URL" && echo "sin TEST_DATABASE_URL" || echo "TEST_DATABASE_URL definida: frenar"'
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api sh -c 'echo "$DATABASE_URL" | sed -n "s|.*@[^/]*:\([0-9]*\)/.*|puerto \1|p"'
    ```
+   Tiene que ser el session pooler de Supabase (5432), la conexión del
+   MVP; si no imprime nada, la URL no trae puerto y es el 5432. Con el
+   transaction pooler (6543), frenar: la app desactiva la caché de
+   prepared statements de asyncpg (`app/core/deps.py`), que ese pooler
+   no soporta, y `alembic/env.py` no, así que la migración puede fallar.
 2. **Ver qué falta aplicar.**
    ```sh
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic current
@@ -346,8 +353,19 @@ solo necesita la DB.
    ```
    Si `current` ya es el head, no hay migración: seguir con el paso 6 del
    deploy.
-3. **Backup** antes de tocar el esquema, desde una máquina con `pg_dump`:
-   `pg_dump $DATABASE_URL | gzip > backup-pre-migracion-$(date +%F-%H%M).sql.gz`.
+3. **Backup** antes de tocar el esquema, desde una máquina con `pg_dump` y
+   `gpg`. Va cifrado (`SECURITY.md`, backups cifrados) y con `pipefail`,
+   para que un `pg_dump` que falla no termine con salida 0 y un backup
+   vacío:
+   ```sh
+   set -o pipefail
+   pg_dump "$DATABASE_URL" | gzip | gpg --symmetric --cipher-algo AES256 -o backup-pre-migracion-$(date +%F-%H%M).sql.gz.gpg
+   ```
+   Seguir solo si salió con 0. `$DATABASE_URL` va en formato libpq
+   (`postgresql://`, sin `+asyncpg`). La URL con la contraseña se ve en
+   `ps` mientras corre: en una máquina compartida, pasar la contraseña por
+   `~/.pgpass` y sacarla de la URL. La passphrase de `gpg` no se guarda
+   junto al backup.
 4. **Confirmación humana.** Antes de aplicar, pasarle al on-call la
    revisión actual, el head y la lista del paso 2, y avisar que el backup
    está hecho. Sin un OK explícito, no se aplica. Si alguna migración toca
