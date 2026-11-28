@@ -5,7 +5,12 @@
 # la app carga al boot vía app/core/paths.py. Por eso los paths de COPY arrancan
 # con `apps/backend/...`.
 
-# syntax=docker/dockerfile:1.7
+# Versión de uv fijada. Tiene que ser la misma que el `version` de
+# astral-sh/setup-uv en .github/workflows/ci.yml: CI y la imagen instalan las
+# dependencias con el mismo uv. Para subirla, cambiar los dos lugares juntos
+# (lo controla tests/core/test_infra_backend_image.py).
+FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
+
 FROM python:3.12-slim AS base
 
 ENV PYTHONUNBUFFERED=1 \
@@ -18,17 +23,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl ca-certificates build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Instalar uv
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
-    mv /root/.local/bin/uv /usr/local/bin/uv && \
-    mv /root/.local/bin/uvx /usr/local/bin/uvx
+# uv: el binario sale de la imagen oficial con tag de versión (stage `uv` de
+# arriba), no de un script de instalación sin versión. curl queda en apt porque
+# lo usa el HEALTHCHECK.
+COPY --from=uv /uv /uvx /usr/local/bin/
 
 WORKDIR /app
 
-# Copiar manifests primero para cachear la capa de deps
-COPY apps/backend/pyproject.toml apps/backend/uv.lock* ./
+# Copiar manifests primero para cachear la capa de deps. `uv.lock` va sin glob:
+# si falta, el build falla acá en vez de resolver de nuevo.
+COPY apps/backend/pyproject.toml apps/backend/uv.lock ./
 
-RUN uv sync --frozen --no-dev || uv sync --no-dev
+# Solo el lockfile, sin fallback que resuelva de nuevo. `--locked` hace fallar
+# el build si el lock falta o quedó desactualizado respecto de pyproject.toml
+# (CI lo avisa antes con `uv lock --check`). `--no-cache` evita que la caché de
+# uv quede dentro de la capa.
+RUN uv sync --locked --no-dev --no-cache
 
 # Código de la app
 COPY apps/backend/app ./app
