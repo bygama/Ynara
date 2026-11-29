@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -56,6 +57,12 @@ def _bash() -> str | None:
 
 _BASH = _bash()
 pytestmark = pytest.mark.skipif(_BASH is None, reason="hace falta bash y curl")
+# Los permisos 0600 solo valen donde el sistema de archivos los respeta (no NTFS).
+_posix_only = pytest.mark.skipif(os.name != "posix", reason="permisos POSIX")
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
 
 
 @dataclass
@@ -125,18 +132,62 @@ def mock_api() -> Iterator[_Mock]:
         server.server_close()
 
 
+# Variables del operador que no pueden llegar al script: las de CI y credenciales, y
+# las que cambian por dónde sale curl (proxies, .curlrc).
+_SCRUBBED_ENV = {
+    "ci",
+    "environment",
+    "ynara_token",
+    "ynara_email",
+    "ynara_password",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "curl_home",
+}
+
+# `curl` falso al frente del PATH: anota cada argumento en un log y le pasa todo al
+# real. Así los tests ven el argv de curl, que es lo que mostraría `ps`.
+_FAKE_CURL = """#!/usr/bin/env bash
+printf '%s\\n' "$@" >>"$YNARA_TEST_CURL_LOG"
+exec "$YNARA_TEST_REAL_CURL" "$@"
+"""
+
+
 def _env(*, url: str, tmp_path: Path, token: str | None) -> dict[str, str]:
-    """El entorno del test sin nada del CI ni credenciales del operador."""
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in {"CI", "ENVIRONMENT", "YNARA_TOKEN", "YNARA_EMAIL", "YNARA_PASSWORD"}
-    }
+    """El entorno del test: sin nada del operador, ``TMPDIR`` propio y el ``curl`` falso."""
+    env = {k: v for k, v in os.environ.items() if k.lower() not in _SCRUBBED_ENV}
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake_curl = bin_dir / "curl"
+    fake_curl.write_text(_FAKE_CURL, encoding="utf-8", newline="\n")
+    fake_curl.chmod(0o755)
+    (tmp_path / "tmp").mkdir(exist_ok=True)
+    real_curl = shutil.which("curl")
+    assert real_curl is not None
+    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+    env["YNARA_TEST_REAL_CURL"] = Path(real_curl).as_posix()
+    env["YNARA_TEST_CURL_LOG"] = (tmp_path / "curl-argv.log").as_posix()
     env["YNARA_API_URL"] = url
-    env["TMPDIR"] = tmp_path.as_posix()
+    env["TMPDIR"] = (tmp_path / "tmp").as_posix()
     if token is not None:
         env["YNARA_TOKEN"] = token
     return env
+
+
+def _curl_argv(tmp_path: Path) -> str:
+    log = tmp_path / "curl-argv.log"
+    return log.read_text(encoding="utf-8") if log.exists() else ""
+
+
+def _assert_no_leftovers(tmp_path: Path) -> None:
+    """Lo que el script promete en cada corrida: el tmp privado se borra al salir y el
+    token nunca va por argv (va por ``--header @archivo``)."""
+    assert list((tmp_path / "tmp").glob("ynara-*")) == []
+    argv = _curl_argv(tmp_path)
+    assert _TOKEN not in argv
+    assert "Authorization" not in argv
 
 
 def _run(
@@ -152,7 +203,7 @@ def _run(
     env.update(extra_env or {})
     assert _BASH is not None
     # S603: input fijo, el bash del PATH + un script del repo con args de los tests.
-    return subprocess.run(  # noqa: S603
+    proc = subprocess.run(  # noqa: S603
         [_BASH, (_SCRIPTS / script).as_posix(), *args],
         input=stdin,
         capture_output=True,
@@ -162,6 +213,8 @@ def _run(
         timeout=60,
         check=False,
     )
+    _assert_no_leftovers(tmp_path)
+    return proc
 
 
 def _output(proc: subprocess.CompletedProcess[str]) -> str:
@@ -259,12 +312,18 @@ def test_reset_en_terminal_borra_solo_con_la_palabra_exacta(
         )
         os.close(slave)
         os.write(master, f"{answer}\n".encode())
-        _, stderr = proc.communicate(timeout=60)
+        try:
+            _, stderr = proc.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
     finally:
         os.close(master)
 
     assert proc.returncode == (0 if executes else 1), stderr
     assert len(mock_api.calls("POST", _EXECUTE)) == executes
+    _assert_no_leftovers(tmp_path)
 
 
 def test_reset_409_no_reintenta(mock_api: _Mock, tmp_path: Path) -> None:
@@ -326,7 +385,7 @@ def test_reset_remoto_no_acepta_yes(tmp_path: Path) -> None:
     assert "--yes no vale" in proc.stderr
 
 
-def test_reset_en_ci_corta(mock_api: _Mock, tmp_path: Path) -> None:
+def test_reset_con_environment_production_corta(mock_api: _Mock, tmp_path: Path) -> None:
     _wipe_mock(mock_api)
 
     proc = _run(
@@ -334,7 +393,54 @@ def test_reset_en_ci_corta(mock_api: _Mock, tmp_path: Path) -> None:
         "--yes",
         url=mock_api.url,
         tmp_path=tmp_path,
-        extra_env={"CI": "true"},
+        extra_env={"ENVIRONMENT": "production"},
+    )
+
+    assert proc.returncode == 1
+    assert "ENVIRONMENT=production" in proc.stderr
+    assert mock_api.requests == []
+
+
+def test_curl_no_usa_el_proxy_ni_el_curlrc_del_operador(mock_api: _Mock, tmp_path: Path) -> None:
+    """Contra la API local, un proxy del entorno no recibe el token y el ``.curlrc`` no
+    cambia nada: el proxy apunta a un puerto cerrado y el ``.curlrc`` suma un header."""
+    _wipe_mock(mock_api)
+    curl_home = tmp_path / "curl-home"
+    curl_home.mkdir()
+    for name in (".curlrc", "_curlrc"):
+        (curl_home / name).write_text('header = "X-Desde-Curlrc: si"\n', encoding="utf-8")
+    dead_proxy = "http://127.0.0.1:9"
+
+    proc = _run(
+        "reset-memory.sh",
+        "--dry-run",
+        url=mock_api.url,
+        tmp_path=tmp_path,
+        extra_env={
+            "http_proxy": dead_proxy,
+            "HTTP_PROXY": dead_proxy,
+            "all_proxy": dead_proxy,
+            "ALL_PROXY": dead_proxy,
+            "CURL_HOME": curl_home.as_posix(),
+            "HOME": curl_home.as_posix(),
+        },
+    )
+
+    assert proc.returncode == 0, _output(proc)
+    assert len(mock_api.calls("POST", _PREVIEW)) == 1
+    assert all("x-desde-curlrc" not in r.headers for r in mock_api.requests)
+
+
+@pytest.mark.parametrize("ci", ["true", "1", "yes"])
+def test_reset_en_ci_corta(mock_api: _Mock, tmp_path: Path, ci: str) -> None:
+    _wipe_mock(mock_api)
+
+    proc = _run(
+        "reset-memory.sh",
+        "--yes",
+        url=mock_api.url,
+        tmp_path=tmp_path,
+        extra_env={"CI": ci},
     )
 
     assert proc.returncode == 1
@@ -400,6 +506,31 @@ def test_export_guarda_lo_que_devuelve_la_api(
     assert proc.returncode == 0, _output(proc)
     assert [r.path for r in mock_api.requests] == ["/v1/auth/me", endpoint]
     assert json.loads(out.read_text(encoding="utf-8")) == payload
+    assert _SECRET not in _output(proc)
+
+
+@_posix_only
+def test_export_crea_el_archivo_con_permisos_0600(mock_api: _Mock, tmp_path: Path) -> None:
+    _me(mock_api)
+    mock_api.route("GET", "/v1/users/me/export", 200, {"version": 1})
+    out = tmp_path / "export.json"
+
+    proc = _run("export-user-data.sh", "-o", out.as_posix(), url=mock_api.url, tmp_path=tmp_path)
+
+    assert proc.returncode == 0, _output(proc)
+    assert _mode(out) == 0o600
+
+
+def test_export_sin_version_no_guarda_nada(mock_api: _Mock, tmp_path: Path) -> None:
+    _me(mock_api)
+    mock_api.route("GET", "/v1/users/me/export", 200, {"content": _SECRET})
+    out = tmp_path / "export.json"
+
+    proc = _run("export-user-data.sh", "-o", out.as_posix(), url=mock_api.url, tmp_path=tmp_path)
+
+    assert proc.returncode == 1
+    assert "falta version" in proc.stderr
+    assert not out.exists()
     assert _SECRET not in _output(proc)
 
 
@@ -480,6 +611,7 @@ def test_seed_manda_bodies_validos_y_no_muestra_la_contrasena(
         ReminderCreate.model_validate_json(request.body)
     assert registered.email.endswith("@example.com")
     assert registered.password not in _output(proc)
+    assert registered.password not in _curl_argv(tmp_path)
     assert _SECRET not in _output(proc)
 
 
@@ -504,6 +636,9 @@ def test_seed_guarda_las_credenciales_si_se_piden(mock_api: _Mock, tmp_path: Pat
         f"YNARA_EMAIL={registered.email}\nYNARA_PASSWORD={registered.password}\n"
     )
     assert registered.password not in _output(proc)
+    assert registered.password not in _curl_argv(tmp_path)
+    if os.name == "posix":
+        assert _mode(creds) == 0o600
 
 
 def test_seed_rechaza_una_api_que_no_es_local(tmp_path: Path) -> None:
