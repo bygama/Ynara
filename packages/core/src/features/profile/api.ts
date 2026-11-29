@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type AccountExport,
+  AccountExportSchema,
   type UserOut,
   UserOutSchema,
   type UserUpdate,
@@ -58,5 +60,34 @@ export function useUpdateMe() {
   });
 }
 
+/**
+ * Resultado del export de la cuenta. `raw` es el JSON tal cual lo mandó el backend
+ * y es lo que va al archivo: `parsed` pasó por Zod, que descarta claves no
+ * declaradas y rellena defaults, así que guardarlo podría recortar los datos de la
+ * persona si el backend suma un campo antes que el mirror. `parsed` queda para el
+ * caller que quiera leer algo tipado (conteos, fechas).
+ */
+export type AccountExportResult = {
+  parsed: AccountExport;
+  raw: unknown;
+};
+
+/**
+ * Export completo de la cuenta (`GET /v1/users/me/export`): perfil, memoria,
+ * sesiones, turnos vivos, agenda, tareas, recordatorios y dispositivos. Mutation
+ * (no query), como `useMemoryExport`: se dispara con el click y no se cachea (el
+ * backend lo sirve con `Cache-Control: no-store`). Comparte el rate-limit con el
+ * export de memoria: un 429 llega como `ApiError` con `headers` (para el
+ * `Retry-After`, si el browser lo deja leer).
+ */
+export function useAccountExport() {
+  return useMutation({
+    mutationFn: async (): Promise<AccountExportResult> => {
+      const raw = await api.get<unknown>("/v1/users/me/export");
+      return { parsed: AccountExportSchema.parse(raw), raw };
+    },
+  });
+}
+
 /** Re-exporta los tipos del dominio para los componentes. */
-export type { UserOut, UserUpdate };
+export type { AccountExport, UserOut, UserUpdate };
