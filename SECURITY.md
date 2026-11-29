@@ -104,8 +104,11 @@ agenda, recordatorios). La política de seguridad refleja eso:
 
 El usuario tiene derecho a:
 
-- Exportar toda su memoria y conversaciones: `GET /v1/memory/export`
-  (devuelve las 3 capas descifradas con su propio JWT).
+- Exportar todos sus datos: `GET /v1/users/me/export` (perfil, memoria,
+  sesiones, turnos que todavía no se borraron, agenda, tareas,
+  recordatorios y dispositivos, sin credenciales). Solo la memoria:
+  `GET /v1/memory/export` (las 3 capas descifradas). Los dos con su propio
+  JWT.
 - Borrar todo: `POST /v1/memory/wipe` (con `?dry_run=true` previsualiza el
   recount sin borrar; el execute destructivo exige el confirm per-layer).
 - Pausar la memoria semántica de forma temporal.
