@@ -331,6 +331,16 @@ migración no use Redis.
 `--no-deps` evita levantar Redis y el resto de los servicios: la migración
 solo necesita la DB.
 
+Si el `export` se perdió (una sesión SSH nueva, otra terminal, `sudo`),
+`run` usa el tag de `infra/docker/.env`: la imagen vieja ve su propio
+head, la DB parece al día y el paso 6 del deploy levanta la imagen nueva
+sin migrar. Por eso, antes del paso 1 y otra vez antes del paso 5,
+confirmar qué imagen resuelve compose:
+```sh
+docker compose -f infra/docker/docker-compose.yml config --images | grep ynara-backend   # tiene que terminar en :<sha-a-desplegar>
+```
+Si muestra otro tag, frenar y volver al paso 4 del deploy.
+
 1. **Chequear a qué DB apunta el contenedor.**
    `alembic/env.py` prefiere `TEST_DATABASE_URL` sobre `DATABASE_URL`, así
    que esa variable no tiene que existir en el entorno del contenedor. El
@@ -371,7 +381,7 @@ solo necesita la DB.
    está hecho. Sin un OK explícito, no se aplica. Si alguna migración toca
    tablas sagradas (memoria o `audit_log`), tuvo que entrar con la
    aprobación de la regla #3 en su PR; si no la tuvo, frenar.
-5. **Aplicar.**
+5. **Aplicar**, después de repetir el chequeo de la imagen de arriba:
    ```sh
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run alembic upgrade head
    ```
