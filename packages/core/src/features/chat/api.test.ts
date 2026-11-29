@@ -16,7 +16,7 @@ describe("extractErrorCode", () => {
     expect(extractErrorCode({ detail: [{ loc: ["body", "text"], msg: "x" }] })).toBeUndefined();
   });
 
-  it("devuelve undefined con el 500 de texto plano (el json() falla y queda null)", () => {
+  it("devuelve undefined con el 500 de texto plano de mobile (el json() falla y queda null)", () => {
     expect(extractErrorCode(null)).toBeUndefined();
   });
 
