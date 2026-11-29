@@ -64,6 +64,16 @@ describe("AccountExportSchema", () => {
     expect(AccountExportSchema.safeParse(withoutDevices).success).toBe(false);
   });
 
+  it("cuenta el largo de un recordatorio por code point, como el backend", () => {
+    const withReminder = (text: string) => ({
+      ...validExport(),
+      reminders: [{ id: UUID, text, remind_at: ISO, status: "pending" }],
+    });
+    // 1000 emojis son 1000 caracteres para Pydantic y 2000 unidades UTF-16.
+    expect(AccountExportSchema.safeParse(withReminder("😀".repeat(1000))).success).toBe(true);
+    expect(AccountExportSchema.safeParse(withReminder("😀".repeat(1001))).success).toBe(false);
+  });
+
   it("rechaza una versión de formato desconocida", () => {
     expect(AccountExportSchema.safeParse({ ...validExport(), version: 2 }).success).toBe(false);
   });
