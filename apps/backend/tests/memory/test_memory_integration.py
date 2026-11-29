@@ -39,6 +39,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import EMBEDDING_DIM
 from app.core.crypto import decrypt_for_user, encrypt_for_user
 from app.enums import Mode
 from app.llm.clients.embedding import FakeEmbeddingClient
@@ -56,6 +57,7 @@ from app.schemas.memory import (
     SemanticMemoryCreate,
     SemanticMemoryOut,
 )
+from tests.ordering_helpers import ids_en_desorden
 
 # ---------------------------------------------------------------------------
 # Helpers de siembra
@@ -780,3 +782,53 @@ async def test_procedural_list_all_paginates_in_db(db_session: AsyncSession) -> 
 
     # offset más allá del total -> vacío (la DB no devuelve filas; no se recorta en Python).
     assert await procedural.list_all(limit=2, offset=10) == []
+
+
+@pytest.mark.integration
+async def test_semantic_list_all_desempata_por_id_y_pagina_sin_repetir(
+    db_session: AsyncSession,
+) -> None:
+    """Hechos de una misma transacción empatan en ``created_at``: salen por ``id``."""
+    user = await _seed_user(db_session)
+    semantic, _, _ = _fake_stores(db_session, user.id)
+    ids = ids_en_desorden()
+    for i, row_id in enumerate(ids):
+        db_session.add(
+            SemanticMemory(
+                id=row_id,
+                user_id=user.id,
+                content=encrypt_for_user(user.id, f"hecho {i}"),
+                content_embedding=[0.1] * EMBEDDING_DIM,
+            )
+        )
+        await db_session.flush()
+
+    pages = [await semantic.list_all(limit=2, offset=offset) for offset in (0, 2, 4)]
+    assert [item.id for page in pages for item in page] == sorted(ids)
+
+
+@pytest.mark.integration
+async def test_episodic_list_all_desempata_por_id_y_pagina_sin_repetir(
+    db_session: AsyncSession,
+) -> None:
+    """Momentos de una misma transacción empatan en ``created_at``: salen por ``id``."""
+    user = await _seed_user(db_session)
+    _, episodic, _ = _fake_stores(db_session, user.id)
+    ids = ids_en_desorden()
+    for i, row_id in enumerate(ids):
+        chat = await _seed_session(db_session, user)
+        db_session.add(
+            EpisodicMemory(
+                id=row_id,
+                user_id=user.id,
+                session_id=chat.id,
+                summary=encrypt_for_user(user.id, f"episodio {i}"),
+                summary_embedding=[0.1] * EMBEDDING_DIM,
+                occurred_at=_now(),
+                retention_days=90,
+            )
+        )
+        await db_session.flush()
+
+    pages = [await episodic.list_all(limit=2, offset=offset) for offset in (0, 2, 4)]
+    assert [item.id for page in pages for item in page] == sorted(ids)

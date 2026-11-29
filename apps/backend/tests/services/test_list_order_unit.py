@@ -1,11 +1,12 @@
 """Orden total de los listados paginados, sin DB (UNIT).
 
-``GET /v1/events``, ``/v1/tasks``, ``/v1/reminders``, ``/v1/sessions`` y
-``/v1/admin/audit`` paginan con ``limit``/``offset``. Si el ``ORDER BY`` no es total
-(dos filas empatan en la hora), la DB puede devolver las empatadas en cualquier orden
-en cada request, y una página siguiente saltea o repite una fila. Los tests de
-integración lo prueban con filas empatadas en Postgres; estos corren en el run default
-y miran el SQL compilado: el último criterio tiene que ser el ``id``.
+``GET /v1/events``, ``/v1/tasks``, ``/v1/reminders``, ``/v1/sessions``,
+``/v1/memory`` y ``/v1/admin/audit`` paginan con ``limit``/``offset``. Si el
+``ORDER BY`` no es total (dos filas empatan en la hora), la DB puede devolver las
+empatadas en cualquier orden en cada request, y una página siguiente saltea o repite
+una fila. Los tests de integración lo prueban con filas empatadas en Postgres; estos
+corren en el run default y miran el SQL compilado: el último criterio tiene que ser
+el ``id``.
 
 La sesión es un doble que solo registra el statement: no simula filas ni
 reemplaza a la DB en ningún comportamiento (eso lo prueban los de integración).
@@ -25,7 +26,11 @@ from sqlalchemy.dialects import postgresql
 
 from app.core.deps import get_db
 from app.core.security import create_access_token
+from app.llm.clients.embedding import FakeEmbeddingClient
+from app.llm.clients.reranker import FakeReranker
 from app.main import app
+from app.memory.episodic import EpisodicMemoryStore
+from app.memory.semantic import SemanticMemoryStore
 from app.services.admin_metrics import AdminMetricsService
 from app.services.calendar import CalendarEventStore
 from app.services.reminders import ReminderStore
@@ -112,3 +117,21 @@ async def test_audit_de_admin_desempata_por_id() -> None:
         offset=2,
     )
     assert _order_by(session) == "audit_log.created_at DESC, audit_log.id ASC"
+
+
+@pytest.mark.asyncio
+async def test_hechos_de_memoria_desempatan_por_id() -> None:
+    """``GET /v1/memory`` (capa semántica): el más reciente primero y, si empatan, por ``id``."""
+    session = _fake_session()
+    store = SemanticMemoryStore(session, uuid.uuid4(), FakeEmbeddingClient(), FakeReranker())
+    await store.list_all(limit=2, offset=2)
+    assert _order_by(session) == "semantic_memory.created_at DESC, semantic_memory.id ASC"
+
+
+@pytest.mark.asyncio
+async def test_momentos_de_memoria_desempatan_por_id() -> None:
+    """``GET /v1/memory`` (capa episódica): el más reciente primero y, si empatan, por ``id``."""
+    session = _fake_session()
+    store = EpisodicMemoryStore(session, uuid.uuid4(), FakeEmbeddingClient(), FakeReranker())
+    await store.list_all(limit=2, offset=2)
+    assert _order_by(session) == "episodic_memory.created_at DESC, episodic_memory.id ASC"
