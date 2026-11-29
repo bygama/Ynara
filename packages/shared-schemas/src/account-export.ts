@@ -1,0 +1,107 @@
+import { z } from "zod";
+
+import { AgendaEventSchema } from "./agenda";
+import { MemoryExportSchema } from "./memory";
+import { ModeSchema } from "./modes";
+import { TaskSchema } from "./today";
+import { UserOutSchema } from "./user";
+
+/**
+ * Export completo de la cuenta — mirror de `GET /v1/users/me/export`.
+ *
+ * Fuente de verdad: `apps/backend/app/schemas/account_export.py` (`AccountExport`)
+ * + `apps/backend/docs/ENDPOINTS.md`. "Pydantic gana, Zod sigue": si el backend
+ * cambia el envelope, se corrige este mirror en el mismo PR.
+ *
+ * Se espeja el envelope entero, bloque por bloque, reusando los mirrors que ya
+ * existen (`MemoryExportSchema`, `AgendaEventSchema`, `TaskSchema`). Lo nuevo es
+ * solo lo que no tenía Zod: sesiones, turnos, recordatorios y dispositivos.
+ *
+ * Ojo: este schema es una **compuerta**, no lo que se guarda. `z.object` descarta
+ * las claves que no declara y `UserOutSchema` rellena defaults, así que el archivo
+ * que baja la persona se arma con el JSON crudo que mandó el backend (ver
+ * `useAccountExport` en `@ynara/core`). Validamos para no ofrecer como "tus datos"
+ * algo que no es un export (un HTML de error, un body cortado), no para reescribirlo.
+ */
+
+/** Mirror de `TurnRole` (`app/enums.py`). */
+export const TurnRoleSchema = z.enum(["user", "model"]);
+export type TurnRole = z.infer<typeof TurnRoleSchema>;
+
+/** Mirror de `DevicePlatform` (`app/enums.py`). */
+export const DevicePlatformSchema = z.enum(["ios", "android", "web"]);
+export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
+
+/** Mirror de `ReminderStatus` (`app/enums.py`). */
+export const ReminderStatusSchema = z.enum(["pending", "sent", "cancelled"]);
+export type ReminderStatus = z.infer<typeof ReminderStatusSchema>;
+
+/** Mirror de `ReminderOut` (`app/schemas/reminder.py`): `text` de 1 a 1000 caracteres. */
+export const ReminderOutSchema = z.object({
+  id: z.string().uuid(),
+  text: z.string().min(1).max(1000),
+  remind_at: z.string().datetime({ offset: true }),
+  status: ReminderStatusSchema,
+});
+export type ReminderOut = z.infer<typeof ReminderOutSchema>;
+
+/** Mirror de `AccountSessionExport`: solo el ciclo de vida de la sesión, sin contenido. */
+export const AccountSessionExportSchema = z.object({
+  id: z.string().uuid(),
+  mode: ModeSchema,
+  started_at: z.string().datetime({ offset: true }),
+  ended_at: z.string().datetime({ offset: true }).nullable(),
+});
+export type AccountSessionExport = z.infer<typeof AccountSessionExportSchema>;
+
+/** Mirror de `AccountTurnExport`: un turno crudo todavía no purgado, ya descifrado. */
+export const AccountTurnExportSchema = z.object({
+  id: z.string().uuid(),
+  session_id: z.string().uuid(),
+  role: TurnRoleSchema,
+  content: z.string(),
+  seq: z.number().int(),
+  created_at: z.string().datetime({ offset: true }),
+});
+export type AccountTurnExport = z.infer<typeof AccountTurnExportSchema>;
+
+/** Mirror de `AccountDeviceExport`: sin el `token` de push (el backend no lo manda). */
+export const AccountDeviceExportSchema = z.object({
+  id: z.string().uuid(),
+  platform: DevicePlatformSchema,
+  last_seen_at: z.string().datetime({ offset: true }),
+});
+export type AccountDeviceExport = z.infer<typeof AccountDeviceExportSchema>;
+
+/**
+ * El `profile` del export es el `UserOut` de Pydantic, que es más laxo que
+ * `UserOutSchema` en dos campos: `email` puede ser `null` (`EmailStr | None`, una
+ * cuenta efímera no tiene) y `preferences` es un `dict` libre. Acá se aflojan esos
+ * dos para que el export de una cuenta así no se rechace; `UserOutSchema` no se
+ * toca porque lo usan `/v1/auth/me` y el onboarding.
+ */
+export const AccountProfileExportSchema = UserOutSchema.extend({
+  email: z.string().nullable(),
+  preferences: z.record(z.unknown()),
+});
+export type AccountProfileExport = z.infer<typeof AccountProfileExportSchema>;
+
+/**
+ * Envelope versionado de `GET /v1/users/me/export`. `version` es el formato de
+ * este envelope, independiente del `memory.version`. Todas las listas vienen
+ * completas, sin paginar. `version: 1` literal, igual que `MemoryExportSchema`: un
+ * formato nuevo trae campos nuevos y tiene que pasar por este mirror.
+ */
+export const AccountExportSchema = z.object({
+  version: z.literal(1),
+  exported_at: z.string().datetime({ offset: true }),
+  profile: AccountProfileExportSchema,
+  memory: MemoryExportSchema,
+  sessions: z.array(AccountSessionExportSchema),
+  turns: z.array(AccountTurnExportSchema),
+  events: z.array(AgendaEventSchema),
+  tasks: z.array(TaskSchema),
+  reminders: z.array(ReminderOutSchema),
+  devices: z.array(AccountDeviceExportSchema),
+});
+export type AccountExport = z.infer<typeof AccountExportSchema>;
