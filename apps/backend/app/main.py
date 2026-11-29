@@ -215,9 +215,10 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     # X-Request-ID va y vuelve: la web puede mandar el suyo (sin listarlo, el
     # preflight falla y se cae el pedido entero) y leer el de la respuesta (no es
-    # CORS-safelisted, el navegador se lo ocultaría al JS).
+    # CORS-safelisted, el navegador se lo ocultaría al JS). Retry-After tampoco lo
+    # es: sin exponerlo, la web no puede decir cuándo reintentar después de un 429.
     allow_headers=["Authorization", "Content-Type", REQUEST_ID_HEADER],
-    expose_headers=[REQUEST_ID_HEADER],
+    expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
 )
 
 # Security headers en cada respuesta normal (ver gap de 500-crudo en el docstring

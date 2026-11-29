@@ -230,6 +230,19 @@ async def test_real_app_exposes_request_id_to_the_browser() -> None:
     assert _GENERATED.fullmatch(resp.headers[REQUEST_ID_HEADER])
 
 
+async def test_real_app_exposes_retry_after_to_the_browser() -> None:
+    """Sin exponer ``Retry-After``, la web no puede decir cuándo reintentar un 429."""
+    from app.main import app
+
+    origin = get_settings().cors_origins[0]
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/v1/health", headers={"Origin": origin})
+
+    exposed = [h.strip().lower() for h in resp.headers["Access-Control-Expose-Headers"].split(",")]
+    assert "retry-after" in exposed
+
+
 async def test_real_app_lets_the_browser_send_a_request_id() -> None:
     """El preflight acepta X-Request-ID: si no, el navegador corta el pedido."""
     from app.main import app
