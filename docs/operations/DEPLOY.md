@@ -71,8 +71,9 @@ está fijada en el Dockerfile y en el `setup-uv` de `ci.yml`, y es la misma
 en los dos.
 
 `deploy-backend.yml` publica cada imagen con dos tags: el SHA del commit
-(`:<sha>`) y `:latest`. `latest` se mueve con cada publicación; para
-desplegar y hacer rollback se usa siempre el SHA.
+(`:<sha>`) y `:latest`. `latest` se mueve con cada publicación: para
+desplegar se usa siempre el SHA, y el rollback vuelve a la imagen que
+corría antes del deploy (ver [Rollback](#rollback)).
 
 ### Deploy
 
@@ -106,7 +107,9 @@ que está corriendo.
    ```
    El tag apunta al ID de la imagen que corre el contenedor, así que sirve
    aunque su tag sea `latest`, que `deploy-backend.yml` ya movió a la
-   imagen nueva.
+   imagen nueva. Si el deploy anterior dejó corriendo una imagen rota,
+   hacer el rollback antes de reintentar: si no, este paso guarda la
+   imagen rota como `pre-deploy`.
 4. Exportar el tag nuevo y bajar la imagen:
    ```sh
    export BACKEND_IMAGE_TAG=<sha-a-desplegar>
@@ -137,11 +140,14 @@ Si `api`, `worker` o `beat` no arrancan por la config de IA, ver
 1. Volver a la imagen guardada en el paso 3 del deploy: editar
    `BACKEND_IMAGE_TAG=pre-deploy` en `infra/docker/.env` y después
    ```sh
+   unset BACKEND_IMAGE_TAG   # si quedó exportada, le gana al .env
    docker compose -f infra/docker/docker-compose.yml up -d
    ```
    Sin `pull`: `pre-deploy` existe solo en la VPS y el `pull` fallaría.
    Si el paso 3 mostró un SHA, sirve también ese tag (con `pull`); si
-   mostró `latest`, no, porque ya apunta a la imagen nueva.
+   mostró `latest`, no, porque ya apunta a la imagen nueva. Con
+   `pre-deploy` en `infra/docker/.env`, un `pull` sin el `export` del
+   próximo deploy falla, porque ese tag no está en el registry.
 2. Verificar (health, System Health y logs, como en el deploy).
 
 El rollback de la imagen no deshace migraciones. Si el deploy aplicó una,

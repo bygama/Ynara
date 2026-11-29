@@ -9,8 +9,8 @@
 # se setea con el SHA del commit que publicó deploy-backend.yml (ese workflow
 # pushea `:<sha>` y `:latest`). Va en el .env junto a este archivo, como
 # REDIS_PASSWORD, para que cualquier `up -d` posterior use el mismo tag. Sin
-# setear cae en `latest`, que es mutable: desplegar y hacer rollback siempre con
-# el SHA (docs/operations/DEPLOY.md). Los tres servicios corren el mismo tag.
+# setear cae en `latest`, que es mutable: desplegar siempre con el SHA. El
+# rollback, en docs/operations/DEPLOY.md. Los tres servicios corren el mismo tag.
 
 services:
   api:
