@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -151,9 +152,11 @@ _SCRUBBED_ENV = {
 }
 
 # `curl` falso al frente del PATH: anota cada argumento en un log y le pasa todo al
-# real. Así los tests ven el argv de curl, que es lo que mostraría `ps`.
-_FAKE_CURL = """#!/usr/bin/env bash
-printf '%s\\n' "$@" >>"$YNARA_TEST_CURL_LOG"
+# real. Así los tests ven el argv de curl, que es lo que mostraría `ps`. Cada
+# invocación arranca con una línea marca, para separarlas en el log.
+_CALL_MARK = "#ynara-test-curl-call"
+_FAKE_CURL = f"""#!/usr/bin/env bash
+printf '%s\\n' '{_CALL_MARK}' "$@" >>"$YNARA_TEST_CURL_LOG"
 exec "$YNARA_TEST_REAL_CURL" "$@" --header "X-Ynara-Test-Curl: 1"
 """
 
@@ -184,13 +187,24 @@ def _curl_argv(tmp_path: Path) -> str:
     return log.read_text(encoding="utf-8") if log.exists() else ""
 
 
+def _curl_calls(tmp_path: Path) -> list[list[str]]:
+    """El argv de cada invocación de curl, en orden."""
+    calls: list[list[str]] = []
+    for line in _curl_argv(tmp_path).splitlines():
+        if line == _CALL_MARK:
+            calls.append([])
+        else:
+            calls[-1].append(line)
+    return calls
+
+
 def _assert_no_leftovers(tmp_path: Path) -> None:
     """Lo que el script promete en cada corrida: el tmp privado se borra al salir y el
     token nunca va por argv (va por ``--header @archivo``)."""
     assert list((tmp_path / "tmp").glob("ynara-*")) == []
     argv = _curl_argv(tmp_path)
-    # curl solo toma --disable si es el primer argumento.
-    assert argv == "" or argv.startswith("--disable\n")
+    # curl solo toma --disable si es el primer argumento, en cada invocación.
+    assert all(call[:1] == ["--disable"] for call in _curl_calls(tmp_path))
     assert _TOKEN not in argv
     assert "Authorization" not in argv
 
@@ -207,7 +221,8 @@ def _run(
     env = _env(url=url, tmp_path=tmp_path, token=token)
     env.update(extra_env or {})
     assert _BASH is not None
-    path = _SCRIPTS / script if not Path(script).is_absolute() else Path(script)
+    # Con un path absoluto (un driver del test), `/` devuelve ese path tal cual.
+    path = _SCRIPTS / script
     # S603: input fijo, el bash del PATH + un script del repo (o un driver del test).
     proc = subprocess.run(  # noqa: S603
         [_BASH, path.as_posix(), *args],
@@ -462,6 +477,8 @@ def test_reset_en_ci_corta(mock_api: _Mock, tmp_path: Path, ci: str) -> None:
     [
         ("http://127.0.0.1:1", True),
         ("http://localhost:1", True),
+        ("http://LOCALHOST:1", True),
+        ("http://[::1]:1", True),
         ("https://api.example.invalid", False),
     ],
 )
@@ -475,7 +492,7 @@ def test_noproxy_solo_contra_la_maquina_local(url: str, noproxy: bool, tmp_path:
     driver = tmp_path / "driver.sh"
     driver.write_text(
         "set -euo pipefail\n"
-        f"source {(_SCRIPTS / 'lib' / 'ynara-api.sh').as_posix()}\n"
+        f"source {shlex.quote((_SCRIPTS / 'lib' / 'ynara-api.sh').as_posix())}\n"
         "ynara_init test\n"
         "ynara_request GET /v1/health\n",
         encoding="utf-8",
@@ -491,9 +508,12 @@ def test_noproxy_solo_contra_la_maquina_local(url: str, noproxy: bool, tmp_path:
     )
 
     assert proc.returncode == 0, _output(proc)
-    argv = _curl_argv(tmp_path).splitlines()
-    assert argv[0] == "--disable"
-    assert ("--noproxy" in argv) is noproxy
+    [call] = _curl_calls(tmp_path)
+    assert call[0] == "--disable"
+    if noproxy:
+        assert call[call.index("--noproxy") + 1] == "*"
+    else:
+        assert "--noproxy" not in call
 
 
 @pytest.mark.parametrize(
