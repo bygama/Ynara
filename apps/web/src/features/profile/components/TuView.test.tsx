@@ -281,7 +281,7 @@ describe("TuView — descargar todos mis datos", () => {
   });
 
   it("ante un 429 sin Retry-After legible no inventa un plazo", async () => {
-    // Caso real cross-origin: el CORS del backend no expone `Retry-After`.
+    // El header puede faltar o no ser legible (por ejemplo, un proxy que no lo reenvía).
     accountExport.mutateAsync = vi.fn().mockRejectedValue(new ApiError(429, { detail: "x" }));
     renderTuView();
     clickDownload();
@@ -289,6 +289,22 @@ describe("TuView — descargar todos mis datos", () => {
     expect(
       await screen.findByText("Hubo varias descargas hace poco. Probá de nuevo en un rato."),
     ).toBeInTheDocument();
+  });
+
+  it("dos clicks antes del re-render piden una sola vez", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    accountExport.mutateAsync = vi.fn().mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    renderTuView();
+    clickDownload();
+    clickDownload();
+
+    expect(accountExport.mutateAsync).toHaveBeenCalledTimes(1);
+    resolve({ parsed: {}, raw });
+    expect(await screen.findByText("Tus datos se descargaron.")).toBeInTheDocument();
   });
 
   it("mientras está en vuelo muestra el pendiente y no vuelve a pedir", () => {

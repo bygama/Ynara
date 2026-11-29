@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { DisplayNameSchema } from "@ynara/shared-schemas";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ChipGroup } from "@/components/ui/ChipGroup";
 import { HeroReveal } from "@/components/ui/HeroReveal";
@@ -145,6 +145,8 @@ export function TuView() {
   const updateMe = useUpdateMe();
   const memoryExport = useMemoryExport();
   const accountExport = useAccountExport();
+  // Guard del doble click: `isPending` recién cambia en el próximo render.
+  const accountExportInFlight = useRef(false);
 
   // Inicial del nombre para el avatar
   const nameInitial = (displayName ?? "U").charAt(0).toUpperCase();
@@ -244,9 +246,10 @@ export function TuView() {
   // ── Export completo de la cuenta ──────────────────────────────────────────
 
   async function handleAccountExport() {
-    // Comparte la cuota con el export de memoria (5 por hora): un doble click no
-    // tiene que gastar dos.
-    if (accountExport.isPending) return;
+    // Comparte la cuota con el export de memoria: un doble click no tiene que
+    // gastar dos pedidos.
+    if (accountExportInFlight.current || accountExport.isPending) return;
+    accountExportInFlight.current = true;
     try {
       // Al archivo va el JSON crudo del backend, no el parseado (ver el hook).
       const { raw } = await accountExport.mutateAsync();
@@ -254,6 +257,8 @@ export function TuView() {
       setToast({ message: "Tus datos se descargaron.", variant: "success" });
     } catch (error) {
       setToast({ message: accountExportErrorMessage(error), variant: "error" });
+    } finally {
+      accountExportInFlight.current = false;
     }
   }
 
