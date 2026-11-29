@@ -36,10 +36,17 @@ export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
 export const ReminderStatusSchema = z.enum(["pending", "sent", "cancelled"]);
 export type ReminderStatus = z.infer<typeof ReminderStatusSchema>;
 
-/** Mirror de `ReminderOut` (`app/schemas/reminder.py`): `text` de 1 a 1000 caracteres. */
+/**
+ * Mirror de `ReminderOut` (`app/schemas/reminder.py`): `text` de 1 a 1000 caracteres.
+ * Los cuenta por code point, como Pydantic y Postgres: `.max()` de Zod cuenta
+ * unidades UTF-16 (un emoji vale 2) y rechazaría un texto válido del backend.
+ */
 export const ReminderOutSchema = z.object({
   id: z.string().uuid(),
-  text: z.string().min(1).max(1000),
+  text: z
+    .string()
+    .min(1)
+    .refine((text) => [...text].length <= 1000, { message: "Máximo 1000 caracteres" }),
   remind_at: z.string().datetime({ offset: true }),
   status: ReminderStatusSchema,
 });
