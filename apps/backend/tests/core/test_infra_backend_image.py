@@ -29,6 +29,39 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _instructions(dockerfile: str) -> list[str]:
+    """Las líneas del Dockerfile sin comentarios ni líneas vacías."""
+    return [
+        line
+        for line in dockerfile.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def _step_lines(workflow: str, command: str) -> list[str]:
+    """Las líneas del paso de un workflow que corre ``command`` (vacío si ninguno).
+
+    Sirve con ``run: <command>``, con ``- run: <command>`` y con el comando en
+    un bloque ``run: |``. Un comentario que lo nombre no cuenta.
+    """
+    lines = workflow.splitlines()
+    wanted = re.compile(rf"(- )?(run: )?{re.escape(command)}")
+    for index, line in enumerate(lines):
+        if not wanted.fullmatch(line.strip()):
+            continue
+        start = index
+        while not lines[start].lstrip().startswith("- "):
+            start -= 1
+        dash_indent = len(lines[start]) - len(lines[start].lstrip())
+        end = start + 1
+        while end < len(lines) and (
+            not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > dash_indent
+        ):
+            end += 1
+        return lines[start:end]
+    return []
+
+
 def _setup_uv_versions(workflow: str) -> list[str | None]:
     """El input ``version`` de cada paso ``astral-sh/setup-uv`` (``None`` si falta).
 
@@ -80,11 +113,19 @@ def test_dockerfile_pins_uv_without_install_script() -> None:
     assert "astral.sh/uv/install.sh" not in _read(_DOCKERFILE)
 
 
-def test_dockerfile_takes_uv_only_from_the_pinned_stage() -> None:
-    """Ni un ``COPY --from`` con otra imagen (``uv:latest``) ni uv por pip."""
-    content = _read(_DOCKERFILE)
-    assert re.findall(r"^COPY --from=(\S+)", content, re.MULTILINE) == ["uv"]
-    assert re.search(r"\bpip3?\s+install\b", content) is None
+def test_dockerfile_takes_uv_only_from_a_pinned_image() -> None:
+    """uv sale solo de la imagen fijada: ni ``uv:latest``, ni pip o pipx, ni un script."""
+    lines = _instructions(_read(_DOCKERFILE))
+    stages = {m.group(1) for line in lines if (m := re.match(r"FROM \S+ AS (\S+)$", line))}
+    copies_from = [m.group(1) for line in lines if (m := re.match(r"COPY\b.*--from=(\S+)", line))]
+    assert copies_from, "falta el COPY de uv"
+    assert set(copies_from) <= stages, f"COPY --from tiene que nombrar una stage: {copies_from}"
+    for line in lines:
+        if line.startswith("FROM ghcr.io/astral-sh/uv"):
+            match = re.match(r"FROM ghcr\.io/astral-sh/uv:(\S+) AS \S+$", line)
+            assert match and _EXACT_VERSION_RE.match(match.group(1)), line
+    assert not [line for line in lines if re.search(r"\bpip[x3]?\b.*\binstall\b", line)]
+    assert not [line for line in lines if re.search(r"\b(curl|wget)\b.*\|\s*(ba)?sh\b", line)]
 
 
 def test_dockerfile_runs_as_non_root_user() -> None:
@@ -104,8 +145,37 @@ def test_ci_pins_same_uv_version_as_dockerfile() -> None:
 
 
 def test_ci_checks_lockfile_is_up_to_date() -> None:
-    """``ci.yml`` avisa en el PR si ``uv.lock`` quedó desactualizado."""
-    assert re.search(r"^\s+run: uv lock --check$", _read(_CI_WORKFLOW), re.MULTILINE)
+    """``ci.yml`` corre ``uv lock --check`` en un paso que puede hacer fallar el job."""
+    step = _step_lines(_read(_CI_WORKFLOW), "uv lock --check")
+    assert step, "falta el paso con uv lock --check en ci.yml"
+    assert not [line for line in step if re.match(r"\s*(- )?if:", line)], step
+    assert not [line for line in step if re.match(r"\s*continue-on-error:\s*true", line)], step
+
+
+def test_step_lines_finds_the_step_in_any_run_form() -> None:
+    workflow = (
+        "    steps:\n"
+        "      # Este comentario nombra uv lock --check y no cuenta.\n"
+        "      - name: Check lockfile\n"
+        "        if: false\n"
+        "        run: |\n"
+        "          uv lock --check\n"
+        "\n"
+        "      - name: Install\n"
+        "        run: uv sync\n"
+    )
+
+    assert _step_lines(workflow, "uv lock --check") == [
+        "      - name: Check lockfile",
+        "        if: false",
+        "        run: |",
+        "          uv lock --check",
+        "",
+    ]
+    assert _step_lines("      - run: uv lock --check\n", "uv lock --check") == [
+        "      - run: uv lock --check"
+    ]
+    assert _step_lines(workflow, "uv lock --upgrade") == []
 
 
 def test_setup_uv_versions_reads_only_the_setup_uv_step() -> None:
