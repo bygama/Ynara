@@ -82,8 +82,8 @@ El usuario puede:
 - **Exportar.** `GET /v1/memory/export` devuelve en JSON las tres capas
   de memoria, descifradas. El export de toda la cuenta (perfil, memoria,
   sesiones, turnos que todavía no se borraron, agenda, tareas,
-  recordatorios y dispositivos) es `GET /v1/users/me/export`. Script:
-  `scripts/export-user-data.sh`.
+  recordatorios y dispositivos) es `GET /v1/users/me/export`. El script
+  `scripts/export-user-data.sh` todavía es un placeholder.
 
 ## Audit log
 
