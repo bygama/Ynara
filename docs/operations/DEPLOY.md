@@ -93,8 +93,11 @@ Los broker URLs de `apps/backend/.env` usan `${REDIS_PASSWORD}`. Después
 de mover las variables, confirmar que se siguen completando con la pass;
 el comando cuenta las URLs sin pass y no muestra valores:
 ```sh
-docker compose -f infra/docker/docker-compose.yml config | grep -cE 'redis://:(@|\$\{)'   # tiene que dar 0
+docker compose -f infra/docker/docker-compose.yml config -q \
+  && docker compose -f infra/docker/docker-compose.yml config | grep -cE 'redis://:(@|\$+\{)'   # tiene que imprimir 0
 ```
+Si `config -q` falla (por ejemplo, porque falta `REDIS_PASSWORD`), no se
+imprime ningún número: frenar y completar `infra/docker/.env`.
 
 `BACKEND_IMAGE_TAG` es el tag de la imagen de `api`, `worker` y `beat`;
 sin setear, cae en `latest`. Durante el deploy, el SHA nuevo se exporta
