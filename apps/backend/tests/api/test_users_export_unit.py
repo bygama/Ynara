@@ -365,6 +365,22 @@ async def test_export_comparte_cuota_con_export_de_memoria(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", [_MEMORY_EXPORT, _ACCOUNT_EXPORT])
+async def test_los_exports_no_se_guardan_en_cache(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """Los dos exports traen datos descifrados: ``Cache-Control: no-store``."""
+    monkeypatch.setattr("app.api.v1.memory.MemoryService", _FakeMemoryService)
+    user_id = uuid.uuid4()
+    _patch_service(monkeypatch, user_id=user_id, session_id=uuid.uuid4())
+
+    [resp] = await _get_paths(_db_with_user(_user(user_id)), [path], headers=_bearer(user_id))
+
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
 async def test_export_sin_cuota_no_toca_la_db(monkeypatch: pytest.MonkeyPatch) -> None:
     """El 429 sale antes de leer nada: ni el perfil."""
     settings = _ratelimit_settings(export_max=0)

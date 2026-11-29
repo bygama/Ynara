@@ -1,0 +1,92 @@
+"""Orden total de los listados paginados, sin DB (UNIT).
+
+``GET /v1/events``, ``/v1/tasks``, ``/v1/reminders`` y ``/v1/sessions`` paginan con
+``limit``/``offset``. Si el ``ORDER BY`` no es total (dos filas empatan en la hora), la
+DB puede devolver las empatadas en cualquier orden en cada request, y una página
+siguiente saltea o repite una fila. Los tests de integración lo prueban con filas
+empatadas en Postgres; estos corren en el run default y miran el SQL compilado: el
+último criterio tiene que ser el ``id``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import httpx
+import pytest
+from httpx import ASGITransport
+from sqlalchemy.dialects import postgresql
+
+from app.core.deps import get_db
+from app.core.security import create_access_token
+from app.main import app
+from app.services.calendar import CalendarEventStore
+from app.services.reminders import ReminderStore
+from app.services.tasks import TaskStore
+
+
+def _fake_session() -> MagicMock:
+    """Una ``AsyncSession`` doble: ``execute`` registra el statement y no trae filas."""
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=result)
+    session.scalar = AsyncMock(return_value=0)
+    return session
+
+
+def _order_by(session: MagicMock) -> str:
+    """El ``ORDER BY`` del único SELECT que recibió ``session.execute``."""
+    [call] = session.execute.await_args_list
+    sql = str(call.args[0].compile(dialect=postgresql.dialect()))
+    clause = sql.split(" ORDER BY ", 1)[1]
+    return clause.split(" LIMIT ", 1)[0].strip()
+
+
+@pytest.mark.asyncio
+async def test_eventos_desempatan_por_id() -> None:
+    session = _fake_session()
+    await CalendarEventStore(session, uuid.uuid4()).list_all(limit=2, offset=2)
+    assert _order_by(session) == "calendar_events.start_at ASC, calendar_events.id ASC"
+
+
+@pytest.mark.asyncio
+async def test_recordatorios_desempatan_por_id() -> None:
+    session = _fake_session()
+    await ReminderStore(session, uuid.uuid4()).list_all(limit=2, offset=2)
+    assert _order_by(session) == "reminders.remind_at ASC, reminders.id ASC"
+
+
+@pytest.mark.asyncio
+async def test_tareas_desempatan_por_id() -> None:
+    """Todas las tareas sin horario empatan: el ``id`` cierra el orden."""
+    session = _fake_session()
+    await TaskStore(session, uuid.uuid4()).list_tasks(limit=2, offset=2)
+    assert _order_by(session).endswith("tasks.scheduled_at ASC NULLS LAST, tasks.id ASC")
+
+
+@pytest.mark.asyncio
+async def test_sesiones_desempatan_por_id() -> None:
+    """``GET /v1/sessions``: la más reciente primero y, si empatan, por ``id``."""
+    session = _fake_session()
+
+    async def _override_db() -> AsyncIterator[Any]:
+        yield session
+
+    user_id = uuid.uuid4()
+    app.dependency_overrides[get_db] = _override_db
+    try:
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get(
+                "/v1/sessions?limit=2&offset=2",
+                headers={"Authorization": f"Bearer {create_access_token(str(user_id))}"},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+    assert _order_by(session) == "sessions.started_at DESC, sessions.id ASC"
