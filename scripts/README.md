@@ -50,7 +50,10 @@ historial del shell ni en la lista de procesos):
 | `YNARA_TOKEN` | Access token (Bearer) del usuario. Tiene prioridad sobre el login. |
 | `YNARA_EMAIL` + `YNARA_PASSWORD` | Alternativa a `YNARA_TOKEN`: el script hace login con `POST /v1/auth/token`. |
 
-`seed-db.sh` no usa token: crea su propio usuario. Ninguno lee `.env`.
+`seed-db.sh` no usa token: crea su propio usuario. Con
+`--credentials-file ARCHIVO` deja email y contraseña en formato
+`VAR=valor`; para usarlas en reset y export:
+`set -a; . ARCHIVO; set +a`. Ninguno lee `.env`.
 
 Requisitos: `bash` y `curl` (sin `jq`). Cada script tiene `--help`.
 Desde el Makefile: `make seed`, `make reset-memory`,

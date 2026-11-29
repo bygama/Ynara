@@ -43,9 +43,9 @@ Entorno:
   YNARA_PASSWORD  contraseña. Nunca se pasan por argumento.
 
 Se niega a correr en CI (CI con cualquier valor salvo vacío, false o 0) y
-con ENVIRONMENT=production en el shell
-local (esa variable no dice nada del servidor: lo que frena una URL de
-producción es el chequeo de localhost).
+con ENVIRONMENT=production en el shell local (esa variable no dice nada
+del servidor: lo que frena una URL de producción es el chequeo de
+localhost).
 El execute tiene rate-limit por usuario (5 por hora por default).
 EOF
 }
