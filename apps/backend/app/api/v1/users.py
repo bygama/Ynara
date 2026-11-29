@@ -116,7 +116,8 @@ async def export_account(
     - Solo lectura: no escribe ``audit_log`` ni commitea (ver el service).
 
     Returns:
-        ``JSONResponse`` con el ``AccountExport`` serializado + header de descarga.
+        ``JSONResponse`` con el ``AccountExport`` serializado, el header de descarga y
+        ``Cache-Control: no-store`` (mismo criterio que ``/v1/memory/export``).
     """
     if not await check_memory_export_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().memory_export_window_seconds)
@@ -127,5 +128,8 @@ async def export_account(
         raise _unauthorized() from exc
     return JSONResponse(
         content=export.model_dump(mode="json"),
-        headers={"Content-Disposition": f'attachment; filename="{_ACCOUNT_EXPORT_FILENAME}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{_ACCOUNT_EXPORT_FILENAME}"',
+            "Cache-Control": "no-store",
+        },
     )

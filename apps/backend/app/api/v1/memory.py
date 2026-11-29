@@ -214,7 +214,9 @@ async def export_memory(
     ``/memory/{layer}/{ref}`` en el router.
 
     Returns:
-        ``JSONResponse`` con el ``MemoryExport`` serializado + header de descarga.
+        ``JSONResponse`` con el ``MemoryExport`` serializado, el header de descarga y
+        ``Cache-Control: no-store`` (el cuerpo trae la memoria descifrada: ningún cache
+        del navegador ni intermedio lo guarda).
     """
     if not await check_memory_export_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().memory_export_window_seconds)
@@ -222,7 +224,10 @@ async def export_memory(
     export = await service.export_all()
     return JSONResponse(
         content=export.model_dump(mode="json"),
-        headers={"Content-Disposition": 'attachment; filename="ynara-memory-export.json"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="ynara-memory-export.json"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
