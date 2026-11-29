@@ -12,9 +12,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/ynara-api.sh"
 
 usage() {
   cat <<'EOF'
-Uso: scripts/seed-db.sh [--with-memory] [--show-password]
-                        [--credentials-file ARCHIVO] [--allow-remote]
-                        [-h|--help]
+Uso: bash scripts/seed-db.sh [--with-memory] [--show-password]
+                             [--credentials-file ARCHIVO] [--allow-remote]
+                             [-h|--help]
 
 Crea un usuario sintético (demo+<timestamp>@example.com) con una contraseña
 generada al azar que cumple la política de registro, y le carga datos de
@@ -36,7 +36,8 @@ Opciones:
                             (EMBEDDING_BACKEND=fake en local por default).
   --show-password           Imprimir la contraseña generada.
   --credentials-file ARCH   Guardar email + contraseña en ARCH (corta si ya
-                            existe). Permisos 0600 donde el sistema de
+                            existe), en formato VAR=valor: se carga con
+                            set -a; . ARCH; set +a. Permisos 0600 donde el sistema de
                             archivos lo soporta (en Windows hereda los de la
                             carpeta). Sugerido: exports/, que está en
                             .gitignore.

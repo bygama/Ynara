@@ -12,8 +12,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/ynara-api.sh"
 
 usage() {
   cat <<'EOF'
-Uso: scripts/export-user-data.sh [--memory-only] [-o ARCHIVO] [--force]
-                                 [-h|--help]
+Uso: bash scripts/export-user-data.sh [--memory-only] [-o ARCHIVO]
+                                      [--force] [-h|--help]
 
 Exporta los datos del usuario dueño del token y guarda el JSON versionado
 que devuelve la API.
