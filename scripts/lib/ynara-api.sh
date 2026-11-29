@@ -193,7 +193,12 @@ ynara_request() {
   : >"$response"
   : >"$headers"
 
+  # --disable tiene que ir primero: curl no lee el .curlrc del operador
+  # (podría apagar TLS, sumar un proxy o mandar trazas a un archivo). Contra
+  # la máquina local, --noproxy evita que un proxy del entorno reciba el
+  # token en claro; un destino remoto va por https y puede necesitarlo.
   local args=(
+    --disable
     --silent --show-error
     --request "$method"
     --output "$(_ynara_native_path "$response")"
@@ -203,6 +208,9 @@ ynara_request() {
     --max-time 120
     --header 'Accept: application/json'
   )
+  if ynara_is_local_url "$YNARA_API_BASE"; then
+    args+=(--noproxy '*')
+  fi
   if [ "$YNARA_HAS_TOKEN" = "1" ]; then
     args+=(--header "@$(_ynara_native_path "$YNARA_TMP_DIR/auth.header")")
   fi
