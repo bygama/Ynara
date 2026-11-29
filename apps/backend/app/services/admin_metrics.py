@@ -544,7 +544,9 @@ class AdminMetricsService:
 
         El SELECT trae solo los campos exponibles; ``record_hash``/``target_id`` no entran
         ni en la query ni en el schema. Filtra por rango (``created_at``) + facets
-        opcionales, ordena por ``created_at`` DESC, pagina con ``limit``/``offset``.
+        opcionales, ordena por ``created_at`` DESC y desempata por ``id`` ASC (las filas
+        de una misma transacción comparten ``created_at``: sin el desempate, el
+        ``offset`` salteaba o repetía alguna), pagina con ``limit``/``offset``.
         ``origin_model_id`` matchea el id exacto del modelo (ADR-028); las filas de antes,
         que solo tienen el enum ``origin_model``, no entran en ese filtro.
         """
@@ -584,7 +586,7 @@ class AdminMetricsService:
                     AuditLog.sensitive,
                 )
                 .where(*filters)
-                .order_by(AuditLog.created_at.desc())
+                .order_by(AuditLog.created_at.desc(), AuditLog.id.asc())
                 .limit(limit)
                 .offset(offset)
             )
