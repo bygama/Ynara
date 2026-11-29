@@ -233,7 +233,8 @@ Invariantes (regla #3 / ADR-007 / ADR-010):
   - Response 200 **sin** `layer`: agrupado por capa —
     `{ "semantic": { "items": SemanticMemoryOut[], "total": N }, "episodic": {...}, "procedural": {...} }`.
     `total` es el conteo completo del user en esa capa; `items` es la página
-    `limit`/`offset`.
+    `limit`/`offset`. Orden: hechos y momentos por `created_at` **DESC** y, si
+    empatan, por `id` ASC; preferencias por `key` (única por user).
   - Response 200 **con** `?layer=<capa>`: solo la `*Page` de esa rama
     (`{ "items": [...], "total": N }`).
   - Response 422: `limit` fuera de `[1, 100]`, `offset < 0`, o `layer` inválida.
