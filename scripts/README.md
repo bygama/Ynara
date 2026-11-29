@@ -53,7 +53,8 @@ historial del shell ni en la lista de procesos):
 `seed-db.sh` no usa token: crea su propio usuario. Con
 `--credentials-file ARCHIVO` deja email y contraseña en formato
 `VAR=valor`; para usarlas en reset y export:
-`set -a; . ARCHIVO; set +a`. Ninguno lee `.env`.
+`set -a; . ./ARCHIVO; set +a` (si `YNARA_TOKEN` está definido, tiene
+prioridad y se ignoran). Ninguno lee `.env`.
 
 Requisitos: `bash` y `curl` (sin `jq`). Cada script tiene `--help`.
 Desde el Makefile: `make seed`, `make reset-memory`,
