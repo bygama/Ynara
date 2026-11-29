@@ -14,9 +14,24 @@ const updateMe = vi.hoisted(() => ({
 const meQuery = vi.hoisted(() => ({
   data: undefined as { retention_sensitive_days: number } | undefined,
 }));
+// Mock mutable del export de la cuenta: cada test define qué devuelve o con qué
+// error falla `mutateAsync`, y si está en vuelo.
+const accountExport = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  isPending: false,
+}));
 vi.mock("@/features/profile/api", () => ({
   useUpdateMe: () => updateMe,
   useMe: () => meQuery,
+  useAccountExport: () => accountExport,
+}));
+
+// jsdom no implementa `URL.createObjectURL`: mockeamos solo la descarga y dejamos
+// real el copy de errores (es lo que se verifica).
+const downloadJson = vi.hoisted(() => vi.fn());
+vi.mock("@/features/profile/download", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/profile/download")>()),
+  downloadJson,
 }));
 
 vi.mock("@/features/memory/api", () => ({
@@ -93,6 +108,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Cargamos el componente después de los mocks.
+import { ApiError } from "@ynara/core/api";
 // biome-ignore lint/style/useImportType: se usa en JSX
 import React from "react";
 import { TuView } from "./TuView";
@@ -211,5 +227,76 @@ describe("TuView — smoke", () => {
       "aria-checked",
       "false",
     );
+  });
+});
+
+describe("TuView — descargar todos mis datos", () => {
+  // JSON crudo del backend (sintético). Es lo que tiene que ir al archivo.
+  const raw = { version: 1, extra_del_backend: "se conserva" };
+
+  beforeEach(() => {
+    accountExport.mutateAsync = vi.fn().mockResolvedValue({ parsed: {}, raw });
+    accountExport.isPending = false;
+  });
+
+  function clickDownload() {
+    fireEvent.click(screen.getByRole("button", { name: /descargar todos mis datos/i }));
+  }
+
+  it("descarga el JSON crudo con el nombre del backend y avisa", async () => {
+    renderTuView();
+    clickDownload();
+
+    expect(await screen.findByText("Tus datos se descargaron.")).toBeInTheDocument();
+    expect(accountExport.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(downloadJson).toHaveBeenCalledWith(raw, "ynara-account-export.json");
+  });
+
+  it("muestra un error genérico si falla", async () => {
+    accountExport.mutateAsync = vi.fn().mockRejectedValue(new ApiError(500, null));
+    renderTuView();
+    clickDownload();
+
+    expect(
+      await screen.findByText("No se pudieron descargar tus datos. Intentá de nuevo."),
+    ).toBeInTheDocument();
+    expect(downloadJson).not.toHaveBeenCalled();
+  });
+
+  it("ante un 429 con Retry-After dice cuándo reintentar", async () => {
+    accountExport.mutateAsync = vi
+      .fn()
+      .mockRejectedValue(
+        new ApiError(429, { detail: "x" }, undefined, new Headers({ "Retry-After": "3600" })),
+      );
+    renderTuView();
+    clickDownload();
+
+    expect(
+      await screen.findByText(
+        "Hubo varias descargas hace poco. Probá de nuevo en una hora, como mucho.",
+      ),
+    ).toBeInTheDocument();
+    expect(downloadJson).not.toHaveBeenCalled();
+  });
+
+  it("ante un 429 sin Retry-After legible no inventa un plazo", async () => {
+    // Caso real cross-origin: el CORS del backend no expone `Retry-After`.
+    accountExport.mutateAsync = vi.fn().mockRejectedValue(new ApiError(429, { detail: "x" }));
+    renderTuView();
+    clickDownload();
+
+    expect(
+      await screen.findByText("Hubo varias descargas hace poco. Probá de nuevo en un rato."),
+    ).toBeInTheDocument();
+  });
+
+  it("mientras está en vuelo muestra el pendiente y no vuelve a pedir", () => {
+    accountExport.isPending = true;
+    renderTuView();
+
+    expect(screen.getByText("Descargando…")).toBeInTheDocument();
+    clickDownload();
+    expect(accountExport.mutateAsync).not.toHaveBeenCalled();
   });
 });

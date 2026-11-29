@@ -1,6 +1,9 @@
-import type { ApiErrorBody, UserOut } from "@ynara/shared-schemas";
+import type { AccountExport, ApiErrorBody, UserOut } from "@ynara/shared-schemas";
 import { UserUpdateSchema } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
+import { buildEvents } from "@/features/agenda/mocks";
+import { buildMemoryList } from "@/features/memory/mocks";
+import { buildTasks } from "@/features/today/mocks";
 import { env } from "@/lib/env";
 
 /**
@@ -37,6 +40,60 @@ function errorResponse(body: ApiErrorBody, status: number) {
   return HttpResponse.json(body, { status });
 }
 
+// IDs estables del export de demo (sesión, turno, recordatorio, dispositivo).
+const EXPORT_IDS = {
+  session: "0193f010-0000-7000-8000-0000000000a1",
+  turn: "0193f010-0000-7000-8000-0000000000a2",
+  reminder: "0193f010-0000-7000-8000-0000000000a3",
+  device: "0193f010-0000-7000-8000-0000000000a4",
+} as const;
+
+/**
+ * Export de la cuenta de demo, con la forma de `AccountExportSchema`. Memoria,
+ * agenda y tareas salen de los seeds de cada feature (no de sus stores mutables:
+ * son privados de cada mock), así que el export muestra los datos de arranque.
+ * Todo es sintético.
+ */
+export function buildAccountExport(now: Date): AccountExport {
+  const exportedAt = now.toISOString();
+  const memory = buildMemoryList(now);
+  const startedAt = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+  return {
+    version: 1,
+    exported_at: exportedAt,
+    profile: currentUser,
+    memory: {
+      version: 1,
+      exported_at: exportedAt,
+      semantic: memory.semantic.items,
+      episodic: memory.episodic.items,
+      procedural: memory.procedural.items,
+    },
+    sessions: [{ id: EXPORT_IDS.session, mode: "estudio", started_at: startedAt, ended_at: null }],
+    turns: [
+      {
+        id: EXPORT_IDS.turn,
+        session_id: EXPORT_IDS.session,
+        role: "user",
+        content: "Quiero repasar el capítulo 3.",
+        seq: 0,
+        created_at: startedAt,
+      },
+    ],
+    events: buildEvents(now),
+    tasks: buildTasks(now),
+    reminders: [
+      {
+        id: EXPORT_IDS.reminder,
+        text: "Mandar el borrador",
+        remind_at: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+        status: "pending",
+      },
+    ],
+    devices: [{ id: EXPORT_IDS.device, platform: "web", last_seen_at: exportedAt }],
+  };
+}
+
 export const profileHandlers = [
   // `PATCH /v1/users/me` — update parcial del perfil propio. Valida con Zod y
   // aplica solo los campos presentes (exclude_none: un PATCH sin campos es no-op).
@@ -71,4 +128,15 @@ export const profileHandlers = [
 
     return HttpResponse.json(currentUser);
   }),
+
+  // `GET /v1/users/me/export` — export completo de la cuenta, con los headers del
+  // backend real. Sin rate-limit simulado: el 429 se cubre en los tests de TuView.
+  http.get(apiUrl("/v1/users/me/export"), () =>
+    HttpResponse.json(buildAccountExport(new Date()), {
+      headers: {
+        "Content-Disposition": 'attachment; filename="ynara-account-export.json"',
+        "Cache-Control": "no-store",
+      },
+    }),
+  ),
 ];

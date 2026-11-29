@@ -13,7 +13,13 @@ import { TextField } from "@/components/ui/TextField";
 import { Toast } from "@/components/ui/Toast";
 import { Toggle } from "@/components/ui/Toggle";
 import { useMemoryExport } from "@/features/memory/api";
-import { useMe, useUpdateMe } from "@/features/profile/api";
+import { useAccountExport, useMe, useUpdateMe } from "@/features/profile/api";
+import {
+  ACCOUNT_EXPORT_FILENAME,
+  accountExportErrorMessage,
+  downloadJson,
+  MEMORY_EXPORT_FILENAME,
+} from "@/features/profile/download";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { qk } from "@/lib/queryKeys";
 import { clearWebSession } from "@/lib/session";
@@ -60,7 +66,8 @@ type RetentionValue = "30" | "90" | "180" | "365";
  * completa, accesibilidad en card sutil, y footer con versión + tagline.
  *
  * Mantiene TODA la funcionalidad existente: editar nombre (`useUpdateMe` +
- * `setDisplayName`), retención, exportar memoria, borrar memoria
+ * `setDisplayName`), retención, exportar memoria, descargar todos los datos de
+ * la cuenta (`useAccountExport`), borrar memoria
  * (`WipeMemoryDialog`), links a /memoria y /buscar, a11y vía `useA11yStore`
  * + `applyA11yClasses`, logout (`useUserStore.reset()` + router). Las filas
  * calmas (`SettingsRow`/`SettingsGroup`/`A11yCard`/`ChevronRight`) viven en
@@ -137,6 +144,7 @@ export function TuView() {
   // Mutations
   const updateMe = useUpdateMe();
   const memoryExport = useMemoryExport();
+  const accountExport = useAccountExport();
 
   // Inicial del nombre para el avatar
   const nameInitial = (displayName ?? "U").charAt(0).toUpperCase();
@@ -226,18 +234,26 @@ export function TuView() {
   async function handleExport() {
     try {
       const data = await memoryExport.mutateAsync();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "ynara-memory-export.json";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      downloadJson(data, MEMORY_EXPORT_FILENAME);
       setToast({ message: "Export descargado.", variant: "success" });
     } catch {
       setToast({ message: "No se pudo exportar la memoria.", variant: "error" });
+    }
+  }
+
+  // ── Export completo de la cuenta ──────────────────────────────────────────
+
+  async function handleAccountExport() {
+    // Comparte la cuota con el export de memoria (5 por hora): un doble click no
+    // tiene que gastar dos.
+    if (accountExport.isPending) return;
+    try {
+      // Al archivo va el JSON crudo del backend, no el parseado (ver el hook).
+      const { raw } = await accountExport.mutateAsync();
+      downloadJson(raw, ACCOUNT_EXPORT_FILENAME);
+      setToast({ message: "Tus datos se descargaron.", variant: "success" });
+    } catch (error) {
+      setToast({ message: accountExportErrorMessage(error), variant: "error" });
     }
   }
 
@@ -341,6 +357,19 @@ export function TuView() {
             action={
               memoryExport.isPending ? (
                 <span className="text-caption text-[var(--color-ink-soft)]">Exportando…</span>
+              ) : (
+                <ChevronRight />
+              )
+            }
+          />
+          <SettingsRow
+            title="Descargar todos mis datos"
+            sub="Perfil, memoria, agenda y más, en un JSON"
+            as="button"
+            onClick={handleAccountExport}
+            action={
+              accountExport.isPending ? (
+                <span className="text-caption text-[var(--color-ink-soft)]">Descargando…</span>
               ) : (
                 <ChevronRight />
               )
