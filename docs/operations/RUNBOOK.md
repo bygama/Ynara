@@ -324,8 +324,9 @@ contenedores que están sirviendo.
 Antes de empezar: `BACKEND_IMAGE_TAG` exportada en la shell con el SHA a
 desplegar y la imagen ya bajada (`pull`), como en los pasos 3 y 4 del
 deploy. `infra/docker/.env` sigue con el tag que está corriendo hasta que
-la migración sale bien. Todos los comandos van desde la raíz del repo en
-la VPS y en esa misma sesión. Compose interpola el archivo entero, así
+la migración sale bien. Salvo el backup, que puede ir en otra máquina,
+todos los comandos van desde la raíz del repo en la VPS y en esa misma
+sesión. Compose interpola el archivo entero, así
 que `REDIS_PASSWORD` tiene que estar en `infra/docker/.env` aunque la
 migración no use Redis.
 `--no-deps` evita levantar Redis y el resto de los servicios: la migración
@@ -370,9 +371,11 @@ Si muestra otro tag, frenar y volver al paso 4 del deploy.
    vacío:
    ```sh
    set -o pipefail
-   pg_dump "$DATABASE_URL" | gzip | gpg --symmetric --cipher-algo AES256 -o backup-pre-migracion-$(date +%F-%H%M).sql.gz.gpg
+   export GPG_TTY=$(tty)   # para que gpg pida la passphrase por SSH
+   F=backup-pre-migracion-$(date +%F-%H%M).sql.gz.gpg
+   pg_dump "$DATABASE_URL" | gzip | gpg --symmetric --cipher-algo AES256 -o "$F" && echo "backup ok: $F" || { echo "backup falló"; rm -f "$F"; }
    ```
-   Seguir solo si salió con 0. `$DATABASE_URL` va en formato libpq
+   Seguir solo si imprime `backup ok`. `$DATABASE_URL` va en formato libpq
    (`postgresql://`, sin `+asyncpg`). La URL con la contraseña se ve en
    `ps` mientras corre: en una máquina compartida, pasar la contraseña por
    `~/.pgpass` y sacarla de la URL. La passphrase de `gpg` no se guarda
