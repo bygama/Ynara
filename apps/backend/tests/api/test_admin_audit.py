@@ -193,5 +193,6 @@ async def test_admin_audit_desempata_por_id_y_pagina_sin_repetir(
         app.dependency_overrides.clear()
 
     assert all(p.status_code == 200 for p in pages)
+    assert pages[0].json()["total"] == len(ids)
     got = [uuid.UUID(it["id"]) for p in pages for it in p.json()["items"]]
     assert got == sorted(ids)
