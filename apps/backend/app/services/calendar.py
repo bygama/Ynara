@@ -148,19 +148,20 @@ class CalendarEventStore:
     async def list_all(
         self, *, limit: int | None = None, offset: int = 0
     ) -> list[dict[str, object]]:
-        """Lista TODOS los eventos del usuario (start_at ASC, paginado) para ``GET /v1/events``.
+        """Lista TODOS los eventos del usuario (start_at ASC, id ASC) para ``GET /v1/events``.
 
         Filtra por ``user_id`` (aislamiento). Distinto de ``list_events`` (ventana de
         tiempo, agente): el CRUD HTTP lista el calendario completo del user.
 
+        El desempate por ``id`` hace el orden total: sin él, dos eventos a la misma hora
+        podían salir en cualquier orden y paginar con ``offset`` salteaba o repetía uno.
         ``limit`` ``None`` trae todo en una sola query (lo usa el export completo de la
-        cuenta: paginar con ``offset`` sobre ``start_at``, que no es un orden total, podría
-        saltear o duplicar filas empatadas). El GET pasa siempre su ``limit``/``offset``.
+        cuenta). El GET pasa siempre su ``limit``/``offset``.
         """
         stmt = (
             select(CalendarEvent)
             .where(CalendarEvent.user_id == self._user_id)
-            .order_by(CalendarEvent.start_at.asc())
+            .order_by(CalendarEvent.start_at.asc(), CalendarEvent.id.asc())
         )
         if limit is not None:
             stmt = stmt.limit(limit)
