@@ -385,7 +385,7 @@ una inexistente (sin oráculo de existencia ajena). Todas las read surfaces son
   - Query: `limit?: int (1..100, default 50)`, `offset?: int (>=0, default 0)`.
   - Response 200: `SessionListPage = { "items": SessionOut[], "total": N }`.
     `items` es la página `limit`/`offset` ordenada por `started_at` **DESC** (la
-    más reciente primero; si empatan, por `id`); `total` es el conteo **completo** de sesiones del user
+    más reciente primero; si empatan, por `id` ASC); `total` es el conteo **completo** de sesiones del user
     (no el largo de la página), para paginar. `SessionListPage` vive en
     `app/schemas/session_api.py` (no sagrado, espeja `memory_api.py`).
   - Response 422: `limit` fuera de `[1, 100]` o `offset < 0`.
@@ -455,8 +455,9 @@ Invariantes transversales:
   del front no los declara); el fin del bloque es derivado (`start_at + duration_min`).
 
 - **GET** `/v1/events` — lista los eventos del usuario, ordenados por `start_at` **ASC** y,
-  si empatan, por `id` (orden total: paginar con `offset` no saltea ni repite).
-  - Request: ninguno (el `user_id` sale del JWT).
+  si empatan, por `id` ASC (orden total: paginar con `offset` no saltea ni repite).
+  - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
+    `user_id` sale del JWT.
   - Response 200: `EventsResponse = { "items": CalendarEventOut[], "total": N }` donde
     `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence }`.
     `total` es el conteo **completo** de eventos del user. `EventsResponse` vive en
@@ -507,8 +508,9 @@ Invariantes transversales:
   (`scheduled_at + duration_min`). `scheduled_at` / `duration_min` son nullable.
 
 - **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero** y luego por
-  `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id`.
-  - Request: ninguno (el `user_id` sale del JWT).
+  `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
+  - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
+    `user_id` sale del JWT.
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde
     `TaskOut = { id, title, status, scheduled_at, duration_min }`. `total` es el conteo
     **completo** de tareas del user. `TasksResponse` vive en
@@ -547,7 +549,7 @@ Invariantes transversales (mismas que `/v1/events`):
   `PATCH` sí acepta `status` (cancelar / re-activar).
 
 - **GET** `/v1/reminders` — lista los recordatorios del usuario, ordenados por `remind_at` **ASC**
-  y, si empatan, por `id`.
+  y, si empatan, por `id` ASC.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`.
   - Response 200: `RemindersResponse = { "items": ReminderOut[], "total": N }` donde
     `ReminderOut = { id, text, remind_at, status }`. `total` es el conteo completo del user.
@@ -660,7 +662,7 @@ Invariantes transversales:
 - **GET** `/v1/admin/moat?range=7d` — conteos por capa + crecimiento + salud procedural + consolidación. **Cero descifrado**.
   - Response 200: `AdminMoatOut = { counts{semantic, episodic, procedural}, deltas{...}, growth: {key, points: TimePoint[]}[], procedural{stale_count, healthy_count, confidence_buckets: {range, count}[]}, consolidation{backlog, recent_episodic: {id, occurred_at, is_sensitive}[]} }`. `backlog` = sesiones cerradas sin episódica consolidada. `recent_episodic` es solo metadata (sin `summary`).
 - **GET** `/v1/admin/audit?range=7d&operation=&target_layer=&origin_mode=&origin_model_id=&sensitive=&limit=50&offset=0` — página de audit filtrable.
-  - Response 200: `AdminAuditPage = { items: AdminAuditRow[], total, sensitive_pct }` donde `AdminAuditRow = { id, created_at, operation, target_layer, origin_mode, origin_model, origin_model_id, origin_tool, sensitive }`. **SIN `record_hash` ni `target_id`** (omitidos del SELECT y del schema, regla #4). `total` es el conteo completo que matchea los filtros; `sensitive_pct` el porcentaje sensible dentro del total filtrado. Orden `created_at` DESC, paginación `limit` (1..100, default 50) / `offset` (≥0). Fuera de rango → 422.
+  - Response 200: `AdminAuditPage = { items: AdminAuditRow[], total, sensitive_pct }` donde `AdminAuditRow = { id, created_at, operation, target_layer, origin_mode, origin_model, origin_model_id, origin_tool, sensitive }`. **SIN `record_hash` ni `target_id`** (omitidos del SELECT y del schema, regla #4). `total` es el conteo completo que matchea los filtros; `sensitive_pct` el porcentaje sensible dentro del total filtrado. Orden `created_at` DESC y, si empatan (filas de una misma transacción), `id` ASC; paginación `limit` (1..100, default 50) / `offset` (≥0). Fuera de rango → 422.
   - Modelo de origen (ADR-028): `origin_model_id` es el id que informó el proveedor (o el alias, si el cliente no informa uno) y `origin_model` el enum de antes (`gemma`/`qwen`), que solo traen las filas viejas. El filtro `origin_model_id` compara por igualdad exacta y deja afuera las filas viejas. Acepta lo mismo que guarda `AuditStore.record`: de 1 a 200 caracteres imprimibles, sin espacios en los bordes; un valor vacío, más largo, con espacios en los bordes o con caracteres no imprimibles (NUL y otros controles incluidos) → 422. `origin_model` ya no es un filtro: si llega, se ignora. Como en `/system`, el id de modelo es config del operador, no un dato del usuario.
 - **GET** `/v1/admin/system` — salud de infra + guard anti-prod + inventario de runtime + proveedores de IA. **Sin** `range`, sin queries de negocio.
   - Response 200: `AdminSystemOut = { guard{active, db_target, is_prod_in_dev}, services{postgres{up, latency_ms, detail, checked_at}, redis{...}}, runtime{models, modes, schema_head, build_version}, ai{llm{backend, providers: SystemLlmProvider[]}, embeddings{backend, host, model, dim, status}} }` donde `SystemLlmProvider = { name, host, models: {alias, model_id}[], status }`, `backend` ∈ `{fake, api}` y `status` ∈ `{ok, down, unconfigured}`. `db_target` es solo el **host** (nunca el connection string con credenciales, regla #2). Postgres = `SELECT 1`; Redis = `PING` al singleton `app.state.redis`; `schema_head` = head de Alembic.
