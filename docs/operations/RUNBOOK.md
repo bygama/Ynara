@@ -348,11 +348,12 @@ Si muestra otro tag, frenar y volver al paso 4 del deploy.
    muestra solo el puerto de `DATABASE_URL`:
    ```sh
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api sh -c 'test -z "$TEST_DATABASE_URL" && echo "sin TEST_DATABASE_URL" || echo "TEST_DATABASE_URL definida: frenar"'
-   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api sh -c 'echo "$DATABASE_URL" | sed -n "s|.*@[^/]*:\([0-9]*\)/.*|puerto \1|p"'
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run python -c 'import os; from urllib.parse import urlsplit; u = os.environ.get("DATABASE_URL", ""); print("puerto", urlsplit(u).port or 5432) if u else print("DATABASE_URL vacía: frenar")'
    ```
-   Tiene que ser el session pooler de Supabase (5432), la conexión del
-   MVP; si no imprime nada, la URL no trae puerto y es el 5432. Con el
-   transaction pooler (6543), frenar: la app desactiva la caché de
+   El puerto sale de la URL como lo lee la app (`app/core/deps.py`); sin
+   puerto en la URL, es el 5432. Tiene que ser el session pooler de
+   Supabase (5432), la conexión del MVP. Con el transaction pooler
+   (6543), frenar: la app desactiva la caché de
    prepared statements de asyncpg (`app/core/deps.py`), que ese pooler
    no soporta, y `alembic/env.py` no, así que la migración puede fallar.
 2. **Ver qué falta aplicar.**
