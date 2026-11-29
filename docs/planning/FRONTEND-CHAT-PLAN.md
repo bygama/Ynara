@@ -211,15 +211,19 @@ data: {"session_id": "0193...", "actions": [ ... ], "finish_reason": "stop"}
 
 > **Actualización (noviembre 2026):** la v2 de esta sección suponía que el backend
 > mandaba al cliente el nombre de la clase `LlmError` y que la UI le daba un copy a
-> cada una. No es así: el backend nunca manda ese nombre. La tabla de abajo es lo
+> cada una. No es así: el chat nunca manda ese nombre (solo lo hace el playground
+> de admin, `apps/backend/app/api/v1/admin/playground.py`). La tabla de abajo es lo
 > que el cliente recibe de verdad, leído de `apps/backend/app/llm/router.py`,
-> `apps/backend/app/api/v1/chat.py` y `apps/backend/app/main.py`.
+> `apps/backend/app/llm/tool_loop.py`, `apps/backend/app/api/v1/chat.py` y
+> `apps/backend/app/main.py`.
 
 | Qué pasa en el backend | Qué recibe el cliente | Qué muestra la UI |
 |---|---|---|
-| Un `LlmError` del modelo o de los embeddings de la memoria (timeout, caída, saturación, request inválido, contexto excedido, credencial, rechazo del proveedor, tool mal parseada) | 200 con `finish_reason: "degraded"` y un texto genérico; en el stream, los `token` de ese texto y un `done` con `finish_reason: "degraded"` | `CHAT_PAUSED_COPY` ("La IA no está disponible ahora mismo…"). No pasa por `chatErrorCopy` |
-| `ModelNotServedError` (ningún backend sirve el modelo del modo: deploy roto) | 500 de texto plano, sin JSON y sin stream | `CHAT_ERROR_FALLBACK` ("Algo falló de mi lado…") |
-| Bug no anticipado o falla del `commit` | 500 de texto plano, sin JSON y sin stream | `CHAT_ERROR_FALLBACK` |
+| Un `LlmError` del modelo o de la búsqueda de memoria previa al modelo (timeout, caída, saturación, request inválido, contexto excedido, credencial, rechazo del proveedor, tool mal parseada) | 200 con `finish_reason: "degraded"` y un texto genérico; en el stream, los `token` de ese texto y un `done` con `finish_reason: "degraded"` | `CHAT_PAUSED_COPY` ("La IA no está disponible ahora mismo…"). No pasa por `chatErrorCopy` |
+| Falla un tool, incluido un `LlmError` dentro de un tool de memoria | 200 normal; el fallo viaja en `actions[].result` como `{"error": {"code": "execution_error", ...}}` | La respuesta del modelo, como un turno normal |
+| El modelo rechaza responder o el tool loop agota las vueltas | 200 con `finish_reason: "content_filter"` o `"max_iterations"`; si no quedó texto, el texto de respaldo del router | El texto, como un turno normal |
+| `ModelNotServedError` (ningún backend sirve el modelo del modo: deploy roto) | 500 de texto plano, sin JSON y sin stream. Lo arma el `ServerErrorMiddleware` de Starlette, por fuera del CORS, así que en web el browser probablemente lo bloquea y `fetch` rechaza como error de red (no verificado en ejecución) | `CHAT_ERROR_FALLBACK` ("Algo falló de mi lado…") |
+| Bug no anticipado o falla del `commit` | Igual que la fila anterior | `CHAT_ERROR_FALLBACK` |
 | Sin token o token inválido, sesión ajena o inexistente, cambio de modo en una sesión abierta, rate-limit | 401, 404, 409 o 429 con `{"detail": "<texto>"}` (el 429 suma `Retry-After`) | `CHAT_ERROR_FALLBACK`; el 401 además intenta refrescar la sesión |
 | Request inválido | 422 con `{"detail": [...]}` | `CHAT_ERROR_FALLBACK` |
 | Falla al serializar el stream ya arrancado | evento `error` con `code: "stream_error"` | `CHAT_ERROR_FALLBACK` |
@@ -270,7 +274,7 @@ Mirror de `app/llm/schemas.py` (§2.2). Exportar desde el barrel `packages/share
 
 Para no escribir dos veces el copy de errores ni el tono por modo:
 
-- **Mapeo error → copy humano** (tabla §2.5): una función pura `chatErrorCopy(code: string): string` en `packages/shared-schemas` (o un objeto const). Web y mobile la consumen igual.
+- **Copy de errores** (ver §2.5): una función pura `chatErrorCopy(code: string): string` en `packages/shared-schemas` (o un objeto const). Web y mobile la consumen igual.
 - **Copy canned por modo** del mock (saludos, intro de modo, respuestas de ejemplo): vive en `packages/` para que los dos mocks devuelvan lo mismo. El **tono** de cada modo sale de [`docs/product/MODES.md`](../product/MODES.md).
 - **Esto facilita i18n** futuro: todo el texto de usuario en un solo lugar.
 
@@ -432,7 +436,7 @@ tests/e2e/
 
 - **`POST /v1/chat`** (JSON): valida con `ChatRequestSchema` y arma una respuesta canned **según el modo** (copy compartido, §3.3), con `actions[]` (shape `Action`, con `result`) no vacío solo en modos Qwen.
 - **`POST /v1/chat/stream`** (SSE): emite eventos con nombre — varios `event: token` `{ delta }` troceando el texto con delays simulados, y un `event: done` `{ session_id, actions, finish_reason }` al cerrar. En modos Qwen, el `done` lleva `actions` con `result`.
-- Toggle de dev para simular errores: `429` (rate limit), `timeout`, `unavailable`, `overloaded`, y un `event: error` mid-stream.
+- Toggle de dev para simular errores: un turno con `finish_reason: "degraded"` (timeout, unavailable u overloaded llegan así, ver §2.5), un `429` (rate limit) y un `event: error` mid-stream con `code: "stream_error"`.
 
 ### 5.4 Reglas que respeta (de `apps/web/AGENTS.md`)
 
