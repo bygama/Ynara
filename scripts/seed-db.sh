@@ -37,7 +37,7 @@ Opciones:
   --show-password           Imprimir la contraseña generada.
   --credentials-file ARCH   Guardar email + contraseña en ARCH (corta si ya
                             existe), en formato VAR=valor: se carga con
-                            set -a; . ARCH; set +a. Permisos 0600 donde
+                            set -a; . ./ARCH; set +a. Permisos 0600 donde
                             el sistema de archivos lo soporta (en Windows
                             hereda los de la carpeta). Sugerido: exports/,
                             que está en .gitignore.
