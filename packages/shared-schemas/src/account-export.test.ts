@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+
+import { AccountExportSchema } from "./account-export";
+
+// Datos sintéticos: ningún dato real de una persona.
+const ISO = "2026-05-08T09:42:00+00:00";
+const UUID = "0193aaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+function validExport() {
+  return {
+    version: 1,
+    exported_at: ISO,
+    profile: {
+      id: UUID,
+      email: "persona@example.com",
+      display_name: "Persona",
+      is_ephemeral: false,
+      onboarding_completed: true,
+      time_zone: "America/Argentina/Buenos_Aires",
+      retention_sensitive_days: 180,
+      preferences: { interested_modes: ["estudio"] },
+      created_at: ISO,
+      updated_at: ISO,
+    },
+    memory: { version: 1, exported_at: ISO, semantic: [], episodic: [], procedural: [] },
+    sessions: [{ id: UUID, mode: "estudio", started_at: ISO, ended_at: null }],
+    turns: [{ id: UUID, session_id: UUID, role: "user", content: "Hola", seq: 0, created_at: ISO }],
+    events: [
+      {
+        id: UUID,
+        title: "Clase",
+        start_at: ISO,
+        duration_min: 60,
+        mode: "estudio",
+        status: "confirmed",
+        location: null,
+        time_zone: null,
+        all_day: false,
+        recurrence: null,
+      },
+    ],
+    tasks: [{ id: UUID, title: "Leer", status: "pending", scheduled_at: null, duration_min: null }],
+    reminders: [{ id: UUID, text: "Llamar", remind_at: ISO, status: "pending" }],
+    devices: [{ id: UUID, platform: "web", last_seen_at: ISO }],
+  };
+}
+
+describe("AccountExportSchema", () => {
+  it("acepta un export v1 completo", () => {
+    expect(AccountExportSchema.safeParse(validExport()).success).toBe(true);
+  });
+
+  it("acepta un perfil sin email y con preferences libres (UserOut de Pydantic)", () => {
+    const data = validExport();
+    const parsed = AccountExportSchema.safeParse({
+      ...data,
+      profile: { ...data.profile, email: null, preferences: { algo_nuevo: true } },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rechaza algo que no es un export (falta un bloque)", () => {
+    const { devices: _devices, ...withoutDevices } = validExport();
+    expect(AccountExportSchema.safeParse(withoutDevices).success).toBe(false);
+  });
+
+  it("rechaza una versión de formato desconocida", () => {
+    expect(AccountExportSchema.safeParse({ ...validExport(), version: 2 }).success).toBe(false);
+  });
+
+  it("rechaza un bloque con la forma equivocada", () => {
+    expect(AccountExportSchema.safeParse({ ...validExport(), turns: {} }).success).toBe(false);
+    const data = validExport();
+    expect(
+      AccountExportSchema.safeParse({
+        ...data,
+        devices: [{ id: UUID, platform: "smart-tv", last_seen_at: ISO }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rechaza un body que no es JSON de export (p. ej. texto de error)", () => {
+    expect(AccountExportSchema.safeParse("Internal Server Error").success).toBe(false);
+    expect(AccountExportSchema.safeParse(null).success).toBe(false);
+  });
+});
