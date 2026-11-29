@@ -122,14 +122,20 @@ clean:
 	       apps/*/.next apps/*/dist apps/backend/.venv apps/backend/__pycache__ \
 	       .turbo
 
-reset-memory:
-	./scripts/reset-memory.sh
+# Los tres scripts hablan con la API (YNARA_API_URL, default
+# http://localhost:8080). Reset y export toman el token del entorno:
+# YNARA_TOKEN, o YNARA_EMAIL + YNARA_PASSWORD; seed crea su propio
+# usuario. Flags extra con ARGS="...", p.ej.
+# make reset-memory ARGS="--dry-run". Detalle: bash scripts/<script> --help.
 
-seed:
-	./scripts/seed-db.sh
+reset-memory: ## DESTRUCTIVO: borra la memoria del dueño del token (preview + confirmación, solo localhost)
+	bash scripts/reset-memory.sh $(ARGS)
 
-export-user-data:
-	./scripts/export-user-data.sh
+seed: ## Crea un usuario sintético con eventos y recordatorios por la API (solo localhost)
+	bash scripts/seed-db.sh $(ARGS)
+
+export-user-data: ## Exporta la cuenta del dueño del token a exports/*.json (GET /v1/users/me/export; --memory-only para solo memoria)
+	bash scripts/export-user-data.sh $(ARGS)
 
 # ---------- Docker dev ----------
 
