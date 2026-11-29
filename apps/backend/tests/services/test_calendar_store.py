@@ -14,7 +14,7 @@ Cubren:
 from __future__ import annotations
 
 from datetime import datetime
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select
@@ -25,6 +25,7 @@ from app.models.calendar_event import CalendarEvent
 from app.models.user import User
 from app.schemas.calendar_event import EventCreate
 from app.services.calendar import CalendarEventStore
+from tests.ordering_helpers import ids_en_desorden
 
 pytestmark = pytest.mark.integration
 
@@ -193,15 +194,10 @@ async def test_list_events_isolated_by_user(db_session: AsyncSession) -> None:
     assert events == []
 
 
-def _ids_descendentes(n: int) -> list[UUID]:
-    """``n`` UUIDs al azar, de mayor a menor: se insertan al revés del orden esperado."""
-    return sorted((uuid4() for _ in range(n)), reverse=True)
-
-
 async def test_list_all_desempata_por_id_y_pagina_sin_repetir(db_session: AsyncSession) -> None:
     """Eventos a la misma hora: salen por ``id`` y las páginas no saltean ni repiten."""
     user = await _seed_user(db_session)
-    ids = _ids_descendentes(5)
+    ids = ids_en_desorden()
     for event_id in ids:
         db_session.add(
             CalendarEvent(

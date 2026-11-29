@@ -49,6 +49,7 @@ from app.enums import Mode
 from app.main import app
 from app.models.session import ChatSession
 from app.models.user import User
+from tests.ordering_helpers import ids_en_desorden
 
 pytestmark = pytest.mark.integration
 
@@ -480,12 +481,12 @@ async def test_sessions_rate_limit_shared_bucket_across_routes(
 async def test_list_sessions_desempata_por_id(db_session: AsyncSession) -> None:
     """Sesiones con el mismo ``started_at``: salen por ``id`` y paginar no repite.
 
-    Las cinco se insertan en la misma transacción del fixture y con la misma hora
-    explícita, así que empatan; los ids van de mayor a menor (al revés del orden
-    esperado).
+    Las cinco se insertan con la misma hora explícita, así que empatan; los ids van
+    en un orden que no es monótono (ni el de inserción ni un índice leído al revés
+    dan el orden esperado).
     """
     user = await _seed_user(db_session)
-    ids = sorted((uuid.uuid4() for _ in range(5)), reverse=True)
+    ids = ids_en_desorden()
     started = datetime(2026, 6, 22, 10, 0, tzinfo=UTC)
     for session_id in ids:
         db_session.add(

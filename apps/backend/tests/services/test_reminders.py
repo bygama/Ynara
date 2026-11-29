@@ -24,6 +24,7 @@ from app.models.reminder import Reminder
 from app.models.user import User
 from app.schemas.reminder import ReminderCreate
 from app.services.reminders import ReminderStore
+from tests.ordering_helpers import ids_en_desorden
 
 pytestmark = pytest.mark.integration
 
@@ -277,15 +278,10 @@ async def test_delete_reminder_owned_and_isolation(db_session: AsyncSession) -> 
     assert await _count(db_session, owner.id) == 0
 
 
-def _ids_descendentes(n: int) -> list[UUID]:
-    """``n`` UUIDs al azar, de mayor a menor: se insertan al revés del orden esperado."""
-    return sorted((uuid4() for _ in range(n)), reverse=True)
-
-
 async def test_list_all_desempata_por_id_y_pagina_sin_repetir(db_session: AsyncSession) -> None:
     """Recordatorios a la misma hora: salen por ``id`` y las páginas no se pisan."""
     user = await _seed_user(db_session)
-    ids = _ids_descendentes(5)
+    ids = ids_en_desorden()
     for reminder_id in ids:
         db_session.add(
             Reminder(
