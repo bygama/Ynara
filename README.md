@@ -151,8 +151,15 @@ Flujo de desarrollo diario: [`docs/operations/LOCAL-DEV.md`](./docs/operations/L
 | `make migrate-create m="texto"` | Nueva migración Alembic |
 | `make migrate-up` | Aplicar migraciones pendientes |
 | `make migrate-down` | Rollback de la última migración |
-| `make reset-memory` | Borra memoria de un usuario (dev, destructivo) |
-| `make export-user-data` | Exporta memoria + sesiones de un usuario |
+| `make seed` | Crea un usuario sintético con eventos y recordatorios por la API (solo localhost) |
+| `make reset-memory` | **Destructivo**: borra la memoria del dueño del token vía `POST /v1/memory/wipe` (preview + confirmación, solo localhost) |
+| `make export-user-data` | Exporta la cuenta del dueño del token a `exports/` vía `GET /v1/users/me/export` (con `ARGS="--memory-only"`, solo la memoria) |
+
+Los tres hablan con la API: URL en `YNARA_API_URL` (default `http://localhost:8080`).
+Reset y export usan el token de `YNARA_TOKEN` (o `YNARA_EMAIL` + `YNARA_PASSWORD`),
+siempre por entorno, nunca por argumento; seed crea su propio usuario. Flags extra con
+`ARGS="..."`; detalle en `bash scripts/<script> --help` y
+[`scripts/README.md`](./scripts/README.md).
 
 Atajos completos en [`Makefile`](./Makefile).
 
