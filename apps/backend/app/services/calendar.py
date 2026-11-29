@@ -145,19 +145,27 @@ class CalendarEventStore:
     # alta NO idempotente (un usuario que crea explícitamente espera que se cree), y
     # get/update/delete por id con aislamiento por user (sin oráculo de existencia ajena).
 
-    async def list_all(self, *, limit: int, offset: int) -> list[dict[str, object]]:
+    async def list_all(
+        self, *, limit: int | None = None, offset: int = 0
+    ) -> list[dict[str, object]]:
         """Lista TODOS los eventos del usuario (start_at ASC, paginado) para ``GET /v1/events``.
 
         Filtra por ``user_id`` (aislamiento). Distinto de ``list_events`` (ventana de
         tiempo, agente): el CRUD HTTP lista el calendario completo del user.
+
+        ``limit`` ``None`` trae todo en una sola query (lo usa el export completo de la
+        cuenta: paginar con ``offset`` sobre ``start_at``, que no es un orden total, podría
+        saltear o duplicar filas empatadas). El GET pasa siempre su ``limit``/``offset``.
         """
         stmt = (
             select(CalendarEvent)
             .where(CalendarEvent.user_id == self._user_id)
             .order_by(CalendarEvent.start_at.asc())
-            .limit(limit)
-            .offset(offset)
         )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        if offset:
+            stmt = stmt.offset(offset)
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
 

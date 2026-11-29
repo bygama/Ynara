@@ -15,7 +15,8 @@ Operaciones:
   crea explícitamente espera que se cree). ``status`` ``pending``. ``flush``.
 - ``list_window(from_dt, to_dt, *, limit)``: recordatorios en ``[from_dt, to_dt)`` por
   ``remind_at`` ASC — para el tool ``reminder.list`` (cap ``AGENT_LIST_RESULT_LIMIT``).
-- ``list_all(*, limit, offset)``: todos los del user por ``remind_at`` ASC — para el GET.
+- ``list_all(*, limit, offset)``: todos los del user por ``remind_at`` ASC — para el GET
+  (sin ``limit``, todos de una: el export completo de la cuenta).
 - ``update_reminder(id, updates)`` / ``delete_reminder(id)``: edición/borrado por id con
   aislamiento (``None``/``False`` si ajeno/inexistente → 404 sin oráculo).
 
@@ -103,19 +104,27 @@ class ReminderStore:
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
 
-    async def list_all(self, *, limit: int, offset: int) -> list[dict[str, object]]:
+    async def list_all(
+        self, *, limit: int | None = None, offset: int = 0
+    ) -> list[dict[str, object]]:
         """Todos los recordatorios del usuario (``remind_at`` ASC, paginado) — ``GET``.
 
         Filtra por ``user_id`` (aislamiento). Distinto de ``list_window`` (ventana de
         tiempo, tool del agente): el CRUD HTTP lista la cola completa del user.
+
+        ``limit`` ``None`` trae todo en una sola query (lo usa el export completo de la
+        cuenta, mismo criterio que ``CalendarEventStore.list_all``). El GET y la tool
+        pasan siempre su ``limit``/``offset``.
         """
         stmt = (
             select(Reminder)
             .where(Reminder.user_id == self._user_id)
             .order_by(Reminder.remind_at.asc())
-            .limit(limit)
-            .offset(offset)
         )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        if offset:
+            stmt = stmt.offset(offset)
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
 
