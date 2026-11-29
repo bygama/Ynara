@@ -79,8 +79,11 @@ El usuario puede:
   *(pendiente — feature futura con su propia columna en `users` + un endpoint
   dedicado `PATCH /v1/memory/settings`; es distinto de la retención sensible, que
   se configura por `PATCH /v1/users/me`.)*
-- **Exportar.** `GET /v1/memory/export` devuelve JSON estructurado
-  con todo. Script: `scripts/export-user-data.sh`.
+- **Exportar.** `GET /v1/memory/export` devuelve en JSON las tres capas
+  de memoria, descifradas. El export de toda la cuenta (perfil, memoria,
+  sesiones, turnos que todavía no se borraron, agenda, tareas,
+  recordatorios y dispositivos) es `GET /v1/users/me/export`. Script:
+  `scripts/export-user-data.sh`.
 
 ## Audit log
 
