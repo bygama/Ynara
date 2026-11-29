@@ -462,6 +462,7 @@ Invariantes transversales:
     `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence }`.
     `total` es el conteo **completo** de eventos del user. `EventsResponse` vive en
     `app/schemas/calendar_event_api.py` (no sagrado, espeja `EventsResponseSchema` del front).
+  - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`.
 - **POST** `/v1/events` — crea un evento del usuario.
   - Request: `EventCreate = { title: string (min 1), start_at: datetime (ISO+offset), duration_min: int (>0), mode?: Mode|null, location?: string|null, time_zone?: string|null, all_day?: bool (default false), recurrence?: string[]|null }`. `status` **no** se acepta del body (`extra: forbid`): arranca `confirmed` server-side.
   - Response **201**: `CalendarEventOut` del evento creado (`status: "confirmed"`).
@@ -515,6 +516,7 @@ Invariantes transversales:
     `TaskOut = { id, title, status, scheduled_at, duration_min }`. `total` es el conteo
     **completo** de tareas del user. `TasksResponse` vive en
     `app/schemas/task_api.py` (no sagrado, espeja `TasksResponseSchema` del front).
+  - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`.
 - **PATCH** `/v1/tasks/{task_id}` — togglea el `status` de una tarea del usuario.
   - Path param: `task_id: UUID`.
   - Body: `TaskPatch = { status: "pending" | "done" }` (`status` requerido, `extra: forbid`). El front manda el estado **opuesto** al actual (el toggle del check).
