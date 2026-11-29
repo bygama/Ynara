@@ -47,7 +47,8 @@ describe("extractErrorCode", () => {
   it("devuelve undefined con los cuerpos que manda el backend real", () => {
     expect(extractErrorCode({ detail: "demasiados intentos, intente mas tarde" })).toBeUndefined();
     expect(extractErrorCode({ detail: [{ loc: ["body", "text"], msg: "x" }] })).toBeUndefined();
-    // 500 de texto plano: `response.json()` falla y el hook pasa null.
+    // 500 de texto plano cuando el cuerpo llega (mobile, o web same-origin): `response.json()`
+    // falla y el hook pasa null. En web cross-origin ese 500 no trae CORS y cae al catch.
     expect(extractErrorCode(null)).toBeUndefined();
   });
 

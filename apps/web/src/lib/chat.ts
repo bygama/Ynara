@@ -28,9 +28,9 @@ export async function sendChatMessage(req: ChatRequest): Promise<ChatResponse> {
  * respuesta real esto devuelve `undefined`. Solo el mock de MSW arma ese shape.
  * El contrato completo está en `packages/shared-schemas/src/chat-copy.ts`.
  *
- * Compartido entre el path no-streaming (ChatScreen, recibe `ApiError`) y el
- * streaming (`useChatStream`, lee el body JSON del response no-ok), así el
- * mapeo no se duplica divergente.
+ * Hoy solo lo usa el streaming (`useChatStream`, con el body JSON del response
+ * no-ok). Acepta también un `ApiError` para el path no-streaming
+ * (`sendChatMessage`), que `ChatScreen` ya no usa.
  */
 export function extractErrorCode(source: ApiError | unknown): string | undefined {
   const body = source instanceof ApiError ? source.body : source;
