@@ -139,7 +139,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Permisos: **usuario autenticado** (su propio perfil). Tabla `users` (operativa, **no** sagrada); sin migración (columnas existentes).
 - **GET** `/v1/users/me/export` — export JSON versionado de **todo** lo que el backend guarda de la persona.
   - Request: ninguno.
-  - Response 200: `AccountExport = { "version": 1, "exported_at": <iso>, "profile": UserOut, "memory": MemoryExport, "sessions": [{ id, mode, started_at, ended_at }], "turns": [{ id, session_id, role, content, seq, created_at }], "events": CalendarEventOut[], "tasks": TaskOut[], "reminders": ReminderOut[], "devices": [{ id, platform, last_seen_at }] }`. Todas las listas completas, sin paginar. Header `Content-Disposition: attachment; filename="ynara-account-export.json"`. Schema en [`../app/schemas/account_export.py`](../app/schemas/account_export.py); lógica en [`../app/services/account_export.py`](../app/services/account_export.py).
+  - Response 200: `AccountExport = { "version": 1, "exported_at": <iso>, "profile": UserOut, "memory": MemoryExport, "sessions": [{ id, mode, started_at, ended_at }], "turns": [{ id, session_id, role, content, seq, created_at }], "events": CalendarEventOut[], "tasks": TaskOut[], "reminders": ReminderOut[], "devices": [{ id, platform, last_seen_at }] }`. Todas las listas completas, sin paginar. Headers `Content-Disposition: attachment; filename="ynara-account-export.json"` y `Cache-Control: no-store`. Schema en [`../app/schemas/account_export.py`](../app/schemas/account_export.py); lógica en [`../app/services/account_export.py`](../app/services/account_export.py).
   - `memory` es exactamente el mismo `MemoryExport` de `GET /v1/memory/export` (3 capas descifradas, con su propio `version`). Ese endpoint no cambia.
   - `turns`: los turnos crudos **que todavía existan**, descifrados. Se borran al consolidar la sesión o 8 días después de su `ended_at`, así que lo normal es que vengan pocos o ninguno (la sesión sigue apareciendo en `sessions`).
   - Qué **no** viaja: `password_hash` e `is_admin` (no son campos de `UserOut`), el `token` de push de cada dispositivo (es una credencial de envío y un archivo descargable termina en lugares que no controlamos), el `updated_at` de los turnos (marca interna de la consolidación), los `created_at` / `updated_at` de sesiones, eventos, tareas, recordatorios y dispositivos (los `*Out` del wire no los exponen; una versión nueva del formato los puede sumar), `audit_log` (el rastro de auditoría de cada mutación de memoria: operación, capa, modo, tool de origen, si era sensible, fecha y un digest, sin el contenido, que ya viaja en `memory`), `admin_audit` (actividad de un operador en el panel interno, no datos de la persona) y el estado efímero de Redis.
@@ -267,8 +267,9 @@ Invariantes (regla #3 / ADR-007 / ADR-010):
   - Request: ninguno.
   - Response 200: `{ "version": 1, "exported_at": <iso>, "semantic": SemanticMemoryOut[],
     "episodic": EpisodicMemoryOut[], "procedural": ProceduralMemoryOut[] }` (las 3
-    capas **completas**, sin paginar, descifradas). Header
-    `Content-Disposition: attachment; filename="ynara-memory-export.json"`.
+    capas **completas**, sin paginar, descifradas). Headers
+    `Content-Disposition: attachment; filename="ynara-memory-export.json"` y
+    `Cache-Control: no-store` (el cuerpo va descifrado: ningún cache lo guarda).
 - **PATCH** `/v1/memory/{layer}/{ref}` — edita **un** ítem de memoria del usuario.
   - Path: `layer: {semantic, episodic, procedural}`; `ref: UUID` para
     semantic/episodic, `key (str)` para procedural.
@@ -384,7 +385,7 @@ una inexistente (sin oráculo de existencia ajena). Todas las read surfaces son
   - Query: `limit?: int (1..100, default 50)`, `offset?: int (>=0, default 0)`.
   - Response 200: `SessionListPage = { "items": SessionOut[], "total": N }`.
     `items` es la página `limit`/`offset` ordenada por `started_at` **DESC** (la
-    más reciente primero); `total` es el conteo **completo** de sesiones del user
+    más reciente primero; si empatan, por `id`); `total` es el conteo **completo** de sesiones del user
     (no el largo de la página), para paginar. `SessionListPage` vive en
     `app/schemas/session_api.py` (no sagrado, espeja `memory_api.py`).
   - Response 422: `limit` fuera de `[1, 100]` o `offset < 0`.
@@ -453,7 +454,8 @@ Invariantes transversales:
 - `CalendarEventOut` **no** expone `user_id` / `created_at` / `updated_at` (el contrato
   del front no los declara); el fin del bloque es derivado (`start_at + duration_min`).
 
-- **GET** `/v1/events` — lista los eventos del usuario, ordenados por `start_at` **ASC**.
+- **GET** `/v1/events` — lista los eventos del usuario, ordenados por `start_at` **ASC** y,
+  si empatan, por `id` (orden total: paginar con `offset` no saltea ni repite).
   - Request: ninguno (el `user_id` sale del JWT).
   - Response 200: `EventsResponse = { "items": CalendarEventOut[], "total": N }` donde
     `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence }`.
@@ -505,7 +507,7 @@ Invariantes transversales:
   (`scheduled_at + duration_min`). `scheduled_at` / `duration_min` son nullable.
 
 - **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero** y luego por
-  `scheduled_at` **ASC** (las sin horario al final del grupo pending).
+  `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id`.
   - Request: ninguno (el `user_id` sale del JWT).
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde
     `TaskOut = { id, title, status, scheduled_at, duration_min }`. `total` es el conteo
@@ -544,7 +546,8 @@ Invariantes transversales (mismas que `/v1/events`):
 - **`status` server-set**: arranca `pending` en el `POST` (no se acepta del body); el
   `PATCH` sí acepta `status` (cancelar / re-activar).
 
-- **GET** `/v1/reminders` — lista los recordatorios del usuario, ordenados por `remind_at` **ASC**.
+- **GET** `/v1/reminders` — lista los recordatorios del usuario, ordenados por `remind_at` **ASC**
+  y, si empatan, por `id`.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`.
   - Response 200: `RemindersResponse = { "items": ReminderOut[], "total": N }` donde
     `ReminderOut = { id, text, remind_at, status }`. `total` es el conteo completo del user.
