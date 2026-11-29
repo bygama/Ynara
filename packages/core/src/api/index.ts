@@ -5,5 +5,6 @@ export {
   configureApi,
   getBaseUrl,
   notifyUnauthorized,
+  parseRetryAfter,
   tryRefreshSession,
 } from "./client";

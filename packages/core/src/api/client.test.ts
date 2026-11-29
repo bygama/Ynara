@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, configureApi } from "./client";
+import { ApiError, api, configureApi, parseRetryAfter } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -93,5 +93,48 @@ describe("api client — refresh single-flight y 401", () => {
 
     expect(refreshSession).not.toHaveBeenCalled();
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
+describe("api client — headers del error y Retry-After", () => {
+  afterEach(() => {
+    configureApi({
+      baseUrl: "http://localhost:8080",
+      getToken: () => null,
+      refreshSession: undefined,
+      onUnauthorized: undefined,
+      fetchImpl: (input, init) => fetch(input, init),
+    });
+  });
+
+  it("adjunta los headers de la respuesta al ApiError", async () => {
+    configureApi({
+      baseUrl: "http://api.test",
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ detail: "demasiados intentos" }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "3600" },
+        }),
+    });
+
+    const error = await api.get("/v1/users/me/export").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(429);
+    expect((error as ApiError).headers?.get("Retry-After")).toBe("3600");
+  });
+
+  it("un ApiError armado a mano no trae headers", () => {
+    expect(new ApiError(500, null).headers).toBeNull();
+  });
+
+  it("parseRetryAfter entiende segundos y fecha HTTP, y descarta lo demás", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    expect(parseRetryAfter("120", now)).toBe(120);
+    expect(parseRetryAfter(" 3600 ", now)).toBe(3600);
+    expect(parseRetryAfter("Sun, 29 Nov 2026 12:05:00 GMT", now)).toBe(300);
+    expect(parseRetryAfter("Sun, 29 Nov 2026 11:00:00 GMT", now)).toBeNull();
+    expect(parseRetryAfter("0", now)).toBeNull();
+    expect(parseRetryAfter("pronto", now)).toBeNull();
+    expect(parseRetryAfter(null, now)).toBeNull();
   });
 });

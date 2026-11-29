@@ -98,13 +98,38 @@ export function applyAuthHeader(headers: Headers, url: string): void {
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  /**
+   * Headers de la respuesta que falló, o `null` si quien lanzó el error no los
+   * tenía. Ojo cross-origin: el browser solo deja leer los headers
+   * CORS-safelisted y los que el backend lista en `Access-Control-Expose-Headers`.
+   */
+  readonly headers: Headers | null;
 
-  constructor(status: number, body: unknown, message?: string) {
+  constructor(status: number, body: unknown, message?: string, headers?: Headers) {
     super(message ?? `API error ${status}`);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+    this.headers = headers ?? null;
   }
+}
+
+/**
+ * Segundos de espera de un header `Retry-After` (RFC 9110: entero de segundos o
+ * fecha HTTP). `null` si falta, no se entiende o ya pasó: el caller muestra un
+ * mensaje sin plazo en vez de inventar uno.
+ */
+export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return seconds > 0 ? seconds : null;
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) return null;
+  const seconds = Math.ceil((at - now) / 1000);
+  return seconds > 0 ? seconds : null;
 }
 
 type FetchInit = Omit<RequestInit, "body"> & {
@@ -166,7 +191,7 @@ async function request<T>(
   const payload = isJson ? await response.json() : await response.text();
 
   if (!response.ok) {
-    throw new ApiError(response.status, payload);
+    throw new ApiError(response.status, payload, undefined, response.headers);
   }
   return payload as T;
 }
