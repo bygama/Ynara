@@ -104,9 +104,11 @@ agenda, recordatorios). La política de seguridad refleja eso:
 
 El usuario tiene derecho a:
 
-- Exportar todos sus datos: `GET /v1/users/me/export` (perfil, memoria,
+- Exportar sus datos: `GET /v1/users/me/export` (perfil, memoria,
   sesiones, turnos que todavía no se borraron, agenda, tareas,
-  recordatorios y dispositivos, sin credenciales). Solo la memoria:
+  recordatorios y dispositivos, sin credenciales ni el registro de
+  auditoría; qué queda afuera y por qué está en
+  `apps/backend/docs/ENDPOINTS.md`). Solo la memoria:
   `GET /v1/memory/export` (las 3 capas descifradas). Los dos con su propio
   JWT.
 - Borrar todo: `POST /v1/memory/wipe` (con `?dry_run=true` previsualiza el
