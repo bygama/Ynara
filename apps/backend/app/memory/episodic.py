@@ -122,6 +122,10 @@ class EpisodicMemoryStore:
         ``summary`` fila por fila con ``decrypt_for_user`` ANTES de construir el
         ``Out`` strict. NO embeddea (no hay query): es un listado, no una búsqueda.
 
+        Si dos filas empatan en ``created_at`` (las que escribe una misma
+        transacción comparten ``now()``), desempata el ``id`` ASC: el orden es
+        total y paginar con ``offset`` no saltea ni repite filas.
+
         ``limit=None`` (default) trae TODAS las filas del usuario en un solo query
         (lo usa ``GET /v1/memory/export``, que no pagina): evita el ``count()``
         como límite y su TOCTOU (una fila escrita por el worker entre el ``count``
@@ -130,7 +134,7 @@ class EpisodicMemoryStore:
         stmt = (
             select(EpisodicMemory)
             .where(EpisodicMemory.user_id == self._user_id)
-            .order_by(EpisodicMemory.created_at.desc())
+            .order_by(EpisodicMemory.created_at.desc(), EpisodicMemory.id.asc())
             .offset(offset)
         )
         if limit is not None:
