@@ -12,7 +12,7 @@ from __future__ import annotations
 from uuid import UUID, uuid4
 
 # Índices de la lista ordenada en el orden en que se insertan: ni creciente ni
-# decreciente, y ningún par vecino está en su orden final.
+# decreciente, y dos ids insertados seguidos nunca son vecinos en el orden final.
 _INSERT_ORDER = (2, 0, 4, 1, 3)
 
 
