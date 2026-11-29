@@ -130,6 +130,9 @@ def mock_api() -> Iterator[_Mock]:
     finally:
         server.shutdown()
         server.server_close()
+    # Todo request pasó por el curl falso: si el script llamara a otro curl, el
+    # chequeo de argv de _assert_no_leftovers pasaría con el log vacío.
+    assert all(r.headers.get("x-ynara-test-curl") == "1" for r in mock.requests)
 
 
 # Variables del operador que no pueden llegar al script: las de CI y credenciales, y
@@ -151,7 +154,7 @@ _SCRUBBED_ENV = {
 # real. Así los tests ven el argv de curl, que es lo que mostraría `ps`.
 _FAKE_CURL = """#!/usr/bin/env bash
 printf '%s\\n' "$@" >>"$YNARA_TEST_CURL_LOG"
-exec "$YNARA_TEST_REAL_CURL" "$@"
+exec "$YNARA_TEST_REAL_CURL" "$@" --header "X-Ynara-Test-Curl: 1"
 """
 
 
@@ -186,6 +189,8 @@ def _assert_no_leftovers(tmp_path: Path) -> None:
     token nunca va por argv (va por ``--header @archivo``)."""
     assert list((tmp_path / "tmp").glob("ynara-*")) == []
     argv = _curl_argv(tmp_path)
+    # curl solo toma --disable si es el primer argumento.
+    assert argv == "" or argv.startswith("--disable\n")
     assert _TOKEN not in argv
     assert "Authorization" not in argv
 
@@ -202,9 +207,10 @@ def _run(
     env = _env(url=url, tmp_path=tmp_path, token=token)
     env.update(extra_env or {})
     assert _BASH is not None
-    # S603: input fijo, el bash del PATH + un script del repo con args de los tests.
+    path = _SCRIPTS / script if not Path(script).is_absolute() else Path(script)
+    # S603: input fijo, el bash del PATH + un script del repo (o un driver del test).
     proc = subprocess.run(  # noqa: S603
-        [_BASH, (_SCRIPTS / script).as_posix(), *args],
+        [_BASH, path.as_posix(), *args],
         input=stdin,
         capture_output=True,
         text=True,
@@ -449,6 +455,45 @@ def test_reset_en_ci_corta(mock_api: _Mock, tmp_path: Path, ci: str) -> None:
 
 
 # --- URL base (helper compartido) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("url", "noproxy"),
+    [
+        ("http://127.0.0.1:1", True),
+        ("http://localhost:1", True),
+        ("https://api.example.invalid", False),
+    ],
+)
+def test_noproxy_solo_contra_la_maquina_local(url: str, noproxy: bool, tmp_path: Path) -> None:
+    """Un destino remoto va por https y puede necesitar el proxy del entorno; el
+    local nunca. El curl de abajo no sale a la red: anota el argv y responde 200.
+    """
+    offline_curl = tmp_path / "offline-curl"
+    offline_curl.write_text("#!/usr/bin/env bash\nprintf 200\n", encoding="utf-8", newline="\n")
+    offline_curl.chmod(0o755)
+    driver = tmp_path / "driver.sh"
+    driver.write_text(
+        "set -euo pipefail\n"
+        f"source {(_SCRIPTS / 'lib' / 'ynara-api.sh').as_posix()}\n"
+        "ynara_init test\n"
+        "ynara_request GET /v1/health\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    proc = _run(
+        driver.as_posix(),
+        url=url,
+        tmp_path=tmp_path,
+        token=None,
+        extra_env={"YNARA_TEST_REAL_CURL": offline_curl.as_posix()},
+    )
+
+    assert proc.returncode == 0, _output(proc)
+    argv = _curl_argv(tmp_path).splitlines()
+    assert argv[0] == "--disable"
+    assert ("--noproxy" in argv) is noproxy
 
 
 @pytest.mark.parametrize(
