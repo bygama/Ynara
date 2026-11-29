@@ -137,6 +137,16 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
   - Response 422: `retention_sensitive_days` fuera de `30..365`, o `display_name` > 40.
   - Permisos: **usuario autenticado** (su propio perfil). Tabla `users` (operativa, **no** sagrada); sin migración (columnas existentes).
+- **GET** `/v1/users/me/export` — export JSON versionado de **todo** lo que el backend guarda de la persona.
+  - Request: ninguno.
+  - Response 200: `AccountExport = { "version": 1, "exported_at": <iso>, "profile": UserOut, "memory": MemoryExport, "sessions": [{ id, mode, started_at, ended_at }], "turns": [{ id, session_id, role, content, seq, created_at }], "events": CalendarEventOut[], "tasks": TaskOut[], "reminders": ReminderOut[], "devices": [{ id, platform, last_seen_at }] }`. Todas las listas completas, sin paginar. Header `Content-Disposition: attachment; filename="ynara-account-export.json"`. Schema en [`../app/schemas/account_export.py`](../app/schemas/account_export.py); lógica en [`../app/services/account_export.py`](../app/services/account_export.py).
+  - `memory` es exactamente el mismo `MemoryExport` de `GET /v1/memory/export` (3 capas descifradas, con su propio `version`). Ese endpoint no cambia.
+  - `turns`: los turnos crudos **que todavía existan**, descifrados. Se borran al consolidar la sesión o 8 días después de su `ended_at`, así que lo normal es que vengan pocos o ninguno (la sesión sigue apareciendo en `sessions`).
+  - Qué **no** viaja: `password_hash` e `is_admin` (no son campos de `UserOut`), el `token` de push de cada dispositivo (es una credencial de envío y un archivo descargable termina en lugares que no controlamos), el `updated_at` de los turnos (marca interna de la consolidación), los `created_at` / `updated_at` de sesiones, eventos, tareas, recordatorios y dispositivos (los `*Out` del wire no los exponen; una versión nueva del formato los puede sumar), `audit_log` (el rastro de auditoría de cada mutación de memoria: operación, capa, modo, tool de origen, si era sensible, fecha y un digest, sin el contenido, que ya viaja en `memory`), `admin_audit` (actividad de un operador en el panel interno, no datos de la persona) y el estado efímero de Redis.
+  - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
+  - Response 429: **comparte el bucket** de `GET /v1/memory/export` (`MEMORY_EXPORT_MAX_REQUESTS` (5) por `MEMORY_EXPORT_WINDOW_SECONDS` (3600s), por `user_id`): las dos rutas descifran las mismas 3 capas, así que alternarlas no duplica el techo. `Retry-After` con la ventana; chequeado **antes** de tocar la DB; **fail-open** si Redis cae.
+  - Solo lectura: no escribe `audit_log` (el export de memoria tampoco, y `audit_log` registra mutaciones de una capa de memoria) ni commitea. Queda un log con el `user_id` opaco y conteos por bloque (regla #4: nunca contenido).
+  - Permisos: **usuario autenticado**, solo sus propios datos (todo filtra por el `user_id` del JWT).
 
 ## /v1/chat
 
@@ -350,7 +360,9 @@ Invariantes (regla #3 / ADR-007 / ADR-010):
 - Rate limit: dos endpoints están limitados, ambos por `user_id`, con 429 +
   `Retry-After` al cruzar el techo y **fail-open** si Redis cae:
   - `GET /v1/memory/export` (el endpoint más caro): `MEMORY_EXPORT_MAX_REQUESTS` (5)
-    por `MEMORY_EXPORT_WINDOW_SECONDS` (3600s).
+    por `MEMORY_EXPORT_WINDOW_SECONDS` (3600s). La cuota es **compartida** con
+    `GET /v1/users/me/export` (export completo de la cuenta): un export de cualquiera de
+    los dos descuenta del mismo bucket.
   - `POST /v1/memory/wipe` **execute** (la operación destructiva): `MEMORY_WIPE_MAX_REQUESTS`
     (5) por `MEMORY_WIPE_WINDOW_SECONDS` (3600s), vía `check_memory_wipe_rate_limit`
     (`memory.py`). Solo gatea el **execute**: el preview `?dry_run=true` es read-only y
