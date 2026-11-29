@@ -59,7 +59,8 @@ Desde el Makefile: `make seed`, `make reset-memory`,
 ## Convención
 
 - Bash con `set -euo pipefail`.
-- Cualquier acción destructiva pide confirmación interactiva.
+- Cualquier acción destructiva pide confirmación interactiva. Saltearla
+  exige un flag explícito (`--yes`), que contra una API remota no vale.
 - Si es para producción, requiere confirmación humana doble (regla
   #1).
 - Nunca se imprime el body de una respuesta ni contenido del usuario:

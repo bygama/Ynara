@@ -129,6 +129,8 @@ pnpm --filter mobile dev
   `make seed ARGS="--credentials-file exports/demo-credenciales.txt"`
   (sin `--credentials-file` ni `--show-password` la contraseña
   generada no se guarda y no vas a poder loguearte).
+  Para usarlas en reset y export, cargalas en el entorno del shell:
+  `set -a; . exports/demo-credenciales.txt; set +a`.
 - (Opcional) Probar contra un proveedor de IA por API, con datos sintéticos
   hasta cerrar las compuertas de ADR-028: ver
   [`LOCAL-DEV.md`](./LOCAL-DEV.md#probar-contra-un-proveedor-de-ia).

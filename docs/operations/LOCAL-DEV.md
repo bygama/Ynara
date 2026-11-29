@@ -36,6 +36,8 @@ WezTerm, ConEmu).
 - Migraciones: ver `apps/backend/docs/MIGRATIONS.md`.
 - Usuario de demo con datos sintéticos (eventos + recordatorios):
   `make seed ARGS="--credentials-file exports/demo-credenciales.txt"`.
+  Para usarlas en reset y export, cargalas en el entorno del shell:
+  `set -a; . exports/demo-credenciales.txt; set +a`.
 - Reset de memoria local (DESTRUCTIVO, borra la del dueño del token):
   `make reset-memory` (con `ARGS="--dry-run"` solo muestra los
   conteos).
