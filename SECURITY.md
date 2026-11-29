@@ -116,8 +116,10 @@ El usuario tiene derecho a:
 - Pausar la memoria semántica de forma temporal.
 
 > Los scripts `scripts/export-user-data.sh` y `scripts/reset-memory.sh`
-> son **placeholders** (hoy `exit 1` / sin implementar): la superficie real
-> es la API de FastAPI de arriba.
+> envuelven esos mismos endpoints con el JWT del dueño de los datos: el
+> export baja la cuenta (o solo la memoria con `--memory-only`) y el reset
+> sigue el preview, la confirmación y el execute del wipe. No tienen
+> permisos propios ni actúan sobre otra cuenta.
 
 Detalle de implementación en
 [`docs/product/MEMORY.md`](./docs/product/MEMORY.md).
