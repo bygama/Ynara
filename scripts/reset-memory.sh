@@ -13,7 +13,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/ynara-api.sh"
 
 usage() {
   cat <<'EOF'
-Uso: scripts/reset-memory.sh [--dry-run] [--yes] [--allow-remote] [-h|--help]
+Uso: bash scripts/reset-memory.sh [--dry-run] [--yes] [--allow-remote]
+                                  [-h|--help]
 
 DESTRUCTIVO e IRREVERSIBLE. Borra toda la memoria del usuario dueño del
 token (no recibe un user_id: siempre es la cuenta del token).
@@ -41,7 +42,8 @@ Entorno:
   YNARA_EMAIL     Alternativa a YNARA_TOKEN: login con email +
   YNARA_PASSWORD  contraseña. Nunca se pasan por argumento.
 
-Se niega a correr en CI (CI=true) y con ENVIRONMENT=production en el shell
+Se niega a correr en CI (CI con cualquier valor salvo vacío, false o 0) y
+con ENVIRONMENT=production en el shell
 local (esa variable no dice nada del servidor: lo que frena una URL de
 producción es el chequeo de localhost).
 El execute tiene rate-limit por usuario (5 por hora por default).
@@ -79,9 +81,12 @@ done
 
 ynara_init reset-memory
 
-if [ "${CI:-}" = "true" ]; then
-  ynara_die "PROHIBIDO en CI."
-fi
+# Cualquier valor de CI cuenta (GitHub pone true, otros sistemas 1 o yes),
+# salvo vacío, false o 0.
+case "${CI:-}" in
+  "" | false | 0) ;;
+  *) ynara_die "PROHIBIDO en CI." ;;
+esac
 if [ "${ENVIRONMENT:-development}" = "production" ]; then
   ynara_die "PROHIBIDO con ENVIRONMENT=production. Un wipe en producción lo hace el dueño desde la app, o se corre a mano con doble OK humano (regla #1)."
 fi
