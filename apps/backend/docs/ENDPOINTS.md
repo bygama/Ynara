@@ -268,7 +268,8 @@ Invariantes (regla #3 / ADR-007 / ADR-010):
   - Request: ninguno.
   - Response 200: `{ "version": 1, "exported_at": <iso>, "semantic": SemanticMemoryOut[],
     "episodic": EpisodicMemoryOut[], "procedural": ProceduralMemoryOut[] }` (las 3
-    capas **completas**, sin paginar, descifradas). Headers
+    capas **completas**, sin paginar, descifradas), en el mismo orden que
+    `GET /v1/memory`. Headers
     `Content-Disposition: attachment; filename="ynara-memory-export.json"` y
     `Cache-Control: no-store` (el cuerpo va descifrado: ningún cache lo guarda).
 - **PATCH** `/v1/memory/{layer}/{ref}` — edita **un** ítem de memoria del usuario.
