@@ -92,7 +92,8 @@ async def list_sessions(
     - AISLAMIENTO: ``WHERE user_id == current`` en el SELECT y en el COUNT; solo
       las sesiones del user, y ``total`` es el conteo COMPLETO del user (no el
       largo de la pagina) para que el cliente pueda paginar.
-    - Orden ``started_at DESC`` (la mas reciente primero). ``limit`` ∈ ``[1, 100]``
+    - Orden ``started_at DESC`` (la mas reciente primero) y ``id`` ASC para desempatar,
+      asi el ``offset`` no saltea ni repite sesiones. ``limit`` ∈ ``[1, 100]``
       (default 50), ``offset`` ≥ 0: FastAPI devuelve 422 fuera de rango.
     - Solo lectura: un SELECT + un COUNT, sin mutar ni encolar nada.
     - Rate-limit (decision #6): bucket por ``user_id`` compartido con get/close,
@@ -106,7 +107,7 @@ async def list_sessions(
     items_result = await session.execute(
         select(ChatSession)
         .where(ChatSession.user_id == user_id)
-        .order_by(ChatSession.started_at.desc())
+        .order_by(ChatSession.started_at.desc(), ChatSession.id.asc())
         .limit(limit)
         .offset(offset)
     )

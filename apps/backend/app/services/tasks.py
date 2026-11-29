@@ -106,7 +106,9 @@ class TaskStore:
         Filtra por ``user_id`` (aislamiento). Orden sensato para el dashboard "Hoy":
         las pendientes arriba (lo que falta hacer), y dentro de cada grupo por
         ``scheduled_at`` ASC (la próxima primero; las sin horario al final, porque
-        ``NULL`` ordena último con ``nulls_last``). Read-only (no muta nada).
+        ``NULL`` ordena último con ``nulls_last``). El último criterio, ``id`` ASC, hace
+        el orden total: todas las tareas sin horario empatan, y sin él el ``offset``
+        podía saltear o repetir alguna. Read-only (no muta nada).
 
         ``limit`` es un tope opcional de filas. ``None`` (default) preserva el
         comportamiento sin tope. La superficie del agente (``AgentListTasksTool``)
@@ -127,6 +129,7 @@ class TaskStore:
                 # valor pending para que el bool ordene pending=False primero.
                 (Task.status != TaskStatus.PENDING),
                 Task.scheduled_at.asc().nulls_last(),
+                Task.id.asc(),
             )
         )
         if limit is not None:
