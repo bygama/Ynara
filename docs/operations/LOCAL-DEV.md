@@ -34,8 +34,17 @@ WezTerm, ConEmu).
 ## Trabajar con la DB
 
 - Migraciones: ver `apps/backend/docs/MIGRATIONS.md`.
-- Reset de memoria local (DESTRUCTIVO):
-  `make reset-memory`.
+- Usuario de demo con datos sintéticos (eventos + recordatorios):
+  `make seed ARGS="--credentials-file exports/demo-credenciales.txt"`.
+- Reset de memoria local (DESTRUCTIVO, borra la del dueño del token):
+  `make reset-memory` (con `ARGS="--dry-run"` solo muestra los
+  conteos).
+- Export de la cuenta a `exports/`: `make export-user-data` (con
+  `ARGS="--memory-only"`, solo la memoria).
+- Los tres hablan con la API (`make dev-backend` levantado). Reset y
+  export necesitan `YNARA_TOKEN`, o `YNARA_EMAIL` + `YNARA_PASSWORD`,
+  exportadas en el entorno. Detalle en
+  [`scripts/README.md`](../../scripts/README.md).
 
 ## IA en desarrollo: fake por default
 

@@ -7,14 +7,54 @@ revisión.
 
 - `init.sh` — bootstrap inicial del proyecto (crea `.env` desde
   example, valida dependencias del sistema).
-- `seed-db.sh` — siembra datos de prueba en la DB local (Supabase
-  en MVP).
+- `seed-db.sh` — crea un usuario **sintético**
+  (`demo+<timestamp>@example.com`, contraseña generada al azar que
+  cumple la política de registro) y le carga datos de prueba por la API:
+  onboarding, 3 eventos y 2 recordatorios. No siembra tareas (la API no
+  tiene alta manual; las crea el agente desde el chat). Con
+  `--with-memory` el onboarding siembra también memoria. La contraseña no
+  se imprime salvo `--show-password`, o se guarda con
+  `--credentials-file`. Solo corre contra localhost salvo
+  `--allow-remote`.
 - `reset-memory.sh` — **DESTRUCTIVO**. Borra toda la memoria del
-  usuario que se le indique. Pide confirmación.
-- `export-user-data.sh` — exporta toda la memoria + sesiones de un
-  usuario a JSON.
+  usuario dueño del token con el flujo real de `POST /v1/memory/wipe`:
+  preview con los conteos, confirmación escribiendo `borrar` y execute
+  con los `expected_*` del preview (si la memoria cambió en el medio, la
+  API da 409 y no borra nada). `--dry-run` solo muestra los conteos;
+  `--yes` saltea la pregunta (sin TTY y sin `--yes`, corta). Se niega a
+  correr en CI, con `ENVIRONMENT=production` o contra una URL que no sea
+  localhost (salvo `--allow-remote`). Contra una API remota no acepta
+  `--yes`: hay que escribir `borrar <host>` en una terminal.
+- `export-user-data.sh` — exporta, descifrada, la cuenta del usuario
+  dueño del token vía `GET /v1/users/me/export` a
+  `exports/account-<user_id>-<fecha>.json`, o solo la memoria vía
+  `GET /v1/memory/export` con `--memory-only`
+  (`exports/memory-<user_id>-<fecha>.json`). También `-o ARCHIVO`.
+  `exports/` está en `.gitignore`; el archivo nace con permisos 0600
+  donde el sistema de archivos lo soporta (en Windows hereda los de la
+  carpeta). Los dos exports comparten el rate-limit por usuario.
 - `ynara-doctor.sh` — validaciones pre-PR (doctor 10/10); corre antes
   de abrir cualquier PR.
+- `lib/ynara-api.sh` — helpers compartidos de los tres scripts de API
+  (URL, login, requests con curl, lectura de campos planos del JSON). Se
+  carga con `source`.
+
+## Configuración de los scripts de API
+
+Todo por variables de entorno, nunca por argumento (así no queda en el
+historial del shell ni en la lista de procesos):
+
+| Variable | Para qué |
+| --- | --- |
+| `YNARA_API_URL` | URL base de la API, sin `?` ni `#`. Default `http://localhost:8080` (`make dev-backend`). Si no es local, tiene que ser `https://`. |
+| `YNARA_TOKEN` | Access token (Bearer) del usuario. Tiene prioridad sobre el login. |
+| `YNARA_EMAIL` + `YNARA_PASSWORD` | Alternativa a `YNARA_TOKEN`: el script hace login con `POST /v1/auth/token`. |
+
+`seed-db.sh` no usa token: crea su propio usuario. Ninguno lee `.env`.
+
+Requisitos: `bash` y `curl` (sin `jq`). Cada script tiene `--help`.
+Desde el Makefile: `make seed`, `make reset-memory`,
+`make export-user-data`, con flags en `ARGS="..."`.
 
 ## Convención
 
@@ -22,3 +62,5 @@ revisión.
 - Cualquier acción destructiva pide confirmación interactiva.
 - Si es para producción, requiere confirmación humana doble (regla
   #1).
+- Nunca se imprime el body de una respuesta ni contenido del usuario:
+  los mensajes llevan solo status HTTP, ids opacos y conteos (regla #4).
