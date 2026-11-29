@@ -307,6 +307,31 @@ describe("TuView — descargar todos mis datos", () => {
     expect(await screen.findByText("Tus datos se descargaron.")).toBeInTheDocument();
   });
 
+  it("después de una descarga se puede volver a pedir", async () => {
+    renderTuView();
+    clickDownload();
+    expect(await screen.findByText("Tus datos se descargaron.")).toBeInTheDocument();
+
+    clickDownload();
+    await waitFor(() => expect(accountExport.mutateAsync).toHaveBeenCalledTimes(2));
+  });
+
+  it("después de un error se puede volver a pedir", async () => {
+    accountExport.mutateAsync = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(500, null))
+      .mockResolvedValueOnce({ parsed: {}, raw });
+    renderTuView();
+    clickDownload();
+    expect(
+      await screen.findByText("No se pudieron descargar tus datos. Intentá de nuevo."),
+    ).toBeInTheDocument();
+
+    clickDownload();
+    expect(await screen.findByText("Tus datos se descargaron.")).toBeInTheDocument();
+    expect(accountExport.mutateAsync).toHaveBeenCalledTimes(2);
+  });
+
   it("mientras está en vuelo muestra el pendiente y no vuelve a pedir", () => {
     accountExport.isPending = true;
     renderTuView();
