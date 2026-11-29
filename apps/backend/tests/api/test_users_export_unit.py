@@ -196,9 +196,13 @@ def _patch_service(
     monkeypatch.setattr(mod.AccountExportService, "_session_ids_with_turns", _with_turns)
 
 
-async def _get_export(
-    db: MagicMock, *, headers: dict[str, str] | None, store: InMemoryTokenStore | None = None
-) -> httpx.Response:
+async def _get_paths(
+    db: MagicMock,
+    paths: list[str],
+    *,
+    headers: dict[str, str] | None,
+    store: InMemoryTokenStore | None = None,
+) -> list[httpx.Response]:
     async def _override_db() -> AsyncIterator[MagicMock]:
         yield db
 
@@ -210,9 +214,16 @@ async def _get_export(
     try:
         transport = ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            return await client.get("/v1/users/me/export", headers=headers or {})
+            return [await client.get(path, headers=headers or {}) for path in paths]
     finally:
         app.dependency_overrides.clear()
+
+
+async def _get_export(
+    db: MagicMock, *, headers: dict[str, str] | None, store: InMemoryTokenStore | None = None
+) -> httpx.Response:
+    [resp] = await _get_paths(db, ["/v1/users/me/export"], headers=headers, store=store)
+    return resp
 
 
 def _db_with_user(user: User | None) -> MagicMock:
@@ -318,27 +329,53 @@ def _ratelimit_settings(*, export_max: int) -> Settings:
     )
 
 
+_MEMORY_EXPORT = "/v1/memory/export"
+_ACCOUNT_EXPORT = "/v1/users/me/export"
+
+
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "paths",
+    [[_MEMORY_EXPORT, _ACCOUNT_EXPORT], [_ACCOUNT_EXPORT, _MEMORY_EXPORT]],
+    ids=["memoria-y-despues-cuenta", "cuenta-y-despues-memoria"],
+)
 async def test_export_comparte_cuota_con_export_de_memoria(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, paths: list[str]
 ) -> None:
-    """Un export de memoria consume la cuota: el de la cuenta da 429 sin tocar la DB."""
-    monkeypatch.setattr(
-        "app.core.ratelimit.get_settings", lambda: _ratelimit_settings(export_max=1)
-    )
-    monkeypatch.setattr("app.api.v1.users.get_settings", lambda: _ratelimit_settings(export_max=1))
+    """Con cuota 1, la primera ruta la gasta y la otra da 429, en las dos direcciones.
+
+    Las dos rutas pasan por HTTP: si una de las dos dejara de usar el bucket del
+    export de memoria, la segunda request daría 200.
+    """
+    settings = _ratelimit_settings(export_max=1)
+    for target in ("app.core.ratelimit", "app.api.v1.users", "app.api.v1.memory"):
+        monkeypatch.setattr(f"{target}.get_settings", lambda: settings)
+    monkeypatch.setattr("app.api.v1.memory.MemoryService", _FakeMemoryService)
     user_id = uuid.uuid4()
+    _patch_service(monkeypatch, user_id=user_id, session_id=uuid.uuid4())
     store = InMemoryTokenStore()
-    # Gasta la única request de la ventana por el bucket del export de memoria.
-    from app.core.ratelimit import check_memory_export_rate_limit
 
-    assert await check_memory_export_rate_limit(store, user_id=str(user_id)) is True
+    first, second = await _get_paths(
+        _db_with_user(_user(user_id)), paths, headers=_bearer(user_id), store=store
+    )
 
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.headers.get("Retry-After") == "3600"
+
+
+@pytest.mark.asyncio
+async def test_export_sin_cuota_no_toca_la_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El 429 sale antes de leer nada: ni el perfil."""
+    settings = _ratelimit_settings(export_max=0)
+    for target in ("app.core.ratelimit", "app.api.v1.users"):
+        monkeypatch.setattr(f"{target}.get_settings", lambda: settings)
+    user_id = uuid.uuid4()
     db = _db_with_user(_user(user_id))
-    resp = await _get_export(db, headers=_bearer(user_id), store=store)
+
+    resp = await _get_export(db, headers=_bearer(user_id), store=InMemoryTokenStore())
 
     assert resp.status_code == 429
-    assert resp.headers.get("Retry-After") == "3600"
     db.get.assert_not_awaited()
 
 
@@ -458,3 +495,20 @@ async def test_queries_propias_filtran_por_el_user_del_jwt(method: str) -> None:
     where = stmt.whereclause.compile(dialect=postgresql.dialect())
     assert ".user_id = " in str(where)
     assert list(where.params.values()) == [user_id]
+
+
+async def test_sesiones_de_la_mas_vieja_a_la_mas_nueva() -> None:
+    """El orden de ``turns`` sigue al de ``sessions``: los dos dependen de este ORDER BY."""
+    session = _RecordingSession()
+    service = account_export_module.AccountExportService(
+        session,  # type: ignore[arg-type]
+        uuid.uuid4(),
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+    )
+
+    await service._list_sessions()
+
+    [stmt] = session.statements
+    sql = str(stmt.compile(dialect=postgresql.dialect()))
+    assert sql.endswith("ORDER BY sessions.started_at ASC, sessions.id ASC")
