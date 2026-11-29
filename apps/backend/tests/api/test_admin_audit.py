@@ -26,6 +26,7 @@ from app.enums import AuditOperation, LlmModel, MemoryLayer, Mode
 from app.main import app
 from app.models.audit import AuditLog
 from app.models.user import User
+from tests.ordering_helpers import ids_en_desorden
 
 pytestmark = pytest.mark.integration
 
@@ -151,3 +152,46 @@ async def test_admin_audit_filters_by_origin_model_id(db_session: AsyncSession) 
         assert by_id[str(rows["viejo"].id)]["origin_model"] == LlmModel.QWEN.value
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_admin_audit_desempata_por_id_y_pagina_sin_repetir(
+    db_session: AsyncSession,
+) -> None:
+    """Filas de la misma transacción comparten ``created_at``: salen por ``id``.
+
+    Un ``origin_model_id`` propio del test aísla las cinco filas de cualquier otra.
+    """
+    admin = await _seed_admin(db_session)
+    model_id = f"test/orden-{uuid.uuid4()}"
+    ids = ids_en_desorden()
+    for row_id in ids:
+        db_session.add(
+            AuditLog(
+                id=row_id,
+                user_id=admin.id,
+                operation=AuditOperation.WRITE,
+                target_layer=MemoryLayer.SEMANTIC,
+                record_hash=_RECORD_HASH,
+                sensitive=False,
+                origin_model_id=model_id,
+            )
+        )
+        await db_session.flush()
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            pages = [
+                await client.get(
+                    "/v1/admin/audit",
+                    headers=_bearer(admin.id),
+                    params={"origin_model_id": model_id, "limit": 2, "offset": offset},
+                )
+                for offset in (0, 2, 4)
+            ]
+    finally:
+        app.dependency_overrides.clear()
+
+    assert all(p.status_code == 200 for p in pages)
+    got = [uuid.UUID(it["id"]) for p in pages for it in p.json()["items"]]
+    assert got == sorted(ids)

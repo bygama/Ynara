@@ -1,11 +1,14 @@
 """Orden total de los listados paginados, sin DB (UNIT).
 
-``GET /v1/events``, ``/v1/tasks``, ``/v1/reminders`` y ``/v1/sessions`` paginan con
-``limit``/``offset``. Si el ``ORDER BY`` no es total (dos filas empatan en la hora), la
-DB puede devolver las empatadas en cualquier orden en cada request, y una página
-siguiente saltea o repite una fila. Los tests de integración lo prueban con filas
-empatadas en Postgres; estos corren en el run default y miran el SQL compilado: el
-último criterio tiene que ser el ``id``.
+``GET /v1/events``, ``/v1/tasks``, ``/v1/reminders``, ``/v1/sessions`` y
+``/v1/admin/audit`` paginan con ``limit``/``offset``. Si el ``ORDER BY`` no es total
+(dos filas empatan en la hora), la DB puede devolver las empatadas en cualquier orden
+en cada request, y una página siguiente saltea o repite una fila. Los tests de
+integración lo prueban con filas empatadas en Postgres; estos corren en el run default
+y miran el SQL compilado: el último criterio tiene que ser el ``id``.
+
+La sesión es un doble que solo registra el statement: no simula filas ni
+reemplaza a la DB en ningún comportamiento (eso lo prueban los de integración).
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from sqlalchemy.dialects import postgresql
 from app.core.deps import get_db
 from app.core.security import create_access_token
 from app.main import app
+from app.services.admin_metrics import AdminMetricsService
 from app.services.calendar import CalendarEventStore
 from app.services.reminders import ReminderStore
 from app.services.tasks import TaskStore
@@ -32,6 +36,7 @@ def _fake_session() -> MagicMock:
     """Una ``AsyncSession`` doble: ``execute`` registra el statement y no trae filas."""
     result = MagicMock()
     result.scalars.return_value.all.return_value = []
+    result.all.return_value = []
     session = MagicMock()
     session.execute = AsyncMock(return_value=result)
     session.scalar = AsyncMock(return_value=0)
@@ -90,3 +95,20 @@ async def test_sesiones_desempatan_por_id() -> None:
 
     assert resp.status_code == 200
     assert _order_by(session) == "sessions.started_at DESC, sessions.id ASC"
+
+
+@pytest.mark.asyncio
+async def test_audit_de_admin_desempata_por_id() -> None:
+    """``GET /v1/admin/audit``: el más reciente primero y, si empatan, por ``id``."""
+    session = _fake_session()
+    await AdminMetricsService(session).audit(
+        range_id="7d",
+        operation=None,
+        target_layer=None,
+        origin_mode=None,
+        origin_model_id=None,
+        sensitive=None,
+        limit=2,
+        offset=2,
+    )
+    assert _order_by(session) == "audit_log.created_at DESC, audit_log.id ASC"
