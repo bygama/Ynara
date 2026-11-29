@@ -12,7 +12,9 @@
  * - 401/404/409/429 llegan como `{"detail": "<texto>"}` y el 422 como
  *   `{"detail": [...]}`, el shape de FastAPI, sin clave `error`.
  * - ModelNotServedError (deploy roto) y cualquier bug no anticipado dan un
- *   500 de texto plano, sin JSON.
+ *   500 de texto plano, sin JSON. Ese 500 sale sin headers de CORS, asi que
+ *   en web el fetch probablemente rechaza como error de red; en mobile llega
+ *   y el json() falla.
  * - El evento SSE `error` siempre trae code "stream_error". El cliente suma
  *   "stream_parse_error" cuando el stream no parsea.
  *
