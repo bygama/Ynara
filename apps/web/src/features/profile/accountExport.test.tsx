@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { useAccountExport } from "./api";
-import { accountExportErrorMessage } from "./download";
+import { accountExportErrorMessage, CONTRACT_ERROR_MESSAGE } from "./download";
 import { buildAccountExport } from "./mocks";
 
 /**
@@ -103,6 +103,11 @@ describe("accountExportErrorMessage", () => {
     expect(accountExportErrorMessage(rateLimited("pronto"))).toBe(
       "Hubo varias descargas hace poco. Probá de nuevo en un rato.",
     );
+  });
+
+  it("si la respuesta no pasa el mirror no invita a reintentar", () => {
+    expect(accountExportErrorMessage(new ZodError([]))).toBe(CONTRACT_ERROR_MESSAGE);
+    expect(CONTRACT_ERROR_MESSAGE).not.toMatch(/intentá de nuevo/i);
   });
 
   it("cualquier otro error da el mensaje genérico", () => {
