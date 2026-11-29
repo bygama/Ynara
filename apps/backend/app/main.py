@@ -93,7 +93,7 @@ class SecurityHeadersMiddleware:
     Limitación conocida y ACEPTADA: un 500 NO MANEJADO lo genera el
     ``ServerErrorMiddleware`` de Starlette, que está POR FUERA de los
     user-middlewares (este incluido), así que ese 500 crudo NO lleva estos headers.
-    Se acepta el gap porque (a) un 500 es un JSON genérico sin contenido del usuario
+    Se acepta el gap porque (a) un 500 es un texto plano genérico sin contenido del usuario
     sniffable/embebible, y (b) cubrirlo exigiría envolver por fuera del
     ``ServerErrorMiddleware`` o un handler de ``Exception`` que podría interferir con
     la captura de Sentry (``before_send``, regla #4) — riesgo que no compensa el bajo
