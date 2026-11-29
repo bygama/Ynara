@@ -89,6 +89,13 @@ servicios sin ella. Sin `CLOUDFLARE_TUNNEL_TOKEN`, por ejemplo,
 `cloudflared` arranca con el token vacío y se corta el túnel. Y una
 variable exportada le gana al `.env`.
 
+Los broker URLs de `apps/backend/.env` usan `${REDIS_PASSWORD}`. Después
+de mover las variables, confirmar que se siguen completando con la pass;
+el comando cuenta las URLs sin pass y no muestra valores:
+```sh
+docker compose -f infra/docker/docker-compose.yml config | grep -cE 'redis://:(@|\$\{)'   # tiene que dar 0
+```
+
 `BACKEND_IMAGE_TAG` es el tag de la imagen de `api`, `worker` y `beat`;
 sin setear, cae en `latest`. Durante el deploy, el SHA nuevo se exporta
 en la shell y recién se escribe en `infra/docker/.env` cuando la

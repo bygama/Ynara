@@ -19,8 +19,9 @@ El `redis` del `docker-compose.yml` corre con `--requirepass` (defensa en
 profundidad: no se expone a internet, pero exige credencial igual). Para que el
 stack levante hay que setear **dos** lugares de forma consistente:
 
-1. **`REDIS_PASSWORD`** en el entorno de compose (la VPS o un `.env` junto al
-   compose). Si falta, el servicio `redis` no arranca (`:?` lo exige).
+1. **`REDIS_PASSWORD`** en `infra/docker/.env`, el `.env` junto al compose
+   (ver "Deploy" en `docs/operations/DEPLOY.md`). Si falta, el servicio
+   `redis` no arranca (`:?` lo exige).
 2. Los **broker URLs** en `apps/backend/.env`, incluyendo la pass:
 
    ```sh
@@ -61,9 +62,9 @@ política del backend: la red del compose no filtra la salida.
 ## Concurrencia del worker de Celery
 
 `CELERY_CONCURRENCY` fija los procesos del worker, con 2 por default. Igual
-que `REDIS_PASSWORD`, va en el entorno de compose (la VPS o un `.env` junto
-al compose) y no en `apps/backend/.env`, porque compose la interpola en el
-`command` del worker.
+que `REDIS_PASSWORD`, va en `infra/docker/.env`, el `.env` junto al compose,
+y no en `apps/backend/.env`, porque compose la interpola en el `command`
+del worker.
 
 El techo lo pone la cuota del proveedor de IA: cada proceso consolida en
 paralelo y le pega al proveedor, y por encima de la cuota llegan 429 que
