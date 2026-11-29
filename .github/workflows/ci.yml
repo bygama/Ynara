@@ -13,6 +13,11 @@ on:
       # La imagen de producción y el compose tienen tests de contrato en
       # apps/backend/tests/core: un cambio ahí también corre esta CI.
       - 'infra/docker/**'
+      # Los scripts que hablan con la API se prueban en apps/backend/tests/scripts.
+      - 'scripts/lib/**'
+      - 'scripts/export-user-data.sh'
+      - 'scripts/reset-memory.sh'
+      - 'scripts/seed-db.sh'
       - '.github/workflows/ci.yml'
       # El mismo test compara la versión de uv con la de este workflow.
       - '.github/workflows/ci-docs-catalog.yml'
@@ -23,6 +28,11 @@ on:
       # La imagen de producción y el compose tienen tests de contrato en
       # apps/backend/tests/core: un cambio ahí también corre esta CI.
       - 'infra/docker/**'
+      # Los scripts que hablan con la API se prueban en apps/backend/tests/scripts.
+      - 'scripts/lib/**'
+      - 'scripts/export-user-data.sh'
+      - 'scripts/reset-memory.sh'
+      - 'scripts/seed-db.sh'
       - '.github/workflows/ci.yml'
       # El mismo test compara la versión de uv con la de este workflow.
       - '.github/workflows/ci-docs-catalog.yml'
