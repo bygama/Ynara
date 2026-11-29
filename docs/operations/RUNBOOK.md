@@ -349,10 +349,20 @@ Si muestra otro tag, frenar y volver al paso 4 del deploy.
    muestra solo el puerto de `DATABASE_URL`:
    ```sh
    docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api sh -c 'test -z "$TEST_DATABASE_URL" && echo "sin TEST_DATABASE_URL" || echo "TEST_DATABASE_URL definida: frenar"'
-   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run python -c 'import os; from urllib.parse import urlsplit; u = os.environ.get("DATABASE_URL", ""); print("puerto", urlsplit(u).port or 5432) if u else print("DATABASE_URL vacía: frenar")'
+   docker compose -f infra/docker/docker-compose.yml run --rm --no-deps api uv run python -c '
+   import os
+   from urllib.parse import urlsplit
+   u = os.environ.get("DATABASE_URL", "")
+   try:
+       port = urlsplit(u).port or 5432
+   except ValueError:
+       port = None
+   print(f"puerto {port}" if u and port else "DATABASE_URL vacía o mal formada: frenar")
+   '
    ```
    El puerto sale de la URL como lo lee la app (`app/core/deps.py`); sin
-   puerto en la URL, es el 5432. Tiene que ser el session pooler de
+   puerto en la URL, es el 5432. Una URL mal formada no se muestra: el
+   error de Python podría traer un pedazo de la contraseña. Tiene que ser el session pooler de
    Supabase (5432), la conexión del MVP. Con el transaction pooler
    (6543), frenar: la app desactiva la caché de
    prepared statements de asyncpg (`app/core/deps.py`), que ese pooler
