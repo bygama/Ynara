@@ -125,7 +125,10 @@ pnpm --filter mobile dev
 
 ## Próximos pasos
 
-- Crear el primer usuario de prueba: `make seed`.
+- Crear el primer usuario de prueba:
+  `make seed ARGS="--credentials-file exports/demo-credenciales.txt"`
+  (sin `--credentials-file` ni `--show-password` la contraseña
+  generada no se guarda y no vas a poder loguearte).
 - (Opcional) Probar contra un proveedor de IA por API, con datos sintéticos
   hasta cerrar las compuertas de ADR-028: ver
   [`LOCAL-DEV.md`](./LOCAL-DEV.md#probar-contra-un-proveedor-de-ia).
