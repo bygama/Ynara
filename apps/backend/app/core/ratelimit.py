@@ -296,6 +296,9 @@ async def check_memory_export_rate_limit(store: TokenStore, *, user_id: str) -> 
     legítimo. Chequea + incrementa en una sola op. fail-open: si Redis cae,
     ``incr_with_ttl`` => 0 => permite (baseline sin freno).
 
+    Lo comparten ``GET /v1/memory/export`` y ``GET /v1/users/me/export``: las dos
+    descifran las mismas 3 capas, así que alternarlas no duplica el techo.
+
     El ``user_id`` es un UUID opaco (no PII directa): va crudo en la key, sin
     hashear (ver ``_memory_export_counter_key``).
     """

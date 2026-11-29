@@ -201,9 +201,11 @@ class AccountExportService:
         """Los turnos vivos, descifrados, en el orden de las sesiones y por ``seq``.
 
         ``ordered_session_ids`` fija el orden (el de ``_list_sessions``). Una sesión con
-        turnos que no esté en esa lista no puede existir (ambas queries filtran por el
-        mismo ``user_id`` y el FK cascadea), pero igual se agrega al final para no
-        perder datos si las dos lecturas se cruzan con un alta concurrente.
+        turnos que no esté en esa lista no debería aparecer: las dos queries filtran
+        por el mismo ``user_id`` y la app crea cada turno en una sesión del mismo user.
+        La DB no lo garantiza (los FKs de ``user_id`` y ``session_id`` son
+        independientes), así que si aparece, o si las dos lecturas se cruzan con un
+        alta concurrente, se agrega al final para no perder datos.
         """
         with_turns = await self._session_ids_with_turns()
         if not with_turns:
