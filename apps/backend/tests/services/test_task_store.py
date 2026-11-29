@@ -257,3 +257,24 @@ async def test_set_status_other_users_task_returns_none(db_session: AsyncSession
     persisted = await db_session.get(Task, created["id"])
     assert persisted is not None
     assert persisted.status == TaskStatus.PENDING
+
+
+def _ids_descendentes(n: int) -> list[UUID]:
+    """``n`` UUIDs al azar, de mayor a menor: se insertan al revés del orden esperado."""
+    return sorted((uuid4() for _ in range(n)), reverse=True)
+
+
+async def test_list_tasks_desempata_por_id_y_pagina_sin_repetir(db_session: AsyncSession) -> None:
+    """Tareas pendientes sin horario (todas empatan): salen por ``id``, sin repetir."""
+    user = await _seed_user(db_session)
+    ids = _ids_descendentes(5)
+    for task_id in ids:
+        db_session.add(
+            Task(id=task_id, user_id=user.id, title="Sin hora", status=TaskStatus.PENDING)
+        )
+        await db_session.flush()
+    store = TaskStore(db_session, user.id)
+
+    pages = [await store.list_tasks(limit=2, offset=offset) for offset in (0, 2, 4)]
+
+    assert [UUID(str(t["id"])) for page in pages for t in page] == sorted(ids)

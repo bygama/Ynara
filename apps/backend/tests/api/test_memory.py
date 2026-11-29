@@ -435,6 +435,7 @@ async def test_export_only_own_versioned_attachment(db_session: AsyncSession) ->
         assert (
             resp.headers["content-disposition"] == 'attachment; filename="ynara-memory-export.json"'
         )
+        assert resp.headers["cache-control"] == "no-store"
         body = resp.json()
         assert body["version"] == 1
         assert "exported_at" in body

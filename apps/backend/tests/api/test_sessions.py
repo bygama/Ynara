@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -474,3 +475,34 @@ async def test_sessions_rate_limit_shared_bucket_across_routes(
         assert r3.status_code == 429
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_list_sessions_desempata_por_id(db_session: AsyncSession) -> None:
+    """Sesiones con el mismo ``started_at``: salen por ``id`` y paginar no repite.
+
+    Las cinco se insertan en la misma transacción del fixture y con la misma hora
+    explícita, así que empatan; los ids van de mayor a menor (al revés del orden
+    esperado).
+    """
+    user = await _seed_user(db_session)
+    ids = sorted((uuid.uuid4() for _ in range(5)), reverse=True)
+    started = datetime(2026, 6, 22, 10, 0, tzinfo=UTC)
+    for session_id in ids:
+        db_session.add(
+            ChatSession(id=session_id, user_id=user.id, mode=Mode.VIDA, started_at=started)
+        )
+        await db_session.flush()
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            pages = [
+                await client.get(f"/v1/sessions?limit=2&offset={offset}", headers=_bearer(user.id))
+                for offset in (0, 2, 4)
+            ]
+    finally:
+        app.dependency_overrides.clear()
+
+    assert all(p.status_code == 200 for p in pages)
+    got = [uuid.UUID(it["id"]) for p in pages for it in p.json()["items"]]
+    assert got == sorted(ids)

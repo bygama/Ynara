@@ -151,6 +151,8 @@ async def test_export_trae_todo_lo_del_user(db_session: AsyncSession) -> None:
 
     assert resp.status_code == 200
     assert resp.headers["content-disposition"] == 'attachment; filename="ynara-account-export.json"'
+    assert resp.headers["cache-control"] == "no-store"
+    assert memory_resp.headers["cache-control"] == "no-store"
     # El bloque memory es el mismo contrato que GET /v1/memory/export (sin la hora).
     assert memory_resp.status_code == 200
     account_memory = {k: v for k, v in resp.json()["memory"].items() if k != "exported_at"}

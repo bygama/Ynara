@@ -275,3 +275,30 @@ async def test_delete_reminder_owned_and_isolation(db_session: AsyncSession) -> 
         await ReminderStore(db_session, owner.id).delete_reminder(UUID(str(created["id"]))) is True
     )
     assert await _count(db_session, owner.id) == 0
+
+
+def _ids_descendentes(n: int) -> list[UUID]:
+    """``n`` UUIDs al azar, de mayor a menor: se insertan al revés del orden esperado."""
+    return sorted((uuid4() for _ in range(n)), reverse=True)
+
+
+async def test_list_all_desempata_por_id_y_pagina_sin_repetir(db_session: AsyncSession) -> None:
+    """Recordatorios a la misma hora: salen por ``id`` y las páginas no se pisan."""
+    user = await _seed_user(db_session)
+    ids = _ids_descendentes(5)
+    for reminder_id in ids:
+        db_session.add(
+            Reminder(
+                id=reminder_id,
+                user_id=user.id,
+                text="Empatado",
+                remind_at=_dt("2026-06-22T10:00:00+00:00"),
+                status=ReminderStatus.PENDING,
+            )
+        )
+        await db_session.flush()
+    store = ReminderStore(db_session, user.id)
+
+    pages = [await store.list_all(limit=2, offset=offset) for offset in (0, 2, 4)]
+
+    assert [UUID(str(r["id"])) for page in pages for r in page] == sorted(ids)
