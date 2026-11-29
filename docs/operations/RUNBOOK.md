@@ -380,12 +380,16 @@ Si muestra otro tag, frenar y volver al paso 4 del deploy.
    para que un `pg_dump` que falla no termine con salida 0 y un backup
    vacío:
    ```sh
-   set -o pipefail
-   export GPG_TTY=$(tty)   # para que gpg pida la passphrase por SSH
-   F=backup-pre-migracion-$(date +%F-%H%M).sql.gz.gpg
-   pg_dump "$DATABASE_URL" | gzip | gpg --symmetric --cipher-algo AES256 -o "$F" && echo "backup ok: $F" || { echo "backup falló"; rm -f "$F"; }
+   (
+     set -o pipefail
+     export GPG_TTY=$(tty)   # para que gpg pida la passphrase por SSH
+     F=backup-pre-migracion-$(date +%F-%H%M).sql.gz.gpg
+     pg_dump "$DATABASE_URL" | gzip | gpg --symmetric --cipher-algo AES256 -o "$F" && echo "backup ok: $F" || { echo "backup falló"; rm -f "$F"; }
+   )
    ```
-   Seguir solo si imprime `backup ok`. `$DATABASE_URL` va en formato libpq
+   Pegar el bloque entero: corre en una subshell, así `pipefail` vale
+   para el pipe aunque la shell no lo tenga activo. Seguir solo si
+   imprime `backup ok`. `$DATABASE_URL` va en formato libpq
    (`postgresql://`, sin `+asyncpg`). La URL con la contraseña se ve en
    `ps` mientras corre: en una máquina compartida, pasar la contraseña por
    `~/.pgpass` y sacarla de la URL. La passphrase de `gpg` no se guarda
