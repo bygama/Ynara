@@ -29,6 +29,7 @@ import pytest
 
 from app.api.v1.admin.playground import _PLAYGROUND_DEFAULT_SYSTEM
 from app.enums import Mode
+from app.llm.crisis import CAS_LINE_FREE, CAS_LINE_NATIONAL, EMERGENCY_MEDICAL, EMERGENCY_POLICE
 from app.llm.memory_engine import _EXTRACTION_SYSTEM, _SUMMARY_SYSTEM
 from app.llm.prompts import load_prompt
 from app.llm.prompts.bienestar import SYSTEM_PROMPT as BIENESTAR_PROMPT
@@ -38,6 +39,7 @@ from app.llm.prompts.loader import _MODE_PROMPTS
 from app.llm.prompts.memoria import SYSTEM_PROMPT as MEMORIA_PROMPT
 from app.llm.prompts.productividad import SYSTEM_PROMPT as PRODUCTIVIDAD_PROMPT
 from app.llm.prompts.shared import (
+    CRISIS_FRAGMENT,
     IDENTITY_FRAGMENT,
     SAFETY_FRAGMENT,
     VOICE_FRAGMENT,
@@ -103,11 +105,21 @@ def test_load_prompt_returns_non_empty_string(mode: Mode) -> None:
 
 @pytest.mark.parametrize("mode", list(Mode))
 def test_prompt_includes_shared_fragments(mode: Mode) -> None:
-    """Todo prompt antepone identidad + voz + seguridad."""
+    """Todo prompt antepone identidad + voz + seguridad + crisis."""
     prompt = load_prompt(mode)
     assert IDENTITY_FRAGMENT in prompt
     assert VOICE_FRAGMENT in prompt
     assert SAFETY_FRAGMENT in prompt
+    assert CRISIS_FRAGMENT in prompt
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_every_prompt_carries_the_crisis_lines(mode: Mode) -> None:
+    """Segunda capa del protocolo: las mismas líneas que la respuesta fija, en los 5 modos."""
+    normalized = " ".join(load_prompt(mode).split())
+    assert "protocolo de crisis" in normalized.lower()
+    for line in (CAS_LINE_FREE, CAS_LINE_NATIONAL, EMERGENCY_MEDICAL, EMERGENCY_POLICE):
+        assert line in normalized
 
 
 @pytest.mark.parametrize("mode", list(Mode))
