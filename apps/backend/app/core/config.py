@@ -133,6 +133,11 @@ class Settings(BaseSettings):
     # Rate-limit del register, por IP (el email aun no existe). Mas laxo.
     auth_register_max_attempts: int = Field(10, alias="AUTH_REGISTER_MAX_ATTEMPTS")
     auth_register_window_seconds: int = Field(3600, alias="AUTH_REGISTER_WINDOW_SECONDS")
+    # Beta cerrada: el register exige un código de invitación con cupo (tabla
+    # ``invite_codes``). Prendido por default a propósito: un deploy al que le falte la
+    # variable no abre el registro. Se apaga con ``AUTH_INVITE_REQUIRED=false`` en dev y
+    # en la suite de tests (``tests/conftest.py``); apagado, el código se ignora.
+    auth_invite_required: bool = Field(True, alias="AUTH_INVITE_REQUIRED")
     # Rate-limit de /auth/refresh, por (ip, sub). El refresh es rotacion legitima
     # frecuente (mobile que reconecta), asi que es MAS permisivo que el login: la
     # rama benign-retry del grace ya absorbe los reenvios sanos, este freno es solo
