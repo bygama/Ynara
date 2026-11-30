@@ -40,7 +40,7 @@
 
 ```
 app/
-├── main.py            # entrypoint FastAPI (logging, lifespan, CORS, headers de seguridad, X-Request-ID, 14 routers v1, scrubbing de validación)
+├── main.py            # entrypoint FastAPI (logging, lifespan, CORS, headers de seguridad, X-Request-ID, 15 routers v1, clientes de voz en el lifespan, scrubbing de validación)
 ├── enums.py           # StrEnums cross-domain (Mode, MemoryLayer, LlmModel, AuditOperation, TurnRole, EventStatus, TaskStatus, DevicePlatform, ReminderStatus)
 ├── core/
 │   ├── config.py      # Settings (pydantic-settings); get_settings() cacheado y lazy. LLM_BACKEND (fake|api), LLM_PROVIDERS y las credenciales LLM_API_KEY_<NAME> (SecretStr); EMBEDDING_BACKEND (fake|api) con EMBEDDING_BASE_URL, EMBEDDING_API_KEY (SecretStr), EMBEDDING_MODEL, EMBEDDING_BATCH_SIZE y EMBEDDING_TIMEOUT_S; production no arranca con el LLM o el embedder fake, sin proveedores o sin una credencial
@@ -49,14 +49,16 @@ app/
 │   ├── db_guard.py    # guard anti-prod en lifespan: aborta el boot si DATABASE_URL apunta a Supabase prod sin opt-in
 │   ├── deps.py        # engine async LAZY (get_engine/get_sessionmaker cacheados, no module-level) + get_db (AsyncSession por request); dispose en el shutdown del lifespan
 │   ├── logging_setup.py  # configure_logging(): logs en JSON de una línea con request_id, nivel del logger `app` por LOG_LEVEL, idempotente bajo gunicorn/uvicorn; saca el query string del access log y del handshake de WebSocket — regla #4
-│   ├── observability.py  # init_sentry() con before_send que scrubea PII (cuerpo, headers auth, user, extras) — regla #4
+│   ├── observability.py  # init_sentry() con before_send que scrubea PII (cuerpo, headers auth, user, extras), sin variables locales ni bodies de request (include_local_variables=False, max_request_body_size="never") — regla #4
 │   ├── paths.py       # resolución de rutas del repo (raíz, ynara.config.json) sin hardcodear cwd
-│   ├── ratelimit.py   # rate-limit fail-open para login/register/refresh/chat/export, memory-wipe (`memory:ratelimit:wipe:`, solo el execute), borrado de cuenta (`users:ratelimit:delete:`, cada intento) y sessions (`sessions:ratelimit:read:`, bucket único list/get/close) (contadores Redis vía TokenStore)
+│   ├── ratelimit.py   # rate-limit fail-open para login/register/refresh/chat/export, memory-wipe (`memory:ratelimit:wipe:`, solo el execute), borrado de cuenta (`users:ratelimit:delete:`, cada intento) y sessions (`sessions:ratelimit:read:`, bucket único list/get/close) y voz (`voice:ratelimit:{stt,tts}:`, un bucket por sentido) (contadores Redis vía TokenStore)
 │   ├── request_id.py  # RequestIdMiddleware (ASGI puro): X-Request-ID entrante validado o generado, en un contextvar y en la respuesta
 │   ├── security.py    # JWT/hashing — implementado con PyJWT + bcrypt directo (ADR-015, no python-jose/passlib): create_access_token, verify_access_token, hash_password, verify_password
 │   ├── token_store.py # blocklist de jti + revocación por familia (sid) y por usuario (sub, borrado de cuenta) + contadores genéricos; Protocol + RedisTokenStore + InMemoryTokenStore (tests)
+│   ├── voice_providers.py  # validación de la config de voz (ADR-029): backends por sentido, URL base, fail-fast de production sin `fake` y con la config del proveedor elegido
+│   ├── voice_quota.py # cuotas DIARIAS de voz por usuario (segundos de STT, caracteres de TTS) en Redis vía TokenStore, día cortado a la medianoche de Buenos Aires, fail-open
 │   └── urls.py        # validated_base_url(): URL base de un proveedor de IA (https; http solo contra la propia máquina), la usan Settings y los clientes de providers/
-├── api/v1/            # routers, un archivo por dominio (health, auth, chat, sessions, events, tasks, reminders, devices, today, memory, modes, users) + subpaquete admin/ (metrics, playground); privados _http.py / _sessions.py
+├── api/v1/            # routers, un archivo por dominio (health, auth, chat, sessions, events, tasks, reminders, devices, today, memory, modes, onboarding, users, voice) + subpaquete admin/ (metrics, playground); privados _http.py / _sessions.py
 ├── models/            # SQLAlchemy 2 (user, session, conversation_turn, calendar_event, task, reminder, device_token, admin_audit, memory 🔴, audit 🔴) — base.py: mixins UUIDPK/Timestamp
 ├── schemas/           # Pydantic v2 mirror de models + payloads de API (*_api.py: envelopes de presentación)
 ├── services/          # lógica de negocio SIN framework, deps por argumento: auth, chat, memory, admin_metrics, notifications (push noop) + stores de dominio operativo (calendar.py: CalendarEventStore; tasks.py: TaskStore; reminders.py: ReminderStore; devices.py: DeviceTokenStore; ≠ Celery). Agenda/Tareas/Recordatorios son dominios ordinarios → layer-split acá (ADR-011 D1), no feature-packages
@@ -106,7 +108,10 @@ llm/
 │   │   ├── _wire.py          # mensajes, tools y respuestas en el formato de Chat Completions
 │   │   ├── _stream.py        # SSE de Chat Completions → CompletionChunk
 │   │   ├── _think.py         # separa el razonamiento inline (<think>) del texto, también en streaming; un <think> a mitad del texto que no cierra queda como texto
-│   │   └── _tool_names.py    # nombres de tools `.` ↔ `__` (la API no acepta puntos), también en streaming
+│   │   ├── _tool_names.py    # nombres de tools `.` ↔ `__` (la API no acepta puntos), también en streaming
+│   │   ├── voice_openai.py   # OpenAISpeechToText (/audio/transcriptions, multipart) + OpenAITextToSpeech (/audio/speech, MP3 en streaming; sin instructions con tts-1/tts-1-hd) — ADR-029
+│   │   ├── voice_elevenlabs.py # ElevenLabsSpeechToText (/speech-to-text, tag_audio_events=false) + ElevenLabsTextToSpeech (/text-to-speech/{voice_id}/stream) con xi-api-key — ADR-029
+│   │   └── _voice.py         # helpers de voz: multipart del audio, texto y segundos de la transcripción, apertura del stream de audio (solo un 2xx con body es audio)
 │   ├── parsers.py     # OpenAIToolCallParser (parse + accumulate de tool calls OpenAI)
 │   ├── fakes.py       # FakeLlmClient (tests, sin red)
 │   ├── circuit.py     # CircuitBreaker (stdlib, sin libs); would_allow() consulta sin consumir la prueba HALF_OPEN
@@ -114,7 +119,8 @@ llm/
 │   ├── resilient.py   # ResilientClient: retry+backoff → respaldo → respuesta degradada; rechazo del proveedor (credencial, 4xx propio) sin reintento, 429 largo o sin Retry-After al respaldo, breaker solo por caídas; stream con respaldo antes del primer chunk; con degrade=False (workers) levanta en vez de degradar: el rechazo si todos los candidatos rechazaron, LlmTransientError si no
 │   ├── _resilience.py # política del ResilientClient: qué se reintenta o pasa al respaldo, la espera de un 429 con margen en el presupuesto (RetryPolicy) y el breaker de cada candidato (BreakerTally)
 │   ├── embedding.py   # Protocol EmbeddingClient + FakeEmbeddingClient determinista (dev y CI); el cliente real es providers/embeddings.py
-│   ├── factory.py     # build_llm_client(): fake por default o, con LLM_BACKEND=api, un cliente por proveedor según su protocol (OpenAICompatClient o AnthropicClient) detrás del ResilientClient (check_resilience_budget verifica el presupuesto con el timeout de cada entrada); build_embedder(): FakeEmbeddingClient por default o, con EMBEDDING_BACKEND=api, ApiEmbeddingClient; build_reranker(): siempre el FakeReranker passthrough (RERANKER_PASSTHROUGH, sin settings)
+│   ├── voice.py       # Protocols SpeechToText / TextToSpeech, Transcription, SpeechStream (cierre idempotente), allowlist de tipos de audio y los fakes deterministas (ADR-029)
+│   ├── factory.py     # build_llm_client(): fake por default o, con LLM_BACKEND=api, un cliente por proveedor según su protocol (OpenAICompatClient o AnthropicClient) detrás del ResilientClient (check_resilience_budget verifica el presupuesto con el timeout de cada entrada); build_embedder(): FakeEmbeddingClient por default o, con EMBEDDING_BACKEND=api, ApiEmbeddingClient; build_reranker(): siempre el FakeReranker passthrough (RERANKER_PASSTHROUGH, sin settings); build_voice_clients(): STT y TTS por VOICE_STT_BACKEND / VOICE_TTS_BACKEND (off, fake, openai, elevenlabs) con un httpx.AsyncClient compartido solo si hay proveedor real
 │   └── reranker.py    # Protocol Reranker + FakeReranker passthrough, el reranker de todos los entornos (ADR-028 D5); RERANKER_PASSTHROUGH es el nombre con que se reporta
 ├── prompts/           # shared.py (identidad/voz/seguridad) + loader.py (load_prompt(mode)) + 1 SYSTEM_PROMPT por modo
 ├── tools/             # base.py (Tool Protocol, to_spec, tool_error, IsoDatetime) + registry.py (default_registry: stubs playground) + agent_registry.py (_AGENT_TOOL_BUILDERS: vía prod ADR-022) + calendar.py + task.py + reminder.py + memory.py

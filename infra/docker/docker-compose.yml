@@ -18,16 +18,20 @@ services:
     container_name: ynara-api
     restart: unless-stopped
     # Config y credenciales del backend, incluidas las de IA (LLM_PROVIDERS,
-    # LLM_API_KEY_<NAME> y EMBEDDING_*), entran solo por env_file: nunca inline
-    # en `environment:` ni en este archivo (regla #2). worker y beat usan el mismo.
+    # LLM_API_KEY_<NAME>, EMBEDDING_* y VOICE_*), entran solo por env_file: nunca
+    # inline en `environment:` ni en este archivo (regla #2). worker y beat usan
+    # el mismo y validan la misma config al arrancar: en production
+    # VOICE_STT_BACKEND y VOICE_TTS_BACKEND tienen que estar seteados (a un
+    # proveedor o a `off`) o no levanta ninguno de los tres.
     env_file:
       - ../../apps/backend/.env
     depends_on:
       - redis
-    # Salida a internet: los proveedores de IA configurados (LLM_PROVIDERS y
-    # EMBEDDING_BASE_URL, regla #4b), la DB de Supabase y Sentry si SENTRY_DSN
-    # está seteado. Es política del backend, no un filtro del compose: la red
-    # `ynara` no restringe la salida.
+    # Salida a internet: los proveedores de IA configurados (LLM_PROVIDERS,
+    # EMBEDDING_BASE_URL y, si la voz no está en `off`, VOICE_OPENAI_BASE_URL o
+    # VOICE_ELEVENLABS_BASE_URL; regla #4b), la DB de Supabase y Sentry si
+    # SENTRY_DSN está seteado. Es política del backend, no un filtro del
+    # compose: la red `ynara` no restringe la salida.
     networks:
       - ynara
     # Solo expuesto a Cloudflared, no a internet

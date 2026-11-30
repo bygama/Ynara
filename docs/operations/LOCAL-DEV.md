@@ -73,7 +73,11 @@ que no son voz. Para probar con un proveedor, cada sentido por su lado:
 `openai` (con `VOICE_OPENAI_API_KEY`) o `elevenlabs` (con
 `VOICE_ELEVENLABS_API_KEY` y, para la síntesis, `VOICE_ELEVENLABS_VOICE_ID`);
 `off` apaga ese sentido. Rigen las mismas reglas de datos que para la IA:
-solo audio sintético hasta cerrar las compuertas de ADR-028.
+solo audio sintético hasta cerrar las compuertas de ADR-028. Las cuotas
+diarias (`VOICE_DAILY_AUDIO_SECONDS`, `VOICE_DAILY_SPEECH_CHARS`) también
+corren en local: si probando se llega al tope, el endpoint responde 429
+`voice_quota_exceeded` hasta la medianoche; para seguir, subirlas en el
+`.env` o borrar las keys `voice:quota:*` del Redis local.
 
 ## Probar contra un proveedor de IA
 
