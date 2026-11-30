@@ -1,5 +1,5 @@
 import type { AccountExport, ApiErrorBody, UserOut } from "@ynara/shared-schemas";
-import { UserUpdateSchema } from "@ynara/shared-schemas";
+import { AccountDeleteRequestSchema, UserUpdateSchema } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
 import { buildEvents } from "@/features/agenda/mocks";
 import { buildMemoryList } from "@/features/memory/mocks";
@@ -139,4 +139,15 @@ export const profileHandlers = [
       },
     }),
   ),
+
+  // `DELETE /v1/users/me` — borrado de la cuenta. El mock no tiene contraseñas: acepta
+  // cualquiera no vacía (204) y da 422 con un body inválido, como el backend. No borra
+  // los stores de demo (son privados de cada feature); el front igual cierra la sesión.
+  http.delete(apiUrl("/v1/users/me"), async ({ request }) => {
+    const json = await request.json().catch(() => null);
+    if (!AccountDeleteRequestSchema.safeParse(json).success) {
+      return errorResponse({ error: "validation", detail: "body inválido" }, 422);
+    }
+    return new HttpResponse(null, { status: 204 });
+  }),
 ];
