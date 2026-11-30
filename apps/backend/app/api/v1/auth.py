@@ -52,7 +52,7 @@ neutraliza con un exception handler de validación montado en ``app/main.py``
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
@@ -236,16 +236,29 @@ async def token(
 
 
 @router.post("/auth/refresh", response_model=TokenOut, status_code=status.HTTP_200_OK)
-async def refresh(body: RefreshRequest, store: TokenStoreDep, request: Request) -> TokenOut:
+async def refresh(
+    body: RefreshRequest, session: DbSession, store: TokenStoreDep, request: Request
+) -> TokenOut:
     """Rota un refresh token: devuelve access + refresh nuevos. 200, 401 o 429.
 
     El refresh es **single-use** con **reuse-detection a nivel familia (sid)**,
     retry-safe (item 1 de #142). Ramas:
 
-    0. **familia revocada:** si el ``sid`` del refresh ya fue revocado (logout-de-
-       sesión o un breach previo), NO rota -> 401. ``/refresh`` no pasa por
-       ``get_current_claims``, así que este chequeo es explícito (de lo contrario un
-       logout no mataría el refresh que no se mandó en el body).
+    0. **familia o usuario revocados:** si el ``sid`` del refresh ya fue revocado
+       (logout-de-sesión o un breach previo) o su ``sub`` tiene la marca de
+       ``revoke_user`` (cuenta borrada con ``DELETE /v1/users/me``), NO rota -> 401.
+       Ambas marcas salen de un solo ``MGET`` (``auth_status`` con ``jti=None``).
+       ``/refresh`` no pasa por ``get_current_claims``, así que este chequeo es
+       explícito (de lo contrario un logout no mataría el refresh que no se mandó en
+       el body).
+
+    0-bis. **identidad caduca:** si el ``sub`` ya no tiene fila en ``users`` (cuenta
+       borrada), NO rota -> el mismo 401 uniforme. Es la segunda barrera para cuando
+       Redis está caído (fail-open: la marca de la rama 0 no se escribió o no se pudo
+       leer). Es una lectura por PK, ANTES del gate atómico: el ``jti`` viejo no se
+       consume (no hay ``revoke_if_absent``), igual que en la rama 0. Sin esto, cada
+       rotación traía un ``exp`` nuevo y las sesiones de una cuenta borrada se
+       renovaban sin fin. Un ``sub`` que no es un UUID cae al mismo 401.
 
     1. **first-use (camino feliz):** el gate atómico ``revoke_if_absent`` (SET NX
        EX, cierra el TOCTOU de rotaciones concurrentes) blocklistea el ``jti`` viejo
@@ -304,13 +317,30 @@ async def refresh(body: RefreshRequest, store: TokenStoreDep, request: Request) 
     if not await check_refresh_rate_limit(store, ip=_client_ip(request), sub=sub):
         raise too_many_requests(settings.auth_refresh_window_seconds)
 
-    # --- RAMA 0: familia ya revocada (logout-de-sesión o breach previo) ---
+    # --- RAMA 0: familia o usuario ya revocados (logout, breach o cuenta borrada) ---
     # /refresh NO pasa por get_current_claims, así que el family-check del access
     # no lo cubre: lo hacemos explícito acá. Un refresh cuya familia murió NO rota
-    # (si no, un logout no mataría el refresh que no fue al body). Se chequea ANTES
-    # del gate atómico para que una familia muerta jamás re-mintee. fail-open: si
-    # Redis cae, is_family_revoked devuelve False -> se cae al baseline (rota igual).
-    if sid is not None and await store.is_family_revoked(sid):
+    # (si no, un logout no mataría el refresh que no fue al body), y tampoco uno cuyo
+    # sub fue revocado por DELETE /v1/users/me. Las dos marcas van en el MISMO MGET
+    # (auth_status); el jti va como None a propósito: su blocklist es el gate de las
+    # ramas 1-3 y leerlo acá cambiaría la reuse-detection. Se chequea ANTES del gate
+    # atómico para que una familia muerta jamás re-mintee. fail-open: si Redis cae,
+    # auth_status devuelve todo False -> se cae al baseline (la rama 0-bis igual frena
+    # a una cuenta borrada).
+    _, family_revoked, user_revoked = await store.auth_status(None, sid, str(sub))
+    if family_revoked or user_revoked:
+        raise _unauthorized()
+
+    # --- RAMA 0-bis: identidad caduca (cuenta borrada desde otra sesión) ---
+    # /refresh no lee la DB en ningún otro punto: sin esta lectura por PK, una sesión
+    # de una cuenta borrada rotaría para siempre. Va ANTES del gate atómico para no
+    # consumir el jti viejo (mismo criterio que la rama 0). 401 uniforme, sin oráculo:
+    # el que llega acá ya presentó un refresh firmado para ese sub.
+    try:
+        user_id = UUID(str(sub))
+    except ValueError as exc:
+        raise _unauthorized() from exc
+    if await session.get(User, user_id) is None:
         raise _unauthorized()
 
     # --- RAMA 1: first-use (gate atómico gana el claim) ---
