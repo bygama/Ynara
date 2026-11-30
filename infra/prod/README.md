@@ -48,15 +48,28 @@ el compose (regla #2):
   cada proveedor en `LLM_API_KEY_<NAME>`.
 - `EMBEDDING_BACKEND=api`, `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY` y
   `EMBEDDING_MODEL`.
+- Voz ([ADR-029](../../docs/architecture/adrs/ADR-029-voz-por-api.md)):
+  `VOICE_STT_BACKEND` y `VOICE_TTS_BACKEND`, **los dos seteados** en
+  production, cada uno a un proveedor (`openai` o `elevenlabs`, con su
+  credencial `VOICE_OPENAI_API_KEY` / `VOICE_ELEVENLABS_API_KEY` y, para el
+  TTS de ElevenLabs, `VOICE_ELEVENLABS_VOICE_ID`) o a `off` para apagar ese
+  sentido. El default es `fake` y en production no arranca. Los topes de
+  gasto por usuario son `VOICE_DAILY_AUDIO_SECONDS` y
+  `VOICE_DAILY_SPEECH_CHARS` (ver [`DEPLOY.md`](../../docs/operations/DEPLOY.md)).
 
 Las URL base van por https. Con `ENVIRONMENT=production` el backend no
 arranca si el LLM o los embeddings quedan en `fake`, si `LLM_PROVIDERS`
 está vacía o si falta alguna de esas variables o credenciales (ADR-028
-D7). El detalle de cada variable está en
+D7), ni si la voz queda en `fake` o le falta la config del proveedor
+elegido (ADR-029). `api`, `worker` y `beat` leen el mismo `env_file` y
+validan la config al arrancar, así que las `VOICE_*` tienen que estar bien
+para que levanten los tres, aunque solo `api` atienda la voz. El detalle de cada variable está en
 [`apps/backend/.env.example`](../../apps/backend/.env.example).
 
 La salida a internet de `api` y `worker` va a esos proveedores (regla
-#4b), a la DB de Supabase y a Sentry si `SENTRY_DSN` está seteado. Es
+#4b), a la DB de Supabase y a Sentry si `SENTRY_DSN` está seteado. `api`
+sale además al proveedor de voz elegido (`VOICE_OPENAI_BASE_URL` o
+`VOICE_ELEVENLABS_BASE_URL`) si algún sentido no está en `off`. Es
 política del backend: la red del compose no filtra la salida.
 
 ## Concurrencia del worker de Celery

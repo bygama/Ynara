@@ -82,6 +82,13 @@ Copiar `.env.example` a `.env` (gitignored). Críticas:
 | `EMBEDDING_BASE_URL` | URL base de la API del proveedor de embeddings, con el `/v1` (https). |
 | `EMBEDDING_API_KEY` | Credencial del proveedor de embeddings. Secreto, igual que las `LLM_API_KEY_<NAME>`. |
 | `EMBEDDING_MODEL` | Id del modelo en el proveedor (default `BAAI/bge-m3`); tiene que dar vectores de 1024 dimensiones (ADR-028 D4). |
+| `VOICE_STT_BACKEND` / `VOICE_TTS_BACKEND` | Voz por API (ADR-029), cada sentido por su lado: `off` (503 `voice_disabled`), `fake` (default, sin red), `openai` o `elevenlabs`. Production exige setear los dos, a un proveedor o a `off`. |
+| `VOICE_OPENAI_API_KEY` / `VOICE_ELEVENLABS_API_KEY` | Credencial del proveedor de voz elegido. Secreto, igual que las `LLM_API_KEY_<NAME>`. |
+| `VOICE_OPENAI_*` / `VOICE_ELEVENLABS_*` | URL base, modelos de STT y TTS, voz (`VOICE_OPENAI_TTS_VOICE`, `VOICE_ELEVENLABS_VOICE_ID`, obligatorio con el TTS de ElevenLabs) e instrucciones de estilo del TTS de OpenAI (no se mandan con `tts-1` / `tts-1-hd`). |
+| `VOICE_LANGUAGE`, `VOICE_MAX_AUDIO_BYTES`, `VOICE_MAX_SPEECH_CHARS`, `VOICE_TIMEOUT_S` | Idioma del audio (`es`), tope del audio entrante (10 MiB), tope del texto a sintetizar (2000, hasta 4096) y timeout de red por operación (30s). |
+| `VOICE_REQUEST_DEADLINE_S` | Plazo total de un request de voz (60s): subida del audio (408), llamada al STT y espera de los headers del TTS (504). |
+| `VOICE_{STT,TTS}_{MAX_REQUESTS,WINDOW_SECONDS}` | Rate-limit por usuario y por sentido (30 por 60s). fail-open si Redis cae. |
+| `VOICE_DAILY_AUDIO_SECONDS` / `VOICE_DAILY_SPEECH_CHARS` | Cuota diaria por usuario (1800 s de audio, informados por el proveedor o estimados a 16 kbit/s; 20000 caracteres), con corte a la medianoche de Buenos Aires; al llegar, 429 `voice_quota_exceeded`. fail-open si Redis cae. |
 | `TEST_DATABASE_URL` | Solo tests de integración — DB **dedicada**, nunca prod. |
 | `MEMORY_ENCRYPTION_MASTER_KEY` | Cifrado de memoria (implementado, ADR-007 D3). |
 

@@ -197,9 +197,14 @@ corto:
   `VOICE_ELEVENLABS_VOICE_ID` (más `VOICE_ELEVENLABS_BASE_URL`,
   `VOICE_ELEVENLABS_STT_MODEL`, `VOICE_ELEVENLABS_TTS_MODEL`). Compartidas:
   `VOICE_LANGUAGE` (`es`), `VOICE_MAX_AUDIO_BYTES` (10 MiB),
-  `VOICE_MAX_SPEECH_CHARS` (2000, hasta 4096), `VOICE_TIMEOUT_S` (30) y el
-  rate-limit `VOICE_{STT,TTS}_{MAX_REQUESTS,WINDOW_SECONDS}`. El backend
-  sale a la API del proveedor de voz elegido, además de los de IA.
+  `VOICE_MAX_SPEECH_CHARS` (2000, hasta 4096), `VOICE_TIMEOUT_S` (30), el
+  plazo total por request `VOICE_REQUEST_DEADLINE_S` (60), el rate-limit
+  `VOICE_{STT,TTS}_{MAX_REQUESTS,WINDOW_SECONDS}` y las cuotas diarias por
+  usuario `VOICE_DAILY_AUDIO_SECONDS` (1800) y `VOICE_DAILY_SPEECH_CHARS`
+  (20000), que son el techo del gasto de voz por persona y por día. El
+  backend sale a la API del proveedor de voz elegido, además de los de IA.
+  `api`, `worker` y `beat` leen el mismo `apps/backend/.env`, así que los
+  tres validan las `VOICE_*` al arrancar.
 
 Las credenciales son secretos (regla #2): viven solo en el entorno de la
 VPS, nunca en el repo, en `ynara.config.json` ni en el `environment:` del

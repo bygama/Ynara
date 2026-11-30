@@ -481,6 +481,15 @@ qué falta y nunca muestra un valor:
   del proveedor elegido o, con el TTS de ElevenLabs,
   `VOICE_ELEVENLABS_VOICE_ID`).
 
+Voz en marcha: muchos 429 `voice_quota_exceeded` en los logs de acceso
+(líneas `voice call: ... outcome=quota_exceeded`) son personas que llegaron al
+tope diario (`VOICE_DAILY_AUDIO_SECONDS`, `VOICE_DAILY_SPEECH_CHARS`); se
+liberan solos a la medianoche de Buenos Aires. Si el tope quedó corto,
+subirlo en `apps/backend/.env` y recrear `api`. Muchos `outcome=deadline`
+(504) o `outcome=upload_timeout` (408) apuntan a un proveedor lento o a
+subidas lentas: ver `VOICE_REQUEST_DEADLINE_S` antes de tocar
+`VOICE_TIMEOUT_S`.
+
 Un `.env` de antes de ADR-028 tampoco arranca: `LLM_BACKEND=vllm` y
 `EMBEDDING_BACKEND=vllm` ya no son valores válidos (`LLM_SERVING` y las
 `RERANKER_*` se ignoran). Corregir `apps/backend/.env` con

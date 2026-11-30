@@ -59,8 +59,8 @@ consolidación). Sin archivos de audio en disco, en la base ni en logs.
 
 La regla #4b de `AGENTS.md` cubre también el audio: solo
 `apps/backend/app/llm/clients/providers/` habla HTTP con proveedores de voz.
-Prohibido llamar APIs de voz desde los frontends — el navegador captura el
-micrófono y streamea **al backend**, nunca directo a un tercero.
+Prohibido llamar APIs de voz desde los frontends — el cliente graba el
+micrófono y manda el audio **al backend**, nunca directo a un tercero.
 
 ### D4 — Endpoints de audio en el backend
 
@@ -85,14 +85,21 @@ inferencia (regla #4b de `AGENTS.md` y ADR-028, con sus enmiendas): la voz no
 tiene una regla propia. El audio es un dato del usuario como un mensaje
 escrito.
 
+Que el backend no guarde audio (D2) no dice nada de lo que hace el proveedor:
+cada uno retiene según su política. ElevenLabs, por ejemplo, retiene por
+defecto lo que recibe, y el modo sin retención es solo para clientes
+enterprise. La política de retención de cada proveedor entra en la evaluación
+legal, igual que la de los proveedores del LLM.
+
 ## Consecuencias positivas
 
 - La voz entra a la tesis con calidad real de STT/TTS en español, sin montar ni
   operar serving de audio propio.
 - Una sola arquitectura de IA externa (ADR-028 + este ADR): mismas compuertas,
   misma configuración por entorno, mismo lugar único (`providers/`).
-- La promesa de privacidad queda decible: el audio no se guarda y no pasa por
-  el fabricante del navegador.
+- La promesa de privacidad queda decible: el backend no guarda el audio y el
+  audio no pasa por el fabricante del navegador (lo que retiene el proveedor
+  depende de su política, ver D5).
 
 ## Consecuencias negativas
 
