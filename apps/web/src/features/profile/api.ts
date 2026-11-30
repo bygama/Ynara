@@ -3,9 +3,15 @@
 // estable para los componentes de esta feature.
 
 export type {
+  AccountDeleteRequest,
   AccountExport,
   AccountExportResult,
   UserOut,
   UserUpdate,
 } from "@ynara/core/features/profile";
-export { useAccountExport, useMe, useUpdateMe } from "@ynara/core/features/profile";
+export {
+  useAccountExport,
+  useDeleteAccount,
+  useMe,
+  useUpdateMe,
+} from "@ynara/core/features/profile";

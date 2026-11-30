@@ -35,8 +35,11 @@ export function downloadJson(data: unknown, filename: string): void {
 export const CONTRACT_ERROR_MESSAGE =
   "Esta versión de la app no reconoce parte de tus datos, así que no armó la descarga. Recargá la página más tarde.";
 
-/** "un minuto", "15 minutos", "una hora", "2 horas". Redondea siempre para arriba. */
-function formatWait(seconds: number): string {
+/**
+ * "un minuto", "15 minutos", "una hora", "2 horas". Redondea siempre para arriba.
+ * Lo usa también el borrado de la cuenta (`DeleteAccountDialog`) para su 429.
+ */
+export function formatWait(seconds: number): string {
   if (seconds <= 60) return "un minuto";
   const minutes = Math.ceil(seconds / 60);
   if (minutes < 60) return `${minutes} minutos`;

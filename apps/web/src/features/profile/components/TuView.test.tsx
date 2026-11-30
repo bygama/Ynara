@@ -24,6 +24,7 @@ vi.mock("@/features/profile/api", () => ({
   useUpdateMe: () => updateMe,
   useMe: () => meQuery,
   useAccountExport: () => accountExport,
+  useDeleteAccount: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
 }));
 
 // jsdom no implementa `URL.createObjectURL`: mockeamos solo la descarga y dejamos
@@ -172,6 +173,21 @@ describe("TuView — smoke", () => {
   it("muestra el botón destructivo de borrar memoria", () => {
     renderTuView();
     expect(screen.getByRole("button", { name: /borrar toda mi memoria/i })).toBeInTheDocument();
+  });
+
+  it("muestra la fila de borrar la cuenta y abre su dialog", () => {
+    renderTuView();
+    // El dialog está cerrado: su botón de confirmar no está montado.
+    expect(
+      screen.queryByRole("button", { name: /confirmar borrado permanente de mi cuenta/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /borrar mi cuenta/i }));
+
+    expect(
+      screen.getByRole("button", { name: /confirmar borrado permanente de mi cuenta/i }),
+    ).toBeDisabled();
+    expect(screen.getByLabelText("Tu contraseña")).toBeInTheDocument();
   });
 
   it("muestra el botón de cerrar sesión", () => {

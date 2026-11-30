@@ -26,6 +26,7 @@ import { clearWebSession } from "@/lib/session";
 import { applyA11yClasses, type TextSize, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
+import { DeleteAccountRow } from "./DeleteAccountDialog";
 import { LogoutDialog } from "./LogoutDialog";
 import { PaywallSheet } from "./PaywallSheet";
 import { A11yCard, ChevronRight, SettingsGroup, SettingsRow } from "./settings-rows";
@@ -67,9 +68,9 @@ type RetentionValue = "30" | "90" | "180" | "365";
  *
  * Mantiene TODA la funcionalidad existente: editar nombre (`useUpdateMe` +
  * `setDisplayName`), retención, exportar memoria, descargar todos los datos de
- * la cuenta (`useAccountExport`), borrar memoria
- * (`WipeMemoryDialog`), links a /memoria y /buscar, a11y vía `useA11yStore`
- * + `applyA11yClasses`, logout (`useUserStore.reset()` + router). Las filas
+ * la cuenta (`useAccountExport`), borrar memoria (`WipeMemoryDialog`), borrar la
+ * cuenta (`DeleteAccountRow`: fila + dialog, con su propio estado para no sumar
+ * líneas acá), links a /memoria y /buscar, a11y vía `useA11yStore` + `applyA11yClasses`, logout (`useUserStore.reset()` + router). Las filas
  * calmas (`SettingsRow`/`SettingsGroup`/`A11yCard`/`ChevronRight`) viven en
  * `./settings-rows` para mantener este archivo bajo 500 líneas.
  */
@@ -387,6 +388,7 @@ export function TuView() {
             onClick={() => setWipeOpen(true)}
             action={<ChevronRight />}
           />
+          <DeleteAccountRow />
         </SettingsGroup>
 
         {/* ── Sección: Retención de memoria sensible ── */}
