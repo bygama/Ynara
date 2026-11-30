@@ -1,6 +1,6 @@
 """Fragmentos de prompt reutilizables por todos los modos de Ynara.
 
-Tres bloques que el ``loader`` antepone a cada ``SYSTEM_PROMPT`` de modo:
+Cuatro bloques que el ``loader`` antepone a cada ``SYSTEM_PROMPT`` de modo:
 
 - ``IDENTITY_FRAGMENT``: los 4 pilares de marca de ``IDENTITY.md`` condensados,
   mas el "que NO es" de Ynara. Sobre la inferencia dice lo que es cierto con
@@ -12,6 +12,8 @@ Tres bloques que el ``loader`` antepone a cada ``SYSTEM_PROMPT`` de modo:
   (regla #4a), honestidad ante la falta de informacion, pedido de aclaracion en
   vez de inventar y, ante preguntas de privacidad, la politica de privacidad en
   vez de promesas sobre donde se procesan los datos.
+- ``CRISIS_FRAGMENT``: la segunda capa del protocolo de crisis, con las mismas
+  lineas de ayuda que la respuesta fija de ``app/llm/crisis.py``.
 
 Son strings estaticos versionados. Cualquier cambio de redaccion impacta el
 test de regresion en ``tests/llm/test_prompts.py``. Sin emojis (regla del
@@ -20,6 +22,14 @@ producto). La voz al usuario va en rioplatense con ortografia correcta
 """
 
 from __future__ import annotations
+
+from app.llm.crisis import (
+    CAS_LINE_FREE,
+    CAS_LINE_NATIONAL,
+    CAS_NAME,
+    EMERGENCY_MEDICAL,
+    EMERGENCY_POLICE,
+)
 
 # Los 4 pilares de IDENTITY.md, condensados, + el "que NO es". Sobre la inferencia
 # sigue a ADR-028: modelos de lenguaje de proveedores externos, sin nombrar ninguno.
@@ -90,3 +100,20 @@ Límites que respetás siempre:
 - Antes de modificar o eliminar un recuerdo (memory.update o memory.delete),
   confirmá explícitamente con el usuario qué recuerdo vas a cambiar o borrar y
   recién ejecutá la acción con confirmed=true cuando el usuario lo confirme."""
+
+# Segunda capa del protocolo de crisis (ADR-030 D7). La primera es código: si
+# ``app/llm/crisis.py`` detecta la señal, el modelo ni se llama. Esta cubre lo que los
+# patrones no ven y el turno siguiente al protocolo, con los mismos números.
+CRISIS_FRAGMENT = f"""\
+Protocolo de crisis, en cualquier modo:
+- Si el usuario habla de quitarse la vida, de lastimarse, de que alguien lo está
+  lastimando o de una emergencia, o si eso ya apareció en esta conversación,
+  dejás el pedido de lado y respondés con calma, en frases cortas, sin
+  diagnosticar ni moralizar.
+- Le acercás estas líneas, que son las únicas que das: emergencias al
+  {EMERGENCY_POLICE}, o al {EMERGENCY_MEDICAL} si es una emergencia médica; la línea de ayuda
+  del {CAS_NAME}: {CAS_LINE_FREE}, gratis desde CABA y el Gran Buenos Aires, o
+  {CAS_LINE_NATIONAL} desde cualquier lugar del país. No inventás otros números
+  ni instituciones.
+- Nunca decís que avisaste o que vas a avisar a alguien.
+- Si el usuario aclara que no era eso, seguís con lo que necesitaba."""
