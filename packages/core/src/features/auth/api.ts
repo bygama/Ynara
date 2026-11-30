@@ -27,14 +27,23 @@ export type AuthSession = { userId: string; token: string; refreshToken?: string
  */
 export type LoginResult = AuthSession & { user: UserOut };
 
+/** Datos del alta: credenciales + nombre y código de invitación opcionales. */
+export type SignupInput = Credentials & { displayName?: string; inviteCode?: string };
+
 /**
  * `POST /v1/auth/register` — crea el user. No devuelve token (se pide aparte). El
  * backend responde el `UserOut` completo (`UserOut.model_validate`), así que se
  * parsea con `UserOutSchema` (la fuente canónica) en vez de un subset divergente.
+ *
+ * Beta cerrada: el `inviteCode` viaja como `invite_code` solo si trae algo (sin
+ * espacios en los bordes). Si el backend lo exige y falta o no sirve, responde 403
+ * con `detail.code`; ver `inviteErrorCode`.
  */
-export async function register(input: Credentials & { displayName?: string }): Promise<UserOut> {
+export async function register(input: SignupInput): Promise<UserOut> {
   const body: Record<string, unknown> = { email: input.email, password: input.password };
   if (input.displayName) body.display_name = input.displayName;
+  const inviteCode = input.inviteCode?.trim();
+  if (inviteCode) body.invite_code = inviteCode;
   const raw = await api.post<unknown>("/v1/auth/register", body, { skipAuth: true });
   return UserOutSchema.parse(raw);
 }
@@ -46,7 +55,7 @@ export async function login(input: Credentials): Promise<TokenResponse> {
 }
 
 /** Signup: `register` + `token`. Devuelve la sesión lista para el draft. */
-export async function signUp(input: Credentials & { displayName?: string }): Promise<AuthSession> {
+export async function signUp(input: SignupInput): Promise<AuthSession> {
   const user = await register(input);
   const token = await login({ email: input.email, password: input.password });
   return { userId: user.id, token: token.access_token, refreshToken: token.refresh_token };
