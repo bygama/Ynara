@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ApiError } from "@ynara/core/api";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,7 +54,22 @@ function passwordInput() {
   return screen.getByLabelText("Tu contraseña") as HTMLInputElement;
 }
 function confirmButton() {
-  return screen.getByRole("button", { name: /confirmar borrado permanente de mi cuenta/i });
+  return screen.getByRole("button", { name: "Borrar mi cuenta" });
+}
+function dialogNode() {
+  const node = document.querySelector("dialog");
+  if (!node) throw new Error("sin <dialog>");
+  return node;
+}
+/** Una request que queda pendiente hasta que el test la resuelve o la rechaza. */
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("DeleteAccountDialog", () => {
@@ -78,8 +94,120 @@ describe("DeleteAccountDialog", () => {
     deleteAccount.isPending = true;
     renderDialog();
     fireEvent.change(passwordInput(), { target: { value: "secreta-123" } });
-    expect(confirmButton()).toBeDisabled();
-    expect(confirmButton()).toHaveTextContent("Borrando…");
+    const button = screen.getByRole("button", { name: "Borrando…" });
+    expect(button).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  });
+
+  it("el botón se nombra con su texto visible, sin aria-label aparte", () => {
+    renderDialog();
+    expect(confirmButton()).not.toHaveAttribute("aria-label");
+    expect(confirmButton()).toHaveAttribute("type", "submit");
+    expect(passwordInput()).not.toHaveAttribute("aria-invalid");
+    expect(passwordInput()).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("Enter en el campo confirma", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.type(passwordInput(), "secreta-123{Enter}");
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/onboarding"));
+    expect(deleteAccount.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(deleteAccount.mutateAsync).toHaveBeenCalledWith({ password: "secreta-123" });
+  });
+
+  it("Enter con el campo vacío no confirma", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.type(passwordInput(), "{Enter}");
+
+    expect(deleteAccount.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("Enter mientras corre la request no manda otra", async () => {
+    const user = userEvent.setup();
+    const request = deferred();
+    deleteAccount.mutateAsync = vi.fn().mockReturnValue(request.promise);
+    renderDialog();
+    await user.type(passwordInput(), "secreta-123{Enter}");
+    await user.type(passwordInput(), "{Enter}");
+
+    expect(deleteAccount.mutateAsync).toHaveBeenCalledTimes(1);
+    request.resolve();
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+  });
+
+  it("mientras corre la request no se cierra por ninguna vía", async () => {
+    const request = deferred();
+    deleteAccount.mutateAsync = vi.fn().mockReturnValue(request.promise);
+    const { onClose } = renderDialog();
+    fireEvent.change(passwordInput(), { target: { value: "secreta-123" } });
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(deleteAccount.mutateAsync).toHaveBeenCalledTimes(1));
+
+    // Escape (evento `cancel` del <dialog>), click en el backdrop, la X y «Cancelar».
+    const cancel = new Event("cancel", { cancelable: true });
+    fireEvent(dialogNode(), cancel);
+    fireEvent.click(dialogNode());
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    // Cierre nativo sin `cancel` cancelable (segundo Escape sin activación): el Sheet
+    // lo vuelve a abrir porque el dialog no aceptó cerrar.
+    dialogNode().open = false;
+    fireEvent(dialogNode(), new Event("close"));
+
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(dialogNode().open).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(passwordInput().value).toBe("secreta-123");
+
+    request.resolve();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/onboarding"));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("si la request falla, el error aparece con el dialog abierto y atado al campo", async () => {
+    const request = deferred();
+    deleteAccount.mutateAsync = vi.fn().mockReturnValue(request.promise);
+    const { onClose } = renderDialog();
+    fireEvent.change(passwordInput(), { target: { value: "otra-cosa" } });
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(deleteAccount.mutateAsync).toHaveBeenCalledTimes(1));
+    fireEvent(dialogNode(), new Event("cancel", { cancelable: true }));
+
+    request.reject(new ApiError(403, { detail: "contrasena incorrecta" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("La contraseña no es correcta.");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialogNode().open).toBe(true);
+    expect(passwordInput()).toHaveAttribute("aria-invalid", "true");
+    expect(alert.id).not.toBe("");
+    expect(passwordInput().getAttribute("aria-describedby")).toContain(alert.id);
+    // La mutation se resetea también tras el error: sin la contraseña en sus variables.
+    expect(deleteAccount.reset).toHaveBeenCalled();
+
+    // Ya sin request en curso, cerrar funciona y no deja el error para la próxima vez.
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("escribir de nuevo borra el error y su vínculo con el campo", async () => {
+    deleteAccount.mutateAsync = vi
+      .fn()
+      .mockRejectedValue(new ApiError(403, { detail: "contrasena incorrecta" }));
+    renderDialog();
+    fireEvent.change(passwordInput(), { target: { value: "otra-cosa" } });
+    fireEvent.click(confirmButton());
+    await screen.findByRole("alert");
+
+    fireEvent.change(passwordInput(), { target: { value: "otra-cosa-2" } });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(passwordInput()).not.toHaveAttribute("aria-invalid");
   });
 
   it("con éxito borra, limpia la sesión local sin logout remoto y va a la entrada", async () => {

@@ -83,6 +83,17 @@ export function Sheet({
         event.preventDefault();
         onClose();
       }}
+      onClose={(event) => {
+        // El browser puede cerrar el <dialog> sin un `cancel` cancelable (un segundo
+        // Escape sin activación del usuario en el medio). Si el caller todavía lo
+        // quiere abierto (`open`), lo avisamos y lo volvemos a mostrar: si acepta
+        // cerrar, el efecto de `open` lo cierra en el próximo render; si no (p. ej.
+        // una request en curso), queda abierto y sincronizado con la prop.
+        if (!open) return;
+        onClose();
+        const node = event.currentTarget;
+        if (!node.open) node.showModal();
+      }}
       className="m-0 h-full max-h-full w-full max-w-full bg-transparent p-0 backdrop:bg-[var(--color-overlay)]"
     >
       {open ? (

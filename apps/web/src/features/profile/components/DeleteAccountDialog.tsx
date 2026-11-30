@@ -41,6 +41,10 @@ export function deleteAccountErrorMessage(error: unknown): string {
  * contraseña actual. Tras el 204 limpia la sesión local SIN volver a llamar al logout
  * (el backend ya revocó la sesión; un logout daría 401) y manda a la pantalla de
  * entrada, como el cierre de sesión.
+ *
+ * Mientras corre la request no se cierra por ninguna vía (Escape, backdrop, la X del
+ * `Sheet` ni «Cancelar»): así el resultado, éxito o error, siempre cae con el dialog
+ * abierto y un error nunca queda guardado para la próxima apertura.
  */
 export function DeleteAccountDialog({ open, onClose }: Props) {
   const router = useRouter();
@@ -48,14 +52,16 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
   const deleteAccount = useDeleteAccount();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // Guard del doble click: `isPending` recién cambia en el próximo render.
+  // Guard del doble click y del cierre: `isPending` recién cambia en el próximo render.
   const inFlight = useRef(false);
   const resetRef = useRef(deleteAccount.reset);
   resetRef.current = deleteAccount.reset;
 
-  // Toda vía de cierre pasa por acá: la contraseña no queda en el estado local ni en
-  // las `variables` de la mutation.
+  // Toda vía de cierre del `Sheet` pasa por acá. Limpia la contraseña del estado local
+  // y resetea la mutation: el observer suelta la mutation y, con el `gcTime: 0` del
+  // hook, el `MutationCache` la descarta con sus `variables` (la contraseña).
   function handleClose() {
+    if (inFlight.current || deleteAccount.isPending) return;
     setPassword("");
     setError(null);
     resetRef.current();
@@ -72,12 +78,13 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
     try {
       await deleteAccount.mutateAsync({ password });
       setPassword("");
-      resetRef.current();
       clearWebSession(queryClient, { revokeRemote: false });
       router.push("/onboarding");
     } catch (err) {
       setError(deleteAccountErrorMessage(err));
     } finally {
+      // Éxito o error, la mutation no se queda con la contraseña en sus `variables`.
+      resetRef.current();
       inFlight.current = false;
     }
   }
@@ -89,7 +96,15 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
       title="Borrar mi cuenta"
       description="Esta acción es permanente y no se puede deshacer."
     >
-      <div className="flex flex-col gap-5">
+      {/* Form: Enter en el campo confirma por submit implícito. Con el botón
+          deshabilitado el browser no lo dispara y `handleConfirm` vuelve a chequear. */}
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleConfirm();
+        }}
+      >
         <div className="flex flex-col gap-2">
           <p className="text-body text-[var(--color-ink)]">
             Se borra todo: tu cuenta, tu memoria, tus conversaciones, tu agenda, tus tareas y tus
@@ -100,12 +115,8 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
           </p>
         </div>
 
-        {error ? (
-          <p role="alert" className="text-body-sm text-[var(--color-error)]">
-            {error}
-          </p>
-        ) : null}
-
+        {/* `error` en el TextField: `role="alert"` + `aria-invalid` y `aria-describedby`
+            del input apuntando al mensaje. */}
         <TextField
           label="Tu contraseña"
           type="password"
@@ -116,15 +127,16 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
           }}
           autoComplete="current-password"
           disabled={pending}
+          error={error ?? undefined}
         />
 
         <div className="flex flex-col gap-3 sm:flex-row-reverse">
+          {/* Sin `aria-label`: el nombre accesible es el texto visible. */}
           <Button
+            type="submit"
             variant="primary"
             fullWidth
             disabled={!canConfirm}
-            onClick={handleConfirm}
-            aria-label="Confirmar borrado permanente de mi cuenta"
             className="bg-[var(--color-error)] hover:opacity-90 disabled:hover:opacity-50"
           >
             {pending ? "Borrando…" : "Borrar mi cuenta"}
@@ -133,7 +145,7 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
             Cancelar
           </Button>
         </div>
-      </div>
+      </form>
     </Sheet>
   );
 }

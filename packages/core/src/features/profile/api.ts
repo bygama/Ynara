@@ -99,9 +99,14 @@ export function useAccountExport() {
  * cliente trataría como sesión vencida) y 429 con `Retry-After` al pasar el techo de
  * intentos. Sin `onSuccess` propio: tras el 204 el caller limpia la sesión local, y esa
  * limpieza es de cada app.
+ *
+ * `gcTime: 0`: las `variables` de la mutation llevan la contraseña. Con el default
+ * (5 min) la mutation seguiría en el `MutationCache` después del `reset()` o del
+ * unmount; así se descarta apenas no tiene observer.
  */
 export function useDeleteAccount() {
   return useMutation({
+    gcTime: 0,
     mutationFn: async (input: AccountDeleteRequest): Promise<void> => {
       const body = AccountDeleteRequestSchema.parse(input);
       await api.delete<unknown>("/v1/users/me", { body });

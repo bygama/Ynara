@@ -67,6 +67,34 @@ describe("useDeleteAccount", () => {
     expect((outcome as ApiError).status).toBe(403);
   });
 
+  it("tras el reset la contraseña no queda en el MutationCache", async () => {
+    stubFetch(
+      () =>
+        new Response(JSON.stringify({ detail: "contrasena incorrecta" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useDeleteAccount(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ password: "secreta-123" }).catch(() => undefined);
+    });
+    // Con el observer enganchado la mutation sigue ahí (es lo que muestra el error).
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(1);
+
+    await act(async () => {
+      result.current.reset();
+      // El gc de `gcTime: 0` corre en un setTimeout(0).
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+  });
+
   it("una contraseña vacía no sale", async () => {
     const fetchImpl = stubFetch(() => new Response(null, { status: 204 }));
 
