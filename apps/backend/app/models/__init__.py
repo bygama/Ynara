@@ -12,6 +12,7 @@ from app.models.calendar_event import CalendarEvent
 from app.models.conversation_turn import ConversationTurn
 from app.models.device_token import DeviceToken
 from app.models.invite_code import InviteCode
+from app.models.llm_usage import LlmUsageDaily
 from app.models.memory import (
     EpisodicMemory,
     ProceduralMemory,
@@ -32,6 +33,7 @@ __all__ = [
     "DeviceToken",
     "EpisodicMemory",
     "InviteCode",
+    "LlmUsageDaily",
     "ProceduralMemory",
     "Reminder",
     "SemanticMemory",

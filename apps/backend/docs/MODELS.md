@@ -478,6 +478,34 @@ RETURNING id`. Dos registros concurrentes se serializan en el lock de la fila y 
 segundo re-evalúa el `WHERE` sobre la versión nueva, así que el último cupo lo gana uno
 solo. El CHECK `uses <= max_uses` es el respaldo.
 
+### llm_usage_daily
+
+**OPERATIVA**, no sagrada (sin 🔴): tokens del modelo por usuario, día y modelo, para el
+tope diario del chat (`CHAT_DAILY_TOKEN_LIMIT`) y `GET /v1/admin/usage`. Modelo en
+`app/models/llm_usage.py` (`TimestampMixin`, sin `UUIDPKMixin`: PK compuesta). Agregada en
+la migración `20261130_1300_llm_usage_daily_table`. La escribe `ChatService.run_turn` al
+final de cada turno (también los degradados) con un `INSERT … ON CONFLICT DO UPDATE` que
+suma (`LlmUsageStore.record`, `app/services/usage.py`), en la transacción del turno.
+
+`day` es la fecha en `APP_TIMEZONE` (`America/Argentina/Buenos_Aires`), fija para todos:
+un huso editable por el usuario dejaría correr el corte del tope. Privacidad (regla #4):
+solo contadores y el id del modelo, nunca texto.
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `user_id` | UUID FK → users.id, ON DELETE CASCADE | PK (1/3) |
+| `day` | DATE | PK (2/3); indexed btree |
+| `model` | VARCHAR(200) | PK (3/3); id que informó el proveedor (recortado a 200) |
+| `prompt_tokens` | BIGINT NOT NULL DEFAULT 0 | Entrada, con la caché de prompts |
+| `completion_tokens` | BIGINT NOT NULL DEFAULT 0 | Salida |
+| `calls` | INTEGER NOT NULL DEFAULT 0 | Llamadas que respondieron (las degradadas no cuentan) |
+| `unknown_calls` | INTEGER NOT NULL DEFAULT 0 | De esas, las que no informaron el uso: no suman tokens (desconocido, no cero) |
+| `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin; el upsert pone `updated_at = now()` a mano (`onupdate` no corre en un ON CONFLICT) |
+
+**Índices**:
+- `pk_llm_usage_daily` (`user_id`, `day`, `model`) — el upsert y la suma del tope (`WHERE user_id AND day`).
+- `ix_llm_usage_daily_day` (btree, por `day`) — el rango de días del admin, cross-user.
+
 ## Migración inicial
 
 Mergeada. La migración inicial vive en `apps/backend/alembic/versions/`
@@ -508,7 +536,8 @@ las tablas operativas `device_tokens` (+ `device_platform_enum`) y `reminders` (
 `reminder_status_enum`), llevando el total a **12 tablas**; la migración intermedia
 `20260625_1000_users_time_zone` agrega la columna `users.time_zone`. La migración
 `20261130_1200_invite_codes_table` agrega la tabla operativa `invite_codes` (beta
-cerrada), llevando el total a **13 tablas**.
+cerrada) y `20261130_1300_llm_usage_daily_table`, la tabla operativa `llm_usage_daily`,
+llevando el total a **14 tablas**.
 
 Ver [`docs/MIGRATIONS.md`](./MIGRATIONS.md) para la cadena completa y la política.
 
