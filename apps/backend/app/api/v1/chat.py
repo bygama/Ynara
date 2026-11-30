@@ -50,6 +50,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
@@ -200,7 +201,9 @@ async def chat(
     return ChatHttpResponse(
         text=resp.text,
         actions=_to_http_actions(resp.actions),
-        session_id=chat_session.id,
+        # El id de la respuesta, no el del ORM: el turno de crisis responde aunque la
+        # base haya fallado, y ahí el objeto quedó expirado.
+        session_id=UUID(resp.session_id),
         finish_reason=resp.finish_reason,
     )
 
@@ -304,7 +307,8 @@ async def chat_stream(
     # que el texto). DISPLAY-ONLY: el toggle de mostrar/ocultar es 100% del front; el backend
     # siempre emite el reasoning si existe. ``resp.reasoning`` puede ser None -> "".
     reasoning_text: str = resp.reasoning or ""
-    session_id_str: str = str(chat_session.id)
+    # El de la respuesta, no el del ORM (ver /chat).
+    session_id_str: str = resp.session_id
     actions_payload: list[dict[str, Any]] = [
         a.model_dump(mode="json") for a in _to_http_actions(resp.actions)
     ]
