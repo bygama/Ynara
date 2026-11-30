@@ -45,7 +45,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 026 | Contrato de intake del onboarding (señales → operativo vs memoria) | Propuesto |
 | 027 | Web en Vercel + backend/GPU en la PC por Tailscale Funnel, con toggle de IA | Reemplazado por ADR-028 |
 | 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno) |
-| 029 | La voz hablada se consume por API (STT/TTS en streaming, audio efímero) | Propuesto |
+| 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
 

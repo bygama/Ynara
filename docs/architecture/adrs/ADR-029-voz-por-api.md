@@ -2,7 +2,9 @@
 
 ## Estado
 
-Propuesto
+Aceptado
+
+<!-- Aprobado por `MateoGs013` (CODEOWNER) el 2026-11-30 («Sí, voz acá»; proveedores configurables, mínimo OpenAI y ElevenLabs). -->
 
 ## Fecha
 
@@ -37,9 +39,14 @@ arquitectura que el resto de la IA.
 ### D1 — Reconocimiento y síntesis por API
 
 El audio a texto (STT) y el texto a audio (TTS) se consumen por API de
-proveedores externos, en **streaming** en ambos sentidos. Igual que en ADR-028:
-nada de SDKs de proveedor; cliente HTTP genérico, proveedor definido por
-configuración.
+proveedores externos. Igual que en ADR-028: nada de SDKs de proveedor; cliente
+HTTP genérico, proveedor definido por configuración.
+
+En la primera versión el audio a texto recibe **la toma entera** (la persona
+habla, suelta y se transcribe todo junto) y el texto a audio sale en
+**streaming** hacia el cliente, para que la respuesta empiece a sonar antes de
+estar completa. El reconocimiento en streaming (subtítulos mientras se habla,
+interrupción) queda para una versión posterior, sin cambiar esta decisión.
 
 ### D2 — El audio es efímero
 
@@ -57,20 +64,26 @@ micrófono y streamea **al backend**, nunca directo a un tercero.
 
 ### D4 — Endpoints de audio en el backend
 
-Dos endpoints en streaming (audio → texto y texto → audio), documentados en
-`apps/backend/docs/ENDPOINTS.md` cuando se implementen. La pantalla de voz del
-producto consume esos endpoints; la Web Speech API no se usa en el producto.
+Dos endpoints (audio → texto y texto → audio), documentados en
+`apps/backend/docs/ENDPOINTS.md`. El de audio → texto **solo transcribe**: el
+cliente manda después ese texto al chat como cualquier mensaje escrito, así un
+turno hablado pasa por los mismos controles (crisis, topes, memoria) que uno
+escrito. La pantalla de voz del producto consume esos endpoints; la Web Speech
+API no se usa en el producto.
 
-### D5 — Mismas compuertas que ADR-028
+### D5 — Proveedores configurables, con las reglas de datos de ADR-028
 
-El proveedor de voz **todavía no está elegido**. Rigen las compuertas de la
-regla #4b: para datos reales de usuarios, solo proveedores con DPA y cláusulas
-modelo de la AAIP firmadas (Ley 25.326) que no entrenen con los datos; hasta
-cerrar las compuertas de ADR-028, pruebas y evaluación solo con datos
-sintéticos y proveedores que no entrenen con los datos. Puede ser el mismo
-proveedor del LLM si cubre audio, o uno dedicado — se decide junto con la
-elección de proveedor de ADR-028. Mientras tanto, la voz de la demo sigue
-siendo una demostración y se presenta como tal.
+El proveedor se elige por configuración, **por separado para cada dirección**
+(audio → texto y texto → audio). Hay al menos dos: **OpenAI** y
+**ElevenLabs**; sumar otro es sumar un cliente en `providers/`, sin tocar los
+endpoints. Elegirlos por separado deja combinar, por ejemplo, el reconocimiento
+de uno con las voces del otro, o cambiar uno solo si un proveedor retira un
+modelo.
+
+Qué datos pueden ir a esos proveedores lo decide la misma regla que para la
+inferencia (regla #4b de `AGENTS.md` y ADR-028, con sus enmiendas): la voz no
+tiene una regla propia. El audio es un dato del usuario como un mensaje
+escrito.
 
 ## Consecuencias positivas
 
@@ -83,10 +96,13 @@ siendo una demostración y se presenta como tal.
 
 ## Consecuencias negativas
 
-- La voz queda bloqueada por la elección de proveedor (y su DPA): no se puede
-  implementar end-to-end antes de esa decisión.
-- Latencia de red en el loop hablar→escuchar; exige streaming bien hecho en los
-  dos sentidos para que la conversación se sienta viva.
+- Cada proveedor tiene su propio formato de API: cada uno suma un cliente que
+  mantener.
+- Los modelos de voz cambian rápido. OpenAI anunció que sus modelos actuales de
+  texto a audio se apagan el 2027-01-06; por eso cada dirección se configura por
+  separado.
+- Latencia de red en el loop hablar→escuchar. Con la toma entera, la
+  transcripción empieza recién cuando la persona termina de hablar.
 - Costo por minuto de audio que se suma al costo por token del LLM.
 - Dependencia de un tercero también para la voz; si el proveedor de voz se cae,
   el producto degrada a solo texto.
