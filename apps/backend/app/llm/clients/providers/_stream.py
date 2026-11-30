@@ -2,8 +2,12 @@
 
 ``sse_data`` saca el payload de cada línea del stream y ``StreamDecoder`` lo convierte
 en ``CompletionChunk``: texto, razonamiento, fragmentos de tool calls
-(``tool_call_delta``, que el consumer junta con ``ToolCallParser.accumulate``) y
-``finish_reason``.
+(``tool_call_delta``, que el consumer junta con ``ToolCallParser.accumulate``),
+``finish_reason`` y el ``usage`` del stream.
+
+El ``usage`` llega solo si el request lo pidió (``stream_options.include_usage``), en
+un evento final con ``choices`` vacío; algunos proveedores lo mandan en el mismo
+evento del ``finish_reason``. Los dos casos salen como ``CompletionChunk.usage``.
 """
 
 from __future__ import annotations
@@ -13,9 +17,14 @@ from typing import Any
 
 from app.llm.clients.providers._think import ThinkStreamSplitter
 from app.llm.clients.providers._tool_names import ToolNameStreamDecoder
-from app.llm.clients.providers._wire import content_text, finish_reason, reasoning_channel
+from app.llm.clients.providers._wire import (
+    content_text,
+    finish_reason,
+    reasoning_channel,
+    token_count,
+)
 from app.llm.errors import LlmError
-from app.llm.schemas import CompletionChunk
+from app.llm.schemas import CompletionChunk, TokenUsage
 
 SSE_DONE = "[DONE]"
 _SSE_DATA_PREFIX = "data:"
@@ -37,7 +46,10 @@ class StreamDecoder:
     trae el ``finish_reason`` o, si el stream cierra sin él, en ``finish()``.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, model_id: str = "") -> None:
+        # ``model_id``: el modelo pedido, por si el evento del ``usage`` no nombra el
+        # que respondió.
+        self._model_id = model_id
         self._think = ThinkStreamSplitter()
         self._tool_names = ToolNameStreamDecoder()
         self._saw_tool_calls = False
@@ -55,11 +67,12 @@ class StreamDecoder:
             return None
         if not isinstance(event, dict):
             return None
+        usage = self._usage(event)
         choices = event.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             if "error" in event:
                 raise LlmError("error del proveedor en el stream")
-            return None
+            return CompletionChunk(delta_text="", usage=usage) if usage is not None else None
         choice = choices[0]
         delta = choice.get("delta")
         if not isinstance(delta, dict):
@@ -78,6 +91,7 @@ class StreamDecoder:
             tool_calls=tool_calls,
             choice=choice,
             finish_reason=reason,
+            usage=usage,
         )
 
     def finish(self) -> CompletionChunk | None:
@@ -85,6 +99,20 @@ class StreamDecoder:
         text, reasoning, released = self._flush()
         return _chunk(
             text=text, reasoning=reasoning, tool_calls=released, choice={}, finish_reason=None
+        )
+
+    def _usage(self, event: dict[str, Any]) -> TokenUsage | None:
+        """El ``usage`` del evento, o ``None`` si no lo trae (``null`` incluido)."""
+        usage = event.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        model_name = event.get("model")
+        if not isinstance(model_name, str) or not model_name:
+            model_name = self._model_id
+        return TokenUsage(
+            prompt_tokens=token_count(usage.get("prompt_tokens")),
+            completion_tokens=token_count(usage.get("completion_tokens")),
+            model_name=model_name,
         )
 
     def _decode_tool_calls(self, fragments: object) -> list[dict[str, Any]]:
@@ -124,9 +152,10 @@ def _chunk(
     tool_calls: list[dict[str, Any]],
     choice: dict[str, Any],
     finish_reason: str | None,
+    usage: TokenUsage | None = None,
 ) -> CompletionChunk | None:
     """Arma el chunk, o ``None`` si no hay nada que mandar."""
-    if not text and not reasoning and not tool_calls and finish_reason is None:
+    if not text and not reasoning and not tool_calls and finish_reason is None and usage is None:
         return None
     tool_call_delta = None
     if tool_calls:
@@ -143,4 +172,5 @@ def _chunk(
         tool_call_delta=tool_call_delta,
         finish_reason=finish_reason,
         reasoning_delta=reasoning or None,
+        usage=usage,
     )

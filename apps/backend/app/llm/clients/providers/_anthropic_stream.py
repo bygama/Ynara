@@ -9,10 +9,11 @@ Cada línea ``data:`` del stream trae un evento JSON con su ``type``:
 - ``content_block_stop`` cierra el bloque: un ``tool_use`` completo sale como
   ``tool_call_delta``, con la forma de fragmento de Chat Completions que junta
   ``ToolCallParser.accumulate`` (la llamada entera en un solo fragmento);
-- ``message_delta`` trae el ``stop_reason``;
+- ``message_start`` trae el modelo y los tokens de entrada (con la caché), y
+  ``message_delta`` el ``stop_reason`` y los de salida: ese chunk lleva el ``usage``;
 - ``error`` corta el stream con un ``LlmError``.
 
-El resto (``message_start``, ``ping``, ``message_stop``) no trae nada para el consumer.
+El resto (``ping``, ``message_stop``) no trae nada para el consumer.
 Los bloques completos quedan en ``blocks`` con la forma de la respuesta sin streaming.
 """
 
@@ -23,6 +24,7 @@ from typing import Any
 
 from app.llm.clients.providers._anthropic_wire import finish_reason, tool_call_from_block
 from app.llm.clients.providers._http import SPEND_LIMIT_CODE
+from app.llm.clients.providers._wire import token_count
 from app.llm.errors import (
     LlmBadRequestError,
     LlmError,
@@ -31,7 +33,7 @@ from app.llm.errors import (
     LlmTimeoutError,
     LlmUnavailableError,
 )
-from app.llm.schemas import CompletionChunk
+from app.llm.schemas import CompletionChunk, TokenUsage
 
 # ``error.type`` de un evento ``error`` -> excepción. Lo que no está acá es un
 # ``LlmError`` genérico: el stream se corta igual, con una etiqueta fija.
@@ -48,7 +50,11 @@ _STREAM_ERRORS: dict[str, type[LlmError]] = {
 class AnthropicStreamDecoder:
     """Convierte los eventos de un stream de la Messages API en ``CompletionChunk``."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, model_id: str = "") -> None:
+        # ``model_id``: el modelo pedido, por si ``message_start`` no nombra el que
+        # respondió. ``_input_usage``: los contadores de entrada de ``message_start``.
+        self._model_name = model_id
+        self._input_usage: dict[str, Any] = {}
         self._blocks: dict[int, dict[str, Any]] = {}
         self._partial_json: dict[int, str] = {}
         self._tool_calls = 0
@@ -72,7 +78,9 @@ class AnthropicStreamDecoder:
         if not isinstance(event, dict):
             return None
         kind = event.get("type")
-        if kind == "content_block_start":
+        if kind == "message_start":
+            self._message_start(event)
+        elif kind == "content_block_start":
             self._start(event)
         elif kind == "content_block_delta":
             return self._delta(event)
@@ -85,8 +93,9 @@ class AnthropicStreamDecoder:
             # ``tool_calls``, o el consumer no las ejecutaría.
             if reason == "stop" and self._tool_calls:
                 reason = "tool_calls"
-            if reason is not None:
-                return CompletionChunk(delta_text="", finish_reason=reason)
+            usage = self._final_usage(event.get("usage"))
+            if reason is not None or usage is not None:
+                return CompletionChunk(delta_text="", finish_reason=reason, usage=usage)
         elif kind == "message_stop":
             self.done = True
         elif kind == "error":
@@ -94,6 +103,40 @@ class AnthropicStreamDecoder:
         return None
 
     # ---------- helpers internos ----------
+
+    def _message_start(self, event: dict[str, Any]) -> None:
+        message = event.get("message")
+        if not isinstance(message, dict):
+            return
+        model_name = message.get("model")
+        if isinstance(model_name, str) and model_name:
+            self._model_name = model_name
+        usage = message.get("usage")
+        if isinstance(usage, dict):
+            self._input_usage = usage
+
+    def _final_usage(self, usage: object) -> TokenUsage | None:
+        """El uso del mensaje con los tokens de salida de ``message_delta``.
+
+        ``None`` si falta la salida o la entrada (ni en ``message_start`` ni acá): un
+        uso a medias no se informa, queda desconocido. Los contadores de entrada se
+        toman campo por campo: el de ``message_delta`` (el acumulado final) si trae un
+        valor, y si no (ausente o ``null``, la API los define nulables) el de
+        ``message_start``.
+        """
+        if not isinstance(usage, dict) or usage.get("output_tokens") is None:
+            return None
+        merged = {
+            key: usage[key] if usage.get(key) is not None else self._input_usage.get(key)
+            for key in _INPUT_KEYS
+        }
+        if merged["input_tokens"] is None:
+            return None
+        return TokenUsage(
+            prompt_tokens=_input_tokens(merged),
+            completion_tokens=token_count(usage.get("output_tokens")),
+            model_name=self._model_name,
+        )
 
     def _start(self, event: dict[str, Any]) -> None:
         index = event.get("index")
@@ -145,6 +188,19 @@ class AnthropicStreamDecoder:
         self._tool_calls += 1
         wire_choice = {"index": 0, "delta": {"tool_calls": [fragment]}, "finish_reason": None}
         return CompletionChunk(delta_text="", tool_call_delta={"choices": [wire_choice]})
+
+
+# Contadores de entrada del ``usage`` de la Messages API (``prompt_tokens`` los suma).
+_INPUT_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _input_tokens(usage: dict[str, Any]) -> int:
+    """Los tokens de entrada con la caché, como ``prompt_tokens`` en ``parse_message``."""
+    return (
+        token_count(usage.get("input_tokens"))
+        + token_count(usage.get("cache_read_input_tokens"))
+        + token_count(usage.get("cache_creation_input_tokens"))
+    )
 
 
 def _stream_error(error: object) -> LlmError:

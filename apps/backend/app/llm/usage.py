@@ -1,0 +1,172 @@
+"""Uso de tokens de las llamadas al modelo de un turno (tope diario por usuario).
+
+``MeteredClient`` envuelve el ``LLMClient`` del turno (el ``ResilientClient`` o un
+fake) y anota en un ``UsageTally`` lo que informa el proveedor en cada llamada, sin
+tocar el router ni el tool loop: un turno puede hacer varias llamadas (las vueltas
+del tool loop y la confirmación forzada) y, si una vuelta tardía falla, ``route()``
+degrada pero las anteriores ya quedaron anotadas.
+
+Qué se anota:
+
+- ``complete``: los tokens del ``CompletionResult``. Una respuesta degradada no se
+  anota (ningún proveedor respondió). Una que no trajo ``usage``
+  (``usage_reported=False``) cuenta como llamada con uso desconocido, no como gratis.
+- ``stream``: el ``usage`` del chunk que lo trae. Un stream que emitió algo y terminó
+  (bien o cortado) sin ``usage`` cuenta como desconocido; uno que falló antes del
+  primer chunk no se anota (el proveedor no respondió).
+
+Las claves son el modelo concreto que respondió (``model_name``): un respaldo puede
+cambiar de modelo a mitad del turno. Nunca se anota texto (regla #4).
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+
+from app.llm.clients.base import LLMClient
+from app.llm.schemas import (
+    ChatMessage,
+    CompletionChunk,
+    CompletionResult,
+    ModelHealth,
+    TokenUsage,
+    ToolChoice,
+    ToolSpec,
+)
+
+_DEGRADED = "degraded"
+
+
+@dataclass
+class ModelUsage:
+    """Uso acumulado de un modelo: tokens informados y llamadas (con y sin uso)."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    calls: int = 0
+    unknown_calls: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+class UsageTally:
+    """Acumula el uso de las llamadas de un turno, por modelo."""
+
+    def __init__(self) -> None:
+        self._by_model: dict[str, ModelUsage] = {}
+
+    def add_result(self, result: CompletionResult) -> None:
+        """Anota una completion; ignora la degradada (no respondió ningún proveedor)."""
+        if result.finish_reason == _DEGRADED:
+            return
+        entry = self._entry(result.model_name)
+        entry.calls += 1
+        if result.usage_reported:
+            entry.prompt_tokens += result.prompt_tokens
+            entry.completion_tokens += result.completion_tokens
+        else:
+            entry.unknown_calls += 1
+
+    def add_stream(self, usage: TokenUsage | None, *, model: str) -> None:
+        """Anota un stream: con su ``usage`` o, sin él, como llamada desconocida."""
+        if usage is None:
+            entry = self._entry(model)
+            entry.calls += 1
+            entry.unknown_calls += 1
+            return
+        entry = self._entry(usage.model_name)
+        entry.calls += 1
+        entry.prompt_tokens += usage.prompt_tokens
+        entry.completion_tokens += usage.completion_tokens
+
+    def by_model(self) -> dict[str, ModelUsage]:
+        """Copia del uso por modelo (vacía si no hubo llamadas que anotar)."""
+        return {model: ModelUsage(**vars(entry)) for model, entry in self._by_model.items()}
+
+    def _entry(self, model: str) -> ModelUsage:
+        return self._by_model.setdefault(model, ModelUsage())
+
+
+class MeteredClient:
+    """``LLMClient`` que delega en otro y anota el uso de cada llamada en un tally."""
+
+    def __init__(self, inner: LLMClient, tally: UsageTally) -> None:
+        self._inner = inner
+        self._tally = tally
+
+    async def complete(
+        self,
+        *,
+        model: str,
+        messages: list[ChatMessage],
+        tools: list[ToolSpec] | None = None,
+        max_tokens: int = 1024,
+        temperature: float = 0.7,
+        thinking: bool | None = None,
+        tool_choice: ToolChoice = "auto",
+        timeout_s: float | None = None,
+    ) -> CompletionResult:
+        result = await self._inner.complete(
+            model=model,
+            messages=messages,
+            tools=tools,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking=thinking,
+            tool_choice=tool_choice,
+            timeout_s=timeout_s,
+        )
+        self._tally.add_result(result)
+        return result
+
+    def stream(
+        self,
+        *,
+        model: str,
+        messages: list[ChatMessage],
+        tools: list[ToolSpec] | None = None,
+        max_tokens: int = 1024,
+        temperature: float = 0.7,
+        thinking: bool | None = None,
+        tool_choice: ToolChoice = "auto",
+        timeout_s: float | None = None,
+    ) -> AsyncIterator[CompletionChunk]:
+        return self._stream(
+            self._inner.stream(
+                model=model,
+                messages=messages,
+                tools=tools,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                thinking=thinking,
+                tool_choice=tool_choice,
+                timeout_s=timeout_s,
+            ),
+            model=model,
+        )
+
+    async def _stream(
+        self, chunks: AsyncIterator[CompletionChunk], *, model: str
+    ) -> AsyncIterator[CompletionChunk]:
+        usage: TokenUsage | None = None
+        emitted = False
+        try:
+            async for chunk in chunks:
+                emitted = True
+                if chunk.usage is not None:
+                    usage = chunk.usage
+                yield chunk
+        finally:
+            # También si el stream se corta o el consumidor lo abandona: lo que ya
+            # respondió el proveedor se cobró.
+            if emitted:
+                self._tally.add_stream(usage, model=model)
+
+    async def health(self) -> ModelHealth:
+        return await self._inner.health()
+
+    def serves_model(self, model: str) -> bool:
+        return self._inner.serves_model(model)
