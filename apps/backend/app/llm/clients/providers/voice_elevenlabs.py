@@ -1,8 +1,8 @@
 """Clientes de voz contra la API de ElevenLabs (ADR-029).
 
 - ``ElevenLabsSpeechToText``: ``POST {base_url}/speech-to-text`` en multipart (el audio
-  en ``file``, más ``model_id`` y ``language_code``). La respuesta trae ``text`` y, si
-  la informa, ``audio_duration_secs``.
+  en ``file``, más ``model_id``, ``language_code`` y ``tag_audio_events=false``). La
+  respuesta trae ``text`` y, si la informa, ``audio_duration_secs``.
 - ``ElevenLabsTextToSpeech``: ``POST {base_url}/text-to-speech/{voice_id}/stream`` con
   ``?output_format=mp3_44100_128`` y JSON ``{text, model_id}``; el audio llega en
   streaming, ``audio/mpeg``.
@@ -72,7 +72,18 @@ class ElevenLabsSpeechToText:
             auth=self._auth,
             audio=audio,
             content_type=content_type,
-            fields={"model_id": self._model, "language_code": self._language},
+            # ``tag_audio_events=false``: sin marcas como "(risas)" en el texto; lo que
+            # vuelve es solo lo dicho, que después va al chat como un mensaje escrito.
+            #
+            # Retención: ElevenLabs GUARDA el audio y la transcripción por defecto, y acá
+            # NO se manda ``enable_logging=false`` (el modo sin retención) a propósito:
+            # la retención del proveedor se resuelve en el contrato y en la evaluación
+            # de proveedores, no en el código.
+            fields={
+                "model_id": self._model,
+                "language_code": self._language,
+                "tag_audio_events": "false",
+            },
             timeout_s=self._timeout_s,
         )
         seconds = body.get("audio_duration_secs") if isinstance(body, dict) else None

@@ -22,10 +22,12 @@ from pydantic import SecretStr
 from app.llm.clients.providers._http import raise_for_provider_status, transport_errors
 from app.llm.clients.providers._wire import json_body
 from app.llm.clients.voice import SPEECH_MEDIA_TYPE, SpeechStream, audio_filename
-from app.llm.errors import LlmError, LlmTransientError
+from app.llm.errors import LlmError, LlmProviderRejectedError, LlmTransientError
 
 # Etiqueta fija de una transcripción que no se pudo leer (body no JSON o sin ``text``).
 MALFORMED_TRANSCRIPTION = "respuesta de transcripción malformada"
+# Etiqueta fija del TTS que responde sin error pero sin audio (204, 205, 3xx).
+UNEXPECTED_SPEECH_RESPONSE = "respuesta de síntesis inesperada"
 
 
 class XiApiKeyAuth(httpx.Auth):
@@ -109,6 +111,8 @@ async def open_audio_stream(
 ) -> SpeechStream:
     """Manda ``request`` en streaming y devuelve el audio cuando llegan los headers OK.
 
+    Solo un 2xx con body es audio; cualquier otro status por debajo de 400 (204, 205,
+    3xx) se cierra y sale como ``LlmProviderRejectedError`` (502 en el endpoint).
     Ante un status >= 400 lee el body (así ``raise_for_provider_status`` distingue el
     tope de gasto), cierra la respuesta y levanta el ``LlmError`` mapeado: el endpoint
     responde con un error HTTP en vez de un 200 con el audio cortado. Un corte de red a
@@ -125,10 +129,24 @@ async def open_audio_stream(
         finally:
             await response.aclose()
         raise_for_provider_status(response)
+    if not _is_audio_status(response.status_code):
+        # Ni error ni audio: un 204 / 205 (sin body) o un 3xx (no se siguen redirects:
+        # la credencial no viaja a otro host). Se cierra y sale como rechazo del
+        # proveedor, con una etiqueta fija.
+        await response.aclose()
+        raise LlmProviderRejectedError(UNEXPECTED_SPEECH_RESPONSE)
     return SpeechStream(
         media_type=SPEECH_MEDIA_TYPE,
         chunks=_audio_chunks(response),
         on_close=response.aclose,
+    )
+
+
+def _is_audio_status(status: int) -> bool:
+    """``True`` si ``status`` es un 2xx que trae body (todos menos 204 y 205)."""
+    return httpx.codes.is_success(status) and status not in (
+        httpx.codes.NO_CONTENT,
+        httpx.codes.RESET_CONTENT,
     )
 
 
