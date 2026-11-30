@@ -1,0 +1,134 @@
+"""Clientes de voz contra la API de audio de OpenAI (ADR-029).
+
+- ``OpenAISpeechToText``: ``POST {base_url}/audio/transcriptions`` en multipart (el
+  audio en ``file``, con el nombre y el tipo del audio, más ``model``, ``language`` y
+  ``response_format=json``). La respuesta trae ``text`` y ``usage``: con
+  ``{"type": "duration", "seconds": N}`` se toman los segundos; con uso en tokens,
+  ``audio_seconds`` queda en ``None``.
+- ``OpenAITextToSpeech``: ``POST {base_url}/audio/speech`` con JSON ``{model, input,
+  voice, instructions, response_format: "mp3"}`` (sin ``instructions`` si está vacío) y
+  el audio en streaming, ``audio/mpeg``.
+
+Credencial como ``Authorization: Bearer`` (``BearerAuth``). Reciben el
+``httpx.AsyncClient`` por constructor (compartido entre la voz, lo cierra la factory),
+así que se testean con ``httpx.MockTransport`` sin red. Los errores HTTP y de red se
+mapean a la taxonomía ``LlmError`` (``_http``); no reintentan.
+
+Regla #4a: no loguean nada, y ninguna excepción lleva el audio, el texto, la URL ni la
+credencial.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+from pydantic import SecretStr
+
+from app.core.urls import validated_base_url
+from app.llm.clients.providers._http import BearerAuth
+from app.llm.clients.providers._voice import (
+    open_audio_stream,
+    optional_seconds,
+    post_transcription,
+    required_secret,
+    required_text,
+    transcript_text,
+)
+from app.llm.clients.voice import SpeechStream, Transcription
+
+_TRANSCRIPTIONS_PATH = "/audio/transcriptions"
+_SPEECH_PATH = "/audio/speech"
+
+
+class OpenAISpeechToText:
+    """Implementa ``SpeechToText`` contra ``/audio/transcriptions`` de OpenAI."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: SecretStr,
+        http_client: httpx.AsyncClient,
+        model: str,
+        language: str,
+        timeout_s: float = 30.0,
+    ) -> None:
+        self._base_url = validated_base_url(base_url)
+        self._auth = BearerAuth(required_secret(api_key, what="voz"))
+        self._http = http_client
+        self._model = required_text(model, what="un modelo de transcripción")
+        self._language = required_text(language, what="un idioma")
+        self._timeout_s = timeout_s
+
+    def __repr__(self) -> str:
+        return f"OpenAISpeechToText(model={self._model!r})"
+
+    async def transcribe(self, audio: bytes, *, content_type: str) -> Transcription:
+        """El texto del audio y, si el uso es por duración, sus segundos."""
+        body = await post_transcription(
+            self._http,
+            url=f"{self._base_url}{_TRANSCRIPTIONS_PATH}",
+            auth=self._auth,
+            audio=audio,
+            content_type=content_type,
+            fields={
+                "model": self._model,
+                "language": self._language,
+                "response_format": "json",
+            },
+            timeout_s=self._timeout_s,
+        )
+        return Transcription(text=transcript_text(body), audio_seconds=_usage_seconds(body))
+
+
+class OpenAITextToSpeech:
+    """Implementa ``TextToSpeech`` contra ``/audio/speech`` de OpenAI, en MP3."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: SecretStr,
+        http_client: httpx.AsyncClient,
+        model: str,
+        voice: str,
+        instructions: str = "",
+        timeout_s: float = 30.0,
+    ) -> None:
+        self._base_url = validated_base_url(base_url)
+        self._auth = BearerAuth(required_secret(api_key, what="voz"))
+        self._http = http_client
+        self._model = required_text(model, what="un modelo de síntesis")
+        self._voice = required_text(voice, what="una voz")
+        self._instructions = instructions.strip()
+        self._timeout_s = timeout_s
+
+    def __repr__(self) -> str:
+        return f"OpenAITextToSpeech(model={self._model!r}, voice={self._voice!r})"
+
+    async def open_speech(self, text: str) -> SpeechStream:
+        """Pide el MP3 de ``text`` y lo devuelve en streaming, con los headers ya OK."""
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "input": text,
+            "voice": self._voice,
+            "response_format": "mp3",
+        }
+        if self._instructions:
+            payload["instructions"] = self._instructions
+        request = self._http.build_request(
+            "POST",
+            f"{self._base_url}{_SPEECH_PATH}",
+            json=payload,
+            timeout=self._timeout_s,
+        )
+        return await open_audio_stream(self._http, request, auth=self._auth)
+
+
+def _usage_seconds(body: Any) -> float | None:
+    """Los segundos de ``usage`` si el proveedor cobró por duración; si no, ``None``."""
+    usage = body.get("usage") if isinstance(body, dict) else None
+    if not isinstance(usage, dict) or usage.get("type") != "duration":
+        return None
+    return optional_seconds(usage.get("seconds"))
