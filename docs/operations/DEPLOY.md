@@ -185,6 +185,21 @@ corto:
   embeddings quedan en `fake`, si `LLM_PROVIDERS` está vacía o si falta una
   URL, un modelo o una credencial (ADR-028 D7). El error nombra la
   variable, nunca su valor.
+- Voz ([ADR-029](../architecture/adrs/ADR-029-voz-por-api.md)):
+  `VOICE_STT_BACKEND` y `VOICE_TTS_BACKEND` (`off`, `fake`, `openai` o
+  `elevenlabs`, cada uno por su lado). **En production hay que setear los
+  dos**: el default es `fake` y no arranca; `off` apaga la voz (el endpoint
+  responde 503 y el cliente queda en solo texto). Con `openai`:
+  `VOICE_OPENAI_API_KEY` (y, si hace falta, `VOICE_OPENAI_BASE_URL`,
+  `VOICE_OPENAI_STT_MODEL`, `VOICE_OPENAI_TTS_MODEL`,
+  `VOICE_OPENAI_TTS_VOICE`, `VOICE_OPENAI_TTS_INSTRUCTIONS`). Con
+  `elevenlabs`: `VOICE_ELEVENLABS_API_KEY` y, para el TTS,
+  `VOICE_ELEVENLABS_VOICE_ID` (más `VOICE_ELEVENLABS_BASE_URL`,
+  `VOICE_ELEVENLABS_STT_MODEL`, `VOICE_ELEVENLABS_TTS_MODEL`). Compartidas:
+  `VOICE_LANGUAGE` (`es`), `VOICE_MAX_AUDIO_BYTES` (10 MiB),
+  `VOICE_MAX_SPEECH_CHARS` (2000, hasta 4096), `VOICE_TIMEOUT_S` (30) y el
+  rate-limit `VOICE_{STT,TTS}_{MAX_REQUESTS,WINDOW_SECONDS}`. El backend
+  sale a la API del proveedor de voz elegido, además de los de IA.
 
 Las credenciales son secretos (regla #2): viven solo en el entorno de la
 VPS, nunca en el repo, en `ynara.config.json` ni en el `environment:` del

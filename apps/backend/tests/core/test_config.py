@@ -41,6 +41,8 @@ _EMBEDDING_API: dict[str, object] = {
     "EMBEDDING_BASE_URL": "https://api.embeddings.test/v1",
     "EMBEDDING_API_KEY": _EMBEDDING_KEY,
 }
+# Voz apagada (ADR-029): production no arranca con la voz fake; ``off`` sí vale.
+_VOICE_OFF: dict[str, object] = {"VOICE_STT_BACKEND": "off", "VOICE_TTS_BACKEND": "off"}
 
 
 def test_dev_allows_weak_secret() -> None:
@@ -68,6 +70,7 @@ def test_prod_accepts_strong_secret() -> None:
         MEMORY_ENCRYPTION_MASTER_KEY="k" * 44,
         **_LLM_API,
         **_EMBEDDING_API,
+        **_VOICE_OFF,
     )
     assert s.environment == "production"
 
@@ -86,6 +89,7 @@ _PROD_CLEAN: dict[str, object] = {
     "cors_origins": ["https://app.ynara.com"],
     **_LLM_API,
     **_EMBEDDING_API,
+    **_VOICE_OFF,
 }
 
 

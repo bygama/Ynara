@@ -66,6 +66,15 @@ backend (auth, sesiones, memoria, agenda), pero el chat no contesta:
 
 El reranker es siempre un passthrough (ADR-028 D5).
 
+La voz ([ADR-029](../architecture/adrs/ADR-029-voz-por-api.md)) también
+arranca en `fake` (`VOICE_STT_BACKEND` y `VOICE_TTS_BACKEND`): la
+transcripción devuelve siempre la misma frase y la síntesis unos bytes fijos
+que no son voz. Para probar con un proveedor, cada sentido por su lado:
+`openai` (con `VOICE_OPENAI_API_KEY`) o `elevenlabs` (con
+`VOICE_ELEVENLABS_API_KEY` y, para la síntesis, `VOICE_ELEVENLABS_VOICE_ID`);
+`off` apaga ese sentido. Rigen las mismas reglas de datos que para la IA:
+solo audio sintético hasta cerrar las compuertas de ADR-028.
+
 ## Probar contra un proveedor de IA
 
 Es opcional. La IA se consume por API de proveedores compatibles con
