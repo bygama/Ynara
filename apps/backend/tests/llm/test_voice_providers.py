@@ -295,9 +295,9 @@ async def test_openai_speech_omits_empty_instructions() -> None:
     assert "instructions" not in json.loads(requests[0].content)
 
 
-@pytest.mark.parametrize("model", ["tts-1", "tts-1-hd"])
+@pytest.mark.parametrize("model", ["tts-1", "tts-1-hd", "tts-1-1106", "tts-1-hd-1106"])
 async def test_openai_speech_omits_instructions_for_models_without_them(model: str) -> None:
-    """``tts-1`` y ``tts-1-hd`` no aceptan ``instructions``: no se mandan."""
+    """La familia ``tts-1`` (con sus snapshots fechados) no acepta ``instructions``."""
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
