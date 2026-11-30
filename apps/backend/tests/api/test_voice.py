@@ -11,6 +11,7 @@ la transcripción, ni el texto, ni el audio (regla #4a).
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import uuid
@@ -27,6 +28,7 @@ from app.core.config import Settings, get_settings
 from app.core.deps import get_speech_to_text, get_text_to_speech
 from app.core.security import create_access_token
 from app.core.token_store import InMemoryTokenStore
+from app.core.voice_quota import speech_chars_used, stt_seconds_used
 from app.llm.clients.voice import (
     FAKE_SPEECH_CHUNKS,
     FakeSpeechToText,
@@ -612,3 +614,294 @@ async def test_client_gone_before_the_body_still_closes_the_provider_stream(
     lines = [r.getMessage() for r in caplog.records if r.name == "app.api.v1.voice"]
     assert len(lines) == 1
     assert "outcome=aborted" in lines[0]
+
+
+# ---------- cuota diaria (I2) ----------
+
+
+class _SlowSpeechToText:
+    """STT que no contesta a tiempo (para el plazo total)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def transcribe(self, audio: bytes, *, content_type: str) -> Transcription:
+        self.calls += 1
+        await asyncio.sleep(30)
+        raise AssertionError("el plazo total tenía que cortar antes")
+
+
+class _SlowTextToSpeech:
+    """TTS cuyo proveedor no manda los headers a tiempo."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def open_speech(self, text: str) -> SpeechStream:
+        self.calls += 1
+        await asyncio.sleep(30)
+        raise AssertionError("el plazo total tenía que cortar antes")
+
+
+class _RedisDownStore(InMemoryTokenStore):
+    """Store con Redis caído: ``incr_with_ttl`` devuelve 0 (fail-open)."""
+
+    async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
+        return 0
+
+
+def _voice_log_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "app.api.v1.voice"]
+
+
+def _assert_quota_429(response: httpx.Response) -> None:
+    assert response.status_code == 429
+    assert _detail_code(response) == "voice_quota_exceeded"
+    # Retry-After hasta la próxima medianoche de Buenos Aires: entre 1 s y un día.
+    assert 1 <= int(response.headers["Retry-After"]) <= 24 * 60 * 60
+
+
+async def test_transcription_charges_the_provider_seconds() -> None:
+    user_id = uuid.uuid4()
+
+    response = await _transcribe(_RecordingSpeechToText(seconds=2.5), headers=_bearer(user_id))
+
+    assert response.status_code == 200
+    # 2,5 s redondeados para arriba.
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 3
+
+
+async def test_transcription_without_duration_charges_the_16kbps_estimate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin duración del proveedor se carga ``bytes / 2000`` (16 kbit/s), para arriba."""
+    _use_settings(monkeypatch, VOICE_MAX_AUDIO_BYTES=20_000)
+    user_id = uuid.uuid4()
+
+    response = await _transcribe(
+        _RecordingSpeechToText(seconds=None), content=b"a" * 9000, headers=_bearer(user_id)
+    )
+
+    assert response.status_code == 200
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 5  # 4,5
+
+
+async def test_transcription_over_the_daily_quota_is_a_429_until_midnight(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _use_settings(monkeypatch, VOICE_DAILY_AUDIO_SECONDS=3)
+    stt = _RecordingSpeechToText(seconds=2.5)
+    headers = _bearer()
+
+    first = await _transcribe(stt, headers=headers)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        second = await _transcribe(stt, headers=headers)
+
+    assert first.status_code == 200
+    _assert_quota_429(second)
+    assert len(stt.calls) == 1  # el segundo no llegó al proveedor
+    [line] = _voice_log_lines(caplog)
+    assert "direction=stt" in line
+    assert "outcome=quota_exceeded" in line
+
+
+async def test_transcription_quota_is_per_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_settings(monkeypatch, VOICE_DAILY_AUDIO_SECONDS=3)
+    stt = _RecordingSpeechToText(seconds=2.5)
+
+    await _transcribe(stt, headers=_bearer())
+    other = await _transcribe(stt, headers=_bearer())
+
+    assert other.status_code == 200
+
+
+async def test_a_failed_transcription_does_not_charge_the_quota() -> None:
+    user_id = uuid.uuid4()
+
+    response = await _transcribe(
+        _RecordingSpeechToText(error=LlmUnavailableError("HTTP 503")), headers=_bearer(user_id)
+    )
+
+    assert response.status_code == 503
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 0
+
+
+async def test_speech_charges_the_characters() -> None:
+    user_id = uuid.uuid4()
+
+    response = await _speak(FakeTextToSpeech(), headers=_bearer(user_id))
+
+    assert response.status_code == 200
+    used = await speech_chars_used(app.state.token_store, user_id=str(user_id))
+    assert used == len(_SPEECH_TEXT)
+
+
+async def test_speech_over_the_daily_quota_is_a_429_until_midnight(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """El tope cuenta el texto de este pedido: el que lo pasaría ya se rechaza."""
+    _use_settings(monkeypatch, VOICE_DAILY_SPEECH_CHARS=2 * len(_SPEECH_TEXT) - 1)
+    tts = FakeTextToSpeech()
+    headers = _bearer()
+
+    first = await _speak(tts, headers=headers)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        second = await _speak(tts, headers=headers)
+
+    assert first.status_code == 200
+    _assert_quota_429(second)
+    assert len(tts.streams) == 1
+    [line] = _voice_log_lines(caplog)
+    assert "direction=tts" in line
+    assert "outcome=quota_exceeded" in line
+    assert _SPEECH_TEXT not in caplog.text
+
+
+async def test_a_failed_speech_does_not_charge_the_quota() -> None:
+    user_id = uuid.uuid4()
+
+    response = await _speak(
+        _FailingTextToSpeech(LlmUnavailableError("HTTP 503")), headers=_bearer(user_id)
+    )
+
+    assert response.status_code == 503
+    assert await speech_chars_used(app.state.token_store, user_id=str(user_id)) == 0
+
+
+async def test_quota_fails_open_when_redis_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Redis caído: el uso se lee como 0 y la voz sigue andando (como el rate-limit)."""
+    _use_settings(monkeypatch, VOICE_DAILY_AUDIO_SECONDS=1, VOICE_DAILY_SPEECH_CHARS=1)
+    app.state.token_store = _RedisDownStore()
+    headers = _bearer()
+
+    stt_responses = [await _transcribe(_RecordingSpeechToText(), headers=headers) for _ in "ab"]
+    tts_response = await _speak(FakeTextToSpeech(), {"text": "a"}, headers=headers)
+
+    assert [r.status_code for r in stt_responses] == [200, 200]
+    assert tts_response.status_code == 200
+
+
+# ---------- plazo total (I2 / M3) ----------
+
+
+async def test_a_slow_upload_is_cut_with_408(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """La subida no termina dentro del plazo: 408, sin proveedor ni cuota."""
+    _use_settings(monkeypatch, VOICE_REQUEST_DEADLINE_S=0.2)
+    stt = _RecordingSpeechToText()
+    user_id = uuid.uuid4()
+
+    async def slow_chunks() -> AsyncIterator[bytes]:
+        yield b"a" * 64
+        await asyncio.sleep(30)
+        yield b"a" * 64
+
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        response = await _transcribe(stt, content=slow_chunks(), headers=_bearer(user_id))
+
+    assert response.status_code == 408
+    assert _detail_code(response) == "voice_upload_timeout"
+    assert stt.calls == []
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 0
+    [line] = _voice_log_lines(caplog)
+    assert "outcome=upload_timeout" in line
+
+
+async def test_a_slow_transcription_provider_is_cut_with_504(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _use_settings(monkeypatch, VOICE_REQUEST_DEADLINE_S=0.2)
+    stt = _SlowSpeechToText()
+    user_id = uuid.uuid4()
+
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        response = await _transcribe(stt, headers=_bearer(user_id))
+
+    assert response.status_code == 504
+    assert _detail_code(response) == "voice_timeout"
+    assert stt.calls == 1
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 0
+    [line] = _voice_log_lines(caplog)
+    assert "outcome=deadline" in line
+
+
+async def test_a_slow_speech_provider_is_cut_with_504_before_the_stream(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _use_settings(monkeypatch, VOICE_REQUEST_DEADLINE_S=0.2)
+    tts = _SlowTextToSpeech()
+    user_id = uuid.uuid4()
+
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        response = await _speak(tts, headers=_bearer(user_id))
+
+    assert response.status_code == 504
+    assert _detail_code(response) == "voice_timeout"
+    assert tts.calls == 1
+    assert await speech_chars_used(app.state.token_store, user_id=str(user_id)) == 0
+    [line] = _voice_log_lines(caplog)
+    assert "direction=tts" in line
+    assert "outcome=deadline" in line
+
+
+# ---------- el cliente corta durante la subida (M1) ----------
+
+
+async def test_client_disconnect_during_the_upload_is_not_a_500(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """El cliente corta a mitad del body: sin 500, sin proveedor, log
+    ``client_disconnected``. Va por la app entera (con sus middlewares), por ASGI."""
+    stt = _RecordingSpeechToText()
+    app.dependency_overrides[get_speech_to_text] = lambda: stt
+    user_id = uuid.uuid4()
+    token = create_access_token(str(user_id))
+    messages = iter(
+        [
+            {"type": "http.request", "body": b"a" * 100, "more_body": True},
+            {"type": "http.disconnect"},
+        ]
+    )
+    sent: list[dict[str, object]] = []
+
+    async def receive() -> dict[str, object]:
+        try:
+            return next(messages)
+        except StopIteration:
+            # Después del corte, ASGI sigue devolviendo ``http.disconnect``.
+            return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, object]) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/voice/transcriptions",
+        "raw_path": b"/v1/voice/transcriptions",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"host", b"test"),
+            (b"authorization", f"Bearer {token}".encode()),
+            (b"content-type", b"audio/webm"),
+        ],
+        "client": ("127.0.0.1", 50000),
+        "server": ("test", 80),
+    }
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        await asyncio.wait_for(app(scope, receive, send), timeout=5)  # type: ignore[arg-type]
+
+    starts = [m for m in sent if m["type"] == "http.response.start"]
+    assert [m["status"] for m in starts] == [499]
+    assert stt.calls == []
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 0
+    [line] = _voice_log_lines(caplog)
+    assert "outcome=client_disconnected" in line
+    assert "bytes=100" in line

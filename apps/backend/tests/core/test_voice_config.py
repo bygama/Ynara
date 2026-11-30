@@ -71,6 +71,9 @@ def test_defaults() -> None:
     assert s.voice_max_audio_bytes == 10 * 1024 * 1024
     assert s.voice_max_speech_chars == 2000
     assert s.voice_timeout_s == 30.0
+    assert s.voice_daily_audio_seconds == 1800
+    assert s.voice_daily_speech_chars == 20000
+    assert s.voice_request_deadline_s == 60.0
     assert s.voice_openai_api_key.get_secret_value() == ""
 
 
@@ -201,6 +204,9 @@ def test_unknown_backend_does_not_start(backend: str) -> None:
         ("VOICE_MAX_SPEECH_CHARS", 0),
         ("VOICE_MAX_AUDIO_BYTES", 0),
         ("VOICE_TIMEOUT_S", 0),
+        ("VOICE_DAILY_AUDIO_SECONDS", 0),
+        ("VOICE_DAILY_SPEECH_CHARS", 0),
+        ("VOICE_REQUEST_DEADLINE_S", 0),
     ],
 )
 def test_limits_are_bounded(name: str, value: int) -> None:
