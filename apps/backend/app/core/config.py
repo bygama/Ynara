@@ -153,6 +153,12 @@ class Settings(BaseSettings):
     # legitimo (raro). El preview (?dry_run=true) NO se frena. fail-OPEN si Redis cae.
     memory_wipe_max_requests: int = Field(5, alias="MEMORY_WIPE_MAX_REQUESTS")
     memory_wipe_window_seconds: int = Field(3600, alias="MEMORY_WIPE_WINDOW_SECONDS")
+    # Rate-limit de DELETE /v1/users/me (borrado de cuenta), por user_id. Cuenta CADA
+    # intento, con la contraseña bien o mal: frena el brute force de la contraseña con un
+    # access robado. Un borrado legitimo es uno solo; 5 por hora deja margen para
+    # equivocarse al tipearla. fail-OPEN si Redis cae.
+    account_delete_max_requests: int = Field(5, alias="ACCOUNT_DELETE_MAX_REQUESTS")
+    account_delete_window_seconds: int = Field(3600, alias="ACCOUNT_DELETE_WINDOW_SECONDS")
     # Rate-limit de GET /v1/memory/search, por user_id. El search dispara el pipeline
     # caro embed por API (costo por token) -> ANN en CADA query; sin freno un
     # usuario autenticado podía saturarlo. Techo amplio (decenas por minuto) para no molestar

@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import EmailStr, Field, field_validator
+from pydantic import ConfigDict, EmailStr, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.core.timezones import validate_iana_tz
@@ -78,3 +78,24 @@ class UserOut(UserBase):
     id: UUID
     created_at: datetime
     updated_at: datetime
+
+
+class AccountDeleteRequest(YnaraBaseModel):
+    """Payload de ``DELETE /v1/users/me``: la contraseña actual, para confirmar.
+
+    Mismo trato que ``LoginRequest.password`` (``app/schemas/auth.py``): ``str`` SIN
+    ``min_length`` / ``max_length``. Un 422 por largo sería un oráculo de la política de
+    contraseñas; si coincide o no lo decide bcrypt en el endpoint (403 si no coincide).
+    ``strict=False`` por el mismo motivo que los requests de auth; ``extra='forbid'`` se
+    mantiene: un campo de más da 422. El eco del valor en un 422 lo scrubea el handler de
+    validación de ``app/main.py`` (campo ``password``, regla #4).
+    """
+
+    model_config = ConfigDict(
+        strict=False,
+        from_attributes=True,
+        populate_by_name=True,
+        extra="forbid",
+    )
+
+    password: str
