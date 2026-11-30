@@ -22,22 +22,42 @@ Decisiones de diseño:
     no como un 200 con el audio cortado. Un corte a mitad del audio ya no puede cambiar
     el status: el stream termina y el log dice por qué.
 
-(4) Regla #4a: una línea de log por llamada al proveedor, con el usuario (UUID opaco),
-    el sentido, el backend, el tamaño (bytes del audio o caracteres del texto), los
-    segundos de audio, la latencia y el resultado. Nunca el audio, la transcripción ni
-    el texto; de un error, solo el nombre de su clase.
+(4) Regla #4a: una línea de log por request que pasa los chequeos baratos, con el
+    usuario (UUID opaco), el sentido, el backend, el tamaño (bytes del audio o
+    caracteres del texto), los segundos de audio, la latencia y el resultado (``ok``,
+    la clase del error, ``quota_exceeded``, ``deadline``, ``upload_timeout``,
+    ``client_disconnected`` o ``aborted``). Nunca el audio, la transcripción ni el
+    texto; de un error, solo el nombre de su clase.
 
-Errores (``detail`` con ``code`` y ``message``; el 429 es el del resto de la API): 401
-sin token, 415 tipo de audio fuera de la allowlist, 413 audio más grande que el tope,
-422 audio vacío o texto vacío o largo, 429 rate-limit (con ``Retry-After``), 503
-``voice_disabled`` (backend ``off``) o ``voice_unavailable`` (proveedor caído o con
-límite de tasa, con ``Retry-After`` si lo mandó), 504 ``voice_timeout``, 422
+(5) Gasto acotado (``app/core/voice_quota.py``): además del rate-limit por minuto, una
+    cuota DIARIA por usuario, en segundos de audio (STT) y en caracteres (TTS), con el
+    día cortado a la medianoche de Buenos Aires. Se chequea antes de llamar al
+    proveedor y se carga lo consumido solo si la llamada salió bien.
+
+(6) Plazo total por request (``VOICE_REQUEST_DEADLINE_S``), contado desde que entra al
+    endpoint: cubre la subida del audio (una subida lenta corta con 408
+    ``voice_upload_timeout``: la demora es del cliente), la llamada al STT y, en el TTS,
+    la espera hasta los headers del proveedor (504 ``voice_timeout``: la demora es del
+    proveedor). Una vez que el audio sintetizado empezó a salir, el plazo ya no aplica.
+
+(7) Si el cliente corta mientras sube el audio, la lectura termina sin 500: se loguea
+    ``client_disconnected`` y se responde 499 (nadie lo recibe; es solo para el log de
+    acceso), sin llamar al proveedor ni cargar cuota.
+
+Errores (``detail`` con ``code`` y ``message``; el 429 del rate-limit es el del resto de
+la API): 401 sin token, 415 tipo de audio fuera de la allowlist, 413 audio más grande
+que el tope, 408 ``voice_upload_timeout`` (el audio no terminó de llegar a tiempo), 422
+audio vacío o texto vacío o largo, 429 rate-limit (con ``Retry-After``), 429
+``voice_quota_exceeded`` (cuota del día agotada, con ``Retry-After`` hasta la medianoche
+local), 503 ``voice_disabled`` (backend ``off``) o ``voice_unavailable`` (proveedor
+caído o con límite de tasa, con ``Retry-After`` si lo mandó), 504 ``voice_timeout``, 422
 ``voice_rejected`` (el proveedor no pudo procesar el pedido) y 502
-``voice_provider_error`` (credencial, respuesta malformada u otro rechazo).
+``voice_provider_error`` (credencial, respuesta malformada o inesperada u otro rechazo).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import time
@@ -45,8 +65,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
+from starlette.requests import ClientDisconnect
 from starlette.types import Receive, Scope, Send
 
 from app.api.v1._http import too_many_requests
@@ -54,6 +75,14 @@ from app.core.config import get_settings
 from app.core.deps import CurrentUser, TokenStoreDep, get_speech_to_text, get_text_to_speech
 from app.core.llm_protocol import SpeechToTextProtocol, TextToSpeechProtocol
 from app.core.ratelimit import check_voice_stt_rate_limit, check_voice_tts_rate_limit
+from app.core.voice_quota import (
+    charge_speech_chars,
+    charge_stt_seconds,
+    estimate_audio_seconds,
+    seconds_until_local_midnight,
+    speech_chars_used,
+    stt_seconds_used,
+)
 from app.llm.clients.voice import AUDIO_EXTENSIONS
 from app.llm.errors import (
     LlmBadRequestError,
@@ -81,9 +110,31 @@ _UNAVAILABLE = ("voice_unavailable", "La voz no está disponible ahora, probá e
 _TIMEOUT = ("voice_timeout", "La voz tardó demasiado en responder, probá de nuevo.")
 _REJECTED = ("voice_rejected", "No se pudo procesar el pedido de voz.")
 _PROVIDER = ("voice_provider_error", "No se pudo procesar el pedido de voz.")
+_QUOTA = (
+    "voice_quota_exceeded",
+    "Llegaste al límite de voz de hoy. Mañana vas a poder usarla de nuevo; mientras, "
+    "podés seguir escribiendo.",
+)
+_UPLOAD_TIMEOUT = ("voice_upload_timeout", "El audio tardó demasiado en llegar, probá de nuevo.")
 
-# Resultado de un TTS que el cliente cortó antes de recibir todo el audio.
-_ABORTED = "aborted"
+# Resultados del log que no son ni ``ok`` ni la clase de un error del proveedor.
+_ABORTED = "aborted"  # el cliente cortó el TTS antes de recibir todo el audio
+_QUOTA_EXCEEDED = "quota_exceeded"
+_DEADLINE = "deadline"  # venció el plazo total esperando al proveedor
+_UPLOAD_TIMEOUT_OUTCOME = "upload_timeout"  # venció el plazo total subiendo el audio
+_CLIENT_DISCONNECTED = "client_disconnected"
+
+# Status del request que el cliente cortó mientras subía el audio: nadie lo recibe, es
+# para el log de acceso (la convención de nginx para "el cliente cerró la conexión").
+_CLIENT_CLOSED_REQUEST = 499
+
+
+class _UploadAborted(Exception):
+    """El cliente cortó la conexión mientras subía el audio (lleva solo cuántos bytes)."""
+
+    def __init__(self, received: int) -> None:
+        super().__init__("upload aborted")
+        self.received = received
 
 
 def _voice_error(
@@ -144,13 +195,22 @@ async def _read_audio(request: Request, *, limit: int) -> bytes:
     """El body entero en memoria, cortando con 413 apenas supera ``limit`` bytes.
 
     No usa ``request.body()``: ese lee todo antes de poder medirlo. Nada toca el disco.
+    Si el cliente corta a mitad de la subida, levanta ``_UploadAborted`` (no un 500).
     """
     buffer = bytearray()
-    async for chunk in request.stream():
-        buffer.extend(chunk)
-        if len(buffer) > limit:
-            raise _voice_error(status.HTTP_413_CONTENT_TOO_LARGE, _TOO_LARGE)
+    try:
+        async for chunk in request.stream():
+            buffer.extend(chunk)
+            if len(buffer) > limit:
+                raise _voice_error(status.HTTP_413_CONTENT_TOO_LARGE, _TOO_LARGE)
+    except ClientDisconnect:
+        raise _UploadAborted(len(buffer)) from None
     return bytes(buffer)
+
+
+def _deadline_at(seconds: float) -> float:
+    """El instante (reloj del event loop) en que vence el plazo total del request."""
+    return asyncio.get_running_loop().time() + seconds
 
 
 def _log_call(
@@ -211,15 +271,20 @@ async def transcribe(
     user_id: CurrentUser,
     store: TokenStoreDep,
     speech_to_text: SpeechToTextDep,
-) -> TranscriptionOut:
+) -> TranscriptionOut | Response:
     """Transcribe el audio del body (crudo, con su ``Content-Type``) y devuelve el texto.
 
     Orden: voz apagada (503) -> tipo de audio (415) -> ``Content-Length`` sobre el tope
-    (413) -> rate-limit por ``user_id`` (429) -> lectura del body con tope (413) ->
-    audio vacío (422) -> proveedor. Así un pedido inválido no gasta cuota ni lee el
-    audio. El texto puede volver vacío (silencio): el cliente decide qué hacer.
+    (413) -> rate-limit por ``user_id`` (429) -> cuota diaria de segundos (429
+    ``voice_quota_exceeded``) -> lectura del body con tope (413) y dentro del plazo
+    total (408) -> audio vacío (422) -> proveedor, dentro del plazo total (504). Así un
+    pedido inválido no gasta cuota ni lee el audio. Si sale bien, se cargan a la cuota
+    los segundos que informó el proveedor o, si no los informó, una estimación
+    conservadora por el tamaño. Si el cliente corta durante la subida: 499, sin
+    proveedor. El texto puede volver vacío (silencio): el cliente decide qué hacer.
     """
     settings = get_settings()
+    deadline_at = _deadline_at(settings.voice_request_deadline_s)
     if speech_to_text is None:
         raise _voice_error(status.HTTP_503_SERVICE_UNAVAILABLE, _DISABLED)
     content_type = _audio_content_type(request.headers.get("content-type"))
@@ -230,34 +295,56 @@ async def transcribe(
         raise _voice_error(status.HTTP_413_CONTENT_TOO_LARGE, _TOO_LARGE)
     if not await check_voice_stt_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(settings.voice_stt_window_seconds)
-    audio = await _read_audio(request, limit=settings.voice_max_audio_bytes)
+
+    backend = settings.voice_stt_backend
+    started = time.perf_counter()
+
+    def log(size: str, outcome: str, audio_seconds: float | None = None) -> None:
+        _log_call(
+            user_id=user_id,
+            direction="stt",
+            backend=backend,
+            size=size,
+            audio_seconds=audio_seconds,
+            started=started,
+            outcome=outcome,
+        )
+
+    used = await stt_seconds_used(store, user_id=str(user_id))
+    if used >= settings.voice_daily_audio_seconds:
+        log("bytes=-", _QUOTA_EXCEEDED)
+        raise _voice_error(
+            status.HTTP_429_TOO_MANY_REQUESTS, _QUOTA, retry_after=seconds_until_local_midnight()
+        )
+    try:
+        async with asyncio.timeout_at(deadline_at):
+            audio = await _read_audio(request, limit=settings.voice_max_audio_bytes)
+    except TimeoutError:
+        log("bytes=-", _UPLOAD_TIMEOUT_OUTCOME)
+        raise _voice_error(status.HTTP_408_REQUEST_TIMEOUT, _UPLOAD_TIMEOUT) from None
+    except _UploadAborted as aborted:
+        log(f"bytes={aborted.received}", _CLIENT_DISCONNECTED)
+        return Response(status_code=_CLIENT_CLOSED_REQUEST)
     if not audio:
         raise _voice_error(status.HTTP_422_UNPROCESSABLE_CONTENT, _EMPTY)
 
     size = f"bytes={len(audio)}"
     started = time.perf_counter()
     try:
-        result = await speech_to_text.transcribe(audio, content_type=content_type)
+        async with asyncio.timeout_at(deadline_at):
+            result = await speech_to_text.transcribe(audio, content_type=content_type)
+    except TimeoutError:
+        log(size, _DEADLINE)
+        raise _voice_error(status.HTTP_504_GATEWAY_TIMEOUT, _TIMEOUT) from None
     except LlmError as exc:
-        _log_call(
-            user_id=user_id,
-            direction="stt",
-            backend=settings.voice_stt_backend,
-            size=size,
-            audio_seconds=None,
-            started=started,
-            outcome=type(exc).__name__,
-        )
+        log(size, type(exc).__name__)
         raise _provider_error(exc) from exc
-    _log_call(
-        user_id=user_id,
-        direction="stt",
-        backend=settings.voice_stt_backend,
-        size=size,
-        audio_seconds=result.audio_seconds,
-        started=started,
-        outcome="ok",
-    )
+    # Si el proveedor no informó la duración, se carga la estimación conservadora.
+    seconds = result.audio_seconds
+    if seconds is None:
+        seconds = estimate_audio_seconds(len(audio))
+    await charge_stt_seconds(store, user_id=str(user_id), seconds=seconds)
+    log(size, "ok", result.audio_seconds)
     return TranscriptionOut(text=result.text)
 
 
@@ -272,11 +359,15 @@ async def speak(
 
     Orden: voz apagada (503) -> texto más largo que ``VOICE_MAX_SPEECH_CHARS`` (422;
     el vacío o el de más de 4096 ya lo rechaza el schema) -> rate-limit por ``user_id``
-    (429) -> ``open_speech`` (los errores del proveedor salen acá, antes del 200) ->
-    stream. El stream del proveedor se cierra siempre al terminar, también si el
-    cliente corta antes, incluso antes de que empiece el audio (``_SpeechResponse``).
+    (429) -> cuota diaria de caracteres, contando este texto (429
+    ``voice_quota_exceeded``) -> ``open_speech`` dentro del plazo total (los errores del
+    proveedor salen acá, antes del 200; el plazo vencido, 504) -> se cargan los
+    caracteres a la cuota -> stream. El stream del proveedor se cierra siempre al
+    terminar, también si el cliente corta antes, incluso antes de que empiece el audio
+    (``_SpeechResponse``).
     """
     settings = get_settings()
+    deadline_at = _deadline_at(settings.voice_request_deadline_s)
     if text_to_speech is None:
         raise _voice_error(status.HTTP_503_SERVICE_UNAVAILABLE, _DISABLED)
     text = body.text
@@ -288,9 +379,8 @@ async def speak(
     backend = settings.voice_tts_backend
     chars = len(text)
     started = time.perf_counter()
-    try:
-        stream = await text_to_speech.open_speech(text)
-    except LlmError as exc:
+
+    def log(outcome: str) -> None:
         _log_call(
             user_id=user_id,
             direction="tts",
@@ -298,9 +388,26 @@ async def speak(
             size=f"chars={chars}",
             audio_seconds=None,
             started=started,
-            outcome=type(exc).__name__,
+            outcome=outcome,
         )
+
+    used = await speech_chars_used(store, user_id=str(user_id))
+    if used + chars > settings.voice_daily_speech_chars:
+        log(_QUOTA_EXCEEDED)
+        raise _voice_error(
+            status.HTTP_429_TOO_MANY_REQUESTS, _QUOTA, retry_after=seconds_until_local_midnight()
+        )
+    try:
+        async with asyncio.timeout_at(deadline_at):
+            stream = await text_to_speech.open_speech(text)
+    except TimeoutError:
+        log(_DEADLINE)
+        raise _voice_error(status.HTTP_504_GATEWAY_TIMEOUT, _TIMEOUT) from None
+    except LlmError as exc:
+        log(type(exc).__name__)
         raise _provider_error(exc) from exc
+    # Headers OK: el proveedor ya aceptó el pedido y lo cobra aunque el audio se corte.
+    await charge_speech_chars(store, user_id=str(user_id), chars=chars)
 
     # Progreso del stream: lo escribe el generador y lo lee ``_finish`` para el log.
     progress: dict[str, Any] = {"sent": 0, "outcome": _ABORTED, "logged": False}

@@ -530,7 +530,9 @@ class Settings(BaseSettings):
     )
     # OpenAI: URL base con el ``/v1`` (``https``; ver ``validated_base_url``), credencial
     # secreta (nunca en ``ynara.config.json`` ni en logs, regla #4b), modelos de STT y de
-    # TTS, la voz y las instrucciones de estilo del TTS (vacías no se mandan).
+    # TTS, la voz y las instrucciones de estilo del TTS. Las instrucciones solo se mandan
+    # si no están vacías y el modelo las acepta: ``tts-1`` y ``tts-1-hd`` no las soportan
+    # y con ellos se omiten (los ``gpt-4o-*-tts`` sí).
     voice_openai_base_url: str = Field("https://api.openai.com/v1", alias="VOICE_OPENAI_BASE_URL")
     voice_openai_api_key: SecretStr = Field(SecretStr(""), alias="VOICE_OPENAI_API_KEY")
     voice_openai_stt_model: str = Field("gpt-4o-mini-transcribe", alias="VOICE_OPENAI_STT_MODEL")
@@ -566,6 +568,21 @@ class Settings(BaseSettings):
     voice_stt_window_seconds: int = Field(60, alias="VOICE_STT_WINDOW_SECONDS")
     voice_tts_max_requests: int = Field(30, alias="VOICE_TTS_MAX_REQUESTS")
     voice_tts_window_seconds: int = Field(60, alias="VOICE_TTS_WINDOW_SECONDS")
+    # Cuotas DIARIAS por user_id (``app/core/voice_quota.py``), con el día cortado a la
+    # medianoche de Buenos Aires: segundos de audio transcripto (1800) y caracteres
+    # sintetizados (20000). Los segundos son los que informa el proveedor o, si no los
+    # informa (los ``gpt-4o-*-transcribe`` cobran por tokens), la estimación a 16 kbit/s
+    # de ``voice_quota``, que con audio de 24-32 kbit/s cuenta de más: 1800 de cuota
+    # pueden ser 15-20 minutos reales. Al llegar al tope el endpoint responde 429
+    # ``voice_quota_exceeded`` hasta la medianoche. fail-open si Redis cae.
+    voice_daily_audio_seconds: int = Field(1800, gt=0, alias="VOICE_DAILY_AUDIO_SECONDS")
+    voice_daily_speech_chars: int = Field(20000, gt=0, alias="VOICE_DAILY_SPEECH_CHARS")
+    # Plazo TOTAL de un request de voz, en segundos, contado desde que entra al endpoint:
+    # cubre la subida del audio del STT (corta con 408 ``voice_upload_timeout`` una subida
+    # lenta), la llamada al STT y, en el TTS, hasta los headers del proveedor (504
+    # ``voice_timeout``). ``VOICE_TIMEOUT_S`` es el timeout de cada operación de red del
+    # cliente HTTP; este es el techo del request entero.
+    voice_request_deadline_s: float = Field(60.0, gt=0, alias="VOICE_REQUEST_DEADLINE_S")
 
     @field_validator("voice_openai_base_url", "voice_elevenlabs_base_url")
     @classmethod

@@ -679,9 +679,10 @@ nunca a un tercero. Contrato + decisiones en [`../app/api/v1/voice.py`](../app/a
 
 **El audio no se guarda** (ADR-029 D2): el entrante se lee a memoria, se transcribe y
 se descarta; el saliente se reenvía al cliente a medida que llega. Nada de audio en
-disco, en la base ni en logs. Los logs llevan una línea por llamada (usuario, sentido,
-backend, bytes o caracteres, segundos de audio, latencia y resultado), nunca la
-transcripción ni el texto.
+disco, en la base ni en logs. Los logs llevan una línea por request (usuario, sentido,
+backend, bytes o caracteres, segundos de audio, latencia y resultado: `ok`, la clase
+del error, `quota_exceeded`, `deadline`, `upload_timeout`, `client_disconnected` o
+`aborted`), nunca la transcripción ni el texto.
 
 Un turno hablado es: `POST /v1/voice/transcriptions` → el cliente manda el texto a
 **`POST /v1/chat`** (o `/v1/chat/stream`) como cualquier mensaje escrito → `POST
@@ -697,7 +698,12 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
     leer y, si viene en chunks, apenas el stream lo supera.
   - Response 200: `{ "text": string }`. Puede ser `""` (silencio): decide el cliente.
   - Response 415 `unsupported_media_type` (otro tipo o sin `Content-Type`), 413
-    `audio_too_large`, 422 `audio_empty` (body vacío).
+    `audio_too_large`, 422 `audio_empty` (body vacío), 408 `voice_upload_timeout` (el
+    audio no terminó de llegar dentro del plazo total: la demora es de la subida del
+    cliente, por eso 408 y no 504).
+  - Si el cliente corta la conexión mientras sube el audio, el backend deja de leer,
+    no llama al proveedor ni carga cuota, loguea `client_disconnected` y cierra con 499
+    (nadie lo recibe; queda para el log de acceso). Nunca un 500.
 - **POST** `/v1/voice/speech` — sintetiza un texto.
   - Request: `{ "text": string }`, sin espacios alrededor, de 1 a
     `VOICE_MAX_SPEECH_CHARS` (2000, configurable hasta 4096) caracteres. Vacío, de más
@@ -708,12 +714,21 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
     (el backend espera los headers del proveedor), así que llegan como status HTTP y no
     como un audio cortado. Si el proveedor se corta a mitad del audio, el stream termina
     antes (el status ya salió).
+  - El plazo total cubre hasta los **headers** del proveedor (el momento en que aceptó
+    el pedido), no el audio entero: una vez que el 200 salió, el audio sigue llegando
+    al ritmo del proveedor.
 - Errores de las dos rutas: `detail = { code, message }` (el `message` es para mostrar):
   - 503 `voice_disabled`: el sentido está apagado (`VOICE_STT_BACKEND` /
     `VOICE_TTS_BACKEND` en `off`). El cliente cae a solo texto.
   - 503 `voice_unavailable`: el proveedor está caído o limitó la tasa; con
     `Retry-After` (segundos enteros) si el proveedor lo mandó.
-  - 504 `voice_timeout`: el proveedor no respondió en `VOICE_TIMEOUT_S`.
+  - 504 `voice_timeout`: el proveedor no respondió a tiempo, sea por el timeout de
+    red de cada operación (`VOICE_TIMEOUT_S`, 30s) o por el plazo total del request
+    (`VOICE_REQUEST_DEADLINE_S`, 60s, contado desde que el request entra al endpoint e
+    incluyendo la subida del audio).
+  - 429 `voice_quota_exceeded`: se agotó la cuota **diaria** del usuario para ese
+    sentido; `Retry-After` con los segundos que faltan hasta la medianoche de Buenos
+    Aires, cuando arranca el día siguiente. El `message` invita a seguir por escrito.
   - 422 `voice_rejected`: el proveedor no pudo procesar el pedido (p.ej. un audio
     ilegible).
   - 502 `voice_provider_error`: credencial rechazada, respuesta malformada u otro
@@ -723,6 +738,17 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
   `VOICE_STT_WINDOW_SECONDS` (60s) y `VOICE_TTS_MAX_REQUESTS` (30) por
   `VOICE_TTS_WINDOW_SECONDS` (60s); 429 con `Retry-After` (mismo shape que el resto de
   la API). fail-open si Redis cae.
+- Cuota diaria: por `user_id` y por sentido, con el día cortado a la medianoche de
+  `America/Argentina/Buenos_Aires` — `VOICE_DAILY_AUDIO_SECONDS` (1800 segundos de
+  audio transcripto) y `VOICE_DAILY_SPEECH_CHARS` (20000 caracteres sintetizados).
+  Se chequea **antes** de llamar al proveedor (la transcripción, antes de leer el
+  audio; la síntesis, contando el texto del pedido) y se carga solo si la llamada salió
+  bien: los segundos que informa el proveedor o, si no los informa, una estimación
+  conservadora por el tamaño (16 kbit/s = 2000 bytes por segundo; con audio real de
+  24-32 kbit/s cuenta de más, así que 1800 de cuota pueden ser 15-20 minutos reales, y
+  un audio de 10 MiB sin duración informada agota el día solo); los caracteres del
+  texto apenas el proveedor acepta el pedido. Es una cuota blanda (dos pedidos en
+  paralelo pueden pasarla por uno) y fail-open si Redis cae.
 - Proveedores: STT y TTS se eligen por separado (`off`, `fake`, `openai`,
   `elevenlabs`); en production ninguno puede ser `fake`. Configuración en
   [`docs/operations/DEPLOY.md`](../../../docs/operations/DEPLOY.md).
