@@ -32,7 +32,8 @@
 > `calendar_events` / `tasks` /
 > `reminders` dentro del turno (atómico con su commit) y el modelo confirma la acción en su
 > respuesta. `reminder.*` tiene además un scheduler (`dispatch_due_reminders`, beat 1 min)
-> que despacha los recordatorios vencidos vía un `NotificationDelivery` (hoy noop).
+> que despacha los recordatorios vencidos vía un `NotificationDelivery` (hoy noop: no hay
+> push, así que el aviso no sale de la app).
 > `memory.*` está **implementado** (M7, mergeado).
 >
 > **Tres superficies, tres registries** (mismo patrón para `calendar.*` / `task.*` /

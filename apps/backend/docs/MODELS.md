@@ -390,7 +390,8 @@ retry de la pasada async del agente no crea el mismo to-do dos veces.
 **OPERATIVA**, no sagrada (sin 🔴): device tokens de push (FCM/APNS/web push) de los
 dispositivos del usuario. El scheduler de recordatorios (`app/workflows/reminder_dispatch.py`)
 los carga para despachar avisos vía el `NotificationDelivery` (hoy un noop, sin proveedor
-real cableado). Modelo en `app/models/device_token.py` (`UUIDPKMixin` + `TimestampMixin`).
+real cableado; no hay Web Push por decisión del 2026-11-29 y ningún cliente registra
+tokens todavía). Modelo en `app/models/device_token.py` (`UUIDPKMixin` + `TimestampMixin`).
 Agregada en la migración `20260625_1100_device_tokens_table`.
 
 Privacidad (regla #4): el `token` ES una credencial de envío — el unregister va por **body**
@@ -432,7 +433,7 @@ loguea.
 | `user_id` | UUID FK → users.id, ON DELETE CASCADE | indexed btree |
 | `text` | VARCHAR NOT NULL | Texto del recordatorio (min 1 en el schema) |
 | `remind_at` | TIMESTAMPTZ NOT NULL | Cuándo avisar (instante con offset) |
-| `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled. Arranca `pending`; el scheduler lo pasa a `sent`; el usuario puede pasarlo a `cancelled` |
+| `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled. Arranca `pending`; el scheduler lo pasa a `sent` al vencer, aunque el aviso no se entregue (notifier noop, sin push); el usuario puede pasarlo a `cancelled` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Índices**:
