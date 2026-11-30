@@ -300,6 +300,9 @@ async def test_a_500_reaches_sentry_without_locals_nor_body(
     secret_local = "texto a sintetizar que tampoco"
     transport = _MemoryTransport()
     real_init = sentry_sdk.init
+    # ``sentry_sdk.init()`` sin DSN lee ``SENTRY_DSN`` del entorno: sin la variable, el
+    # init del final deja Sentry apagado aunque quien corre los tests la tenga exportada.
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
     monkeypatch.setattr(
         "app.core.observability.get_settings",
         lambda: _settings(SENTRY_DSN="https://pub@sentry.invalid/1"),
@@ -325,7 +328,7 @@ async def test_a_500_reaches_sentry_without_locals_nor_body(
         sentry_sdk.flush()
     finally:
         sentry_sdk.get_client().close()
-        real_init()  # deja un cliente sin DSN: Sentry queda apagado para el resto
+        real_init(dsn=None)  # sin DSN (y sin SENTRY_DSN): Sentry apagado para el resto
 
     assert response.status_code == 500
     payload = b"".join(envelope.serialize() for envelope in transport.envelopes)
