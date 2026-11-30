@@ -6,8 +6,9 @@
   ``{"type": "duration", "seconds": N}`` se toman los segundos; con uso en tokens,
   ``audio_seconds`` queda en ``None``.
 - ``OpenAITextToSpeech``: ``POST {base_url}/audio/speech`` con JSON ``{model, input,
-  voice, instructions, response_format: "mp3"}`` (sin ``instructions`` si está vacío) y
-  el audio en streaming, ``audio/mpeg``.
+  voice, instructions, response_format: "mp3"}`` y el audio en streaming, ``audio/mpeg``.
+  ``instructions`` no se manda si está vacío ni con ``tts-1`` / ``tts-1-hd``, que no lo
+  soportan (``_MODELS_WITHOUT_INSTRUCTIONS``).
 
 Credencial como ``Authorization: Bearer`` (``BearerAuth``). Reciben el
 ``httpx.AsyncClient`` por constructor (compartido entre la voz, lo cierra la factory),
@@ -39,6 +40,9 @@ from app.llm.clients.voice import SpeechStream, Transcription
 
 _TRANSCRIPTIONS_PATH = "/audio/transcriptions"
 _SPEECH_PATH = "/audio/speech"
+# Modelos de TTS de OpenAI que no aceptan ``instructions``: con estos el campo se omite
+# en vez de mandarlo y arriesgar un 400.
+_MODELS_WITHOUT_INSTRUCTIONS = frozenset({"tts-1", "tts-1-hd"})
 
 
 class OpenAISpeechToText:
@@ -115,7 +119,7 @@ class OpenAITextToSpeech:
             "voice": self._voice,
             "response_format": "mp3",
         }
-        if self._instructions:
+        if self._instructions and self._model not in _MODELS_WITHOUT_INSTRUCTIONS:
             payload["instructions"] = self._instructions
         request = self._http.build_request(
             "POST",

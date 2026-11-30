@@ -21,7 +21,11 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.llm_protocol import SpeechToTextProtocol, TextToSpeechProtocol
-from app.llm.clients.providers._voice import MALFORMED_TRANSCRIPTION, XiApiKeyAuth
+from app.llm.clients.providers._voice import (
+    MALFORMED_TRANSCRIPTION,
+    UNEXPECTED_SPEECH_RESPONSE,
+    XiApiKeyAuth,
+)
 from app.llm.clients.providers.voice_elevenlabs import (
     ElevenLabsSpeechToText,
     ElevenLabsTextToSpeech,
@@ -291,6 +295,23 @@ async def test_openai_speech_omits_empty_instructions() -> None:
     assert "instructions" not in json.loads(requests[0].content)
 
 
+@pytest.mark.parametrize("model", ["tts-1", "tts-1-hd"])
+async def test_openai_speech_omits_instructions_for_models_without_them(model: str) -> None:
+    """``tts-1`` y ``tts-1-hd`` no aceptan ``instructions``: no se mandan."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, content=b"ID3")
+
+    stream = await _openai_tts(handler, model=model).open_speech(_SPEECH_TEXT)
+    await stream.aclose()
+
+    payload = json.loads(requests[0].content)
+    assert payload["model"] == model
+    assert "instructions" not in payload
+
+
 # ---------- ElevenLabs: STT ----------
 
 
@@ -311,12 +332,14 @@ async def test_elevenlabs_transcription_posts_multipart_with_xi_api_key() -> Non
     assert request.headers["xi-api-key"] == _ELEVEN_KEY
     assert "authorization" not in request.headers
     parts = _multipart(request)
-    assert set(parts) == {"file", "model_id", "language_code"}
+    # Sin ``enable_logging``: la retención se resuelve fuera del código (ver el cliente).
+    assert set(parts) == {"file", "model_id", "language_code", "tag_audio_events"}
     assert parts["file"].get_filename() == "audio.ogg"
     assert parts["file"].get_content_type() == "audio/ogg"
     assert parts["file"].get_payload(decode=True) == _AUDIO
     assert _field(parts, "model_id") == "scribe_v2"
     assert _field(parts, "language_code") == "es"
+    assert _field(parts, "tag_audio_events") == "false"
     assert result.text == _TRANSCRIPT
     assert result.audio_seconds == 2.25
 
@@ -493,6 +516,24 @@ async def test_tts_error_closes_the_provider_response(kind: str) -> None:
     with pytest.raises(LlmUnavailableError):
         await _call(kind, handler)
 
+    assert body.closed
+
+
+@pytest.mark.parametrize("kind", ["openai-tts", "eleven-tts"])
+@pytest.mark.parametrize("status_code", [204, 205, 301, 302, 304, 307])
+async def test_tts_non_audio_success_is_a_fixed_label_error(kind: str, status_code: int) -> None:
+    """Solo un 2xx con body es audio: un 204/205 o un 3xx es un rechazo, y se cierra."""
+    body = _AudioStream([])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        headers = {"location": "https://otro.example/audio"} if status_code >= 300 else {}
+        return httpx.Response(status_code, headers=headers, stream=body)
+
+    with pytest.raises(LlmProviderRejectedError) as excinfo:
+        await _call(kind, handler)
+
+    assert UNEXPECTED_SPEECH_RESPONSE in str(excinfo.value)
+    _assert_no_leak(excinfo.value)
     assert body.closed
 
 
