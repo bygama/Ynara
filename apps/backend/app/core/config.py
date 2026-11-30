@@ -554,10 +554,15 @@ class Settings(BaseSettings):
     )
     voice_elevenlabs_voice_id: str = Field("", alias="VOICE_ELEVENLABS_VOICE_ID")
     # Compartidos: idioma del audio (ISO 639-1) que se le pasa al STT, tope del audio
-    # entrante (10 MiB), tope del texto a sintetizar (hasta 4096, el máximo de la API de
-    # speech de OpenAI) y timeout por request a los proveedores de voz.
+    # entrante, tope del texto a sintetizar (hasta 4096, el máximo de la API de speech
+    # de OpenAI) y timeout por request a los proveedores de voz.
+    #
+    # Tope del audio: 2 MiB, lo que mide una toma hablada. La cuota del STT reserva los
+    # segundos estimados por tamaño (2000 bytes por segundo), así que un solo upload no
+    # puede reservar más de ~1050 s: alrededor de 5 minutos de Opus de un navegador
+    # (~48 kbit/s). Con 10 MiB un solo pedido se comía el día entero de cuota.
     voice_language: str = Field("es", alias="VOICE_LANGUAGE")
-    voice_max_audio_bytes: int = Field(10 * 1024 * 1024, gt=0, alias="VOICE_MAX_AUDIO_BYTES")
+    voice_max_audio_bytes: int = Field(2 * 1024 * 1024, gt=0, alias="VOICE_MAX_AUDIO_BYTES")
     voice_max_speech_chars: int = Field(2000, gt=0, le=4096, alias="VOICE_MAX_SPEECH_CHARS")
     voice_timeout_s: float = Field(30.0, gt=0, alias="VOICE_TIMEOUT_S")
     # Rate-limit de POST /v1/voice/transcriptions y POST /v1/voice/speech, por user_id,
@@ -570,18 +575,21 @@ class Settings(BaseSettings):
     voice_tts_window_seconds: int = Field(60, alias="VOICE_TTS_WINDOW_SECONDS")
     # Cuotas DIARIAS por user_id (``app/core/voice_quota.py``), con el día cortado a la
     # medianoche de Buenos Aires: segundos de audio transcripto (1800) y caracteres
-    # sintetizados (20000). Los segundos son los que informa el proveedor o, si no los
-    # informa (los ``gpt-4o-*-transcribe`` cobran por tokens), la estimación a 16 kbit/s
-    # de ``voice_quota``, que con audio de 24-32 kbit/s cuenta de más: 1800 de cuota
-    # pueden ser 15-20 minutos reales. Al llegar al tope el endpoint responde 429
-    # ``voice_quota_exceeded`` hasta la medianoche. fail-open si Redis cae.
+    # sintetizados (20000). Se RESERVAN antes de llamar al proveedor (atómico: pedidos
+    # en paralelo no pasan el tope) y la reserva se queda si la llamada falla. Los
+    # segundos son los estimados por tamaño a 16 kbit/s, ajustados a los reales si el
+    # proveedor los informa (los ``gpt-4o-*-transcribe`` cobran por tokens y no los
+    # informan): con audio de bitrate bajo los reales pueden ser hasta ~2x lo estimado.
+    # Tiene que entrar al menos un upload entero (``VOICE_MAX_AUDIO_BYTES`` / 2000 s).
+    # Al llegar al tope el endpoint responde 429 ``voice_quota_exceeded`` hasta la
+    # medianoche. fail-open si Redis cae: sin Redis no hay tope.
     voice_daily_audio_seconds: int = Field(1800, gt=0, alias="VOICE_DAILY_AUDIO_SECONDS")
     voice_daily_speech_chars: int = Field(20000, gt=0, alias="VOICE_DAILY_SPEECH_CHARS")
-    # Plazo TOTAL de un request de voz, en segundos, contado desde que entra al endpoint:
-    # cubre la subida del audio del STT (corta con 408 ``voice_upload_timeout`` una subida
-    # lenta), la llamada al STT y, en el TTS, hasta los headers del proveedor (504
-    # ``voice_timeout``). ``VOICE_TIMEOUT_S`` es el timeout de cada operación de red del
-    # cliente HTTP; este es el techo del request entero.
+    # Plazo TOTAL de un request de voz, en segundos, contado desde que pasan los chequeos
+    # con Redis (rate-limit y cuota): cubre la subida del audio del STT (corta con 408
+    # ``voice_upload_timeout`` una subida lenta), la llamada al STT y, en el TTS, hasta
+    # los headers del proveedor (504 ``voice_timeout``). ``VOICE_TIMEOUT_S`` es el
+    # timeout de cada operación de red del cliente HTTP; este es el techo del request.
     voice_request_deadline_s: float = Field(60.0, gt=0, alias="VOICE_REQUEST_DEADLINE_S")
 
     @field_validator("voice_openai_base_url", "voice_elevenlabs_base_url")

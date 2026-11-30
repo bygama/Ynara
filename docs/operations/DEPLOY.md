@@ -196,12 +196,17 @@ corto:
   `elevenlabs`: `VOICE_ELEVENLABS_API_KEY` y, para el TTS,
   `VOICE_ELEVENLABS_VOICE_ID` (más `VOICE_ELEVENLABS_BASE_URL`,
   `VOICE_ELEVENLABS_STT_MODEL`, `VOICE_ELEVENLABS_TTS_MODEL`). Compartidas:
-  `VOICE_LANGUAGE` (`es`), `VOICE_MAX_AUDIO_BYTES` (10 MiB),
+  `VOICE_LANGUAGE` (`es`), `VOICE_MAX_AUDIO_BYTES` (2 MiB),
   `VOICE_MAX_SPEECH_CHARS` (2000, hasta 4096), `VOICE_TIMEOUT_S` (30), el
   plazo total por request `VOICE_REQUEST_DEADLINE_S` (60), el rate-limit
   `VOICE_{STT,TTS}_{MAX_REQUESTS,WINDOW_SECONDS}` y las cuotas diarias por
   usuario `VOICE_DAILY_AUDIO_SECONDS` (1800) y `VOICE_DAILY_SPEECH_CHARS`
-  (20000), que son el techo del gasto de voz por persona y por día. El
+  (20000). Las cuotas se reservan antes de llamar al proveedor (pedidos en
+  paralelo no las pasan) y lo reservado se queda aunque la llamada falle.
+  Acotan los caracteres pedidos al TTS y los segundos **estimados** del STT
+  (por tamaño, a 16 kbit/s; con audio de bitrate bajo los reales pueden ser
+  hasta ~2x lo estimado), no la factura del proveedor; y si Redis cae hacen
+  fail-open. El tope de gasto real va además en el panel del proveedor. El
   backend sale a la API del proveedor de voz elegido, además de los de IA.
   `api`, `worker` y `beat` leen el mismo `apps/backend/.env`, así que los
   tres validan las `VOICE_*` al arrancar.

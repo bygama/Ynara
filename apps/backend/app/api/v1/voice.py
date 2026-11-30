@@ -29,20 +29,26 @@ Decisiones de diseño:
     ``client_disconnected`` o ``aborted``). Nunca el audio, la transcripción ni el
     texto; de un error, solo el nombre de su clase.
 
-(5) Gasto acotado (``app/core/voice_quota.py``): además del rate-limit por minuto, una
+(5) Consumo acotado (``app/core/voice_quota.py``): además del rate-limit por minuto, una
     cuota DIARIA por usuario, en segundos de audio (STT) y en caracteres (TTS), con el
-    día cortado a la medianoche de Buenos Aires. Se chequea antes de llamar al
-    proveedor y se carga lo consumido solo si la llamada salió bien.
+    día cortado a la medianoche de Buenos Aires. Se RESERVA con un INCRBY atómico antes
+    de llamar al proveedor (el STT, los segundos estimados por tamaño; el TTS, los
+    caracteres del texto): si no entra, se devuelve y sale 429. La reserva se queda
+    aunque la llamada falle o venza el plazo (el proveedor puede cobrarla); solo se
+    devuelve si el proveedor no llegó a llamarse. Si el STT informa la duración real,
+    se ajusta a esa.
 
-(6) Plazo total por request (``VOICE_REQUEST_DEADLINE_S``), contado desde que entra al
-    endpoint: cubre la subida del audio (una subida lenta corta con 408
+(6) Plazo total por request (``VOICE_REQUEST_DEADLINE_S``), contado desde que pasan los
+    chequeos con Redis (rate-limit y cuota), así una demora de Redis no se le atribuye
+    al cliente: cubre la subida del audio (una subida lenta corta con 408
     ``voice_upload_timeout``: la demora es del cliente), la llamada al STT y, en el TTS,
     la espera hasta los headers del proveedor (504 ``voice_timeout``: la demora es del
     proveedor). Una vez que el audio sintetizado empezó a salir, el plazo ya no aplica.
 
 (7) Si el cliente corta mientras sube el audio, la lectura termina sin 500: se loguea
-    ``client_disconnected`` y se responde 499 (nadie lo recibe; es solo para el log de
-    acceso), sin llamar al proveedor ni cargar cuota.
+    ``client_disconnected`` y se responde 499, sin llamar al proveedor ni reservar
+    cuota. Nadie recibe ese 499 y uvicorn tampoco lo escribe en su log de acceso (el
+    cliente ya no está): el registro es nuestra línea ``outcome=client_disconnected``.
 
 Errores (``detail`` con ``code`` y ``message``; el 429 del rate-limit es el del resto de
 la API): 401 sin token, 415 tipo de audio fuera de la allowlist, 413 audio más grande
@@ -76,14 +82,14 @@ from app.core.deps import CurrentUser, TokenStoreDep, get_speech_to_text, get_te
 from app.core.llm_protocol import SpeechToTextProtocol, TextToSpeechProtocol
 from app.core.ratelimit import check_voice_stt_rate_limit, check_voice_tts_rate_limit
 from app.core.voice_quota import (
-    charge_speech_chars,
-    charge_stt_seconds,
-    estimate_audio_seconds,
+    release,
+    reserve_speech_chars,
+    reserve_stt_seconds,
     seconds_until_local_midnight,
-    speech_chars_used,
+    settle_stt_seconds,
     stt_seconds_used,
 )
-from app.llm.clients.voice import AUDIO_EXTENSIONS
+from app.llm.clients.voice import AUDIO_EXTENSIONS, SpeechStream
 from app.llm.errors import (
     LlmBadRequestError,
     LlmError,
@@ -124,8 +130,9 @@ _DEADLINE = "deadline"  # venció el plazo total esperando al proveedor
 _UPLOAD_TIMEOUT_OUTCOME = "upload_timeout"  # venció el plazo total subiendo el audio
 _CLIENT_DISCONNECTED = "client_disconnected"
 
-# Status del request que el cliente cortó mientras subía el audio: nadie lo recibe, es
-# para el log de acceso (la convención de nginx para "el cliente cerró la conexión").
+# Status del request que el cliente cortó mientras subía el audio (la convención de nginx
+# para "el cliente cerró la conexión"). Nadie lo recibe y uvicorn no lo escribe en su
+# log de acceso: el registro es la línea ``outcome=client_disconnected``.
 _CLIENT_CLOSED_REQUEST = 499
 
 
@@ -213,6 +220,18 @@ def _deadline_at(seconds: float) -> float:
     return asyncio.get_running_loop().time() + seconds
 
 
+def _expired(deadline_at: float) -> bool:
+    """``True`` si el plazo total ya venció."""
+    return asyncio.get_running_loop().time() >= deadline_at
+
+
+def _quota_exceeded() -> HTTPException:
+    """429 ``voice_quota_exceeded`` con ``Retry-After`` hasta la medianoche local."""
+    return _voice_error(
+        status.HTTP_429_TOO_MANY_REQUESTS, _QUOTA, retry_after=seconds_until_local_midnight()
+    )
+
+
 def _log_call(
     *,
     user_id: UUID,
@@ -275,16 +294,16 @@ async def transcribe(
     """Transcribe el audio del body (crudo, con su ``Content-Type``) y devuelve el texto.
 
     Orden: voz apagada (503) -> tipo de audio (415) -> ``Content-Length`` sobre el tope
-    (413) -> rate-limit por ``user_id`` (429) -> cuota diaria de segundos (429
-    ``voice_quota_exceeded``) -> lectura del body con tope (413) y dentro del plazo
-    total (408) -> audio vacío (422) -> proveedor, dentro del plazo total (504). Así un
-    pedido inválido no gasta cuota ni lee el audio. Si sale bien, se cargan a la cuota
-    los segundos que informó el proveedor o, si no los informó, una estimación
-    conservadora por el tamaño. Si el cliente corta durante la subida: 499, sin
-    proveedor. El texto puede volver vacío (silencio): el cliente decide qué hacer.
+    (413) -> rate-limit por ``user_id`` (429) -> cuota del día ya agotada (429
+    ``voice_quota_exceeded``, sin leer el audio) -> arranca el plazo total -> lectura
+    del body con tope (413) y dentro del plazo (408) -> audio vacío (422) -> reserva de
+    los segundos estimados por tamaño (429 si no entran) -> proveedor, dentro del plazo
+    (504). Así un pedido inválido no gasta cuota ni lee el audio. La reserva se queda
+    aunque el proveedor falle; si informa la duración real, se ajusta a esa. Si el
+    cliente corta durante la subida: 499, sin proveedor ni reserva. El texto puede
+    volver vacío (silencio): el cliente decide qué hacer.
     """
     settings = get_settings()
-    deadline_at = _deadline_at(settings.voice_request_deadline_s)
     if speech_to_text is None:
         raise _voice_error(status.HTTP_503_SERVICE_UNAVAILABLE, _DISABLED)
     content_type = _audio_content_type(request.headers.get("content-type"))
@@ -310,12 +329,14 @@ async def transcribe(
             outcome=outcome,
         )
 
-    used = await stt_seconds_used(store, user_id=str(user_id))
-    if used >= settings.voice_daily_audio_seconds:
+    limit = settings.voice_daily_audio_seconds
+    # Chequeo barato antes de leer el audio: si el día ya está agotado, ni se sube.
+    if await stt_seconds_used(store, user_id=str(user_id)) >= limit:
         log("bytes=-", _QUOTA_EXCEEDED)
-        raise _voice_error(
-            status.HTTP_429_TOO_MANY_REQUESTS, _QUOTA, retry_after=seconds_until_local_midnight()
-        )
+        raise _quota_exceeded()
+    # El plazo arranca después de los chequeos con Redis: una demora de Redis no sale
+    # como un 408 "el audio tardó en llegar".
+    deadline_at = _deadline_at(settings.voice_request_deadline_s)
     try:
         async with asyncio.timeout_at(deadline_at):
             audio = await _read_audio(request, limit=settings.voice_max_audio_bytes)
@@ -329,7 +350,20 @@ async def transcribe(
         raise _voice_error(status.HTTP_422_UNPROCESSABLE_CONTENT, _EMPTY)
 
     size = f"bytes={len(audio)}"
+    reservation = await reserve_stt_seconds(
+        store, user_id=str(user_id), size_bytes=len(audio), limit=limit
+    )
+    if reservation is None:
+        log(size, _QUOTA_EXCEEDED)
+        raise _quota_exceeded()
+    if _expired(deadline_at):
+        # El proveedor no llegó a llamarse: la reserva se devuelve entera.
+        await release(store, reservation)
+        log(size, _DEADLINE)
+        raise _voice_error(status.HTTP_504_GATEWAY_TIMEOUT, _TIMEOUT)
     started = time.perf_counter()
+    # Desde acá el proveedor ya recibió el pedido: si falla o vence el plazo, la reserva
+    # se queda (el proveedor puede cobrarlo igual).
     try:
         async with asyncio.timeout_at(deadline_at):
             result = await speech_to_text.transcribe(audio, content_type=content_type)
@@ -339,11 +373,9 @@ async def transcribe(
     except LlmError as exc:
         log(size, type(exc).__name__)
         raise _provider_error(exc) from exc
-    # Si el proveedor no informó la duración, se carga la estimación conservadora.
-    seconds = result.audio_seconds
-    if seconds is None:
-        seconds = estimate_audio_seconds(len(audio))
-    await charge_stt_seconds(store, user_id=str(user_id), seconds=seconds)
+    if result.audio_seconds is not None:
+        # Duración real informada: la reserva por tamaño se ajusta a esa.
+        await settle_stt_seconds(store, reservation, audio_seconds=result.audio_seconds)
     log(size, "ok", result.audio_seconds)
     return TranscriptionOut(text=result.text)
 
@@ -359,15 +391,14 @@ async def speak(
 
     Orden: voz apagada (503) -> texto más largo que ``VOICE_MAX_SPEECH_CHARS`` (422;
     el vacío o el de más de 4096 ya lo rechaza el schema) -> rate-limit por ``user_id``
-    (429) -> cuota diaria de caracteres, contando este texto (429
-    ``voice_quota_exceeded``) -> ``open_speech`` dentro del plazo total (los errores del
-    proveedor salen acá, antes del 200; el plazo vencido, 504) -> se cargan los
-    caracteres a la cuota -> stream. El stream del proveedor se cierra siempre al
-    terminar, también si el cliente corta antes, incluso antes de que empiece el audio
-    (``_SpeechResponse``).
+    (429) -> reserva de los caracteres del texto en la cuota del día (429
+    ``voice_quota_exceeded`` si no entran) -> arranca el plazo total -> ``open_speech``
+    dentro del plazo (los errores del proveedor salen acá, antes del 200; el plazo
+    vencido, 504; en los dos casos la reserva se queda) -> stream. El stream del
+    proveedor se cierra siempre al terminar, también si el cliente corta antes, incluso
+    antes de que empiece el audio (``_SpeechResponse``).
     """
     settings = get_settings()
-    deadline_at = _deadline_at(settings.voice_request_deadline_s)
     if text_to_speech is None:
         raise _voice_error(status.HTTP_503_SERVICE_UNAVAILABLE, _DISABLED)
     text = body.text
@@ -391,12 +422,15 @@ async def speak(
             outcome=outcome,
         )
 
-    used = await speech_chars_used(store, user_id=str(user_id))
-    if used + chars > settings.voice_daily_speech_chars:
+    reservation = await reserve_speech_chars(
+        store, user_id=str(user_id), chars=chars, limit=settings.voice_daily_speech_chars
+    )
+    if reservation is None:
         log(_QUOTA_EXCEEDED)
-        raise _voice_error(
-            status.HTTP_429_TOO_MANY_REQUESTS, _QUOTA, retry_after=seconds_until_local_midnight()
-        )
+        raise _quota_exceeded()
+    # El plazo arranca después de los chequeos con Redis y justo antes del proveedor.
+    # Desde acá la reserva se queda aunque falle o venza el plazo (puede cobrarse).
+    deadline_at = _deadline_at(settings.voice_request_deadline_s)
     try:
         async with asyncio.timeout_at(deadline_at):
             stream = await text_to_speech.open_speech(text)
@@ -406,9 +440,21 @@ async def speak(
     except LlmError as exc:
         log(type(exc).__name__)
         raise _provider_error(exc) from exc
-    # Headers OK: el proveedor ya aceptó el pedido y lo cobra aunque el audio se corte.
-    await charge_speech_chars(store, user_id=str(user_id), chars=chars)
+    try:
+        return _speech_response(
+            stream, user_id=user_id, backend=backend, chars=chars, started=started
+        )
+    except BaseException:
+        # Entre que el stream del proveedor se abrió y la respuesta se hace cargo de él
+        # no hay ningún ``await``; igual, si algo falla o cancela ahí, se cierra acá.
+        await stream.aclose()
+        raise
 
+
+def _speech_response(
+    stream: SpeechStream, *, user_id: UUID, backend: str, chars: int, started: float
+) -> StreamingResponse:
+    """La respuesta en streaming que se hace cargo de ``stream`` (lo cierra siempre)."""
     # Progreso del stream: lo escribe el generador y lo lee ``_finish`` para el log.
     progress: dict[str, Any] = {"sent": 0, "outcome": _ABORTED, "logged": False}
 

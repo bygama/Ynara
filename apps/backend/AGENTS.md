@@ -56,7 +56,7 @@ app/
 │   ├── security.py    # JWT/hashing — implementado con PyJWT + bcrypt directo (ADR-015, no python-jose/passlib): create_access_token, verify_access_token, hash_password, verify_password
 │   ├── token_store.py # blocklist de jti + revocación por familia (sid) y por usuario (sub, borrado de cuenta) + contadores genéricos; Protocol + RedisTokenStore + InMemoryTokenStore (tests)
 │   ├── voice_providers.py  # validación de la config de voz (ADR-029): backends por sentido, URL base, fail-fast de production sin `fake` y con la config del proveedor elegido
-│   ├── voice_quota.py # cuotas DIARIAS de voz por usuario (segundos de STT, caracteres de TTS) en Redis vía TokenStore, día cortado a la medianoche de Buenos Aires, fail-open
+│   ├── voice_quota.py # cuotas DIARIAS de voz por usuario (segundos estimados de STT, caracteres de TTS) reservadas con INCRBY atómico antes de llamar al proveedor, en Redis vía TokenStore, día cortado a la medianoche de Buenos Aires, fail-open
 │   └── urls.py        # validated_base_url(): URL base de un proveedor de IA (https; http solo contra la propia máquina), la usan Settings y los clientes de providers/
 ├── api/v1/            # routers, un archivo por dominio (health, auth, chat, sessions, events, tasks, reminders, devices, today, memory, modes, onboarding, users, voice) + subpaquete admin/ (metrics, playground); privados _http.py / _sessions.py
 ├── models/            # SQLAlchemy 2 (user, session, conversation_turn, calendar_event, task, reminder, device_token, admin_audit, memory 🔴, audit 🔴) — base.py: mixins UUIDPK/Timestamp
