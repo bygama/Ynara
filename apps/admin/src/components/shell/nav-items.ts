@@ -15,6 +15,7 @@ import type { IconName } from "@ynara/ui";
  *  - `nota` → Audit Log: el registro escrito de operaciones.
  *  - `conexion` → System Health: el enlace con la infra (DB/Redis).
  *  - `dialogo` → Playground: el probe conversacional crudo del modelo.
+ *  - `enviar` → Invitaciones: los códigos que se reparten para entrar a la beta.
  */
 export type NavItem = {
   href: string;
@@ -35,6 +36,7 @@ export const NAV_ITEMS: readonly NavGroup[] = [
     items: [
       { href: "/usuarios", label: "Usuarios", icon: "red" },
       { href: "/modos", label: "Modos", icon: "adaptacion" },
+      { href: "/invitaciones", label: "Invitaciones", icon: "enviar" },
     ],
   },
   {

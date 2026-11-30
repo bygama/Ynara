@@ -25,5 +25,6 @@ export const qk = {
       ["admin", "audit", range, filters, page] as const,
     system: () => ["admin", "system"] as const,
     playground: () => ["admin", "playground"] as const,
+    invites: () => ["admin", "invites"] as const,
   },
 } as const;
