@@ -569,12 +569,13 @@ superficie completa. El scheduler `dispatch_due_reminders` (Celery beat, cada mi
 despacha los vencidos. Contrato + decisiones en
 [`../app/api/v1/reminders.py`](../app/api/v1/reminders.py).
 
-**El aviso no sale de la app.** No hay Web Push (decisión del 2026-11-29: no se
-implementa), ni push móvil, ni correo. El notifier es un noop
+**No hay aviso.** Ningún canal avisa cuando un recordatorio vence: ni Web Push, ni push
+móvil, ni correo (decisión del 2026-11-29: no se implementan). El notifier es un noop
 ([`../app/services/notifications.py`](../app/services/notifications.py)), así que
 `sent` quiere decir que el recordatorio venció y pasó por el scheduler, no que llegó a un
 dispositivo. Ningún cliente consume todavía estas rutas: el recordatorio se crea y se
-consulta por chat (`reminder.set` / `reminder.list`) y sale en el export de la cuenta.
+consulta por chat en el modo `productividad` (`reminder.set` / `reminder.list`) y sale
+en el export de la cuenta.
 
 Invariantes transversales (mismas que `/v1/events`):
 
@@ -612,12 +613,13 @@ Invariantes transversales (mismas que `/v1/events`):
 
 ## /v1/devices
 
-Registro de **device tokens** de push (FCM/APNS/web push) por dispositivo. Los usa el
-scheduler de recordatorios para despachar avisos. Contrato + decisiones en
+Registro de **device tokens** de push (FCM/APNS/web push) por dispositivo. El
+scheduler de recordatorios los carga y se los pasa al notifier, que hoy no envía nada.
+Contrato + decisiones en
 [`../app/api/v1/devices.py`](../app/api/v1/devices.py).
 
-Hoy ningún cliente registra tokens y el notifier es un noop: no hay Web Push ni push
-móvil (ver [/v1/reminders](#v1reminders)). Las rutas quedan para cuando haya un
+Hoy ningún cliente registra tokens y el notifier es un noop: no hay Web Push, push
+móvil ni correo (ver [/v1/reminders](#v1reminders)). Las rutas quedan para cuando haya un
 proveedor, que se elige en `build_notifier()` sin tocar el scheduler.
 
 Decisiones (regla #4): el `token` es una **credencial** — el unregister va por **body**, no
