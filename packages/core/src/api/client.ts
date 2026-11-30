@@ -205,6 +205,8 @@ export const api = {
     request<T>(path, { ...init, method: "PUT", body }),
   patch: <T>(path: string, body?: unknown, init?: Omit<FetchInit, "body" | "method">) =>
     request<T>(path, { ...init, method: "PATCH", body }),
-  delete: <T>(path: string, init?: Omit<FetchInit, "body" | "method">) =>
+  // El body va en `init` (no posicional) para no romper a los callers que ya pasan
+  // `init`: casi todos los DELETE no llevan cuerpo; el de la cuenta sí (la contraseña).
+  delete: <T>(path: string, init?: Omit<FetchInit, "method">) =>
     request<T>(path, { ...init, method: "DELETE" }),
 };

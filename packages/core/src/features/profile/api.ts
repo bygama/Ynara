@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type AccountDeleteRequest,
+  AccountDeleteRequestSchema,
   type AccountExport,
   AccountExportSchema,
   type UserOut,
@@ -89,5 +91,23 @@ export function useAccountExport() {
   });
 }
 
+/**
+ * Borrado de la cuenta (`DELETE /v1/users/me`), confirmado con la contraseña actual.
+ * El backend borra todo (cuenta, memoria, conversaciones, agenda, tareas,
+ * recordatorios, dispositivos) y revoca la sesión actual; responde 204 sin cuerpo.
+ * Los errores llegan como `ApiError`: 403 si la contraseña no coincide (no 401, que el
+ * cliente trataría como sesión vencida) y 429 con `Retry-After` al pasar el techo de
+ * intentos. Sin `onSuccess` propio: tras el 204 el caller limpia la sesión local, y esa
+ * limpieza es de cada app.
+ */
+export function useDeleteAccount() {
+  return useMutation({
+    mutationFn: async (input: AccountDeleteRequest): Promise<void> => {
+      const body = AccountDeleteRequestSchema.parse(input);
+      await api.delete<unknown>("/v1/users/me", { body });
+    },
+  });
+}
+
 /** Re-exporta los tipos del dominio para los componentes. */
-export type { AccountExport, UserOut, UserUpdate };
+export type { AccountDeleteRequest, AccountExport, UserOut, UserUpdate };
