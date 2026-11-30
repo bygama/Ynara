@@ -52,9 +52,13 @@ _ROTATED_GRACE_PREFIX = "auth:rotated_grace:"
 # Revocacion a nivel usuario (``sub``): la escribe ``DELETE /v1/users/me`` y mata de una
 # TODAS las sesiones de la persona (no hay indice sid -> user para revocarlas una por
 # una). El ``sub`` es un UUID opaco (no PII directa): va crudo en la key, mismo criterio
-# que los buckets de rate-limit por user_id. TTL = vida del access (despues de eso
-# ningun access de ese sub sobrevive igual; el refresh lo frena la DB).
-_USER_REVOKED_PREFIX = "auth:revoked:user:"
+# que los buckets de rate-limit por user_id. Mismo formato que auth:revoked_family:.
+# TTL (lo pone el caller, ver USER_REVOCATION_MARGIN_SECONDS en
+# app/api/v1/users.py) = vida del access + 300 s de margen: el margen cubre un access
+# emitido por un refresh concurrente con el borrado, que vence un poco despues que uno
+# emitido antes. Vencida la marca ya no sobrevive ningun access de ese sub; el refresh
+# lo frena ademas la DB.
+_USER_REVOKED_PREFIX = "auth:revoked_user:"
 
 # INCR + EXPIRE atómico para el contador de rate-limit (fixed-window). El EXPIRE
 # corre SOLO en el primer incr (``c == 1``), así la ventana no se reinicia en cada
@@ -91,7 +95,7 @@ class TokenStore(Protocol):
     convenience de la blocklist (delegan en ``set_flag`` / ``has_flag`` con el
     prefijo ``auth:blocklist:jti:``). ``revoke_family`` (prefijo
     ``auth:revoked_family:``) mata una sesión; ``revoke_user`` (prefijo
-    ``auth:revoked:user:``) mata TODAS las de un ``sub``. ``auth_status`` lee las tres
+    ``auth:revoked_user:``) mata TODAS las de un ``sub``. ``auth_status`` lee las tres
     en un solo round-trip.
     """
 
@@ -143,13 +147,14 @@ class TokenStore(Protocol):
         ...
 
     async def auth_status(
-        self, jti: str | None, sid: str | None, sub: str | None = None
+        self, jti: str | None, sid: str | None, sub: str | None
     ) -> tuple[bool, bool, bool]:
         """Devuelve ``(jti_revocado, family_revocada, user_revocado)`` en UN round-trip.
 
         Reemplaza el ``is_revoked(jti)`` + ``is_family_revoked(sid)`` + el chequeo del
         ``sub`` por separado en el hot-path de ``get_current_claims`` (cada request
-        autenticado): un solo ``MGET`` con las keys presentes. Si ``jti``/``sid``/``sub``
+        autenticado): un solo ``MGET`` con las keys presentes. Los tres son obligatorios
+        (sin default): cada caller dice explícitamente qué chequea. Si ``jti``/``sid``/``sub``
         es ``None`` (token viejo sin ese claim, o el caller no quiere ese chequeo), ese
         componente devuelve ``False`` (skip). fail-OPEN: si Redis cae,
         ``(False, False, False)`` -> el token se acepta hasta su ``exp``.
@@ -293,7 +298,7 @@ class RedisTokenStore:
         await self.set_flag(_user_key(sub), ttl_seconds=ttl_seconds)
 
     async def auth_status(
-        self, jti: str | None, sid: str | None, sub: str | None = None
+        self, jti: str | None, sid: str | None, sub: str | None
     ) -> tuple[bool, bool, bool]:
         # Un solo MGET de las keys presentes (1 RTT en vez de 3). Trackeamos que
         # slot de la respuesta corresponde a cada componente (con menos keys
@@ -437,7 +442,7 @@ class InMemoryTokenStore:
         await self.set_flag(_user_key(sub), ttl_seconds=ttl_seconds)
 
     async def auth_status(
-        self, jti: str | None, sid: str | None, sub: str | None = None
+        self, jti: str | None, sid: str | None, sub: str | None
     ) -> tuple[bool, bool, bool]:
         # In-memory no tiene RTT que ahorrar: delega en sus propios checks.
         jti_revoked = jti is not None and await self.is_revoked(jti)

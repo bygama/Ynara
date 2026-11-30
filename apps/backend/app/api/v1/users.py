@@ -13,8 +13,8 @@ identidad caducó y el header de descarga.
 
 El borrado de la cuenta (``DELETE /v1/users/me``) es inmediato y total: un solo
 ``DELETE`` sobre ``users`` y la base borra el resto por ``ON DELETE CASCADE`` (memoria,
-sesiones, turnos, agenda, tareas, recordatorios, dispositivos y también ``audit_log``:
-privacidad > compliance forense, ver ``app/models/audit.py``).
+sesiones, turnos, agenda, tareas, recordatorios, dispositivos, ``admin_audit`` y también
+``audit_log``: privacidad > compliance forense, ver ``app/models/audit.py``).
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import delete
 
 from app.api.v1._http import too_many_requests
-from app.api.v1.auth import _refresh_ttl_seconds, _ttl_from_exp
 from app.core.config import get_settings
 from app.core.deps import (
     UNAUTHORIZED_DETAIL,
@@ -39,7 +38,12 @@ from app.core.deps import (
     get_reranker,
 )
 from app.core.ratelimit import check_account_delete_rate_limit, check_memory_export_rate_limit
-from app.core.security import SID_CLAIM, verify_password
+from app.core.security import (
+    SID_CLAIM,
+    refresh_ttl_seconds,
+    ttl_from_exp,
+    verify_password,
+)
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.models.user import User
@@ -142,7 +146,7 @@ async def delete_me(
       privacidad > compliance forense). No se escribe ``audit_log``: se borraría en la
       misma transacción.
     - Sesiones: tras el commit se revocan TODAS de inmediato con ``revoke_user`` (marca
-      ``auth:revoked:user:<sub>`` en Redis, TTL = ``JWT_EXPIRE_MINUTES`` más
+      ``auth:revoked_user:<sub>`` en Redis, TTL = ``JWT_EXPIRE_MINUTES`` más
       ``USER_REVOCATION_MARGIN_SECONDS``: la vida máxima de un access, con margen para
       un refresh concurrente con el borrado, así que cuando la marca vence ya no queda
       ninguno emitido antes del borrado). ``get_current_claims`` y ``/v1/auth/refresh``
@@ -155,6 +159,9 @@ async def delete_me(
     - Segunda barrera: si Redis está caído (fail-open) la marca no se escribe ni se lee;
       ahí un access ya emitido vive hasta su ``exp``, pero ``/v1/auth/refresh`` igual da
       401 porque el ``sub`` ya no tiene fila en ``users``.
+    - Carrera conocida (con Redis sano): un request que ya pasó la auth ANTES del borrado
+      y escribe DESPUÉS (un turno de chat, un evento) puede dar 500 por la FK a
+      ``users``. La ventana dura lo que ese request en vuelo; el siguiente ya da 401.
 
     Regla #4: ni la contraseña ni el hash llegan a logs, respuestas o excepciones; el log
     del borrado lleva solo el ``user_id`` opaco.
@@ -179,10 +186,10 @@ async def delete_me(
     )
     sid = claims.get(SID_CLAIM)
     if sid is not None:
-        await store.revoke_family(sid, ttl_seconds=_refresh_ttl_seconds(settings))
+        await store.revoke_family(sid, ttl_seconds=refresh_ttl_seconds(settings))
     access_jti = claims.get("jti")
     if access_jti is not None:
-        await store.revoke(access_jti, ttl_seconds=_ttl_from_exp(claims))
+        await store.revoke(access_jti, ttl_seconds=ttl_from_exp(claims))
 
     logger.info("account deleted: user=%s", user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

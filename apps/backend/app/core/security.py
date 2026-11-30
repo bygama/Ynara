@@ -26,7 +26,7 @@ from uuid import uuid4
 import bcrypt
 import jwt
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 
 __all__ = [
     "SID_CLAIM",
@@ -34,6 +34,8 @@ __all__ = [
     "create_access_token",
     "create_refresh_token",
     "hash_password",
+    "refresh_ttl_seconds",
+    "ttl_from_exp",
     "verify_access_token",
     "verify_password",
     "verify_token",
@@ -212,6 +214,28 @@ def verify_access_token(token: str) -> dict[str, Any]:
     de ``PyJWT`` queda en la cadena de la excepción para debug, NUNCA expuesto.
     """
     return verify_token(token, expected_type="access")
+
+
+def ttl_from_exp(payload: dict[str, Any]) -> int:
+    """Segundos restantes hasta el ``exp`` del token (floor a 0). Para el TTL del blocklist.
+
+    Lo usan ``/v1/auth`` (rotación y logout) y ``DELETE /v1/users/me`` al revocar el
+    ``jti`` de un token: la key self-expira cuando el token igual ya no valdría.
+    """
+    exp = int(payload["exp"])
+    now = int(datetime.now(UTC).timestamp())
+    return max(exp - now, 0)
+
+
+def refresh_ttl_seconds(settings: Settings) -> int:
+    """TTL completo del refresh en segundos (vida de la familia, item 1 de #142).
+
+    La family-revocation usa el TTL COMPLETO del refresh, NO el remaining del token
+    que disparó el reuse: la familia debe sobrevivir al refresh vivo más largo que
+    pudo emitirse en ella (un hermano más nuevo no debe sobrevivir a la key de
+    revocación). Self-expira sin GC. Lo usan ``/v1/auth`` y ``DELETE /v1/users/me``.
+    """
+    return settings.jwt_refresh_expire_minutes * 60
 
 
 def hash_password(plain: str) -> str:

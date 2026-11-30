@@ -51,7 +51,6 @@ neutraliza con un exception handler de validación montado en ``app/main.py``
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -59,7 +58,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from app.api.v1._http import too_many_requests
 from app.core.client_ip import parse_ip_networks as _trusted_networks
 from app.core.client_ip import resolve_client_ip
-from app.core.config import Settings, get_settings
+from app.core.config import get_settings
 from app.core.deps import (
     UNAUTHORIZED_DETAIL,
     CurrentClaims,
@@ -79,6 +78,8 @@ from app.core.security import (
     InvalidTokenError,
     create_access_token,
     create_refresh_token,
+    refresh_ttl_seconds,
+    ttl_from_exp,
     verify_token,
 )
 from app.models.user import User
@@ -129,24 +130,6 @@ def _unauthorized() -> HTTPException:
         detail=UNAUTHORIZED_DETAIL,
         headers={"WWW-Authenticate": "Bearer"},
     )
-
-
-def _ttl_from_exp(payload: dict) -> int:
-    """Segundos restantes hasta el ``exp`` del token (floor a 0). Para el TTL del blocklist."""
-    exp = int(payload["exp"])
-    now = int(datetime.now(UTC).timestamp())
-    return max(exp - now, 0)
-
-
-def _refresh_ttl_seconds(settings: Settings) -> int:
-    """TTL completo del refresh en segundos (vida de la familia, item 1 de #142).
-
-    La family-revocation usa el TTL COMPLETO del refresh, NO el remaining del token
-    que disparó el reuse: la familia debe sobrevivir al refresh vivo más largo que
-    pudo emitirse en ella (un hermano más nuevo no debe sobrevivir a la key de
-    revocación). Self-expira sin GC.
-    """
-    return settings.jwt_refresh_expire_minutes * 60
 
 
 @router.post("/auth/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
@@ -344,7 +327,7 @@ async def refresh(
         raise _unauthorized()
 
     # --- RAMA 1: first-use (gate atómico gana el claim) ---
-    if await store.revoke_if_absent(old_jti, ttl_seconds=_ttl_from_exp(payload)):
+    if await store.revoke_if_absent(old_jti, ttl_seconds=ttl_from_exp(payload)):
         new_refresh_jti = uuid4().hex
         # Grace marker ANTES de responder, apuntando al sucesor: habilita el
         # retry-safe (rama 2). Solo tiene sentido con sid (sin familia no hay
@@ -381,7 +364,7 @@ async def refresh(
 
     # --- RAMA 3: breach (reuse fuera del grace) ---
     if sid is not None:
-        await store.revoke_family(sid, ttl_seconds=_refresh_ttl_seconds(settings))
+        await store.revoke_family(sid, ttl_seconds=refresh_ttl_seconds(settings))
     raise _unauthorized()
 
 
@@ -415,17 +398,17 @@ async def logout(
     """
     sid = claims.get("sid")
     if sid is not None:
-        await store.revoke_family(sid, ttl_seconds=_refresh_ttl_seconds(get_settings()))
+        await store.revoke_family(sid, ttl_seconds=refresh_ttl_seconds(get_settings()))
     access_jti = claims.get("jti")
     if access_jti is not None:
-        await store.revoke(access_jti, ttl_seconds=_ttl_from_exp(claims))
+        await store.revoke(access_jti, ttl_seconds=ttl_from_exp(claims))
     if body.refresh_token is not None:
         try:
             refresh_payload = verify_token(body.refresh_token, expected_type="refresh")
         except InvalidTokenError:
             refresh_payload = None  # best-effort: refresh basura no rompe el logout.
         if refresh_payload is not None and refresh_payload.get("jti") is not None:
-            await store.revoke(refresh_payload["jti"], ttl_seconds=_ttl_from_exp(refresh_payload))
+            await store.revoke(refresh_payload["jti"], ttl_seconds=ttl_from_exp(refresh_payload))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
