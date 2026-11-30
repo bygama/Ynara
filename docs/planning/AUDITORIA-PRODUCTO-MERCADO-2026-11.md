@@ -208,9 +208,7 @@ antes de fusionar duplicados (por ejemplo, "borrar cuenta" apareció en cuatro).
       No hay push, Web Push ni email. Es la promesa central del producto.
       `apps/backend/app/workflows/reminder_dispatch.py:99-100`. **L** [V+]
       (REL-12, REL-13, UX-11, MOB-06, AI-31, CON-04, CON-05)
-      *(Decidido el 2026-11-29: no se implementa Web Push. El notifier sigue siendo un
-      noop y queda documentado en `ENDPOINTS.md`, `MODELS.md` y `TOOLS.md`. Falta que la
-      promesa diga lo que el producto hace y que `sent` no se lea como entregado.)*
+      *(Decidido el 2026-11-29: no se suma ningún canal de aviso, ni Web Push, ni push móvil, ni correo. El notifier sigue siendo un noop y `sent` quiere decir que el recordatorio venció, documentado en `ENDPOINTS.md`, `MODELS.md` y `TOOLS.md`. Falta reescribir la promesa.)*
 
 ### 1.7 Calidad de la memoria y de la IA
 
@@ -472,7 +470,8 @@ Las fases son secuenciales; dentro de cada una, el trabajo se puede repartir.
 - [ ] Guardrail de crisis en código con recursos verificados (M-18 a M-20).
 - [ ] Correcciones cortas de alto impacto: M-32, M-39, M-40, M-52, M-57, y
       M-13, M-31, M-50 y M-51 (detalle reservado).
-- [ ] Reescribir el copy público contra lo que existe (M-16, M-72).
+- [ ] Reescribir el copy público contra lo que existe (M-16, M-72), incluida la
+      promesa de avisar a tiempo, que ya no se cumple con avisos (M-41).
 
 ### Fase 2 — Que funcione con usuarios reales
 
@@ -480,7 +479,6 @@ Las fases son secuenciales; dentro de cada una, el trabajo se puede repartir.
 - [ ] Capacidad del chat bajo carga (M-36 a M-38, detalle reservado).
 - [ ] Backups cifrados con restore probado y custodia de la master key (M-29, M-30).
 - [ ] Observabilidad en backend y clientes (M-33, M-35).
-- [ ] Recordatorios que lleguen: push y email (M-41).
 - [ ] Sistema de evaluación con modelo real, y sobre él arreglar la memoria
       (M-42 a M-47).
 - [ ] Admin operable (M-64, M-65; M-66, detalle reservado).

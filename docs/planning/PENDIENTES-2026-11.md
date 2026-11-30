@@ -152,6 +152,7 @@ Ya está hecho; queda como línea de base.
       no ve lo que el asistente agendó. `apps/backend/app/api/v1/reminders.py`. [V]
 - [ ] **CON-05 · Dispositivos y push.** `POST/DELETE /v1/devices` sin consumidor;
       `expo-notifications` está instalado y no se usa. [V]
+      *(Decidido el 2026-11-29: no se suman avisos, así que estas rutas siguen sin consumidor; queda documentado en `ENDPOINTS.md`.)*
 - [ ] **CON-06 · Sesiones.** `GET /v1/sessions`, detalle y `close` sin consumidor.
       El historial es solo local, no se sincroniza entre dispositivos y las sesiones
       nunca se cierran. No hay endpoint de turnos de una sesión. [V]
@@ -638,7 +639,7 @@ de mercado.
 
 | ID | Promesa | Dónde | Hoy | Para darla por terminada |
 |---|---|---|---|---|
-| PROM-01 | Te avisa a tiempo | Producto entero | Los recordatorios se marcan como enviados sin entregarse; no hay push ni email (M-41) | Sin Web Push (decisión del 2026-11-29): reescribir la promesa para que diga lo que el producto hace; no marcar enviado sin entrega |
+| PROM-01 | Te avisa a tiempo | Producto entero | Los recordatorios se marcan como enviados sin entregarse; no hay push ni email (M-41) | Sin avisos (decisión del 2026-11-29: ni Web Push, ni push móvil, ni correo): reescribir la promesa para que diga lo que el producto hace |
 | PROM-02 | «Privada y on-prem», «nada sale del perímetro» | `apps/landing/src/content/ynara.ts:13,117,124`, `README.md:3,17` | Base en Supabase y web en Vercel | Alojar todo en infraestructura propia, o decir «inferencia on-prem» y dónde están los datos |
 | PROM-03 | «Modelos propios» | `README.md:16,339` | Gemma y Qwen sin ajustar | Decir «modelos abiertos que servimos nosotros», o ajustarlos |
 | PROM-04 | «Tu memoria está cifrada» | Landing y README | Alcance del cifrado a documentar | Acotar la frase a lo que está cifrado o completar el cifrado |
@@ -1363,9 +1364,10 @@ interfaz afirma y no pasan):
 
 Después, el orden que ya estaba:
 
-1. **Promesas que se arreglan con texto** (PROM-02, PROM-03, PROM-05, PROM-06,
-   PROM-11): son cambios chicos de copy y bajan el riesgo legal de inmediato.
-   Antes, PROM-00 para no dejar ninguna afuera.
+1. **Promesas que se arreglan con texto** (PROM-01, PROM-02, PROM-03, PROM-05,
+   PROM-06, PROM-11): son cambios chicos de copy y bajan el riesgo legal de
+   inmediato. Antes, PROM-00 para no dejar ninguna afuera. PROM-01 entra acá
+   desde que se decidió no sumar avisos (2026-11-29).
 2. **Decisiones de TES-01 a TES-04:** sin ellas no conviene tocar pantallas.
 3. **Base compartida** (EST-01, EST-02, TES-05, TES-06): tokens y componentes una
    sola vez.
@@ -1373,7 +1375,6 @@ Después, el orden que ya estaba:
    cambia la percepción del producto.
 5. **ADR de voz** (VOZ-01) en paralelo: define si la voz entra a la tesis o queda
    como demostración.
-6. **PROM-01** (recordatorios que llegan): es la promesa central y la más cara.
 
 ## Orden sugerido
 
