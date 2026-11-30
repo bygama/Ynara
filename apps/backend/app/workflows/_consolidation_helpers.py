@@ -22,10 +22,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import MODEL_ALIAS_AGENT
-from app.enums import AuditOperation, MemoryLayer, Mode
+from app.enums import AuditOperation, MemoryLayer, Mode, TurnRole
 from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
+from app.llm.crisis import is_crisis_reply
 from app.llm.errors import LlmTransientError
 from app.llm.memory_engine import AgentMemoryEngine
 from app.memory.audit import AuditStore
@@ -208,7 +209,15 @@ async def _consolidate_session_in_db(
         )
         return 0
 
-    is_sensitive = origin_mode == Mode.BIENESTAR
+    # Sensible si la sesión es de Bienestar o si tuvo un turno del protocolo de crisis
+    # (ADR-030 D6): una crisis dicha en otro modo no queda como episodio común. Se mira
+    # la línea del protocolo en la respuesta: vale para cualquier versión del texto fijo y
+    # para el modelo cuando atiende la crisis por la regla del prompt. La marca
+    # no distingue una cosa de la otra (D7).
+    had_crisis = any(
+        turn.role == TurnRole.MODEL and is_crisis_reply(turn.content) for turn in turns
+    )
+    is_sensitive = origin_mode == Mode.BIENESTAR or had_crisis
     retention_days = (
         retention_config.retention_sensitive_days
         if is_sensitive

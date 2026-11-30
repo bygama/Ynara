@@ -33,6 +33,7 @@ from app.enums import AuditOperation, MemoryLayer, Mode, TurnRole
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
+from app.llm.crisis import CRISIS_RESPONSE
 from app.llm.schemas import CompletionResult
 from app.memory.config import MemoryConfigError, RetentionConfig
 from app.memory.conversation_turns import ConversationTurnStore
@@ -321,6 +322,45 @@ class TestAsyncConsolidateSession:
         ).scalar_one()
         assert row.is_sensitive is True
         assert 1 <= row.retention_days <= 365
+
+    async def test_crisis_turn_makes_the_episode_sensitive(self, db_session: AsyncSession) -> None:
+        """Una sesión de Productividad con un turno del protocolo de crisis -> sensible (D6)."""
+        user = await _seed_user(db_session)
+        cs = await _seed_session(db_session, user_id=user.id)
+        await _seed_turns(db_session, user_id=user.id, session_id=cs.id)
+        store = ConversationTurnStore(db_session, user.id)
+        await store.add(
+            ConversationTurnCreate(
+                session_id=cs.id, role=TurnRole.USER, content="me quiero matar", seq=2
+            )
+        )
+        await store.add(
+            ConversationTurnCreate(
+                session_id=cs.id, role=TurnRole.MODEL, content=CRISIS_RESPONSE, seq=3
+            )
+        )
+        client = _make_llm_with_summary("Sesion del usuario.")
+
+        created = await _async_consolidate_session(
+            user_id=str(user.id),
+            session_id=str(cs.id),
+            mode="productividad",
+            llm_client=client,
+            embedder=FakeEmbeddingClient(),
+            reranker=FakeReranker(),
+            retention_config=RetentionConfig(
+                retention_default_days=365, retention_sensitive_days=180
+            ),
+            session=db_session,
+        )
+        assert created == 1
+        row = (
+            await db_session.execute(
+                select(EpisodicMemory).where(EpisodicMemory.session_id == cs.id)
+            )
+        ).scalar_one()
+        assert row.is_sensitive is True
+        assert row.retention_days == 180
 
     async def test_default_retention_from_injected_config(self, db_session: AsyncSession) -> None:
         """Un RetentionConfig inyectado cambia el ``retention_days`` default usado (ADR-007 D2).
