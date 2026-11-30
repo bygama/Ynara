@@ -287,6 +287,11 @@ async def test_otra_sesion_con_access_vigente_da_401_despues_del_borrado(
 
     El access de B nunca pasó por el DELETE (otro ``sid``, otro ``jti``): lo corta la
     marca de usuario que lee ``get_current_claims``, sin esperar a que venza su TTL.
+
+    La aserción que prueba la revocación es la del listado (``GET /v1/tasks``): no lee
+    ``users``, así que sin la marca daría 200 con la lista vacía. La de ``/v1/auth/me``
+    no discrimina (sin la marca igual da 401 porque la fila ya no está) y la del insert
+    solo distingue 401 de un 500 por la FK.
     """
     user = await _seed_user(db_session, tag="S")
     user_id = user.id
@@ -305,12 +310,16 @@ async def test_otra_sesion_con_access_vigente_da_401_despues_del_borrado(
         transport = ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             before = await client.get("/v1/auth/me", headers=other)
+            listing_before = await client.get("/v1/tasks", headers=other)
             deleted = await client.request(
                 "DELETE",
                 "/v1/users/me",
                 headers=_bearer(user_id),
                 json={"password": _PASSWORD},
             )
+            # La que discrimina: un listado que no lee ``users``.
+            listing_after = await client.get("/v1/tasks", headers=other)
+            # No discrimina (la fila ya no está): queda como contexto.
             after = await client.get("/v1/auth/me", headers=other)
             # Un endpoint que inserta con ese user_id ya no llega a la DB (antes daba 500
             # por la FK a users): el 401 sale de la dependencia de auth.
@@ -323,7 +332,9 @@ async def test_otra_sesion_con_access_vigente_da_401_despues_del_borrado(
         app.dependency_overrides.clear()
 
     assert before.status_code == 200
+    assert listing_before.status_code == 200
     assert deleted.status_code == 204
+    assert listing_after.status_code == 401
     assert after.status_code == 401
     assert insert.status_code == 401
 

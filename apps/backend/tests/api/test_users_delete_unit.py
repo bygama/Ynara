@@ -36,6 +36,7 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     hash_password,
+    verify_token,
 )
 from app.core.token_store import InMemoryTokenStore
 from app.main import app
@@ -303,7 +304,7 @@ async def test_revoca_todas_las_sesiones_de_la_cuenta() -> None:
 
 
 @pytest.mark.asyncio
-async def test_la_marca_de_usuario_dura_la_vida_del_access() -> None:
+async def test_la_marca_de_usuario_dura_la_vida_del_access_mas_el_margen() -> None:
     """El TTL de la marca es ``JWT_EXPIRE_MINUTES`` más el margen: vencida, ya no queda
     access previo."""
     user_id = uuid.uuid4()
@@ -327,21 +328,40 @@ async def test_la_marca_de_usuario_dura_la_vida_del_access() -> None:
     assert await store.auth_status(None, None, str(user_id)) == (False, False, False)
 
 
+class _StoreSinMarcaDeUsuario(InMemoryTokenStore):
+    """``revoke_user`` no-op: aísla la revocación por ``jti`` de la marca de usuario."""
+
+    async def revoke_user(self, sub: str, *, ttl_seconds: int) -> None:
+        return None
+
+
 @pytest.mark.asyncio
 async def test_revoca_el_access_sin_sid() -> None:
-    """Un access sin ``sid`` (pre-familias) se revoca por su ``jti``."""
+    """Un access sin ``sid`` (pre-familias) se revoca por su ``jti``.
+
+    Sin la marca de usuario (store que la ignora) y con la fila presente en el mock, el
+    único motivo del 401 es la blocklist del ``jti``: otro access del MISMO usuario, sin
+    ese ``jti``, sigue autenticando.
+    """
     user_id = uuid.uuid4()
     db = _db_with_user(_user(user_id))
-    headers = _bearer(user_id)
+    token = create_access_token(str(user_id))
+    headers = {"Authorization": f"Bearer {token}"}
+    sibling = _bearer(user_id)
+    store = _StoreSinMarcaDeUsuario()
 
-    deleted, again = await _send(
+    deleted, again, sibling_me = await _send(
         db,
         [
             ("DELETE", _URL, headers, {"password": _PASSWORD}),
             ("GET", "/v1/auth/me", headers, None),
+            ("GET", "/v1/auth/me", sibling, None),
         ],
-        store=InMemoryTokenStore(),
+        store=store,
     )
 
     assert deleted.status_code == 204
     assert again.status_code == 401
+    assert sibling_me.status_code == 200
+    assert await store.is_revoked(verify_token(token, expected_type="access")["jti"]) is True
+    assert await store.auth_status(None, None, str(user_id)) == (False, False, False)
