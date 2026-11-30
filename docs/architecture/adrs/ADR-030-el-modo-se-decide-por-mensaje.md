@@ -390,6 +390,7 @@ Bienestar.
 - **Se apoya en** [ADR-022](./ADR-022-tools-sincronos-en-chat.md): un turno
   que cambió a Productividad ejecuta sus tools en ese mismo turno. No
   reemplaza su D5.
-- **Convive con** [ADR-024](./ADR-024-streaming-atomicity-over-ttfb.md): el
-  stream empieza con el turno ya completo, así que el modo que respondió
-  llega junto con el texto y no adelanta la espera.
+- **Convive con** [ADR-024](./ADR-024-streaming-atomicity-over-ttfb.md) y con
+  lo que lo reemplace: el modo que responde se conoce antes de generar la
+  respuesta, así que D4 se cumple tanto si el stream empieza con el turno ya
+  completo como si se transmite a medida que se genera.
