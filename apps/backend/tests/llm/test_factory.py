@@ -96,6 +96,9 @@ def _settings(
         kwargs["JWT_SECRET"] = _PROD_JWT_SECRET
         kwargs["MEMORY_ENCRYPTION_MASTER_KEY"] = _PROD_MASTER_KEY
         kwargs["cors_origins"] = ["https://app.ynara.test"]
+        # production no arranca con la voz fake (ADR-029); ``off`` sí vale.
+        kwargs["VOICE_STT_BACKEND"] = "off"
+        kwargs["VOICE_TTS_BACKEND"] = "off"
     else:
         kwargs["JWT_SECRET"] = "test-secret"
     return Settings(**kwargs)  # type: ignore[arg-type]

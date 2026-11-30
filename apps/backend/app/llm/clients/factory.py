@@ -14,6 +14,10 @@ Centraliza la decision entre los clientes fake y los reales, por settings:
   ``api`` (``Settings._require_embedding_api``).
 - El reranker es siempre el ``FakeReranker`` passthrough, en todos los entornos
   (ADR-028 D5): no hay variable que lo cambie.
+- La voz (ADR-029): ``VOICE_STT_BACKEND`` y ``VOICE_TTS_BACKEND`` eligen, cada uno por
+  su lado, ``off`` (sin cliente), ``fake`` (el default) u ``openai``/``elevenlabs``
+  (``build_voice_clients``). En production ninguno es ``fake``
+  (``Settings._require_voice_api``).
 
 Los fakes quedan DETRAS de la condicion, no hardcodeados en el lifespan: pasar a los
 clientes reales es cambiar settings. La factory no abre conexiones al construir
@@ -27,6 +31,7 @@ No importa FastAPI (regla de capas): solo ``Settings`` + ``LlmRuntimeConfig`` +
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 import httpx
 
@@ -39,8 +44,19 @@ from app.llm.clients.pool import build_provider_pool
 from app.llm.clients.providers.anthropic import AnthropicClient
 from app.llm.clients.providers.embeddings import ApiEmbeddingClient
 from app.llm.clients.providers.openai_compat import OpenAICompatClient
+from app.llm.clients.providers.voice_elevenlabs import (
+    ElevenLabsSpeechToText,
+    ElevenLabsTextToSpeech,
+)
+from app.llm.clients.providers.voice_openai import OpenAISpeechToText, OpenAITextToSpeech
 from app.llm.clients.reranker import RERANKER_PASSTHROUGH, FakeReranker, Reranker
 from app.llm.clients.resilient import ResilientClient
+from app.llm.clients.voice import (
+    FakeSpeechToText,
+    FakeTextToSpeech,
+    SpeechToText,
+    TextToSpeech,
+)
 from app.llm.config import LlmRuntimeConfig
 
 # Politica de resiliencia del LLM por API. Para que un proveedor colgado deje lugar al
@@ -252,4 +268,106 @@ def build_llm_clients(
         build_llm_client(settings, config),
         build_embedder(settings),
         build_reranker(),
+    )
+
+
+# ---------- Voz (ADR-029) ----------
+
+
+@dataclass(slots=True)
+class VoiceClients:
+    """Los clientes de voz de la app: STT y TTS, cada uno ``None`` si está en ``off``.
+
+    ``http_client`` es el ``httpx.AsyncClient`` que comparten los dos cuando alguno habla
+    con un proveedor (``None`` si los dos son ``fake`` u ``off``). Los clientes no lo
+    cierran: lo cierra ``aclose()``, una sola vez, en el shutdown del lifespan.
+    """
+
+    speech_to_text: SpeechToText | None
+    text_to_speech: TextToSpeech | None
+    http_client: httpx.AsyncClient | None = None
+
+    async def aclose(self) -> None:
+        """Cierra el ``httpx.AsyncClient`` compartido, si hay."""
+        if self.http_client is not None:
+            await self.http_client.aclose()
+
+
+def build_voice_clients(settings: Settings) -> VoiceClients:
+    """Construye el STT y el TTS segun ``VOICE_STT_BACKEND`` y ``VOICE_TTS_BACKEND``.
+
+    Cada sentido por separado: ``off`` -> ``None`` (el endpoint responde 503
+    ``voice_disabled``), ``fake`` -> el Fake determinista sin red, ``openai`` o
+    ``elevenlabs`` -> el cliente de ``providers/``. ``Settings`` ya valido que el
+    proveedor elegido tenga URL, credencial, modelo (y voz). El ``httpx.AsyncClient`` se
+    crea solo si algun sentido habla con un proveedor, y es uno solo para los dos (no
+    abre red al construirse).
+    """
+    real = {settings.voice_stt_backend, settings.voice_tts_backend} & {"openai", "elevenlabs"}
+    http = httpx.AsyncClient() if real else None
+    if http is not None:
+        _quiet_httpx_request_logs()
+    return VoiceClients(
+        speech_to_text=_build_speech_to_text(settings, http),
+        text_to_speech=_build_text_to_speech(settings, http),
+        http_client=http,
+    )
+
+
+def _build_speech_to_text(
+    settings: Settings, http: httpx.AsyncClient | None
+) -> SpeechToText | None:
+    """El STT de ``VOICE_STT_BACKEND``."""
+    backend = settings.voice_stt_backend
+    if backend == "off":
+        return None
+    if backend == "fake":
+        return FakeSpeechToText()
+    assert http is not None  # build_voice_clients lo crea si hay un proveedor.
+    if backend == "openai":
+        return OpenAISpeechToText(
+            base_url=settings.voice_openai_base_url,
+            api_key=settings.voice_openai_api_key,
+            http_client=http,
+            model=settings.voice_openai_stt_model,
+            language=settings.voice_language,
+            timeout_s=settings.voice_timeout_s,
+        )
+    return ElevenLabsSpeechToText(
+        base_url=settings.voice_elevenlabs_base_url,
+        api_key=settings.voice_elevenlabs_api_key,
+        http_client=http,
+        model=settings.voice_elevenlabs_stt_model,
+        language=settings.voice_language,
+        timeout_s=settings.voice_timeout_s,
+    )
+
+
+def _build_text_to_speech(
+    settings: Settings, http: httpx.AsyncClient | None
+) -> TextToSpeech | None:
+    """El TTS de ``VOICE_TTS_BACKEND``."""
+    backend = settings.voice_tts_backend
+    if backend == "off":
+        return None
+    if backend == "fake":
+        return FakeTextToSpeech()
+    assert http is not None  # build_voice_clients lo crea si hay un proveedor.
+    if backend == "openai":
+        return OpenAITextToSpeech(
+            base_url=settings.voice_openai_base_url,
+            api_key=settings.voice_openai_api_key,
+            http_client=http,
+            model=settings.voice_openai_tts_model,
+            voice=settings.voice_openai_tts_voice,
+            instructions=settings.voice_openai_tts_instructions,
+            timeout_s=settings.voice_timeout_s,
+        )
+    return ElevenLabsTextToSpeech(
+        base_url=settings.voice_elevenlabs_base_url,
+        api_key=settings.voice_elevenlabs_api_key,
+        http_client=http,
+        model=settings.voice_elevenlabs_tts_model,
+        voice_id=settings.voice_elevenlabs_voice_id,
+        timeout_s=settings.voice_timeout_s,
     )

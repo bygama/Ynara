@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from app.llm.clients.reranker import RerankResult
+    from app.llm.clients.voice import SpeechStream, Transcription
     from app.llm.schemas import (
         ChatMessage,
         CompletionChunk,
@@ -125,4 +126,30 @@ class RerankerProtocol(Protocol):
 
     async def health(self) -> ModelHealth:
         """Reporta si el backend de reranking responde."""
+        ...
+
+
+@runtime_checkable
+class SpeechToTextProtocol(Protocol):
+    """Contrato estructural del STT que devuelve ``get_speech_to_text`` (ADR-029).
+
+    Réplica fiel de ``app.llm.clients.voice.SpeechToText``, declarada en ``core`` para
+    que ``deps.py`` no importe ``app/llm/``.
+    """
+
+    async def transcribe(self, audio: bytes, *, content_type: str) -> Transcription:
+        """Transcribe ``audio`` (ver ``app.llm.clients.voice``)."""
+        ...
+
+
+@runtime_checkable
+class TextToSpeechProtocol(Protocol):
+    """Contrato estructural del TTS que devuelve ``get_text_to_speech`` (ADR-029).
+
+    Réplica fiel de ``app.llm.clients.voice.TextToSpeech``, declarada en ``core`` para
+    que ``deps.py`` no importe ``app/llm/``.
+    """
+
+    async def open_speech(self, text: str) -> SpeechStream:
+        """Abre la síntesis de ``text`` (ver ``app.llm.clients.voice``)."""
         ...
