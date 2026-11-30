@@ -638,7 +638,7 @@ de mercado.
 
 | ID | Promesa | Dónde | Hoy | Para darla por terminada |
 |---|---|---|---|---|
-| PROM-01 | Te avisa a tiempo | Producto entero | Los recordatorios se marcan como enviados sin entregarse; no hay push ni email (M-41) | Entrega real por Web Push, push móvil y correo; no marcar enviado sin entrega |
+| PROM-01 | Te avisa a tiempo | Producto entero | Los recordatorios se marcan como enviados sin entregarse; no hay push ni email (M-41) | Sin Web Push (decisión del 2026-11-29): reescribir la promesa para que diga lo que el producto hace; no marcar enviado sin entrega |
 | PROM-02 | «Privada y on-prem», «nada sale del perímetro» | `apps/landing/src/content/ynara.ts:13,117,124`, `README.md:3,17` | Base en Supabase y web en Vercel | Alojar todo en infraestructura propia, o decir «inferencia on-prem» y dónde están los datos |
 | PROM-03 | «Modelos propios» | `README.md:16,339` | Gemma y Qwen sin ajustar | Decir «modelos abiertos que servimos nosotros», o ajustarlos |
 | PROM-04 | «Tu memoria está cifrada» | Landing y README | Alcance del cifrado a documentar | Acotar la frase a lo que está cifrado o completar el cifrado |

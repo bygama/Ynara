@@ -208,6 +208,9 @@ antes de fusionar duplicados (por ejemplo, "borrar cuenta" apareció en cuatro).
       No hay push, Web Push ni email. Es la promesa central del producto.
       `apps/backend/app/workflows/reminder_dispatch.py:99-100`. **L** [V+]
       (REL-12, REL-13, UX-11, MOB-06, AI-31, CON-04, CON-05)
+      *(Decidido el 2026-11-29: no se implementa Web Push. El notifier sigue siendo un
+      noop y queda documentado en `ENDPOINTS.md`, `MODELS.md` y `TOOLS.md`. Falta que la
+      promesa diga lo que el producto hace y que `sent` no se lea como entregado.)*
 
 ### 1.7 Calidad de la memoria y de la IA
 
