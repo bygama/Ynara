@@ -3,10 +3,11 @@
 ## Estado
 Aceptado — **enmendado por [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md)** (D2)
 
-> - **D2:** la marca `is_sensitive` deja de depender del modo de la sesión:
->   la pone la conversación desde su primer turno sensible. Se extiende a la
->   memoria semántica sin cambiarle la retención: un dato semántico no vence
->   por estar marcado. La retención del resumen episódico marcado no cambia.
+> - **D2:** la marca de sensible deja de depender del modo de la sesión: se
+>   marca lo que una conversación escribe en memoria desde su primer turno
+>   sensible. Se extiende a la memoria semántica sin cambiarle la retención:
+>   un dato semántico no vence por estar marcado. La retención del resumen
+>   episódico marcado no cambia.
 
 ## Fecha
 2026-05-19

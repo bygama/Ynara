@@ -4,7 +4,7 @@
 
 Aceptado
 
-<!-- Aprobado por `MateoGs013` el 2026-11-29 («Aceptalo e implementalo»). -->
+<!-- Aprobado por `MateoGs013` (CODEOWNER) el 2026-11-29 («Aceptalo e implementalo»). -->
 
 ## Fecha
 
