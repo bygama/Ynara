@@ -9,6 +9,16 @@ marcada en el review de #156). No importa FastAPI más allá de ``HTTPException`
 from __future__ import annotations
 
 from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
+
+# Código y texto del 429 del tope diario de uso del chat. Va con la forma
+# ``{"error", "detail"}`` que lee el front (``ApiErrorBodySchema``), no con el
+# ``{"detail"}`` del rate-limit: el cliente lo distingue por ``error``.
+DAILY_LIMIT_CODE = "daily_limit_reached"
+DAILY_LIMIT_DETAIL = (
+    "Llegaste al tope de uso de hoy. Vas a poder seguir charlando desde la medianoche "
+    "(hora de Argentina)."
+)
 
 
 def too_many_requests(retry_after: int) -> HTTPException:
@@ -26,6 +36,19 @@ def too_many_requests(retry_after: int) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         detail="demasiados intentos, intente mas tarde",
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+def daily_limit_reached(retry_after: int) -> JSONResponse:
+    """429 del tope diario de tokens del chat, con ``Retry-After`` hasta la medianoche.
+
+    Se devuelve (no se levanta) porque ``HTTPException`` solo arma ``{"detail": ...}`` y
+    el front necesita el código en ``error``.
+    """
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={"error": DAILY_LIMIT_CODE, "detail": DAILY_LIMIT_DETAIL},
         headers={"Retry-After": str(retry_after)},
     )
 

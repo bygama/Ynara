@@ -148,6 +148,12 @@ class Settings(BaseSettings):
     # un uso intensivo legitimo y frena scripting abusivo. fail-OPEN si Redis cae.
     chat_max_requests: int = Field(60, alias="CHAT_MAX_REQUESTS")
     chat_window_seconds: int = Field(60, alias="CHAT_WINDOW_SECONDS")
+    # Tope diario de tokens del modelo por usuario (entrada + salida de todas las
+    # llamadas de sus turnos), en el día de ``APP_TIMEZONE``. Lo chequean /chat y
+    # /chat/stream ANTES de llamar al modelo, contra la tabla ``llm_usage_daily`` (no
+    # Redis: un tope de gasto no puede ser fail-open). Finito a propósito: sin tope,
+    # una sola persona puede generar un gasto sin techo.
+    chat_daily_token_limit: int = Field(200_000, gt=0, alias="CHAT_DAILY_TOKEN_LIMIT")
     # Rate-limit de GET /v1/memory/export, por user_id. El endpoint mas caro
     # (descifra 3 capas sin paginar): pocas por hora alcanzan para un export
     # legitimo y cortan el abuso. fail-OPEN si Redis cae.

@@ -33,7 +33,8 @@ Decisiones de diseno M9 (criticadas adversarialmente, NO re-litigar):
 
 Mapeo de errores (decision #7): 422 validacion (Pydantic, automatico), 401 sin token /
 token invalido (``get_current_user``), 404 sesion ajena/inexistente, 409 mode mismatch,
-429 rate-limit, 200 + fallback ante un error del modelo o de los embeddings de la memoria
+429 rate-limit o tope diario de tokens (``{"error": "daily_limit_reached"}``, antes de
+llamar al modelo), 200 + fallback ante un error del modelo o de los embeddings de la memoria
 (``route()`` ya lo captura), 500 ante ``ModelNotServedError`` (deploy roto) o un bug no
 anticipado (Sentry ``before_send`` scrubea).
 
@@ -50,15 +51,16 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from contextlib import suppress
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._http import too_many_requests
+from app.api.v1._http import daily_limit_reached, too_many_requests
 from app.api.v1._sessions import resolve_chat_session
 from app.core.config import get_settings
 from app.core.deps import (
@@ -79,6 +81,7 @@ from app.llm.crisis import detect_crisis
 from app.llm.schemas import ChatResponse
 from app.schemas.chat import Action, ChatHttpRequest, ChatHttpResponse
 from app.services.chat import ChatService, crisis_fallback
+from app.services.usage import over_daily_limit, seconds_until_next_day
 
 router = APIRouter()
 
@@ -107,6 +110,19 @@ _CLIENT_RESULT_LIST_LIMIT = 50
 
 # Claves de ``result`` cuyo valor es una lista acotable antes de mandarla al cliente.
 _RESULT_LIST_KEYS = ("events", "tasks")
+
+
+async def _daily_limit_response(session: AsyncSession, user_id: UUID) -> JSONResponse | None:
+    """El 429 del tope diario de tokens si el usuario ya lo alcanzó; ``None`` si no.
+
+    Corre ANTES de resolver la sesión y de llamar al modelo. Lee Postgres (no Redis):
+    un tope de gasto no puede ser fail-open.
+    """
+    now = datetime.now(UTC)
+    limit = get_settings().chat_daily_token_limit
+    if not await over_daily_limit(session, user_id=user_id, limit=limit, now=now):
+        return None
+    return daily_limit_reached(seconds_until_next_day(now))
 
 
 def _sanitize_result(result: object) -> dict[str, Any]:
@@ -165,7 +181,7 @@ def _to_http_actions(raw: list[dict]) -> list[Action]:
 
 async def _run_turn(
     session: AsyncSession, service: ChatService, *, user_id: UUID, body: ChatHttpRequest
-) -> ChatResponse:
+) -> ChatResponse | JSONResponse:
     """Resuelve la sesión y corre el turno, con el protocolo de crisis primero.
 
     El detector corre antes de ``resolve_chat_session`` (ADR-030 D7). Con señal, una
@@ -174,8 +190,15 @@ async def _run_turn(
     una sesión que no existe), se revierte y responde ``crisis_fallback``, sin log
     (cualquier rastro delata la crisis). Sin señal, el camino de siempre: los errores
     propagan como HTTP o 500.
+
+    El tope diario de tokens va solo en la rama sin señal, antes de tocar la sesión:
+    devuelve el 429 (``JSONResponse``) que el endpoint retorna tal cual. Con señal no se
+    consulta: el turno de crisis no llama al modelo, y una persona en crisis que llegó al
+    tope (o con la base caída) tiene que recibir igual el protocolo.
     """
     if detect_crisis(body.text) is None:
+        if (limited := await _daily_limit_response(session, user_id)) is not None:
+            return limited
         chat_session = await resolve_chat_session(
             session, user_id=user_id, session_id=body.session_id, mode=body.mode
         )
@@ -204,7 +227,7 @@ async def chat(
     llm_client: LlmClientDep,
     embedder: EmbedderDep,
     reranker: RerankerDep,
-) -> ChatHttpResponse:
+) -> ChatHttpResponse | JSONResponse:
     """Procesa un turno de chat: resuelve la sesion, corre el turno y responde.
 
     Resuelve la ``ChatSession`` (``resolve_chat_session``), delega el trabajo
@@ -226,6 +249,8 @@ async def chat(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
     resp = await _run_turn(session, service, user_id=user_id, body=body)
+    if isinstance(resp, JSONResponse):
+        return resp
     # Cargar la presión de escrituras de tools al bucket del chat (amplificación de
     # escritura): cada action ejecutada suma 1 punto extra a la ventana del usuario, así un
     # turno que dispara muchas tools agota la ventana antes. Post-turno y best-effort: NO
@@ -261,7 +286,7 @@ async def chat_stream(
     llm_client: LlmClientDep,
     embedder: EmbedderDep,
     reranker: RerankerDep,
-) -> StreamingResponse:
+) -> Response:
     """Re-emite el turno de chat como stream SSE con eventos con nombre.
 
     Mismo contrato de turno que ``/chat`` (mismo ``ChatService.run_turn``); la diferencia
@@ -325,6 +350,8 @@ async def chat_stream(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
     resp = await _run_turn(session, service, user_id=user_id, body=body)
+    if isinstance(resp, JSONResponse):
+        return resp
 
     # Cargar la presión de escrituras de tools al bucket del chat (misma amplificación que
     # /chat): cada action ejecutada suma 1 punto extra a la ventana. Post-turno, best-effort.
