@@ -39,6 +39,7 @@ EXPECTED_TABLES = frozenset(
         "semantic_memory",
         "episodic_memory",
         "procedural_memory",
+        "llm_usage_daily",
     }
 )
 
