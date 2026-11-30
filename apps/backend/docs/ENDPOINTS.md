@@ -66,8 +66,17 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
   - Response 200: `TokenOut = { access_token, token_type: "bearer", refresh_token }`
     (par nuevo; el `refresh_token` siempre viene poblado).
   - **Rotación single-use con reuse-detection a nivel familia (claim `sid`)** —
-    el handler tiene 4 ramas:
-    0. El `sid` del refresh ya pertenece a una familia revocada → **401**.
+    el handler tiene 5 ramas:
+    0. El `sid` del refresh ya pertenece a una familia revocada, **o** su `sub`
+       tiene la marca de usuario revocado (`auth:revoked:user:<sub>`, la escribe
+       `DELETE /v1/users/me`) → **401**. Las dos marcas salen de un solo `MGET`, sin
+       leer la blocklist del `jti` (ese es el gate de las ramas 1-3).
+    0-bis. **Identidad caduca**: el `sub` ya no tiene fila en `users` (cuenta
+       borrada con `DELETE /v1/users/me`, típicamente desde otra sesión) → el
+       mismo **401** uniforme, sin rotar. Es la segunda barrera para cuando Redis
+       está caído y la marca de la rama 0 no se escribió o no se puede leer. Es una
+       lectura por PK que va **antes** del gate atómico, así que el `jti` viejo no
+       se consume.
     1. **first-use**: el gate atómico `revoke_if_absent` (SET NX EX) gana el
        claim → mintea un par nuevo (propaga el mismo `sid`) + setea un **grace
        marker** apuntando al `jti` del sucesor → **200**.
@@ -78,8 +87,9 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     3. **breach** (reuse fuera del grace): no hay grace marker → revoca la
        **familia entera** (`revoke_family(sid)`, TTL = vida completa del refresh)
        → **401**.
-  - Response 401: token inválido, no es `type=refresh`, expirado, **o** reuse
-    fuera del grace (breach) que revoca la familia entera vía `sid` (ramas 0 y 3).
+  - Response 401: token inválido, no es `type=refresh`, expirado, usuario revocado por
+    el borrado de la cuenta (rama 0), `sub` sin fila en `users` (rama 0-bis), **o**
+    reuse fuera del grace (breach) que revoca la familia entera vía `sid` (ramas 0 y 3).
   - Permisos: **público** (el propio refresh token es la credencial).
 - **POST** `/v1/auth/logout` — revoca la sesión activa (blocklist Redis).
   - Request: `{ refresh_token?: string }` (opcional) + `Authorization: Bearer <access>`.
@@ -89,8 +99,9 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     otras sesiones (distinto `sid`) no se afectan. Además blocklistea el `jti`
     del access (y el del `refresh_token` si viene en el body) en Redis con TTL =
     vida restante del token (self-expire) — los `revoke` por `jti` individual
-    quedan como compat para tokens pre-#142 sin `sid`. Un token blocklisteado o
-    de una familia revocada da 401 en `get_current_user`.
+    quedan como compat para tokens pre-#142 sin `sid`. Un token blocklisteado, de
+    una familia revocada o de un usuario revocado (cuenta borrada, ver
+    `DELETE /v1/users/me`) da 401 en `get_current_user`.
   - Response **204** No Content (sin body). **Best-effort / idempotente**: llamar
     logout dos veces es inocuo.
   - **fail-open**: si Redis está caído, la revocación se desactiva (degrada al
@@ -147,6 +158,17 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Response 429: **comparte el bucket** de `GET /v1/memory/export` (`MEMORY_EXPORT_MAX_REQUESTS` (5) por `MEMORY_EXPORT_WINDOW_SECONDS` (3600s), por `user_id`): las dos rutas descifran las mismas 3 capas, así que alternarlas no duplica el techo. `Retry-After` con la ventana; chequeado **antes** de tocar la DB; **fail-open** si Redis cae.
   - Solo lectura: no escribe `audit_log` (el export de memoria tampoco, y `audit_log` registra mutaciones de una capa de memoria) ni commitea. Queda un log con el `user_id` opaco y conteos por bloque (regla #4: nunca contenido).
   - Permisos: **usuario autenticado**, solo sus propios datos (todo filtra por el `user_id` del JWT).
+- **DELETE** `/v1/users/me` — borra la cuenta propia, **inmediato y total**.
+  - Request: `AccountDeleteRequest = { password: string }` (la contraseña **actual**). Mismo trato que el `password` del login: sin `min_length` / `max_length` (un 422 por largo sería un oráculo de la política). `extra: forbid`.
+  - Qué se borra: un solo `DELETE` sobre `users` (Core, sin cargar relaciones ORM) + commit; el resto lo borra la base por `ON DELETE CASCADE`: las 3 capas de memoria, sesiones, turnos, agenda, tareas, recordatorios, dispositivos, `admin_audit` y **`audit_log`** (decisión documentada en [`../app/models/audit.py`](../app/models/audit.py): privacidad > compliance forense; el trigger de `audit_log` solo bloquea UPDATE). No escribe `audit_log` (se borraría en la misma transacción). Queda un log con el `user_id` opaco (regla #4).
+  - Sesiones: tras el commit mueren **todas** de inmediato, en cualquier dispositivo. El handler escribe la marca de usuario revocado (`revoke_user`: `auth:revoked:user:<sub>` en Redis, TTL = `JWT_EXPIRE_MINUTES` + 300 s, la vida máxima de un access más un margen para un refresh concurrente con el borrado); todo request autenticado la lee en el mismo `MGET` que la blocklist del `jti` y la familia, y `/v1/auth/refresh` la lee en la rama 0. Desde el request siguiente, cualquier access o refresh de esa cuenta da **401**. La sesión actual además se revoca como en `POST /v1/auth/logout` (familia `sid` + `jti` del access); es redundante mientras la marca vive y la familia dura lo que el refresh.
+  - Única ventana que queda: **Redis caído** (el store es fail-open). Ahí la marca no se escribe ni se lee, así que un access ya emitido sigue pasando la auth hasta su `exp` (`JWT_EXPIRE_MINUTES`, default 7 días). En esa ventana las lecturas de la identidad dan 401 (`/v1/auth/me`, este router, onboarding), las demás devuelven listas vacías y una escritura que inserta con ese `user_id` (`POST /v1/events`, `/v1/reminders`, `/v1/devices`, `/v1/chat` al abrir sesión) puede responder **500** por la FK a `users` (no hay handler de `IntegrityError`). La sesión no se renueva: `/v1/auth/refresh` igual da 401 porque el `sub` ya no tiene fila (rama 0-bis).
+  - Response 204: sin cuerpo.
+  - Response 403: la contraseña no coincide, o la cuenta no tiene contraseña (efímera) → `{ "detail": "contrasena incorrecta" }`. No borra nada. No es 401 a propósito: el front trata el 401 como sesión vencida.
+  - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
+  - Response 422: body ausente, sin `password`, con un campo de más o con un tipo que no es string. El valor de `password` no se ecoa (handler de validación de `main.py`).
+  - Response 429: bucket propio por `user_id`, `ACCOUNT_DELETE_MAX_REQUESTS` (5) por `ACCOUNT_DELETE_WINDOW_SECONDS` (3600s), vía `check_account_delete_rate_limit`. Cuenta **cada** intento, con la contraseña bien o mal (frena el brute force con un access robado). `Retry-After` con la ventana; chequeado **antes** de tocar la DB y bcrypt; **fail-open** si Redis cae.
+  - Permisos: **usuario autenticado**, solo su propia cuenta (el `user_id` sale del JWT).
 
 ## /v1/chat
 
