@@ -210,7 +210,11 @@ async def _post_with_failing_resolve(
     app.dependency_overrides[get_embedder] = lambda: embedder
     app.dependency_overrides[get_reranker] = FakeReranker
     try:
-        with patch("app.api.v1.chat.resolve_chat_session", new=AsyncMock(side_effect=error)):
+        with (
+            patch("app.api.v1.chat.resolve_chat_session", new=AsyncMock(side_effect=error)),
+            # Sin señal se consulta el tope antes de resolver la sesión: acá, por debajo.
+            patch("app.api.v1.chat.over_daily_limit", new=AsyncMock(return_value=False)),
+        ):
             async with _client() as client:
                 resp = await client.post(endpoint, json=body, headers=_bearer(uuid.uuid4()))
     finally:

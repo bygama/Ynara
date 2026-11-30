@@ -259,6 +259,20 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   patrones no ven.
 - Permisos: usuario autenticado.
 - Rate limit: por `user_id` (del JWT), `CHAT_MAX_REQUESTS` (60) por `CHAT_WINDOW_SECONDS` (60s); 429 con `Retry-After` al cruzar el techo. fail-open si Redis cae. Aplica a `/chat` y `/chat/stream`.
+- **Tope diario de tokens**: por `user_id`, `CHAT_DAILY_TOKEN_LIMIT` (200000) tokens del
+  modelo por día (entrada + salida de todas las llamadas de sus turnos, los degradados
+  incluidos), con el día cortado en `America/Argentina/Buenos_Aires`. Se chequea en
+  `/chat` y `/chat/stream` después del rate limit y **antes** de resolver la sesión y de
+  llamar al modelo; al llegar responde **429** con
+  `{ "error": "daily_limit_reached", "detail": "<texto en español>" }` (la forma
+  `ApiErrorBody` que lee el front, no el `{ detail }` del rate limit) y `Retry-After`
+  con los segundos hasta la medianoche. En el stream es un 429 HTTP, no un evento
+  `error`. Lee Postgres (`llm_usage_daily`), no Redis: **no** es fail-open. Cada llamada
+  que respondió sin informar el uso se cobra 8192 tokens (`UNKNOWN_CALL_TOKENS`), para
+  que un proveedor sin `usage` no deje el tope abierto. El uso se suma al terminar el
+  turno, así que dos turnos concurrentes pueden pasar juntos el chequeo y superar el
+  tope por un turno. No cuentan la consolidación del worker, los embeddings ni el
+  playground.
 - Modos: todos.
 
 ## /v1/memory

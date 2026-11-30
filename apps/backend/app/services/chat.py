@@ -73,11 +73,13 @@ from app.llm.crisis import CRISIS_RESPONSE, detect_crisis
 from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
+from app.llm.usage import MeteredClient, UsageTally
 from app.memory.conversation_turns import ConversationTurnStore
 from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
 from app.schemas.conversation_turn import ConversationTurnCreate
+from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.consolidation import consolidate_turn
 
 
@@ -211,12 +213,15 @@ class ChatService:
         # se resuelve (caso raro), cae a ``APP_TIMEZONE`` (back-compat).
         tz = await self._resolve_user_tz()
 
+        # Uso de tokens del turno (tope diario): cada llamada al modelo dentro de route()
+        # se anota en el tally, también las de un turno que termina degradado.
+        usage = UsageTally()
         savepoint = await self._session.begin_nested()
         resp = await route(
             domain_req,
             session=self._session,
             user_id=self._user_id,
-            llm_client=self._llm_client,
+            llm_client=MeteredClient(self._llm_client, usage),
             embedder=self._embedder,
             reranker=self._reranker,
             history=history,
@@ -230,6 +235,12 @@ class ChatService:
             # Camino feliz: liberar el SAVEPOINT (no es un commit a disco). El commit único
             # de abajo persiste las escrituras de tools + el turno atómicos.
             await savepoint.commit()
+
+        # El uso va FUERA del savepoint (un turno degradado también gastó) y antes del
+        # commit único, aunque no se persistan turnos.
+        await LlmUsageStore(self._session).record(
+            user_id=self._user_id, day=usage_day(datetime.now(UTC)), tally=usage
+        )
 
         # Persistir los 2 turnos (user + modelo) ANTES del commit, en la MISMA
         # transacción que la ChatSession: turnos + sesión son atómicos por el commit único.

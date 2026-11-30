@@ -8,8 +8,8 @@ cualquier turno degradado (``token`` + ``done``), sin evento ``error``.
 
 Corre el stack HTTP real (deps, ``ChatService.run_turn`` y ``route()``) con la DB afuera:
 el camino que se prueba falla antes de la primera query y el turno degradado no escribe
-nada. La sesión es un stub y la resolución de la ``ChatSession``, el historial y el
-enqueue van parcheados. El turno degradado contra la DB real ya lo cubren
+nada. La sesión es un stub y la resolución de la ``ChatSession``, el tope diario de uso,
+el historial y el enqueue van parcheados. El turno degradado contra la DB real ya lo cubren
 ``test_chat.py`` y ``test_chat_stream.py`` (integración).
 """
 
@@ -78,6 +78,7 @@ def turn() -> Iterator[_Turn]:
     try:
         with (
             patch("app.api.v1.chat.resolve_chat_session", AsyncMock(return_value=chat_session)),
+            patch("app.api.v1.chat.over_daily_limit", AsyncMock(return_value=False)),
             patch("app.services.chat.ConversationTurnStore", return_value=turns_store),
             patch("app.services.chat.consolidate_turn") as consolidate_turn,
         ):
