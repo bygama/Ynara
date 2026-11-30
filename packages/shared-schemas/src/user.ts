@@ -105,6 +105,19 @@ export const UserUpdateSchema = z.object({
 export type UserUpdate = z.infer<typeof UserUpdateSchema>;
 
 /**
+ * Body de `DELETE /v1/users/me` — borrado de la cuenta, confirmado con la contraseña
+ * actual. Mirror de `AccountDeleteRequest` (Pydantic, `extra=forbid`): el backend no le
+ * pone topes de largo (igual que al login); acá solo se exige que no venga vacía, como
+ * el `LoginRequestSchema`. `strict()` para no mandar nada de más.
+ */
+export const AccountDeleteRequestSchema = z
+  .object({
+    password: z.string().min(1, "Ingresá tu contraseña"),
+  })
+  .strict();
+export type AccountDeleteRequest = z.infer<typeof AccountDeleteRequestSchema>;
+
+/**
  * a11y como vive en `users.preferences` (JSONB) — **snake_case del wire**.
  * Distinto de `A11yPrefsSchema` (camelCase, FE-facing): este espeja lo que el
  * backend ESCRIBE/DEVUELVE en la columna (`A11yPrefs` de Pydantic).

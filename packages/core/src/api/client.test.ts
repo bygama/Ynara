@@ -123,6 +123,33 @@ describe("api client — headers del error y Retry-After", () => {
     expect((error as ApiError).headers?.get("Retry-After")).toBe("3600");
   });
 
+  it("delete manda el body como JSON y un 204 vuelve sin cuerpo", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    configureApi({ baseUrl: "http://api.test", fetchImpl });
+
+    const result = await api.delete("/v1/users/me", { body: { password: "x" } });
+
+    expect(result).toBe("");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://api.test/v1/users/me",
+      expect.objectContaining({ method: "DELETE", body: JSON.stringify({ password: "x" }) }),
+    );
+    const headers = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1]
+      .headers as Headers;
+    expect(headers.get("Content-Type")).toBe("application/json");
+  });
+
+  it("delete sin body no manda cuerpo ni Content-Type", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    configureApi({ baseUrl: "http://api.test", fetchImpl });
+
+    await api.delete("/v1/devices");
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.body).toBeUndefined();
+    expect((init.headers as Headers).has("Content-Type")).toBe(false);
+  });
+
   it("un ApiError armado a mano no trae headers", () => {
     expect(new ApiError(500, null).headers).toBeNull();
   });

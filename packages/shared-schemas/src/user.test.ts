@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { AboutYouSchema, OnboardingIntakeSchema, UserOutSchema, UserUpdateSchema } from "./user";
+import {
+  AboutYouSchema,
+  AccountDeleteRequestSchema,
+  OnboardingIntakeSchema,
+  UserOutSchema,
+  UserUpdateSchema,
+} from "./user";
 
 const ISO = "2026-05-08T09:42:00+00:00";
 const UUID = "0193aaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -27,6 +33,24 @@ describe("UserUpdateSchema", () => {
 
   it("rechaza display_name inválido (muy corto)", () => {
     expect(UserUpdateSchema.safeParse({ display_name: "M" }).success).toBe(false);
+  });
+});
+
+describe("AccountDeleteRequestSchema", () => {
+  it("acepta la contraseña tal cual, sin topes de largo (como el login)", () => {
+    const long = "x".repeat(300);
+    expect(AccountDeleteRequestSchema.parse({ password: long })).toEqual({ password: long });
+  });
+
+  it("rechaza la contraseña vacía o ausente", () => {
+    expect(AccountDeleteRequestSchema.safeParse({ password: "" }).success).toBe(false);
+    expect(AccountDeleteRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("rechaza campos de más (el backend tiene extra=forbid)", () => {
+    expect(
+      AccountDeleteRequestSchema.safeParse({ password: "secreta-123", confirm: true }).success,
+    ).toBe(false);
   });
 });
 
