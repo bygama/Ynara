@@ -118,6 +118,9 @@ def init_sentry() -> None:
     re-ejecutaría el ``init`` y duplicaría integraciones. Un flag de módulo hace
     que la segunda llamada sea no-op; la primera se comporta igual que antes.
 
+    Nada de contenido se captura de entrada: ``include_local_variables=False`` (sin las
+    variables locales de los frames) y ``max_request_body_size="never"`` (sin bodies).
+
     El scrubbing de PII (regla #4) aplica a **errores y transacciones**:
     ``before_send`` cubre errores y ``before_send_transaction`` las trazas
     (cuando ``SENTRY_TRACES_SAMPLE_RATE > 0``); sin el segundo, los eventos de
@@ -136,6 +139,12 @@ def init_sentry() -> None:
         environment=settings.environment,
         traces_sample_rate=settings.sentry_traces_sample_rate,
         send_default_pii=False,
+        # Regla #4a: sin las variables locales de cada frame del traceback (ahí viven el
+        # texto del chat, el texto a sintetizar, el audio, los tokens) y sin el body de
+        # ningún request. ``before_send`` también limpia, pero lo que no se captura no
+        # hay que limpiarlo.
+        include_local_variables=False,
+        max_request_body_size="never",
         before_send=_scrub_event,
         before_send_transaction=_scrub_event,
         integrations=[
