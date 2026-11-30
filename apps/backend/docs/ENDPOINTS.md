@@ -670,6 +670,65 @@ generación con voz propia por **LLM** es la próxima fase (roadmap F, ver
 - Permisos: **usuario autenticado** (solo sobre sus propios datos).
 - Modos: todos.
 
+## /v1/voice
+
+Voz por API ([ADR-029](../../../docs/architecture/adrs/ADR-029-voz-por-api.md)): audio
+→ texto (STT) y texto → audio (TTS). El backend es el único que habla con el proveedor
+de voz (regla #4b): el front graba el micrófono y le manda el audio **al backend**,
+nunca a un tercero. Contrato + decisiones en [`../app/api/v1/voice.py`](../app/api/v1/voice.py).
+
+**El audio no se guarda** (ADR-029 D2): el entrante se lee a memoria, se transcribe y
+se descarta; el saliente se reenvía al cliente a medida que llega. Nada de audio en
+disco, en la base ni en logs. Los logs llevan una línea por llamada (usuario, sentido,
+backend, bytes o caracteres, segundos de audio, latencia y resultado), nunca la
+transcripción ni el texto.
+
+Un turno hablado es: `POST /v1/voice/transcriptions` → el cliente manda el texto a
+**`POST /v1/chat`** (o `/v1/chat/stream`) como cualquier mensaje escrito → `POST
+/v1/voice/speech` con la respuesta. La transcripción **no** llama al chat: así el turno
+pasa por los mismos controles que uno escrito (crisis, topes, memoria, persistencia).
+
+- **POST** `/v1/voice/transcriptions` — transcribe un audio.
+  - Request: el body es el **audio crudo** (no multipart: el multipart vuelca a disco),
+    con su `Content-Type`. Tipos aceptados (los parámetros como `;codecs=opus` se
+    ignoran): `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`,
+    `audio/mpeg`, `audio/wav`, `audio/x-wav`.
+  - Tope: `VOICE_MAX_AUDIO_BYTES` (10 MiB). Se rechaza por `Content-Length` antes de
+    leer y, si viene en chunks, apenas el stream lo supera.
+  - Response 200: `{ "text": string }`. Puede ser `""` (silencio): decide el cliente.
+  - Response 415 `unsupported_media_type` (otro tipo o sin `Content-Type`), 413
+    `audio_too_large`, 422 `audio_empty` (body vacío).
+- **POST** `/v1/voice/speech` — sintetiza un texto.
+  - Request: `{ "text": string }`, sin espacios alrededor, de 1 a
+    `VOICE_MAX_SPEECH_CHARS` (2000, configurable hasta 4096) caracteres. Vacío, de más
+    de 4096 o con otro campo → 422 de validación; sobre el tope configurado → 422
+    `speech_too_long`.
+  - Response 200: el audio en **streaming**, `Content-Type: audio/mpeg` (MP3),
+    `Cache-Control: no-store`. Los errores del proveedor se detectan **antes** del 200
+    (el backend espera los headers del proveedor), así que llegan como status HTTP y no
+    como un audio cortado. Si el proveedor se corta a mitad del audio, el stream termina
+    antes (el status ya salió).
+- Errores de las dos rutas: `detail = { code, message }` (el `message` es para mostrar):
+  - 503 `voice_disabled`: el sentido está apagado (`VOICE_STT_BACKEND` /
+    `VOICE_TTS_BACKEND` en `off`). El cliente cae a solo texto.
+  - 503 `voice_unavailable`: el proveedor está caído o limitó la tasa; con
+    `Retry-After` (segundos enteros) si el proveedor lo mandó.
+  - 504 `voice_timeout`: el proveedor no respondió en `VOICE_TIMEOUT_S`.
+  - 422 `voice_rejected`: el proveedor no pudo procesar el pedido (p.ej. un audio
+    ilegible).
+  - 502 `voice_provider_error`: credencial rechazada, respuesta malformada u otro
+    rechazo del proveedor (es de configuración, no del cliente).
+- Response 401 (ambas): sin token / token inválido.
+- Rate limit: por `user_id`, un bucket por sentido — `VOICE_STT_MAX_REQUESTS` (30) por
+  `VOICE_STT_WINDOW_SECONDS` (60s) y `VOICE_TTS_MAX_REQUESTS` (30) por
+  `VOICE_TTS_WINDOW_SECONDS` (60s); 429 con `Retry-After` (mismo shape que el resto de
+  la API). fail-open si Redis cae.
+- Proveedores: STT y TTS se eligen por separado (`off`, `fake`, `openai`,
+  `elevenlabs`); en production ninguno puede ser `fake`. Configuración en
+  [`docs/operations/DEPLOY.md`](../../../docs/operations/DEPLOY.md).
+- Permisos: **usuario autenticado**.
+- Modos: todos (la voz no cambia el modo; lo decide el chat).
+
 ## /v1/admin
 
 Panel admin interno (subpaquete [`../app/api/v1/admin/`](../app/api/v1/admin/)): 6 GET de

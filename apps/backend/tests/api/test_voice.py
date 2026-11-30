@@ -1,0 +1,614 @@
+"""Tests de ``POST /v1/voice/transcriptions`` y ``POST /v1/voice/speech`` (ADR-029).
+
+Corren el stack HTTP real (``ASGITransport``) sin DB ni red: el usuario sale del JWT,
+el rate-limit usa el ``InMemoryTokenStore`` del conftest y el STT/TTS son dobles en
+memoria (overrides de ``get_speech_to_text`` / ``get_text_to_speech``). Cubren auth,
+el tipo y el tamaño del audio (415, 413 por header y por stream, 422), el texto (422),
+el rate-limit (429), la voz apagada (503), el mapeo de errores del proveedor, el audio
+en streaming con su cierre (también si el cliente corta) y que los logs no lleven ni
+la transcripción, ni el texto, ni el audio (regla #4a).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import uuid
+from collections.abc import AsyncIterator, Iterator
+
+import httpx
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+from httpx import ASGITransport
+
+from app.api.v1 import voice
+from app.core.config import Settings, get_settings
+from app.core.deps import get_speech_to_text, get_text_to_speech
+from app.core.security import create_access_token
+from app.core.token_store import InMemoryTokenStore
+from app.llm.clients.voice import (
+    FAKE_SPEECH_CHUNKS,
+    FakeSpeechToText,
+    FakeTextToSpeech,
+    SpeechStream,
+    Transcription,
+)
+from app.llm.errors import (
+    LlmAuthError,
+    LlmBadRequestError,
+    LlmError,
+    LlmProviderRejectedError,
+    LlmRateLimitError,
+    LlmTimeoutError,
+    LlmTransientError,
+    LlmUnavailableError,
+)
+from app.main import app
+from app.schemas.voice import SpeechRequest
+
+# Datos sintéticos con forma de dato de usuario: nunca pueden aparecer en los logs.
+_TRANSCRIPT = "mañana tengo turno con la psicóloga a las diez"
+_SPEECH_TEXT = "Listo, te agendé el turno con la psicóloga."
+_AUDIO = b"\x1aE\xdf\xa3-audio-sintetico-de-prueba" * 4
+_MAX_AUDIO = 1024
+_MAX_CHARS = 100
+
+
+class _RecordingSpeechToText:
+    """STT en memoria: guarda el tipo y el tamaño de lo que recibe (no el audio)."""
+
+    def __init__(self, *, error: LlmError | None = None, seconds: float | None = 2.5) -> None:
+        self._error = error
+        self._seconds = seconds
+        self.calls: list[tuple[str, int]] = []
+
+    async def transcribe(self, audio: bytes, *, content_type: str) -> Transcription:
+        self.calls.append((content_type, len(audio)))
+        if self._error is not None:
+            raise self._error
+        return Transcription(text=_TRANSCRIPT, audio_seconds=self._seconds)
+
+
+class _FailingTextToSpeech:
+    """TTS cuyo ``open_speech`` falla (el proveedor respondió con error)."""
+
+    def __init__(self, error: LlmError) -> None:
+        self._error = error
+        self.calls = 0
+
+    async def open_speech(self, text: str) -> SpeechStream:
+        self.calls += 1
+        raise self._error
+
+
+class _CutTextToSpeech:
+    """TTS que manda un pedazo de audio y se corta a mitad del stream."""
+
+    def __init__(self) -> None:
+        self.streams: list[SpeechStream] = []
+
+    async def open_speech(self, text: str) -> SpeechStream:
+        async def chunks() -> AsyncIterator[bytes]:
+            yield b"ID3"
+            raise LlmUnavailableError("transport error")
+
+        stream = SpeechStream(media_type="audio/mpeg", chunks=chunks())
+        self.streams.append(stream)
+        return stream
+
+
+def _settings(**overrides: object) -> Settings:
+    kwargs: dict[str, object] = {
+        "_env_file": None,
+        "DATABASE_URL": "postgresql://test:test@localhost/test",
+        "REDIS_URL": "redis://localhost:6379/0",
+        "JWT_SECRET": get_settings().jwt_secret,
+        "VOICE_MAX_AUDIO_BYTES": _MAX_AUDIO,
+        "VOICE_MAX_SPEECH_CHARS": _MAX_CHARS,
+    }
+    kwargs.update(overrides)
+    return Settings(**kwargs)  # type: ignore[arg-type]
+
+
+@pytest.fixture(autouse=True)
+def _voice_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Topes chicos para los tests, en el router y en el rate-limit."""
+    settings = _settings()
+    monkeypatch.setattr("app.api.v1.voice.get_settings", lambda: settings)
+    monkeypatch.setattr("app.core.ratelimit.get_settings", lambda: settings)
+    app.state.token_store = InMemoryTokenStore()
+    yield
+    app.dependency_overrides.clear()
+
+
+def _use_settings(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> None:
+    settings = _settings(**overrides)
+    monkeypatch.setattr("app.api.v1.voice.get_settings", lambda: settings)
+    monkeypatch.setattr("app.core.ratelimit.get_settings", lambda: settings)
+
+
+def _bearer(user_id: uuid.UUID | None = None) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(str(user_id or uuid.uuid4()))}"}
+
+
+def _client() -> httpx.AsyncClient:
+    # raise_app_exceptions=False: un error que se escapa llega como el 500 del cliente.
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    return httpx.AsyncClient(transport=transport, base_url="http://test")
+
+
+async def _transcribe(
+    stt: object,
+    *,
+    content: bytes | AsyncIterator[bytes] = _AUDIO,
+    content_type: str | None = "audio/webm",
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
+    app.dependency_overrides[get_speech_to_text] = lambda: stt
+    request_headers = dict(_bearer() if headers is None else headers)
+    if content_type is not None:
+        request_headers["Content-Type"] = content_type
+    async with _client() as client:
+        return await client.post(
+            "/v1/voice/transcriptions", content=content, headers=request_headers
+        )
+
+
+async def _speak(
+    tts: object, body: object = None, *, headers: dict[str, str] | None = None
+) -> httpx.Response:
+    app.dependency_overrides[get_text_to_speech] = lambda: tts
+    payload = {"text": _SPEECH_TEXT} if body is None else body
+    async with _client() as client:
+        return await client.post(
+            "/v1/voice/speech", json=payload, headers=_bearer() if headers is None else headers
+        )
+
+
+def _detail_code(response: httpx.Response) -> str:
+    detail = response.json()["detail"]
+    assert set(detail) == {"code", "message"}
+    return str(detail["code"])
+
+
+# ---------- auth ----------
+
+
+async def test_transcription_requires_auth() -> None:
+    stt = _RecordingSpeechToText()
+
+    response = await _transcribe(stt, headers={})
+
+    assert response.status_code == 401
+    assert stt.calls == []
+
+
+async def test_speech_requires_auth() -> None:
+    tts = FakeTextToSpeech()
+
+    response = await _speak(tts, headers={})
+
+    assert response.status_code == 401
+    assert tts.streams == []
+
+
+# ---------- transcripción ----------
+
+
+async def test_transcription_returns_the_text() -> None:
+    stt = _RecordingSpeechToText()
+
+    response = await _transcribe(stt)
+
+    assert response.status_code == 200
+    assert response.json() == {"text": _TRANSCRIPT}
+    assert stt.calls == [("audio/webm", len(_AUDIO))]
+
+
+@pytest.mark.parametrize(
+    ("header", "normalized"),
+    [
+        ("audio/webm;codecs=opus", "audio/webm"),
+        ("Audio/OGG; codecs=opus", "audio/ogg"),
+        ("audio/mp4", "audio/mp4"),
+        ("audio/m4a", "audio/m4a"),
+        ("audio/x-m4a", "audio/x-m4a"),
+        ("audio/mpeg", "audio/mpeg"),
+        ("audio/wav", "audio/wav"),
+        ("audio/x-wav", "audio/x-wav"),
+    ],
+)
+async def test_transcription_accepts_the_allowlisted_types(header: str, normalized: str) -> None:
+    stt = _RecordingSpeechToText()
+
+    response = await _transcribe(stt, content_type=header)
+
+    assert response.status_code == 200
+    assert stt.calls == [(normalized, len(_AUDIO))]
+
+
+async def test_empty_transcript_is_a_200() -> None:
+    """Silencio: el texto vuelve vacío y decide el cliente."""
+
+    class _Silent:
+        async def transcribe(self, audio: bytes, *, content_type: str) -> Transcription:
+            return Transcription(text="")
+
+    response = await _transcribe(_Silent())
+
+    assert response.status_code == 200
+    assert response.json() == {"text": ""}
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["application/octet-stream", "video/webm", "audio/flac", "multipart/form-data", None],
+)
+async def test_transcription_rejects_other_types_with_415(content_type: str | None) -> None:
+    stt = _RecordingSpeechToText()
+
+    response = await _transcribe(stt, content_type=content_type)
+
+    assert response.status_code == 415
+    assert _detail_code(response) == "unsupported_media_type"
+    assert stt.calls == []
+
+
+async def test_transcription_rejects_a_large_content_length_with_413() -> None:
+    stt = _RecordingSpeechToText()
+    store = InMemoryTokenStore()
+    app.state.token_store = store
+
+    response = await _transcribe(stt, content=b"a" * (_MAX_AUDIO + 1))
+
+    assert response.status_code == 413
+    assert _detail_code(response) == "audio_too_large"
+    assert stt.calls == []
+    # Rechazado por el header: no gastó cuota.
+    assert vars(store)["_counters"] == {}
+
+
+async def test_transcription_at_the_limit_is_accepted() -> None:
+    stt = _RecordingSpeechToText()
+
+    response = await _transcribe(stt, content=b"a" * _MAX_AUDIO)
+
+    assert response.status_code == 200
+    assert stt.calls == [("audio/webm", _MAX_AUDIO)]
+
+
+async def test_transcription_stops_reading_a_stream_past_the_limit_with_413() -> None:
+    """Sin ``Content-Length`` (chunked): corta apenas el stream supera el tope."""
+    stt = _RecordingSpeechToText()
+    pulled: list[int] = []
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for index in range(100):
+            pulled.append(index)
+            yield b"a" * 256
+
+    response = await _transcribe(stt, content=chunks())
+
+    assert response.status_code == 413
+    assert _detail_code(response) == "audio_too_large"
+    assert stt.calls == []
+    # 1024 bytes de tope / 256 por chunk: corta en el quinto, no lee los 100.
+    assert len(pulled) < 10
+
+
+async def test_transcription_rejects_an_empty_body_with_422() -> None:
+    stt = _RecordingSpeechToText()
+
+    response = await _transcribe(stt, content=b"")
+
+    assert response.status_code == 422
+    assert _detail_code(response) == "audio_empty"
+    assert stt.calls == []
+
+
+async def test_transcription_rate_limit_is_a_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_settings(monkeypatch, VOICE_STT_MAX_REQUESTS=1, VOICE_STT_WINDOW_SECONDS=45)
+    stt = _RecordingSpeechToText()
+    headers = _bearer()
+
+    first = await _transcribe(stt, headers=headers)
+    second = await _transcribe(stt, headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.json() == {"detail": "demasiados intentos, intente mas tarde"}
+    assert second.headers["retry-after"] == "45"
+    assert len(stt.calls) == 1
+
+
+async def test_transcription_off_is_a_503() -> None:
+    response = await _transcribe(None)
+
+    assert response.status_code == 503
+    assert _detail_code(response) == "voice_disabled"
+
+
+# ---------- errores del proveedor (los dos sentidos) ----------
+
+_PROVIDER_ERRORS = [
+    (LlmRateLimitError("HTTP 429", retry_after_s=2.5), 503, "voice_unavailable", "3"),
+    (LlmRateLimitError("HTTP 429"), 503, "voice_unavailable", None),
+    (LlmUnavailableError("HTTP 503"), 503, "voice_unavailable", None),
+    (LlmTimeoutError("timeout HTTP"), 504, "voice_timeout", None),
+    (LlmBadRequestError("HTTP 400"), 422, "voice_rejected", None),
+    (LlmAuthError("HTTP 401"), 502, "voice_provider_error", None),
+    (LlmProviderRejectedError("HTTP 404"), 502, "voice_provider_error", None),
+    (LlmTransientError("respuesta malformada"), 502, "voice_provider_error", None),
+]
+_PROVIDER_ERROR_IDS = [
+    "429-retry-after",
+    "429",
+    "caida",
+    "timeout",
+    "request-invalido",
+    "credencial",
+    "rechazo",
+    "malformada",
+]
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code", "retry_after"), _PROVIDER_ERRORS, ids=_PROVIDER_ERROR_IDS
+)
+async def test_transcription_maps_provider_errors(
+    error: LlmError, status: int, code: str, retry_after: str | None
+) -> None:
+    response = await _transcribe(_RecordingSpeechToText(error=error))
+
+    assert response.status_code == status
+    assert _detail_code(response) == code
+    assert response.headers.get("retry-after") == retry_after
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code", "retry_after"), _PROVIDER_ERRORS, ids=_PROVIDER_ERROR_IDS
+)
+async def test_speech_maps_provider_errors_before_streaming(
+    error: LlmError, status: int, code: str, retry_after: str | None
+) -> None:
+    tts = _FailingTextToSpeech(error)
+
+    response = await _speak(tts)
+
+    assert response.status_code == status
+    assert _detail_code(response) == code
+    assert response.headers.get("retry-after") == retry_after
+    assert response.headers["content-type"].startswith("application/json")
+    assert tts.calls == 1
+
+
+# ---------- síntesis ----------
+
+
+async def test_speech_streams_the_audio_and_closes_the_provider_stream() -> None:
+    tts = FakeTextToSpeech()
+
+    response = await _speak(tts)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/mpeg"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == b"".join(FAKE_SPEECH_CHUNKS)
+    [stream] = tts.streams
+    assert stream.closed
+
+
+async def test_speech_strips_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    received: list[str] = []
+
+    class _Recording(FakeTextToSpeech):
+        async def open_speech(self, text: str) -> SpeechStream:
+            received.append(text)
+            return await super().open_speech(text)
+
+    response = await _speak(_Recording(), {"text": "  hola  "})
+
+    assert response.status_code == 200
+    assert received == ["hola"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"text": ""},
+        {"text": "   "},
+        {},
+        {"text": 42},
+        {"text": "hola", "voice": "otra"},
+        {"text": "a" * 4097},
+    ],
+    ids=["vacio", "en-blanco", "sin-text", "no-string", "campo-extra", "sobre-4096"],
+)
+async def test_speech_rejects_invalid_bodies_with_422(body: object) -> None:
+    tts = FakeTextToSpeech()
+
+    response = await _speak(tts, body)
+
+    assert response.status_code == 422
+    assert tts.streams == []
+
+
+async def test_speech_rejects_text_over_the_configured_limit_with_422() -> None:
+    tts = FakeTextToSpeech()
+
+    response = await _speak(tts, {"text": "a" * (_MAX_CHARS + 1)})
+
+    assert response.status_code == 422
+    assert _detail_code(response) == "speech_too_long"
+    assert tts.streams == []
+
+
+async def test_speech_at_the_configured_limit_is_accepted() -> None:
+    response = await _speak(FakeTextToSpeech(), {"text": "a" * _MAX_CHARS})
+
+    assert response.status_code == 200
+
+
+async def test_speech_rate_limit_is_a_429_per_direction(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_settings(monkeypatch, VOICE_TTS_MAX_REQUESTS=1, VOICE_TTS_WINDOW_SECONDS=30)
+    headers = _bearer()
+
+    first = await _speak(FakeTextToSpeech(), headers=headers)
+    second = await _speak(FakeTextToSpeech(), headers=headers)
+    # La cuota de la síntesis no toca la de la transcripción.
+    stt = await _transcribe(_RecordingSpeechToText(), headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.headers["retry-after"] == "30"
+    assert stt.status_code == 200
+
+
+async def test_speech_off_is_a_503() -> None:
+    response = await _speak(None)
+
+    assert response.status_code == 503
+    assert _detail_code(response) == "voice_disabled"
+
+
+async def test_a_cut_in_the_middle_ends_the_stream_and_closes_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """El 200 ya salió: el audio termina corto, el stream se cierra y el log lo dice."""
+    tts = _CutTextToSpeech()
+
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        response = await _speak(tts)
+
+    assert response.status_code == 200
+    assert response.content == b"ID3"
+    [stream] = tts.streams
+    assert stream.closed
+    assert "outcome=LlmUnavailableError" in caplog.text
+
+
+async def test_client_disconnect_closes_the_provider_stream(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """El cliente corta después del primer pedazo de audio: el stream del proveedor se
+    cierra y el log dice ``aborted`` con los bytes que llegaron a salir."""
+    tts = FakeTextToSpeech()
+    sent: list[dict[str, object]] = []
+
+    async def receive() -> dict[str, str]:
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, object]) -> None:
+        if message["type"] == "http.response.body" and sent:
+            raise OSError("cliente desconectado")
+        sent.append(message)
+
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "POST", "headers": []}
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        response = await voice.speak(
+            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts
+        )
+        with contextlib.suppress(Exception):
+            await response(scope, receive, send)  # type: ignore[arg-type]
+
+    [stream] = tts.streams
+    assert stream.closed
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.api.v1.voice"]
+    assert len(lines) == 1
+    assert "outcome=aborted" in lines[0]
+
+
+# ---------- logs (regla #4a) ----------
+
+
+async def test_logs_one_line_per_call_without_content(caplog: pytest.LogCaptureFixture) -> None:
+    user_id = uuid.uuid4()
+    headers = _bearer(user_id)
+
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        stt_response = await _transcribe(_RecordingSpeechToText(), headers=headers)
+        tts_response = await _speak(FakeTextToSpeech(), headers=headers)
+
+    assert stt_response.json() == {"text": _TRANSCRIPT}
+    assert tts_response.status_code == 200
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.api.v1.voice"]
+    assert len(lines) == 2
+    stt_line, tts_line = lines
+    assert f"user={user_id}" in stt_line
+    assert "direction=stt backend=fake" in stt_line
+    assert f"bytes={len(_AUDIO)}" in stt_line
+    assert "audio_seconds=2.50" in stt_line
+    assert "latency_ms=" in stt_line
+    assert "outcome=ok" in stt_line
+    assert "direction=tts backend=fake" in tts_line
+    assert f"chars={len(_SPEECH_TEXT)}" in tts_line
+    assert f"bytes={len(b''.join(FAKE_SPEECH_CHUNKS))}" in tts_line
+    assert "outcome=ok" in tts_line
+    # Nunca el contenido: ni la transcripción, ni el texto, ni el audio.
+    assert _TRANSCRIPT not in caplog.text
+    assert _SPEECH_TEXT not in caplog.text
+    assert "psicóloga" not in caplog.text
+    assert "audio-sintetico" not in caplog.text
+
+
+async def test_error_logs_carry_only_the_error_class(caplog: pytest.LogCaptureFixture) -> None:
+    error = LlmAuthError("HTTP 401")
+
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        await _transcribe(_RecordingSpeechToText(error=error))
+        await _speak(_FailingTextToSpeech(error))
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.api.v1.voice"]
+    assert len(lines) == 2
+    assert all("outcome=LlmAuthError" in line for line in lines)
+    assert all(r.levelno == logging.WARNING for r in caplog.records if r.name == voice.__name__)
+    assert _TRANSCRIPT not in caplog.text
+    assert _SPEECH_TEXT not in caplog.text
+
+
+# ---------- wiring (lifespan y deps) ----------
+
+
+def test_lifespan_builds_the_voice_clients() -> None:
+    """Con los defaults (``fake``) el lifespan pone los Fakes y no abre un cliente HTTP."""
+    with TestClient(app, raise_server_exceptions=True):
+        assert isinstance(app.state.speech_to_text, FakeSpeechToText)
+        assert isinstance(app.state.text_to_speech, FakeTextToSpeech)
+        assert app.state.voice.http_client is None
+
+
+def test_deps_without_voice_clients_read_as_off() -> None:
+    """Sin lifespan (o con ``off``) las deps devuelven ``None``: el endpoint da 503."""
+    request = Request({"type": "http", "app": FastAPI()})
+
+    assert get_speech_to_text(request) is None
+    assert get_text_to_speech(request) is None
+
+
+async def test_client_gone_before_the_body_still_closes_the_provider_stream(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """El cliente cortó mientras se esperaban los headers del proveedor: el generador
+    nunca arranca, pero el stream del proveedor se cierra igual y queda una línea de log."""
+    tts = FakeTextToSpeech()
+
+    async def receive() -> dict[str, str]:
+        return {"type": "http.disconnect"}
+
+    async def send(message: object) -> None:
+        raise OSError("cliente desconectado")
+
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "POST", "headers": []}
+    with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
+        response = await voice.speak(
+            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts
+        )
+        with contextlib.suppress(Exception):
+            await response(scope, receive, send)  # type: ignore[arg-type]
+
+    [stream] = tts.streams
+    assert stream.closed
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.api.v1.voice"]
+    assert len(lines) == 1
+    assert "outcome=aborted" in lines[0]

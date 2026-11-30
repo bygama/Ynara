@@ -30,6 +30,8 @@ from app.core.llm_protocol import (
     EmbeddingClientProtocol,
     LLMClientProtocol,
     RerankerProtocol,
+    SpeechToTextProtocol,
+    TextToSpeechProtocol,
 )
 from app.core.security import InvalidTokenError, verify_access_token
 from app.core.token_store import TokenStore
@@ -295,3 +297,21 @@ def get_reranker(request: Request) -> RerankerProtocol:
     Tipado contra ``RerankerProtocol`` (``core``), no ``app.llm`` (ADR-011).
     """
     return request.app.state.reranker  # type: ignore[no-any-return]
+
+
+def get_speech_to_text(request: Request) -> SpeechToTextProtocol | None:
+    """Devuelve el STT singleton del lifespan, o ``None`` si la voz está en ``off``.
+
+    ``None`` también si el lifespan no lo construyó (p.ej. bajo ``ASGITransport`` sin
+    override): el endpoint lo trata como voz apagada (503), nunca como un 500.
+    Tipado contra ``SpeechToTextProtocol`` (``core``), no ``app.llm`` (ADR-011).
+    """
+    return getattr(request.app.state, "speech_to_text", None)
+
+
+def get_text_to_speech(request: Request) -> TextToSpeechProtocol | None:
+    """Devuelve el TTS singleton del lifespan, o ``None`` si la voz está en ``off``.
+
+    Mismo criterio que ``get_speech_to_text``.
+    """
+    return getattr(request.app.state, "text_to_speech", None)
