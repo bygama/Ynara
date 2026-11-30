@@ -1,8 +1,16 @@
 import { ApiError } from "@ynara/core/api";
+import { INVITE_ERROR_COPY } from "@ynara/core/features/auth";
 import { describe, expect, it } from "vitest";
 import { authErrorMessage } from "./errors";
 
 describe("authErrorMessage", () => {
+  it("403 del código de invitación → el copy de su motivo", () => {
+    const error = new ApiError(403, {
+      detail: { code: "invite_exhausted", message: "respaldo del backend" },
+    });
+    expect(authErrorMessage(error, "signup")).toBe(INVITE_ERROR_COPY.invite_exhausted);
+  });
+
   it("401 → credenciales incorrectas (en cualquier modo)", () => {
     expect(authErrorMessage(new ApiError(401, null), "login")).toBe(
       "Email o contraseña incorrectos.",
