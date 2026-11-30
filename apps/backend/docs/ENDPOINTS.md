@@ -694,16 +694,19 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
     con su `Content-Type`. Tipos aceptados (los parámetros como `;codecs=opus` se
     ignoran): `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`,
     `audio/mpeg`, `audio/wav`, `audio/x-wav`.
-  - Tope: `VOICE_MAX_AUDIO_BYTES` (10 MiB). Se rechaza por `Content-Length` antes de
-    leer y, si viene en chunks, apenas el stream lo supera.
+  - Tope: `VOICE_MAX_AUDIO_BYTES` (2 MiB, una toma hablada: unos 5 minutos de Opus de
+    navegador y a lo sumo ~1050 s estimados de cuota por pedido). Se rechaza por
+    `Content-Length` antes de leer y, si viene en chunks, apenas el stream lo supera.
   - Response 200: `{ "text": string }`. Puede ser `""` (silencio): decide el cliente.
   - Response 415 `unsupported_media_type` (otro tipo o sin `Content-Type`), 413
     `audio_too_large`, 422 `audio_empty` (body vacío), 408 `voice_upload_timeout` (el
     audio no terminó de llegar dentro del plazo total: la demora es de la subida del
     cliente, por eso 408 y no 504).
   - Si el cliente corta la conexión mientras sube el audio, el backend deja de leer,
-    no llama al proveedor ni carga cuota, loguea `client_disconnected` y cierra con 499
-    (nadie lo recibe; queda para el log de acceso). Nunca un 500.
+    no llama al proveedor ni reserva cuota, loguea `client_disconnected` y cierra con
+    499. Nunca un 500. Nadie recibe ese 499 y uvicorn tampoco lo escribe en su log de
+    acceso (el cliente ya no está): el registro es nuestra línea
+    `voice call: ... outcome=client_disconnected`.
 - **POST** `/v1/voice/speech` — sintetiza un texto.
   - Request: `{ "text": string }`, sin espacios alrededor, de 1 a
     `VOICE_MAX_SPEECH_CHARS` (2000, configurable hasta 4096) caracteres. Vacío, de más
@@ -724,8 +727,8 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
     `Retry-After` (segundos enteros) si el proveedor lo mandó.
   - 504 `voice_timeout`: el proveedor no respondió a tiempo, sea por el timeout de
     red de cada operación (`VOICE_TIMEOUT_S`, 30s) o por el plazo total del request
-    (`VOICE_REQUEST_DEADLINE_S`, 60s, contado desde que el request entra al endpoint e
-    incluyendo la subida del audio).
+    (`VOICE_REQUEST_DEADLINE_S`, 60s, contado desde que pasan los chequeos con Redis
+    —rate-limit y cuota— e incluyendo la subida del audio).
   - 429 `voice_quota_exceeded`: se agotó la cuota **diaria** del usuario para ese
     sentido; `Retry-After` con los segundos que faltan hasta la medianoche de Buenos
     Aires, cuando arranca el día siguiente. El `message` invita a seguir por escrito.
@@ -741,14 +744,19 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
 - Cuota diaria: por `user_id` y por sentido, con el día cortado a la medianoche de
   `America/Argentina/Buenos_Aires` — `VOICE_DAILY_AUDIO_SECONDS` (1800 segundos de
   audio transcripto) y `VOICE_DAILY_SPEECH_CHARS` (20000 caracteres sintetizados).
-  Se chequea **antes** de llamar al proveedor (la transcripción, antes de leer el
-  audio; la síntesis, contando el texto del pedido) y se carga solo si la llamada salió
-  bien: los segundos que informa el proveedor o, si no los informa, una estimación
-  conservadora por el tamaño (16 kbit/s = 2000 bytes por segundo; con audio real de
-  24-32 kbit/s cuenta de más, así que 1800 de cuota pueden ser 15-20 minutos reales, y
-  un audio de 10 MiB sin duración informada agota el día solo); los caracteres del
-  texto apenas el proveedor acepta el pedido. Es una cuota blanda (dos pedidos en
-  paralelo pueden pasarla por uno) y fail-open si Redis cae.
+  Se **reserva antes** de llamar al proveedor, con un INCRBY atómico: la transcripción
+  reserva los segundos estimados por el tamaño del audio (y, antes de leerlo, ya corta
+  si el día está agotado); la síntesis, los caracteres del texto. Si lo reservado no
+  entra, se devuelve y sale 429, así que pedidos en paralelo no pueden pasar el tope
+  entre todos. La reserva se queda aunque la llamada falle o venza el plazo (504, 503,
+  502, 422: el proveedor puede cobrarla igual); solo se devuelve si el proveedor no
+  llegó a llamarse. Qué acota exactamente: en el TTS, los caracteres pedidos;
+  en el STT, los segundos **estimados** por tamaño a 16 kbit/s (2000 bytes por
+  segundo), reservados antes de llamar y ajustados a los reales solo si el proveedor
+  los informa (los `gpt-4o-*-transcribe`, el default, no los informan). Con audio de
+  24-32 kbit/s la estimación cuenta de más; con audio de bitrate más bajo (8 kbit/s)
+  los segundos reales pueden ser hasta ~2x lo estimado. Si Redis cae, la cuota hace
+  fail-open: no hay tope hasta que vuelve.
 - Proveedores: STT y TTS se eligen por separado (`off`, `fake`, `openai`,
   `elevenlabs`); en production ninguno puede ser `fake`. Configuración en
   [`docs/operations/DEPLOY.md`](../../../docs/operations/DEPLOY.md).

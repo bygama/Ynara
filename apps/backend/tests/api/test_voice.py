@@ -643,6 +643,21 @@ class _SlowTextToSpeech:
         raise AssertionError("el plazo total tenía que cortar antes")
 
 
+class _SlowReserveStore(InMemoryTokenStore):
+    """Store cuya PRIMERA reserva de cuota (un INCRBY positivo) tarda: simula un Redis
+    lento justo entre la lectura del audio y la llamada al proveedor."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reserved_once = False
+
+    async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
+        if key.startswith("voice:quota:") and amount > 0 and not self.reserved_once:
+            self.reserved_once = True
+            await asyncio.sleep(0.4)
+        return await super().incr_with_ttl(key, ttl_seconds=ttl_seconds, amount=amount)
+
+
 class _RedisDownStore(InMemoryTokenStore):
     """Store con Redis caído: ``incr_with_ttl`` devuelve 0 (fail-open)."""
 
@@ -716,15 +731,48 @@ async def test_transcription_quota_is_per_user(monkeypatch: pytest.MonkeyPatch) 
     assert other.status_code == 200
 
 
-async def test_a_failed_transcription_does_not_charge_the_quota() -> None:
+@pytest.mark.parametrize(
+    "error",
+    [
+        LlmUnavailableError("HTTP 503"),
+        LlmTimeoutError("timeout HTTP"),
+        LlmAuthError("HTTP 401"),
+        LlmBadRequestError("HTTP 400"),
+    ],
+)
+async def test_a_failed_transcription_keeps_the_reservation(
+    monkeypatch: pytest.MonkeyPatch, error: LlmError
+) -> None:
+    """El proveedor se llamó y falló: la reserva se queda (puede cobrarlo igual)."""
+    _use_settings(monkeypatch, VOICE_MAX_AUDIO_BYTES=20_000)
     user_id = uuid.uuid4()
 
     response = await _transcribe(
-        _RecordingSpeechToText(error=LlmUnavailableError("HTTP 503")), headers=_bearer(user_id)
+        _RecordingSpeechToText(error=error), content=b"a" * 9000, headers=_bearer(user_id)
     )
 
-    assert response.status_code == 503
-    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 0
+    assert response.status_code >= 400
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 5
+
+
+async def test_parallel_transcriptions_cannot_exceed_the_quota(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """10 pedidos en paralelo de ~1000 s estimados contra 1800: llega uno solo."""
+    size = 1000 * 2000
+    _use_settings(monkeypatch, VOICE_MAX_AUDIO_BYTES=size, VOICE_DAILY_AUDIO_SECONDS=1800)
+    stt = _RecordingSpeechToText(seconds=None)
+    user_id = uuid.uuid4()
+    headers = _bearer(user_id)
+
+    responses = await asyncio.gather(
+        *(_transcribe(stt, content=b"a" * size, headers=headers) for _ in range(10))
+    )
+
+    codes = sorted(r.status_code for r in responses)
+    assert codes == [200] + [429] * 9
+    assert len(stt.calls) == 1
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 1000
 
 
 async def test_speech_charges_the_characters() -> None:
@@ -759,7 +807,8 @@ async def test_speech_over_the_daily_quota_is_a_429_until_midnight(
     assert _SPEECH_TEXT not in caplog.text
 
 
-async def test_a_failed_speech_does_not_charge_the_quota() -> None:
+async def test_a_failed_speech_keeps_the_reservation() -> None:
+    """El proveedor se llamó y falló: los caracteres reservados se quedan."""
     user_id = uuid.uuid4()
 
     response = await _speak(
@@ -767,7 +816,50 @@ async def test_a_failed_speech_does_not_charge_the_quota() -> None:
     )
 
     assert response.status_code == 503
-    assert await speech_chars_used(app.state.token_store, user_id=str(user_id)) == 0
+    used = await speech_chars_used(app.state.token_store, user_id=str(user_id))
+    assert used == len(_SPEECH_TEXT)
+
+
+async def test_a_rejected_speech_reservation_is_given_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El pedido que no entra no llama al proveedor y no se queda con nada: uno más
+    chico que sí entra pasa después."""
+    _use_settings(monkeypatch, VOICE_DAILY_SPEECH_CHARS=len(_SPEECH_TEXT) + 5)
+    tts = FakeTextToSpeech()
+    user_id = uuid.uuid4()
+    headers = _bearer(user_id)
+
+    first = await _speak(tts, headers=headers)
+    too_big = await _speak(tts, {"text": "x" * 10}, headers=headers)
+    fits = await _speak(tts, {"text": "x" * 5}, headers=headers)
+
+    assert first.status_code == 200
+    _assert_quota_429(too_big)
+    assert fits.status_code == 200
+    assert len(tts.streams) == 2
+    used = await speech_chars_used(app.state.token_store, user_id=str(user_id))
+    assert used == len(_SPEECH_TEXT) + 5
+
+
+async def test_a_transcription_that_never_reached_the_provider_gives_it_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El plazo venció mientras se reservaba (Redis lento): el proveedor no se llama,
+    la reserva se devuelve entera y sale 504."""
+    _use_settings(monkeypatch, VOICE_REQUEST_DEADLINE_S=0.2)
+    store = _SlowReserveStore()
+    app.state.token_store = store
+    stt = _RecordingSpeechToText()
+    user_id = uuid.uuid4()
+
+    response = await _transcribe(stt, headers=_bearer(user_id))
+
+    assert response.status_code == 504
+    assert _detail_code(response) == "voice_timeout"
+    assert stt.calls == []
+    assert store.reserved_once
+    assert await stt_seconds_used(store, user_id=str(user_id)) == 0
 
 
 async def test_quota_fails_open_when_redis_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -823,7 +915,8 @@ async def test_a_slow_transcription_provider_is_cut_with_504(
     assert response.status_code == 504
     assert _detail_code(response) == "voice_timeout"
     assert stt.calls == 1
-    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 0
+    # El proveedor ya tenía el pedido: la reserva (1 s estimado) se queda.
+    assert await stt_seconds_used(app.state.token_store, user_id=str(user_id)) == 1
     [line] = _voice_log_lines(caplog)
     assert "outcome=deadline" in line
 
@@ -841,7 +934,9 @@ async def test_a_slow_speech_provider_is_cut_with_504_before_the_stream(
     assert response.status_code == 504
     assert _detail_code(response) == "voice_timeout"
     assert tts.calls == 1
-    assert await speech_chars_used(app.state.token_store, user_id=str(user_id)) == 0
+    # El proveedor ya tenía el pedido: los caracteres reservados se quedan.
+    used = await speech_chars_used(app.state.token_store, user_id=str(user_id))
+    assert used == len(_SPEECH_TEXT)
     [line] = _voice_log_lines(caplog)
     assert "direction=tts" in line
     assert "outcome=deadline" in line
@@ -905,3 +1000,22 @@ async def test_client_disconnect_during_the_upload_is_not_a_500(
     [line] = _voice_log_lines(caplog)
     assert "outcome=client_disconnected" in line
     assert "bytes=100" in line
+
+
+async def test_the_provider_stream_closes_if_the_handoff_to_the_response_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si algo falla (o cancela) entre ``open_speech`` y la respuesta, el stream del
+    proveedor se cierra igual y no queda abierto hasta el GC."""
+    tts = FakeTextToSpeech()
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(voice, "_speech_response", broken)
+
+    with pytest.raises(asyncio.CancelledError):
+        await voice.speak(SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts)
+
+    [stream] = tts.streams
+    assert stream.closed

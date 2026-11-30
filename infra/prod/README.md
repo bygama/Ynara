@@ -53,9 +53,10 @@ el compose (regla #2):
   production, cada uno a un proveedor (`openai` o `elevenlabs`, con su
   credencial `VOICE_OPENAI_API_KEY` / `VOICE_ELEVENLABS_API_KEY` y, para el
   TTS de ElevenLabs, `VOICE_ELEVENLABS_VOICE_ID`) o a `off` para apagar ese
-  sentido. El default es `fake` y en production no arranca. Los topes de
-  gasto por usuario son `VOICE_DAILY_AUDIO_SECONDS` y
-  `VOICE_DAILY_SPEECH_CHARS` (ver [`DEPLOY.md`](../../docs/operations/DEPLOY.md)).
+  sentido. El default es `fake` y en production no arranca. Las cuotas
+  diarias por usuario son `VOICE_DAILY_AUDIO_SECONDS` (segundos estimados) y
+  `VOICE_DAILY_SPEECH_CHARS`; qué acotan y qué no está en
+  [`DEPLOY.md`](../../docs/operations/DEPLOY.md).
 
 Las URL base van por https. Con `ENVIRONMENT=production` el backend no
 arranca si el LLM o los embeddings quedan en `fake`, si `LLM_PROVIDERS`

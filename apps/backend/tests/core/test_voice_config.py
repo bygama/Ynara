@@ -68,7 +68,7 @@ def test_defaults() -> None:
     assert s.voice_elevenlabs_tts_model == "eleven_multilingual_v2"
     assert s.voice_elevenlabs_voice_id == ""
     assert s.voice_language == "es"
-    assert s.voice_max_audio_bytes == 10 * 1024 * 1024
+    assert s.voice_max_audio_bytes == 2 * 1024 * 1024
     assert s.voice_max_speech_chars == 2000
     assert s.voice_timeout_s == 30.0
     assert s.voice_daily_audio_seconds == 1800
