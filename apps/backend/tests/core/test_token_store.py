@@ -181,24 +181,55 @@ async def test_grace_marker_zero_ttl_noop() -> None:
 
 
 async def test_auth_status_combines_jti_and_family() -> None:
-    """auth_status devuelve (jti_revocado, family_revocada) para cada combinación."""
+    """auth_status devuelve (jti, familia, usuario) revocados para cada combinación.
+
+    Sin ``sub`` (default ``None``) el slot de usuario es siempre ``False``.
+    """
     store = InMemoryTokenStore()
     # Ninguno revocado.
-    assert await store.auth_status("jti-A", "sid-A") == (False, False)
+    assert await store.auth_status("jti-A", "sid-A") == (False, False, False)
     # Solo jti.
     await store.revoke("jti-A", ttl_seconds=60)
-    assert await store.auth_status("jti-A", "sid-A") == (True, False)
+    assert await store.auth_status("jti-A", "sid-A") == (True, False, False)
     # jti + familia.
     await store.revoke_family("sid-A", ttl_seconds=60)
-    assert await store.auth_status("jti-A", "sid-A") == (True, True)
+    assert await store.auth_status("jti-A", "sid-A") == (True, True, False)
     # Solo familia (otro jti vivo).
-    assert await store.auth_status("jti-vivo", "sid-A") == (False, True)
-    # Compat: ambos None -> (False, False) (token pre-#63 puro).
-    assert await store.auth_status(None, None) == (False, False)
+    assert await store.auth_status("jti-vivo", "sid-A") == (False, True, False)
+    # Compat: ambos None -> todo False (token pre-#63 puro).
+    assert await store.auth_status(None, None) == (False, False, False)
     # Solo jti presente (sin sid) -> family slot False.
-    assert await store.auth_status("jti-A", None) == (True, False)
+    assert await store.auth_status("jti-A", None) == (True, False, False)
     # Solo sid presente (sin jti) -> jti slot False.
-    assert await store.auth_status(None, "sid-A") == (False, True)
+    assert await store.auth_status(None, "sid-A") == (False, True, False)
+
+
+async def test_revoke_user_marca_solo_ese_sub_y_expira() -> None:
+    """revoke_user(sub) prende el slot de usuario para ese sub, sin tocar jti/familia."""
+    store = InMemoryTokenStore()
+    assert await store.auth_status("jti-A", "sid-A", "user-A") == (False, False, False)
+    await store.revoke_user("user-A", ttl_seconds=10)
+    assert await store.auth_status("jti-A", "sid-A", "user-A") == (False, False, True)
+    # Solo el sub (sin jti ni sid, p. ej. el refresh pasa jti=None).
+    assert await store.auth_status(None, None, "user-A") == (False, False, True)
+    # Otro sub no se ve afectado.
+    assert await store.auth_status("jti-A", "sid-A", "user-B") == (False, False, False)
+    # Sin sub, el slot se saltea aunque la marca exista.
+    assert await store.auth_status("jti-A", "sid-A") == (False, False, False)
+    # Combinado con jti + familia revocados.
+    await store.revoke("jti-A", ttl_seconds=60)
+    await store.revoke_family("sid-A", ttl_seconds=60)
+    assert await store.auth_status("jti-A", "sid-A", "user-A") == (True, True, True)
+    # La marca self-expira con su TTL.
+    store.advance(11)
+    assert await store.auth_status(None, None, "user-A") == (False, False, False)
+
+
+async def test_revoke_user_zero_ttl_noop() -> None:
+    """ttl <= 0: no se escribe la marca de usuario (no-op), como set_flag."""
+    store = InMemoryTokenStore()
+    await store.revoke_user("user-A", ttl_seconds=0)
+    assert await store.auth_status(None, None, "user-A") == (False, False, False)
 
 
 async def test_auth_status_redis_mget_single_key() -> None:
@@ -218,17 +249,90 @@ async def test_auth_status_redis_mget_single_key() -> None:
     # Solo la family key está revocada; pasamos solo sid (1 key en el MGET).
     family_key = "auth:revoked_family:sid-A"
     store = RedisTokenStore(_MgetRedis({family_key}))
-    assert await store.auth_status(None, "sid-A") == (False, True)
+    assert await store.auth_status(None, "sid-A") == (False, True, False)
     # Solo jti presente, no revocado.
-    assert await store.auth_status("jti-vivo", None) == (False, False)
+    assert await store.auth_status("jti-vivo", None) == (False, False, False)
     # Ambos presentes: jti vivo, familia revocada.
-    assert await store.auth_status("jti-vivo", "sid-A") == (False, True)
+    assert await store.auth_status("jti-vivo", "sid-A") == (False, True, False)
+
+
+async def test_auth_status_redis_sub_en_el_mismo_mget() -> None:
+    """Con ``sub``, la key de usuario va en el MISMO MGET (1 RTT) y se mapea por slot.
+
+    Cubre el sub solo (MGET de 1 key, como el refresh con ``jti=None`` y sin sid), el
+    sub con sid (2 keys) y las tres keys juntas, sin índices fijos.
+    """
+
+    class _RecordingMgetRedis:
+        def __init__(self, revoked: set[str]) -> None:
+            self._revoked = revoked
+            self.calls: list[list[str]] = []
+
+        async def mget(self, keys: list[str]) -> list[object]:
+            self.calls.append(list(keys))
+            return ["1" if k in self._revoked else None for k in keys]
+
+    user_key = "auth:revoked:user:user-A"
+    redis = _RecordingMgetRedis({user_key})
+    store = RedisTokenStore(redis)
+
+    # Solo sub (1 key): el slot de usuario sale del índice 0.
+    assert await store.auth_status(None, None, "user-A") == (False, False, True)
+    # sid + sub (2 keys): el usuario está en el índice 1.
+    assert await store.auth_status(None, "sid-A", "user-A") == (False, False, True)
+    # Las tres keys: el usuario está en el índice 2.
+    assert await store.auth_status("jti-A", "sid-A", "user-A") == (False, False, True)
+    # Otro sub no revocado.
+    assert await store.auth_status("jti-A", "sid-A", "user-B") == (False, False, False)
+    # Un MGET por llamada, con las keys en orden jti, sid, sub.
+    assert redis.calls == [
+        [user_key],
+        ["auth:revoked_family:sid-A", user_key],
+        ["auth:blocklist:jti:jti-A", "auth:revoked_family:sid-A", user_key],
+        [
+            "auth:blocklist:jti:jti-A",
+            "auth:revoked_family:sid-A",
+            "auth:revoked:user:user-B",
+        ],
+    ]
+
+
+async def test_auth_status_redis_sin_keys_no_llama_a_redis() -> None:
+    """Sin jti, sid ni sub no hay nada que leer: ni siquiera un MGET vacío."""
+    redis = MagicMock()
+    store = RedisTokenStore(redis)
+    assert await store.auth_status(None, None, None) == (False, False, False)
+    redis.mget.assert_not_called()
 
 
 async def test_auth_status_redis_fail_open() -> None:
-    """fail-open: si el MGET explota, auth_status devuelve (False, False)."""
+    """fail-open: si el MGET explota, auth_status devuelve todo False (con o sin sub)."""
     store = RedisTokenStore(_BoomRedisClient())
-    assert await store.auth_status("jti", "sid") == (False, False)
+    assert await store.auth_status("jti", "sid") == (False, False, False)
+    assert await store.auth_status("jti", "sid", "user-A") == (False, False, False)
+    assert await store.auth_status(None, None, "user-A") == (False, False, False)
+
+
+async def test_revoke_user_redis_escribe_la_key_con_ttl() -> None:
+    """RedisTokenStore.revoke_user hace SET de ``auth:revoked:user:<sub>`` con EX."""
+
+    class _RecordingSetRedis:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, int]] = []
+
+        async def set(self, key: str, value: str, *, ex: int) -> None:
+            self.calls.append((key, value, ex))
+
+    redis = _RecordingSetRedis()
+    store = RedisTokenStore(redis)
+    await store.revoke_user("user-A", ttl_seconds=600)
+    assert redis.calls == [("auth:revoked:user:user-A", "1", 600)]
+
+
+async def test_revoke_user_redis_fail_open_no_propaga() -> None:
+    """Best-effort: si Redis cae, revoke_user no rompe el endpoint (no propaga)."""
+    store = RedisTokenStore(_BoomRedisClient())
+    await store.revoke_user("user-A", ttl_seconds=600)
 
 
 async def test_grace_marker_redis_fail_open_devuelve_none() -> None:
