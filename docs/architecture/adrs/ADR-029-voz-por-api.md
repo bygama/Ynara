@@ -85,6 +85,18 @@ inferencia (regla #4b de `AGENTS.md` y ADR-028, con sus enmiendas): la voz no
 tiene una regla propia. El audio es un dato del usuario como un mensaje
 escrito.
 
+De las compuertas de ADR-028, a la voz le tocan cuatro, igual que a la
+inferencia de texto:
+
+- **Legal (1):** la misma regla de datos para los proveedores de voz.
+- **Costo (3):** una cuota diaria por usuario, que se reserva antes de llamar
+  al proveedor, en segundos de audio y en caracteres leídos.
+- **Respaldo (4):** si la voz falla, el producto sigue andando en texto.
+- **Latencia (5):** se mide el tiempo de la transcripción y el del primer
+  audio.
+
+La de crisis (2) la cubre el chat, porque el texto transcripto entra por ahí.
+
 Que el backend no guarde audio (D2) no dice nada de lo que hace el proveedor:
 cada uno retiene según su política. ElevenLabs, por ejemplo, retiene por
 defecto lo que recibe, y el modo sin retención es solo para clientes
