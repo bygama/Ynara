@@ -146,6 +146,25 @@ class CompletionResult(BaseModel):
     # estos dos dicen cuánto de ese contexto se leyó de la caché y cuánto se escribió.
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
+    # ``False`` si la respuesta del proveedor no trajo ``usage``: ``prompt_tokens`` y
+    # ``completion_tokens`` quedan en 0, pero el uso es desconocido, no cero. Lo lee el registro del
+    # gasto por usuario (``app/llm/usage.py``) para no anotar como gratis una llamada
+    # que costó.
+    usage_reported: bool = True
+
+
+class TokenUsage(BaseModel):
+    """Uso que informa el proveedor al final de un stream (inmutable).
+
+    ``prompt_tokens`` ya incluye lo que se leyó o se escribió en la caché, como en
+    ``CompletionResult``. ``model_name`` es el modelo concreto que respondió.
+    """
+
+    model_config = ConfigDict(strict=True, frozen=True)
+
+    prompt_tokens: int
+    completion_tokens: int
+    model_name: str
 
 
 class CompletionChunk(BaseModel):
@@ -162,6 +181,10 @@ class CompletionChunk(BaseModel):
     # modelos thinking: el texto de respuesta queda limpio y el razonamiento viaja
     # acá. ``None``/ausente cuando el modelo no expone un canal de razonamiento.
     reasoning_delta: str | None = None
+    # Uso del stream: lo trae a lo sumo un chunk, cerca del final, si el proveedor lo
+    # informa. Un stream que termina sin ningún chunk con ``usage`` tiene uso
+    # desconocido (no cero).
+    usage: TokenUsage | None = None
 
 
 class ModelHealth(BaseModel):

@@ -223,6 +223,7 @@ def parse_message(
     if reason is None or (reason == "stop" and tool_calls):
         reason = "tool_calls" if tool_calls else "stop"
     usage = body.get("usage")
+    usage_reported = isinstance(usage, dict)
     if not isinstance(usage, dict):
         usage = {}
     input_tokens = token_count(usage.get("input_tokens"))
@@ -243,6 +244,7 @@ def parse_message(
         provider_blocks=ProviderBlocks(provider=provider, blocks=blocks) if blocks else None,
         cache_read_tokens=cache_read,
         cache_creation_tokens=cache_creation,
+        usage_reported=usage_reported,
     )
 
 

@@ -88,6 +88,7 @@ class OpenAICompatClient:
         http_client: httpx.AsyncClient,
         reasoning_effort_on: str | None = None,
         reasoning_effort_off: str | None = None,
+        stream_usage: bool = False,
         parser: ToolCallParser | None = None,
         default_timeout_s: float = 30.0,
         health_timeout_s: float = 5.0,
@@ -103,6 +104,10 @@ class OpenAICompatClient:
           ``reasoning_effort`` para ``thinking=True`` / ``False``. ``None`` = el
           proveedor o el modelo no lo soportan y no se manda (cada proveedor acepta
           valores distintos, por ejemplo ``"none"`` o ``"minimal"`` para apagarlo).
+        - ``stream_usage``: si el stream pide el ``usage`` con
+          ``stream_options.include_usage``. Es de la API de Chat Completions, pero no
+          todo proveedor compatible lo acepta; sin él, el uso de un stream queda
+          desconocido.
         - ``default_timeout_s``: timeout por request si el caller no pasa uno.
         - ``health_timeout_s``: timeout corto de ``health()``.
 
@@ -126,6 +131,7 @@ class OpenAICompatClient:
         self._model_map = dict(model_map)
         self._http = http_client
         self._reasoning_effort = {True: reasoning_effort_on, False: reasoning_effort_off}
+        self._stream_usage = stream_usage
         self._parser = parser if parser is not None else OpenAIToolCallParser()
         self._default_timeout_s = default_timeout_s
         self._health_timeout_s = health_timeout_s
@@ -203,7 +209,7 @@ class OpenAICompatClient:
             tool_choice=tool_choice,
             stream=True,
         )
-        decoder = StreamDecoder()
+        decoder = StreamDecoder(model_id=model_id)
         with transport_errors():
             async with self._http.stream(
                 "POST",
@@ -275,6 +281,8 @@ class OpenAICompatClient:
             "temperature": temperature,
             "stream": stream,
         }
+        if stream and self._stream_usage:
+            payload["stream_options"] = {"include_usage": True}
         if tools:
             payload["tools"] = [encode_tool(t) for t in tools]
             payload["tool_choice"] = tool_choice
@@ -296,6 +304,7 @@ class OpenAICompatClient:
         text, inline_reasoning = split_inline_thinking(content_text(message.get("content")))
         tool_calls = self._parser.parse(decode_tool_names(message))
         usage = body.get("usage")
+        usage_reported = isinstance(usage, dict)
         if not isinstance(usage, dict):
             usage = {}
         # El proveedor informa el modelo concreto (p.ej. con fecha de versión).
@@ -312,4 +321,5 @@ class OpenAICompatClient:
             model_name=model_name,
             latency_ms=latency_ms,
             reasoning=reasoning_channel(message) or inline_reasoning,
+            usage_reported=usage_reported,
         )

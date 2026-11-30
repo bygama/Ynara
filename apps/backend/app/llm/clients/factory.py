@@ -169,6 +169,7 @@ def _build_provider_client(
         http_client=httpx.AsyncClient(),
         reasoning_effort_on=_REASONING_EFFORT_ON if provider.supports_reasoning_effort else None,
         reasoning_effort_off=None,
+        stream_usage=provider.stream_usage,
         parser=parser,
         default_timeout_s=_provider_timeout_s(provider),
     )

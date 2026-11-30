@@ -198,7 +198,7 @@ class AnthropicClient:
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
     ) -> AsyncIterator[CompletionChunk]:
-        _model_id, payload, headers = self._build_request(
+        model_id, payload, headers = self._build_request(
             model=model,
             messages=messages,
             tools=tools,
@@ -207,7 +207,7 @@ class AnthropicClient:
             tool_choice=tool_choice,
             stream=True,
         )
-        decoder = AnthropicStreamDecoder()
+        decoder = AnthropicStreamDecoder(model_id=model_id)
         with transport_errors():
             async with self._http.stream(
                 "POST",

@@ -116,6 +116,9 @@ class LlmProvider(BaseModel):
       alias de Ynara (``conversacional`` y ``agente``).
     - ``supports_reasoning_effort``: si el proveedor acepta ``reasoning_effort``. Solo
       ``openai``.
+    - ``stream_usage``: si el proveedor acepta ``stream_options.include_usage`` y
+      devuelve el uso al final de un stream. Solo ``openai`` (la Messages API lo manda
+      siempre). Sin él, el uso de un stream queda desconocido.
     - ``thinking``: ``{alias: AliasThinking}``. Obligatorio con ``anthropic``, para
       cada alias de ``models``; no va con ``openai``.
     - ``timeout_s``: timeout de cada request a esta entrada; sin valor, el default del
@@ -132,6 +135,7 @@ class LlmProvider(BaseModel):
     base_url: str
     models: dict[str, str]
     supports_reasoning_effort: bool = False
+    stream_usage: bool = False
     thinking: dict[str, AliasThinking] | None = None
     timeout_s: float | None = Field(default=None, gt=0)
 
@@ -169,6 +173,8 @@ class LlmProvider(BaseModel):
         # Anthropic: el esfuerzo va por modo en ``thinking``, no por esta bandera.
         if self.supports_reasoning_effort:
             raise ValueError("supports_reasoning_effort no aplica a una entrada anthropic")
+        if self.stream_usage:
+            raise ValueError("stream_usage no aplica a una entrada anthropic")
         if self.thinking is None:
             raise ValueError("una entrada anthropic necesita thinking para cada alias")
         missing = sorted(set(self.models) - set(self.thinking))

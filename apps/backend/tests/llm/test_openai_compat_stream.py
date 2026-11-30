@@ -145,7 +145,14 @@ async def test_stream_ignores_non_data_lines_and_stops_at_done() -> None:
         + _sse(_delta(content="Hola"), _delta("stop"), "[DONE]", _delta(content="despues"))
     )
     chunks = await _collect(_client(_serving(body)))
-    assert [(c.delta_text, c.finish_reason) for c in chunks] == [("Hola", None), ("", "stop")]
+    # El evento con ``usage`` y ``choices`` vacío sale como un chunk sin texto con el uso.
+    assert [(c.delta_text, c.finish_reason) for c in chunks] == [
+        ("", None),
+        ("Hola", None),
+        ("", "stop"),
+    ]
+    assert chunks[0].usage is not None
+    assert chunks[0].usage.prompt_tokens == 1
 
 
 async def test_stream_unknown_alias_raises_without_request() -> None:
