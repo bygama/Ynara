@@ -13,7 +13,7 @@ omite ``record_hash`` y ``target_id`` **del schema** (no solo del render): ver
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -351,3 +351,38 @@ class AdminSystemOut(YnaraBaseModel):
     services: SystemServices
     runtime: SystemRuntime
     ai: SystemAi
+
+
+# ---------------------------------------------------------------------------
+# GET /v1/admin/usage — tokens del modelo por día, usuario y modelo
+# ---------------------------------------------------------------------------
+
+
+class UsageDayRow(YnaraBaseModel):
+    """Uso de un modelo por un usuario en un día (``llm_usage_daily``).
+
+    ``user_id`` es opaco (sin email). ``unknown_calls`` son llamadas que respondieron sin
+    informar el uso: están en ``calls`` pero no en los tokens (desconocido, no cero).
+    """
+
+    day: date
+    user_id: UUID
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    calls: int
+    unknown_calls: int
+
+
+class AdminUsageOut(YnaraBaseModel):
+    """Uso del modelo en los últimos ``days`` días, con el tope diario vigente.
+
+    ``timezone`` es el huso en que se corta el día (el del tope). ``rows`` va del día
+    más nuevo al más viejo y, dentro del día, de mayor a menor gasto.
+    """
+
+    daily_token_limit: int
+    timezone: str
+    days: int
+    rows: list[UsageDayRow]
