@@ -869,7 +869,7 @@ async def test_chat_rate_limit_fail_open(db_session: AsyncSession) -> None:
     """Con un store que degrada (Redis caído), /chat NO se bloquea (fail-open).
 
     El RedisTokenStore que envuelve un cliente que lanza atrapa: ``incr_with_ttl``
-    => 0 (no bloquea) y ``auth_status`` => (False, False) (el token vale). Un turno
+    => 0 (no bloquea) y ``auth_status`` => (False, False, False) (el token vale). Un turno
     válido sigue dando 200, nunca un 429 espurio.
     """
     user = await _seed_user(db_session)

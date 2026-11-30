@@ -532,7 +532,7 @@ async def test_export_rate_limit_isolation_by_user(
 async def test_export_rate_limit_fail_open(db_session: AsyncSession) -> None:
     """Con un store que degrada (Redis caído), el export NO se bloquea (fail-open).
 
-    ``incr_with_ttl`` => 0 (no bloquea) y ``auth_status`` => (False, False) (el token
+    ``incr_with_ttl`` => 0 (no bloquea) y ``auth_status`` => (False, False, False) (el token
     vale). Un export válido sigue dando 200, nunca un 429 espurio.
     """
     user = await _seed_user(db_session)

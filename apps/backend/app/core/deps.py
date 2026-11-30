@@ -137,23 +137,25 @@ async def get_current_claims(
     blocklisteado (logout/rotación). El header ``WWW-Authenticate: Bearer`` se
     incluye según el RFC 6750.
 
-    Chequeo de blocklist + familia (issue #63 + item 1 de #142): un solo
-    round-trip a Redis (``auth_status`` -> ``MGET`` de la key de blocklist del
-    ``jti`` y la de revocación de familia del ``sid``). Si el access fue revocado
-    individualmente (``jti`` blocklisteado por logout/rotación) O su familia entera
-    fue revocada (``sid`` matado por logout-de-sesión o reuse-detection del
-    refresh), -> 401. Revocar la familia mata TANTO el refresh COMO todos los
-    access hermanos de esa sesión, cerrando el hueco de "revoqué el refresh pero
-    el access robado vive 7 días".
+    Chequeo de blocklist + familia + usuario (issue #63 + item 1 de #142 + borrado de
+    cuenta): un solo round-trip a Redis (``auth_status`` -> ``MGET`` de la key de
+    blocklist del ``jti``, la de revocación de familia del ``sid`` y la de revocación
+    del usuario del ``sub``). Si el access fue revocado individualmente (``jti``
+    blocklisteado por logout/rotación), O su familia entera fue revocada (``sid``
+    matado por logout-de-sesión o reuse-detection del refresh), O su usuario fue
+    revocado (``sub`` marcado por ``DELETE /v1/users/me``: mata TODAS las sesiones de
+    la cuenta borrada, en cualquier dispositivo), -> 401. Revocar la familia mata TANTO
+    el refresh COMO todos los access hermanos de esa sesión, cerrando el hueco de
+    "revoqué el refresh pero el access robado vive 7 días".
 
     Compat: si el token NO tiene ``jti`` (pre-#63) o NO tiene ``sid`` (pre-item 1),
     ese componente del chequeo se saltea (``auth_status`` recibe ``None`` y devuelve
     ``False`` para ese slot). fail-OPEN: si Redis cae, ``auth_status`` devuelve
-    ``(False, False)`` y el token se acepta hasta su ``exp`` natural, nunca una
+    ``(False, False, False)`` y el token se acepta hasta su ``exp`` natural, nunca una
     caída total de auth.
 
     Regla #4: el ``detail`` es estático (``UNAUTHORIZED_DETAIL``); NUNCA se
-    construye con ``str(exc)`` ni con el token/jti/sid crudo.
+    construye con ``str(exc)`` ni con el token/jti/sid/sub crudo.
     """
     _unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -166,10 +168,14 @@ async def get_current_claims(
         raise _unauthorized from exc
     jti = payload.get("jti")
     sid = payload.get("sid")
-    jti_revoked, family_revoked = await store.auth_status(jti, sid)
-    if jti_revoked or family_revoked:
-        # Token revocado (logout/rotación) o familia revocada (logout-de-sesión /
-        # reuse-detection): 401 uniforme, igual que un token malo.
+    sub = payload.get("sub")
+    jti_revoked, family_revoked, user_revoked = await store.auth_status(
+        jti, sid, str(sub) if sub is not None else None
+    )
+    if jti_revoked or family_revoked or user_revoked:
+        # Token revocado (logout/rotación), familia revocada (logout-de-sesión /
+        # reuse-detection) o usuario revocado (cuenta borrada): 401 uniforme, igual
+        # que un token malo.
         raise _unauthorized
     return payload
 
