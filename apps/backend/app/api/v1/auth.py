@@ -18,7 +18,9 @@ Decisiones de seguridad (criticadas adversarialmente, NO re-litigar):
     email existe. Se acepta a propósito en un despliegue mono-tenant (MVP):
     el alternativo (aceptar siempre y mandar un mail de "ya tenés cuenta") exige
     infra de mail que el MVP no tiene, y el valor de UX de un error claro de
-    duplicado supera el riesgo de enumeración en este contexto.
+    duplicado supera el riesgo de enumeración en este contexto. Con la beta cerrada
+    (``AUTH_INVITE_REQUIRED``) el código de invitación se valida antes del alta, así que
+    sin un código usable no se llega al 409.
 
 (c) Revocación con blocklist Redis (issue #63). ``/auth/logout`` blocklistea el
     ``jti`` del access (y del refresh si viene): ese token deja de servir aunque
@@ -51,6 +53,7 @@ neutraliza con un exception handler de validación montado en ``app/main.py``
 
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -78,6 +81,7 @@ from app.core.security import (
     InvalidTokenError,
     create_access_token,
     create_refresh_token,
+    hash_password,
     refresh_ttl_seconds,
     ttl_from_exp,
     verify_token,
@@ -96,6 +100,7 @@ from app.services.auth import (
     authenticate_user,
     register_user,
 )
+from app.services.invites import InviteRejectedError, InviteRejection, consume_invite
 
 router = APIRouter()
 
@@ -116,6 +121,30 @@ def _client_ip(request: Request) -> str:
         peer,
         request.headers.get(settings.real_ip_header),
         trusted_networks=_trusted_networks(tuple(settings.trusted_proxy_ips)),
+    )
+
+
+# Mensajes del 403 del registro por invitación (beta cerrada). Neutros: no repiten el
+# código ni el email (regla #4). El cliente decide el copy por ``code``; ``message`` es
+# el texto de respaldo.
+_INVITE_REJECTION_MESSAGES: dict[InviteRejection, str] = {
+    "invite_required": "hace falta un código de invitación para crear la cuenta",
+    "invite_invalid": "el código de invitación no es válido",
+    "invite_exhausted": "el código de invitación ya no tiene cupo",
+    "invite_expired": "el código de invitación venció",
+}
+
+
+def _invite_rejected(reason: InviteRejection) -> HTTPException:
+    """403 del registro sin un código de invitación usable: ``{code, message}`` en ``detail``.
+
+    Mismo shape de ``detail`` objeto que el 409 del wipe de memoria
+    (``app/api/v1/memory.py``), para que el cliente distinga el motivo por ``code`` sin
+    parsear texto.
+    """
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={"code": reason, "message": _INVITE_REJECTION_MESSAGES[reason]},
     )
 
 
@@ -148,19 +177,43 @@ async def register(
     Rate-limit por IP (issue #63): un freno laxo contra el registro masivo. Es la
     primera barrera, ANTES de tocar la DB. fail-open si Redis cae.
 
+    Beta cerrada: con ``AUTH_INVITE_REQUIRED`` prendido exige un ``invite_code`` con
+    cupo y lo descuenta en la misma transacción del alta (``consume_invite``). Sin un
+    código usable responde 403 con ``detail = {code, message}``; ``code`` es
+    ``invite_required``, ``invite_invalid``, ``invite_exhausted`` o ``invite_expired``.
+    Apagado, el ``invite_code`` del body se ignora.
+
     Mapeo de errores: 429 rate-limit (por IP), 422 validación (Pydantic,
-    automático), 409 email duplicado (trade-off de enumeración consciente, ver
-    docstring del módulo), 201 éxito.
+    automático), 403 código de invitación (beta cerrada), 409 email duplicado
+    (trade-off de enumeración consciente, ver docstring del módulo), 201 éxito.
     """
     settings = get_settings()
     if not await check_register_rate_limit(store, ip=_client_ip(request)):
         raise too_many_requests(settings.auth_register_window_seconds)
+    password_hash: str | None = None
+    if settings.auth_invite_required:
+        # Sin código no hay nada que consumir: se rechaza antes de gastar un bcrypt.
+        if not (body.invite_code or "").strip():
+            raise _invite_rejected("invite_required")
+        # El bcrypt va ANTES de consumir y en un thread: el UPDATE del consumo toma el
+        # lock de la fila del código hasta el commit, y con el hash adentro los
+        # registros de una misma cohorte se encolarían detrás del bcrypt de cada uno.
+        password_hash = await asyncio.to_thread(hash_password, body.password)
+        # El código se consume ANTES de crear el usuario y en la misma transacción: si
+        # el alta falla después (409), el rollback de register_user devuelve el uso. Y
+        # sin un código usable no se llega al 409, que revela si un email existe.
+        try:
+            await consume_invite(session, body.invite_code)
+        except InviteRejectedError as exc:
+            await session.rollback()
+            raise _invite_rejected(exc.reason) from exc
     try:
         user = await register_user(
             session,
             email=body.email,
             password=body.password,
             display_name=body.display_name,
+            password_hash=password_hash,
         )
     except EmailAlreadyRegisteredError as exc:
         # register_user YA hizo rollback: la sesión está usable. detail neutro,
