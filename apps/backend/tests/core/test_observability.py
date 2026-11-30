@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
+import sentry_sdk
+import sentry_sdk.envelope
+import sentry_sdk.transport
+from fastapi import FastAPI, Request
 
 from app.core import observability
 from app.core.config import Settings
@@ -255,3 +260,76 @@ def test_init_sentry_noop_without_dsn_does_not_block_later_init(
     )
     init_sentry()
     assert len(calls) == 1
+
+
+def test_init_sentry_never_captures_locals_nor_request_bodies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regla #4a: sin variables locales de los frames ni bodies de request."""
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        "app.core.observability.get_settings",
+        lambda: _settings(SENTRY_DSN="https://pub@sentry.example/1"),
+    )
+    monkeypatch.setattr("app.core.observability.sentry_sdk.init", lambda **kw: calls.append(kw))
+
+    init_sentry()
+
+    [kwargs] = calls
+    assert kwargs["include_local_variables"] is False
+    assert kwargs["max_request_body_size"] == "never"
+    assert kwargs["send_default_pii"] is False
+
+
+class _MemoryTransport(sentry_sdk.transport.Transport):
+    """Transport de Sentry que guarda los envelopes en memoria (sin red)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.envelopes: list[sentry_sdk.envelope.Envelope] = []
+
+    def capture_envelope(self, envelope: sentry_sdk.envelope.Envelope) -> None:
+        self.envelopes.append(envelope)
+
+
+async def test_a_500_reaches_sentry_without_locals_nor_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Con el init real y un transport en memoria: un 500 viaja sin locals ni body."""
+    secret_body = "texto privado del chat que no puede salir"
+    secret_local = "texto a sintetizar que tampoco"
+    transport = _MemoryTransport()
+    real_init = sentry_sdk.init
+    monkeypatch.setattr(
+        "app.core.observability.get_settings",
+        lambda: _settings(SENTRY_DSN="https://pub@sentry.invalid/1"),
+    )
+    monkeypatch.setattr(
+        "app.core.observability.sentry_sdk.init",
+        lambda **kw: real_init(transport=transport, **kw),
+    )
+    init_sentry()
+
+    probe = FastAPI()
+
+    @probe.post("/boom")
+    async def boom(request: Request) -> None:
+        body = await request.body()
+        speech_text = secret_local
+        raise RuntimeError(f"falla con {len(body)} bytes y {len(speech_text)} chars")
+
+    try:
+        asgi = httpx.ASGITransport(app=probe, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=asgi, base_url="http://test") as client:
+            response = await client.post("/boom", json={"text": secret_body})
+        sentry_sdk.flush()
+    finally:
+        sentry_sdk.get_client().close()
+        real_init()  # deja un cliente sin DSN: Sentry queda apagado para el resto
+
+    assert response.status_code == 500
+    payload = b"".join(envelope.serialize() for envelope in transport.envelopes)
+    assert b'"exception"' in payload  # el error sí llegó
+    assert secret_body.encode() not in payload
+    assert secret_local.encode() not in payload
+    assert b'"vars"' not in payload
