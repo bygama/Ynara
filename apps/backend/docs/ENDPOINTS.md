@@ -30,12 +30,24 @@ JSON-only (sin OAuth2 form / `python-multipart`). Contrato + decisiones de
 seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
 
 - **POST** `/v1/auth/register` — crea un usuario con email + password.
-  - Request: `RegisterRequest = { email: EmailStr, password: string (10..128, al menos 1 letra y 1 número, no común ni igual al email), display_name?: string (<=40) }`.
+  - Request: `RegisterRequest = { email: EmailStr, password: string (10..128, al menos 1 letra y 1 número, no común ni igual al email), display_name?: string (<=40), invite_code?: string (<=32) }`.
     `extra: forbid` (campos como `is_ephemeral` / `retention_sensitive_days` NO
     son seteables desde el wire: el request no hereda de `UserBase`, se evita el mass-assignment).
   - Response 201: `UserOut` (incluye `id` / `created_at` / `updated_at`; **nunca**
     `password_hash`). El `email` se persiste normalizado (`strip().lower()`).
-  - Response 409: email ya registrado (`{ "detail": "email ya registrado" }`).
+  - **Beta cerrada** (`AUTH_INVITE_REQUIRED`, default `true`): exige un `invite_code`
+    con cupo, activo y sin vencer, y descuenta un uso en la **misma transacción** del
+    alta (un `UPDATE` condicional, sin carreras: el último cupo lo gana un solo
+    registro). Se valida antes del alta: si después falla (409), el uso vuelve. El
+    código se normaliza (`strip().upper()`). Con la exigencia apagada (dev, tests), el
+    `invite_code` se ignora.
+  - Response 403: sin un código usable. `{ "detail": { "code", "message" } }` con
+    `code` ∈ `invite_required` (no vino o vino en blanco), `invite_invalid` (no existe o
+    está dado de baja, sin distinguir), `invite_exhausted` (sin cupo), `invite_expired`
+    (vencido). `message` es un texto neutro de respaldo; el cliente elige el copy por
+    `code`. Ni el código ni el email vuelven en la respuesta.
+  - Response 409: email ya registrado (`{ "detail": "email ya registrado" }`). Con la
+    beta cerrada solo lo ve quien trae un código usable.
   - Response 422: validación (password corto, email malformado, etc.). El eco del
     `input` de campos sensibles (`password`) se scrubea (regla #4, handler en `main.py`).
   - El 409 **revela que el email existe**: es un trade-off de enumeración
@@ -776,8 +788,8 @@ Invariantes transversales:
   del JWT + flag `users.is_admin` **o** bootstrap (`str(user_id) in
   ADMIN_BOOTSTRAP_IDS`). Sin admin → **401 estático** (mismo `detail` que credenciales
   inválidas; sin oráculo de "existe pero no es admin", regla #4).
-- **Solo lectura**: ningún endpoint muta ni encola; todo es COUNT/GROUP BY on-the-fly
-  (sin agregados precalculados). No hay rate-limit aplicativo (acceso de operador).
+- **Solo lectura** (salvo los códigos de invitación, abajo): las métricas no mutan ni
+  encolan; todo es COUNT/GROUP BY on-the-fly (sin agregados precalculados). No hay rate-limit aplicativo (acceso de operador).
 - **Privacidad (regla #4)**: NUNCA se descifra contenido de memoria; el audit del panel
   NUNCA expone `record_hash` ni `target_id` (ausentes del SELECT y del schema). Los UUID
   que viajan (id de audit / episodic) son opacos, sin email ni PII.
@@ -803,6 +815,24 @@ Invariantes transversales:
   - Response 200: `AdminSystemOut = { guard{active, db_target, is_prod_in_dev}, services{postgres{up, latency_ms, detail, checked_at}, redis{...}}, runtime{models, modes, schema_head, build_version}, ai{llm{backend, providers: SystemLlmProvider[]}, embeddings{backend, host, model, dim, status}} }` donde `SystemLlmProvider = { name, host, models: {alias, model_id}[], status }`, `backend` ∈ `{fake, api}` y `status` ∈ `{ok, down, unconfigured}`. `db_target` es solo el **host** (nunca el connection string con credenciales, regla #2). Postgres = `SELECT 1`; Redis = `PING` al singleton `app.state.redis`; `schema_head` = head de Alembic.
   - Bloque `ai` (ADR-028): un elemento de `providers` por entrada de `LLM_PROVIDERS`, en su orden (el primero es el principal; el resto, el respaldo), con sus alias → id de modelo ordenados por alias. `embeddings` lleva el `EMBEDDING_MODEL` configurado (default `BAAI/bge-m3`) y `dim` = `EMBEDDING_DIM` (1024). Con backend `fake` no se sondea a nadie: `status=unconfigured`. Con `api`, cada request sondea en paralelo el `health()` de cada proveedor y el de embeddings (lo hace el cliente de cada uno en `app/llm/clients/providers/`, regla #4b, con un timeout corto de 5 s): `ok` si respondió, `down` si no o si el sondeo levantó. Un proveedor caído demora la respuesta hasta ese timeout.
   - **Privacidad**: de cada URL base sale solo el **host** (sin esquema, puerto, path ni credenciales; `unknown` si no se puede leer, y `host=null` en embeddings sin `EMBEDDING_BASE_URL`), **nunca** una API key. A diferencia de `/serving`, acá sí viajan los ids de modelo de `LLM_PROVIDERS`: son config del operador, no datos de usuario.
+
+### Códigos de invitación (beta cerrada)
+
+Alta, listado con su uso y baja de los códigos que exige `POST /v1/auth/register` con
+`AUTH_INVITE_REQUIRED` prendido. Contrato en
+[`invites.py`](../app/api/v1/admin/invites.py) + el service
+[`invites.py`](../app/services/invites.py). Son las únicas escrituras del panel sobre la
+base: tocan solo la tabla operativa `invite_codes` y dejan el alta y la baja en
+`admin_audit` (`action` = `invite_code.create` / `invite_code.deactivate`, `target_id` =
+id del código, `meta` sin el código). Mismo gate de admin (401 estático).
+
+- **GET** `/v1/admin/invite-codes` — los códigos con su uso, del más nuevo al más viejo (hasta 500).
+  - Response 200: `InviteCodeList = { items: InviteCodeOut[] }` donde `InviteCodeOut = { id, code, max_uses, uses, remaining, is_active, expires_at, created_at, status }` y `status` ∈ `{active, exhausted, expired, inactive}` (la baja manda sobre el resto).
+- **POST** `/v1/admin/invite-codes` — crea un código.
+  - Request: `InviteCodeCreate = { code?: string (8..32, letras/dígitos/guiones; se normaliza a mayúsculas), max_uses: int (1..10000), expires_at?: datetime con zona horaria, a futuro }`. Sin `code`, el service genera 10 caracteres al azar sin ambiguos (`secrets`).
+  - Response 201: `InviteCodeOut`. 409 si el código ya existe. 422 validación.
+- **DELETE** `/v1/admin/invite-codes/{invite_id}` — baja lógica (`is_active=false`), idempotente.
+  - Response 204. 404 si no existe. Los usuarios que ya se registraron con el código no se tocan.
 
 ### Playground admin (F1 ADR-018)
 
