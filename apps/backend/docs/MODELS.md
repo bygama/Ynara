@@ -390,8 +390,8 @@ retry de la pasada async del agente no crea el mismo to-do dos veces.
 **OPERATIVA**, no sagrada (sin 🔴): device tokens de push (FCM/APNS/web push) de los
 dispositivos del usuario. El scheduler de recordatorios (`app/workflows/reminder_dispatch.py`)
 los carga para despachar avisos vía el `NotificationDelivery` (hoy un noop, sin proveedor
-real cableado; no hay Web Push por decisión del 2026-11-29 y ningún cliente registra
-tokens todavía). Modelo en `app/models/device_token.py` (`UUIDPKMixin` + `TimestampMixin`).
+real cableado; no hay Web Push, push móvil ni correo por decisión del 2026-11-29 y
+ningún cliente registra tokens todavía). Modelo en `app/models/device_token.py` (`UUIDPKMixin` + `TimestampMixin`).
 Agregada en la migración `20260625_1100_device_tokens_table`.
 
 Privacidad (regla #4): el `token` ES una credencial de envío — el unregister va por **body**
