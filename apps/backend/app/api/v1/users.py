@@ -1,4 +1,4 @@
-"""Perfil del usuario: ``PATCH /v1/users/me`` y ``GET /v1/users/me/export``.
+"""Perfil del usuario: ``PATCH``/``DELETE /v1/users/me`` y ``GET /v1/users/me/export``.
 
 Escritura parcial del propio perfil (``display_name``, ``onboarding_completed``,
 ``retention_sensitive_days``). Es la identidad **PROPIA** (``CurrentUser`` del
@@ -10,33 +10,54 @@ El export completo de la cuenta (perfil + memoria + sesiones + turnos vivos + ag
 tareas + recordatorios + dispositivos) lo arma ``AccountExportService``
 (``app/services/account_export.py``); acá queda solo lo HTTP: rate-limit, 401 si la
 identidad caducó y el header de descarga.
+
+El borrado de la cuenta (``DELETE /v1/users/me``) es inmediato y total: un solo
+``DELETE`` sobre ``users`` y la base borra el resto por ``ON DELETE CASCADE`` (memoria,
+sesiones, turnos, agenda, tareas, recordatorios, dispositivos y también ``audit_log``:
+privacidad > compliance forense, ver ``app/models/audit.py``).
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import delete
 
 from app.api.v1._http import too_many_requests
+from app.api.v1.auth import _refresh_ttl_seconds, _ttl_from_exp
 from app.core.config import get_settings
 from app.core.deps import (
     UNAUTHORIZED_DETAIL,
+    CurrentClaims,
     CurrentUser,
     DbSession,
     TokenStoreDep,
     get_embedder,
     get_reranker,
 )
-from app.core.ratelimit import check_memory_export_rate_limit
+from app.core.ratelimit import check_account_delete_rate_limit, check_memory_export_rate_limit
+from app.core.security import SID_CLAIM, verify_password
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.models.user import User
-from app.schemas.user import UserOut, UserUpdate
+from app.schemas.user import AccountDeleteRequest, UserOut, UserUpdate
 from app.services.account_export import AccountExportService, AccountNotFoundError
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+
+# Detail del 403 del borrado con la contraseña mal. Estático y sin eco (regla #4). No es
+# un 401: el front trata el 401 como sesión vencida y cerraría la sesión.
+_DELETE_FORBIDDEN_DETAIL = "contrasena incorrecta"
+
+# Margen de la marca de usuario revocado por encima de la vida del access. Cubre un
+# refresh que leyó la fila justo antes del commit del borrado y emitió su access después
+# de escrita la marca: ese access vence hasta unos instantes más tarde que la marca.
+USER_REVOCATION_MARGIN_SECONDS = 300
 
 EmbedderDep = Annotated[EmbeddingClient, Depends(get_embedder)]
 RerankerDep = Annotated[Reranker, Depends(get_reranker)]
@@ -91,6 +112,80 @@ async def update_me(
     await session.commit()
     await session.refresh(user)
     return UserOut.model_validate(user)
+
+
+@router.delete("/users/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    body: AccountDeleteRequest,
+    session: DbSession,
+    user_id: CurrentUser,
+    claims: CurrentClaims,
+    store: TokenStoreDep,
+) -> Response:
+    """Borra la cuenta propia y todo lo que cuelga de ella. 204 No Content.
+
+    - Confirmación: la contraseña ACTUAL (``AccountDeleteRequest``), verificada con
+      bcrypt igual que el login (``verify_password``, sync como en
+      ``authenticate_user``). Si no coincide → **403** con un ``detail`` neutro y NO se
+      borra nada. Una cuenta sin ``password_hash`` (efímera) también da 403: no tiene con
+      qué confirmar. No es 401 a propósito: el front trata el 401 como sesión vencida.
+    - Rate-limit: bucket propio por ``user_id`` (``check_account_delete_rate_limit``),
+      chequeado ANTES de tocar la DB y bcrypt. Cuenta CADA intento, acertado o no: con un
+      access robado frena el brute force de la contraseña. 429 con ``Retry-After``;
+      fail-open si Redis cae.
+    - 401 si el token falta / es inválido, **o** si el ``sub`` válido ya no tiene fila
+      (identidad propia caduca, mismo criterio que ``/v1/auth/me``; nunca 404).
+    - Borrado: un ``DELETE`` Core sobre ``users`` (no ``session.delete``, que cargaría
+      las relaciones ORM) + commit. Las FKs a ``users`` son ``ON DELETE CASCADE``: la
+      base borra memoria (3 capas), sesiones, turnos, agenda, tareas, recordatorios,
+      dispositivos, ``admin_audit`` y ``audit_log`` (decisión de ``app/models/audit.py``:
+      privacidad > compliance forense). No se escribe ``audit_log``: se borraría en la
+      misma transacción.
+    - Sesiones: tras el commit se revocan TODAS de inmediato con ``revoke_user`` (marca
+      ``auth:revoked:user:<sub>`` en Redis, TTL = ``JWT_EXPIRE_MINUTES`` más
+      ``USER_REVOCATION_MARGIN_SECONDS``: la vida máxima de un access, con margen para
+      un refresh concurrente con el borrado, así que cuando la marca vence ya no queda
+      ninguno emitido antes del borrado). ``get_current_claims`` y ``/v1/auth/refresh``
+      la leen en el mismo ``MGET`` que la familia: cualquier access o refresh de la
+      cuenta, en cualquier dispositivo, da 401 desde el request siguiente.
+    - Sesión actual: además se revoca como en ``POST /v1/auth/logout`` (familia ``sid``
+      + ``jti`` del access). Es redundante con la marca de usuario mientras ésta vive, y
+      se mantiene a propósito: la familia dura lo que el refresh
+      (``JWT_REFRESH_EXPIRE_MINUTES``), más que la marca, y son dos writes baratos.
+    - Segunda barrera: si Redis está caído (fail-open) la marca no se escribe ni se lee;
+      ahí un access ya emitido vive hasta su ``exp``, pero ``/v1/auth/refresh`` igual da
+      401 porque el ``sub`` ya no tiene fila en ``users``.
+
+    Regla #4: ni la contraseña ni el hash llegan a logs, respuestas o excepciones; el log
+    del borrado lleva solo el ``user_id`` opaco.
+    """
+    settings = get_settings()
+    if not await check_account_delete_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(settings.account_delete_window_seconds)
+
+    user = await session.get(User, user_id)
+    if user is None:
+        raise _unauthorized()
+    if user.password_hash is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_DELETE_FORBIDDEN_DETAIL)
+
+    await session.execute(delete(User).where(User.id == user_id))
+    await session.commit()
+
+    # Todas las sesiones de la cuenta, en cualquier dispositivo (no hay índice sid -> user).
+    await store.revoke_user(
+        str(user_id),
+        ttl_seconds=settings.jwt_expire_minutes * 60 + USER_REVOCATION_MARGIN_SECONDS,
+    )
+    sid = claims.get(SID_CLAIM)
+    if sid is not None:
+        await store.revoke_family(sid, ttl_seconds=_refresh_ttl_seconds(settings))
+    access_jti = claims.get("jti")
+    if access_jti is not None:
+        await store.revoke(access_jti, ttl_seconds=_ttl_from_exp(claims))
+
+    logger.info("account deleted: user=%s", user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/users/me/export", status_code=status.HTTP_200_OK)

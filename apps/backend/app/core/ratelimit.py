@@ -57,6 +57,9 @@ _CHAT_COUNTER_PREFIX = "chat:ratelimit:turn:"
 _MEMORY_EXPORT_COUNTER_PREFIX = "memory:ratelimit:export:"
 _MEMORY_WIPE_COUNTER_PREFIX = "memory:ratelimit:wipe:"
 _MEMORY_SEARCH_COUNTER_PREFIX = "memory:ratelimit:search:"
+# Bucket de DELETE /v1/users/me (borrado de cuenta), por user_id. Prefijo propio: no
+# comparte cuota con el wipe de memoria (son dos operaciones distintas).
+_ACCOUNT_DELETE_COUNTER_PREFIX = "users:ratelimit:delete:"
 # Bucket de /v1/sessions (issue #208), por user_id. UN solo prefijo compartido por
 # las 3 rutas (list/get/close): un techo unico por usuario es el minimo viable que
 # cierra el gap de abuso (las 3 son ops baratas: 2 SELECTs el list, 1 get el detail,
@@ -124,6 +127,11 @@ def _memory_wipe_counter_key(user_id: str) -> str:
 def _memory_search_counter_key(user_id: str) -> str:
     # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
     return f"{_MEMORY_SEARCH_COUNTER_PREFIX}{user_id}"
+
+
+def _account_delete_counter_key(user_id: str) -> str:
+    # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
+    return f"{_ACCOUNT_DELETE_COUNTER_PREFIX}{user_id}"
 
 
 def _sessions_counter_key(user_id: str) -> str:
@@ -333,6 +341,30 @@ async def check_memory_wipe_rate_limit(store: TokenStore, *, user_id: str) -> bo
         ttl_seconds=settings.memory_wipe_window_seconds,
     )
     return count <= settings.memory_wipe_max_requests
+
+
+# ---------------------------------------------------------------------------
+# Borrado de cuenta (por user_id — del CurrentUser autenticado)
+# ---------------------------------------------------------------------------
+
+
+async def check_account_delete_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si el borrado de cuenta está permitido; ``False`` si excede el límite.
+
+    Bucket por ``user_id`` para ``DELETE /v1/users/me``. Cuenta CADA intento, con la
+    contraseña correcta o no: con un access robado, el techo frena el brute force de la
+    contraseña (cada intento fallido corre bcrypt). Chequea + incrementa en una sola op.
+    fail-open: si Redis cae, ``incr_with_ttl`` => 0 => permite (baseline sin freno).
+
+    El ``user_id`` es un UUID opaco (no PII directa): va crudo en la key, sin
+    hashear (ver ``_account_delete_counter_key``).
+    """
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _account_delete_counter_key(user_id),
+        ttl_seconds=settings.account_delete_window_seconds,
+    )
+    return count <= settings.account_delete_max_requests
 
 
 # ---------------------------------------------------------------------------
