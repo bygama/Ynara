@@ -512,6 +512,98 @@ class Settings(BaseSettings):
         )
         return self
 
+    # ---------- Voz por API (ADR-029) ----------
+    # Bloque contiguo a propósito (campos + validadores), al final de la clase: su
+    # ``model_validator`` corre después de los demás. La lógica vive en
+    # ``app/core/voice_providers.py`` y se importa adentro de cada validador, así este
+    # bloque no toca los imports del módulo.
+    #
+    # Qué atiende cada sentido, por separado: ``off`` (el endpoint responde 503
+    # ``voice_disabled``), ``fake`` (el default: determinista y sin red, dev y CI),
+    # ``openai`` o ``elevenlabs`` (los proveedores por API). En production ``fake`` no
+    # arranca (``_require_voice_api``); ``off`` sí.
+    voice_stt_backend: Literal["off", "fake", "openai", "elevenlabs"] = Field(
+        "fake", alias="VOICE_STT_BACKEND"
+    )
+    voice_tts_backend: Literal["off", "fake", "openai", "elevenlabs"] = Field(
+        "fake", alias="VOICE_TTS_BACKEND"
+    )
+    # OpenAI: URL base con el ``/v1`` (``https``; ver ``validated_base_url``), credencial
+    # secreta (nunca en ``ynara.config.json`` ni en logs, regla #4b), modelos de STT y de
+    # TTS, la voz y las instrucciones de estilo del TTS (vacías no se mandan).
+    voice_openai_base_url: str = Field("https://api.openai.com/v1", alias="VOICE_OPENAI_BASE_URL")
+    voice_openai_api_key: SecretStr = Field(SecretStr(""), alias="VOICE_OPENAI_API_KEY")
+    voice_openai_stt_model: str = Field("gpt-4o-mini-transcribe", alias="VOICE_OPENAI_STT_MODEL")
+    voice_openai_tts_model: str = Field("gpt-4o-mini-tts", alias="VOICE_OPENAI_TTS_MODEL")
+    voice_openai_tts_voice: str = Field("coral", alias="VOICE_OPENAI_TTS_VOICE")
+    voice_openai_tts_instructions: str = Field(
+        "Hablá en español rioplatense, con voseo, en un tono cálido y tranquilo.",
+        alias="VOICE_OPENAI_TTS_INSTRUCTIONS",
+    )
+    # ElevenLabs: URL base, credencial secreta (header ``xi-api-key``), modelos de STT y
+    # de TTS y el id de la voz (sin default: obligatorio si el TTS es ``elevenlabs``).
+    voice_elevenlabs_base_url: str = Field(
+        "https://api.elevenlabs.io/v1", alias="VOICE_ELEVENLABS_BASE_URL"
+    )
+    voice_elevenlabs_api_key: SecretStr = Field(SecretStr(""), alias="VOICE_ELEVENLABS_API_KEY")
+    voice_elevenlabs_stt_model: str = Field("scribe_v2", alias="VOICE_ELEVENLABS_STT_MODEL")
+    voice_elevenlabs_tts_model: str = Field(
+        "eleven_multilingual_v2", alias="VOICE_ELEVENLABS_TTS_MODEL"
+    )
+    voice_elevenlabs_voice_id: str = Field("", alias="VOICE_ELEVENLABS_VOICE_ID")
+    # Compartidos: idioma del audio (ISO 639-1) que se le pasa al STT, tope del audio
+    # entrante (10 MiB), tope del texto a sintetizar (hasta 4096, el máximo de la API de
+    # speech de OpenAI) y timeout por request a los proveedores de voz.
+    voice_language: str = Field("es", alias="VOICE_LANGUAGE")
+    voice_max_audio_bytes: int = Field(10 * 1024 * 1024, gt=0, alias="VOICE_MAX_AUDIO_BYTES")
+    voice_max_speech_chars: int = Field(2000, gt=0, le=4096, alias="VOICE_MAX_SPEECH_CHARS")
+    voice_timeout_s: float = Field(30.0, gt=0, alias="VOICE_TIMEOUT_S")
+    # Rate-limit de POST /v1/voice/transcriptions y POST /v1/voice/speech, por user_id,
+    # un bucket por sentido. Cada turno hablado gasta uno de cada uno: 30 por minuto
+    # cubre una conversación fluida y corta el scripting (el audio se paga por minuto).
+    # fail-open si Redis cae.
+    voice_stt_max_requests: int = Field(30, alias="VOICE_STT_MAX_REQUESTS")
+    voice_stt_window_seconds: int = Field(60, alias="VOICE_STT_WINDOW_SECONDS")
+    voice_tts_max_requests: int = Field(30, alias="VOICE_TTS_MAX_REQUESTS")
+    voice_tts_window_seconds: int = Field(60, alias="VOICE_TTS_WINDOW_SECONDS")
+
+    @field_validator("voice_openai_base_url", "voice_elevenlabs_base_url")
+    @classmethod
+    def _validate_voice_base_url(cls, value: str) -> str:
+        """Vacía queda vacía; si no, una URL base válida (lógica en ``voice_providers``)."""
+        from app.core.voice_providers import validated_voice_base_url
+
+        return validated_voice_base_url(value)
+
+    @field_validator("voice_openai_api_key", "voice_elevenlabs_api_key")
+    @classmethod
+    def _strip_voice_api_key(cls, value: SecretStr) -> SecretStr:
+        """Sin espacios alrededor, como ``EMBEDDING_API_KEY``; vacía cuenta como faltante."""
+        return SecretStr(value.get_secret_value().strip())
+
+    @field_validator(
+        "voice_openai_stt_model",
+        "voice_openai_tts_model",
+        "voice_openai_tts_voice",
+        "voice_openai_tts_instructions",
+        "voice_elevenlabs_stt_model",
+        "voice_elevenlabs_tts_model",
+        "voice_elevenlabs_voice_id",
+        "voice_language",
+    )
+    @classmethod
+    def _strip_voice_text(cls, value: str) -> str:
+        """Los ids viajan tal cual al proveedor: sin espacios alrededor; vacío es faltante."""
+        return value.strip()
+
+    @model_validator(mode="after")
+    def _require_voice_api(self) -> Settings:
+        """Fail-fast de la voz por API (ADR-029; lógica en ``voice_providers``)."""
+        from app.core.voice_providers import validate_voice_config
+
+        validate_voice_config(self)
+        return self
+
 
 @lru_cache
 def get_settings() -> Settings:

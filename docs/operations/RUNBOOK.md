@@ -474,6 +474,12 @@ qué falta y nunca muestra un valor:
 - `LLM_PROVIDERS está vacío` (con `LLM_BACKEND=api`, en cualquier entorno).
 - `falta la credencial del proveedor: LLM_API_KEY_<NAME>`.
 - `falta la configuración del proveedor de embeddings: <variables>`.
+- `VOICE_STT_BACKEND, VOICE_TTS_BACKEND no puede ser 'fake' en production`
+  (ADR-029): setear cada uno a un proveedor (`openai` o `elevenlabs`) o a
+  `off` para apagar la voz.
+- `falta la configuración del proveedor de voz: <variables>` (la credencial
+  del proveedor elegido o, con el TTS de ElevenLabs,
+  `VOICE_ELEVENLABS_VOICE_ID`).
 
 Un `.env` de antes de ADR-028 tampoco arranca: `LLM_BACKEND=vllm` y
 `EMBEDDING_BACKEND=vllm` ya no son valores válidos (`LLM_SERVING` y las
