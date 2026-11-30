@@ -51,7 +51,9 @@ guarda: el usuario queda creado pero no vas a poder loguearte con él.
 No usa token: crea su propio usuario.
 
 Entorno:
-  YNARA_API_URL   URL base de la API (default http://localhost:8080).
+  YNARA_API_URL       URL base de la API (default http://localhost:8080).
+  YNARA_INVITE_CODE   Código de invitación para el registro, si el backend
+                      corre con AUTH_INVITE_REQUIRED prendido (beta cerrada).
 
 Si falla a la mitad (onboarding, un evento o un recordatorio), el usuario
 queda creado con lo que llegó a cargarse; volver a correrlo crea otro
@@ -122,11 +124,18 @@ password="$(generate_password)"
 # 1. Registro.
 body="$YNARA_TMP_DIR/register.json"
 password_json="$(ynara_json_escape "$password")"
-printf '{"email":"%s","password":"%s","display_name":"Demo"}' "$email" "$password_json" >"$body"
+if [ -n "${YNARA_INVITE_CODE:-}" ]; then
+  invite_json="$(ynara_json_escape "$YNARA_INVITE_CODE")"
+  printf '{"email":"%s","password":"%s","display_name":"Demo","invite_code":"%s"}' \
+    "$email" "$password_json" "$invite_json" >"$body"
+else
+  printf '{"email":"%s","password":"%s","display_name":"Demo"}' "$email" "$password_json" >"$body"
+fi
 ynara_request POST /v1/auth/register "$body"
 rm -f "$body"
 case "$YNARA_HTTP_STATUS" in
   201) ;;
+  403) ynara_die "registro: 403, el backend exige un código de invitación válido (YNARA_INVITE_CODE)" ;;
   409) ynara_die "registro: 409, el email sintético ya existe; volvé a correr el script" ;;
   422) ynara_die "registro: 422, la API rechazó el email o la contraseña generada (¿cambió la política?)" ;;
   *) ynara_fail_status "registrar el usuario" ;;
