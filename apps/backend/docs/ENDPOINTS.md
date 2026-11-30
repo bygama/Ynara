@@ -245,6 +245,18 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   si no hubiera nada guardado. Con `LLM_BACKEND=fake` sin respuestas encoladas el
   servidor también responde `finish_reason="degraded"`; el 500 real queda reservado a
   `ModelNotServedError` (misconfig de deploy), caso distinto de "LLM caído".
+- **Protocolo de crisis (compuerta 2 de ADR-028, ADR-030 D7).** Antes del modelo y en
+  los cinco modos, `app/llm/crisis.py` busca señales de suicidio, autolesión, violencia
+  o emergencia en el mensaje. Si hay señal, los dos endpoints responden 200 con el
+  texto fijo del protocolo (líneas 135 / (011) 5275-1135, 107 y 911) y nada más: no
+  se llama al modelo ni a los embeddings, no hay `actions` y `finish_reason` es
+  `"stop"`. Los dos turnos se persisten (contexto del turno siguiente), sin
+  `consolidate_turn`; si la base falla al guardar, la respuesta sale igual (con una
+  conversación nueva, ese `session_id` no quedó guardado y el turno siguiente da 404). Al cerrar
+  la sesión, el resumen episódico queda marcado como sensible, igual que en Bienestar
+  (ADR-030 D6). La etiqueta de crisis no viaja en el contrato ni queda en logs. El
+  prompt compartido de los cinco modos lleva las mismas líneas para lo que los
+  patrones no ven.
 - Permisos: usuario autenticado.
 - Rate limit: por `user_id` (del JWT), `CHAT_MAX_REQUESTS` (60) por `CHAT_WINDOW_SECONDS` (60s); 429 con `Retry-After` al cruzar el techo. fail-open si Redis cae. Aplica a `/chat` y `/chat/stream`.
 - Modos: todos.
