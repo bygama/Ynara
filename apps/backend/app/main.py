@@ -32,6 +32,7 @@ from app.api.v1 import (
     tasks,
     today,
     users,
+    voice,
 )
 from app.core.config import get_settings
 from app.core.db_guard import guard_against_prod_db_in_dev
@@ -40,7 +41,7 @@ from app.core.logging_setup import configure_logging
 from app.core.observability import init_sentry
 from app.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
 from app.core.token_store import RedisTokenStore
-from app.llm.clients.factory import build_llm_clients
+from app.llm.clients.factory import build_llm_clients, build_voice_clients
 from app.llm.config import load_llm_config
 
 # Logs en JSON de una línea con request_id, nivel por LOG_LEVEL. Import-time y antes
@@ -162,6 +163,11 @@ async def lifespan(app: FastAPI):
         app.state.embedder,
         app.state.reranker,
     ) = build_llm_clients(settings, cfg)
+    # Voz (ADR-029): STT y TTS por separado, ``None`` si su backend es ``off``. Con un
+    # proveedor real comparten un httpx.AsyncClient, que se cierra en el shutdown.
+    app.state.voice = build_voice_clients(settings)
+    app.state.speech_to_text = app.state.voice.speech_to_text
+    app.state.text_to_speech = app.state.voice.text_to_speech
 
     # Redis singleton + token store (blocklist + rate-limit, issue #63). UN solo
     # cliente para toda la app: lo reusan las deps de auth y health.check_redis.
@@ -182,6 +188,7 @@ async def lifespan(app: FastAPI):
         _aclose = getattr(_client, "aclose", None)
         if _aclose is not None:
             await _aclose()
+    await app.state.voice.aclose()
     await app.state.redis.aclose()
     # Engine de DB: get_engine() es lazy (lru_cache), así que sólo lo disponemos si
     # llegó a construirse (alguna request/health-probe lo materializó). dispose() cierra
@@ -286,4 +293,5 @@ app.include_router(memory.router, prefix="/v1", tags=["memory"])
 app.include_router(modes.router, prefix="/v1", tags=["modes"])
 app.include_router(onboarding.router, prefix="/v1", tags=["onboarding"])
 app.include_router(users.router, prefix="/v1", tags=["users"])
+app.include_router(voice.router, prefix="/v1", tags=["voice"])
 app.include_router(admin.router, prefix="/v1", tags=["admin"])

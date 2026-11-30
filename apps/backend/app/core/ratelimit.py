@@ -499,3 +499,53 @@ async def check_reminders_rate_limit(store: TokenStore, *, user_id: str) -> bool
         ttl_seconds=settings.reminders_window_seconds,
     )
     return count <= settings.reminders_max_requests
+
+
+# ---------------------------------------------------------------------------
+# Voz (por user_id — del CurrentUser autenticado, ADR-029)
+# ---------------------------------------------------------------------------
+# Un bucket por sentido: transcribir (STT) y sintetizar (TTS) se cuentan aparte, así un
+# turno hablado (uno de cada uno) no agota la cuota del otro. Mismo criterio que el
+# resto: el ``user_id`` es un UUID opaco y va crudo en la key; fail-open si Redis cae.
+_VOICE_STT_COUNTER_PREFIX = "voice:ratelimit:stt:"
+_VOICE_TTS_COUNTER_PREFIX = "voice:ratelimit:tts:"
+
+
+def _voice_stt_counter_key(user_id: str) -> str:
+    # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
+    return f"{_VOICE_STT_COUNTER_PREFIX}{user_id}"
+
+
+def _voice_tts_counter_key(user_id: str) -> str:
+    # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
+    return f"{_VOICE_TTS_COUNTER_PREFIX}{user_id}"
+
+
+async def check_voice_stt_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si la transcripción está permitida; ``False`` si excede el límite.
+
+    Bucket por ``user_id`` para ``POST /v1/voice/transcriptions``: cada request le
+    manda audio a un proveedor que cobra por minuto. Chequea + incrementa en una sola
+    op. fail-open: si Redis cae, ``incr_with_ttl`` => 0 => permite (baseline sin freno).
+    """
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _voice_stt_counter_key(user_id),
+        ttl_seconds=settings.voice_stt_window_seconds,
+    )
+    return count <= settings.voice_stt_max_requests
+
+
+async def check_voice_tts_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si la síntesis está permitida; ``False`` si excede el límite.
+
+    Bucket por ``user_id`` para ``POST /v1/voice/speech``, aparte del de la
+    transcripción. Chequea + incrementa en una sola op. fail-open: si Redis cae,
+    ``incr_with_ttl`` => 0 => permite (baseline sin freno).
+    """
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _voice_tts_counter_key(user_id),
+        ttl_seconds=settings.voice_tts_window_seconds,
+    )
+    return count <= settings.voice_tts_max_requests
