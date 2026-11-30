@@ -445,6 +445,39 @@ loguea.
 tupla natural `(user_id, text, remind_at)`. El POST REST usa `add_reminder` (sin dedup: un
 alta explícita siempre crea).
 
+### invite_codes
+
+**OPERATIVA**, no sagrada (sin 🔴): códigos de invitación de la beta cerrada. Con
+`AUTH_INVITE_REQUIRED` prendido (default), `POST /v1/auth/register` exige uno con cupo y
+lo descuenta en la misma transacción del alta (`app/services/invites.py`). El panel admin
+los crea, lista con su uso y da de baja (`/v1/admin/invite-codes`). Modelo en
+`app/models/invite_code.py` (`UUIDPKMixin` + `TimestampMixin`). Agregada en la migración
+`20261130_1200_invite_codes_table`.
+
+Privacidad (regla #4): el `code` funciona como credencial de alta; no va a logs ni a
+`admin_audit.meta` (el alta y la baja dejan ahí solo `max_uses`/`uses`).
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `id` | UUID PK | `gen_random_uuid()` |
+| `code` | VARCHAR(32) NOT NULL UNIQUE | Normalizado (`strip().upper()`) al crear y al consumir; letras, dígitos y guiones. Sin código en el alta, el service genera 10 caracteres al azar sin ambiguos |
+| `max_uses` | INTEGER NOT NULL | Cupo total (1..10000 desde el wire) |
+| `uses` | INTEGER NOT NULL DEFAULT 0 | Registros que entraron con el código |
+| `is_active` | BOOLEAN NOT NULL DEFAULT true | Baja lógica: la fila queda para el historial de uso |
+| `expires_at` | TIMESTAMPTZ NULL | Vencimiento opcional (se compara contra `now()` de la base) |
+| `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
+
+**Constraints**: `uq_invite_codes_code` (UNIQUE sobre `code`, lo usa el consumo) y los
+CHECK `ck_invite_codes_max_uses_positive` (`max_uses >= 1`),
+`ck_invite_codes_uses_non_negative` (`uses >= 0`) y `ck_invite_codes_uses_within_max`
+(`uses <= max_uses`).
+
+**Sin carreras**: el consumo es un único `UPDATE ... SET uses = uses + 1 WHERE code = ?
+AND is_active AND uses < max_uses AND (expires_at IS NULL OR expires_at > now())
+RETURNING id`. Dos registros concurrentes se serializan en el lock de la fila y el
+segundo re-evalúa el `WHERE` sobre la versión nueva, así que el último cupo lo gana uno
+solo. El CHECK `uses <= max_uses` es el respaldo.
+
 ## Migración inicial
 
 Mergeada. La migración inicial vive en `apps/backend/alembic/versions/`
@@ -470,10 +503,12 @@ agrega el enum `event_status_enum` + la tabla operativa
 **9 tablas** (con `admin_audit`). La migración `20260622_1400_tasks_table`
 agrega el enum `task_status_enum` + la tabla operativa `tasks` (FK a
 `users`, dominio TAREAS Fase D1), llevando el total a **10 tablas**. Las migraciones
-`20260625_1100_device_tokens_table` y `20260625_1200_reminders_table` (**HEAD**) agregan
+`20260625_1100_device_tokens_table` y `20260625_1200_reminders_table` agregan
 las tablas operativas `device_tokens` (+ `device_platform_enum`) y `reminders` (+
 `reminder_status_enum`), llevando el total a **12 tablas**; la migración intermedia
-`20260625_1000_users_time_zone` agrega la columna `users.time_zone`.
+`20260625_1000_users_time_zone` agrega la columna `users.time_zone`. La migración
+`20261130_1200_invite_codes_table` agrega la tabla operativa `invite_codes` (beta
+cerrada), llevando el total a **13 tablas**.
 
 Ver [`docs/MIGRATIONS.md`](./MIGRATIONS.md) para la cadena completa y la política.
 
