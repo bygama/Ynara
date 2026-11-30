@@ -34,6 +34,7 @@ EXPECTED_TABLES = frozenset(
         "calendar_events",
         "tasks",
         "admin_audit",
+        "invite_codes",
         "audit_log",
         "semantic_memory",
         "episodic_memory",

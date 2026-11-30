@@ -29,6 +29,12 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
+# Beta cerrada (``AUTH_INVITE_REQUIRED``, default true): la suite registra usuarios sin
+# código, así que la exigencia se apaga acá, antes de que algo cachee ``get_settings()``.
+# ``setdefault`` respeta un valor puesto a mano; los tests del camino con código prenden
+# la exigencia con un ``get_settings`` propio (ver ``tests/api/test_auth_invites.py``).
+os.environ.setdefault("AUTH_INVITE_REQUIRED", "false")
+
 
 @pytest.fixture(scope="session")
 def anyio_backend() -> str:

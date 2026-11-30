@@ -11,6 +11,7 @@ from app.models.base import Base, TimestampMixin, UUIDPKMixin
 from app.models.calendar_event import CalendarEvent
 from app.models.conversation_turn import ConversationTurn
 from app.models.device_token import DeviceToken
+from app.models.invite_code import InviteCode
 from app.models.memory import (
     EpisodicMemory,
     ProceduralMemory,
@@ -30,6 +31,7 @@ __all__ = [
     "ConversationTurn",
     "DeviceToken",
     "EpisodicMemory",
+    "InviteCode",
     "ProceduralMemory",
     "Reminder",
     "SemanticMemory",
