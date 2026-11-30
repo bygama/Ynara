@@ -18,7 +18,7 @@ function loadMockFetch(): Promise<FetchFn> {
       import("@/features/profile/mocks"),
       import("@/features/today/mocks"),
     ])
-      .then(([agenda, memory, profile, today]) => (input, init) => {
+      .then<FetchFn>(([agenda, memory, profile, today]) => (input, init) => {
         const mem = memory.memoryMockResponse(input, init);
         if (mem) return Promise.resolve(mem);
         const ag = agenda.agendaMockResponse(input, init);
