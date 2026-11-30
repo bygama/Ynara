@@ -178,15 +178,11 @@ describe("TuView — smoke", () => {
   it("muestra la fila de borrar la cuenta y abre su dialog", () => {
     renderTuView();
     // El dialog está cerrado: su botón de confirmar no está montado.
-    expect(
-      screen.queryByRole("button", { name: /confirmar borrado permanente de mi cuenta/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Borrar mi cuenta" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /borrar mi cuenta/i }));
 
-    expect(
-      screen.getByRole("button", { name: /confirmar borrado permanente de mi cuenta/i }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Borrar mi cuenta" })).toBeDisabled();
     expect(screen.getByLabelText("Tu contraseña")).toBeInTheDocument();
   });
 

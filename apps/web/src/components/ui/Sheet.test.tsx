@@ -68,6 +68,34 @@ describe("Sheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("si el browser lo cierra sin cancel, avisa y respeta la prop open", () => {
+    const onClose = vi.fn();
+    const { container, rerender } = render(
+      <Sheet open onClose={onClose} title="Cambiar modo">
+        <p>x</p>
+      </Sheet>,
+    );
+    const dialog = container.querySelector("dialog") as HTMLDialogElement;
+    // Cierre nativo (p. ej. un segundo Escape sin activación): sin `cancel` previo.
+    dialog.open = false;
+    fireEvent(dialog, new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // El caller no lo cerró: vuelve a estar abierto, sincronizado con `open`.
+    expect(dialog.open).toBe(true);
+
+    // Si el caller sí lo cierra, el efecto de `open` lo cierra y un `close` tardío no
+    // vuelve a avisar.
+    rerender(
+      <Sheet open={false} onClose={onClose} title="Cambiar modo">
+        <p>x</p>
+      </Sheet>,
+    );
+    expect(dialog.open).toBe(false);
+    fireEvent(dialog, new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(dialog.open).toBe(false);
+  });
+
   it("expone aria-labelledby apuntando al título", () => {
     const { container } = render(
       <Sheet open onClose={() => {}} title="Cambiar modo">
