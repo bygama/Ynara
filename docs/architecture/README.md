@@ -23,7 +23,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 004 | Postgres + pgvector vs Pinecone | Aceptado — con nota de ADR-028 (embeddings por API) |
 | 005 | Supabase en MVP, Postgres self-hosted en V2 | Aceptado |
 | 006 | Pinear next-auth a 5.0.0-beta.31 hasta release estable | Aceptado |
-| 007 | Políticas operacionales de memoria (decay, retention diferenciada, encriptación a nivel campo) | Aceptado |
+| 007 | Políticas operacionales de memoria (decay, retention diferenciada, encriptación a nivel campo) | Aceptado — enmendado por ADR-030 (D2, la marca de sensible) |
 | 008 | Modelo de embedding — BAAI bge-m3 (1024-dim, on-prem) | Aceptado — ratificado por ADR-028 (serving por API) |
 | 009 | Topología de serving vLLM y parsers de tool-calling | Reemplazado por ADR-028 |
 | 010 | Arquitectura de memoria v2 — engine in-house sobre storage cifrado propio (supersede ADR-003) | Aceptado — enmendado por ADR-028 (D2, D3, D4 y D6) |
@@ -44,9 +44,9 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 025 | Recall de HNSW a escala — índice global con post-filtro user_id y ef_search sin tunear (MEM-SACRED-02) | Propuesto — diferido |
 | 026 | Contrato de intake del onboarding (señales → operativo vs memoria) | Propuesto |
 | 027 | Web en Vercel + backend/GPU en la PC por Tailscale Funnel, con toggle de IA | Reemplazado por ADR-028 |
-| 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado |
+| 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno) |
 | 029 | La voz hablada se consume por API (STT/TTS en streaming, audio efímero) | Propuesto |
-| 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Propuesto |
+| 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de

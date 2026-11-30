@@ -2,7 +2,13 @@
 
 ## Estado
 
-Aceptado
+Aceptado — **enmendado por [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md)** (D3 y D6)
+
+> - **D3:** el alias `conversacional` suma un uso: clasificar el mensaje antes
+>   de responder el turno, en cualquier modo.
+> - **D6:** esa clasificación llama al modelo antes de `app/llm/router.py`, por
+>   el mismo cliente que el chat. No hay HTTP nuevo fuera de
+>   `clients/providers/`.
 
 ## Fecha
 
