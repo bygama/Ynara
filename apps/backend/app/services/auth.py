@@ -61,6 +61,7 @@ async def register_user(
     email: str,
     password: str,
     display_name: str | None,
+    password_hash: str | None = None,
 ) -> User:
     """Crea un usuario con email + password hasheado. NO commitea (lo hace el endpoint).
 
@@ -81,6 +82,9 @@ async def register_user(
         email: email en crudo del wire; se normaliza acá.
         password: password en claro; se hashea acá (nunca se persiste el claro).
         display_name: nombre opcional (ya validado por el schema, <=40 chars).
+        password_hash: hash bcrypt ya calculado de ``password``. Lo pasa el register
+            con la beta cerrada para hashear ANTES de consumir el código de invitación:
+            así el lock de la fila del código no espera al bcrypt. Sin él, se hashea acá.
 
     Returns:
         El ``User`` recién creado, con ``id`` y timestamps poblados.
@@ -90,7 +94,7 @@ async def register_user(
     """
     user = User(
         email=_normalize_email(email),
-        password_hash=hash_password(password),
+        password_hash=password_hash if password_hash is not None else hash_password(password),
         display_name=display_name,
         is_ephemeral=False,
     )

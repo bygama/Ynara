@@ -27,6 +27,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, EmailStr, Field, ValidationInfo, field_validator
 
+from app.core.constants import INVITE_CODE_MAX_LENGTH
 from app.schemas.base import YnaraBaseModel
 
 PASSWORD_MIN_LENGTH = 10
@@ -76,6 +77,10 @@ class RegisterRequest(YnaraBaseModel):
     email: EmailStr
     password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
     display_name: str | None = Field(default=None, max_length=40)
+    # Opcional en el wire: lo exige el handler solo si ``AUTH_INVITE_REQUIRED`` está
+    # prendido (beta cerrada); apagado, se ignora. ``hide_input_in_errors`` evita que un
+    # 422 por largo ecoe el código.
+    invite_code: str | None = Field(default=None, max_length=INVITE_CODE_MAX_LENGTH)
 
     @field_validator("password")
     @classmethod
