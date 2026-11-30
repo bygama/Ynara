@@ -806,7 +806,7 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
 
 ## /v1/admin
 
-Panel admin interno (subpaquete [`../app/api/v1/admin/`](../app/api/v1/admin/)): 6 GET de
+Panel admin interno (subpaquete [`../app/api/v1/admin/`](../app/api/v1/admin/)): 7 GET de
 **métricas read-only** del dashboard. Contrato + decisiones en
 [`metrics.py`](../app/api/v1/admin/metrics.py) + el service
 [`admin_metrics.py`](../app/services/admin_metrics.py).
@@ -823,7 +823,8 @@ Invariantes transversales:
   NUNCA expone `record_hash` ni `target_id` (ausentes del SELECT y del schema). Los UUID
   que viajan (id de audit / episodic) son opacos, sin email ni PII.
 - **Query `range`** ∈ `{24h, 7d, 30d, 90d}` (default `7d`) en los 5 endpoints de
-  métricas; `/admin/system` **no** toma rango (runtime/config). Fuera de rango → 422.
+  métricas; `/admin/system` **no** toma rango (runtime/config) y `/admin/usage` toma
+  `days`. Fuera de rango → 422.
 - **Honestidad de dato** (gaps del schema): DAU/WAU/MAU son **aproximados** por sesiones
   (`is_approximate=true`; no hay `last_seen`); la conversión efímero→registrado es
   **estimada** (`is_estimate=true`; no hay timestamp de conversión); la duración por modo
@@ -840,6 +841,11 @@ Invariantes transversales:
 - **GET** `/v1/admin/audit?range=7d&operation=&target_layer=&origin_mode=&origin_model_id=&sensitive=&limit=50&offset=0` — página de audit filtrable.
   - Response 200: `AdminAuditPage = { items: AdminAuditRow[], total, sensitive_pct }` donde `AdminAuditRow = { id, created_at, operation, target_layer, origin_mode, origin_model, origin_model_id, origin_tool, sensitive }`. **SIN `record_hash` ni `target_id`** (omitidos del SELECT y del schema, regla #4). `total` es el conteo completo que matchea los filtros; `sensitive_pct` el porcentaje sensible dentro del total filtrado. Orden `created_at` DESC y, si empatan (filas de una misma transacción), `id` ASC; paginación `limit` (1..100, default 50) / `offset` (≥0). Fuera de rango → 422.
   - Modelo de origen (ADR-028): `origin_model_id` es el id que informó el proveedor (o el alias, si el cliente no informa uno) y `origin_model` el enum de antes (`gemma`/`qwen`), que solo traen las filas viejas. El filtro `origin_model_id` compara por igualdad exacta y deja afuera las filas viejas. Acepta lo mismo que guarda `AuditStore.record`: de 1 a 200 caracteres imprimibles, sin espacios en los bordes; un valor vacío, más largo, con espacios en los bordes o con caracteres no imprimibles (NUL y otros controles incluidos) → 422. `origin_model` ya no es un filtro: si llega, se ignora. Como en `/system`, el id de modelo es config del operador, no un dato del usuario.
+- **GET** `/v1/admin/usage?days=7` — tokens del modelo por día, usuario y modelo (`llm_usage_daily`), con el tope vigente.
+  - Query `days` ∈ 1..90 (default 7; `1` = solo hoy). Fuera de rango → 422. El día se corta en `America/Argentina/Buenos_Aires`, el mismo del tope.
+  - Response 200: `AdminUsageOut = { daily_token_limit, timezone, days, rows: UsageDayRow[] }` donde `UsageDayRow = { day, user_id, model, prompt_tokens, completion_tokens, total_tokens, calls, unknown_calls }`. Orden: día DESC y, dentro del día, `total_tokens` DESC. `prompt_tokens` incluye la caché de prompts. `unknown_calls` son llamadas que respondieron sin informar el uso (están en `calls` pero no en los tokens: desconocido, no cero). `model` es el id que informó el proveedor.
+  - Cuenta solo los turnos del chat: no el playground, la consolidación del worker ni los embeddings.
+  - **Privacidad**: solo contadores y `user_id` opaco (sin email ni texto).
 - **GET** `/v1/admin/system` — salud de infra + guard anti-prod + inventario de runtime + proveedores de IA. **Sin** `range`, sin queries de negocio.
   - Response 200: `AdminSystemOut = { guard{active, db_target, is_prod_in_dev}, services{postgres{up, latency_ms, detail, checked_at}, redis{...}}, runtime{models, modes, schema_head, build_version}, ai{llm{backend, providers: SystemLlmProvider[]}, embeddings{backend, host, model, dim, status}} }` donde `SystemLlmProvider = { name, host, models: {alias, model_id}[], status }`, `backend` ∈ `{fake, api}` y `status` ∈ `{ok, down, unconfigured}`. `db_target` es solo el **host** (nunca el connection string con credenciales, regla #2). Postgres = `SELECT 1`; Redis = `PING` al singleton `app.state.redis`; `schema_head` = head de Alembic.
   - Bloque `ai` (ADR-028): un elemento de `providers` por entrada de `LLM_PROVIDERS`, en su orden (el primero es el principal; el resto, el respaldo), con sus alias → id de modelo ordenados por alias. `embeddings` lleva el `EMBEDDING_MODEL` configurado (default `BAAI/bge-m3`) y `dim` = `EMBEDDING_DIM` (1024). Con backend `fake` no se sondea a nadie: `status=unconfigured`. Con `api`, cada request sondea en paralelo el `health()` de cada proveedor y el de embeddings (lo hace el cliente de cada uno en `app/llm/clients/providers/`, regla #4b, con un timeout corto de 5 s): `ok` si respondió, `down` si no o si el sondeo levantó. Un proveedor caído demora la respuesta hasta ese timeout.

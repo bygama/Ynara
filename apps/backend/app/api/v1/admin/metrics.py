@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal, Protocol, runtime_checkable
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -36,6 +36,7 @@ from app.core.deps import CurrentAdmin, DbSession, get_embedder, get_llm_client
 from app.core.llm_protocol import EmbeddingClientProtocol, LLMClientProtocol
 from app.enums import AuditOperation, MemoryLayer, Mode, enum_values
 from app.llm.config import load_llm_config
+from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.schemas import ModelHealth
 from app.models.audit import ORIGIN_MODEL_ID_MAX_LENGTH
 from app.schemas.admin import (
@@ -43,6 +44,7 @@ from app.schemas.admin import (
     AdminModesOut,
     AdminOverviewOut,
     AdminSystemOut,
+    AdminUsageOut,
     AdminUsersOut,
     AiBackend,
     AiStatus,
@@ -55,15 +57,21 @@ from app.schemas.admin import (
     SystemModelRoute,
     SystemRuntime,
     SystemServices,
+    UsageDayRow,
 )
 from app.schemas.admin_api import AdminAuditPage
 from app.services.admin_metrics import AdminMetricsService
+from app.services.usage import LlmUsageStore, usage_day
 
 router = APIRouter()
 
 # Rango temporal soportado por el dashboard (default 7d). /system NO toma rango.
 RangeId = Literal["24h", "7d", "30d", "90d"]
 RangeParam = Annotated[RangeId, Query()]
+
+# Días que muestra ``/admin/usage`` (default y techo; el techo como el rango ``90d``).
+_USAGE_DAYS_DEFAULT = 7
+_USAGE_DAYS_MAX = 90
 
 # Default + cap de la paginación del audit (igual que ``/v1/sessions`` / ``/v1/memory``).
 _AUDIT_LIMIT_DEFAULT = 50
@@ -163,6 +171,39 @@ async def admin_audit(
         sensitive=sensitive,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/admin/usage", response_model=AdminUsageOut, status_code=200)
+async def admin_usage(
+    session: DbSession,
+    admin_id: CurrentAdmin,
+    days: Annotated[int, Query(ge=1, le=_USAGE_DAYS_MAX)] = _USAGE_DAYS_DEFAULT,
+) -> AdminUsageOut:
+    """Tokens del modelo por día, usuario y modelo, en los últimos ``days`` días.
+
+    ``days=1`` es solo hoy. El día se corta en ``APP_TIMEZONE``, el mismo que usa el tope
+    diario de ``/v1/chat``. Solo contadores y ``user_id`` opaco: nada de texto ni email.
+    """
+    since = usage_day(datetime.now(UTC)) - timedelta(days=days - 1)
+    rows = await LlmUsageStore(session).daily(since=since)
+    return AdminUsageOut(
+        daily_token_limit=get_settings().chat_daily_token_limit,
+        timezone=APP_TIMEZONE,
+        days=days,
+        rows=[
+            UsageDayRow(
+                day=row.day,
+                user_id=row.user_id,
+                model=row.model,
+                prompt_tokens=row.prompt_tokens,
+                completion_tokens=row.completion_tokens,
+                total_tokens=row.prompt_tokens + row.completion_tokens,
+                calls=row.calls,
+                unknown_calls=row.unknown_calls,
+            )
+            for row in rows
+        ],
     )
 
 
