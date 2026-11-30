@@ -1,9 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { type AuthSession, signUp } from "@ynara/core/features/auth";
+import { type AuthSession, inviteErrorMessage, signUp } from "@ynara/core/features/auth";
 import { SignupRequestSchema } from "@ynara/shared-schemas";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { View } from "react-native";
+import { useRef, useState } from "react";
+import { type TextInput, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { TextField } from "@/components/ui/TextField";
@@ -28,14 +28,21 @@ export function AuthStep() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const inviteRef = useRef<TextInput>(null);
   const [emailError, setEmailError] = useState<string>();
   const [passwordError, setPasswordError] = useState<string>();
+  const [inviteError, setInviteError] = useState<string>();
   const [submitError, setSubmitError] = useState<string>();
 
   const copy = AUTH_STEP_COPY.signup;
 
   const mutation = useMutation({
-    mutationFn: (creds: { email: string; password: string }): Promise<AuthSession> => signUp(creds),
+    mutationFn: (input: {
+      email: string;
+      password: string;
+      inviteCode?: string;
+    }): Promise<AuthSession> => signUp(input),
     onSuccess: (session) => {
       setAuth({
         userId: session.userId,
@@ -45,18 +52,28 @@ export function AuthStep() {
       });
       next();
     },
-    onError: (error) => setSubmitError(authErrorMessage(error, "signup")),
+    onError: (error) => {
+      // Beta cerrada: el 403 del código de invitación va a su propio campo.
+      const inviteMessage = inviteErrorMessage(error);
+      if (inviteMessage) {
+        setInviteError(inviteMessage);
+        return;
+      }
+      setSubmitError(authErrorMessage(error, "signup"));
+    },
   });
 
   const onSubmit = () => {
     setEmailError(undefined);
     setPasswordError(undefined);
+    setInviteError(undefined);
     setSubmitError(undefined);
-    const parsed = SignupRequestSchema.safeParse({ email: email.trim(), password });
+    const parsed = SignupRequestSchema.safeParse({ email: email.trim(), password, inviteCode });
     if (!parsed.success) {
       const fields = parsed.error.flatten().fieldErrors;
       setEmailError(fields.email?.[0]);
       setPasswordError(fields.password?.[0]);
+      setInviteError(fields.inviteCode?.[0]);
       return;
     }
     mutation.mutate(parsed.data);
@@ -107,9 +124,27 @@ export function AuthStep() {
           secureTextEntry
           autoCapitalize="none"
           autoComplete="new-password"
+          returnKeyType="next"
+          onSubmitEditing={() => inviteRef.current?.focus()}
+          error={passwordError}
+        />
+        <TextField
+          ref={inviteRef}
+          label="CÓDIGO DE INVITACIÓN"
+          placeholder="El que te pasaron con la invitación"
+          hint="Ynara está en beta cerrada: para crear la cuenta necesitás un código."
+          value={inviteCode}
+          onChangeText={(t) => {
+            setInviteCode(t);
+            setInviteError(undefined);
+            setSubmitError(undefined);
+          }}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoComplete="off"
           returnKeyType="go"
           onSubmitEditing={onSubmit}
-          error={passwordError}
+          error={inviteError}
         />
         {submitError ? <Text className="text-body-sm text-error">{submitError}</Text> : null}
       </View>
