@@ -2,7 +2,13 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import { type AuthSession, type LoginResult, logIn, signUp } from "@ynara/core/features/auth";
+import {
+  type AuthSession,
+  inviteErrorMessage,
+  type LoginResult,
+  logIn,
+  signUp,
+} from "@ynara/core/features/auth";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
@@ -46,7 +52,7 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
 
   const form = useForm<SignupValues>({
     resolver: zodResolver(SignupRequestSchema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: "", password: "", inviteCode: "" },
     mode: "onSubmit",
   });
 
@@ -72,7 +78,15 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
       invalidateUserScopedQueries(queryClient);
       next();
     },
-    onError: (error) => bindServerError(error, form.setError),
+    onError: (error) => {
+      // Beta cerrada: el 403 del código de invitación va a su propio campo.
+      const inviteMessage = inviteErrorMessage(error);
+      if (inviteMessage) {
+        form.setError("inviteCode", { message: inviteMessage });
+        return;
+      }
+      bindServerError(error, form.setError);
+    },
   });
 
   const onSubmit: SubmitHandler<SignupValues> = (values) => {
@@ -126,6 +140,16 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
           placeholder="Mínimo 8 caracteres"
           error={form.formState.errors.password?.message}
           {...form.register("password")}
+        />
+        <TextField
+          label="CÓDIGO DE INVITACIÓN"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          placeholder="El que te pasaron con la invitación"
+          hint="Ynara está en beta cerrada: para crear la cuenta necesitás un código."
+          error={form.formState.errors.inviteCode?.message}
+          {...form.register("inviteCode")}
         />
       </form>
 
