@@ -49,12 +49,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._http import too_many_requests
 from app.api.v1._sessions import resolve_chat_session
@@ -73,8 +75,10 @@ from app.core.llm_protocol import (
     RerankerProtocol,
 )
 from app.core.ratelimit import charge_chat_tool_writes, check_chat_rate_limit
+from app.llm.crisis import detect_crisis
+from app.llm.schemas import ChatResponse
 from app.schemas.chat import Action, ChatHttpRequest, ChatHttpResponse
-from app.services.chat import ChatService
+from app.services.chat import ChatService, crisis_fallback
 
 router = APIRouter()
 
@@ -159,6 +163,33 @@ def _to_http_actions(raw: list[dict]) -> list[Action]:
     return actions
 
 
+async def _run_turn(
+    session: AsyncSession, service: ChatService, *, user_id: UUID, body: ChatHttpRequest
+) -> ChatResponse:
+    """Resuelve la sesión y corre el turno, con el protocolo de crisis primero.
+
+    El detector corre antes de ``resolve_chat_session`` (ADR-030 D7): con señal, las
+    líneas de ayuda salen aunque resolver la sesión falle (base caída, 404 de una sesión
+    que no existe, 409 por otro modo). En ese caso se revierte y responde
+    ``crisis_fallback``, sin log (cualquier rastro delata la crisis). Sin señal, el
+    camino de siempre: los errores propagan como HTTP o 500.
+    """
+    if detect_crisis(body.text) is None:
+        chat_session = await resolve_chat_session(
+            session, user_id=user_id, session_id=body.session_id, mode=body.mode
+        )
+        return await service.run_turn(chat_session, body)
+    try:
+        chat_session = await resolve_chat_session(
+            session, user_id=user_id, session_id=body.session_id, mode=body.mode
+        )
+    except Exception:
+        with suppress(Exception):
+            await session.rollback()
+        return crisis_fallback(body.session_id)
+    return await service.crisis_turn(chat_session, body)
+
+
 @router.post("/chat", response_model=ChatHttpResponse, status_code=200)
 async def chat(
     body: ChatHttpRequest,
@@ -186,13 +217,10 @@ async def chat(
     """
     if not await check_chat_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().chat_window_seconds)
-    chat_session = await resolve_chat_session(
-        session, user_id=user_id, session_id=body.session_id, mode=body.mode
-    )
     service = ChatService(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
-    resp = await service.run_turn(chat_session, body)
+    resp = await _run_turn(session, service, user_id=user_id, body=body)
     # Cargar la presión de escrituras de tools al bucket del chat (amplificación de
     # escritura): cada action ejecutada suma 1 punto extra a la ventana del usuario, así un
     # turno que dispara muchas tools agota la ventana antes. Post-turno y best-effort: NO
@@ -286,14 +314,12 @@ async def chat_stream(
 
     # (1) Resolver la sesion + mismo trabajo transaccional que /chat (en run_turn). Si algo
     #     falla aca (incl. commit) propaga ANTES del StreamingResponse -> get_db rollback ->
-    #     500 limpio, 0 bytes SSE. 422/401/404/409 saltan aca como HTTP normales.
-    chat_session = await resolve_chat_session(
-        session, user_id=user_id, session_id=body.session_id, mode=body.mode
-    )
+    #     500 limpio, 0 bytes SSE. 422/401/404/409 saltan aca como HTTP normales. Con
+    #     senal de crisis no: el protocolo sale igual (``_run_turn``).
     service = ChatService(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
-    resp = await service.run_turn(chat_session, body)
+    resp = await _run_turn(session, service, user_id=user_id, body=body)
 
     # Cargar la presión de escrituras de tools al bucket del chat (misma amplificación que
     # /chat): cada action ejecutada suma 1 punto extra a la ventana. Post-turno, best-effort.

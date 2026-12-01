@@ -183,3 +183,23 @@ async def test_crisis_turn_does_not_depend_on_the_provider() -> None:
 
     assert resp.text == CRISIS_RESPONSE
     assert llm.complete_calls == []
+
+
+async def test_crisis_turn_rolls_back_if_the_turns_were_not_saved() -> None:
+    """Colisión de ``seq`` agotada (``_persist_turns`` da ``None``): no se commitea la
+    sesión sin sus turnos, y las líneas salen igual."""
+    session = _session()
+    session.rollback = AsyncMock()
+    service, _, _ = _service(session)
+
+    with (
+        patch.object(service, "_persist_turns", new=AsyncMock(return_value=None)),
+        patch("app.services.chat.consolidate_turn"),
+    ):
+        resp = await service.run_turn(
+            _chat_session(), ChatHttpRequest(text="me quiero matar", mode=Mode.VIDA)
+        )
+
+    assert resp.text == CRISIS_RESPONSE
+    session.commit.assert_not_awaited()
+    session.rollback.assert_awaited_once()
