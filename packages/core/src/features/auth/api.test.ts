@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const post = vi.fn();
 vi.mock("../../api", () => ({ api: { post } }));
 
-const { logOut, register } = await import("./api");
+const { logOut, register, signUp, SignupLoginError } = await import("./api");
 
 beforeEach(() => {
   post.mockReset();
@@ -33,19 +33,21 @@ describe("logOut", () => {
   });
 });
 
+const NOW = "2026-12-10T12:00:00Z";
+const USER_OUT = {
+  id: "00000000-0000-4000-8000-000000000001",
+  email: "a@example.com",
+  display_name: null,
+  is_ephemeral: false,
+  onboarding_completed: false,
+  retention_sensitive_days: 180,
+  created_at: NOW,
+  updated_at: NOW,
+};
+
 describe("register", () => {
   it("manda invite_code sin espacios solo si trae algo", async () => {
-    const now = "2026-12-10T12:00:00Z";
-    post.mockResolvedValue({
-      id: "00000000-0000-4000-8000-000000000001",
-      email: "a@example.com",
-      display_name: null,
-      is_ephemeral: false,
-      onboarding_completed: false,
-      retention_sensitive_days: 180,
-      created_at: now,
-      updated_at: now,
-    });
+    post.mockResolvedValue(USER_OUT);
 
     await register({ email: "a@example.com", password: "supersecreta1", inviteCode: " BETA-1 " });
     await register({ email: "a@example.com", password: "supersecreta1", inviteCode: "   " });
@@ -62,5 +64,31 @@ describe("register", () => {
       { email: "a@example.com", password: "supersecreta1" },
       { skipAuth: true },
     );
+  });
+});
+
+describe("signUp", () => {
+  it("si el alta sale bien y el login falla, tira SignupLoginError con la causa", async () => {
+    const network = new Error("network");
+    post.mockResolvedValueOnce(USER_OUT).mockRejectedValueOnce(network);
+
+    const result = signUp({
+      email: "a@example.com",
+      password: "supersecreta1",
+      inviteCode: "BETA-123",
+    });
+
+    await expect(result).rejects.toBeInstanceOf(SignupLoginError);
+    await expect(result).rejects.toMatchObject({ cause: network });
+  });
+
+  it("si falla el alta, propaga ese error tal cual (no es SignupLoginError)", async () => {
+    const rejected = new Error("403");
+    post.mockRejectedValueOnce(rejected);
+
+    await expect(signUp({ email: "a@example.com", password: "supersecreta1" })).rejects.toBe(
+      rejected,
+    );
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });
