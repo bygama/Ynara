@@ -47,8 +47,8 @@ Decisiones de seguridad (criticadas adversarialmente, NO re-litigar):
 Regla #4: ningún password ni hash llega a logs, respuestas ni excepciones. El
 422 de Pydantic puede ecoar el ``input`` del campo que falló; en register el
 campo que típicamente falla por longitud es ``password``, así que ese eco se
-neutraliza con un exception handler de validación montado en ``app/main.py``
-(scrubbea ``password`` del detalle). Ver el test ``test_no_leak_password_en_errores``.
+neutraliza con el handler de validación de ``app/core/validation_errors.py``, que no
+devuelve el ``input`` en ningún 422. Ver el test ``test_no_leak_password_en_errores``.
 """
 
 from __future__ import annotations

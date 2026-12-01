@@ -275,7 +275,7 @@ async def test_register_422_no_devuelve_el_codigo() -> None:
     assert resp.status_code == 422
     assert too_long not in resp.text
     error = next(e for e in resp.json()["detail"] if e["loc"][-1] == "invite_code")
-    assert error["input"] == "[scrubbed]"
+    assert "input" not in error
 
 
 @pytest.mark.parametrize(

@@ -48,8 +48,11 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     `code`. Ni el código ni el email vuelven en la respuesta.
   - Response 409: email ya registrado (`{ "detail": "email ya registrado" }`). Con la
     beta cerrada solo lo ve quien trae un código usable.
-  - Response 422: validación (password corto, email malformado, etc.). El eco del
-    `input` de campos sensibles (`password`) se scrubea (regla #4, handler en `main.py`).
+  - Response 422: validación (password corto, email malformado, `invite_code` de más
+    de 32 caracteres, etc.). Como en todos los 422 de la API, cada error trae solo
+    `type`, `loc`, `msg` y `ctx`: **nunca** el `input`, así que ni la contraseña ni el
+    código vuelven (regla #4, `app/core/validation_errors.py`). Un body que no es JSON
+    también da 422, no 500.
   - El 409 **revela que el email existe**: es un trade-off de enumeración
     **consciente y aceptado** en un despliegue mono-tenant (el alternativo —aceptar
     siempre + mail de "ya tenés cuenta"— exige infra de mail que el MVP no tiene).
