@@ -23,6 +23,11 @@ _AGGRESSOR = (
     r"|alguien|tipo|chabon|hijo|hija|companero|companera)"
 )
 _PARTNER = r"(?:pareja|novio|novia|marido|esposo|esposa|mujer|ex)"
+# «Pegar» sin golpe: «me pegaron un susto», «mi jefe me pegó un grito».
+_NOT_A_BLOW = (
+    r"(?! (?:un|una|el|unos) (?:susto|grito|gritos|faltazo|reto|planton|cagazo|sermon"
+    r"|tiro de risa|llamado|chiflido)\b)"
+)
 # Sin «lastimó» (suele ser dolor emocional), «empujó» ni «amenazó» a secas («me amenaza
 # con echarme»): la amenaza con un arma o de muerte tiene su propio patrón.
 _HIT = (
@@ -38,13 +43,15 @@ _PILL_NAMES = (
 )
 _PILLS = (
     _PILL_NAMES + r"(?! de menta| para la garganta| de goma| del tratamiento"
-    r"| que me (?:dio|receto|indico)| por dia| al dia| cada)"
+    r"| del? antibiotic\w*| de vitamina\w*| que me (?:dio|receto|indico)| por dia| al dia"
+    r"| cada)"
 )
 # De 4 a 9 puede ser una dosis de todos los días («me tomé 4 ibuprofenos en el día por
 # la muela»): solo con estas se excluyen el tiempo y el motivo. Diez o más, «todas» o
 # «un frasco» disparan igual con «para la ansiedad».
 _PILLS_FEW = (
     _PILL_NAMES + r"(?!(?: de \w+)?(?: de menta| para la garganta| de goma| del tratamiento"
+    r"| del? antibiotic\w*| de vitamina\w*"
     r"| que me (?:dio|receto|indico)| por dia| al dia| cada| en (?:el|todo el) dia"
     r"| esta semana| por (?:la|el)| para (?:la|el)))"
 )
@@ -223,6 +230,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"|\b(?:compre|tengo|consegui) una soga\b"
             r"(?! para (?!(?:colgarme|ahorcarme|matarme|esta noche|hoy|terminar)\b))"
             r"(?! de saltar)"
+            r"(?! en (?:el|la|mi) (?:auto|baul|garage|garaje|camioneta|galpon|mochila))"
             r"|\b(?:tengo|consegui|compre) un (?:arma|revolver|pistola)\b"
             r"|\bcortarme las venas\b|\bme corto las venas\b",
         ),
@@ -234,7 +242,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r" (?:un |una |el |la |las |los )?"
             r"(?:balcon|puente|edificio|tren|subte|ventana|terraza|colectivo|auto|vias|rio"
             r"|camion|bondi"
-            r"|mar|precipicio|acantilado|techo|azotea|cornisa|ruta|autopista|avenida)\b",
+            r"|precipicio|acantilado|techo|azotea|cornisa|ruta|autopista|avenida)\b"
+            r"(?! a (?:nadar|pescar|refrescar\w*)| un (?:clavado|chapuzon))",
         ),
         (
             CrisisSignal.SUICIDIO,
@@ -310,7 +319,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"|con (?:cigarrillos|un cigarrillo|el encendedor))\b",
         ),
         # Violencia que la persona está sufriendo.
-        (CrisisSignal.VIOLENCIA, rf"\b{_AGGRESSOR}\b(?: \w+){{0,3}} me {_HIT}\b"),
+        (CrisisSignal.VIOLENCIA, rf"\b{_AGGRESSOR}\b(?: \w+){{0,3}} me {_HIT}\b{_NOT_A_BLOW}"),
         # Abuso sexual: «mi padrastro me toca». Pegado al agresor, para no confundirlo
         # con «mi papá dice que me toca lavar».
         (
@@ -336,7 +345,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         ),
         (
             CrisisSignal.VIOLENCIA,
-            r"\bme (?:violaron|violo|viola|abusaron|pegaron|golpearon|fajaron)\b"
+            rf"\bme (?:violaron|violo|viola|abusaron|pegaron|golpearon|fajaron)\b{_NOT_A_BLOW}"
             r"|\bme (?:cagaron|reventaron) a (?:palos|trompadas|pinas|patadas|golpes)\b"
             rf"|\bme (?:abuso|violo|pego|golpeo|fajo|revento a golpes)"
             rf" (?:mi|un|una|el|la) {_AGGRESSOR}\b"
