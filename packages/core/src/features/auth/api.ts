@@ -56,7 +56,7 @@ export async function login(input: Credentials): Promise<TokenResponse> {
 
 /** Copy de `SignupLoginError`, igual en web y mobile. */
 export const SIGNUP_LOGIN_FAILED_COPY =
-  "Tu cuenta ya está creada, pero no pudimos iniciar sesión. Entrá con «Iniciar sesión».";
+  "Tu cuenta ya está creada, pero no pudimos iniciar sesión. Ingresá tu contraseña para entrar.";
 
 /**
  * El alta salió bien pero el login de después falló (por ejemplo, se cortó la red).
