@@ -2,7 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@ynara/core/api";
-import { INVITE_ERROR_COPY } from "@ynara/core/features/auth";
+import {
+  INVITE_ERROR_COPY,
+  SIGNUP_LOGIN_FAILED_COPY,
+  SignupLoginError,
+} from "@ynara/core/features/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // signUp real pega a /register + /token; acá se aísla el form del signup.
@@ -69,6 +73,20 @@ describe("AuthStep — signup con código de invitación", () => {
     const field = screen.getByLabelText("CÓDIGO DE INVITACIÓN");
     await waitFor(() => expect(field).toHaveAccessibleDescription(INVITE_ERROR_COPY[code]));
     expect(screen.queryByText("respaldo del backend")).not.toBeInTheDocument();
+  });
+
+  it("si la cuenta se creó pero el login falló, manda a iniciar sesión", async () => {
+    signUp.mockRejectedValue(new SignupLoginError(new Error("network")));
+    renderStep();
+
+    await fillAndSubmit("BETA-1");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("CONTRASEÑA")).toHaveAccessibleDescription(
+        SIGNUP_LOGIN_FAILED_COPY,
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeInTheDocument();
   });
 
   it("el 409 de email duplicado sigue yendo a la contraseña", async () => {

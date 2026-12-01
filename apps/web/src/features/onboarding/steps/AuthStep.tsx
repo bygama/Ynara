@@ -7,6 +7,8 @@ import {
   inviteErrorMessage,
   type LoginResult,
   logIn,
+  SIGNUP_LOGIN_FAILED_COPY,
+  SignupLoginError,
   signUp,
 } from "@ynara/core/features/auth";
 import { useRouter } from "next/navigation";
@@ -79,6 +81,12 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
       next();
     },
     onError: (error) => {
+      // La cuenta ya existe (el login de después falló): reintentar el alta daría 409
+      // o `invite_exhausted`, así que se manda a iniciar sesión (link de abajo).
+      if (error instanceof SignupLoginError) {
+        form.setError("password", { message: SIGNUP_LOGIN_FAILED_COPY });
+        return;
+      }
       // Beta cerrada: el 403 del código de invitación va a su propio campo.
       const inviteMessage = inviteErrorMessage(error);
       if (inviteMessage) {
