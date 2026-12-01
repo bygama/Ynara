@@ -17,6 +17,7 @@ import pytest
 from httpx import ASGITransport
 from pydantic import ValidationError
 
+from app.api.v1 import _invites as invites_gate
 from app.api.v1 import auth as auth_router
 from app.core.config import get_settings
 from app.core.constants import INVITE_CODE_MAX_LENGTH
@@ -153,7 +154,7 @@ async def test_register_403_con_code(monkeypatch: pytest.MonkeyPatch, reason: st
     async def _must_not_register(*args: object, **kwargs: object) -> None:
         raise AssertionError("no debe crear el usuario sin un código usable")
 
-    monkeypatch.setattr(auth_router, "consume_invite", _reject)
+    monkeypatch.setattr(invites_gate, "consume_invite", _reject)
     monkeypatch.setattr(auth_router, "register_user", _must_not_register)
 
     session = _FakeSession()
@@ -215,8 +216,8 @@ async def test_register_sin_codigo_no_hashea_ni_consume(
     async def _must_not_consume(*args: object, **kwargs: object) -> None:
         raise AssertionError("no debe consumir sin código")
 
-    monkeypatch.setattr(auth_router, "hash_password", _must_not_hash)
-    monkeypatch.setattr(auth_router, "consume_invite", _must_not_consume)
+    monkeypatch.setattr(invites_gate, "hash_password", _must_not_hash)
+    monkeypatch.setattr(invites_gate, "consume_invite", _must_not_consume)
 
     session = _FakeSession()
 

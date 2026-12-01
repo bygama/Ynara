@@ -53,12 +53,12 @@ neutraliza con un exception handler de validación montado en ``app/main.py``
 
 from __future__ import annotations
 
-import asyncio
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.api.v1._http import too_many_requests
+from app.api.v1._invites import admit_with_invite
 from app.core.client_ip import parse_ip_networks as _trusted_networks
 from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings
@@ -81,7 +81,6 @@ from app.core.security import (
     InvalidTokenError,
     create_access_token,
     create_refresh_token,
-    hash_password,
     refresh_ttl_seconds,
     ttl_from_exp,
     verify_token,
@@ -100,7 +99,6 @@ from app.services.auth import (
     authenticate_user,
     register_user,
 )
-from app.services.invites import InviteRejectedError, InviteRejection, consume_invite
 
 router = APIRouter()
 
@@ -121,30 +119,6 @@ def _client_ip(request: Request) -> str:
         peer,
         request.headers.get(settings.real_ip_header),
         trusted_networks=_trusted_networks(tuple(settings.trusted_proxy_ips)),
-    )
-
-
-# Mensajes del 403 del registro por invitación (beta cerrada). Neutros: no repiten el
-# código ni el email (regla #4). El cliente decide el copy por ``code``; ``message`` es
-# el texto de respaldo.
-_INVITE_REJECTION_MESSAGES: dict[InviteRejection, str] = {
-    "invite_required": "hace falta un código de invitación para crear la cuenta",
-    "invite_invalid": "el código de invitación no es válido",
-    "invite_exhausted": "el código de invitación ya no tiene cupo",
-    "invite_expired": "el código de invitación venció",
-}
-
-
-def _invite_rejected(reason: InviteRejection) -> HTTPException:
-    """403 del registro sin un código de invitación usable: ``{code, message}`` en ``detail``.
-
-    Mismo shape de ``detail`` objeto que el 409 del wipe de memoria
-    (``app/api/v1/memory.py``), para que el cliente distinga el motivo por ``code`` sin
-    parsear texto.
-    """
-    return HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail={"code": reason, "message": _INVITE_REJECTION_MESSAGES[reason]},
     )
 
 
@@ -178,7 +152,7 @@ async def register(
     primera barrera, ANTES de tocar la DB. fail-open si Redis cae.
 
     Beta cerrada: con ``AUTH_INVITE_REQUIRED`` prendido exige un ``invite_code`` con
-    cupo y lo descuenta en la misma transacción del alta (``consume_invite``). Sin un
+    cupo y lo descuenta en la misma transacción del alta (``admit_with_invite``). Sin un
     código usable responde 403 con ``detail = {code, message}``; ``code`` es
     ``invite_required``, ``invite_invalid``, ``invite_exhausted`` o ``invite_expired``.
     Apagado, el ``invite_code`` del body se ignora.
@@ -192,21 +166,10 @@ async def register(
         raise too_many_requests(settings.auth_register_window_seconds)
     password_hash: str | None = None
     if settings.auth_invite_required:
-        # Sin código no hay nada que consumir: se rechaza antes de gastar un bcrypt.
-        if not (body.invite_code or "").strip():
-            raise _invite_rejected("invite_required")
-        # El bcrypt va ANTES de consumir y en un thread: el UPDATE del consumo toma el
-        # lock de la fila del código hasta el commit, y con el hash adentro los
-        # registros de una misma cohorte se encolarían detrás del bcrypt de cada uno.
-        password_hash = await asyncio.to_thread(hash_password, body.password)
-        # El código se consume ANTES de crear el usuario y en la misma transacción: si
-        # el alta falla después (409), el rollback de register_user devuelve el uso. Y
-        # sin un código usable no se llega al 409, que revela si un email existe.
-        try:
-            await consume_invite(session, body.invite_code)
-        except InviteRejectedError as exc:
-            await session.rollback()
-            raise _invite_rejected(exc.reason) from exc
+        # Beta cerrada: valida y consume el código (ver ``_invites.admit_with_invite``).
+        password_hash = await admit_with_invite(
+            session, invite_code=body.invite_code, password=body.password
+        )
     try:
         user = await register_user(
             session,
