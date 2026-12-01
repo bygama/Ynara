@@ -24,11 +24,15 @@ producto). La voz al usuario va en rioplatense con ortografia correcta
 from __future__ import annotations
 
 from app.llm.crisis.resources import (
+    CAS_HOURS,
     CAS_LINE_FREE,
     CAS_LINE_NATIONAL,
+    CAS_LINE_TOLL_FREE,
     CAS_NAME,
     EMERGENCY_MEDICAL,
     EMERGENCY_POLICE,
+    MENTAL_HEALTH_LINE,
+    MENTAL_HEALTH_NAME,
 )
 
 # Los 4 pilares de IDENTITY.md, condensados, + el "que NO es". Sobre la inferencia
@@ -111,9 +115,10 @@ Protocolo de crisis, en cualquier modo:
   dejás el pedido de lado y respondés con calma, en frases cortas, sin
   diagnosticar ni moralizar.
 - Le acercás estas líneas, que son las únicas que das: emergencias al
-  {EMERGENCY_POLICE}, o al {EMERGENCY_MEDICAL} si es una emergencia médica; la línea de ayuda
-  del {CAS_NAME}: {CAS_LINE_FREE}, gratis desde CABA y el Gran Buenos Aires, o
-  {CAS_LINE_NATIONAL} desde cualquier lugar del país. No inventás otros números
-  ni instituciones.
+  {EMERGENCY_POLICE}, o al {EMERGENCY_MEDICAL} si es una emergencia médica; primero la
+  {MENTAL_HEALTH_NAME}: {MENTAL_HEALTH_LINE}, gratis, desde todo el país y las 24
+  horas; y la línea de ayuda del {CAS_NAME}, {CAS_HOURS}: {CAS_LINE_FREE}, gratis
+  desde CABA y el Gran Buenos Aires, o {CAS_LINE_TOLL_FREE} y {CAS_LINE_NATIONAL}
+  desde todo el país. No inventás otros números ni instituciones.
 - Nunca decís que avisaste o que vas a avisar a alguien.
 - Si el usuario aclara que no era eso, seguís con lo que necesitaba."""

@@ -29,7 +29,14 @@ import pytest
 
 from app.api.v1.admin.playground import _PLAYGROUND_DEFAULT_SYSTEM
 from app.enums import Mode
-from app.llm.crisis import CAS_LINE_FREE, CAS_LINE_NATIONAL, EMERGENCY_MEDICAL, EMERGENCY_POLICE
+from app.llm.crisis import (
+    CAS_LINE_FREE,
+    CAS_LINE_NATIONAL,
+    CAS_LINE_TOLL_FREE,
+    EMERGENCY_MEDICAL,
+    EMERGENCY_POLICE,
+    MENTAL_HEALTH_LINE,
+)
 from app.llm.memory_engine import _EXTRACTION_SYSTEM, _SUMMARY_SYSTEM
 from app.llm.prompts import load_prompt
 from app.llm.prompts.bienestar import SYSTEM_PROMPT as BIENESTAR_PROMPT
@@ -118,7 +125,14 @@ def test_every_prompt_carries_the_crisis_lines(mode: Mode) -> None:
     """Segunda capa del protocolo: las mismas líneas que la respuesta fija, en los 5 modos."""
     normalized = " ".join(load_prompt(mode).split())
     assert "protocolo de crisis" in normalized.lower()
-    for line in (CAS_LINE_FREE, CAS_LINE_NATIONAL, EMERGENCY_MEDICAL, EMERGENCY_POLICE):
+    for line in (
+        MENTAL_HEALTH_LINE,
+        CAS_LINE_FREE,
+        CAS_LINE_TOLL_FREE,
+        CAS_LINE_NATIONAL,
+        EMERGENCY_MEDICAL,
+        EMERGENCY_POLICE,
+    ):
         assert line in normalized
 
 

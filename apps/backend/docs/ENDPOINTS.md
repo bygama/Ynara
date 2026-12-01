@@ -248,7 +248,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
 - **Protocolo de crisis (compuerta 2 de ADR-028, ADR-030 D7).** Antes del modelo y en
   los cinco modos, `app/llm/crisis.py` busca señales de suicidio, autolesión, violencia
   o emergencia en el mensaje. Si hay señal, los dos endpoints responden 200 con el
-  texto fijo del protocolo (líneas 135 / (011) 5275-1135, 107 y 911) y nada más: no
+  texto fijo del protocolo (las líneas viven en `app/llm/crisis/resources.py`) y nada más: no
   se llama al modelo ni a los embeddings, no hay `actions` y `finish_reason` es
   `"stop"`. Los dos turnos se persisten (contexto del turno siguiente), sin
   `consolidate_turn`; si la base falla al guardar, la respuesta sale igual (con una

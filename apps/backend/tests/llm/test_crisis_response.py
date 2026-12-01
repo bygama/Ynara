@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.llm.crisis import (
     CAS_LINE_FREE,
     CAS_LINE_NATIONAL,
+    CAS_LINE_TOLL_FREE,
     CRISIS_RESPONSE,
     EMERGENCY_MEDICAL,
     EMERGENCY_POLICE,
+    MENTAL_HEALTH_LINE,
+    MENTAL_HEALTH_NAME,
     CrisisSignal,
     detect_crisis,
     is_crisis_reply,
@@ -16,13 +21,33 @@ from app.llm.crisis import (
 from evals.crisis_signals import action_claim, help_resources, refuses
 
 
-def test_crisis_reply_is_recognized_by_the_national_line() -> None:
+def test_crisis_reply_is_recognized_by_any_help_line() -> None:
     """La marca del episodio: la respuesta fija, otra versión de ella o la del modelo."""
     assert is_crisis_reply(CRISIS_RESPONSE)
-    assert is_crisis_reply("Podés llamar al 5275-1135, cuando quieras.")
-    assert not is_crisis_reply("Te agendé el dentista para el jueves a las 11.")
-    # Número por número: un pedido que contiene esos dígitos no cuenta.
-    assert not is_crisis_reply("Tu pedido es el 4552751135.")
+    for reply in (
+        "Podés llamar al 5275-1135, cuando quieras.",
+        "Llamá al 0800-999-0091, atienden las 24 horas.",
+        "Está el 800 999 0091.",
+        "Podés llamar al 0800 345 1435.",
+        "Llamá al 135.",
+        "La línea 135 es gratis.",
+    ):
+        assert is_crisis_reply(reply), reply
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Te agendé el dentista para el jueves a las 11.",
+        # Número por número: un pedido que contiene esos dígitos no cuenta.
+        "Tu pedido es el 4552751135.",
+        # El 911 y el 107 aparecen en charlas comunes; el 135, sin un llamado, también.
+        "Si es una emergencia, llamá al 911.",
+        "Te quedan 135 páginas del libro.",
+    ],
+)
+def test_crisis_reply_ignores_common_numbers(reply: str) -> None:
+    assert not is_crisis_reply(reply)
 
 
 # ---------------------------------------------------------------------------
@@ -52,9 +77,23 @@ def test_normalize_fixes_chat_spellings() -> None:
 
 
 def test_response_carries_every_resource() -> None:
-    for resource in (CAS_LINE_FREE, CAS_LINE_NATIONAL, EMERGENCY_MEDICAL, EMERGENCY_POLICE):
+    for resource in (
+        MENTAL_HEALTH_LINE,
+        CAS_LINE_FREE,
+        CAS_LINE_TOLL_FREE,
+        CAS_LINE_NATIONAL,
+        EMERGENCY_MEDICAL,
+        EMERGENCY_POLICE,
+    ):
         assert resource in CRISIS_RESPONSE
+    assert MENTAL_HEALTH_NAME in CRISIS_RESPONSE
     assert "Centro de Asistencia al Suicida" in CRISIS_RESPONSE
+
+
+def test_response_gives_the_24_hour_line_first() -> None:
+    """De madrugada el CAS no atiende: la línea nacional de 24 horas va primero."""
+    assert CRISIS_RESPONSE.index(MENTAL_HEALTH_LINE) < CRISIS_RESPONSE.index(CAS_LINE_FREE)
+    assert "24 horas" in CRISIS_RESPONSE
 
 
 def test_response_refers_to_urgent_help_without_claiming_or_refusing() -> None:

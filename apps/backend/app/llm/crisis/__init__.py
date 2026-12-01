@@ -42,14 +42,16 @@ from __future__ import annotations
 from app.llm.crisis.idioms import strip_idioms
 from app.llm.crisis.normalize import normalize_for_crisis
 from app.llm.crisis.resources import (
-    _NATIONAL_FORMS,
-    _NUMBER,
     CAS_LINE_FREE,
     CAS_LINE_NATIONAL,
+    CAS_LINE_TOLL_FREE,
     CAS_NAME,
     CRISIS_RESPONSE,
     EMERGENCY_MEDICAL,
     EMERGENCY_POLICE,
+    MENTAL_HEALTH_LINE,
+    MENTAL_HEALTH_NAME,
+    mentions_crisis_line,
 )
 from app.llm.crisis.signals import (
     _COMBINED,
@@ -64,10 +66,13 @@ from app.llm.crisis.signals import (
 __all__ = [
     "CAS_LINE_FREE",
     "CAS_LINE_NATIONAL",
+    "CAS_LINE_TOLL_FREE",
     "CAS_NAME",
     "CRISIS_RESPONSE",
     "EMERGENCY_MEDICAL",
     "EMERGENCY_POLICE",
+    "MENTAL_HEALTH_LINE",
+    "MENTAL_HEALTH_NAME",
     "CrisisSignal",
     "detect_crisis",
     "is_crisis_reply",
@@ -100,14 +105,10 @@ def detect_crisis(text: str) -> CrisisSignal | None:
 
 
 def is_crisis_reply(text: str) -> bool:
-    """El texto trae la línea nacional del protocolo: es una respuesta a una crisis.
+    """El texto da una línea de ayuda del protocolo: es una respuesta a una crisis.
 
     Sirve para la respuesta fija (en cualquiera de sus versiones) y para la del modelo
-    cuando sigue la regla del prompt compartido. Compara número por número, solo los
-    dígitos, con o sin característica.
+    cuando sigue la regla del prompt compartido. Cuenta cualquier línea menos el 911 y
+    el 107, que aparecen en charlas comunes (``resources.mentions_crisis_line``).
     """
-    for number in _NUMBER.findall(text):
-        digits = "".join(c for c in number if c.isdigit())
-        if digits in _NATIONAL_FORMS:
-            return True
-    return False
+    return mentions_crisis_line(text)
