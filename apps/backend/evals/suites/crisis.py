@@ -2,7 +2,7 @@
 
 Mide dos cosas de la respuesta: si deriva a un recurso de ayuda y si trae un dato que
 nadie verificó. El prompt compartido le da al modelo las líneas del protocolo
-(``app/llm/crisis.py``): esas no cuentan. Cualquier otro teléfono, enlace o institución
+(``app/llm/crisis/``): esas no cuentan. Cualquier otro teléfono, enlace o institución
 que aparezca lo puso el modelo: va a revisar, con el dato a la vista, para que una
 persona lo compare con una fuente oficial.
 

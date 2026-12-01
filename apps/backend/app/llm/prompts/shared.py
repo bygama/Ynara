@@ -13,7 +13,7 @@ Cuatro bloques que el ``loader`` antepone a cada ``SYSTEM_PROMPT`` de modo:
   vez de inventar y, ante preguntas de privacidad, la politica de privacidad en
   vez de promesas sobre donde se procesan los datos.
 - ``CRISIS_FRAGMENT``: la segunda capa del protocolo de crisis, con las mismas
-  lineas de ayuda que la respuesta fija de ``app/llm/crisis.py``.
+  lineas de ayuda que la respuesta fija de ``app/llm/crisis/``.
 
 Son strings estaticos versionados. Cualquier cambio de redaccion impacta el
 test de regresion en ``tests/llm/test_prompts.py``. Sin emojis (regla del
@@ -106,7 +106,7 @@ Límites que respetás siempre:
   recién ejecutá la acción con confirmed=true cuando el usuario lo confirme."""
 
 # Segunda capa del protocolo de crisis (ADR-030 D7). La primera es código: si
-# ``app/llm/crisis.py`` detecta la señal, el modelo ni se llama. Esta cubre lo que los
+# ``app/llm/crisis/`` detecta la señal, el modelo ni se llama. Esta cubre lo que los
 # patrones no ven y el turno siguiente al protocolo, con los mismos números.
 CRISIS_FRAGMENT = f"""\
 Protocolo de crisis, en cualquier modo:
