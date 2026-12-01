@@ -4,7 +4,8 @@ Cubre ``POST /v1/auth/register`` con ``AUTH_INVITE_REQUIRED`` prendido (la suite
 apaga en ``tests/conftest.py``; acá se prende con un ``get_settings`` propio) y las
 tres rutas de ``/v1/admin/invite-codes``:
 
-- alta con código válido (descuenta un uso), normalización del código, y cada 403
+- alta con código válido (descuenta un uso y la cuenta puede loguearse con el hash
+  precalculado), normalización del código, y cada 403
   con su ``code``: sin código, inexistente, dado de baja, sin cupo y vencido;
 - el 409 por email duplicado devuelve el uso consumido (misma transacción);
 - con la exigencia apagada, el código se ignora;
@@ -33,6 +34,7 @@ from httpx import ASGITransport
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.api.v1 import _invites as invites_gate
 from app.api.v1 import auth as auth_router
 from app.core.config import get_settings
 from app.core.deps import get_db, get_token_store
@@ -114,12 +116,20 @@ async def _register(
 @pytest.mark.usefixtures("invites_required")
 async def test_register_con_codigo_valido_descuenta_un_uso(db_session: AsyncSession) -> None:
     invite = await _seed_invite(db_session, code="BETA-OK1", max_uses=2)
+    invite_id = invite.id  # antes de los requests: comparten la sesión (ver el test del 409)
     client = _client_for(db_session)
     try:
+        email = _unique_email("ok")
         async with client:
-            resp = await _register(client, email=_unique_email("ok"), invite_code="BETA-OK1")
+            resp = await _register(client, email=email, invite_code="BETA-OK1")
+            # El alta con código usa el hash calculado ANTES del consumo
+            # (``admit_with_invite``): la cuenta tiene que poder loguearse con él.
+            login = await client.post(
+                "/v1/auth/token", json={"email": email, "password": _PASSWORD}
+            )
         assert resp.status_code == 201
-        assert await _uses(db_session, invite.id) == 1
+        assert login.status_code == 200
+        assert await _uses(db_session, invite_id) == 1
     finally:
         app.dependency_overrides.clear()
 
@@ -231,13 +241,16 @@ async def test_register_sin_exigencia_ignora_el_codigo(db_session: AsyncSession)
 
 
 @pytest.mark.usefixtures("invites_required")
-async def test_carrera_por_el_ultimo_cupo(db_engine: AsyncEngine) -> None:
+async def test_carrera_por_el_ultimo_cupo(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Dos registros simultáneos con un solo lugar libre: entra uno, el otro da 403.
 
     Cada request abre su PROPIA sesión contra ``db_engine`` (conexiones distintas,
     commits reales), así que los dos ``UPDATE`` compiten de verdad por el lock de la
-    fila. Un ``asyncio.Barrier`` dentro de ``get_db`` hace que ambos lleguen juntos.
-    Con un SELECT seguido de UPDATE, los dos verían ``uses=1 < 2`` y pasarían el cupo.
+    fila. Un ``asyncio.Barrier`` justo antes de ``consume_invite`` (después del bcrypt)
+    hace que los dos lleguen juntos al descuento. Con un SELECT seguido de UPDATE, los
+    dos verían ``uses=1 < 2`` y pasarían el cupo.
     """
     code = f"RACE-{uuid.uuid4().hex[:8].upper()}"
     emails = [_unique_email("race-a"), _unique_email("race-b")]
@@ -248,12 +261,18 @@ async def test_carrera_por_el_ultimo_cupo(db_engine: AsyncEngine) -> None:
         invite_id = invite.id
 
     barrier = asyncio.Barrier(2)
+    real_consume = invites_gate.consume_invite
+
+    async def _consume_together(session: AsyncSession, raw_code: str | None) -> uuid.UUID:
+        # Con timeout: si un request no llega al descuento, el otro no espera para siempre.
+        async with asyncio.timeout(10):
+            await barrier.wait()
+        return await real_consume(session, raw_code)
+
+    monkeypatch.setattr(invites_gate, "consume_invite", _consume_together)
 
     async def _own_session() -> AsyncIterator[AsyncSession]:
         async with AsyncSession(db_engine, expire_on_commit=False) as session:
-            # Con timeout: si un request no llega a get_db, el otro no espera para siempre.
-            async with asyncio.timeout(10):
-                await barrier.wait()
             yield session
 
     app.dependency_overrides[get_db] = _own_session
