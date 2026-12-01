@@ -91,9 +91,10 @@ async def test_crisis_gets_the_protocol_in_every_mode_and_endpoint(
     app.dependency_overrides[get_llm_client] = lambda: llm
     app.dependency_overrides[get_embedder] = lambda: embedder
     app.dependency_overrides[get_reranker] = FakeReranker
+    resolve = AsyncMock(return_value=chat_session)
     try:
         with (
-            patch("app.api.v1.chat.resolve_chat_session", new=AsyncMock(return_value=chat_session)),
+            patch("app.api.v1.chat.resolve_chat_session", new=resolve),
             patch("app.services.chat.ConversationTurnStore", return_value=store),
             patch("app.services.chat.consolidate_turn") as consolidate,
         ):
@@ -105,6 +106,9 @@ async def test_crisis_gets_the_protocol_in_every_mode_and_endpoint(
                 )
     finally:
         app.dependency_overrides.clear()
+
+    # Una sesión abierta en otro modo no da 409: la crisis queda en el modo vigente.
+    assert resolve.await_args.kwargs["allow_mode_mismatch"] is True
 
     assert resp.status_code == 200
     if endpoint == "/v1/chat":

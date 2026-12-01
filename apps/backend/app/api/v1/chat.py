@@ -168,11 +168,12 @@ async def _run_turn(
 ) -> ChatResponse:
     """Resuelve la sesión y corre el turno, con el protocolo de crisis primero.
 
-    El detector corre antes de ``resolve_chat_session`` (ADR-030 D7): con señal, las
-    líneas de ayuda salen aunque resolver la sesión falle (base caída, 404 de una sesión
-    que no existe, 409 por otro modo). En ese caso se revierte y responde
-    ``crisis_fallback``, sin log (cualquier rastro delata la crisis). Sin señal, el
-    camino de siempre: los errores propagan como HTTP o 500.
+    El detector corre antes de ``resolve_chat_session`` (ADR-030 D7). Con señal, una
+    sesión abierta en otro modo no da 409: el turno se escribe ahí, en su modo (la
+    crisis queda en el modo vigente). Si resolver la sesión falla (base caída, 404 de
+    una sesión que no existe), se revierte y responde ``crisis_fallback``, sin log
+    (cualquier rastro delata la crisis). Sin señal, el camino de siempre: los errores
+    propagan como HTTP o 500.
     """
     if detect_crisis(body.text) is None:
         chat_session = await resolve_chat_session(
@@ -181,7 +182,11 @@ async def _run_turn(
         return await service.run_turn(chat_session, body)
     try:
         chat_session = await resolve_chat_session(
-            session, user_id=user_id, session_id=body.session_id, mode=body.mode
+            session,
+            user_id=user_id,
+            session_id=body.session_id,
+            mode=body.mode,
+            allow_mode_mismatch=True,
         )
     except Exception:
         with suppress(Exception):
