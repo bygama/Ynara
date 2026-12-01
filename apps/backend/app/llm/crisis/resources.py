@@ -49,10 +49,18 @@ HELP_LINE_DIGITS = frozenset(
         "5411" + _NATIONAL,
     }
 )
-# Un número de teléfono escrito con espacios, guiones, puntos o paréntesis.
-_NUMBER = re.compile(r"\+?\(?\d[\d ().-]*\d")
-# El 135 cuenta solo si lo presenta un llamado o una línea: «leí 135 páginas» no.
-_FREE_LINE = re.compile(rf"(?:\bal|\bl[ií]nea|\bllam\w*)\D{{0,30}}\b{CAS_LINE_FREE}\b", re.I)
+# Un número de teléfono escrito con espacios, guiones, puntos o paréntesis. Un
+# espacio solo sigue el número si viene otro dígito: «0091 (24 h)» y «1135 - 0800» son
+# dos cosas.
+_NUMBER = re.compile(r"\+?\(?\d(?:[\d().-]| (?=\d))*\d")
+# El 135 cuenta solo si lo presenta un llamado, una línea o el CAS: «leí 135 páginas»
+# no. El nombre del CAS va con cualquier cosa en el medio (el horario tiene dígitos).
+_FREE_LINE = re.compile(
+    rf"(?:\bal|\bl[ií]nea|\bllam\w*|\bmarc\w*|\bcomunic\w*)\D{{0,30}}\b{CAS_LINE_FREE}\b"
+    rf"|{re.escape(CAS_NAME)}.{{0,60}}?\b{CAS_LINE_FREE}\b"
+    rf"|\b{CAS_LINE_FREE} \(?gratu?i",
+    re.I | re.S,
+)
 
 
 def mentions_crisis_line(text: str) -> bool:

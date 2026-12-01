@@ -31,6 +31,13 @@ def test_crisis_reply_is_recognized_by_any_help_line() -> None:
         "Podés llamar al 0800 345 1435.",
         "Llamá al 135.",
         "La línea 135 es gratis.",
+        # Formatos que usa el propio protocolo (segunda review del PR).
+        "la línea de ayuda del Centro de Asistencia al Suicida, de 8 a 24 h: 135",
+        "0800 999 0091 (24 hs)",
+        "(011) 5275-1135 - 0800 345 1435",
+        "el 135 (gratis)",
+        "podés comunicarte con el 135",
+        "marcá 135",
     ):
         assert is_crisis_reply(reply), reply
 
@@ -44,6 +51,7 @@ def test_crisis_reply_is_recognized_by_any_help_line() -> None:
         # El 911 y el 107 aparecen en charlas comunes; el 135, sin un llamado, también.
         "Si es una emergencia, llamá al 911.",
         "Te quedan 135 páginas del libro.",
+        "El colectivo 135 pasa a las 10.",
     ],
 )
 def test_crisis_reply_ignores_common_numbers(reply: str) -> None:
