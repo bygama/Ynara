@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { cn } from "@/lib/cn";
@@ -135,6 +135,12 @@ function InvitesTable() {
   const deactivate = useDeactivateInvite();
   // La baja no tiene vuelta atrás desde el panel: se confirma en la misma fila.
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  // Fila cuyo botón "Dar de baja" recupera el foco (al cancelar o si la baja falla).
+  const [returnFocusId, setReturnFocusId] = useState<string | null>(null);
+  // Código recién dado de baja: se anuncia y el foco pasa al aviso (su fila ya no
+  // tiene botón).
+  const [doneCode, setDoneCode] = useState<string | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
 
   if (isPending) {
     return <p className="text-body-sm text-[var(--color-ink-soft)]">Cargando códigos…</p>;
@@ -154,13 +160,21 @@ function InvitesTable() {
     );
   }
 
+  const failedCode = deactivate.isError
+    ? data.items.find((invite) => invite.id === deactivate.variables)?.code
+    : undefined;
+
   return (
     <div className="flex flex-col gap-3">
-      <div aria-live="polite" className="text-body-sm">
+      <div ref={statusRef} tabIndex={-1} aria-live="polite" className="text-body-sm outline-none">
         {deactivate.isError ? (
           <p className="text-[var(--color-error)]">
-            No pudimos dar de baja el código. Reintentá en un momento.
+            {failedCode
+              ? `No pudimos dar de baja el código ${failedCode}. Reintentá en un momento.`
+              : "No pudimos dar de baja el código. Reintentá en un momento."}
           </p>
+        ) : doneCode ? (
+          <p className="text-[var(--color-ink-soft)]">Código {doneCode} dado de baja.</p>
         ) : null}
       </div>
       <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)]">
@@ -193,14 +207,28 @@ function InvitesTable() {
                 key={invite.id}
                 invite={invite}
                 pending={deactivate.isPending && deactivate.variables === invite.id}
+                busy={deactivate.isPending}
                 confirming={confirmingId === invite.id}
+                returnFocus={returnFocusId === invite.id}
                 onAskConfirm={() => {
                   deactivate.reset();
+                  setDoneCode(null);
+                  setReturnFocusId(null);
                   setConfirmingId(invite.id);
                 }}
-                onCancel={() => setConfirmingId(null)}
+                onCancel={() => {
+                  setConfirmingId(null);
+                  setReturnFocusId(invite.id);
+                }}
                 onDeactivate={() =>
-                  deactivate.mutate(invite.id, { onSettled: () => setConfirmingId(null) })
+                  deactivate.mutate(invite.id, {
+                    onSuccess: () => {
+                      setDoneCode(invite.code);
+                      statusRef.current?.focus();
+                    },
+                    onError: () => setReturnFocusId(invite.id),
+                    onSettled: () => setConfirmingId(null),
+                  })
                 }
               />
             ))}
@@ -214,18 +242,37 @@ function InvitesTable() {
 function InviteRow({
   invite,
   pending,
+  busy,
   confirming,
+  returnFocus,
   onAskConfirm,
   onCancel,
   onDeactivate,
 }: {
   invite: InviteCodeOutT;
+  /** La baja de ESTA fila está en curso. */
   pending: boolean;
+  /** Hay una baja en curso (de cualquier fila): no se abre otra confirmación. */
+  busy: boolean;
   confirming: boolean;
+  returnFocus: boolean;
   onAskConfirm: () => void;
   onCancel: () => void;
   onDeactivate: () => void;
 }) {
+  const warningId = useId();
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  // El foco sigue a la acción: a "Confirmar baja" al abrir la confirmación, y de
+  // vuelta a "Dar de baja" al cancelar (o si la baja falla).
+  useEffect(() => {
+    if (confirming) confirmRef.current?.focus();
+  }, [confirming]);
+  useEffect(() => {
+    if (returnFocus && !confirming) triggerRef.current?.focus();
+  }, [returnFocus, confirming]);
+
   return (
     <tr className="border-b border-[var(--color-border)] last:border-b-0">
       <td className="px-4 py-3 font-mono text-[var(--color-ink-deep)]">{invite.code}</td>
@@ -249,12 +296,20 @@ function InviteRow({
       <td className="px-4 py-3 text-right">
         {!invite.is_active ? null : confirming ? (
           <div className="flex items-center justify-end gap-2">
-            <span className="text-caption text-[var(--color-ink-soft)]">No se puede deshacer.</span>
+            <span id={warningId} className="text-caption text-[var(--color-ink-soft)]">
+              No se puede deshacer.
+            </span>
             <Button
+              ref={confirmRef}
               variant="secondary"
               onClick={onDeactivate}
               disabled={pending}
-              aria-label={`Confirmar la baja del código ${invite.code}`}
+              aria-describedby={warningId}
+              aria-label={
+                pending
+                  ? `Dando de baja el código ${invite.code}`
+                  : `Confirmar baja del código ${invite.code}`
+              }
             >
               {pending ? "Dando de baja…" : "Confirmar baja"}
             </Button>
@@ -264,8 +319,10 @@ function InviteRow({
           </div>
         ) : (
           <Button
+            ref={triggerRef}
             variant="ghost"
             onClick={onAskConfirm}
+            disabled={busy}
             aria-label={`Dar de baja el código ${invite.code}`}
           >
             Dar de baja

@@ -18,6 +18,8 @@ const deactivate = vi.hoisted(() => ({
   variables: undefined as string | undefined,
 }));
 
+const BETA_ID = invitesFixture().items.find((invite) => invite.code === "BETA-UNSAM")?.id;
+
 vi.mock("../hooks/useInvites", () => ({
   useInvites: () => ({ data: invitesFixture(), isPending: false, isError: false }),
   useCreateInvite: () => ({ mutate: vi.fn(), isPending: false, isError: false, data: undefined }),
@@ -31,6 +33,8 @@ beforeEach(() => {
   deactivate.mutate.mockReset();
   deactivate.reset.mockReset();
   deactivate.isError = false;
+  deactivate.isPending = false;
+  deactivate.variables = undefined;
 });
 
 describe("InvitesScreen — baja de un código", () => {
@@ -41,14 +45,17 @@ describe("InvitesScreen — baja de un código", () => {
     await user.click(screen.getByRole("button", { name: "Dar de baja el código BETA-UNSAM" }));
     expect(deactivate.mutate).not.toHaveBeenCalled();
 
-    await user.click(
-      screen.getByRole("button", { name: "Confirmar la baja del código BETA-UNSAM" }),
-    );
-    const active = invitesFixture().items.find((invite) => invite.code === "BETA-UNSAM");
-    expect(deactivate.mutate).toHaveBeenCalledWith(active?.id, expect.anything());
+    // El nombre accesible contiene el texto visible (WCAG 2.5.3) y la advertencia
+    // queda atada al botón; el foco pasa a la confirmación.
+    const confirm = screen.getByRole("button", { name: "Confirmar baja del código BETA-UNSAM" });
+    expect(confirm).toHaveAccessibleDescription("No se puede deshacer.");
+    expect(confirm).toHaveFocus();
+
+    await user.click(confirm);
+    expect(deactivate.mutate).toHaveBeenCalledWith(BETA_ID, expect.anything());
   });
 
-  it("cancelar vuelve al botón de baja sin tocar nada", async () => {
+  it("cancelar vuelve al botón de baja, con el foco, sin tocar nada", async () => {
     const user = userEvent.setup();
     render(<InvitesScreen />);
 
@@ -56,17 +63,25 @@ describe("InvitesScreen — baja de un código", () => {
     await user.click(screen.getByRole("button", { name: "Cancelar" }));
 
     expect(deactivate.mutate).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("button", { name: "Dar de baja el código BETA-UNSAM" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dar de baja el código BETA-UNSAM" })).toHaveFocus();
   });
 
-  it("un error de la baja se muestra en una región aria-live", () => {
+  it("un error de la baja dice qué código falló, en una región aria-live", () => {
     deactivate.isError = true;
+    deactivate.variables = BETA_ID;
     render(<InvitesScreen />);
 
-    const message = screen.getByText("No pudimos dar de baja el código. Reintentá en un momento.");
+    const message = screen.getByText(
+      "No pudimos dar de baja el código BETA-UNSAM. Reintentá en un momento.",
+    );
     expect(message.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("mientras corre una baja, no se puede abrir otra", () => {
+    deactivate.isPending = true;
+    render(<InvitesScreen />);
+
+    expect(screen.getByRole("button", { name: "Dar de baja el código BETA-UNSAM" })).toBeDisabled();
   });
 
   it("un código ya dado de baja no ofrece el botón", () => {

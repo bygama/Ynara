@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "@/lib/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "subtle";
@@ -8,6 +8,8 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {
   fullWidth?: boolean;
   children: ReactNode;
   className?: string;
+  /** React 19: el `ref` llega como prop y va al `<button>` con el resto. */
+  ref?: Ref<HTMLButtonElement>;
 };
 
 /*
