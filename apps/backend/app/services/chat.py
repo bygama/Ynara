@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import IntegrityError
@@ -149,7 +149,9 @@ class ChatService:
         self._embedder = embedder
         self._reranker = reranker
 
-    async def run_turn(self, chat_session: ChatSession, body: ChatHttpRequest) -> ChatResponse:
+    async def run_turn(
+        self, chat_session: ChatSession, body: ChatHttpRequest, *, now: datetime | None = None
+    ) -> ChatResponse:
         """Ejecuta el trabajo transaccional de un turno y devuelve el ``ChatResponse`` crudo.
 
         Helper compartido por ``/chat`` y ``/chat/stream``: ambos hacen EXACTAMENTE el
@@ -167,6 +169,10 @@ class ChatService:
         registry real) sobre esta misma sesión, y el ``commit`` de abajo las persiste
         atómicas con el turno. Por eso NO se encola ``agent_turn_pass``: el efecto ya
         ocurrió y el modelo pudo confirmarlo en su respuesta ("listo, te agendé...").
+
+        ``now`` es el instante con el que el endpoint chequeó el tope diario: el uso del
+        turno se suma a ese mismo día aunque el turno termine pasada la medianoche. Sin
+        ``now``, se toma el instante actual.
 
         Returns:
             El ``ChatResponse`` crudo del router. NO arma ``ChatHttpResponse`` ni SSE.
@@ -236,11 +242,9 @@ class ChatService:
             # de abajo persiste las escrituras de tools + el turno atómicos.
             await savepoint.commit()
 
-        # El uso va FUERA del savepoint (un turno degradado también gastó) y antes del
-        # commit único, aunque no se persistan turnos.
-        await LlmUsageStore(self._session).record(
-            user_id=self._user_id, day=usage_day(datetime.now(UTC)), tally=usage
-        )
+        # El uso va FUERA del savepoint de las tools (un turno degradado también gastó) y
+        # antes del commit único, aunque no se persistan turnos.
+        await self._record_usage(usage, day=usage_day(now or datetime.now(UTC)))
 
         # Persistir los 2 turnos (user + modelo) ANTES del commit, en la MISMA
         # transacción que la ChatSession: turnos + sesión son atómicos por el commit único.
@@ -323,6 +327,22 @@ class ChatService:
         """
         user = await self._session.get(User, self._user_id)
         return user.time_zone if user is not None else APP_TIMEZONE
+
+    async def _record_usage(self, usage: UsageTally, *, day: date) -> None:
+        """Suma el uso del turno en un savepoint propio; si falla, el turno sigue.
+
+        El modelo ya respondió (y se pagó): un error de la base al sumar el uso (un
+        timeout esperando la fila de otro turno, un deadlock) no puede costar la respuesta
+        ni los turnos. Sin el savepoint, en Postgres la sentencia fallida abortaría toda
+        la transacción del turno. El log lleva solo el tipo de la excepción (regla #4).
+        """
+        try:
+            async with self._session.begin_nested():
+                await LlmUsageStore(self._session).record(
+                    user_id=self._user_id, day=day, tally=usage
+                )
+        except Exception as exc:
+            logger.warning("usage record failed: %s", type(exc).__name__)
 
     async def _load_history(self, chat_session: ChatSession) -> list[ChatMessage]:
         """Carga los últimos turnos previos de la sesión como historial para el modelo.

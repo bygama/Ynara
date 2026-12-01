@@ -3,8 +3,11 @@
 - ``/v1/chat`` y ``/v1/chat/stream`` responden 429 ``daily_limit_reached`` (con
   ``{"error", "detail"}`` y ``Retry-After`` hasta la medianoche) ANTES de resolver la
   sesión y de llamar al modelo, cuando el usuario ya llegó al tope.
+- ``over_daily_limit`` toma el lock consultivo del usuario antes de leer el uso; si otro
+  turno del mismo usuario no lo suelta a tiempo, el endpoint responde el 429 del rate-limit.
 - ``ChatService.run_turn`` le pasa a ``route()`` el cliente medido y suma el uso de
-  TODAS las llamadas del turno fuera del savepoint, también si el turno degrada.
+  TODAS las llamadas del turno fuera del savepoint de las tools, también si el turno
+  degrada, en un savepoint propio: si el registro falla, el turno se commitea igual.
 
 La DB es un stub; el chequeo contra Postgres de verdad y el upsert los cubren los tests
 de integración (``tests/services/test_usage_store.py``, ``tests/api/test_chat_usage.py``).
@@ -12,9 +15,10 @@ de integración (``tests/services/test_usage_store.py``, ``tests/api/test_chat_u
 
 from __future__ import annotations
 
+import logging
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, datetime
+from collections.abc import AsyncIterator, Generator, Iterator
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -22,6 +26,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 from httpx import ASGITransport
+from sqlalchemy.exc import OperationalError
 
 from app.api.v1._http import DAILY_LIMIT_CODE, DAILY_LIMIT_DETAIL
 from app.core.config import get_settings
@@ -36,7 +41,7 @@ from app.llm.schemas import ChatResponse, CompletionResult
 from app.llm.usage import MeteredClient, ModelUsage, UsageTally
 from app.main import app
 from app.schemas.chat import ChatHttpRequest
-from app.services.usage import over_daily_limit, usage_day
+from app.services.usage import DailyLimitCheck, TurnInProgressError, over_daily_limit, usage_day
 
 _PATHS = ("/v1/chat", "/v1/chat/stream")
 
@@ -55,7 +60,7 @@ def stubbed() -> Iterator[SimpleNamespace]:
     app.dependency_overrides[get_embedder] = lambda: FakeEmbeddingClient()
     app.dependency_overrides[get_reranker] = FakeReranker
     resolve = AsyncMock()
-    over = AsyncMock(return_value=True)
+    over = AsyncMock(return_value=DailyLimitCheck(reached=True, now=datetime.now(UTC)))
     try:
         with (
             patch("app.api.v1.chat.resolve_chat_session", resolve),
@@ -105,12 +110,44 @@ def test_daily_limit_message_is_spanish_and_has_no_internals() -> None:
     ("used", "expected"), [(0, False), (999, False), (1000, True), (5000, True)]
 )
 async def test_over_daily_limit_threshold(used: int, expected: bool) -> None:
+    statements: list[str] = []
+
+    async def _scalar(stmt: object) -> object:
+        statements.append(str(stmt))
+        return True if len(statements) == 1 else used
+
     session = MagicMock()
-    session.scalar = AsyncMock(return_value=used)
-    reached = await over_daily_limit(
-        session, user_id=uuid.uuid4(), limit=1000, now=datetime.now(UTC)
-    )
-    assert reached is expected
+    session.scalar = AsyncMock(side_effect=_scalar)
+    before = datetime.now(UTC)
+    check = await over_daily_limit(session, user_id=uuid.uuid4(), limit=1000)
+    assert check.reached is expected
+    assert check.now >= before
+    # El lock del usuario va antes de leer el uso (los turnos del mismo usuario en serie).
+    assert len(statements) == 2
+    assert "pg_try_advisory_xact_lock" in statements[0]
+    assert "llm_usage_daily" in statements[1]
+
+
+async def test_over_daily_limit_gives_up_when_the_lock_stays_taken() -> None:
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=False)
+    with pytest.raises(TurnInProgressError):
+        await over_daily_limit(session, user_id=uuid.uuid4(), limit=1000, wait_seconds=0.3)
+    # Reintentó (cada 0,2 s) y no leyó el uso.
+    assert 2 <= session.scalar.await_count <= 3
+
+
+@pytest.mark.parametrize("path", _PATHS)
+async def test_turn_in_progress_answers_the_rate_limit_429(
+    stubbed: SimpleNamespace, path: str
+) -> None:
+    stubbed.over.side_effect = TurnInProgressError
+    resp = await _post(path, uuid.uuid4())
+    assert resp.status_code == 429
+    assert resp.json() == {"detail": "demasiados intentos, intente mas tarde"}
+    assert int(resp.headers["Retry-After"]) == 5
+    stubbed.resolve.assert_not_awaited()
+    assert stubbed.llm.complete_calls == []
 
 
 # ---------- run_turn: registro del uso ----------
@@ -127,6 +164,41 @@ def _result(prompt: int, completion: int) -> CompletionResult:
     )
 
 
+# 23:59 del 30/11 en Buenos Aires (02:59 UTC del 1/12).
+_LATE_NIGHT = datetime(2026, 12, 1, 2, 59, tzinfo=UTC)
+
+
+class _Nested:
+    """``begin_nested()``: awaitable (savepoint de las tools) y context manager (el del uso)."""
+
+    def __init__(self, order: list[str]) -> None:
+        self._order = order
+        self.rollback = AsyncMock(side_effect=lambda: order.append("rollback"))
+        self.commit = AsyncMock()
+
+    def __await__(self) -> Generator[Any, None, _Nested]:
+        async def _self() -> _Nested:
+            return self
+
+        return _self().__await__()
+
+    async def __aenter__(self) -> _Nested:
+        self._order.append("usage-begin")
+        return self
+
+    async def __aexit__(self, exc_type: object, *_rest: object) -> bool:
+        self._order.append("usage-rollback" if exc_type else "usage-release")
+        return False
+
+
+def _db(order: list[str]) -> MagicMock:
+    db = MagicMock()
+    db.begin_nested = MagicMock(side_effect=lambda: _Nested(order))
+    db.get = AsyncMock(return_value=None)
+    db.commit = AsyncMock(side_effect=lambda: order.append("commit"))
+    return db
+
+
 async def test_run_turn_records_every_call_outside_the_savepoint_even_if_degraded() -> None:
     """Dos llamadas: la primera responde, la segunda falla y el turno degrada.
 
@@ -136,13 +208,7 @@ async def test_run_turn_records_every_call_outside_the_savepoint_even_if_degrade
     from app.services.chat import ChatService
 
     order: list[str] = []
-    savepoint = MagicMock()
-    savepoint.rollback = AsyncMock(side_effect=lambda: order.append("rollback"))
-    savepoint.commit = AsyncMock()
-    db = MagicMock()
-    db.begin_nested = AsyncMock(return_value=savepoint)
-    db.get = AsyncMock(return_value=None)
-    db.commit = AsyncMock(side_effect=lambda: order.append("commit"))
+    db = _db(order)
 
     llm = FakeLlmClient(models=frozenset({"agente"}))
     llm.queue_result(_result(300, 40))
@@ -178,14 +244,60 @@ async def test_run_turn_records_every_call_outside_the_savepoint_even_if_degrade
         resp = await service.run_turn(
             SimpleNamespace(id=uuid.uuid4()),  # type: ignore[arg-type]
             ChatHttpRequest(text="hola", mode=Mode.PRODUCTIVIDAD),
+            now=_LATE_NIGHT,
         )
 
     assert resp.finish_reason == "degraded"
     assert isinstance(seen["client"], MeteredClient)
-    assert order == ["rollback", "record", "commit"]
+    assert order == ["rollback", "usage-begin", "record", "usage-release", "commit"]
     assert seen["record"]["user_id"] == user_id
-    assert seen["record"]["day"] == usage_day(datetime.now(UTC))
+    # El día del ``now`` que chequeó el tope, no el de cuando termina el turno.
+    assert seen["record"]["day"] == usage_day(_LATE_NIGHT) == date(2026, 11, 30)
     tally: UsageTally = seen["record"]["tally"]
     assert tally.by_model() == {
         "org/agente": ModelUsage(prompt_tokens=300, completion_tokens=40, calls=1)
     }
+
+
+async def test_run_turn_survives_a_failed_usage_record(caplog: pytest.LogCaptureFixture) -> None:
+    """Si sumar el uso falla, se descarta solo su savepoint: el turno se persiste y commitea."""
+    from app.services.chat import ChatService
+
+    order: list[str] = []
+    db = _db(order)
+    llm = FakeLlmClient(models=frozenset({"conversacional"}))
+    llm.queue_result(_result(100, 20))
+
+    async def _fake_route(_req: object, **kwargs: Any) -> ChatResponse:
+        await kwargs["llm_client"].complete(model="conversacional", messages=[])
+        return ChatResponse(text="hola!", session_id="s", finish_reason="stop")
+
+    store = MagicMock()
+    store.record = AsyncMock(
+        side_effect=OperationalError("UPDATE llm_usage_daily", {}, Exception("secreto"))
+    )
+    turns_store = MagicMock()
+    turns_store.list_recent_for_session = AsyncMock(return_value=[])
+    persist = AsyncMock(side_effect=lambda *_a, **_k: order.append("persist") or 0)
+
+    service = ChatService(
+        db, uuid.uuid4(), llm_client=llm, embedder=MagicMock(), reranker=MagicMock()
+    )
+    with (
+        caplog.at_level(logging.WARNING, logger="app.services.chat"),
+        patch("app.services.chat.route", _fake_route),
+        patch("app.services.chat.LlmUsageStore", return_value=store),
+        patch("app.services.chat.ConversationTurnStore", return_value=turns_store),
+        patch.object(ChatService, "_persist_turns", persist),
+        patch("app.services.chat.consolidate_turn"),
+    ):
+        resp = await service.run_turn(
+            SimpleNamespace(id=uuid.uuid4()),  # type: ignore[arg-type]
+            ChatHttpRequest(text="hola", mode=Mode.VIDA),
+        )
+
+    assert resp.text == "hola!"
+    assert order == ["usage-begin", "usage-rollback", "persist", "commit"]
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.services.chat"]
+    assert messages == ["usage record failed: OperationalError"]
+    assert "secreto" not in caplog.text

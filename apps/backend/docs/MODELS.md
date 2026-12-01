@@ -485,7 +485,10 @@ tope diario del chat (`CHAT_DAILY_TOKEN_LIMIT`) y `GET /v1/admin/usage`. Modelo 
 `app/models/llm_usage.py` (`TimestampMixin`, sin `UUIDPKMixin`: PK compuesta). Agregada en
 la migración `20261130_1300_llm_usage_daily_table`. La escribe `ChatService.run_turn` al
 final de cada turno (también los degradados) con un `INSERT … ON CONFLICT DO UPDATE` que
-suma (`LlmUsageStore.record`, `app/services/usage.py`), en la transacción del turno.
+suma (`LlmUsageStore.record`, `app/services/usage.py`), en la transacción del turno y en
+un savepoint propio (si falla, el turno sigue sin ese uso). El chequeo del tope toma antes
+un lock consultivo de transacción por usuario (espera acotada a 5 s), así los turnos del
+mismo usuario van en serie.
 
 `day` es la fecha en `APP_TIMEZONE` (`America/Argentina/Buenos_Aires`), fija para todos:
 un huso editable por el usuario dejaría correr el corte del tope. Privacidad (regla #4):

@@ -49,9 +49,9 @@ docstring de ``chat_stream`` para el porque de retornar un ``StreamingResponse``
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import AsyncIterator
 from contextlib import suppress
-from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -81,7 +81,13 @@ from app.llm.crisis import detect_crisis
 from app.llm.schemas import ChatResponse
 from app.schemas.chat import Action, ChatHttpRequest, ChatHttpResponse
 from app.services.chat import ChatService, crisis_fallback
-from app.services.usage import over_daily_limit, seconds_until_next_day
+from app.services.usage import (
+    LOCK_WAIT_SECONDS,
+    DailyLimitCheck,
+    TurnInProgressError,
+    over_daily_limit,
+    seconds_until_next_day,
+)
 
 router = APIRouter()
 
@@ -112,17 +118,21 @@ _CLIENT_RESULT_LIST_LIMIT = 50
 _RESULT_LIST_KEYS = ("events", "tasks")
 
 
-async def _daily_limit_response(session: AsyncSession, user_id: UUID) -> JSONResponse | None:
-    """El 429 del tope diario de tokens si el usuario ya lo alcanzó; ``None`` si no.
+async def _check_daily_limit(session: AsyncSession, user_id: UUID) -> DailyLimitCheck:
+    """El chequeo del tope diario de tokens del usuario, con el lock de su turno tomado.
 
     Corre ANTES de resolver la sesión y de llamar al modelo. Lee Postgres (no Redis):
-    un tope de gasto no puede ser fail-open.
+    un tope de gasto no puede ser fail-open. El lock (``over_daily_limit``) dura hasta
+    el commit del turno: los turnos del mismo usuario quedan en serie. Si otro turno
+    del mismo usuario no lo suelta a tiempo, 429 del rate-limit (el cliente reintenta
+    tras ``Retry-After``). El ``now`` del resultado es el que recibe ``run_turn``.
     """
-    now = datetime.now(UTC)
-    limit = get_settings().chat_daily_token_limit
-    if not await over_daily_limit(session, user_id=user_id, limit=limit, now=now):
-        return None
-    return daily_limit_reached(seconds_until_next_day(now))
+    try:
+        return await over_daily_limit(
+            session, user_id=user_id, limit=get_settings().chat_daily_token_limit
+        )
+    except TurnInProgressError:
+        raise too_many_requests(math.ceil(LOCK_WAIT_SECONDS)) from None
 
 
 def _sanitize_result(result: object) -> dict[str, Any]:
@@ -197,12 +207,13 @@ async def _run_turn(
     tope (o con la base caída) tiene que recibir igual el protocolo.
     """
     if detect_crisis(body.text) is None:
-        if (limited := await _daily_limit_response(session, user_id)) is not None:
-            return limited
+        limit_check = await _check_daily_limit(session, user_id)
+        if limit_check.reached:
+            return daily_limit_reached(seconds_until_next_day(limit_check.now))
         chat_session = await resolve_chat_session(
             session, user_id=user_id, session_id=body.session_id, mode=body.mode
         )
-        return await service.run_turn(chat_session, body)
+        return await service.run_turn(chat_session, body, now=limit_check.now)
     try:
         chat_session = await resolve_chat_session(
             session,
