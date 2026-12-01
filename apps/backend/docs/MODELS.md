@@ -455,7 +455,7 @@ los crea, lista con su uso y da de baja (`/v1/admin/invite-codes`). Modelo en
 `20261130_1200_invite_codes_table`.
 
 Privacidad (regla #4): el `code` funciona como credencial de alta; no va a logs ni a
-`admin_audit.meta` (el alta y la baja dejan ahí solo `max_uses`/`uses`).
+`admin_audit.meta`. El alta deja ahí `{"max_uses", "expires": bool}` y la baja `{"uses", "max_uses"}`.
 
 | Columna | Tipo | Notas |
 |---|---|---|
