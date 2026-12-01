@@ -112,7 +112,7 @@ migrate-check:
 
 # ---------- Healthcheck pre-PR ----------
 
-doctor: ## Validaciones pre-PR (regla #1 a #5 + landmines). Exit 0 obligatorio antes de PR.
+doctor: ## Validaciones pre-PR (reglas #1 a #5 + gotchas). Exit 0 obligatorio antes de PR.
 	bash scripts/ynara-doctor.sh
 
 # ---------- Utilidades ----------

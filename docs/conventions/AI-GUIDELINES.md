@@ -1,6 +1,6 @@
 # AI-GUIDELINES.md — Reglas extendidas para IAs (y humanos)
 
-Las 10 reglas **no negociables** viven en `AGENTS.md`. Estas son 15
+Las reglas **no negociables** viven en `AGENTS.md`. Estas son 15
 reglas extendidas que sirven como guía operativa adicional.
 
 ## Estilo y tipos

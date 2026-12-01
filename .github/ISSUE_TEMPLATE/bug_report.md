@@ -46,7 +46,7 @@ para texto, attachment para visual.
 
 ## Reglas potencialmente involucradas
 
-<!-- Marcar si el bug toca alguna de las 10 reglas no negociables. -->
+<!-- Marcar si el bug toca alguna de las reglas no negociables. -->
 
 - [ ] Toca tablas sagradas — `semantic_memory` / `episodic_memory` / `procedural_memory` (regla #3)
 - [ ] Toca secrets, auth o JWT (regla #2)

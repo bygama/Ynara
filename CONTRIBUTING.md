@@ -16,7 +16,7 @@
 >   `git branch -D main` seguido de un push, etc.).
 >
 > Esta regla complementa la regla #1 de
-> [`AGENTS.md`](./AGENTS.md#las-10-reglas-no-negociables): los
+> [`AGENTS.md`](./AGENTS.md#reglas-no-negociables): los
 > cambios pasan por revisión, CI, traza explícita y posibilidad
 > de rollback antes de tocar producción. Branch protection en
 > GitHub la hace cumplir técnicamente; si la protection no está
@@ -167,13 +167,4 @@ Cualquier cambio que afecte:
 - el deploy o la topología de infra,
 
 requiere un **ADR nuevo** en `docs/architecture/adrs/` antes del PR de
-implementación. Ver `skills/adr-create/SKILL.md`.
-
-## Para IAs
-
-- Leer `AGENTS.md` **y este `CONTRIBUTING.md` completo** siempre
-  antes de empezar cualquier tarea — lectura obligatoria, no opcional.
-- Respetar las 10 reglas no negociables.
-- Pedir confirmación humana cuando aplica (regla #1).
-- Si hay un `TODO` o ambigüedad, preguntar — no inventar.
-- Tono rioplatense en chat, inglés solo en identificadores.
+implementación. Ver `.claude/skills/adr-create/SKILL.md`.

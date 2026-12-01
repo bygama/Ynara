@@ -1,6 +1,6 @@
 # apps/admin/AGENTS.md — Reglas y mapa del panel interno
 
-> Fuente canónica del repo: [`../../AGENTS.md`](../../AGENTS.md) (10 reglas no
+> Fuente canónica del repo: [`../../AGENTS.md`](../../AGENTS.md) (reglas no
 > negociables). Este archivo es el **contrato + mapa operativo** del panel de
 > administración: si vas a tocar `apps/admin`, leelo entero antes de editar.
 > Decisión arquitectónica que lo habilita: [ADR-017](../../docs/architecture/adrs/ADR-017-admin-app-observabilidad-control-plane.md).

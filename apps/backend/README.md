@@ -8,7 +8,7 @@ proveedores aprobados y solo para la inferencia (regla #4).
 
 ## Antes de tocar nada
 
-1. [`../../AGENTS.md`](../../AGENTS.md) — 10 reglas no negociables del repo.
+1. [`../../AGENTS.md`](../../AGENTS.md) — reglas no negociables del repo.
 2. [`./AGENTS.md`](./AGENTS.md) — **reglas + mapa operativo del backend** (gates, capa LLM, tests, playbooks). Lectura obligatoria.
 3. [`./docs/`](./docs/) — catálogos vivos (models, endpoints, tools, migraciones).
 

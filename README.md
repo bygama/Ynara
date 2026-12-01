@@ -270,58 +270,18 @@ ynara/
 │   ├── docker/              # docker-compose dev/prod + Dockerfile.backend
 │   └── prod/                # Redis con auth, proveedores de IA, Cloudflare Tunnel, backups (TODO)
 │
-├── skills/                  # 6 SKILL.md reutilizables
-│   ├── add-new-mode/        # agregar un modo al producto
-│   ├── add-llm-tool/        # agregar una tool al alias agente
-│   ├── add-memory-type/     # agregar una capa de memoria (proceso pesado)
-│   ├── adr-create/          # crear un ADR
-│   ├── create-ui-component/ # crear un componente UI
-│   └── pr-review/           # workflow de review de PR (/pr-review)
-│
 ├── scripts/                 # init, seed, reset-memory, export-user-data
 ├── tests/e2e/               # Playwright (TODO configurar)
 ├── .github/                 # workflows, CODEOWNERS, PR/issue templates
-├── .claude/                 # adapter de Claude Code (sin contenido propio)
+├── .claude/                 # skills y agents de Claude Code
 └── .omc/                    # local del dev (gitignored)
 ```
 
-**Golden rule**: `AGENTS.md` y `docs/` son fuente de verdad.
-`.claude/` es adapter — nunca contenido propio.
-
 ## Para agentes IA
 
-Si sos un agente IA (Claude Code, OpenAI Codex, Gemini Code Assist, Cursor,
-Copilot, etc.) trabajando en este repo:
-
-1. **Leer [`AGENTS.md`](./AGENTS.md)** — contrato del repo, 10 reglas no
-   negociables.
-2. **Si usás Claude Code, leer su adapter** — [`CLAUDE.md`](./CLAUDE.md).
-   Cualquier otra herramienta trabaja directo con `AGENTS.md`.
-3. **Leer el `AGENTS.md` del app que vayas a tocar** —
-   [`apps/web/AGENTS.md`](./apps/web/AGENTS.md),
-   [`apps/mobile/AGENTS.md`](./apps/mobile/AGENTS.md),
-   [`apps/backend/AGENTS.md`](./apps/backend/AGENTS.md).
-4. **Si es cambio arquitectónico**: leer los ADRs relevantes en
-   [`docs/architecture/adrs/`](./docs/architecture/adrs/).
-
-### Reglas duras (resumen, no negociables)
-
-- OK humano antes de `pnpm install`, `uv sync`, `git commit`, `git push`,
-  cambios en `.md` raíz, cambios en `ynara.config.json`, migraciones
-  Alembic.
-- Datos de usuario y proveedores de IA: nunca contenido ni PII en logs; la
-  IA se consume solo desde `apps/backend/app/llm/clients/providers/`, con
-  proveedores aprobados y solo para la inferencia (regla #4).
-- Cliente JavaScript de Supabase prohibido desde el frontend. Todo
-  acceso a datos pasa por la API de FastAPI.
-- Tablas `semantic_memory`, `episodic_memory`, `procedural_memory` son
-  sagradas: tests + 1 aprobación humana explícita para cualquier migración.
-- Conventional Commits en español imperativo:
-  `feat(web): agregar modo bienestar`,
-  `fix(backend): corregir extracción episódica`.
-
-Reglas completas: [`AGENTS.md`](./AGENTS.md). Reglas extendidas (15 más):
-[`docs/conventions/AI-GUIDELINES.md`](./docs/conventions/AI-GUIDELINES.md).
+Las reglas del repo están en [`AGENTS.md`](./AGENTS.md) (Claude Code lo carga desde
+[`CLAUDE.md`](./CLAUDE.md)); cada app tiene el suyo. Los procedimientos son skills en
+[`.claude/skills/`](./.claude/skills/).
 
 ## Fase MVP → V2
 
@@ -372,9 +332,9 @@ Identidad de marca: [`IDENTITY.md`](./IDENTITY.md).
 | Trabajar en frontend web | [`apps/web/README.md`](./apps/web/README.md) + [`apps/web/AGENTS.md`](./apps/web/AGENTS.md) |
 | Trabajar en mobile | [`apps/mobile/README.md`](./apps/mobile/README.md) + [`apps/mobile/EAS.md`](./apps/mobile/EAS.md) |
 | Trabajar en backend | [`apps/backend/README.md`](./apps/backend/README.md) + [`apps/backend/docs/`](./apps/backend/docs/) |
-| Agregar una tool al agente | [`skills/add-llm-tool/SKILL.md`](./skills/add-llm-tool/SKILL.md) |
-| Agregar un modo nuevo | [`skills/add-new-mode/SKILL.md`](./skills/add-new-mode/SKILL.md) |
-| Crear un ADR | [`skills/adr-create/SKILL.md`](./skills/adr-create/SKILL.md) |
+| Agregar una tool al agente | [`.claude/skills/add-llm-tool/SKILL.md`](./.claude/skills/add-llm-tool/SKILL.md) |
+| Agregar un modo nuevo | [`.claude/skills/add-new-mode/SKILL.md`](./.claude/skills/add-new-mode/SKILL.md) |
+| Crear un ADR | [`.claude/skills/adr-create/SKILL.md`](./.claude/skills/adr-create/SKILL.md) |
 | Crear migración Alembic | [`apps/backend/docs/MIGRATIONS.md`](./apps/backend/docs/MIGRATIONS.md) |
 | Deploy | [`docs/operations/DEPLOY.md`](./docs/operations/DEPLOY.md) + [`docs/operations/RUNBOOK.md`](./docs/operations/RUNBOOK.md) |
 | Entender la voz del producto | [`IDENTITY.md`](./IDENTITY.md) + [`docs/product/TONE-OF-VOICE.md`](./docs/product/TONE-OF-VOICE.md) |

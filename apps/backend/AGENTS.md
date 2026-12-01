@@ -1,6 +1,6 @@
 # apps/backend/AGENTS.md — Reglas y mapa del backend
 
-> Fuente canónica del repo: [`../../AGENTS.md`](../../AGENTS.md) (10 reglas
+> Fuente canónica del repo: [`../../AGENTS.md`](../../AGENTS.md) (reglas
 > no negociables). Este archivo es el **contrato + mapa operativo** del
 > backend: si vas a tocar `apps/backend`, leelo entero antes de editar.
 

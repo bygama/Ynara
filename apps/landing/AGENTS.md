@@ -1,6 +1,6 @@
 # apps/landing/AGENTS.md — Reglas del sitio institucional
 
-> Fuente canónica del repo: [`../../AGENTS.md`](../../AGENTS.md) (10 reglas
+> Fuente canónica del repo: [`../../AGENTS.md`](../../AGENTS.md) (reglas
 > no negociables). Acá solo reglas y mapa específicos de este app.
 
 ## 0. Qué es `apps/landing` (y qué NO es)
