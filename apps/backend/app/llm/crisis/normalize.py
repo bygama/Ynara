@@ -68,6 +68,8 @@ def normalize_for_crisis(text: str) -> str:
     # Sin caracteres invisibles (zero-width, guion blando): si no, «mata​rme»
     # quedaría partida en dos palabras.
     visible = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    # Letras y números de ancho completo a ASCII antes del leetspeak (NFKC).
+    visible = unicodedata.normalize("NFKC", visible)
     unleeted = _LEET_WORD.sub(lambda m: m.group(0).translate(_LEET), visible)
     marked = _PAST_THIRD.sub(lambda m: m.group(1) + "o3", unleeted)
     decomposed = unicodedata.normalize("NFKD", marked)

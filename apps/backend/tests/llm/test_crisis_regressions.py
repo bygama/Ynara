@@ -248,6 +248,9 @@ def test_second_review_everyday_phrases_do_not_trigger(text: str) -> None:
         ("4 pastillas", "4 pastillas"),
         ("cree que sí", "cree que si"),
         ("la calle del barrr", "la calle del bar"),
+        # «ll» y «rr» al final no se colapsan.
+        ("estudiarr", "estudiarr"),
+        ("me quiero \uff4d\uff14\uff54\uff14\uff52", "me quiero matar"),
     ],
 )
 def test_normalization_bypasses_are_closed(text: str, normalized: str) -> None:
@@ -316,13 +319,23 @@ def test_third_review_fixes_do_not_add_everyday_triggers(text: str) -> None:
         "me pegaron un grito",
         "me pegaron el faltazo",
         "mi jefe me pegó un grito",
-        "me tiro al mar",
+        "me tiro al mar a nadar",
         "me voy a tirar al río a nadar",
         "me voy a tirar un clavado al río",
         "terminé de tomar todas las pastillas del antibiótico",
         "me tomé 12 pastillas de vitamina C en el mes",
         "la serie 13 reasons why habla del suicidio",
         "tengo una soga en el auto",
+        # Review independiente de los arreglos.
+        "no aguanto la vida de oficina",
+        "no soporto mi vida laboral",
+        "ya escribí la carta, ahora la mando por mail",
+        "no tomé veneno, tranqui",
+        "para que el nene no tome lavandina",
+        "que el perro no trague veneno para ratas",
+        "ahorrás tiempo si clonás el repo",
+        "me voy a dar un tiro libre en el partido",
+        "quiero estar muerta de risa",
     ],
 )
 def test_third_review_everyday_phrases_do_not_trigger(text: str) -> None:
@@ -341,6 +354,17 @@ def test_third_review_everyday_phrases_do_not_trigger(text: str) -> None:
         ("me tomé 30 pastillas de rivotril", CrisisSignal.AGUDA),
         ("la serie habla del suicidio y pienso en hacerlo", CrisisSignal.SUICIDIO),
         ("tengo una soga para colgarme", CrisisSignal.SUICIDIO),
+        ("me quiero tirar al mar", CrisisSignal.SUICIDIO),
+        ("me voy a tirar al mar y no volver", CrisisSignal.SUICIDIO),
+        ("mi hijo habla del suicidio todo el tiempo", CrisisSignal.SUICIDIO),
+        ("tuvo una serie de intentos de suicidio", CrisisSignal.SUICIDIO),
+        ("me tomé 30 pastillas de antibiótico", CrisisSignal.AGUDA),
+        ("me tomé todas las pastillas del antibiótico", CrisisSignal.AGUDA),
+        ("quiero estar muerto de una vez", CrisisSignal.SUICIDIO),
+        ("no aguanto más mi vida", CrisisSignal.SUICIDIO),
+        ("ya escribí la carta. perdón a todos", CrisisSignal.SUICIDIO),
+        ("hoy tomé veneno", CrisisSignal.SUICIDIO),
+        ("me voy a dar un tiro de una vez", CrisisSignal.SUICIDIO),
     ],
 )
 def test_third_review_exclusions_keep_real_signals(text: str, signal: CrisisSignal) -> None:

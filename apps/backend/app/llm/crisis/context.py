@@ -54,9 +54,12 @@ _STUDY = re.compile(
     r"|informe|autor|autora|materia|catedra|tasas?|estadisticas?|prevencion|personaje"
     r"|pelicula|novela|documental|noticia|articulo|paper|investig\w*"
     r"|durkheim|camus|mito|filosofia|filosofo|obra|poema|poesia|cuento|teatro|disco"
-    r"|album|sociologia|psicologia|serie|series)\b"
-    r"|\b(?:sobre|acerca del?|trata del?|trata sobre|habla(?:n|ba)? (?:del?|sobre))"
-    r" (?:el |la |las |los )?(?=suicid|autoles)"
+    r"|album|sociologia|psicologia)\b"
+    r"|\b(?:sobre|acerca del?|trata del?|trata sobre) (?:el |la |las |los )?(?=suicid|autoles)"
+    # «La serie habla del suicidio» sí; «mi hijo habla del suicidio» o «una serie de
+    # intentos de suicidio» no.
+    r"|\b(?:serie|series|peli|cancion|capitulo)\b(?: \w+){0,5} (?:habla|trata)(?:n|ba)?"
+    r" (?:del?|sobre) (?:el |la )?(?=suicid|autoles)"
 )
 _OWN = re.compile(
     r"\b(?:pienso|pense|pensando|pensamientos|quiero|quisiera|ganas|idea|ideas|intente"
