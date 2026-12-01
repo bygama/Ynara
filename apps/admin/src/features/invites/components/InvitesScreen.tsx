@@ -133,6 +133,8 @@ function CreateInviteForm() {
 function InvitesTable() {
   const { data, isPending, isError } = useInvites();
   const deactivate = useDeactivateInvite();
+  // La baja no tiene vuelta atrás desde el panel: se confirma en la misma fila.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   if (isPending) {
     return <p className="text-body-sm text-[var(--color-ink-soft)]">Cargando códigos…</p>;
@@ -153,41 +155,58 @@ function InvitesTable() {
   }
 
   return (
-    <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)]">
-      <table className="w-full text-left text-body-sm">
-        <thead className="text-caption text-[var(--color-ink-soft)]">
-          <tr className="border-b border-[var(--color-border)]">
-            <th scope="col" className="px-4 py-3 font-normal">
-              Código
-            </th>
-            <th scope="col" className="px-4 py-3 font-normal">
-              Uso
-            </th>
-            <th scope="col" className="px-4 py-3 font-normal">
-              Estado
-            </th>
-            <th scope="col" className="px-4 py-3 font-normal">
-              Vence
-            </th>
-            <th scope="col" className="px-4 py-3 font-normal">
-              Creado
-            </th>
-            <th scope="col" className="px-4 py-3 font-normal">
-              <span className="sr-only">Acciones</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.items.map((invite) => (
-            <InviteRow
-              key={invite.id}
-              invite={invite}
-              pending={deactivate.isPending && deactivate.variables === invite.id}
-              onDeactivate={() => deactivate.mutate(invite.id)}
-            />
-          ))}
-        </tbody>
-      </table>
+    <div className="flex flex-col gap-3">
+      <div aria-live="polite" className="text-body-sm">
+        {deactivate.isError ? (
+          <p className="text-[var(--color-error)]">
+            No pudimos dar de baja el código. Reintentá en un momento.
+          </p>
+        ) : null}
+      </div>
+      <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)]">
+        <table className="w-full text-left text-body-sm">
+          <thead className="text-caption text-[var(--color-ink-soft)]">
+            <tr className="border-b border-[var(--color-border)]">
+              <th scope="col" className="px-4 py-3 font-normal">
+                Código
+              </th>
+              <th scope="col" className="px-4 py-3 font-normal">
+                Uso
+              </th>
+              <th scope="col" className="px-4 py-3 font-normal">
+                Estado
+              </th>
+              <th scope="col" className="px-4 py-3 font-normal">
+                Vence
+              </th>
+              <th scope="col" className="px-4 py-3 font-normal">
+                Creado
+              </th>
+              <th scope="col" className="px-4 py-3 font-normal">
+                <span className="sr-only">Acciones</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map((invite) => (
+              <InviteRow
+                key={invite.id}
+                invite={invite}
+                pending={deactivate.isPending && deactivate.variables === invite.id}
+                confirming={confirmingId === invite.id}
+                onAskConfirm={() => {
+                  deactivate.reset();
+                  setConfirmingId(invite.id);
+                }}
+                onCancel={() => setConfirmingId(null)}
+                onDeactivate={() =>
+                  deactivate.mutate(invite.id, { onSettled: () => setConfirmingId(null) })
+                }
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -195,10 +214,16 @@ function InvitesTable() {
 function InviteRow({
   invite,
   pending,
+  confirming,
+  onAskConfirm,
+  onCancel,
   onDeactivate,
 }: {
   invite: InviteCodeOutT;
   pending: boolean;
+  confirming: boolean;
+  onAskConfirm: () => void;
+  onCancel: () => void;
   onDeactivate: () => void;
 }) {
   return (
@@ -222,11 +247,30 @@ function InviteRow({
         {DATE_FORMAT.format(new Date(invite.created_at))}
       </td>
       <td className="px-4 py-3 text-right">
-        {invite.is_active ? (
-          <Button variant="ghost" onClick={onDeactivate} disabled={pending}>
-            {pending ? "Dando de baja…" : "Dar de baja"}
+        {!invite.is_active ? null : confirming ? (
+          <div className="flex items-center justify-end gap-2">
+            <span className="text-caption text-[var(--color-ink-soft)]">No se puede deshacer.</span>
+            <Button
+              variant="secondary"
+              onClick={onDeactivate}
+              disabled={pending}
+              aria-label={`Confirmar la baja del código ${invite.code}`}
+            >
+              {pending ? "Dando de baja…" : "Confirmar baja"}
+            </Button>
+            <Button variant="ghost" onClick={onCancel} disabled={pending}>
+              Cancelar
+            </Button>
+          </div>
+        ) : (
+          <Button
+            variant="ghost"
+            onClick={onAskConfirm}
+            aria-label={`Dar de baja el código ${invite.code}`}
+          >
+            Dar de baja
           </Button>
-        ) : null}
+        )}
       </td>
     </tr>
   );
