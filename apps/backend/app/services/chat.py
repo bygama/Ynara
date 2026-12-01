@@ -291,7 +291,7 @@ class ChatService:
             finish_reason="stop",
         )
         try:
-            if await self._persist_turns(chat_session, body=body, resp=resp) is None:
+            if await self._persist_turns(chat_session, body=body, resp=resp, log=False) is None:
                 raise _TurnNotPersistedError
             await self._session.commit()
         except Exception:
@@ -348,7 +348,12 @@ class ChatService:
         ]
 
     async def _persist_turns(
-        self, chat_session: ChatSession, *, body: ChatHttpRequest, resp: ChatResponse
+        self,
+        chat_session: ChatSession,
+        *,
+        body: ChatHttpRequest,
+        resp: ChatResponse,
+        log: bool = True,
     ) -> int | None:
         """Persiste el turno USER + el del MODELO (cifrados per-user) en la sesión actual.
 
@@ -406,7 +411,8 @@ class ChatService:
             except IntegrityError:
                 # Colisión de ``seq`` con un turno concurrente (TOCTOU). El ``async with``
                 # ya revirtió el savepoint; reintentar con ``next_seq`` fresco.
-                if attempt + 1 >= _PERSIST_MAX_ATTEMPTS:
+                # ``log=False`` en el turno de crisis: ni este aviso sale (ADR-030 D7).
+                if attempt + 1 >= _PERSIST_MAX_ATTEMPTS and log:
                     logger.warning(
                         "persist_turns: colisión de seq tras %d intentos; turno no "
                         "persistido (sin datos de usuario)",

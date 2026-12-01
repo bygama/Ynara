@@ -244,21 +244,24 @@ async def test_crisis_answers_even_if_resolving_the_session_fails(endpoint: str)
         HTTPException(status_code=409, detail="no se puede cambiar de modo"),
     ],
 )
-async def test_crisis_answers_instead_of_a_404_or_409(error: HTTPException) -> None:
+@pytest.mark.parametrize("endpoint", ["/v1/chat", "/v1/chat/stream"])
+async def test_crisis_answers_instead_of_a_404_or_409(endpoint: str, error: HTTPException) -> None:
     """Sin ``session_id`` del cliente, el fallback inventa uno (no queda guardado)."""
     resp, _, _ = await _post_with_failing_resolve(
-        "/v1/chat", {"text": "me quiero matar", "mode": "vida"}, error
+        endpoint, {"text": "me quiero matar", "mode": "vida"}, error
     )
 
     assert resp.status_code == 200
-    assert resp.json()["text"] == CRISIS_RESPONSE
-    assert uuid.UUID(resp.json()["session_id"])
+    text, session_id = _crisis_text(resp, endpoint)
+    assert text == CRISIS_RESPONSE
+    assert uuid.UUID(session_id)
 
 
-async def test_without_a_signal_a_failing_resolve_still_errors() -> None:
+@pytest.mark.parametrize("endpoint", ["/v1/chat", "/v1/chat/stream"])
+async def test_without_a_signal_a_failing_resolve_still_errors(endpoint: str) -> None:
     """El camino de siempre no cambia: sin señal, el 409 llega al cliente."""
     resp, _, _ = await _post_with_failing_resolve(
-        "/v1/chat",
+        endpoint,
         {"text": "hola", "mode": "vida"},
         HTTPException(status_code=409, detail="no se puede cambiar de modo"),
     )
