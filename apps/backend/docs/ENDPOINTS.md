@@ -262,8 +262,10 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
 - **Tope diario de tokens**: por `user_id`, `CHAT_DAILY_TOKEN_LIMIT` (200000) tokens del
   modelo por día (entrada + salida de todas las llamadas de sus turnos, los degradados
   incluidos), con el día cortado en `America/Argentina/Buenos_Aires`. Se chequea en
-  `/chat` y `/chat/stream` después del rate limit y **antes** de resolver la sesión y de
-  llamar al modelo; al llegar responde **429** con
+  `/chat` y `/chat/stream` después del rate limit y del detector de crisis, y **antes** de
+  resolver la sesión y de llamar al modelo. Con señal de crisis **no** se consulta: el
+  turno de crisis no llama al modelo, y una persona en crisis que llegó al tope (o con la
+  base caída) recibe igual el protocolo. Sin señal, al llegar responde **429** con
   `{ "error": "daily_limit_reached", "detail": "<texto en español>" }` (la forma
   `ApiErrorBody` que lee el front, no el `{ detail }` del rate limit) y `Retry-After`
   con los segundos hasta la medianoche. En el stream es un 429 HTTP, no un evento
