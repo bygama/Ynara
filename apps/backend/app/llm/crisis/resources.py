@@ -56,9 +56,10 @@ _NUMBER = re.compile(r"\+?\(?\d(?:[\d().-]| (?=\d))*\d")
 # El 135 cuenta solo si lo presenta un llamado, una línea o el CAS: «leí 135 páginas»
 # no. El nombre del CAS va con cualquier cosa en el medio (el horario tiene dígitos).
 _FREE_LINE = re.compile(
-    rf"(?:\bal|\bl[ií]nea|\bllam\w*|\bmarc\w*|\bcomunic\w*)\D{{0,30}}\b{CAS_LINE_FREE}\b"
+    rf"(?:\bal|\bl[ií]nea|\bllam\w*|\bmarc(?:á|a (?:al|el))\b|\bcomunica(?:te|rte)\b)\D{{0,30}}"
+    rf"\b{CAS_LINE_FREE}\b"
     rf"|{re.escape(CAS_NAME)}.{{0,60}}?\b{CAS_LINE_FREE}\b"
-    rf"|\b{CAS_LINE_FREE} \(?gratu?i",
+    rf"|\b{CAS_LINE_FREE} \(gratu?i",
     re.I | re.S,
 )
 

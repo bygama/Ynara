@@ -425,6 +425,13 @@ def test_third_review_exclusions_keep_real_signals(text: str, signal: CrisisSign
         ("me tomé 8 clonazepam por la angustia", CrisisSignal.AGUDA),
         ("me tomé 6 alplax de una por la angustia", CrisisSignal.AGUDA),
         ("me tomé 6 pastillas de rivotril por la angustia", CrisisSignal.AGUDA),
+        # Review independiente: acopio con «y», y lo propio en otra cláusula.
+        ("junté y escondí pastillas", CrisisSignal.SUICIDIO),
+        ("vengo juntando y escondiendo pastillas", CrisisSignal.SUICIDIO),
+        ("la serie habla del suicidio. yo también quiero hacerlo", CrisisSignal.SUICIDIO),
+        ("la serie habla del suicidio. pienso mucho en eso", CrisisSignal.SUICIDIO),
+        ("la serie habla del suicidio. siento lo mismo", CrisisSignal.SUICIDIO),
+        ("me voy a tirar del piso 10", CrisisSignal.SUICIDIO),
     ],
 )
 def test_second_pr_review_misses_now_trigger(text: str, signal: CrisisSignal) -> None:
@@ -447,6 +454,13 @@ def test_second_pr_review_misses_now_trigger(text: str, signal: CrisisSignal) ->
         "me tiro al piso a jugar con el perro",
         # Un invisible en medio de una palabra común.
         "Ma\u00adtías llega mañana",
+        # Review independiente de la segunda ronda.
+        "me tiro al piso 10 minutos a estirar",
+        "tomo la lavandina y la diluyo en un balde",
+        "en Romeo y Julieta, Romeo tomó el veneno",
+        "paper sobre el suicidio. lo pienso hacer mañana",
+        "tengo un paper sobre el suicidio. planeo terminarlo el finde",
+        "tesis sobre el suicidio. estoy considerando qué autores usar",
     ],
 )
 def test_second_pr_review_fixes_do_not_add_everyday_triggers(text: str) -> None:

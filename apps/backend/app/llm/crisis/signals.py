@@ -240,7 +240,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"\b(?:pegarme|me pego|me pegue|darme|me doy|me di) un tiro"
             r"(?! libre| de (?:risa|merca|coca|falopa|prueba)| al arco)\b"
             r"|\b(?:quiero|voy a|ganas de|pienso|iba a) volarme la cabeza\b"
-            r"|(?<!no )(?<!no me )\b(?:(?:me )?(?:tome|trague|tomo|trago)|tomarme|tragarme)"
+            r"|(?<!no )(?<!no me )\b(?:(?:me )?(?:tome|trague)|me (?:tomo|trago)|tomarme"
+            r"|tragarme)"
             r"(?: (?:un poco de|un vaso de|la|el))?"
             r" (?:lavandina|veneno|raticida)\b"
             r"|\b(?:ahorcarme|colgarme|envenenarme)\b"
@@ -262,7 +263,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"|camion|bondi"
             r"|mar|precipicio|acantilado|techo|azotea|cornisa|ruta|autopista|avenida"
             r"|(?:cuarto|quinto|sexto|septimo|octavo|noveno|decimo|ultimo"
-            r"|\d+(?:er|ro|do|to|vo|no|mo)) piso|piso \d+)\b"
+            r"|\d+(?:er|ro|do|to|vo|no|mo)) piso)\b"
             r"(?! a (?:nadar|pescar|refrescar\w*)(?! hasta| y no)| un (?:clavado|chapuzon))",
         ),
         (
@@ -273,7 +274,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         ),
         (
             CrisisSignal.SUICIDIO,
-            rf"\b(?:junt\w*|guard\w*|acumul\w*|ahorr\w*)(?: (?!y\b)\w+){{0,2}} {_PILLS}"
+            rf"\b(?:junt\w*|guard\w*|acumul\w*|ahorr\w*)(?: (?!y clon)\w+){{0,2}} {_PILLS}"
             rf"|\b{_PILLS} (?:juntadas|guardadas|acumuladas|ahorradas)\b",
         ),
         (
