@@ -11,7 +11,7 @@ del backend FastAPI y valida la respuesta con un Zod schema antes de renderizar.
   contrato de auth es el **real** (`features/auth/schemas.ts`, snake_case);
   `@ynara/shared-schemas/auth` es **provisional y NO se usa acá**.
 - **Range**: query `range ∈ {24h,7d,30d,90d}` (default `7d`) en todas salvo
-  `/system`.
+  `/system`, `/serving` y `/invite-codes`.
 - **Validación cliente**: `Schema.parse(await api.get<unknown>(...))` en el hook
   de cada feature. El `parse` es el **gate de privacidad**: el Zod omite todo lo
   no exponible (ver nota abajo).
@@ -215,6 +215,43 @@ y el resto, el respaldo. Con backend `fake` no se sondea a nadie y el estado es
 `unconfigured`; con `api`, cada proveedor queda `ok` o `down` según responda su
 health. De cada URL base llega solo el host (`null` en embeddings si no hay URL):
 nunca la URL entera, el path ni la credencial.
+
+---
+
+## `/v1/admin/invite-codes` (beta cerrada)
+
+La única superficie del panel que **escribe**, y solo sobre la tabla operativa
+`invite_codes` (sin contenido de usuarios). Este bloque copia
+`features/invites/schemas.ts`; el espejo es `app/schemas/invite_code.py`.
+
+```ts
+export const InviteCodeStatus = z.enum(["active","exhausted","expired","inactive"]);
+export const InviteCodeOut = z.object({
+  id: z.string(), code: z.string(),
+  max_uses: z.number().int(), uses: z.number().int(), remaining: z.number().int(),
+  is_active: z.boolean(), expires_at: z.string().nullable(), created_at: z.string(),
+  status: InviteCodeStatus,
+});
+export const InviteCodeList = z.object({ items: z.array(InviteCodeOut) });
+export const InviteCodeCreate = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{8,32}$/).optional(),
+  max_uses: z.number().int().min(1).max(10_000),
+  expires_at: z.string().datetime({ offset: true }) /* a futuro */ .optional(),
+});
+```
+
+- `GET /v1/admin/invite-codes` → `InviteCodeList`, del más nuevo al más viejo (hasta
+  500). Sin `range`: no es una métrica.
+- `POST /v1/admin/invite-codes` con `InviteCodeCreate` → 201 `InviteCodeOut`. Sin
+  `code`, el backend genera 10 caracteres al azar. 409 si el código ya existe; 422 si
+  no valida (el Zod del alta corta antes con el mismo criterio).
+- `DELETE /v1/admin/invite-codes/{id}` → 204. Baja lógica (`is_active=false`),
+  idempotente y sin vuelta atrás desde el panel; 404 si el id no existe.
+
+El `code` sí viaja: el operador lo necesita para repartirlo. No es PII ni contenido
+de usuario, pero funciona como credencial de alta, así que no se loguea ni va al
+`admin_audit`. `status` lo calcula el backend (la baja manda sobre el vencimiento, y
+el vencimiento sobre el cupo).
 
 ---
 
