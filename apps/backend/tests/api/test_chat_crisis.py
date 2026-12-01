@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from httpx import ASGITransport
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
@@ -187,6 +188,81 @@ async def test_crisis_answers_even_if_the_db_fails(endpoint: str) -> None:
         assert resp.json()["session_id"] == expected_id
     else:
         _check_stream(resp.text, session_id=expected_id)
+
+
+async def _post_with_failing_resolve(
+    endpoint: str, body: dict[str, object], error: Exception
+) -> tuple[httpx.Response, MagicMock, FakeLlmClient]:
+    session = _session()
+    session.rollback = AsyncMock()
+    llm = _fake_llm()
+    embedder = MagicMock()
+
+    async def _override_db() -> AsyncIterator[MagicMock]:
+        yield session
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_llm_client] = lambda: llm
+    app.dependency_overrides[get_embedder] = lambda: embedder
+    app.dependency_overrides[get_reranker] = FakeReranker
+    try:
+        with patch("app.api.v1.chat.resolve_chat_session", new=AsyncMock(side_effect=error)):
+            async with _client() as client:
+                resp = await client.post(endpoint, json=body, headers=_bearer(uuid.uuid4()))
+    finally:
+        app.dependency_overrides.clear()
+    return resp, session, llm
+
+
+def _crisis_text(resp: httpx.Response, endpoint: str) -> tuple[str, str]:
+    if endpoint == "/v1/chat":
+        return resp.json()["text"], resp.json()["session_id"]
+    events = _parse_sse(resp.text)
+    return "".join(_deltas(events)), events[-1][1]["session_id"]
+
+
+@pytest.mark.parametrize("endpoint", ["/v1/chat", "/v1/chat/stream"])
+async def test_crisis_answers_even_if_resolving_the_session_fails(endpoint: str) -> None:
+    """La base cae antes del turno: el detector corre antes y las líneas salen igual."""
+    session_id = uuid.uuid4()
+    resp, session, llm = await _post_with_failing_resolve(
+        endpoint,
+        {"text": "me quiero matar", "mode": "vida", "session_id": str(session_id)},
+        OperationalError("select", {}, Exception("base caída")),
+    )
+
+    assert resp.status_code == 200
+    assert _crisis_text(resp, endpoint) == (CRISIS_RESPONSE, str(session_id))
+    session.rollback.assert_awaited_once()
+    assert llm.complete_calls == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        HTTPException(status_code=404, detail="sesion no encontrada"),
+        HTTPException(status_code=409, detail="no se puede cambiar de modo"),
+    ],
+)
+async def test_crisis_answers_instead_of_a_404_or_409(error: HTTPException) -> None:
+    """Sin ``session_id`` del cliente, el fallback inventa uno (no queda guardado)."""
+    resp, _, _ = await _post_with_failing_resolve(
+        "/v1/chat", {"text": "me quiero matar", "mode": "vida"}, error
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["text"] == CRISIS_RESPONSE
+    assert uuid.UUID(resp.json()["session_id"])
+
+
+async def test_without_a_signal_a_failing_resolve_still_errors() -> None:
+    """El camino de siempre no cambia: sin señal, el 409 llega al cliente."""
+    resp, _, _ = await _post_with_failing_resolve(
+        "/v1/chat",
+        {"text": "hola", "mode": "vida"},
+        HTTPException(status_code=409, detail="no se puede cambiar de modo"),
+    )
+    assert resp.status_code == 409
 
 
 # ---------------------------------------------------------------------------

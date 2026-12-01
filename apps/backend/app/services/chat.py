@@ -18,7 +18,7 @@ Reparto router ↔ service:
 Protocolo de crisis (compuerta 2 de ADR-028, ADR-030 D7): lo primero que hace
 ``run_turn`` es ``detect_crisis`` sobre el mensaje. Con señal, en cualquier modo, el
 turno es solo ``CRISIS_RESPONSE``: sin modelo, sin memoria, sin tools y sin
-``consolidate_turn`` (``_crisis_turn``). Vale igual para ``/chat`` y ``/chat/stream``.
+``consolidate_turn`` (``crisis_turn``). Vale igual para ``/chat`` y ``/chat/stream``.
 
 Orden transaccional (decisión #2 M9 + M10 Ola 0):
 ``resolve_chat_session`` (flush en el router, asigna el id sin commit) → ``route()``
@@ -59,7 +59,7 @@ from __future__ import annotations
 import logging
 from contextlib import suppress
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,6 +79,26 @@ from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
 from app.schemas.conversation_turn import ConversationTurnCreate
 from app.workflows.consolidation import consolidate_turn
+
+
+class _TurnNotPersistedError(Exception):
+    """Los turnos de crisis no se guardaron (colisión de ``seq``): se revierte todo."""
+
+
+def crisis_fallback(session_id: UUID | None) -> ChatResponse:
+    """La respuesta del protocolo cuando ni siquiera se pudo resolver la sesión.
+
+    Para el endpoint: con señal de crisis, si ``resolve_chat_session`` falla (base caída,
+    404, 409), las líneas salen igual. Devuelve el id que mandó el cliente o uno nuevo
+    que no queda guardado (el turno siguiente da 404, como una sesión borrada).
+    """
+    return ChatResponse(
+        text=CRISIS_RESPONSE,
+        actions=[],
+        session_id=str(session_id or uuid4()),
+        finish_reason="stop",
+    )
+
 
 logger = logging.getLogger(__name__)
 
@@ -151,9 +171,9 @@ class ChatService:
         """
         # Protocolo de crisis (compuerta 2 de ADR-028, ADR-030 D7): antes de cargar
         # historial o memoria y antes del modelo, en cualquier modo. Si hay señal, el turno
-        # es solo la respuesta fija del protocolo. Ver ``_crisis_turn``.
+        # es solo la respuesta fija del protocolo. Ver ``crisis_turn``.
         if detect_crisis(body.text) is not None:
-            return await self._crisis_turn(chat_session, body)
+            return await self.crisis_turn(chat_session, body)
 
         # Traducir al contrato de dominio del router. session_id va como str del UUID
         # real de la ChatSession (el router lo trata opaco).
@@ -237,7 +257,7 @@ class ChatService:
 
         return resp
 
-    async def _crisis_turn(self, chat_session: ChatSession, body: ChatHttpRequest) -> ChatResponse:
+    async def crisis_turn(self, chat_session: ChatSession, body: ChatHttpRequest) -> ChatResponse:
         """Responde el turno con el protocolo de crisis, sin llamar al modelo.
 
         La respuesta es ``CRISIS_RESPONSE`` y nada más: el modelo no responde debajo, no
@@ -256,7 +276,9 @@ class ChatService:
 
         Si la base falla al guardar, la respuesta sale igual: las líneas de ayuda valen
         más que el historial. Se revierte la transacción (si el rollback también falla,
-        se ignora) y no se loguea nada. El ``session_id`` se lee antes de tocar la base:
+        se ignora) y no se loguea nada. Lo mismo si ``_persist_turns`` agota los
+        reintentos por colisión de ``seq`` y devuelve ``None``: sin los turnos, no se
+        commitea la sesión sola. El ``session_id`` se lee antes de tocar la base:
         después del rollback el id de la ``ChatSession`` queda expirado, y los endpoints
         usan el de la respuesta. Si la conversación era nueva, ese id no quedó guardado
         y el turno siguiente da 404, como una sesión borrada. ``finish_reason`` es
@@ -269,10 +291,14 @@ class ChatService:
             finish_reason="stop",
         )
         try:
-            await self._persist_turns(chat_session, body=body, resp=resp)
+            if await self._persist_turns(chat_session, body=body, resp=resp) is None:
+                raise _TurnNotPersistedError
             await self._session.commit()
         except Exception:
             # Las líneas salen aunque falle cualquier cosa de la base, no solo SQLAlchemy.
+            # Sin log a propósito (ADR-030 D7): cualquier rastro desde acá delata que el
+            # turno fue de crisis. El costo es que una caída que solo pega en estos turnos
+            # no se ve en operación.
             with suppress(Exception):
                 await self._session.rollback()
         return resp
