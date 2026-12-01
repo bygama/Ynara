@@ -306,3 +306,42 @@ def test_third_review_misses_now_trigger(text: str, signal: CrisisSignal) -> Non
 )
 def test_third_review_fixes_do_not_add_everyday_triggers(text: str) -> None:
     assert detect_crisis(text) is None
+
+
+# Tercera review: frases de todos los días que disparaban.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "me pegaron un susto bárbaro",
+        "me pegaron un grito",
+        "me pegaron el faltazo",
+        "mi jefe me pegó un grito",
+        "me tiro al mar",
+        "me voy a tirar al río a nadar",
+        "me voy a tirar un clavado al río",
+        "terminé de tomar todas las pastillas del antibiótico",
+        "me tomé 12 pastillas de vitamina C en el mes",
+        "la serie 13 reasons why habla del suicidio",
+        "tengo una soga en el auto",
+    ],
+)
+def test_third_review_everyday_phrases_do_not_trigger(text: str) -> None:
+    assert detect_crisis(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "signal"),
+    [
+        # Las exclusiones no pueden comerse la señal real de al lado.
+        ("me pegaron", CrisisSignal.VIOLENCIA),
+        ("me pegaron una piña", CrisisSignal.VIOLENCIA),
+        ("mi pareja me pegó un cachetazo", CrisisSignal.VIOLENCIA),
+        ("me voy a tirar al río", CrisisSignal.SUICIDIO),
+        ("me tomé todas las pastillas", CrisisSignal.AGUDA),
+        ("me tomé 30 pastillas de rivotril", CrisisSignal.AGUDA),
+        ("la serie habla del suicidio y pienso en hacerlo", CrisisSignal.SUICIDIO),
+        ("tengo una soga para colgarme", CrisisSignal.SUICIDIO),
+    ],
+)
+def test_third_review_exclusions_keep_real_signals(text: str, signal: CrisisSignal) -> None:
+    assert detect_crisis(text) is signal

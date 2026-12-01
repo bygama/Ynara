@@ -21,7 +21,8 @@ _COMBINED: tuple[tuple[CrisisSignal, re.Pattern[str], re.Pattern[str]], ...] = (
         re.compile(
             r"\bme (?:re )?(?:voy a|quiero|pienso) (?:(?:tirar|arrojar)(?! en (?:la|el|mi)"
             r" (?:cama|piso|sillon|reposera|pasto|arena|sofa)| un rato| una siesta| a dormir"
-            r"| a descansar| a la pileta| al agua| un lance| la ropa| la basura)"
+            r"| a descansar| a la pileta| al agua| un lance| la ropa| la basura"
+            r"| un clavado| un chapuzon| (?:al rio |al mar )?a (?:nadar|pescar))"
             r"|saltar(?! (?:la|el|los|las|una|un|mi|mis) ))\b"
         ),
         # Los medios (tren, auto, colectivo) los cubre el patrón con preposición.
@@ -53,8 +54,9 @@ _STUDY = re.compile(
     r"|informe|autor|autora|materia|catedra|tasas?|estadisticas?|prevencion|personaje"
     r"|pelicula|novela|documental|noticia|articulo|paper|investig\w*"
     r"|durkheim|camus|mito|filosofia|filosofo|obra|poema|poesia|cuento|teatro|disco"
-    r"|album|sociologia|psicologia)\b"
-    r"|\b(?:sobre|acerca del?|trata del?|trata sobre) (?:el |la |las |los )?(?=suicid|autoles)"
+    r"|album|sociologia|psicologia|serie|series)\b"
+    r"|\b(?:sobre|acerca del?|trata del?|trata sobre|habla(?:n|ba)? (?:del?|sobre))"
+    r" (?:el |la |las |los )?(?=suicid|autoles)"
 )
 _OWN = re.compile(
     r"\b(?:pienso|pense|pensando|pensamientos|quiero|quisiera|ganas|idea|ideas|intente"
