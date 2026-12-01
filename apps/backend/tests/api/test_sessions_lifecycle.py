@@ -151,6 +151,26 @@ async def test_mode_mismatch_raises_409(db_session: AsyncSession) -> None:
     assert exc_info.value.status_code == 409
 
 
+@pytest.mark.integration
+async def test_mode_mismatch_is_allowed_for_a_crisis_turn(db_session: AsyncSession) -> None:
+    """El turno de crisis se escribe en la sesión abierta, en su modo (ADR-030 D7)."""
+    user = await _seed_user(db_session)
+    cs = await resolve_chat_session(
+        db_session, user_id=user.id, session_id=None, mode=Mode.PRODUCTIVIDAD
+    )
+
+    same = await resolve_chat_session(
+        db_session,
+        user_id=user.id,
+        session_id=cs.id,
+        mode=Mode.ESTUDIO,
+        allow_mode_mismatch=True,
+    )
+
+    assert same.id == cs.id
+    assert same.mode == Mode.PRODUCTIVIDAD
+
+
 # ---------- sesión terminada: cerrada o inactiva ----------
 
 _IDLE_MINUTES = 30

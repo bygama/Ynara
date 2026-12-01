@@ -32,6 +32,7 @@ async def resolve_chat_session(
     mode: Mode,
     now: datetime | None = None,
     idle_minutes: int | None = None,
+    allow_mode_mismatch: bool = False,
 ) -> ChatSession:
     """Crea o valida la ChatSession del usuario para el turno de chat.
 
@@ -44,7 +45,9 @@ async def resolve_chat_session(
       ``SESSION_IDLE_CLOSE_MINUTES``) → crea una nueva en el ``mode`` pedido, igual
       que con ``session_id`` ``None``. No la cierra acá: lo hace el beat, que
       además encola la consolidación episódica post-commit.
-    - Sesión abierta con otro modo → 409.
+    - Sesión abierta con otro modo → 409, salvo con ``allow_mode_mismatch``: el turno
+      de crisis se escribe en la sesión abierta, en su modo (ADR-030 D7, la crisis
+      queda en el modo vigente).
 
     ``now`` e ``idle_minutes`` son inyectables para tests (default: reloj real y
     ``SESSION_IDLE_CLOSE_MINUTES``).
@@ -69,7 +72,7 @@ async def resolve_chat_session(
     ):
         return await _new_session(session, user_id=user_id, mode=mode)
 
-    if cs.mode != mode:
+    if cs.mode != mode and not allow_mode_mismatch:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="no se puede cambiar de modo en una sesion abierta",
