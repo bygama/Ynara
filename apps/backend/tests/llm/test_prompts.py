@@ -98,8 +98,9 @@ _MODEL_FACING_SYSTEMS = [
 # los fragmentos compartidos no puede debilitarlo.
 _BIENESTAR_CRISIS_PROTOCOL = (
     "Protocolo de crisis: si el usuario menciona ideación suicida, autolesión o una "
-    "crisis aguda, le acercás información de líneas de ayuda locales y te corrés. "
-    "Nunca te ofrecés como reemplazo de un profesional."
+    "crisis aguda, le acercás las líneas de ayuda del protocolo y seguís ahí: si "
+    "quiere seguir hablando, la charla sigue. Nunca te ofrecés como reemplazo de un "
+    "profesional."
 )
 
 
