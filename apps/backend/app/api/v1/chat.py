@@ -33,10 +33,10 @@ Decisiones de diseno M9 (criticadas adversarialmente, NO re-litigar):
 
 Mapeo de errores (decision #7): 422 validacion (Pydantic, automatico), 401 sin token /
 token invalido (``get_current_user``), 404 sesion ajena/inexistente, 409 mode mismatch,
-429 rate-limit o tope diario de tokens (``{"error": "daily_limit_reached"}``, antes de
-llamar al modelo), 200 + fallback ante un error del modelo o de los embeddings de la memoria
-(``route()`` ya lo captura), 500 ante ``ModelNotServedError`` (deploy roto) o un bug no
-anticipado (Sentry ``before_send`` scrubea).
+429 rate-limit o tope diario de tokens (``{"error": "daily_limit_reached"}``, sin señal de
+crisis y antes de llamar al modelo), 200 + fallback ante un error del modelo o de los
+embeddings de la memoria (``route()`` ya lo captura), 500 ante ``ModelNotServedError``
+(deploy roto) o un bug no anticipado (Sentry ``before_send`` scrubea).
 
 Streaming (M9 Ola 3): ``POST /v1/chat/stream`` re-emite la MISMA respuesta del turno como
 un stream SSE con eventos con nombre (``token`` / ``done`` / ``error``) que el parser de
