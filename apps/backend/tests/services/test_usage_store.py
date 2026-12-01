@@ -2,29 +2,38 @@
 
 - Unit (sin DB): ``usage_day`` y ``seconds_until_next_day`` cortan el día en
   ``APP_TIMEZONE`` (Buenos Aires, UTC-3), no en UTC.
+- Unit: una llamada con uso desconocido se cobra el contexto más grande de los alias.
 - Integración (``integration``, DB de tests): el upsert suma sobre la misma fila
   ``(user_id, day, model)``, ``tokens_on`` suma todos los modelos del día (y cobra
-  ``UNKNOWN_CALL_TOKENS`` por llamada con uso desconocido) y ``daily``
-  ordena del día más nuevo al más viejo.
+  ``unknown_call_tokens()`` por llamada con uso desconocido), ``daily`` ordena del día
+  más nuevo al más viejo, los contadores no aceptan negativos y el chequeo del tope
+  espera el turno en curso del mismo usuario (no el de otro).
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import uuid
 from datetime import UTC, date, datetime
 
 import pytest
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.llm.config import load_llm_config
 from app.llm.schemas import CompletionResult
 from app.llm.usage import UsageTally
 from app.models.llm_usage import MODEL_NAME_MAX_LENGTH, LlmUsageDaily
 from app.models.user import User
 from app.services.usage import (
-    UNKNOWN_CALL_TOKENS,
+    DailyLimitCheck,
     LlmUsageStore,
+    TurnInProgressError,
+    over_daily_limit,
     seconds_until_next_day,
+    unknown_call_tokens,
     usage_day,
 )
 
@@ -47,6 +56,11 @@ def test_seconds_until_next_day() -> None:
 def test_seconds_until_next_day_is_at_least_one() -> None:
     almost = datetime(2026, 12, 1, 2, 59, 59, 999_999, tzinfo=UTC)
     assert seconds_until_next_day(almost) == 1
+
+
+def test_unknown_call_costs_the_biggest_context() -> None:
+    contexts = [model.context_tokens for model in load_llm_config().models.values()]
+    assert unknown_call_tokens() == max(contexts)
 
 
 # ---------- integración: el store ----------
@@ -102,7 +116,7 @@ async def test_record_upserts_and_sums(db_session: AsyncSession) -> None:
     assert (b.prompt_tokens, b.completion_tokens, b.calls, b.unknown_calls) == (7, 3, 1, 0)
 
     # 175 informados + la estimación de la llamada sin uso.
-    assert await store.tokens_on(user_id=user.id, day=day) == 175 + UNKNOWN_CALL_TOKENS
+    assert await store.tokens_on(user_id=user.id, day=day) == 175 + unknown_call_tokens()
     assert await store.tokens_on(user_id=user.id, day=date(2026, 12, 11)) == 0
     assert await store.tokens_on(user_id=uuid.uuid4(), day=day) == 0
 
@@ -161,3 +175,68 @@ async def test_usage_rows_go_with_the_user(db_session: AsyncSession) -> None:
         select(LlmUsageDaily).where(LlmUsageDaily.user_id == user.id)
     )
     assert remaining is None
+
+
+@pytest.mark.integration
+async def test_counters_reject_negatives(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    for column in ("prompt_tokens", "completion_tokens", "calls", "unknown_calls"):
+        with pytest.raises(IntegrityError, match=f"ck_llm_usage_daily_{column}_non_negative"):
+            async with db_session.begin_nested():
+                db_session.add(
+                    LlmUsageDaily(
+                        user_id=user.id, day=date(2026, 12, 10), model="org/a", **{column: -1}
+                    )
+                )
+                await db_session.flush()
+
+
+@pytest.mark.integration
+async def test_limit_check_waits_for_the_running_turn_of_the_same_user(
+    db_engine: AsyncEngine,
+) -> None:
+    """Dos turnos del mismo usuario: el segundo chequea recién cuando el primero commitea.
+
+    Así ve el uso del primero y no pasan juntos el tope. Si el primero no termina a
+    tiempo, el segundo se rinde (``TurnInProgressError``). El turno de otro usuario no
+    espera. Conexiones reales (no la sesión con savepoint del fixture), así que el
+    usuario se commitea y se borra al final.
+    """
+    maker = async_sessionmaker(db_engine, expire_on_commit=False)
+    limit = 1000
+    async with maker() as first, maker() as second, maker() as impatient, maker() as stranger:
+        user = User()
+        first.add(user)
+        await first.flush()
+        waiting: asyncio.Task[DailyLimitCheck] | None = None
+        try:
+            check = await over_daily_limit(first, user_id=user.id, limit=limit)
+            assert check.reached is False
+
+            with pytest.raises(TurnInProgressError):
+                await over_daily_limit(impatient, user_id=user.id, limit=limit, wait_seconds=0.3)
+            other = await over_daily_limit(
+                stranger, user_id=uuid.uuid4(), limit=limit, wait_seconds=0.0
+            )
+            assert other.reached is False
+
+            waiting = asyncio.create_task(
+                over_daily_limit(second, user_id=user.id, limit=limit, wait_seconds=10)
+            )
+            await LlmUsageStore(first).record(
+                user_id=user.id,
+                day=usage_day(check.now),
+                tally=_tally(("org/a", 900, 200, True)),
+            )
+            await first.commit()
+            # Consiguió el lock después del commit y vio el uso del primer turno.
+            assert (await asyncio.wait_for(waiting, 10)).reached is True
+        finally:
+            if waiting is not None and not waiting.done():
+                waiting.cancel()
+                with contextlib.suppress(BaseException):
+                    await waiting
+            await second.rollback()
+            async with maker() as cleanup:
+                await cleanup.execute(delete(User).where(User.id == user.id))
+                await cleanup.commit()

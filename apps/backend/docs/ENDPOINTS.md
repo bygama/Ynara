@@ -268,11 +268,17 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   `ApiErrorBody` que lee el front, no el `{ detail }` del rate limit) y `Retry-After`
   con los segundos hasta la medianoche. En el stream es un 429 HTTP, no un evento
   `error`. Lee Postgres (`llm_usage_daily`), no Redis: **no** es fail-open. Cada llamada
-  que respondió sin informar el uso se cobra 8192 tokens (`UNKNOWN_CALL_TOKENS`), para
-  que un proveedor sin `usage` no deje el tope abierto. El uso se suma al terminar el
-  turno, así que dos turnos concurrentes pueden pasar juntos el chequeo y superar el
-  tope por un turno. No cuentan la consolidación del worker, los embeddings ni el
-  playground.
+  que respondió sin informar el uso se cobra el contexto más grande de los alias de
+  `ynara.config.json` (hoy 32768, `unknown_call_tokens()`), para que un proveedor sin
+  `usage` no deje el tope abierto. Antes de leer el uso toma un lock consultivo de
+  transacción por usuario (`pg_try_advisory_xact_lock`, con reintentos) que dura hasta
+  el commit del turno: los turnos del mismo usuario corren en serie y cada uno ve el uso
+  del anterior. Si otro turno del mismo usuario no termina en 5 s, responde el 429 del
+  rate limit (`{ detail }`, `Retry-After: 5`) en vez de esperar con una conexión
+  tomada. El último turno antes del tope puede superarlo en lo que gaste ese turno. El uso se suma al final del turno en un savepoint
+  propio: si esa escritura falla, el turno responde igual (con un log que lleva solo el
+  tipo de la excepción) y ese uso se pierde. No cuentan la consolidación del worker, los
+  embeddings ni el playground.
 - Modos: todos.
 
 ## /v1/memory

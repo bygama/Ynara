@@ -9,20 +9,28 @@
 - ``daily``: las filas de un rango de días, para ``GET /v1/admin/usage``.
 
 El día es la fecha en ``APP_TIMEZONE`` (``usage_day``), fija para todos los usuarios.
-El tope se chequea antes de llamar al modelo y el uso se suma al terminar el turno: dos
-turnos concurrentes pueden pasar juntos el chequeo y superar el tope por un turno. El
-rate-limit por minuto acota cuántos entran a la vez, pero es fail-open: con Redis caído
-el exceso no tiene ese freno.
 
-Para el tope, cada llamada con uso desconocido se cobra ``UNKNOWN_CALL_TOKENS``: sin
-eso, un proveedor que no informa el uso dejaría el tope abierto. En la vista del admin
-se muestran tal cual (``unknown_calls``), sin la estimación.
+El tope se chequea antes de llamar al modelo y el uso se suma al terminar el turno. Para
+que dos turnos del mismo usuario no pasen juntos el chequeo, ``over_daily_limit`` toma
+antes un lock consultivo de transacción por usuario (``lock_user_usage``) que dura hasta
+el commit o el rollback de la request: los turnos del mismo usuario corren en serie y
+cada uno ve el uso del anterior. La espera está acotada (``LOCK_WAIT_SECONDS``): si otro
+turno del mismo usuario sigue en curso, levanta ``TurnInProgressError`` en vez de dejar
+la request esperando con una conexión tomada. Lo que sí puede pasar es que el último
+turno antes del tope lo supere, en lo que gaste ese turno.
+
+Para el tope, cada llamada con uso desconocido se cobra ``unknown_call_tokens()``, el
+contexto más grande entre los alias de ``ynara.config.json``: sin eso, un proveedor que
+no informa el uso dejaría el tope abierto. En la vista del admin se muestran tal cual
+(``unknown_calls``), sin la estimación.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -30,16 +38,42 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.llm.prompts.datetime_context import APP_TIMEZONE
+from app.core.constants import APP_TIMEZONE
+from app.llm.config import load_llm_config
 from app.llm.usage import UsageTally
 from app.models.llm_usage import MODEL_NAME_MAX_LENGTH, LlmUsageDaily
 
 _TZ = ZoneInfo(APP_TIMEZONE)
 
-# Tokens que el tope le cobra a cada llamada que respondió sin informar el uso. Es una
-# estimación conservadora de una llamada del chat: el contexto del alias conversacional
-# (8192, ``ynara.config.json``) que el router llena con system, memoria e historial.
-UNKNOWN_CALL_TOKENS = 8_192
+# Cuánto espera un turno a que termine otro del mismo usuario antes de rendirse, y cada
+# cuánto reintenta el lock. Acotado: la request espera con una conexión del pool tomada.
+LOCK_WAIT_SECONDS = 5.0
+_LOCK_POLL_SECONDS = 0.2
+
+# Prefijo de la clave del lock consultivo: la separa de cualquier otro lock consultivo.
+_LOCK_KEY_PREFIX = b"ynara:llm_usage:"
+
+
+class TurnInProgressError(Exception):
+    """Otro turno del mismo usuario tiene el lock del tope y no lo soltó a tiempo."""
+
+
+@dataclass(frozen=True)
+class DailyLimitCheck:
+    """Resultado del chequeo del tope: si se alcanzó y el instante con el que se midió."""
+
+    reached: bool
+    now: datetime
+
+
+def unknown_call_tokens() -> int:
+    """Tokens que el tope le cobra a una llamada que respondió sin informar el uso.
+
+    Es una estimación conservadora: el contexto más grande entre los alias de modelo
+    (``context_tokens`` de ``ynara.config.json``), que el router llena con system,
+    memoria e historial. No se sabe qué alias atendió la llamada, así que va el mayor.
+    """
+    return max(model.context_tokens for model in load_llm_config().models.values())
 
 
 def usage_day(now: datetime) -> date:
@@ -108,8 +142,8 @@ class LlmUsageStore:
     async def tokens_on(self, *, user_id: UUID, day: date) -> int:
         """Tokens del usuario en ``day`` que cuenta el tope, sumando todos los modelos.
 
-        Entrada + salida informadas, más ``UNKNOWN_CALL_TOKENS`` por cada llamada con uso
-        desconocido.
+        Entrada + salida informadas, más ``unknown_call_tokens()`` por cada llamada con
+        uso desconocido.
         """
         total = await self._session.scalar(
             select(
@@ -117,7 +151,7 @@ class LlmUsageStore:
                     func.sum(
                         LlmUsageDaily.prompt_tokens
                         + LlmUsageDaily.completion_tokens
-                        + LlmUsageDaily.unknown_calls * UNKNOWN_CALL_TOKENS
+                        + LlmUsageDaily.unknown_calls * unknown_call_tokens()
                     ),
                     0,
                 )
@@ -151,9 +185,47 @@ class LlmUsageStore:
         ]
 
 
-async def over_daily_limit(
-    session: AsyncSession, *, user_id: UUID, limit: int, now: datetime
+def _lock_key(user_id: UUID) -> int:
+    """Clave ``bigint`` del lock de ``user_id``: hash del prefijo y los 16 bytes del UUID."""
+    digest = hashlib.blake2b(_LOCK_KEY_PREFIX + user_id.bytes, digest_size=8).digest()
+    return int.from_bytes(digest, "big", signed=True)
+
+
+async def lock_user_usage(
+    session: AsyncSession, *, user_id: UUID, wait_seconds: float = LOCK_WAIT_SECONDS
 ) -> bool:
-    """``True`` si el usuario ya gastó ``limit`` tokens o más en el día de ``now``."""
+    """Toma el lock consultivo del tope de ``user_id`` hasta el fin de la transacción.
+
+    Si otro turno del mismo usuario lo tiene, reintenta hasta ``wait_seconds``: ese
+    turno lo suelta con su commit (después de sumar su uso) o con el rollback de su
+    request. Devuelve ``False`` si no lo consiguió a tiempo.
+    """
+    key = _lock_key(user_id)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + wait_seconds
+    while True:
+        if await session.scalar(select(func.pg_try_advisory_xact_lock(key))):
+            return True
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(_LOCK_POLL_SECONDS)
+
+
+async def over_daily_limit(
+    session: AsyncSession, *, user_id: UUID, limit: int, wait_seconds: float = LOCK_WAIT_SECONDS
+) -> DailyLimitCheck:
+    """Si el usuario ya gastó ``limit`` tokens o más hoy, y el instante de la medición.
+
+    Antes de leer toma ``lock_user_usage``: el turno que sigue queda dueño del lock
+    hasta su commit, así otro turno del mismo usuario no lee el uso viejo mientras tanto.
+    El instante se toma después de conseguir el lock, para medir el día correcto aunque
+    la espera cruce la medianoche.
+
+    Raises:
+        TurnInProgressError: otro turno del mismo usuario no soltó el lock a tiempo.
+    """
+    if not await lock_user_usage(session, user_id=user_id, wait_seconds=wait_seconds):
+        raise TurnInProgressError
+    now = datetime.now(UTC)
     used = await LlmUsageStore(session).tokens_on(user_id=user_id, day=usage_day(now))
-    return used >= limit
+    return DailyLimitCheck(reached=used >= limit, now=now)

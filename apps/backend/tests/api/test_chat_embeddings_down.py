@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Generator, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -34,9 +35,29 @@ from app.llm.clients.reranker import FakeReranker
 from app.llm.errors import LlmRateLimitError
 from app.llm.router import _FALLBACK_TEXT
 from app.main import app
+from app.services.usage import DailyLimitCheck
 
 # Texto con forma de dato de usuario: el modo memoria lo embeddea para buscar.
 _USER_TEXT = "el martes tengo turno con la psicóloga"
+
+
+class _Nested:
+    """``begin_nested()``: awaitable (savepoint de las tools) y context manager (el del uso)."""
+
+    def __init__(self, savepoint: AsyncMock) -> None:
+        self._savepoint = savepoint
+
+    def __await__(self) -> Generator[Any, None, AsyncMock]:
+        async def _get() -> AsyncMock:
+            return self._savepoint
+
+        return _get().__await__()
+
+    async def __aenter__(self) -> AsyncMock:
+        return self._savepoint
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
 
 
 @dataclass
@@ -60,7 +81,7 @@ def turn() -> Iterator[_Turn]:
     embedder.embed = AsyncMock(side_effect=LlmRateLimitError("HTTP 429", retry_after_s=2.0))
     savepoint = AsyncMock()
     db = MagicMock()
-    db.begin_nested = AsyncMock(return_value=savepoint)
+    db.begin_nested = MagicMock(side_effect=lambda: _Nested(savepoint))
     db.get = AsyncMock(return_value=None)  # sin fila del usuario: huso de la app
     db.commit = AsyncMock()
 
@@ -78,7 +99,10 @@ def turn() -> Iterator[_Turn]:
     try:
         with (
             patch("app.api.v1.chat.resolve_chat_session", AsyncMock(return_value=chat_session)),
-            patch("app.api.v1.chat.over_daily_limit", AsyncMock(return_value=False)),
+            patch(
+                "app.api.v1.chat.over_daily_limit",
+                AsyncMock(return_value=DailyLimitCheck(reached=False, now=datetime.now(UTC))),
+            ),
             patch("app.services.chat.ConversationTurnStore", return_value=turns_store),
             patch("app.services.chat.consolidate_turn") as consolidate_turn,
         ):

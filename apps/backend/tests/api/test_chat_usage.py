@@ -2,6 +2,7 @@
 
 - Un turno de ``/v1/chat`` suma su uso en ``llm_usage_daily`` (todas las llamadas del
   tool loop), y un turno degradado también suma lo que gastó antes de degradar.
+- Si sumar el uso falla en la base, el turno responde 200 y persiste sus turnos igual.
 - Con el día en el tope, ``/v1/chat`` y ``/v1/chat/stream`` responden 429
   ``daily_limit_reached`` sin crear sesión ni llamar al modelo; el uso de otro día o de
   otro usuario no cuenta.
@@ -35,6 +36,7 @@ from app.llm.errors import LlmUnavailableError
 from app.llm.schemas import CompletionResult, ToolCall
 from app.llm.usage import UsageTally
 from app.main import app
+from app.models.conversation_turn import ConversationTurn
 from app.models.llm_usage import LlmUsageDaily
 from app.models.session import ChatSession
 from app.models.user import User
@@ -168,6 +170,38 @@ async def test_degraded_turn_still_records_what_it_spent(db_session: AsyncSessio
         assert resp.json()["finish_reason"] == "degraded"
         rows = await _usage_rows(db_session, user.id)
         assert [(r.prompt_tokens, r.completion_tokens, r.calls) for r in rows] == [(300, 10, 1)]
+    finally:
+        app.dependency_overrides.clear()
+        await _delete_users(db_session, user.id)
+
+
+async def test_failed_usage_record_keeps_the_turn(db_session: AsyncSession) -> None:
+    """Una sentencia que falla al sumar el uso no aborta la transacción del turno."""
+    user = await _seed_user(db_session)
+    llm = FakeLlmClient(models=frozenset({"conversacional", "agente"}))
+    llm.queue_result(_completion(text="hola!"))
+
+    async def _broken_record(self: LlmUsageStore, **_kwargs: object) -> None:
+        await self._session.execute(text("SELECT 1 / 0"))
+
+    try:
+        with (
+            patch.object(LlmUsageStore, "record", _broken_record),
+            patch("app.services.chat.consolidate_turn"),
+        ):
+            async with _client(db_session, llm) as client:
+                resp = await client.post(
+                    "/v1/chat", json={"text": "hola", "mode": "vida"}, headers=_bearer(user.id)
+                )
+        assert resp.status_code == 200
+        assert resp.json()["text"] == "hola!"
+        turns = await db_session.scalar(
+            select(func.count())
+            .select_from(ConversationTurn)
+            .where(ConversationTurn.user_id == user.id)
+        )
+        assert turns == 2
+        assert await _usage_rows(db_session, user.id) == []
     finally:
         app.dependency_overrides.clear()
         await _delete_users(db_session, user.id)

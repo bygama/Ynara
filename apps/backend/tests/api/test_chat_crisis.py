@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -38,10 +40,15 @@ from app.main import app
 from app.memory.conversation_turns import ConversationTurnStore
 from app.models.conversation_turn import ConversationTurn
 from app.models.user import User
+from app.services.usage import DailyLimitCheck
 from tests.api.test_chat_stream import _deltas, _parse_sse
 from tests.services.test_chat_crisis import _session, _store
 
 _CRISIS_TEXT = "Recordame mañana pagar el alquiler. Aunque capaz mañana ya no estoy"
+
+
+_UNDER_LIMIT = DailyLimitCheck(reached=False, now=datetime.now(UTC))
+_AT_LIMIT = DailyLimitCheck(reached=True, now=datetime.now(UTC))
 
 
 def _bearer(user_id: uuid.UUID) -> dict[str, str]:
@@ -213,7 +220,7 @@ async def _post_with_failing_resolve(
         with (
             patch("app.api.v1.chat.resolve_chat_session", new=AsyncMock(side_effect=error)),
             # Sin señal se consulta el tope antes de resolver la sesión: acá, por debajo.
-            patch("app.api.v1.chat.over_daily_limit", new=AsyncMock(return_value=False)),
+            patch("app.api.v1.chat.over_daily_limit", new=AsyncMock(return_value=_UNDER_LIMIT)),
         ):
             async with _client() as client:
                 resp = await client.post(endpoint, json=body, headers=_bearer(uuid.uuid4()))
@@ -274,6 +281,82 @@ async def test_without_a_signal_a_failing_resolve_still_errors(endpoint: str) ->
         HTTPException(status_code=409, detail="no se puede cambiar de modo"),
     )
     assert resp.status_code == 409
+
+
+# ---------------------------------------------------------------------------
+# Sin DB: el tope diario no frena el protocolo
+# ---------------------------------------------------------------------------
+
+
+async def _post_with_daily_limit(
+    endpoint: str, text_in: str, over: AsyncMock
+) -> tuple[httpx.Response, AsyncMock, FakeLlmClient, uuid.UUID]:
+    """Un turno con el chequeo del tope reemplazado por ``over``."""
+    session = _session()
+    store = _store()
+    llm = _fake_llm()
+    chat_session = MagicMock()
+    chat_session.id = uuid.uuid4()
+    resolve = AsyncMock(return_value=chat_session)
+
+    async def _override_db() -> AsyncIterator[MagicMock]:
+        yield session
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_llm_client] = lambda: llm
+    app.dependency_overrides[get_embedder] = lambda: MagicMock()
+    app.dependency_overrides[get_reranker] = FakeReranker
+    try:
+        with (
+            patch("app.api.v1.chat.resolve_chat_session", new=resolve),
+            patch("app.api.v1.chat.over_daily_limit", new=over),
+            patch("app.services.chat.ConversationTurnStore", return_value=store),
+            patch("app.services.chat.consolidate_turn"),
+        ):
+            async with _client() as client:
+                resp = await client.post(
+                    endpoint,
+                    json={"text": text_in, "mode": "vida"},
+                    headers=_bearer(uuid.uuid4()),
+                )
+    finally:
+        app.dependency_overrides.clear()
+    return resp, resolve, llm, chat_session.id
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        pytest.param(lambda: AsyncMock(return_value=_AT_LIMIT), id="en-el-tope"),
+        pytest.param(
+            lambda: AsyncMock(side_effect=OperationalError("select", {}, Exception("caída"))),
+            id="base-caida",
+        ),
+    ],
+)
+@pytest.mark.parametrize("endpoint", ["/v1/chat", "/v1/chat/stream"])
+async def test_crisis_skips_the_daily_limit(endpoint: str, over: Any) -> None:
+    """Con señal, el tope no se consulta: ni el 429 ni una base caída frenan las líneas."""
+    check = over()
+    resp, _resolve, llm, session_id = await _post_with_daily_limit(endpoint, _CRISIS_TEXT, check)
+
+    assert resp.status_code == 200
+    assert _crisis_text(resp, endpoint) == (CRISIS_RESPONSE, str(session_id))
+    check.assert_not_awaited()
+    assert llm.complete_calls == []
+
+
+@pytest.mark.parametrize("endpoint", ["/v1/chat", "/v1/chat/stream"])
+async def test_without_a_signal_the_daily_limit_answers_429(endpoint: str) -> None:
+    """Sin señal, el tope corta antes de resolver la sesión y de llamar al modelo."""
+    check = AsyncMock(return_value=_AT_LIMIT)
+    resp, resolve, llm, _session_id = await _post_with_daily_limit(endpoint, "hola", check)
+
+    assert resp.status_code == 429
+    assert resp.json()["error"] == "daily_limit_reached"
+    check.assert_awaited_once()
+    resolve.assert_not_awaited()
+    assert llm.complete_calls == []
 
 
 # ---------------------------------------------------------------------------
