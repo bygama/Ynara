@@ -36,10 +36,25 @@ type LoginValues = z.infer<typeof LoginRequestSchema>;
 
 export function AuthStep() {
   const [mode, setMode] = useState<AuthMode>("signup");
+  // Email de una cuenta que se creó pero no pudo loguearse (`SignupLoginError`): el
+  // login arranca con él cargado. Solo el email: la contraseña no pasa de un form a otro.
+  const [createdEmail, setCreatedEmail] = useState<string | null>(null);
   return mode === "signup" ? (
-    <SignupForm onSwitch={() => setMode("login")} />
+    <SignupForm
+      onSwitch={() => setMode("login")}
+      onAccountCreated={(email) => {
+        setCreatedEmail(email);
+        setMode("login");
+      }}
+    />
   ) : (
-    <LoginForm onSwitch={() => setMode("signup")} />
+    <LoginForm
+      createdEmail={createdEmail}
+      onSwitch={() => {
+        setCreatedEmail(null);
+        setMode("signup");
+      }}
+    />
   );
 }
 
@@ -47,7 +62,13 @@ export function AuthStep() {
 // Signup
 // ============================================================
 
-function SignupForm({ onSwitch }: { onSwitch: () => void }) {
+function SignupForm({
+  onSwitch,
+  onAccountCreated,
+}: {
+  onSwitch: () => void;
+  onAccountCreated: (email: string) => void;
+}) {
   const { next } = useOnboardingNav("auth");
   const queryClient = useQueryClient();
   const setAuth = useOnboardingStore((s) => s.setAuth);
@@ -67,6 +88,8 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const mutation = useMutation({
     mutationFn: (values: SignupValues): Promise<AuthSession> => signUp(values),
+    // Las `variables` llevan la contraseña: que no queden en el MutationCache.
+    gcTime: 0,
     onSuccess: (session) => {
       setAuth({
         userId: session.userId,
@@ -80,11 +103,11 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
       invalidateUserScopedQueries(queryClient);
       next();
     },
-    onError: (error) => {
+    onError: (error, values) => {
       // La cuenta ya existe (el login de después falló): reintentar el alta daría 409
-      // o `invite_exhausted`, así que se manda a iniciar sesión (link de abajo).
+      // o `invite_exhausted`, así que se pasa al login con el email ya cargado.
       if (error instanceof SignupLoginError) {
-        form.setError("password", { message: SIGNUP_LOGIN_FAILED_COPY });
+        onAccountCreated(values.email);
         return;
       }
       // Beta cerrada: el 403 del código de invitación va a su propio campo.
@@ -173,7 +196,13 @@ function SignupForm({ onSwitch }: { onSwitch: () => void }) {
 // Login
 // ============================================================
 
-function LoginForm({ onSwitch }: { onSwitch: () => void }) {
+function LoginForm({
+  onSwitch,
+  createdEmail,
+}: {
+  onSwitch: () => void;
+  createdEmail: string | null;
+}) {
   const router = useRouter();
   const { next } = useOnboardingNav("auth");
   const queryClient = useQueryClient();
@@ -181,7 +210,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(LoginRequestSchema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: createdEmail ?? "", password: "" },
     mode: "onSubmit",
   });
 
@@ -192,6 +221,8 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const mutation = useMutation({
     mutationFn: (values: LoginValues): Promise<LoginResult> => logIn(values),
+    // Las `variables` llevan la contraseña: que no queden en el MutationCache.
+    gcTime: 0,
     onSuccess: (session) => {
       // G3b — recuperación de perfil: un usuario que YA completó el onboarding
       // (otro dispositivo) no debe rehacerlo. Hidratamos el user store + a11y
@@ -245,6 +276,11 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
       subtitle={AUTH_STEP_COPY.login.subtitle}
       footer={<StepFooter customNext={customNext} />}
     >
+      {createdEmail ? (
+        <p role="status" className="text-body-sm text-[var(--color-ink)]">
+          {SIGNUP_LOGIN_FAILED_COPY}
+        </p>
+      ) : null}
       <form
         id="login-form"
         onSubmit={form.handleSubmit(onSubmit)}
@@ -255,7 +291,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
           label="EMAIL"
           type="email"
           autoComplete="email"
-          autoFocus
+          autoFocus={!createdEmail}
           placeholder="vos@ejemplo.com"
           error={form.formState.errors.email?.message}
           {...form.register("email")}
@@ -264,6 +300,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
           label="CONTRASEÑA"
           type="password"
           autoComplete="current-password"
+          autoFocus={Boolean(createdEmail)}
           placeholder="Tu contraseña"
           error={form.formState.errors.password?.message}
           {...form.register("password")}

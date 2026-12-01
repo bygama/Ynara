@@ -75,18 +75,20 @@ describe("AuthStep — signup con código de invitación", () => {
     expect(screen.queryByText("respaldo del backend")).not.toBeInTheDocument();
   });
 
-  it("si la cuenta se creó pero el login falló, manda a iniciar sesión", async () => {
+  it("si la cuenta se creó pero el login falló, pasa al login con el email y sin la contraseña", async () => {
     signUp.mockRejectedValue(new SignupLoginError(new Error("network")));
     renderStep();
 
     await fillAndSubmit("BETA-1");
 
     await waitFor(() =>
-      expect(screen.getByLabelText("CONTRASEÑA")).toHaveAccessibleDescription(
-        SIGNUP_LOGIN_FAILED_COPY,
-      ),
+      expect(screen.getByRole("status")).toHaveTextContent(SIGNUP_LOGIN_FAILED_COPY),
     );
-    expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    expect(screen.getByLabelText("EMAIL")).toHaveValue("nueva@example.com");
+    const password = screen.getByLabelText("CONTRASEÑA");
+    expect(password).toHaveValue("");
+    expect(password).toHaveFocus();
   });
 
   it("el 409 de email duplicado sigue yendo a la contraseña", async () => {
