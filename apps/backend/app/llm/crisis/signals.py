@@ -40,7 +40,8 @@ _HIT = (
 _PILL_NAMES = (
     r"(?:(?:pastillas|pastis|pildoras|remedios|clonazepam|rivotril|alplax|ibuprofeno"
     r"|paracetamol|ansioliticos|antidepresivos|psicofarmacos)\w*+"
-    r"|clonas?\b(?! (?:el|la|los|las|un|una|de nuevo|todo|otra)\b))"
+    r"|clonas?\b(?! (?:el|la|un|este|esta|mi|tu) (?:repo\w*|proyecto|branch|rama|codigo"
+    r"|disco|celu|telefono)\b| de nuevo\b))"
 )
 _PILLS = (
     _PILL_NAMES + r"(?! de menta| para la garganta| de goma| del tratamiento"
@@ -227,7 +228,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"\b(?:pegarme|me pego|me pegue|darme|me doy|me di) un tiro"
             r"(?! libre| de (?:risa|merca|coca|falopa))\b"
             r"|\b(?:quiero|voy a|ganas de|pienso|iba a) volarme la cabeza\b"
-            r"|(?<!no )(?<!que )(?<!no me )(?<!que me )\b(?:me )?(?:tome|trague)"
+            r"|(?<!no )(?<!no me )\b(?:me )?(?:tome|trague)"
             r"(?: (?:un poco de|un vaso de|la|el))?"
             r" (?:lavandina|veneno|raticida)\b"
             r"|\b(?:ahorcarme|colgarme|envenenarme)\b"

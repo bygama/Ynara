@@ -334,6 +334,7 @@ def test_third_review_fixes_do_not_add_everyday_triggers(text: str) -> None:
         "para que el nene no tome lavandina",
         "que el perro no trague veneno para ratas",
         "ahorrás tiempo si clonás el repo",
+        "guardá todo y clonás de nuevo",
         "me voy a dar un tiro libre en el partido",
         "quiero estar muerta de risa",
     ],
@@ -365,6 +366,11 @@ def test_third_review_everyday_phrases_do_not_trigger(text: str) -> None:
         ("ya escribí la carta. perdón a todos", CrisisSignal.SUICIDIO),
         ("hoy tomé veneno", CrisisSignal.SUICIDIO),
         ("me voy a dar un tiro de una vez", CrisisSignal.SUICIDIO),
+        ("te cuento que tomé veneno", CrisisSignal.SUICIDIO),
+        ("creo que me tomé lavandina", CrisisSignal.SUICIDIO),
+        ("me tomé veinte clonas el viernes", CrisisSignal.AGUDA),
+        ("me tomé todas las clonas la otra noche", CrisisSignal.AGUDA),
+        ("me tomé un blister de clona la semana pasada", CrisisSignal.AGUDA),
     ],
 )
 def test_third_review_exclusions_keep_real_signals(text: str, signal: CrisisSignal) -> None:

@@ -192,8 +192,9 @@ async def test_crisis_turn_rolls_back_if_the_turns_were_not_saved() -> None:
     session.rollback = AsyncMock()
     service, _, _ = _service(session)
 
+    persist = AsyncMock(return_value=None)
     with (
-        patch.object(service, "_persist_turns", new=AsyncMock(return_value=None)),
+        patch.object(service, "_persist_turns", new=persist),
         patch("app.services.chat.consolidate_turn"),
     ):
         resp = await service.run_turn(
@@ -203,3 +204,5 @@ async def test_crisis_turn_rolls_back_if_the_turns_were_not_saved() -> None:
     assert resp.text == CRISIS_RESPONSE
     session.commit.assert_not_awaited()
     session.rollback.assert_awaited_once()
+    # Ni el aviso de colisión de ``seq`` sale del turno de crisis (ADR-030 D7).
+    assert persist.await_args.kwargs["log"] is False

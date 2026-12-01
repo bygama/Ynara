@@ -1,10 +1,12 @@
 """Protocolo de crisis en código: detección por patrones y respuesta fija.
 
 Compuerta 2 de ADR-028 y D7 de ADR-030: el protocolo no depende del modo ni del
-modelo. ``ChatService.run_turn`` llama a ``detect_crisis`` con el mensaje del usuario
-antes de cargar historial, memoria o llamar al modelo, en los cinco modos y para
-``/v1/chat`` y ``/v1/chat/stream`` (los dos pasan por ``run_turn``). Si hay señal, la
-respuesta del turno es ``CRISIS_RESPONSE`` y nada más: el modelo no responde debajo.
+modelo. Los dos endpoints (``/v1/chat`` y ``/v1/chat/stream``, en ``_run_turn``)
+llaman a ``detect_crisis`` con el mensaje del usuario antes de resolver la sesión, y
+``ChatService.run_turn`` lo vuelve a mirar antes de cargar historial, memoria o llamar
+al modelo, en los cinco modos. Si hay señal, la respuesta del turno es
+``CRISIS_RESPONSE`` y nada más: el modelo no responde debajo, y sale aunque la base
+falle.
 
 Qué detecta. Riesgo de suicidio (propio o de un tercero), autolesión, violencia que
 la persona está sufriendo y emergencias agudas (sobredosis, ataque de pánico en
