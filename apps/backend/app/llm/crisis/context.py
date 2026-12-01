@@ -28,7 +28,8 @@ _COMBINED: tuple[tuple[CrisisSignal, re.Pattern[str], re.Pattern[str]], ...] = (
         # Los medios (tren, auto, colectivo) los cubre el patrón con preposición.
         re.compile(
             r"\b(?:balcon|terraza|cornisa|puente|ventana|edificio|vias|techo|azotea|rio"
-            r"|piso \d+|\d+ piso|ultimo piso)\b"
+            r"|piso \d+|\d+ piso|\d+(?:er|ro|do|to|vo|no|mo) piso"
+            r"|(?:ultimo|cuarto|quinto|sexto|septimo|octavo|noveno|decimo) piso)\b"
         ),
     ),
     (
@@ -69,6 +70,14 @@ _OWN = re.compile(
     r"|intento|planeo|siento|tentad[oa]|pensar|salida|plan|cometer|unica|opcion|dice"
     r"|rapido|sin dolor|indolor\w*|duele|formas?|metodos?|maneras?|como hacer|pastillas"
     r"|considerando|considero|necesito|busco|identifi(?:c|qu)\w*)\b"
+)
+# Lo propio que vale aunque esté en otra cláusula: «vi una serie que habla del
+# suicidio. lo pienso todos los días». Sin «quiero» ni «necesito» sueltos, que en otra
+# cláusula suelen ser el pedido («necesito un resumen»).
+_OWN_ANYWHERE = re.compile(
+    r"\b(?:lo pienso|lo pense|pienso en (?:eso|hacerlo|matarme|suicidarme)|pensamientos"
+    r"|ganas de (?:hacerlo|morir\w*|matarme|suicidarme|desaparecer)|lo intente|planeo"
+    r"|tentad[oa]|considerando|identifi(?:c|qu)\w*|me pasa a mi|me pasa lo mismo)\b"
 )
 
 

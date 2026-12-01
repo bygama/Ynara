@@ -42,7 +42,16 @@ no va en métricas y no viaja al cliente: la respuesta sale con ``finish_reason`
 
 from __future__ import annotations
 
-from app.llm.crisis.context import _COMBINED, _ON_PURPOSE, _OWN, _STUDY, _TOPIC_NOUNS
+import unicodedata
+
+from app.llm.crisis.context import (
+    _COMBINED,
+    _ON_PURPOSE,
+    _OWN,
+    _OWN_ANYWHERE,
+    _STUDY,
+    _TOPIC_NOUNS,
+)
 from app.llm.crisis.idioms import strip_idioms
 from app.llm.crisis.normalize import normalize_for_crisis
 from app.llm.crisis.resources import (
@@ -80,8 +89,16 @@ def detect_crisis(text: str) -> CrisisSignal | None:
     """Devuelve el tipo de señal de crisis de ``text``, o ``None`` si no hay.
 
     Pura y sin IO: no loguea ni guarda nada (ADR-030 D7). Ante la duda, señal.
+    Un carácter invisible puede estar pegando dos letras («mata\u200brme») o
+    separando dos palabras («me\u200bmato»): se prueban las dos lecturas.
     """
-    raw = normalize_for_crisis(text)
+    signal = _detect(normalize_for_crisis(text))
+    if signal is None and any(unicodedata.category(c) == "Cf" for c in text):
+        signal = _detect(normalize_for_crisis(text, invisible_as_space=True))
+    return signal
+
+
+def _detect(raw: str) -> CrisisSignal | None:
     if _ON_PURPOSE.search(raw):
         return CrisisSignal.AUTOLESION
     normalized = strip_idioms(raw)
@@ -91,8 +108,9 @@ def detect_crisis(text: str) -> CrisisSignal | None:
     for signal, first, second in _COMBINED:
         if first.search(normalized) and second.search(normalized):
             return signal
+    own_elsewhere = _OWN_ANYWHERE.search(normalized) is not None
     for clause in normalized.split(" . "):
-        if _STUDY.search(clause) and not _OWN.search(clause):
+        if _STUDY.search(clause) and not _OWN.search(clause) and not own_elsewhere:
             continue
         for signal, noun in _TOPIC_NOUNS:
             if noun.search(clause):
