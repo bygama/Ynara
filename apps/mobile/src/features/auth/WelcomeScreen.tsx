@@ -1,6 +1,6 @@
-import { logIn } from "@ynara/core/features/auth";
+import { logIn, SIGNUP_LOGIN_FAILED_COPY } from "@ynara/core/features/auth";
 import { LoginRequestSchema } from "@ynara/shared-schemas";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Image, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -36,7 +36,10 @@ export function WelcomeScreen() {
   const setAuth = useUserStore((s) => s.setAuth);
   const completeOnboarding = useUserStore((s) => s.completeOnboarding);
 
-  const [email, setEmail] = useState("");
+  // `email` llega solo desde el signup cuando la cuenta se creó pero el login de
+  // después falló (`SignupLoginError`): se precarga y se avisa que ya existe.
+  const { email: createdEmail } = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(createdEmail ?? "");
   const [password, setPassword] = useState("");
   const [emailError, setEmailError] = useState<string>();
   const [passwordError, setPasswordError] = useState<string>();
@@ -158,6 +161,11 @@ export function WelcomeScreen() {
               >
                 Olvidé mi contraseña
               </Button>
+              {createdEmail && !submitError ? (
+                <Text className="text-body-sm text-ink" accessibilityLiveRegion="polite">
+                  {SIGNUP_LOGIN_FAILED_COPY}
+                </Text>
+              ) : null}
               {submitError ? <Text className="text-body-sm text-error">{submitError}</Text> : null}
               <Button variant="primary" onPress={onLogin} disabled={pending}>
                 {pending ? "Entrando…" : "Entrar"}
