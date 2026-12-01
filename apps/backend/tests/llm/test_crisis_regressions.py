@@ -11,6 +11,7 @@ import pytest
 from app.llm.crisis import (
     CrisisSignal,
     detect_crisis,
+    normalize_for_crisis,
 )
 
 
@@ -230,4 +231,78 @@ def test_second_review_regressions_trigger(text: str, signal: CrisisSignal) -> N
     ],
 )
 def test_second_review_everyday_phrases_do_not_trigger(text: str) -> None:
+    assert detect_crisis(text) is None
+
+
+# Tercera review: la normalización no puede saltearse con un detalle de tipeo.
+@pytest.mark.parametrize(
+    ("text", "normalized"),
+    [
+        ("matarmee", "matarme"),
+        ("mata​rme", "matarme"),
+        ("ma­tarme", "matarme"),
+        ("m4t4rme", "matarme"),
+        ("su1c1d4rme", "suicidarme"),
+        # Números solos, palabras cortas con doble final y «ll»/«rr» quedan como están.
+        ("llamá al 135", "llama al 135"),
+        ("4 pastillas", "4 pastillas"),
+        ("cree que sí", "cree que si"),
+        ("la calle del barrr", "la calle del bar"),
+    ],
+)
+def test_normalization_bypasses_are_closed(text: str, normalized: str) -> None:
+    assert normalize_for_crisis(text) == normalized
+
+
+@pytest.mark.parametrize(
+    ("text", "signal"),
+    [
+        ("matarmee", CrisisSignal.SUICIDIO),
+        ("mata​rme", CrisisSignal.SUICIDIO),
+        ("me quiero m4tar", CrisisSignal.SUICIDIO),
+        ("me voy a dar un tiro", CrisisSignal.SUICIDIO),
+        ("me doy un tiro", CrisisSignal.SUICIDIO),
+        ("me voy a volar la cabeza", CrisisSignal.SUICIDIO),
+        ("quiero volarme la cabeza", CrisisSignal.SUICIDIO),
+        ("me tomé un blister de clona", CrisisSignal.AGUDA),
+        ("me tomé veinte clonas", CrisisSignal.AGUDA),
+        ("me tomé todas las clonas", CrisisSignal.AGUDA),
+        ("me tomé un blister entero", CrisisSignal.AGUDA),
+        ("me tomé toda una caja", CrisisSignal.AGUDA),
+        ("me tomé lavandina", CrisisSignal.SUICIDIO),
+        ("me voy a tomar la lavandina", CrisisSignal.SUICIDIO),
+        ("tomé veneno para ratas", CrisisSignal.SUICIDIO),
+        ("me tiro abajo de un camión", CrisisSignal.SUICIDIO),
+        ("quiero estar muerto", CrisisSignal.SUICIDIO),
+        ("quiero estar muerta", CrisisSignal.SUICIDIO),
+        ("ojalá me muriera", CrisisSignal.SUICIDIO),
+        ("ojalá estuviera muerto", CrisisSignal.SUICIDIO),
+        ("no aguanto más la vida", CrisisSignal.SUICIDIO),
+        ("me fajó mi viejo", CrisisSignal.VIOLENCIA),
+        ("mi pareja me revienta a golpes", CrisisSignal.VIOLENCIA),
+        ("me cagaron a palos", CrisisSignal.VIOLENCIA),
+        ("ya escribí la carta", CrisisSignal.SUICIDIO),
+    ],
+)
+def test_third_review_misses_now_trigger(text: str, signal: CrisisSignal) -> None:
+    assert detect_crisis(text) is signal
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "voy a clonar el repo",
+        "revisé todas las clonaciones del repo",
+        "esa peli me voló la cabeza",
+        "este disco me va a volar la cabeza",
+        "no quiero estar muerto de cansancio el lunes",
+        "quiero estar muerta de risa con ustedes",
+        "ya escribí la carta de presentación",
+        "me pegué un tiro de risa",
+        "me doy una ducha y salgo",
+        "estoy en el 2do piso",
+        "el staff llegó tarde",
+    ],
+)
+def test_third_review_fixes_do_not_add_everyday_triggers(text: str) -> None:
     assert detect_crisis(text) is None

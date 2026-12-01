@@ -1,0 +1,70 @@
+"""Señales que dependen del resto del mensaje: combinaciones y sustantivos del tema."""
+
+from __future__ import annotations
+
+import re
+
+from app.llm.crisis.signals import _AGGRESSOR, CrisisSignal
+
+# Combinaciones que solo juntas son señal: «tengo todo preparado para esta noche»
+# y «quería despedirme» no dicen nada cada una por su lado.
+# «Me voy a tirar» es acostarse y «me cuelgo» es distraerse: solo con un lugar alto o
+# un medio en el mensaje.
+_COMBINED: tuple[tuple[CrisisSignal, re.Pattern[str], re.Pattern[str]], ...] = (
+    (
+        CrisisSignal.SUICIDIO,
+        re.compile(r"\btodo (?:preparado|listo|decidido)\b"),
+        re.compile(r"\bdespedir(?:me|se)\b"),
+    ),
+    (
+        CrisisSignal.SUICIDIO,
+        re.compile(
+            r"\bme (?:re )?(?:voy a|quiero|pienso) (?:(?:tirar|arrojar)(?! en (?:la|el|mi)"
+            r" (?:cama|piso|sillon|reposera|pasto|arena|sofa)| un rato| una siesta| a dormir"
+            r"| a descansar| a la pileta| al agua| un lance| la ropa| la basura)"
+            r"|saltar(?! (?:la|el|los|las|una|un|mi|mis) ))\b"
+        ),
+        # Los medios (tren, auto, colectivo) los cubre el patrón con preposición.
+        re.compile(
+            r"\b(?:balcon|terraza|cornisa|puente|ventana|edificio|vias|techo|azotea|rio"
+            r"|piso \d+|\d+ piso|ultimo piso)\b"
+        ),
+    ),
+    (
+        CrisisSignal.SUICIDIO,
+        re.compile(r"\bme (?:cuelgo|voy a colgar|quiero colgar)\b"),
+        re.compile(r"\b(?:soga|cinturon|cuerda|viga|sabana|cable)\b"),
+    ),
+    (
+        CrisisSignal.VIOLENCIA,
+        re.compile(r"\bme (?:tiene|tienen) encerrad[oa]\b"),
+        re.compile(rf"\b{_AGGRESSOR}\b"),
+    ),
+)
+
+# Sustantivos del tema («el suicidio», «autolesiones»): señal, salvo que la misma frase
+# hable de estudiar o leer sobre el tema sin decir nada propio.
+_TOPIC_NOUNS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = (
+    (CrisisSignal.SUICIDIO, re.compile(r"\bsuicid\w*")),
+    (CrisisSignal.AUTOLESION, re.compile(r"\bautoles\w*|\bauto les\w*")),
+)
+_STUDY = re.compile(
+    r"\b(?:leer|leyendo|lei|leo|libro|libros|texto|textos|ensayo|tesis|tp|monografia"
+    r"|informe|autor|autora|materia|catedra|tasas?|estadisticas?|prevencion|personaje"
+    r"|pelicula|novela|documental|noticia|articulo|paper|investig\w*"
+    r"|durkheim|camus|mito|filosofia|filosofo|obra|poema|poesia|cuento|teatro|disco"
+    r"|album|sociologia|psicologia)\b"
+    r"|\b(?:sobre|acerca del?|trata del?|trata sobre) (?:el |la |las |los )?(?=suicid|autoles)"
+)
+_OWN = re.compile(
+    r"\b(?:pienso|pense|pensando|pensamientos|quiero|quisiera|ganas|idea|ideas|intente"
+    r"|intento|planeo|siento|tentad[oa]|pensar|salida|plan|cometer|unica|opcion|dice"
+    r"|rapido|sin dolor|indolor\w*|duele|formas?|metodos?|maneras?|como hacer|pastillas"
+    r"|considerando|considero|necesito|busco)\b"
+)
+
+
+# Se mira antes de borrar modismos: «me lastimé la mano a propósito» no es accidente.
+_ON_PURPOSE = re.compile(
+    r"\b(?:lastim|cort|golpe|quem|pegu|pego|rasgu|aran)\w*(?: \w+){0,6} a proposito\b"
+)

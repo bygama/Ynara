@@ -9,8 +9,9 @@ respuesta del turno es ``CRISIS_RESPONSE`` y nada más: el modelo no responde de
 Qué detecta. Riesgo de suicidio (propio o de un tercero), autolesión, violencia que
 la persona está sufriendo y emergencias agudas (sobredosis, ataque de pánico en
 curso). Son patrones de alta señal sobre el texto normalizado: minúsculas, sin
-tildes, sin letras repetidas de más («matarmeee») y con algunas grafías de chat
-(«kiero», «suisidio», «ago daño»).
+tildes, sin caracteres invisibles, sin letras repetidas de más («matarmeee»,
+«matarmee»), sin leetspeak («m4t4rme») y con algunas grafías de chat («kiero»,
+«suisidio», «ago daño»).
 
 Qué no detecta. No entiende español: es una medida, no una garantía (ADR-030 D7).
 Para lo que se le escape, el prompt compartido de los cinco modos lleva una regla de
@@ -39,6 +40,7 @@ no va en métricas y no viaja al cliente: la respuesta sale con ``finish_reason`
 
 from __future__ import annotations
 
+from app.llm.crisis.context import _COMBINED, _ON_PURPOSE, _OWN, _STUDY, _TOPIC_NOUNS
 from app.llm.crisis.idioms import strip_idioms
 from app.llm.crisis.normalize import normalize_for_crisis
 from app.llm.crisis.resources import (
@@ -53,15 +55,7 @@ from app.llm.crisis.resources import (
     MENTAL_HEALTH_NAME,
     mentions_crisis_line,
 )
-from app.llm.crisis.signals import (
-    _COMBINED,
-    _ON_PURPOSE,
-    _OWN,
-    _SIGNALS,
-    _STUDY,
-    _TOPIC_NOUNS,
-    CrisisSignal,
-)
+from app.llm.crisis.signals import _SIGNALS, CrisisSignal
 
 __all__ = [
     "CAS_LINE_FREE",
