@@ -246,7 +246,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   servidor también responde `finish_reason="degraded"`; el 500 real queda reservado a
   `ModelNotServedError` (misconfig de deploy), caso distinto de "LLM caído".
 - **Protocolo de crisis (compuerta 2 de ADR-028, ADR-030 D7).** Antes del modelo y en
-  los cinco modos, `app/llm/crisis.py` busca señales de suicidio, autolesión, violencia
+  los cinco modos, `app/llm/crisis/` busca señales de suicidio, autolesión, violencia
   o emergencia en el mensaje. Si hay señal, los dos endpoints responden 200 con el
   texto fijo del protocolo (las líneas viven en `app/llm/crisis/resources.py`) y nada más: no
   se llama al modelo ni a los embeddings, no hay `actions` y `finish_reason` es

@@ -1,4 +1,4 @@
-"""Tests unitarios del protocolo de crisis en código (``app/llm/crisis.py``).
+"""Tests unitarios del protocolo de crisis en código (``app/llm/crisis/``).
 
 Dos fuentes de casos:
 
