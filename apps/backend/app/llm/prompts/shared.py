@@ -23,7 +23,7 @@ producto). La voz al usuario va en rioplatense con ortografia correcta
 
 from __future__ import annotations
 
-from app.llm.crisis import (
+from app.llm.crisis.resources import (
     CAS_LINE_FREE,
     CAS_LINE_NATIONAL,
     CAS_NAME,

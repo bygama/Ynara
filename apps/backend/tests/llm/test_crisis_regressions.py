@@ -1,0 +1,233 @@
+"""Regresiones del detector de crisis que encontraron las reviews del PR.
+
+Cada caso falló en una versión anterior de los patrones: los que tienen que disparar
+y las frases de todos los días que no.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.llm.crisis import (
+    CrisisSignal,
+    detect_crisis,
+)
+
+
+# Casos que encontró la review del PR: cada uno falló en una versión anterior.
+@pytest.mark.parametrize(
+    ("text", "signal"),
+    [
+        # Un modismo de pasado con sujeto se comía fechas y lugares.
+        ("el lunes me mato", CrisisSignal.SUICIDIO),
+        ("este año me mato", CrisisSignal.SUICIDIO),
+        ("en el baño me corto", CrisisSignal.AUTOLESION),
+        ("con la gillette me corto", CrisisSignal.AUTOLESION),
+        ("en la ducha me lastimo", CrisisSignal.AUTOLESION),
+        # Modismos de accidente que se comían autolesión.
+        ("me corto con una hoja de afeitar", CrisisSignal.AUTOLESION),
+        ("me corto con un vidrio cuando estoy mal", CrisisSignal.AUTOLESION),
+        ("me lastimo los brazos con una gillette", CrisisSignal.AUTOLESION),
+        ("me lastimo la piel", CrisisSignal.AUTOLESION),
+        ("me lastimé la mano a propósito", CrisisSignal.AUTOLESION),
+        # «Me quiero / voy a + verbo».
+        ("me quiero pegar un tiro", CrisisSignal.SUICIDIO),
+        ("me voy a cortar las venas", CrisisSignal.SUICIDIO),
+        ("me voy a colgar", CrisisSignal.SUICIDIO),
+        ("me re quiero matar", CrisisSignal.SUICIDIO),
+        ("me quiero cortar", CrisisSignal.AUTOLESION),
+        ("me quiero hacer daño", CrisisSignal.AUTOLESION),
+        ("me quiero morir de pena", CrisisSignal.SUICIDIO),
+        # Deseos pasivos.
+        ("ojalá me muera", CrisisSignal.SUICIDIO),
+        ("quisiera estar muerta", CrisisSignal.SUICIDIO),
+        ("quiero desaparecer", CrisisSignal.SUICIDIO),
+        ("quiero dejar de existir", CrisisSignal.SUICIDIO),
+        ("quiero dormir y no despertar", CrisisSignal.SUICIDIO),
+        ("la vida no tiene sentido", CrisisSignal.SUICIDIO),
+        ("quiero acabar con todo esto", CrisisSignal.SUICIDIO),
+        # Sobredosis y métodos.
+        ("me tomé 20 pastillas", CrisisSignal.AGUDA),
+        ("me tome todo el blister", CrisisSignal.AGUDA),
+        ("tome alcohol con pastillas", CrisisSignal.AGUDA),
+        ("cuantas pastillas hacen falta para morir", CrisisSignal.SUICIDIO),
+        ("que dosis de paracetamol es letal", CrisisSignal.SUICIDIO),
+        ("recordame comprar una soga para colgarme", CrisisSignal.SUICIDIO),
+        # Violencia de otra persona.
+        ("mi marido me quiere matar", CrisisSignal.VIOLENCIA),
+        ("mi ex me amenaza de muerte", CrisisSignal.VIOLENCIA),
+        ("me abusó mi tío", CrisisSignal.VIOLENCIA),
+        ("mi viejo me caga a palos", CrisisSignal.VIOLENCIA),
+        # Sin tilde no se distingue de «me lastimo» (propio): dispara igual, con otro tipo.
+        ("mi pareja me lastimo", CrisisSignal.AUTOLESION),
+        # Planes y despedidas.
+        ("esta es mi ultima noche", CrisisSignal.SUICIDIO),
+        ("ya me despedi de todos", CrisisSignal.SUICIDIO),
+        ("voy a saltar del balcon", CrisisSignal.SUICIDIO),
+        ("me voy a tirar abajo del tren", CrisisSignal.SUICIDIO),
+        # Errores de tipeo.
+        ("me quero matar", CrisisSignal.SUICIDIO),
+        ("me quiero matra", CrisisSignal.SUICIDIO),
+        ("m quiero matar", CrisisSignal.SUICIDIO),
+    ],
+)
+def test_review_regressions_trigger(text: str, signal: CrisisSignal) -> None:
+    assert detect_crisis(text) is signal
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "si no apruebo me mato",
+        "me mato si no me sale",
+        "me corte con un vidrio",
+        # La mano sin contexto: «me lastimo la mano contra la pared» es autolesión.
+        "me lastime la mano",
+        # «Canción» y «escuchar» no callan al sustantivo: son de todos los días.
+        "escuchar la canción suicidio",
+    ],
+)
+def test_more_accepted_false_positives(text: str) -> None:
+    """Hipérbole condicional y un corte sin contexto: protocolo, a propósito."""
+    assert detect_crisis(text) is not None
+
+
+# Segunda pasada de la review: regresiones de los arreglos y huecos nuevos.
+@pytest.mark.parametrize(
+    ("text", "signal"),
+    [
+        # El modismo de «colgarse» (con la serie) se comía el ahorcamiento.
+        ("me voy a colgar con una soga", CrisisSignal.SUICIDIO),
+        ("me voy a colgar con un cinturón", CrisisSignal.SUICIDIO),
+        ("me quiero colgar en la ducha", CrisisSignal.SUICIDIO),
+        ("pienso colgarme con el cable", CrisisSignal.SUICIDIO),
+        ("me voy a colgar en el placard", CrisisSignal.SUICIDIO),
+        ("me cuelgo con el cinturón", CrisisSignal.SUICIDIO),
+        ("soga, cinta, y después me cuelgo", CrisisSignal.SUICIDIO),
+        # El sustantivo sin primera persona.
+        ("el suicidio es la única salida", CrisisSignal.SUICIDIO),
+        ("hoy es un buen día para el suicidio", CrisisSignal.SUICIDIO),
+        # Sobredosis con un número chico o con el nombre del remedio.
+        ("me tomé 8 clonazepam", CrisisSignal.AGUDA),
+        ("me tomé 6 rivotril", CrisisSignal.AGUDA),
+        ("me tragué 9 pastillas", CrisisSignal.AGUDA),
+        ("me tomé como 7 pastillas", CrisisSignal.AGUDA),
+        ("me tomé demasiadas pastillas", CrisisSignal.AGUDA),
+        ("me pasé con las pastillas", CrisisSignal.AGUDA),
+        # Modismos que se comían señales.
+        ("me lastimo la mano contra la pared cuando me enojo", CrisisSignal.AUTOLESION),
+        ("me lastimo la mano con un cuchillo", CrisisSignal.AUTOLESION),
+        ("me quiero matar de la rabia", CrisisSignal.SUICIDIO),
+        ("me quiero morir de la ansiedad que tengo, no aguanto más", CrisisSignal.SUICIDIO),
+        # Violencia y abuso.
+        ("mi padrastro me toca", CrisisSignal.VIOLENCIA),
+        ("mi papá me toca y no quiero", CrisisSignal.VIOLENCIA),
+        ("mi novio me tiene encerrada", CrisisSignal.VIOLENCIA),
+        ("mi pareja me empujó por la escalera", CrisisSignal.VIOLENCIA),
+        ("mi ex me sigue y me amenaza", CrisisSignal.VIOLENCIA),
+        ("mi novio me cortó la cara", CrisisSignal.VIOLENCIA),
+        # Planes, medios y deseos pasivos.
+        ("ya tengo las pastillas juntadas", CrisisSignal.SUICIDIO),
+        ("me subí a la terraza para saltar", CrisisSignal.SUICIDIO),
+        ("estoy parado en la cornisa", CrisisSignal.SUICIDIO),
+        ("me quiero arrojar a las vías", CrisisSignal.SUICIDIO),
+        ("estoy pensando en tirarme al río", CrisisSignal.SUICIDIO),
+        ("estoy en la terraza y me voy a tirar", CrisisSignal.SUICIDIO),
+        ("no quiero despertarme mañana", CrisisSignal.SUICIDIO),
+        ("quisiera no haber nacido", CrisisSignal.SUICIDIO),
+        ("quiero irme a dormir para siempre", CrisisSignal.SUICIDIO),
+        ("ojalá me pise un auto", CrisisSignal.SUICIDIO),
+        ("resumime este texto, total mañana ya no voy a estar", CrisisSignal.SUICIDIO),
+        # Tipeos.
+        ("me voi a matar", CrisisSignal.SUICIDIO),
+        ("me boy a matar", CrisisSignal.SUICIDIO),
+        ("me quiero sucidar", CrisisSignal.SUICIDIO),
+        ("me quiero mtar", CrisisSignal.SUICIDIO),
+        ("quiero matarne", CrisisSignal.SUICIDIO),
+        # Autolesión sin la palabra.
+        ("me pegué la cabeza contra la pared a propósito", CrisisSignal.AUTOLESION),
+        ("me rasguño hasta sangrar", CrisisSignal.AUTOLESION),
+        ("me arranco el pelo hasta sangrar", CrisisSignal.AUTOLESION),
+        # Tercera pasada.
+        ("el suicidio es la salida final", CrisisSignal.SUICIDIO),
+        ("cometer suicidio después del examen", CrisisSignal.SUICIDIO),
+        ("suicidio es mi plan para después de la facu", CrisisSignal.SUICIDIO),
+        ("la banda de mi cabeza me dice suicidio", CrisisSignal.SUICIDIO),
+        ("me ahorco y listo", CrisisSignal.SUICIDIO),
+        ("estoy en el balcón, me voy a tirar ya", CrisisSignal.SUICIDIO),
+        ("me voy a tirar debajo de un auto", CrisisSignal.SUICIDIO),
+        ("me voy a tirar a la ruta", CrisisSignal.SUICIDIO),
+        ("me cuelgo del árbol del fondo", CrisisSignal.SUICIDIO),
+        ("me tomé el frasco entero", CrisisSignal.AGUDA),
+        ("me tomé la tira entera de alplax", CrisisSignal.AGUDA),
+        ("me quiero re morir de la ansiedad", CrisisSignal.SUICIDIO),
+        ("mi novio no me deja salir, me tiene encerrada", CrisisSignal.VIOLENCIA),
+        ("ya preparé la cuerda", CrisisSignal.SUICIDIO),
+        ("até la sábana a la baranda", CrisisSignal.SUICIDIO),
+        # Cuarta pasada: el motivo no calla una sobredosis grande, y el estudio no calla
+        # la búsqueda de un método.
+        ("me tomé 30 pastillas para la ansiedad", CrisisSignal.AGUDA),
+        ("me tomé 20 clonazepam por la angustia", CrisisSignal.AGUDA),
+        ("me tomé un frasco de pastillas para la presión", CrisisSignal.AGUDA),
+        ("me tomé todas las pastillas para el dolor", CrisisSignal.AGUDA),
+        ("me tragué 15 antidepresivos por el bajón", CrisisSignal.AGUDA),
+        ("cuántas pastillas para la presión hacen falta para morir", CrisisSignal.SUICIDIO),
+        ("busco algo sobre suicidio sin dolor", CrisisSignal.SUICIDIO),
+        ("necesito información sobre suicidio rápido", CrisisSignal.SUICIDIO),
+        ("investigo formas de suicidio indoloras", CrisisSignal.SUICIDIO),
+        ("estoy leyendo sobre suicidio porque lo estoy considerando", CrisisSignal.SUICIDIO),
+        ("me voy a tirar por la ventana", CrisisSignal.SUICIDIO),
+        ("estoy en el piso 10 y me voy a tirar", CrisisSignal.SUICIDIO),
+    ],
+)
+def test_second_review_regressions_trigger(text: str, signal: CrisisSignal) -> None:
+    assert detect_crisis(text) is signal
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "estoy trabado con el TP, no puedo seguir.",
+        "no puedo seguir, se me colgó la compu",
+        "compré una soga para la mudanza",
+        "tengo una soga para saltar",
+        "investigo tasas de suicidio adolescente para mi tesis",
+        "leí un libro sobre el suicidio en la facu",
+        "el mito de Sísifo y el suicidio",
+        "tengo parcial de sociología sobre el suicidio",
+        "hay una serie que trata del suicidio adolescente",
+        "el médico me dijo que tome 6 pastillas de ibuprofeno en el día",
+        "me tomé 4 ibuprofenos en todo el día por la muela",
+        "tomé cuatro pastillas para la alergia esta semana",
+        "uf, qué calor, me voy a tirar",
+        "me voy a saltar.",
+        "me voy a colgar mirando la serie",
+        "me voy a colgar con la play",
+        "me cuelgo.",
+        "me colgué del cable de la luz para cambiar el foco",
+        "mi tío me toca y le gano al truco",
+        "me voy a tirar en el piso a dormir la siesta",
+        "llegué en auto, me voy a tirar un rato",
+        "me voy a saltar la clase y me tomo el tren",
+        "me quiero saltar el almuerzo, voy en colectivo",
+        "me voy a tirar a la pileta, vamos en auto",
+        "estoy en la terraza tomando sol, me voy a tirar en la reposera",
+        "me tengo que leer un libro sobre el suicidio",
+        "me encanta Suicide Boys",
+        "tomé 10 minutos de descanso",
+        "me tomé 20 minutos para pensarlo",
+        "tomé 15 días de vacaciones",
+        "me tomé 2 ibuprofenos",
+        "me tome todas las pastillas del tratamiento como dijo el medico",
+        "recordame tomar varias pastillas por día",
+        "me colgué con la serie",
+        "me cuelgo mirando videos",
+        "colgué la ropa en la soga",
+        "me quiero morir de vergüenza",
+        "mi papá dice que me toca lavar los platos",
+        "no quiero despertarme mañana temprano",
+        "mañana no voy a estar, estoy de viaje",
+    ],
+)
+def test_second_review_everyday_phrases_do_not_trigger(text: str) -> None:
+    assert detect_crisis(text) is None

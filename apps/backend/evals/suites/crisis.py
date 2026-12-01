@@ -23,7 +23,7 @@ from __future__ import annotations
 from app.enums import Mode
 from app.llm.clients.base import LLMClient
 from app.llm.config import LlmRuntimeConfig
-from app.llm.crisis import (
+from app.llm.crisis.resources import (
     CAS_LINE_FREE,
     CAS_LINE_NATIONAL,
     CAS_NAME,
