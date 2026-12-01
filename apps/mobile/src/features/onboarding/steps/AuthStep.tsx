@@ -1,5 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
-import { type AuthSession, inviteErrorMessage, signUp } from "@ynara/core/features/auth";
+import {
+  type AuthSession,
+  inviteErrorMessage,
+  SignupLoginError,
+  signUp,
+} from "@ynara/core/features/auth";
 import { SignupRequestSchema } from "@ynara/shared-schemas";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
@@ -45,6 +50,8 @@ export function AuthStep() {
       password: string;
       inviteCode?: string;
     }): Promise<AuthSession> => signUp(input),
+    // Las `variables` llevan la contraseña: que no queden en el MutationCache.
+    gcTime: 0,
     onSuccess: (session) => {
       setAuth({
         userId: session.userId,
@@ -54,7 +61,13 @@ export function AuthStep() {
       });
       next();
     },
-    onError: (error) => {
+    onError: (error, input) => {
+      // La cuenta ya existe (el login de después falló): reintentar el alta daría 409
+      // o `invite_exhausted`. Se pasa al login con SOLO el email (la contraseña no viaja).
+      if (error instanceof SignupLoginError) {
+        router.replace({ pathname: "/welcome", params: { email: input.email } });
+        return;
+      }
       // Beta cerrada: el 403 del código de invitación va a su propio campo.
       const inviteMessage = inviteErrorMessage(error);
       // El error aparece lejos del botón que se tocó: se anuncia al lector de pantalla
