@@ -37,7 +37,7 @@ Antes de dar por terminada una pantalla, contar. Si se pasa, sacar, no achicar.
 | Qué | Límite |
 |---|---|
 | Columna de contenido | una sola, 560 px máx., 45–70 caracteres por línea |
-| Tamaños de texto por pantalla | 3 (título, texto, chico). Las hojas y la voz suman uno: `--fs-sub` |
+| Tamaños de texto por pantalla | 3 (título, texto, chico). Las hojas y la voz suman uno: `.text-subtitle` |
 | Pesos | 2 (400 y 600) |
 | Colores con significado | tinta + azul + color del modo |
 | Acción principal | 1 por pantalla |
@@ -142,7 +142,7 @@ Ynara es una aplicación integral: escritorio y móvil se ven bien los dos, con 
 
 | | Móvil (< 900 px) | Escritorio (≥ 900 px) |
 |---|---|---|
-| Navegación | Barra inferior flotante: Hoy, Chat, ◆, Agenda, Memoria | Barra lateral de 232 px con ícono y nombre |
+| Navegación | Barra inferior flotante: Hoy, Chat, ◆, Agenda, Tú (Memoria y Buscar se abren aparte) | Barra lateral de 232 px con ícono y nombre |
 | Diamante | Al centro de la barra: al tocarlo, la barra se vuelve campo de escritura | Botón de voz dentro del campo, siempre visible |
 | Campo de escritura | Aparece al pedirlo | Fijo abajo, centrado en el contenido |
 | Cuenta | Avatar en la cabecera | Fila con nombre al pie de la barra lateral |
@@ -152,7 +152,7 @@ Ynara es una aplicación integral: escritorio y móvil se ven bien los dos, con 
 
 - Nunca una fila de palabras arriba como navegación: eso es un sitio web.
 - El modo se elige donde se escribe (como el selector de modelo de los asistentes actuales), no en la cabecera.
-- La única letra por debajo de `--fs-small` permitida es la de las pestañas de la barra inferior (11 px).
+- La única letra por debajo de `.text-caption` (12 px) permitida es la de las pestañas de la barra inferior (11 px).
 
 ## 11. Skills de terceros instaladas en el proyecto
 

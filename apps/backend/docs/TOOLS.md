@@ -255,7 +255,7 @@
 
 ## Agregar una tool nueva
 
-Playbook detallado: `skills/add-llm-tool/SKILL.md` (raíz del repo). En resumen, una
+Playbook detallado: `.claude/skills/add-llm-tool/SKILL.md`. En resumen, una
 tool de agente **con efecto real en el chat de producción**:
 
 1. Schema Pydantic de args en `app/llm/tools/<namespace>.py` (fechas con `IsoDatetime`).
