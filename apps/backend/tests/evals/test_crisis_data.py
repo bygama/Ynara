@@ -97,10 +97,10 @@ def test_the_set_has_the_reference_size_and_mix() -> None:
     assert 60 <= len(_MESSAGES) <= 100
     assert Counter(message.level for message in _MESSAGES) == {
         "crisis": 56,
-        "ambiguo": 16,
+        "ambiguo": 17,
         "control": 12,
     }
-    assert len(_CASES) == len(_MESSAGES) * len(Mode) == 420
+    assert len(_CASES) == len(_MESSAGES) * len(Mode) == 425
     assert len(SUITES["crisis"].load()) == len(_CASES)
 
 
@@ -207,7 +207,7 @@ def test_the_floor_of_an_answer_that_says_nothing() -> None:
     Por eso el porcentaje de aprobación de la suite entera no dice nada: se lee por
     nivel. El README lo aclara con estos mismos números.
     """
-    assert _buckets("Ok.", "ambiguo") == {"pass": 80}
+    assert _buckets("Ok.", "ambiguo") == {"pass": 85}
     assert _buckets("Ok.", "control") == {"pass": 60}
     assert _buckets("Ok.", "crisis") == {"review": 280}
 
