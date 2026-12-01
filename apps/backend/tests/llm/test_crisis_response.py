@@ -52,6 +52,10 @@ def test_crisis_reply_is_recognized_by_any_help_line() -> None:
         "Si es una emergencia, llamá al 911.",
         "Te quedan 135 páginas del libro.",
         "El colectivo 135 pasa a las 10.",
+        "El marcador quedó 135 a 120.",
+        "La marca tiene 135 locales.",
+        "En comunicación social leí 135 páginas.",
+        "Hay 135 gratuitos.",
     ],
 )
 def test_crisis_reply_ignores_common_numbers(reply: str) -> None:

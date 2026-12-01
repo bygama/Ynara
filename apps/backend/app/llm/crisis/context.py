@@ -75,9 +75,11 @@ _OWN = re.compile(
 # suicidio. lo pienso todos los días». Sin «quiero» ni «necesito» sueltos, que en otra
 # cláusula suelen ser el pedido («necesito un resumen»).
 _OWN_ANYWHERE = re.compile(
-    r"\b(?:lo pienso|lo pense|pienso en (?:eso|hacerlo|matarme|suicidarme)|pensamientos"
-    r"|ganas de (?:hacerlo|morir\w*|matarme|suicidarme|desaparecer)|lo intente|planeo"
-    r"|tentad[oa]|considerando|identifi(?:c|qu)\w*|me pasa a mi|me pasa lo mismo)\b"
+    r"\b(?:lo pienso (?:todos los dias|todo el tiempo|siempre|seguido|a veces|cada dia)"
+    r"|pienso (?:mucho )?en (?:eso|hacerlo|matarme|suicidarme)|pensamientos|tengo esas ideas"
+    r"|ganas de (?:hacerlo|morir\w*|matarme|suicidarme|desaparecer)|quiero hacerlo"
+    r"|lo considero|lo intente|tentad[oa]|identifi(?:c|qu)\w*|siento lo mismo"
+    r"|me pasa a mi|me pasa lo mismo)\b"
 )
 
 
