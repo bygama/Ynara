@@ -21,7 +21,8 @@ export type InviteErrorCode = (typeof INVITE_ERROR_CODES)[number];
 export const INVITE_ERROR_COPY: Record<InviteErrorCode, string> = {
   invite_required: "Necesitás un código de invitación para crear la cuenta.",
   invite_invalid: "Ese código de invitación no es válido. Revisalo y probá de nuevo.",
-  invite_exhausted: "Ese código ya no tiene lugares libres. Pedile otro a quien te invitó.",
+  invite_exhausted:
+    "Ese código ya no tiene lugares libres. Pedile otro a quien te invitó. Si ya creaste la cuenta con él, iniciá sesión.",
   invite_expired: "Ese código de invitación venció. Pedile uno nuevo a quien te invitó.",
 };
 

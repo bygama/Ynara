@@ -54,10 +54,37 @@ export async function login(input: Credentials): Promise<TokenResponse> {
   return TokenResponseSchema.parse(raw);
 }
 
-/** Signup: `register` + `token`. Devuelve la sesión lista para el draft. */
+/** Copy de `SignupLoginError`, igual en web y mobile. */
+export const SIGNUP_LOGIN_FAILED_COPY =
+  "Tu cuenta ya está creada, pero no pudimos iniciar sesión. Entrá con «Iniciar sesión».";
+
+/**
+ * El alta salió bien pero el login de después falló (por ejemplo, se cortó la red).
+ *
+ * La cuenta ya existe y, en la beta cerrada, el código ya gastó su uso: reintentar el
+ * signup daría 409 o `invite_exhausted`. Por eso se distingue de los errores del alta,
+ * para que la UI mande a iniciar sesión. El error original queda en `cause`.
+ */
+export class SignupLoginError extends Error {
+  constructor(cause: unknown) {
+    super("signup: la cuenta se creó pero el login falló", { cause });
+    this.name = "SignupLoginError";
+  }
+}
+
+/**
+ * Signup: `register` + `token`. Devuelve la sesión lista para el draft.
+ *
+ * Si falla el `token` después de un alta exitosa, tira `SignupLoginError` (ver arriba).
+ */
 export async function signUp(input: SignupInput): Promise<AuthSession> {
   const user = await register(input);
-  const token = await login({ email: input.email, password: input.password });
+  let token: TokenResponse;
+  try {
+    token = await login({ email: input.email, password: input.password });
+  } catch (error) {
+    throw new SignupLoginError(error);
+  }
   return { userId: user.id, token: token.access_token, refreshToken: token.refresh_token };
 }
 
