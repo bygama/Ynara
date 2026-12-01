@@ -6,13 +6,11 @@ Levanta la app, registra middlewares y monta routers de la API v1.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import Any
 
 import redis.asyncio as aioredis
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -41,6 +39,7 @@ from app.core.logging_setup import configure_logging
 from app.core.observability import init_sentry
 from app.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
 from app.core.token_store import RedisTokenStore
+from app.core.validation_errors import validation_exception_handler
 from app.llm.clients.factory import build_llm_clients, build_voice_clients
 from app.llm.config import load_llm_config
 
@@ -239,87 +238,8 @@ app.add_middleware(SecurityHeadersMiddleware)
 # respuesta normal (mismo gap de 500-crudo que el middleware de arriba).
 app.add_middleware(RequestIdMiddleware)
 
-# Campos cuyo valor (``input``) JAMÁS debe ecoarse en un 422 (regla #4). El
-# RequestValidationError de Pydantic adjunta el ``input`` que falló; para un
-# password corto eso devolvería el password en claro al cliente (y a cualquier
-# log que capture la response). Se scrubea por nombre de campo, no por ruta: es
-# defensa en profundidad y aplica a cualquier endpoint que reciba estos campos.
-# Issue #63: ``refresh_token`` / ``access_token`` se agregan para que un 422
-# sobre /auth/refresh|logout no ecoe el token crudo (regla #4).
-# ``invite_code``: el código de la beta funciona como una credencial de alta, así
-# que un 422 del registro (por ejemplo, uno demasiado largo) tampoco lo devuelve.
-_SENSITIVE_VALIDATION_FIELDS = frozenset(
-    {"password", "password_hash", "refresh_token", "access_token", "invite_code"}
-)
-_VALIDATION_SCRUBBED = "[scrubbed]"
-
-_JSON_SCALARS = (str, int, float, bool, type(None))
-
-
-def _json_safe_ctx(ctx: dict[str, Any]) -> dict[str, Any]:
-    """``ctx`` serializable: los valores que no son escalares JSON pasan a texto.
-
-    Un ``field_validator`` que levanta ``ValueError`` deja la excepción misma en
-    ``ctx["error"]``; ``JSONResponse`` no la sabe serializar y el 422 saldría como 500.
-    """
-    return {
-        key: value if isinstance(value, _JSON_SCALARS) else str(value) for key, value in ctx.items()
-    }
-
-
-def _scrub_nested(value: Any) -> Any:
-    """Copia de ``value`` con los campos sensibles tapados, en cualquier nivel.
-
-    Hace falta porque algunos errores traen como ``input`` el objeto entero y no el
-    campo: un ``missing`` (falta ``email``) devuelve todo el body, password incluido, y
-    un validador de modelo tiene ``loc`` sin el nombre del campo.
-    """
-    if isinstance(value, dict):
-        return {
-            key: _VALIDATION_SCRUBBED
-            if key in _SENSITIVE_VALIDATION_FIELDS
-            else _scrub_nested(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_scrub_nested(item) for item in value]
-    return value
-
-
-@app.exception_handler(RequestValidationError)
-async def _validation_exception_handler(
-    request: Request, exc: RequestValidationError
-) -> JSONResponse:
-    """Devuelve el 422 de validación scrubbeando el eco de campos sensibles.
-
-    Replica el shape default de FastAPI (``{"detail": [...]}``) pero reemplaza el
-    ``input`` (y un ``ctx`` que pudiera copiarlo) de cualquier error cuyo último
-    segmento de ``loc`` sea un campo sensible (``_SENSITIVE_VALIDATION_FIELDS``).
-    Así un password corto da 422 sin filtrar el valor enviado (regla #4). En el
-    resto de los errores, un ``input`` que sea el objeto entero (un ``missing``, un
-    validador de modelo) sale con esos campos tapados, y el ``ctx`` se normaliza a
-    valores serializables.
-    """
-    scrubbed: list[dict[str, Any]] = []
-    for error in exc.errors():
-        item = dict(error)
-        loc = item.get("loc") or ()
-        if loc and loc[-1] in _SENSITIVE_VALIDATION_FIELDS:
-            if "input" in item:
-                item["input"] = _VALIDATION_SCRUBBED
-            # ``ctx`` puede contener el valor o un objeto no serializable; lo
-            # dropeamos para no reintroducir el eco ni romper la serialización.
-            item.pop("ctx", None)
-        else:
-            if isinstance(item.get("input"), dict | list):
-                item["input"] = _scrub_nested(item["input"])
-            if isinstance(item.get("ctx"), dict):
-                item["ctx"] = _json_safe_ctx(item["ctx"])
-        scrubbed.append(item)
-    return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        content={"detail": scrubbed},
-    )
+# 422 de validación sin ``input`` (regla #4): ver ``app/core/validation_errors.py``.
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
 
 
 app.include_router(health.router, prefix="/v1", tags=["health"])

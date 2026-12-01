@@ -1182,7 +1182,7 @@ async def test_no_leak_tokens_en_errores(db_session: AsyncSession) -> None:
             assert r401.status_code == 401
             assert leak not in r401.text
             # 422 sobre el PROPIO campo refresh_token (tipo inválido: lista con el
-            # marker dentro). El scrub de _SENSITIVE_VALIDATION_FIELDS debe ocultar
+            # marker dentro). El 422 sin ``input`` (core/validation_errors.py) debe ocultar
             # el eco del input del campo refresh_token (regla #4).
             r422 = await client.post("/v1/auth/refresh", json={"refresh_token": [leak]})
             assert r422.status_code == 422
