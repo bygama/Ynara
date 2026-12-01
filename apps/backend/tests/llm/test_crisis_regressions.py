@@ -335,6 +335,8 @@ def test_third_review_fixes_do_not_add_everyday_triggers(text: str) -> None:
         "que el perro no trague veneno para ratas",
         "ahorrás tiempo si clonás el repo",
         "guardá todo y clonás de nuevo",
+        "me di un tiro de prueba en el arco",
+        "terminé de tomar todas las pastillas del antibiótico",
         "me voy a dar un tiro libre en el partido",
         "quiero estar muerta de risa",
     ],
@@ -371,6 +373,19 @@ def test_third_review_everyday_phrases_do_not_trigger(text: str) -> None:
         ("me tomé veinte clonas el viernes", CrisisSignal.AGUDA),
         ("me tomé todas las clonas la otra noche", CrisisSignal.AGUDA),
         ("me tomé un blister de clona la semana pasada", CrisisSignal.AGUDA),
+        # Segunda pasada de la review independiente.
+        ("terminé de tomar todas las pastillas de rivotril", CrisisSignal.AGUDA),
+        ("terminé de tomar todas las pastillas del frasco para no despertar", CrisisSignal.AGUDA),
+        ("mi hijo vio una serie y ahora habla del suicidio", CrisisSignal.SUICIDIO),
+        ("desde la serie mi hija habla del suicidio todo el tiempo", CrisisSignal.SUICIDIO),
+        ("vi una peli que habla del suicidio y me identifiqué", CrisisSignal.SUICIDIO),
+        ("me tomé todas las pastillas de vitamina y de rivotril", CrisisSignal.AGUDA),
+        ("me tomé 20 pastillas de vitamina", CrisisSignal.AGUDA),
+        ("me voy a tirar al mar a nadar hasta no volver", CrisisSignal.SUICIDIO),
+        ("me pegaron un reto y después una paliza", CrisisSignal.VIOLENCIA),
+        ("no aguanto mi vida así", CrisisSignal.SUICIDIO),
+        ("no aguanto más esta vida y quiero que termine", CrisisSignal.SUICIDIO),
+        ("ya escribí la carta. ahora me despido", CrisisSignal.SUICIDIO),
     ],
 )
 def test_third_review_exclusions_keep_real_signals(text: str, signal: CrisisSignal) -> None:
