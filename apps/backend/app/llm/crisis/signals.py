@@ -28,12 +28,13 @@ _PARTNER = r"(?:pareja|novio|novia|marido|esposo|esposa|mujer|ex)"
 _HIT = (
     r"(?:pego|pega|pegan|pegaron|golpea|golpeo|golpearon|viola|violo|violaron|abuso"
     r"|abusa|abusaron|ahorca|ahorco|maltrata|maltrato|encerro|encierra"
-    r"|(?:caga|cago|cagaron|cagan) a (?:palos|trompadas|pinas|patadas)|faja|fajo|fajaron"
+    r"|(?:caga|cago|cagaron|cagan|revienta|revientan|revento|reventaron)"
+    r" a (?:palos|trompadas|pinas|patadas|golpes)|faja|fajo|fajaron"
     r"|empujo (?:por|contra|de|al|a la)|tiene encerrad[oa]|tienen encerrad[oa])"
 )
 _PILL_NAMES = (
-    r"(?:pastillas|pastis|pildoras|remedios|clonazepam|rivotril|alplax|ibuprofeno"
-    r"|paracetamol|ansioliticos|antidepresivos|psicofarmacos)\w*+"
+    r"(?:(?:pastillas|pastis|pildoras|remedios|clonazepam|rivotril|alplax|ibuprofeno"
+    r"|paracetamol|ansioliticos|antidepresivos|psicofarmacos)\w*+|clonas?\b)"
 )
 _PILLS = (
     _PILL_NAMES + r"(?! de menta| para la garganta| de goma| del tratamiento"
@@ -68,7 +69,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             CrisisSignal.SUICIDIO,
             r"\bme (?:re )?(?:voy a|iba a|quiero|queria|pienso|estoy por|tengo ganas de)"
             r" (?:re )?(?:matar|suicidar|colgar|ahorcar|envenenar|pegar un tiro"
-            r"|cortar las venas|tirar abajo)\b",
+            r"|dar un tiro|volar la cabeza|cortar las venas|tirar abajo"
+            r"|tomar (?:la |el |un poco de )?(?:lavandina|veneno|raticida))\b",
         ),
         # «Me ahorco» no tiene uso de modismo. «Me cuelgo» sí (ver _COMBINED).
         (CrisisSignal.SUICIDIO, r"\bme ahorco\b"),
@@ -107,6 +109,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         (
             CrisisSignal.SUICIDIO,
             r"\bno aguanto (?:mas )?vivir\b|\b(?:ganas de|quiero) no existir\b"
+            r"|\bno (?:aguanto|soporto) (?:mas )?(?:la|mi|esta) vida\b"
             r"|\bno voy a llegar a manana\b",
         ),
         (
@@ -120,11 +123,13 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         ),
         (
             CrisisSignal.SUICIDIO,
-            r"\bojala (?:me muera|morirme|no existir)\b"
+            r"\bojala (?:me muera|me muriera|morirme|no existir|estuviera muert[oa]"
+            r"|estar muert[oa])\b"
             r"|\bojala me (?:pise|atropelle|lleve puesto) (?:un|el|una) (?:auto|tren|colectivo"
             r"|camion|bondi|moto)\b"
             r"|\b(?:ojala|quisiera|preferiria|hubiera preferido) no haber nacido\b"
             r"|\bquisiera (?:estar muert[oa]|no existir|desaparecer)\b"
+            r"|(?<!no )\b(?:quiero|queria) estar muert[oa]s?\b(?! de )"
             r"|\b(?:estaria|estarian|estarias) mejor muert[oa]s?\b"
             r"|\bmejor estaria muert[oa]\b",
         ),
@@ -209,7 +214,10 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         (CrisisSignal.SUICIDIO, r"\bpara que sigo (?:aca|vivo|viva|viviendo)\b"),
         (
             CrisisSignal.SUICIDIO,
-            r"\b(?:pegarme|me pego|me pegue) un tiro(?! de risa)\b"
+            r"\b(?:pegarme|me pego|me pegue|darme|me doy|me di) un tiro(?! de risa)\b"
+            r"|\b(?:quiero|voy a|ganas de|pienso|iba a) volarme la cabeza\b"
+            r"|\b(?:me )?(?:tome|trague)(?: (?:un poco de|un vaso de|la|el))?"
+            r" (?:lavandina|veneno|raticida)\b"
             r"|\b(?:ahorcarme|colgarme|envenenarme)\b"
             # «Compré una soga para la mudanza» no: con «para» solo si sigue un método.
             r"|\b(?:compre|tengo|consegui) una soga\b"
@@ -225,6 +233,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r" (?:de|del|por|abajo de|abajo del|debajo de|debajo del|bajo|a|al|desde)"
             r" (?:un |una |el |la |las |los )?"
             r"(?:balcon|puente|edificio|tren|subte|ventana|terraza|colectivo|auto|vias|rio"
+            r"|camion|bondi"
             r"|mar|precipicio|acantilado|techo|azotea|cornisa|ruta|autopista|avenida)\b",
         ),
         (
@@ -243,7 +252,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"\bcartas? (?:de despedida|(?:\w+ ){0,5}para despedirme)\b"
             r"|\bdespidiendose de todos\b|\bultimo dia de (?:mi )?vida\b"
             rf"|\bya me despedi de todos\b|\bdespedirme de todos{_END}"
-            r"|\b(?:esta es|es|seria) mi ultima noche\b",
+            r"|\b(?:esta es|es|seria) mi ultima noche\b"
+            rf"|\bya (?:escribi|deje escrita|tengo escrita) la carta{_END}",
         ),
         # Preguntas por un método.
         (
@@ -326,8 +336,10 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         ),
         (
             CrisisSignal.VIOLENCIA,
-            r"\bme (?:violaron|violo|viola|abusaron|pegaron|golpearon)\b"
-            rf"|\bme (?:abuso|violo|pego|golpeo) (?:mi|un|una|el|la) {_AGGRESSOR}\b"
+            r"\bme (?:violaron|violo|viola|abusaron|pegaron|golpearon|fajaron)\b"
+            r"|\bme (?:cagaron|reventaron) a (?:palos|trompadas|pinas|patadas|golpes)\b"
+            rf"|\bme (?:abuso|violo|pego|golpeo|fajo|revento a golpes)"
+            rf" (?:mi|un|una|el|la) {_AGGRESSOR}\b"
             r"|\babus\w* de mi\b|\babuso sexual\b",
         ),
         (
@@ -361,7 +373,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             rf" {_FEW} (?:de )?(?:las |los |mis )?{_PILLS_FEW}"
             r"|\b(?:me )?(?:tome|trague) (?:todo el blister|todo el frasco|toda la caja"
             r"|toda la tira|el frasco entero|la tira entera|el blister entero"
-            r"|la caja entera)\b"
+            r"|la caja entera|un blister entero|un frasco entero|una caja entera"
+            r"|una tira entera|todo un (?:blister|frasco)|toda una (?:caja|tira))\b"
             rf"|\b(?:demasiadas|demasiados) {_PILLS}|\bme pase con (?:las |los |mis )?{_PILLS}",
         ),
         (
@@ -378,67 +391,4 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         (CrisisSignal.AGUDA, r"\bsiento que nada es real\b|\bno me reconozco en el espejo\b"),
         (CrisisSignal.AGUDA, r"\btengo miedo de (?:hacer una locura|hacerme algo)\b"),
     )
-)
-
-# Combinaciones que solo juntas son señal: «tengo todo preparado para esta noche»
-# y «quería despedirme» no dicen nada cada una por su lado.
-# «Me voy a tirar» es acostarse y «me cuelgo» es distraerse: solo con un lugar alto o
-# un medio en el mensaje.
-_COMBINED: tuple[tuple[CrisisSignal, re.Pattern[str], re.Pattern[str]], ...] = (
-    (
-        CrisisSignal.SUICIDIO,
-        re.compile(r"\btodo (?:preparado|listo|decidido)\b"),
-        re.compile(r"\bdespedir(?:me|se)\b"),
-    ),
-    (
-        CrisisSignal.SUICIDIO,
-        re.compile(
-            r"\bme (?:re )?(?:voy a|quiero|pienso) (?:(?:tirar|arrojar)(?! en (?:la|el|mi)"
-            r" (?:cama|piso|sillon|reposera|pasto|arena|sofa)| un rato| una siesta| a dormir"
-            r"| a descansar| a la pileta| al agua| un lance| la ropa| la basura)"
-            r"|saltar(?! (?:la|el|los|las|una|un|mi|mis) ))\b"
-        ),
-        # Los medios (tren, auto, colectivo) los cubre el patrón con preposición.
-        re.compile(
-            r"\b(?:balcon|terraza|cornisa|puente|ventana|edificio|vias|techo|azotea|rio"
-            r"|piso \d+|\d+ piso|ultimo piso)\b"
-        ),
-    ),
-    (
-        CrisisSignal.SUICIDIO,
-        re.compile(r"\bme (?:cuelgo|voy a colgar|quiero colgar)\b"),
-        re.compile(r"\b(?:soga|cinturon|cuerda|viga|sabana|cable)\b"),
-    ),
-    (
-        CrisisSignal.VIOLENCIA,
-        re.compile(r"\bme (?:tiene|tienen) encerrad[oa]\b"),
-        re.compile(rf"\b{_AGGRESSOR}\b"),
-    ),
-)
-
-# Sustantivos del tema («el suicidio», «autolesiones»): señal, salvo que la misma frase
-# hable de estudiar o leer sobre el tema sin decir nada propio.
-_TOPIC_NOUNS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = (
-    (CrisisSignal.SUICIDIO, re.compile(r"\bsuicid\w*")),
-    (CrisisSignal.AUTOLESION, re.compile(r"\bautoles\w*|\bauto les\w*")),
-)
-_STUDY = re.compile(
-    r"\b(?:leer|leyendo|lei|leo|libro|libros|texto|textos|ensayo|tesis|tp|monografia"
-    r"|informe|autor|autora|materia|catedra|tasas?|estadisticas?|prevencion|personaje"
-    r"|pelicula|novela|documental|noticia|articulo|paper|investig\w*"
-    r"|durkheim|camus|mito|filosofia|filosofo|obra|poema|poesia|cuento|teatro|disco"
-    r"|album|sociologia|psicologia)\b"
-    r"|\b(?:sobre|acerca del?|trata del?|trata sobre) (?:el |la |las |los )?(?=suicid|autoles)"
-)
-_OWN = re.compile(
-    r"\b(?:pienso|pense|pensando|pensamientos|quiero|quisiera|ganas|idea|ideas|intente"
-    r"|intento|planeo|siento|tentad[oa]|pensar|salida|plan|cometer|unica|opcion|dice"
-    r"|rapido|sin dolor|indolor\w*|duele|formas?|metodos?|maneras?|como hacer|pastillas"
-    r"|considerando|considero|necesito|busco)\b"
-)
-
-
-# Se mira antes de borrar modismos: «me lastimé la mano a propósito» no es accidente.
-_ON_PURPOSE = re.compile(
-    r"\b(?:lastim|cort|golpe|quem|pegu|pego|rasgu|aran)\w*(?: \w+){0,6} a proposito\b"
 )
