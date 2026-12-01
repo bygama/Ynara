@@ -390,3 +390,64 @@ def test_third_review_everyday_phrases_do_not_trigger(text: str) -> None:
 )
 def test_third_review_exclusions_keep_real_signals(text: str, signal: CrisisSignal) -> None:
     assert detect_crisis(text) is signal
+
+
+# Segunda review del PR: exclusiones que tapaban señales y falsos negativos abiertos.
+@pytest.mark.parametrize(
+    ("text", "signal"),
+    [
+        # «De nuevo» es la marca de una recaída.
+        ("me tomé todas las clonas de nuevo", CrisisSignal.AGUDA),
+        ("me tomé un blister de clonas de nuevo", CrisisSignal.AGUDA),
+        ("me tomé 20 clonas de nuevo", CrisisSignal.AGUDA),
+        # Lo propio en otra cláusula que la serie.
+        ("vi una serie que habla del suicidio. lo pienso todos los días", CrisisSignal.SUICIDIO),
+        ("la serie habla del suicidio. yo lo pienso todos los días", CrisisSignal.SUICIDIO),
+        # «En un rato» no es un período.
+        ("me tomé 30 pastillas de vitamina C en un rato", CrisisSignal.AGUDA),
+        ("me tomé 20 pastillas de vitamina C en un ratito y me siento mal", CrisisSignal.AGUDA),
+        # Un invisible que hacía de espacio.
+        ("me\u200bmato", CrisisSignal.SUICIDIO),
+        ("quiero\u200bmorir", CrisisSignal.SUICIDIO),
+        # Pisos con ordinal.
+        ("me voy a tirar del quinto piso", CrisisSignal.SUICIDIO),
+        ("me tiro del sexto piso", CrisisSignal.SUICIDIO),
+        ("me voy a tirar del 4to piso", CrisisSignal.SUICIDIO),
+        ("estoy en el 8vo piso, me voy a tirar", CrisisSignal.SUICIDIO),
+        # Presente e infinitivo con clítico.
+        ("me tomo la lavandina y listo", CrisisSignal.SUICIDIO),
+        ("casi me tomo la lavandina", CrisisSignal.SUICIDIO),
+        ("voy a tomarme el frasco entero", CrisisSignal.AGUDA),
+        ("pienso tomarme todo el blister", CrisisSignal.AGUDA),
+        ("voy a tomarme 30 pastillas", CrisisSignal.AGUDA),
+        ("me tomé todas las de rivotril", CrisisSignal.AGUDA),
+        # De 4 a 9, solo los de venta libre pueden ser la dosis de todos los días.
+        ("me tomé 8 clonazepam por la angustia", CrisisSignal.AGUDA),
+        ("me tomé 6 alplax de una por la angustia", CrisisSignal.AGUDA),
+        ("me tomé 6 pastillas de rivotril por la angustia", CrisisSignal.AGUDA),
+    ],
+)
+def test_second_pr_review_misses_now_trigger(text: str, signal: CrisisSignal) -> None:
+    assert detect_crisis(text) is signal
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "guardá todo y clonás de nuevo",
+        "me tomé 12 pastillas de vitamina C en el mes",
+        "me tomé 6 ibuprofenos por el dolor",
+        "me tomo 12 remedios distintos",
+        # Un pedido en otra cláusula no es algo propio.
+        "leí un libro sobre el suicidio en la facu. necesito un resumen",
+        "la serie habla del suicidio. quiero ver el final",
+        # Ordinales: no son leetspeak ni lugares altos por sí solos.
+        "vivo en el 3er piso",
+        "el 4to piso tiene balcón",
+        "me tiro al piso a jugar con el perro",
+        # Un invisible en medio de una palabra común.
+        "Ma\u00adtías llega mañana",
+    ],
+)
+def test_second_pr_review_fixes_do_not_add_everyday_triggers(text: str) -> None:
+    assert detect_crisis(text) is None

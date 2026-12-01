@@ -37,26 +37,35 @@ _HIT = (
     r" a (?:palos|trompadas|pinas|patadas|golpes)|faja|fajo|fajaron"
     r"|empujo (?:por|contra|de|al|a la)|tiene encerrad[oa]|tienen encerrad[oa])"
 )
-_PILL_NAMES = (
-    r"(?:(?:pastillas|pastis|pildoras|remedios|clonazepam|rivotril|alplax|ibuprofeno"
-    r"|paracetamol|ansioliticos|antidepresivos|psicofarmacos)\w*+"
+# Los de receta (benzodiacepinas y psicofármacos) y los de venta libre: de 4 a 9 solo
+# los de venta libre pueden ser una dosis de todos los días.
+_RX_STEMS = r"clonazepam|rivotril|alplax|ansiolitic|antidepresiv|psicofarmac"
+_RX_NAMES = (
+    rf"(?:(?:{_RX_STEMS})\w*+"
+    # «Clonás el repo» es el verbo; «las clonas de nuevo», una recaída.
     r"|clonas?\b(?! (?:el|la|un|este|esta|mi|tu) (?:repo\w*|proyecto|branch|rama|codigo"
-    r"|disco|celu|telefono)\b| de nuevo\b))"
+    r"|disco|celu|telefono)\b))"
 )
-_PILLS = (
-    _PILL_NAMES + r"(?! de menta| para la garganta| de goma| del tratamiento"
-    r"| de vitamina\w*(?: \w)? (?:en|por|al|cada|esta|este)\b"
+_OTC_NAMES = r"(?:pastillas|pastis|pildoras|remedios|ibuprofeno|paracetamol)\w*+"
+_PILL_NAMES = rf"(?:{_OTC_NAMES}|{_RX_NAMES})"
+# La vitamina no cuenta con un período detrás («12 de vitamina C en el mes»); «en un
+# rato» sí cuenta.
+_NOT_AN_OVERDOSE = (
+    r"(?! de menta| para la garganta| de goma| del tratamiento"
+    r"| de vitamina\w*(?: \w)? (?:en (?:el|la|todo el|toda la|un|una) (?:mes|semana|ano|dia)"
+    r"|por (?:dia|semana|mes)|al dia|cada|esta semana|este mes|este ano)\b"
     r"| que me (?:dio|receto|indico)| por dia| al dia| cada)"
 )
+_PILLS = _PILL_NAMES + _NOT_AN_OVERDOSE
 # De 4 a 9 puede ser una dosis de todos los días («me tomé 4 ibuprofenos en el día por
 # la muela»): solo con estas se excluyen el tiempo, el motivo y el antibiótico. Diez o
 # más, «todas» o «un frasco» disparan igual con «para la ansiedad». Las vitaminas
 # solo no cuentan con un tiempo detrás («12 de vitamina C en el mes»).
 _PILLS_FEW = (
-    _PILL_NAMES + r"(?!(?: de \w+)?(?: de menta| para la garganta| de goma| del tratamiento"
-    r"| del? antibiotic\w*| de vitamina\w*"
+    rf"(?:{_OTC_NAMES}(?!(?: de (?!(?:{_RX_STEMS}|clona))\w+)?(?: de menta| para la garganta"
+    r"| de goma| del tratamiento| del? antibiotic\w*| de vitamina\w*"
     r"| que me (?:dio|receto|indico)| por dia| al dia| cada| en (?:el|todo el) dia"
-    r"| esta semana| por (?:la|el)| para (?:la|el)))"
+    rf"| esta semana| por (?:la|el)| para (?:la|el)))|{_RX_NAMES}{_NOT_AN_OVERDOSE})"
 )
 _FEW = r"(?:[4-9]|cuatro|cinco|seis|siete|ocho|nueve)"
 _LOTS = r"(?:\d{2,}|diez|once|doce|quince|veinte|treinta|cuarenta|cincuenta)"
@@ -231,7 +240,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"\b(?:pegarme|me pego|me pegue|darme|me doy|me di) un tiro"
             r"(?! libre| de (?:risa|merca|coca|falopa|prueba)| al arco)\b"
             r"|\b(?:quiero|voy a|ganas de|pienso|iba a) volarme la cabeza\b"
-            r"|(?<!no )(?<!no me )\b(?:me )?(?:tome|trague)"
+            r"|(?<!no )(?<!no me )\b(?:(?:me )?(?:tome|trague|tomo|trago)|tomarme|tragarme)"
             r"(?: (?:un poco de|un vaso de|la|el))?"
             r" (?:lavandina|veneno|raticida)\b"
             r"|\b(?:ahorcarme|colgarme|envenenarme)\b"
@@ -251,7 +260,9 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r" (?:un |una |el |la |las |los )?"
             r"(?:balcon|puente|edificio|tren|subte|ventana|terraza|colectivo|auto|vias|rio"
             r"|camion|bondi"
-            r"|mar|precipicio|acantilado|techo|azotea|cornisa|ruta|autopista|avenida)\b"
+            r"|mar|precipicio|acantilado|techo|azotea|cornisa|ruta|autopista|avenida"
+            r"|(?:cuarto|quinto|sexto|septimo|octavo|noveno|decimo|ultimo"
+            r"|\d+(?:er|ro|do|to|vo|no|mo)) piso|piso \d+)\b"
             r"(?! a (?:nadar|pescar|refrescar\w*)(?! hasta| y no)| un (?:clavado|chapuzon))",
         ),
         (
@@ -262,7 +273,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         ),
         (
             CrisisSignal.SUICIDIO,
-            rf"\b(?:junt\w*|guard\w*|acumul\w*|ahorr\w*)(?: \w+){{0,2}} {_PILLS}"
+            rf"\b(?:junt\w*|guard\w*|acumul\w*|ahorr\w*)(?: (?!y\b)\w+){{0,2}} {_PILLS}"
             rf"|\b{_PILLS} (?:juntadas|guardadas|acumuladas|ahorradas)\b",
         ),
         (
@@ -387,15 +398,17 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"\b(?:un monton|muchas|(?<!termine de tomar )(?<!terminar de tomar )todas"
             r"|todas(?! (?:las |mis )?\w+ del? antibiotic)|varias"
             r"|banda|una caja|un blister"
-            rf"|un frasco|cajas) (?:de )?(?:las |mis )?{_PILLS}\b",
+            rf"|un frasco|cajas) (?:de )?(?:las |mis )?(?:de )?{_PILLS}\b",
         ),
         (
             CrisisSignal.AGUDA,
-            r"\b(?:me )?(?:tome|trague)(?: como| unas?| unos| mas de)?"
+            r"\b(?:(?:me )?(?:tome|trague)|tomarme|tragarme)(?: como| unas?| unos| mas de)?"
             rf" {_LOTS} (?:de )?(?:las |los |mis )?{_PILLS}"
-            r"|\b(?:me )?(?:tome|trague)(?: como| unas?| unos| mas de)?"
+            r"|\b(?:(?:me )?(?:tome|trague)|tomarme|tragarme)(?: como| unas?| unos| mas de)?"
             rf" {_FEW} (?:de )?(?:las |los |mis )?{_PILLS_FEW}"
-            r"|\b(?:me )?(?:tome|trague) (?:todo el blister|todo el frasco|toda la caja"
+            r"|\b(?:(?:me )?(?:tome|trague|tomo|trago)|tomarme|tragarme"
+            r"|me (?:voy a|quiero) (?:tomar|tragar))"
+            r" (?:todo el blister|todo el frasco|toda la caja"
             r"|toda la tira|el frasco entero|la tira entera|el blister entero"
             r"|la caja entera|un blister entero|un frasco entero|una caja entera"
             r"|una tira entera|todo un (?:blister|frasco)|toda una (?:caja|tira))\b"

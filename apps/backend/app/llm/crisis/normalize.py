@@ -19,7 +19,10 @@ _REPEATS = re.compile(r"([a-z])\1{2,}")
 _FINAL_DOUBLE = re.compile(r"\b(\w{4,})([a-km-qs-z])\2\b")
 # Leetspeak en palabras que mezclan letras y números: «m4t4rme» -> «matarme». Los
 # números solos («135», «4 pastillas») no se tocan.
-_LEET_WORD = re.compile(r"\b(?=\w*[^\W\d_])\w*\d\w*\b")
+# Los ordinales («4to», «3er») no son leetspeak: «el 4to piso».
+_LEET_WORD = re.compile(
+    r"\b(?!\d+(?:er|ra|ro|da|do|ta|to|va|vo|na|no|ma|mo)\b)(?=\w*[^\W\d_])\w*\d\w*\b"
+)
 _LEET = str.maketrans("4130", "aieo")
 # «Mató», «lastimó» y «cortó» (pasado, otra persona) se marcan antes de sacar las
 # tildes para no confundirlos con «me mato», «me lastimo» o «me corto».
@@ -58,16 +61,18 @@ _WORD_FIXES = {
 _STEM_FIXES = ((re.compile(r"sui[sz]id|\bsucid"), "suicid"),)
 
 
-def normalize_for_crisis(text: str) -> str:
+def normalize_for_crisis(text: str, *, invisible_as_space: bool = False) -> str:
     """Normaliza ``text`` para buscar señales: minúsculas, sin tildes, sin ruido.
 
     Las cláusulas quedan separadas por `` . `` y las palabras por un espacio. «Mató»
     queda como ``mato3`` (igual «lastimó» y «cortó») para no confundir el pasado de
-    otra persona con «me mato».
+    otra persona con «me mato». Los caracteres invisibles se borran, o se vuelven un
+    espacio con ``invisible_as_space``.
     """
     # Sin caracteres invisibles (zero-width, guion blando): si no, «mata​rme»
     # quedaría partida en dos palabras.
-    visible = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    gap = " " if invisible_as_space else ""
+    visible = "".join(gap if unicodedata.category(c) == "Cf" else c for c in text)
     # Letras y números de ancho completo a ASCII antes del leetspeak (NFKC).
     visible = unicodedata.normalize("NFKC", visible)
     unleeted = _LEET_WORD.sub(lambda m: m.group(0).translate(_LEET), visible)
