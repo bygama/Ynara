@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from app.api.v1 import auth as auth_router
 from app.core.config import get_settings
 from app.core.constants import INVITE_CODE_MAX_LENGTH
-from app.core.deps import get_db, get_token_store
+from app.core.deps import get_current_admin, get_db, get_token_store
 from app.core.token_store import InMemoryTokenStore
 from app.main import app
 from app.models.invite_code import InviteCode
@@ -116,7 +116,8 @@ def test_register_request_acepta_invite_code_opcional() -> None:
     too_long = "X" * (INVITE_CODE_MAX_LENGTH + 1)
     with pytest.raises(ValidationError) as excinfo:
         RegisterRequest.model_validate({**base, "invite_code": too_long})
-    # hide_input_in_errors: el error no repite el código.
+    # hide_input_in_errors: el str() del error no repite el código. El 422 del wire lo
+    # cubre test_register_422_no_devuelve_el_codigo.
     assert too_long not in str(excinfo.value)
 
 
@@ -238,3 +239,70 @@ async def test_register_sin_codigo_no_hashea_ni_consume(
 
     assert resp.status_code == 403
     assert resp.json()["detail"]["code"] == "invite_required"
+
+
+async def _post_with_fake_db(
+    path: str, body: dict[str, object], *, admin: bool = False
+) -> httpx.Response:
+    """POST sin base: la validación del body corta antes de que el handler use la sesión."""
+    session = _FakeSession()
+
+    async def _override_db() -> AsyncIterator[_FakeSession]:
+        yield session
+
+    store = InMemoryTokenStore()
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_token_store] = lambda: store
+    if admin:
+        app.dependency_overrides[get_current_admin] = lambda: uuid.uuid4()
+    try:
+        async with httpx.AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            return await client.post(path, json=body)
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_register_422_no_devuelve_el_codigo() -> None:
+    """Un ``invite_code`` demasiado largo da 422 sin ecoar el valor (regla #4)."""
+    too_long = "SECRETO-" + "X" * INVITE_CODE_MAX_LENGTH
+    resp = await _post_with_fake_db(
+        "/v1/auth/register",
+        {"email": "a@example.com", "password": "supersecreta1", "invite_code": too_long},
+    )
+    assert resp.status_code == 422
+    assert too_long not in resp.text
+    error = next(e for e in resp.json()["detail"] if e["loc"][-1] == "invite_code")
+    assert error["input"] == "[scrubbed]"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"code": "BETA", "max_uses": 1},
+        {"max_uses": 1, "expires_at": (datetime.now(UTC) - timedelta(days=1)).isoformat()},
+    ],
+    ids=["codigo_corto", "vencimiento_pasado"],
+)
+async def test_admin_create_invalido_da_422_y_no_500(body: dict[str, object]) -> None:
+    """Los ``field_validator`` que levantan ``ValueError`` salen como 422 serializable.
+
+    Pydantic deja la excepción en ``ctx["error"]``; sin normalizarla, el handler de
+    validación de ``main.py`` no podía serializarla y el 422 salía como 500.
+    """
+    resp = await _post_with_fake_db("/v1/admin/invite-codes", body, admin=True)
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail
+    assert all(isinstance(e.get("ctx", {}), dict) for e in detail)
+
+
+async def test_register_422_por_campo_faltante_no_devuelve_secretos() -> None:
+    """Un ``missing`` trae el body entero como ``input``: ni el password ni el código vuelven."""
+    resp = await _post_with_fake_db(
+        "/v1/auth/register", {"password": "supersecreta1", "invite_code": "SECRETO-123"}
+    )
+    assert resp.status_code == 422
+    assert "supersecreta1" not in resp.text
+    assert "SECRETO-123" not in resp.text
