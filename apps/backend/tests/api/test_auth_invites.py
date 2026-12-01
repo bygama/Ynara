@@ -188,6 +188,9 @@ async def test_register_rechaza_con_403_y_code(
 async def test_register_409_devuelve_el_uso(db_session: AsyncSession) -> None:
     """Email duplicado: el rollback del alta deshace también el uso consumido."""
     invite = await _seed_invite(db_session, code="BETA-DUP", max_uses=5)
+    # El id se guarda ANTES: el rollback del 409 corre sobre esta misma sesión y expira
+    # el objeto, así que leer ``invite.id`` después dispararía un lazy load sin greenlet.
+    invite_id = invite.id
     email = _unique_email("dup")
     client = _client_for(db_session)
     try:
@@ -196,7 +199,7 @@ async def test_register_409_devuelve_el_uso(db_session: AsyncSession) -> None:
             assert first.status_code == 201
             second = await _register(client, email=email, invite_code="BETA-DUP")
         assert second.status_code == 409
-        assert await _uses(db_session, invite.id) == 1
+        assert await _uses(db_session, invite_id) == 1
     finally:
         app.dependency_overrides.clear()
 
