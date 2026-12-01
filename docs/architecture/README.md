@@ -57,7 +57,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 
 ## Cómo crear un ADR nuevo
 
-Ver `skills/adr-create/SKILL.md`. En resumen:
+Ver `.claude/skills/adr-create/SKILL.md`. En resumen:
 
 1. Copiar la plantilla base (cualquiera de los ADRs existentes sirve).
 2. Numerar consecutivo (ADR-006, ADR-007, ...).

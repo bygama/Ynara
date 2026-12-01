@@ -112,4 +112,4 @@ Cualquier modo nuevo requiere:
 3. Sección en este archivo.
 4. Tests de tono/comportamiento.
 
-Ver `skills/add-new-mode/SKILL.md` para el procedimiento.
+Ver `.claude/skills/add-new-mode/SKILL.md` para el procedimiento.
