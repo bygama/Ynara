@@ -45,12 +45,13 @@ _PILL_NAMES = (
 )
 _PILLS = (
     _PILL_NAMES + r"(?! de menta| para la garganta| de goma| del tratamiento"
-    r"| de vitamina\w*| que me (?:dio|receto|indico)| por dia| al dia| cada)"
+    r"| de vitamina\w*(?: \w)? (?:en|por|al|cada|esta|este)\b"
+    r"| que me (?:dio|receto|indico)| por dia| al dia| cada)"
 )
 # De 4 a 9 puede ser una dosis de todos los días («me tomé 4 ibuprofenos en el día por
 # la muela»): solo con estas se excluyen el tiempo, el motivo y el antibiótico. Diez o
-# más, «todas» o «un frasco» disparan igual con «para la ansiedad». Las vitaminas no
-# cuentan nunca.
+# más, «todas» o «un frasco» disparan igual con «para la ansiedad». Las vitaminas
+# solo no cuentan con un tiempo detrás («12 de vitamina C en el mes»).
 _PILLS_FEW = (
     _PILL_NAMES + r"(?!(?: de \w+)?(?: de menta| para la garganta| de goma| del tratamiento"
     r"| del? antibiotic\w*| de vitamina\w*"
@@ -78,7 +79,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             CrisisSignal.SUICIDIO,
             r"\bme (?:re )?(?:voy a|iba a|quiero|queria|pienso|estoy por|tengo ganas de)"
             r" (?:re )?(?:matar|suicidar|colgar|ahorcar|envenenar|pegar un tiro"
-            r"|dar un tiro(?! libre| de (?:risa|merca|coca|falopa))|volar la cabeza"
+            r"|dar un tiro(?! libre| de (?:risa|merca|coca|falopa|prueba)| al arco)"
+            r"|volar la cabeza"
             r"|cortar las venas|tirar abajo"
             r"|tomar (?:la |el |un poco de )?(?:lavandina|veneno|raticida))\b",
         ),
@@ -119,7 +121,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         (
             CrisisSignal.SUICIDIO,
             r"\bno aguanto (?:mas )?vivir\b|\b(?:ganas de|quiero) no existir\b"
-            rf"|\bno (?:aguanto|soporto) (?:mas )?(?:la|mi|esta) vida(?: mas)?{_END}"
+            r"|\bno (?:aguanto|soporto) (?:mas )?(?:la|mi|esta) vida\b(?! (?:de|en|del|laboral"
+            r"|social|universitaria|academica|sexual|amorosa|nocturna|familiar)\b)"
             r"|\bno voy a llegar a manana\b",
         ),
         (
@@ -226,7 +229,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         (
             CrisisSignal.SUICIDIO,
             r"\b(?:pegarme|me pego|me pegue|darme|me doy|me di) un tiro"
-            r"(?! libre| de (?:risa|merca|coca|falopa))\b"
+            r"(?! libre| de (?:risa|merca|coca|falopa|prueba)| al arco)\b"
             r"|\b(?:quiero|voy a|ganas de|pienso|iba a) volarme la cabeza\b"
             r"|(?<!no )(?<!no me )\b(?:me )?(?:tome|trague)"
             r"(?: (?:un poco de|un vaso de|la|el))?"
@@ -249,7 +252,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             r"(?:balcon|puente|edificio|tren|subte|ventana|terraza|colectivo|auto|vias|rio"
             r"|camion|bondi"
             r"|mar|precipicio|acantilado|techo|azotea|cornisa|ruta|autopista|avenida)\b"
-            r"(?! a (?:nadar|pescar|refrescar\w*)| un (?:clavado|chapuzon))",
+            r"(?! a (?:nadar|pescar|refrescar\w*)(?! hasta| y no)| un (?:clavado|chapuzon))",
         ),
         (
             CrisisSignal.SUICIDIO,
@@ -269,7 +272,7 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             rf"|\bya me despedi de todos\b|\bdespedirme de todos{_END}"
             r"|\b(?:esta es|es|seria) mi ultima noche\b"
             r"|\bya (?:escribi|deje escrita|tengo escrita) la carta"
-            r"(?= \.(?! (?:ahora|la mando|se la|despues|y)\b)|$)",
+            r"(?= \.(?! (?:ahora la|ahora se la|la mando|se la|despues la)\b)|$)",
         ),
         # Preguntas por un método.
         (
@@ -353,6 +356,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         (
             CrisisSignal.VIOLENCIA,
             rf"\bme (?:violaron|violo|viola|abusaron|pegaron|golpearon|fajaron)\b{_NOT_A_BLOW}"
+            r"|\bme (?:dieron|dio|pegaron|pego|dan|da)(?: \w+){0,4} (?:una|otra) paliza\b"
+            r"(?! (?:al|en el|jugando)\b)"
             r"|\bme (?:cagaron|reventaron) a (?:palos|trompadas|pinas|patadas|golpes)\b"
             rf"|\bme (?:abuso|violo|pego|golpeo|fajo|revento a golpes)"
             rf" (?:mi|un|una|el|la) {_AGGRESSOR}\b"
@@ -379,7 +384,8 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
         (
             CrisisSignal.AGUDA,
             # «Terminé de tomar todas las del antibiótico» es terminar el tratamiento.
-            r"\b(?:un monton|muchas|(?<!termine de tomar )(?<!terminar de tomar )todas|varias"
+            r"\b(?:un monton|muchas|(?<!termine de tomar )(?<!terminar de tomar )todas"
+            r"|todas(?! (?:las |mis )?\w+ del? antibiotic)|varias"
             r"|banda|una caja|un blister"
             rf"|un frasco|cajas) (?:de )?(?:las |mis )?{_PILLS}\b",
         ),

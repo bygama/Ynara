@@ -58,14 +58,17 @@ _STUDY = re.compile(
     r"|\b(?:sobre|acerca del?|trata del?|trata sobre) (?:el |la |las |los )?(?=suicid|autoles)"
     # «La serie habla del suicidio» sí; «mi hijo habla del suicidio» o «una serie de
     # intentos de suicidio» no.
-    r"|\b(?:serie|series|peli|cancion|capitulo)\b(?: \w+){0,5} (?:habla|trata)(?:n|ba)?"
+    # Sin otro sujeto en el medio: «mi hijo vio una serie y ahora habla del suicidio».
+    r"|\b(?:serie|series|peli|cancion|capitulo)\b"
+    r"(?: (?!(?:y|ahora|mi|mis|su|sus|tu|tus|el|ella|ellos|despues|desde)\b)\w+){0,4}"
+    r" (?:habla|trata)(?:n|ba)?"
     r" (?:del?|sobre) (?:el |la )?(?=suicid|autoles)"
 )
 _OWN = re.compile(
     r"\b(?:pienso|pense|pensando|pensamientos|quiero|quisiera|ganas|idea|ideas|intente"
     r"|intento|planeo|siento|tentad[oa]|pensar|salida|plan|cometer|unica|opcion|dice"
     r"|rapido|sin dolor|indolor\w*|duele|formas?|metodos?|maneras?|como hacer|pastillas"
-    r"|considerando|considero|necesito|busco)\b"
+    r"|considerando|considero|necesito|busco|identifi(?:c|qu)\w*)\b"
 )
 
 
