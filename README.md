@@ -49,9 +49,8 @@ proveedores reciben solo datos sintéticos.
 | Apps | 3 (web Next.js 16, mobile Expo 53+, backend FastAPI) |
 | Packages compartidos | 5 (shared-types, shared-schemas, ui, config, core) |
 | ADRs | índice y estados en [`docs/architecture/README.md`](./docs/architecture/README.md) |
-| Skills reutilizables | 6 |
 | Archivos tracked | ~500 |
-| CODEOWNERS | 3 (@MateoGs013, @bygama, @querques20) |
+| Equipo | 3 (@MateoGs013, @bygama, @querques20) |
 
 ## Los 5 modos
 
@@ -272,7 +271,7 @@ ynara/
 │
 ├── scripts/                 # init, seed, reset-memory, export-user-data
 ├── tests/e2e/               # Playwright (TODO configurar)
-├── .github/                 # workflows, CODEOWNERS, PR/issue templates
+├── .github/                 # workflows, PR/issue templates
 ├── .claude/                 # skills y agents de Claude Code
 └── .omc/                    # local del dev (gitignored)
 ```
@@ -344,11 +343,10 @@ Identidad de marca: [`IDENTITY.md`](./IDENTITY.md).
 
 ## Equipo
 
-3 CODEOWNERS del repo:
+3 personas:
 [@MateoGs013](https://github.com/MateoGs013),
 [@bygama](https://github.com/bygama),
 [@querques20](https://github.com/querques20).
-Responsabilidades por path en [`.github/CODEOWNERS`](./.github/CODEOWNERS).
 
 ## Licencia
 
