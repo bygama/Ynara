@@ -246,10 +246,44 @@ app.add_middleware(RequestIdMiddleware)
 # defensa en profundidad y aplica a cualquier endpoint que reciba estos campos.
 # Issue #63: ``refresh_token`` / ``access_token`` se agregan para que un 422
 # sobre /auth/refresh|logout no ecoe el token crudo (regla #4).
+# ``invite_code``: el código de la beta funciona como una credencial de alta, así
+# que un 422 del registro (por ejemplo, uno demasiado largo) tampoco lo devuelve.
 _SENSITIVE_VALIDATION_FIELDS = frozenset(
-    {"password", "password_hash", "refresh_token", "access_token"}
+    {"password", "password_hash", "refresh_token", "access_token", "invite_code"}
 )
 _VALIDATION_SCRUBBED = "[scrubbed]"
+
+_JSON_SCALARS = (str, int, float, bool, type(None))
+
+
+def _json_safe_ctx(ctx: dict[str, Any]) -> dict[str, Any]:
+    """``ctx`` serializable: los valores que no son escalares JSON pasan a texto.
+
+    Un ``field_validator`` que levanta ``ValueError`` deja la excepción misma en
+    ``ctx["error"]``; ``JSONResponse`` no la sabe serializar y el 422 saldría como 500.
+    """
+    return {
+        key: value if isinstance(value, _JSON_SCALARS) else str(value) for key, value in ctx.items()
+    }
+
+
+def _scrub_nested(value: Any) -> Any:
+    """Copia de ``value`` con los campos sensibles tapados, en cualquier nivel.
+
+    Hace falta porque algunos errores traen como ``input`` el objeto entero y no el
+    campo: un ``missing`` (falta ``email``) devuelve todo el body, password incluido, y
+    un validador de modelo tiene ``loc`` sin el nombre del campo.
+    """
+    if isinstance(value, dict):
+        return {
+            key: _VALIDATION_SCRUBBED
+            if key in _SENSITIVE_VALIDATION_FIELDS
+            else _scrub_nested(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_scrub_nested(item) for item in value]
+    return value
 
 
 @app.exception_handler(RequestValidationError)
@@ -260,8 +294,11 @@ async def _validation_exception_handler(
 
     Replica el shape default de FastAPI (``{"detail": [...]}``) pero reemplaza el
     ``input`` (y un ``ctx`` que pudiera copiarlo) de cualquier error cuyo último
-    segmento de ``loc`` sea un campo sensible (``password`` / ``password_hash``).
-    Así un password corto da 422 sin filtrar el valor enviado (regla #4).
+    segmento de ``loc`` sea un campo sensible (``_SENSITIVE_VALIDATION_FIELDS``).
+    Así un password corto da 422 sin filtrar el valor enviado (regla #4). En el
+    resto de los errores, un ``input`` que sea el objeto entero (un ``missing``, un
+    validador de modelo) sale con esos campos tapados, y el ``ctx`` se normaliza a
+    valores serializables.
     """
     scrubbed: list[dict[str, Any]] = []
     for error in exc.errors():
@@ -273,6 +310,11 @@ async def _validation_exception_handler(
             # ``ctx`` puede contener el valor o un objeto no serializable; lo
             # dropeamos para no reintroducir el eco ni romper la serialización.
             item.pop("ctx", None)
+        else:
+            if isinstance(item.get("input"), dict | list):
+                item["input"] = _scrub_nested(item["input"])
+            if isinstance(item.get("ctx"), dict):
+                item["ctx"] = _json_safe_ctx(item["ctx"])
         scrubbed.append(item)
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
