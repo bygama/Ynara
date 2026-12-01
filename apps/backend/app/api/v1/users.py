@@ -13,8 +13,9 @@ identidad caducó y el header de descarga.
 
 El borrado de la cuenta (``DELETE /v1/users/me``) es inmediato y total: un solo
 ``DELETE`` sobre ``users`` y la base borra el resto por ``ON DELETE CASCADE`` (memoria,
-sesiones, turnos, agenda, tareas, recordatorios, dispositivos, ``admin_audit`` y también
-``audit_log``: privacidad > compliance forense, ver ``app/models/audit.py``).
+sesiones, turnos, agenda, tareas, recordatorios, dispositivos, uso del modelo
+(``llm_usage_daily``), ``admin_audit`` y también ``audit_log``: privacidad > compliance
+forense, ver ``app/models/audit.py``).
 """
 
 from __future__ import annotations
@@ -142,9 +143,9 @@ async def delete_me(
     - Borrado: un ``DELETE`` Core sobre ``users`` (no ``session.delete``, que cargaría
       las relaciones ORM) + commit. Las FKs a ``users`` son ``ON DELETE CASCADE``: la
       base borra memoria (3 capas), sesiones, turnos, agenda, tareas, recordatorios,
-      dispositivos, ``admin_audit`` y ``audit_log`` (decisión de ``app/models/audit.py``:
-      privacidad > compliance forense). No se escribe ``audit_log``: se borraría en la
-      misma transacción.
+      dispositivos, uso del modelo (``llm_usage_daily``), ``admin_audit`` y ``audit_log``
+      (decisión de ``app/models/audit.py``: privacidad > compliance forense). No se
+      escribe ``audit_log``: se borraría en la misma transacción.
     - Sesiones: tras el commit se revocan TODAS de inmediato con ``revoke_user`` (marca
       ``auth:revoked_user:<sub>`` en Redis, TTL = ``JWT_EXPIRE_MINUTES`` más
       ``USER_REVOCATION_MARGIN_SECONDS``: la vida máxima de un access, con margen para

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
@@ -46,6 +46,7 @@ from app.models.base import Base
 from app.models.calendar_event import CalendarEvent
 from app.models.conversation_turn import ConversationTurn
 from app.models.device_token import DeviceToken
+from app.models.llm_usage import LlmUsageDaily
 from app.models.memory import EpisodicMemory, ProceduralMemory, SemanticMemory
 from app.models.reminder import Reminder
 from app.models.session import ChatSession
@@ -85,6 +86,7 @@ _CHILD_TABLES = (
     (Reminder, Reminder.user_id),
     (DeviceToken, DeviceToken.user_id),
     (AdminAudit, AdminAudit.admin_id),
+    (LlmUsageDaily, LlmUsageDaily.user_id),
 )
 
 
@@ -140,6 +142,18 @@ async def _seed_account(session: AsyncSession, user: User, *, tag: str) -> None:
         )
     )
     session.add(AdminAudit(admin_id=user.id, action="playground.run", meta={}))
+    # Solo contadores y el id del modelo (tope diario del chat).
+    session.add(
+        LlmUsageDaily(
+            user_id=user.id,
+            day=date(2026, 12, 1),
+            model="modelo-sintetico",
+            prompt_tokens=120,
+            completion_tokens=30,
+            calls=1,
+            unknown_calls=0,
+        )
+    )
     await CalendarEventStore(session, user.id).add_event(
         EventCreate(
             title=f"evento de {tag}",
