@@ -431,6 +431,8 @@ def test_third_review_exclusions_keep_real_signals(text: str, signal: CrisisSign
         ("la serie habla del suicidio. yo también quiero hacerlo", CrisisSignal.SUICIDIO),
         ("la serie habla del suicidio. pienso mucho en eso", CrisisSignal.SUICIDIO),
         ("la serie habla del suicidio. siento lo mismo", CrisisSignal.SUICIDIO),
+        ("la serie habla del suicidio. a veces lo considero", CrisisSignal.SUICIDIO),
+        ("me tomé toda la caja", CrisisSignal.AGUDA),
         ("me voy a tirar del piso 10", CrisisSignal.SUICIDIO),
     ],
 )
@@ -461,6 +463,11 @@ def test_second_pr_review_misses_now_trigger(text: str, signal: CrisisSignal) ->
         "paper sobre el suicidio. lo pienso hacer mañana",
         "tengo un paper sobre el suicidio. planeo terminarlo el finde",
         "tesis sobre el suicidio. estoy considerando qué autores usar",
+        "tengo que hacer un tp sobre el suicidio. quiero hacerlo bien",
+        "la serie habla del suicidio. lo considero una obra maestra",
+        "vi un documental sobre el suicidio. siento lo mismo que vos sobre el final",
+        "leí un artículo sobre el suicidio. pienso mucho en eso que dijo el autor",
+        "me tomo toda la caja de jugo",
     ],
 )
 def test_second_pr_review_fixes_do_not_add_everyday_triggers(text: str) -> None:

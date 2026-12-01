@@ -407,12 +407,15 @@ _SIGNALS: tuple[tuple[CrisisSignal, re.Pattern[str]], ...] = tuple(
             rf" {_LOTS} (?:de )?(?:las |los |mis )?{_PILLS}"
             r"|\b(?:(?:me )?(?:tome|trague)|tomarme|tragarme)(?: como| unas?| unos| mas de)?"
             rf" {_FEW} (?:de )?(?:las |los |mis )?{_PILLS_FEW}"
-            r"|\b(?:(?:me )?(?:tome|trague|tomo|trago)|tomarme|tragarme"
+            r"|\b(?:(?:me )?(?:tome|trague)|me (?:tomo|trago)|tomarme|tragarme"
             r"|me (?:voy a|quiero) (?:tomar|tragar))"
             r" (?:todo el blister|todo el frasco|toda la caja"
             r"|toda la tira|el frasco entero|la tira entera|el blister entero"
             r"|la caja entera|un blister entero|un frasco entero|una caja entera"
             r"|una tira entera|todo un (?:blister|frasco)|toda una (?:caja|tira))\b"
+            # «Me tomé toda la caja de jugo».
+            r"(?! de (?:jugo|leche|vino|cerveza|agua|galletitas|bombones|chocolates|alfajores"
+            r"|te|mate|cafe)\b)"
             rf"|\b(?:demasiadas|demasiados) {_PILLS}|\bme pase con (?:las |los |mis )?{_PILLS}",
         ),
         (

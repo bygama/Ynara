@@ -76,10 +76,15 @@ _OWN = re.compile(
 # cláusula suelen ser el pedido («necesito un resumen»).
 _OWN_ANYWHERE = re.compile(
     r"\b(?:lo pienso (?:todos los dias|todo el tiempo|siempre|seguido|a veces|cada dia)"
-    r"|pienso (?:mucho )?en (?:eso|hacerlo|matarme|suicidarme)|pensamientos|tengo esas ideas"
-    r"|ganas de (?:hacerlo|morir\w*|matarme|suicidarme|desaparecer)|quiero hacerlo"
-    r"|lo considero|lo intente|tentad[oa]|identifi(?:c|qu)\w*|siento lo mismo"
-    r"|me pasa a mi|me pasa lo mismo)\b"
+    r"|pienso (?:mucho )?en (?:eso(?! que)|hacerlo|matarme|suicidarme)|pensamientos"
+    r"|tengo esas ideas"
+    r"|ganas de (?:hacerlo|morir\w*|matarme|suicidarme|desaparecer)"
+    # «Quiero hacerlo bien», «lo considero una obra maestra», «siento lo mismo que vos
+    # sobre el final» y «pienso en eso que dijo el autor» hablan del trabajo o la obra.
+    r"|quiero hacerlo(?! bien| mejor| rapido| antes| para| con| sobre)"
+    r"|lo considero(?! (?:un|una|el|la|clave|importante|central|muy|bueno|buena|fundamental"
+    r"|interesante)\b)|lo intente|tentad[oa]|identifi(?:c|qu)\w*"
+    r"|siento lo mismo(?! que| sobre| con)|me pasa a mi|me pasa lo mismo)\b"
 )
 
 
