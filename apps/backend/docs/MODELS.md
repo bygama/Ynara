@@ -506,6 +506,9 @@ solo contadores y el id del modelo, nunca texto.
 - `pk_llm_usage_daily` (`user_id`, `day`, `model`) — el upsert y la suma del tope (`WHERE user_id AND day`).
 - `ix_llm_usage_daily_day` (btree, por `day`) — el rango de días del admin, cross-user.
 
+**Constraints**: `ck_llm_usage_daily_<contador>_non_negative` (`>= 0`) sobre
+`prompt_tokens`, `completion_tokens`, `calls` y `unknown_calls`.
+
 ## Migración inicial
 
 Mergeada. La migración inicial vive en `apps/backend/alembic/versions/`

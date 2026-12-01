@@ -5,7 +5,8 @@ La escribe ``ChatService.run_turn`` (un upsert que suma) y la leen el tope diari
 ``/v1/chat`` y ``/v1/chat/stream`` y ``GET /v1/admin/usage``.
 
 Crea la tabla con PK compuesta ``(user_id, day, model)``, FK a ``users`` con
-``ON DELETE CASCADE`` y un índice en ``day`` (el rango del admin, cross-user). Sin
+``ON DELETE CASCADE``, un ``CHECK (>= 0)`` en cada contador y un índice en ``day`` (el
+rango del admin, cross-user). Sin
 backfill: el uso empieza a contarse desde el deploy. El downgrade dropea índice y tabla
 (con pérdida del uso registrado; ninguna otra tabla depende de ella).
 
@@ -59,6 +60,16 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("user_id", "day", "model", name=op.f("pk_llm_usage_daily")),
+        sa.CheckConstraint(
+            "prompt_tokens >= 0", name=op.f("ck_llm_usage_daily_prompt_tokens_non_negative")
+        ),
+        sa.CheckConstraint(
+            "completion_tokens >= 0", name=op.f("ck_llm_usage_daily_completion_tokens_non_negative")
+        ),
+        sa.CheckConstraint("calls >= 0", name=op.f("ck_llm_usage_daily_calls_non_negative")),
+        sa.CheckConstraint(
+            "unknown_calls >= 0", name=op.f("ck_llm_usage_daily_unknown_calls_non_negative")
+        ),
     )
     op.create_index(
         op.f("ix_llm_usage_daily_day"),

@@ -19,7 +19,7 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
-from sqlalchemy import BigInteger, Date, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, CheckConstraint, Date, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,6 +35,12 @@ class LlmUsageDaily(TimestampMixin, Base):
     """Uso de un modelo por un usuario en un día (PK compuesta: usuario, día, modelo)."""
 
     __tablename__ = "llm_usage_daily"
+    __table_args__ = (
+        CheckConstraint("prompt_tokens >= 0", name="prompt_tokens_non_negative"),
+        CheckConstraint("completion_tokens >= 0", name="completion_tokens_non_negative"),
+        CheckConstraint("calls >= 0", name="calls_non_negative"),
+        CheckConstraint("unknown_calls >= 0", name="unknown_calls_non_negative"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
