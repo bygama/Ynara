@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ynara doctor — validaciones pre-PR.
 #
-# Corre los chequeos mecánicos de las 10 reglas no negociables y de
+# Corre los chequeos mecánicos de las reglas no negociables y de
 # las landmines aprendidas. Exit 0 = todo OK. Exit 1 = al menos una
 # falla — revisar antes de abrir o actualizar PR.
 #

@@ -11,7 +11,7 @@ personal, solo métricas agregadas y estado de infra.
 
 ## Antes de tocar nada
 
-1. [`../../AGENTS.md`](../../AGENTS.md) — las 10 reglas no negociables.
+1. [`../../AGENTS.md`](../../AGENTS.md) — las reglas no negociables.
 2. [`./AGENTS.md`](./AGENTS.md) — reglas + mapa de este app.
 3. [`docs/`](./docs/) — pantallas, componentes y contratos de API.
 
