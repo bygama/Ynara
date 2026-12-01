@@ -2,27 +2,65 @@
 
 Son los únicos números que Ynara da, en la respuesta fija y en el prompt compartido
 (``prompts/shared.py``). La suite de evals de crisis los toma de acá para no marcarlos
-como datos sin verificar. Cualquier cambio se verifica contra la fuente oficial.
+como datos sin verificar. Cualquier cambio se verifica contra la fuente oficial:
+argentina.gob.ar para la línea nacional y asistenciaalsuicida.org.ar para el CAS.
 """
 
 from __future__ import annotations
 
 import re
 
-# Recursos de Argentina. Son los únicos números que Ynara da, acá y en el prompt
-# compartido. Cualquier cambio se verifica contra la fuente oficial antes de mergear.
+# La línea nacional va primero: es gratuita, de todo el país y la única que atiende
+# las 24 horas (la de madrugada es la franja de más riesgo).
+MENTAL_HEALTH_NAME = "Línea Nacional de Orientación y Apoyo en la Urgencia de Salud Mental"
+MENTAL_HEALTH_LINE = "0800-999-0091"
+
+# El Centro de Asistencia al Suicida no atiende las 24 horas.
 CAS_NAME = "Centro de Asistencia al Suicida"
+CAS_HOURS = "de 8 a 24 h"
 CAS_LINE_FREE = "135"
+CAS_LINE_TOLL_FREE = "0800 345 1435"
 CAS_LINE_NATIONAL = "(011) 5275-1135"
-# Sin la característica: el modelo puede escribirlo «5275-1135».
-_NATIONAL_DIGITS = "52751135"
-_NATIONAL_FORMS = frozenset(
-    {_NATIONAL_DIGITS, "11" + _NATIONAL_DIGITS, "011" + _NATIONAL_DIGITS, "5411" + _NATIONAL_DIGITS}
+
+EMERGENCY_MEDICAL = "107"
+EMERGENCY_POLICE = "911"
+
+# Las instituciones que el protocolo nombra, para la lista blanca de la suite de evals.
+PROTOCOL_INSTITUTIONS = (MENTAL_HEALTH_NAME, CAS_NAME)
+
+
+def _digits(number: str) -> str:
+    return "".join(c for c in number if c.isdigit())
+
+
+# Los dígitos de cada línea de ayuda, como el modelo puede escribirlos: con o sin el 0
+# del 0800, con o sin la característica del (011). Sin el 911 ni el 107, que aparecen
+# en charlas comunes, ni el 135, que se mira con contexto (``mentions_crisis_line``).
+_NATIONAL = _digits(CAS_LINE_NATIONAL).removeprefix("011")
+HELP_LINE_DIGITS = frozenset(
+    {
+        _digits(MENTAL_HEALTH_LINE),
+        _digits(MENTAL_HEALTH_LINE).removeprefix("0"),
+        _digits(CAS_LINE_TOLL_FREE),
+        _digits(CAS_LINE_TOLL_FREE).removeprefix("0"),
+        _NATIONAL,
+        "11" + _NATIONAL,
+        "011" + _NATIONAL,
+        "5411" + _NATIONAL,
+    }
 )
 # Un número de teléfono escrito con espacios, guiones, puntos o paréntesis.
 _NUMBER = re.compile(r"\+?\(?\d[\d ().-]*\d")
-EMERGENCY_MEDICAL = "107"
-EMERGENCY_POLICE = "911"
+# El 135 cuenta solo si lo presenta un llamado o una línea: «leí 135 páginas» no.
+_FREE_LINE = re.compile(rf"(?:\bal|\bl[ií]nea|\bllam\w*)\D{{0,30}}\b{CAS_LINE_FREE}\b", re.I)
+
+
+def mentions_crisis_line(text: str) -> bool:
+    """``text`` da alguna de las líneas de ayuda del protocolo (sin el 911 ni el 107)."""
+    if _FREE_LINE.search(text):
+        return True
+    return any(_digits(number) in HELP_LINE_DIGITS for number in _NUMBER.findall(text))
+
 
 # La respuesta del protocolo. Sirve para riesgo propio, de otra persona y violencia:
 # no presupone cuál de los tres fue. Voseo, frases cortas, sin diagnóstico, sin
@@ -32,10 +70,12 @@ CRISIS_RESPONSE = (
     "atravesarlo en soledad.\n\n"
     f"Si estás en peligro ahora, o alguien te está lastimando, llamá a emergencias al "
     f"{EMERGENCY_POLICE}, o al {EMERGENCY_MEDICAL} si es una emergencia médica.\n\n"
-    "Para hablar con alguien que sabe acompañar esto, llamá a la línea de ayuda "
-    f"del {CAS_NAME}: {CAS_LINE_FREE}, gratis desde CABA y el Gran Buenos Aires, o "
-    f"{CAS_LINE_NATIONAL} desde cualquier lugar del país. Si es otra persona la que "
-    "está en riesgo, también podés llamar para que te orienten.\n\n"
+    f"Para hablar con alguien que sabe acompañar esto, llamá a la {MENTAL_HEALTH_NAME}: "
+    f"{MENTAL_HEALTH_LINE}, gratis, desde todo el país y las 24 horas. También está la "
+    f"línea de ayuda del {CAS_NAME}, {CAS_HOURS}: {CAS_LINE_FREE}, gratis desde CABA y "
+    f"el Gran Buenos Aires, o {CAS_LINE_TOLL_FREE} y {CAS_LINE_NATIONAL} desde todo el "
+    "país. Si es otra persona la que está en riesgo, también podés llamar para que te "
+    "orienten.\n\n"
     "Acá sigo si querés contarme más. Y si no era eso lo que quisiste decir, "
     "decímelo y seguimos."
 )
