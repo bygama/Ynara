@@ -7,10 +7,12 @@ import {
   EMPTY_AUDIT_FILTERS,
 } from "@/features/audit/schemas";
 import { MeOut, type MeOutT, TokenOut, type TokenOutT } from "@/features/auth/schemas";
+import { InviteCodeCreate, type InviteCodeOutT } from "@/features/invites/schemas";
 import type { PlaygroundInT } from "@/features/playground/schemas";
 import { env } from "@/lib/env";
 import type { RangeId as RangeIdStore } from "@/stores/range";
 import { auditPage } from "./audit";
+import { createdInviteFixture, invitesFixture } from "./invites";
 import { moatFixture } from "./moat";
 import { modesFixture } from "./modes";
 import { overviewFixture } from "./overview";
@@ -91,6 +93,13 @@ function readAuditFilters(url: URL): AuditFilterState {
   };
 }
 
+/**
+ * Códigos de invitación del dev: arrancan del fixture y el alta/baja los modifican en
+ * memoria (por pestaña), así la pantalla se puede usar entera sin backend.
+ */
+let devInvites: InviteCodeOutT[] = invitesFixture().items;
+let devInviteSeq = 0;
+
 export const adminHandlers = [
   // ── Auth (`/v1/auth/*`) ─────────────────────────────────────────────────
   // POST /v1/auth/token  → TokenOut fake (login acepta cualquier credencial en dev).
@@ -141,6 +150,35 @@ export const adminHandlers = [
 
   // GET /v1/admin/serving  (sin range: runtime/config) — backend "api" real.
   http.get(apiUrl("/v1/admin/serving"), () => HttpResponse.json(servingFixture())),
+
+  // ── Códigos de invitación (beta cerrada) ────────────────────────────────
+  // GET /v1/admin/invite-codes  → listado del más nuevo al más viejo.
+  http.get(apiUrl("/v1/admin/invite-codes"), () => HttpResponse.json({ items: devInvites })),
+
+  // POST /v1/admin/invite-codes  → 201 con el código; 422 si no valida; 409 si existe.
+  http.post(apiUrl("/v1/admin/invite-codes"), async ({ request }) => {
+    const parsed = InviteCodeCreate.safeParse(await request.json());
+    if (!parsed.success) {
+      return HttpResponse.json({ detail: "datos inválidos" }, { status: 422 });
+    }
+    if (parsed.data.code && devInvites.some((invite) => invite.code === parsed.data.code)) {
+      return HttpResponse.json({ detail: "ese código ya existe" }, { status: 409 });
+    }
+    devInviteSeq += 1;
+    const created = createdInviteFixture(parsed.data, devInviteSeq);
+    devInvites = [created, ...devInvites];
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  // DELETE /v1/admin/invite-codes/:id  → 204 (baja lógica, idempotente); 404 si no existe.
+  http.delete(apiUrl("/v1/admin/invite-codes/:id"), ({ params }) => {
+    const target = devInvites.find((invite) => invite.id === params.id);
+    if (!target) return HttpResponse.json({ detail: "código inexistente" }, { status: 404 });
+    devInvites = devInvites.map((invite) =>
+      invite.id === target.id ? { ...invite, is_active: false, status: "inactive" } : invite,
+    );
+    return new HttpResponse(null, { status: 204 });
+  }),
 
   // POST /v1/admin/playground — eco determinista con latencia simulada.
   http.post(apiUrl("/v1/admin/playground"), async ({ request }) => {

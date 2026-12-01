@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AdminAuditPage, EMPTY_AUDIT_FILTERS } from "@/features/audit/schemas";
+import { InviteCodeList } from "@/features/invites/schemas";
 import { AdminMoatOut } from "@/features/moat/schemas";
 import { AdminModesOut } from "@/features/modes/schemas";
 import { AdminOverviewOut } from "@/features/overview/schemas";
@@ -7,6 +8,7 @@ import { PlaygroundAgentOut, PlaygroundOut, ServingOut } from "@/features/playgr
 import { AdminSystemOut } from "@/features/system/schemas";
 import { AdminUsersOut } from "@/features/users/schemas";
 import { auditPage, FIXTURE_MODEL_IDS } from "@/fixtures/audit";
+import { invitesFixture } from "@/fixtures/invites";
 import { moatFixture } from "@/fixtures/moat";
 import { modesFixture } from "@/fixtures/modes";
 import { overviewFixture } from "@/fixtures/overview";
@@ -353,6 +355,38 @@ describe("contrato fixtures ↔ Zod (blueprint §4)", () => {
   });
 
   // ── Playground (Fase A probe + Fase B agente) ───────────────────────────
+
+  it("invite-codes fixture parsea contra InviteCodeList y cubre los 4 estados", () => {
+    const list = InviteCodeList.parse(invitesFixture());
+    expect(new Set(list.items.map((invite) => invite.status))).toEqual(
+      new Set(["active", "exhausted", "expired", "inactive"]),
+    );
+    for (const invite of list.items) {
+      expect(invite.remaining).toBe(Math.max(invite.max_uses - invite.uses, 0));
+    }
+  });
+
+  it("invite-codes: la respuesta real del backend parsea y el Zod no deja pasar campos de más", () => {
+    // Forma del wire de `InviteCodeOut` (app/schemas/invite_code.py), con un campo
+    // extra que el parse tiene que descartar (gate de privacidad).
+    const parsed = InviteCodeList.parse({
+      items: [
+        {
+          id: "3f1c9d1e-7b2a-4c5d-9e8f-0a1b2c3d4e5f",
+          code: "BETA-UNSAM",
+          max_uses: 2,
+          uses: 1,
+          remaining: 1,
+          is_active: true,
+          expires_at: "2026-12-31T23:59:59Z",
+          created_at: "2026-12-01T10:00:00Z",
+          status: "active",
+          created_by: "no-debería-llegar",
+        },
+      ],
+    });
+    expect(parsed.items[0]).not.toHaveProperty("created_by");
+  });
 
   it("serving fixture parsea contra ServingOut", () => {
     expect(() => ServingOut.parse(servingFixture())).not.toThrow();
