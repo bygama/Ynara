@@ -119,8 +119,6 @@ con un PR.
 
 ## Equipo
 
-- **CODEOWNER** — persona del equipo responsable de aprobar PRs que
-  tocan ciertos paths. Definidos en `.github/CODEOWNERS`.
 - **Tabla sagrada review** — review humano explícito (1 aprobación
   formal en el PR, además del operador autor) + tests pasando,
   requerido para migraciones que tocan capas de memoria.

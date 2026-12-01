@@ -99,7 +99,6 @@
      - **Próximo PR** — si es parte de una serie, qué viene.
    - PR chico es PR bueno: target <500 líneas o <10 archivos. Si
      es más grande, considerá splitear por sesión.
-   - Asignar al menos un CODEOWNER del path afectado.
    - Sin auto-merge.
    - CI verde antes de pedir review.
    - **Merge strategy: rebase merge.** Usar

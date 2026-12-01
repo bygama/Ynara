@@ -7,7 +7,7 @@ especificación legible que ese CSS debe implementar. Si hay divergencia, se
 corrige el código.
 
 > **Aprobación**: los cambios a este archivo y al sistema visual se aprueban por
-> los **CODEOWNERS** de `DESIGN.md` (`.github/CODEOWNERS`: @MateoGs013, @bygama,
+> el equipo (@MateoGs013, @bygama,
 > @querques20). Todo cambio entra por **PR** (rama → commits atómicos →
 > `ynara-doctor` exit 0 → review → rebase merge), nunca por push directo a `main`.
 
