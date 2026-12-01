@@ -39,3 +39,9 @@ MODEL_ALIASES: tuple[str, ...] = (MODEL_ALIAS_CONVERSATIONAL, MODEL_ALIAS_AGENT)
 # Largo máximo de un código de invitación de la beta (``invite_codes.code`` es
 # ``VARCHAR(32)``). Lo comparten el modelo y los schemas de auth y de admin.
 INVITE_CODE_MAX_LENGTH = 32
+
+# Huso de la app: el de Celery (``app/workers/celery_app.py``), el que interpreta las fechas
+# relativas del usuario sin huso propio (``app/llm/prompts/datetime_context.py``) y el que
+# corta el día de las cuotas diarias (voz en ``app/core/voice_quota.py``, tokens del chat en
+# ``app/services/usage.py``). Fijo para todos: un huso editable dejaría correr el corte.
+APP_TIMEZONE = "America/Argentina/Buenos_Aires"

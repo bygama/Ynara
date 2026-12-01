@@ -24,6 +24,7 @@ from datetime import timedelta
 from celery import Celery
 
 from app.core.config import get_settings
+from app.core.constants import APP_TIMEZONE
 from app.memory.config import MemoryConfigError, load_decay_config, load_retention_config
 
 # Cadencia del decay procedural (M8 Ola 3, ADR-007 D1). Se lee del loader de
@@ -69,7 +70,7 @@ celery_app.conf.update(
     task_serializer="json",
     result_serializer="json",
     accept_content=["json"],
-    timezone="America/Argentina/Buenos_Aires",
+    timezone=APP_TIMEZONE,
     enable_utc=True,
     task_track_started=True,
     # --- Politica de fiabilidad EXPLICITA (ver docstring del modulo) ---
