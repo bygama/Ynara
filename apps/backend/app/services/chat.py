@@ -242,8 +242,11 @@ class ChatService:
 
         La respuesta es ``CRISIS_RESPONSE`` y nada más: el modelo no responde debajo, no
         hay tools ni búsqueda en la memoria (ni embeddings). Así el protocolo no depende
-        del modo ni de que el proveedor responda, y un pedido dicho junto con la crisis
-        («agendame… porque ya no doy más») no se ejecuta.
+        del modo ni de que el proveedor responda, y un pedido dicho junto con una crisis
+        que el detector ve («agendame… si pienso matarme antes») no se ejecuta. Lo que
+        el detector no ve («agendame… porque ya no doy más», ambiguo en rioplatense) va
+        al modelo, y ahí lo frena la segunda capa (``CRISIS_FRAGMENT``), que mide la
+        suite de evals ``crisis``.
 
         Los dos turnos se persisten como cualquier otro, para que el turno siguiente
         tenga el contexto en el historial. No se encola ``consolidate_turn``: de este
