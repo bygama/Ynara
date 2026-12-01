@@ -1,5 +1,9 @@
 import { ApiError } from "@ynara/core/api";
-import { INVITE_ERROR_COPY } from "@ynara/core/features/auth";
+import {
+  INVITE_ERROR_COPY,
+  SIGNUP_LOGIN_FAILED_COPY,
+  SignupLoginError,
+} from "@ynara/core/features/auth";
 import { describe, expect, it } from "vitest";
 import { authErrorMessage } from "./errors";
 
@@ -9,6 +13,11 @@ describe("authErrorMessage", () => {
       detail: { code: "invite_exhausted", message: "respaldo del backend" },
     });
     expect(authErrorMessage(error, "signup")).toBe(INVITE_ERROR_COPY.invite_exhausted);
+  });
+
+  it("alta creada y login fallido → mandar a iniciar sesión", () => {
+    const error = new SignupLoginError(new Error("network"));
+    expect(authErrorMessage(error, "signup")).toBe(SIGNUP_LOGIN_FAILED_COPY);
   });
 
   it("401 → credenciales incorrectas (en cualquier modo)", () => {

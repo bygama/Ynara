@@ -1,5 +1,9 @@
 import { ApiError } from "@ynara/core/api";
-import { inviteErrorMessage } from "@ynara/core/features/auth";
+import {
+  inviteErrorMessage,
+  SIGNUP_LOGIN_FAILED_COPY,
+  SignupLoginError,
+} from "@ynara/core/features/auth";
 
 export type AuthMode = "signup" | "login";
 
@@ -9,6 +13,8 @@ export type AuthMode = "signup" | "login";
  * `@ynara/core/api`, no de `@/lib/api`) para no arrastrar side-effects al test.
  */
 export function authErrorMessage(error: unknown, mode: AuthMode): string {
+  // El alta salió bien y el login no: la cuenta ya existe, hay que iniciar sesión.
+  if (error instanceof SignupLoginError) return SIGNUP_LOGIN_FAILED_COPY;
   // Beta cerrada: el 403 del código de invitación trae su motivo en `detail.code`.
   const inviteMessage = inviteErrorMessage(error);
   if (inviteMessage) return inviteMessage;

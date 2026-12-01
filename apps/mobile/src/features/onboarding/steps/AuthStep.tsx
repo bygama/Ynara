@@ -3,7 +3,7 @@ import { type AuthSession, inviteErrorMessage, signUp } from "@ynara/core/featur
 import { SignupRequestSchema } from "@ynara/shared-schemas";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { type TextInput, View } from "react-native";
+import { AccessibilityInfo, type TextInput, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { TextField } from "@/components/ui/TextField";
@@ -21,6 +21,8 @@ import { useOnboardingNav } from "../useOnboardingNav";
  * acá sólo se crea cuenta. El token resultante va al draft store; al cerrar el
  * wizard `useCompleteOnboarding` lo pasa al user store.
  */
+const INVITE_HINT = "Ynara está en beta cerrada: para crear la cuenta necesitás un código.";
+
 export function AuthStep() {
   const router = useRouter();
   const { next } = useOnboardingNav();
@@ -55,11 +57,16 @@ export function AuthStep() {
     onError: (error) => {
       // Beta cerrada: el 403 del código de invitación va a su propio campo.
       const inviteMessage = inviteErrorMessage(error);
+      // El error aparece lejos del botón que se tocó: se anuncia al lector de pantalla
+      // (announceForAccessibility funciona en iOS y Android, como en el MoodStep).
       if (inviteMessage) {
         setInviteError(inviteMessage);
+        AccessibilityInfo.announceForAccessibility(inviteMessage);
         return;
       }
-      setSubmitError(authErrorMessage(error, "signup"));
+      const message = authErrorMessage(error, "signup");
+      setSubmitError(message);
+      AccessibilityInfo.announceForAccessibility(message);
     },
   });
 
@@ -131,8 +138,12 @@ export function AuthStep() {
         <TextField
           ref={inviteRef}
           label="CÓDIGO DE INVITACIÓN"
+          // El label visual va en mayúsculas y no está atado al input: el lector de
+          // pantalla necesita su propio nombre, y el error (si hay) como pista.
+          accessibilityLabel="Código de invitación"
+          accessibilityHint={inviteError ?? INVITE_HINT}
           placeholder="El que te pasaron con la invitación"
-          hint="Ynara está en beta cerrada: para crear la cuenta necesitás un código."
+          hint={INVITE_HINT}
           value={inviteCode}
           onChangeText={(t) => {
             setInviteCode(t);
