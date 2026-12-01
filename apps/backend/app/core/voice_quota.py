@@ -8,8 +8,8 @@ respeta el rate-limit todo el día igual tiene un tope.
 - TTS: ``VOICE_DAILY_SPEECH_CHARS`` caracteres sintetizados por día.
 
 El día se corta a la medianoche de ``America/Argentina/Buenos_Aires``, el huso de la
-app (``APP_TIMEZONE`` de ``app/llm/prompts/datetime_context.py`` y el ``timezone`` de
-Celery). Se repite acá porque ``app.core`` no importa ``app.llm`` (ADR-011).
+app (``APP_TIMEZONE`` de ``app/core/constants.py``, el mismo del tope diario de tokens
+del chat y del ``timezone`` de Celery).
 
 Los contadores viven en Redis vía el ``TokenStore`` (``incr_with_ttl``), con la fecha
 local en la key (``voice:quota:stt:{user_id}:{YYYY-MM-DD}``) y un TTL de dos días: la
@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from app.core.constants import APP_TIMEZONE
 from app.core.token_store import TokenStore
 
 __all__ = [
@@ -63,7 +64,7 @@ __all__ = [
 ]
 
 # El huso de la app (ver docstring del módulo).
-VOICE_QUOTA_TIMEZONE = ZoneInfo("America/Argentina/Buenos_Aires")
+VOICE_QUOTA_TIMEZONE = ZoneInfo(APP_TIMEZONE)
 
 # Estimación de la duración por tamaño cuando el proveedor no la informa: se asume audio
 # a 16 kbit/s (= 2000 bytes por segundo). Un Opus de voz de un navegador o un celular

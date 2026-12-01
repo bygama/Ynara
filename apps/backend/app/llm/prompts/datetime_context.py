@@ -29,12 +29,13 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from app.core.constants import APP_TIMEZONE
+
 __all__ = ["APP_TIMEZONE", "build_now_preamble", "current_now"]
 
-# Huso de la app: el MISMO que Celery (``app/workers/celery_app.py`` conf.timezone).
+# ``APP_TIMEZONE`` (de ``app/core/constants.py``) es el huso de la app, el mismo que Celery.
 # Las fechas relativas que el usuario dice ("mañana", "el lunes") se interpretan en
 # hora local de Argentina, no en UTC.
-APP_TIMEZONE = "America/Argentina/Buenos_Aires"
 
 # Nombres en español, indexados por el resultado de ``datetime`` (determinista, sin
 # depender del locale del sistema). ``weekday()``: lunes=0 .. domingo=6. ``month``:
