@@ -1,7 +1,7 @@
 import { ApiError } from "../../api";
 
 /*
- * Errores del registro por invitación (beta cerrada), compartidos web + mobile.
+ * Errores del registro por invitación (apagado por default), compartidos web + mobile.
  *
  * Con `AUTH_INVITE_REQUIRED` prendido, `POST /v1/auth/register` responde 403 con
  * `{ detail: { code, message } }` cuando el código falta o no sirve. El copy lo elige
