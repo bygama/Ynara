@@ -15,9 +15,13 @@ implementaciones:
   caída de Redis vuelve al baseline pre-#63 (JWT stateless puro, sin rate-limit),
   no a una caída total de auth.
 
-  Excepción: ``raise_user_epoch`` (la copia de la época de sesión, ADR-032 D5) falla
-  **cerrado**: si no se puede escribir, levanta ``TokenStoreUnavailableError`` para que
-  quien corta las sesiones cancele su transacción en vez de dejar vivos los access viejos.
+  Excepciones, que fallan **cerrado** y levantan ``TokenStoreUnavailableError``:
+
+  - ``raise_user_epoch`` (la copia de la época de sesión, ADR-032 D5): si no se puede
+    escribir, quien corta las sesiones cancela su transacción en vez de dejar vivos los
+    access viejos.
+  - ``claim_google_token`` (el uso único del ID token de Google, ADR-032 D1): un token que
+    no se puede marcar como usado no se acepta.
 
 - ``InMemoryTokenStore`` (tests): un ``dict`` con expiries simulados, sin red y
   sin ``fakeredis``. Determinista; expone ``advance(seconds)`` para simular TTL
@@ -29,6 +33,7 @@ DSN, ``str(exc)`` ni el jti/token crudo), espejo de ``health.check_redis``.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
@@ -67,6 +72,10 @@ _USER_REVOKED_PREFIX = "auth:revoked_user:"
 # MGET que las revocaciones, para rechazar un access de una época vieja sin leer la base.
 # Valor = la época (entero); TTL = vida del access + margen (``session_epoch_ttl_seconds``).
 _USER_EPOCH_PREFIX = "auth:user_epoch:"
+# Uso único del ID token de Google (ADR-032 D1): marca el ``jti`` del token hasta que deja
+# de valer. La key lleva el SHA-256 del ``jti`` (largo acotado; el ``jti`` no es secreto,
+# pero no hace falta guardarlo crudo).
+_GOOGLE_JTI_PREFIX = "auth:google_jti:"
 
 # Sube la copia de la época solo si la nueva no es menor (SET con EX). Dos cortes
 # concurrentes pueden escribir en desorden; sin el "solo si no es menor", una escritura
@@ -118,7 +127,9 @@ _last_degraded_alert: dict[str, float] = {}
 
 
 class TokenStoreUnavailableError(Exception):
-    """Redis no respondió en una operación que falla cerrado (``raise_user_epoch``).
+    """Redis no respondió en una operación que falla cerrado.
+
+    Son ``raise_user_epoch`` y ``claim_google_token``.
 
     Regla #4: se levanta sin el detalle de Redis; la causa queda en ``__cause__``.
     """
@@ -240,6 +251,17 @@ class TokenStore(Protocol):
         """
         ...
 
+    # --- Ingreso con Google (ADR-032 D1) ---
+    async def claim_google_token(self, jti: str, *, ttl_seconds: int) -> bool:
+        """Marca como usado el ID token de Google con ese ``jti``. ``True`` si es el primer uso.
+
+        ``SET NX EX`` atómico: de dos pedidos con el mismo token, uno solo recibe ``True``.
+        Falla **cerrado**: si Redis no responde, levanta ``TokenStoreUnavailableError``.
+        ``ttl_seconds <= 0`` levanta ``ValueError``: una marca que no se escribe dejaría
+        reusar el token.
+        """
+        ...
+
     # --- Primitivas genéricas (rate-limit) ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         """INCRBY atómico; setea TTL solo si la key nace. Devuelve el contador.
@@ -282,6 +304,17 @@ def _user_key(sub: str) -> str:
 
 def _epoch_key(sub: str) -> str:
     return f"{_USER_EPOCH_PREFIX}{sub}"
+
+
+def _google_jti_key(jti: str) -> str:
+    digest = hashlib.sha256(jti.encode("utf-8")).hexdigest()
+    return f"{_GOOGLE_JTI_PREFIX}{digest}"
+
+
+def _require_positive_ttl(ttl_seconds: int) -> None:
+    if ttl_seconds <= 0:
+        msg = "ttl_seconds tiene que ser positivo"
+        raise ValueError(msg)
 
 
 def _parse_epoch(value: object) -> int | None:
@@ -446,9 +479,7 @@ class RedisTokenStore:
         )
 
     async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
-        if ttl_seconds <= 0:
-            msg = "ttl_seconds tiene que ser positivo"
-            raise ValueError(msg)
+        _require_positive_ttl(ttl_seconds)
         try:
             await self._redis.eval(_RAISE_EPOCH_LUA, 1, _epoch_key(sub), epoch, ttl_seconds)
         except Exception as exc:  # fail-CLOSED: el caller cancela el corte.
@@ -460,6 +491,15 @@ class RedisTokenStore:
             await self._redis.eval(_DROP_EPOCH_LUA, 1, _epoch_key(sub), epoch)
         except Exception as exc:  # best-effort: la copia vence sola con su TTL.
             _report_degraded("drop_user_epoch", exc)
+
+    async def claim_google_token(self, jti: str, *, ttl_seconds: int) -> bool:
+        _require_positive_ttl(ttl_seconds)
+        try:
+            res = await self._redis.set(_google_jti_key(jti), "1", nx=True, ex=ttl_seconds)
+        except Exception as exc:  # fail-CLOSED: sin la marca, el token no se acepta.
+            _report_degraded("claim_google_token", exc)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+        return res is True
 
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
@@ -599,9 +639,7 @@ class InMemoryTokenStore:
         return SessionStatus(jti_revoked, family_revoked, user_revoked, user_epoch)
 
     async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
-        if ttl_seconds <= 0:
-            msg = "ttl_seconds tiene que ser positivo"
-            raise ValueError(msg)
+        _require_positive_ttl(ttl_seconds)
         self._purge_expired()
         key = _epoch_key(sub)
         current = self._epochs.get(key)
@@ -614,6 +652,15 @@ class InMemoryTokenStore:
         current = self._epochs.get(key)
         if current is not None and current[0] == epoch:
             del self._epochs[key]
+
+    async def claim_google_token(self, jti: str, *, ttl_seconds: int) -> bool:
+        _require_positive_ttl(ttl_seconds)
+        self._purge_expired()
+        key = _google_jti_key(jti)
+        if key in self._flags:
+            return False
+        self._flags[key] = self._now() + ttl_seconds
+        return True
 
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
