@@ -73,11 +73,18 @@ class UserUpdate(YnaraBaseModel):
 
 
 class UserOut(UserBase):
-    """Respuesta — incluye ID y timestamps; nunca el hash de password."""
+    """Respuesta — incluye ID y timestamps; nunca el hash de password.
+
+    ``has_password`` y ``has_google`` (ADR-032 D3) dicen cómo entra la cuenta; salen de las
+    propiedades homónimas del modelo, no del hash ni del ``sub`` de Google. Una cuenta
+    efímera no tiene ninguna de las dos.
+    """
 
     id: UUID
     created_at: datetime
     updated_at: datetime
+    has_password: bool = False
+    has_google: bool = False
 
 
 class AccountDeleteRequest(YnaraBaseModel):

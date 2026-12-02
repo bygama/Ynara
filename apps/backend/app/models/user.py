@@ -114,3 +114,13 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     admin_audits: Mapped[list[AdminAudit]] = relationship(
         back_populates="admin", cascade="all, delete-orphan"
     )
+
+    @property
+    def has_password(self) -> bool:
+        """La cuenta entra con contraseña (ADR-032 D3). La lee ``UserOut``; nunca el hash."""
+        return self.password_hash is not None
+
+    @property
+    def has_google(self) -> bool:
+        """La cuenta está unida a Google (ADR-032 D3)."""
+        return self.google_sub is not None
