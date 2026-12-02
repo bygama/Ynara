@@ -13,6 +13,8 @@ describe("securityHeaders", () => {
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("connect-src 'self' https://api.ynara.app");
     expect(csp).toContain("img-src 'self' data: blob:");
+    // El audio de la voz se reproduce desde un blob: armado en el front; nada de data:.
+    expect(csp).toContain("media-src 'self' blob:;");
     expect(csp).toContain("upgrade-insecure-requests");
     expect(csp).not.toContain("'unsafe-eval'");
     expect(csp).not.toContain("ws:");
@@ -47,7 +49,7 @@ describe("securityHeaders", () => {
     expect(byKey["X-Frame-Options"]).toBe("DENY");
     expect(byKey["X-Content-Type-Options"]).toBe("nosniff");
     expect(byKey["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
-    expect(byKey["Permissions-Policy"]).toContain("camera=()");
+    expect(byKey["Permissions-Policy"]).toBe("camera=(), microphone=(self), geolocation=()");
     expect(byKey["Strict-Transport-Security"]).toBe("max-age=63072000; includeSubDomains; preload");
   });
 
