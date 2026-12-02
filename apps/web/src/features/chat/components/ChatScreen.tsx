@@ -5,6 +5,7 @@ import { LivingField } from "@/components/ui/LivingField";
 import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import { useChatStream } from "../useChatStream";
+import { useVoice } from "../useVoice";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { MessageList } from "./MessageList";
@@ -53,11 +54,33 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (initialText) window.history.replaceState(null, "", `/chat/${sessionId}`);
   }, [initialText, sessionId]);
 
+  // Modo voz (ADR-029): la transcripción entra como un mensaje escrito más (los
+  // mismos controles de crisis, topes y memoria) y, cuando el turno cierra
+  // bien, la respuesta se lee en voz alta. Solo se leen los turnos hablados.
+  const voice = useVoice({
+    onTranscript: async (text) => {
+      if (!session || stream.isStreaming) return null;
+      const userMessageId = appendUserMessage(sessionId, text);
+      await stream.send(
+        { text, mode: session.mode, session_id: getBackendSessionId(sessionId) },
+        userMessageId,
+      );
+      const all = useChatStore.getState().messages[sessionId] ?? [];
+      const reply = all
+        .slice(all.findIndex((m) => m.id === userMessageId) + 1)
+        .find((m) => m.role === "assistant");
+      return reply?.status === "done" && reply.text.trim() ? reply.text : null;
+    },
+  });
+
   // session puede ser undefined si el guard del dispatcher no corrió todavía;
   // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
   if (!session) return null;
 
   const handleSend = (text: string) => {
+    // Un aviso viejo de la voz (sin permiso, error) no queda colgado debajo
+    // de una conversación escrita que siguió.
+    voice.dismiss();
     const userMessageId = appendUserMessage(sessionId, text);
     // 1er turno → backendSessionId null (el backend crea la sesión); turnos
     // siguientes → el id real ya confirmado.
@@ -109,6 +132,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
             onStop={stream.cancel}
             mode={session.mode}
             initialText={initialText}
+            voice={{ state: voice.state, supported: voice.supported, onPress: voice.press }}
           />
         </div>
       </div>

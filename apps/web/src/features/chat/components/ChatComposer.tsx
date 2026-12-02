@@ -12,7 +12,9 @@ import {
 } from "react";
 import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
+import type { VoiceState } from "../useVoice";
 import { ReasoningToggle } from "./ReasoningToggle";
+import { VoiceButton, voiceStatusText } from "./VoiceButton";
 
 /**
  * Composer del chat: textarea vivo (plan §4.2). Componente nuevo — NO toca el
@@ -38,6 +40,11 @@ type Props = {
   onStop?: () => void;
   /** Prefill desde una recomendación de la home (W5). */
   initialText?: string;
+  /**
+   * Modo voz (ADR-029). Sin esto, o si el navegador no puede grabar, el
+   * composer queda solo de texto.
+   */
+  voice?: { state: VoiceState; supported: boolean; onPress: () => void };
 };
 
 const MAX_ROWS = 8;
@@ -47,7 +54,7 @@ const MAX_HEIGHT_PX = LINE_HEIGHT_PX * MAX_ROWS;
 /** A cuántos chars del límite empezamos a mostrar el contador. */
 const COUNTER_THRESHOLD = CHAT_TEXT_MAX_LENGTH - 300;
 
-export function ChatComposer({ onSend, busy, mode, onStop, initialText = "" }: Props) {
+export function ChatComposer({ onSend, busy, mode, onStop, initialText = "", voice }: Props) {
   const [text, setText] = useState(initialText);
   const ref = useRef<HTMLTextAreaElement>(null);
   const tintVar = MODE_BY_ID[mode].tintVar;
@@ -77,7 +84,16 @@ export function ChatComposer({ onSend, busy, mode, onStop, initialText = "" }: P
 
   const trimmed = text.trim();
   const tooLong = text.length > CHAT_TEXT_MAX_LENGTH;
-  const canSend = trimmed.length > 0 && !tooLong && !busy;
+  // Mientras hay una toma en curso (grabando, transcribiendo o esperando la
+  // respuesta) el campo se bloquea: un mensaje escrito en el medio haría que
+  // el chat descarte la toma.
+  const voiceKind = voice?.state.kind;
+  const voiceBusy =
+    voiceKind === "requesting" ||
+    voiceKind === "recording" ||
+    voiceKind === "transcribing" ||
+    voiceKind === "waiting";
+  const canSend = trimmed.length > 0 && !tooLong && !busy && !voiceBusy;
 
   const handleSend = () => {
     if (!canSend) return;
@@ -100,6 +116,8 @@ export function ChatComposer({ onSend, busy, mode, onStop, initialText = "" }: P
   };
 
   const showCounter = text.length >= COUNTER_THRESHOLD;
+  const showVoice = voice?.supported === true;
+  const voiceStatus = voice ? voiceStatusText(voice.state) : "";
 
   return (
     <div className="flex flex-col gap-1">
@@ -108,6 +126,23 @@ export function ChatComposer({ onSend, busy, mode, onStop, initialText = "" }: P
       <div className="flex items-center justify-end px-1">
         <ReasoningToggle />
       </div>
+      {/* Estado de la voz, en su propia fila pegada al campo: en un celular
+          compartir fila con el switch lo dejaba en una columna angosta. Vacío
+          (alto 0) en reposo; la región `aria-live` existe siempre para que el
+          lector de pantalla anuncie los cambios. */}
+      <p
+        aria-live="polite"
+        className={cn(
+          // `text-body-sm` y no `text-caption`: este es un aviso para leer,
+          // no un rótulo (caption va en mayúsculas espaciadas).
+          "min-w-0 px-3 text-body-sm text-pretty",
+          voice?.state.kind === "error" || voice?.state.kind === "denied"
+            ? "text-[var(--color-error)]"
+            : "text-[var(--color-ink-soft)]",
+        )}
+      >
+        {voiceStatus}
+      </p>
       {/* Composer glassmorphism (mockup): borde teñido por modo + blur + sombra.
           El bg semitransparente deja ver el campo vivo por detrás. */}
       <div
@@ -122,7 +157,7 @@ export function ChatComposer({ onSend, busy, mode, onStop, initialText = "" }: P
           value={text}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          disabled={busy}
+          disabled={busy || voiceBusy}
           rows={1}
           aria-label="Escribí tu mensaje"
           placeholder="Escribile a Ynara…"
@@ -138,6 +173,9 @@ export function ChatComposer({ onSend, busy, mode, onStop, initialText = "" }: P
           // conserva su focus ring accesible.
           className="composer-field text-body flex-1 resize-none bg-transparent px-2 py-2.5 text-[var(--color-ink)] placeholder:text-[var(--color-ink-soft)] outline-none disabled:opacity-60"
         />
+        {showVoice && voice ? (
+          <VoiceButton state={voice.state} mode={mode} onPress={voice.onPress} chatBusy={busy} />
+        ) : null}
         {busy && onStop ? (
           <button
             type="button"
