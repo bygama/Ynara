@@ -1,4 +1,4 @@
-"""Códigos de invitación de la beta cerrada: alta, listado con su uso y baja.
+"""Códigos de invitación del registro: alta, listado con su uso y baja.
 
 Capa FINA sobre ``app/services/invites.py``. Gate: ``CurrentAdmin`` en las tres rutas
 (sin admin, el 401 estático de ``get_current_admin``). Son las únicas escrituras del

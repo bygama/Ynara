@@ -1,4 +1,4 @@
-"""Compuerta de la beta cerrada para ``POST /v1/auth/register`` (privado del router).
+"""Compuerta del registro por invitación para ``POST /v1/auth/register`` (privado del router).
 
 Con ``AUTH_INVITE_REQUIRED`` prendido, el register llama a ``admit_with_invite`` antes
 del alta: rechaza sin código, hashea la contraseña fuera del lock y descuenta un uso

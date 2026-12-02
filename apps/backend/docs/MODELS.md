@@ -447,8 +447,8 @@ alta explícita siempre crea).
 
 ### invite_codes
 
-**OPERATIVA**, no sagrada (sin 🔴): códigos de invitación de la beta cerrada. Con
-`AUTH_INVITE_REQUIRED` prendido (default), `POST /v1/auth/register` exige uno con cupo y
+**OPERATIVA**, no sagrada (sin 🔴): códigos de invitación del registro. Con
+`AUTH_INVITE_REQUIRED` prendido (por default está apagado), `POST /v1/auth/register` exige uno con cupo y
 lo descuenta en la misma transacción del alta (`app/services/invites.py`). El panel admin
 los crea, lista con su uso y da de baja (`/v1/admin/invite-codes`). Modelo en
 `app/models/invite_code.py` (`UUIDPKMixin` + `TimestampMixin`). Agregada en la migración

@@ -6,7 +6,7 @@ se arma combinando 3 sub-routers, uno por superficie:
 - ``metrics``    — 5 GET de métricas de negocio (overview/users/modes/moat/audit,
   delegan en ``AdminMetricsService``) + ``GET /admin/system`` (salud operacional).
 - ``playground`` — inventario de serving + 3 probes de LLM aislados (ADR-018/019).
-- ``invites``    — códigos de invitación de la beta cerrada: alta, listado con su uso y
+- ``invites``    — códigos de invitación del registro: alta, listado con su uso y
   baja lógica (tabla operativa ``invite_codes``).
 
 Wiring sin cambios: ``app/main.py`` sigue haciendo ``from app.api.v1 import admin`` +

@@ -1,4 +1,4 @@
-"""Service de los códigos de invitación de la beta cerrada.
+"""Service de los códigos de invitación del registro.
 
 Dos superficies:
 

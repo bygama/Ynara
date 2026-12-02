@@ -83,7 +83,7 @@ async def register_user(
         password: password en claro; se hashea acá (nunca se persiste el claro).
         display_name: nombre opcional (ya validado por el schema, <=40 chars).
         password_hash: hash bcrypt ya calculado de ``password``. Lo pasa el register
-            con la beta cerrada para hashear ANTES de consumir el código de invitación:
+            cuando exige invitación, para hashear ANTES de consumir el código:
             así el lock de la fila del código no espera al bcrypt. Sin él, se hashea acá.
 
     Returns:

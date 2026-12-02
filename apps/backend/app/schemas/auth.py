@@ -78,7 +78,7 @@ class RegisterRequest(YnaraBaseModel):
     password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
     display_name: str | None = Field(default=None, max_length=40)
     # Opcional en el wire: lo exige el handler solo si ``AUTH_INVITE_REQUIRED`` está
-    # prendido (beta cerrada); apagado, se ignora. Un 422 por largo no ecoa el código
+    # prendido; apagado (el default), se ignora. Un 422 por largo no ecoa el código
     # porque ningún 422 devuelve el ``input`` (``app/core/validation_errors.py``);
     # ``hide_input_in_errors`` solo cubre el ``str()`` del ``ValidationError``.
     invite_code: str | None = Field(default=None, max_length=INVITE_CODE_MAX_LENGTH)

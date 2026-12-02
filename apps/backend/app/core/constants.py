@@ -36,7 +36,7 @@ MODEL_ALIAS_CONVERSATIONAL = "conversacional"
 MODEL_ALIAS_AGENT = "agente"
 MODEL_ALIASES: tuple[str, ...] = (MODEL_ALIAS_CONVERSATIONAL, MODEL_ALIAS_AGENT)
 
-# Largo máximo de un código de invitación de la beta (``invite_codes.code`` es
+# Largo máximo de un código de invitación del registro (``invite_codes.code`` es
 # ``VARCHAR(32)``). Lo comparten el modelo y los schemas de auth y de admin.
 INVITE_CODE_MAX_LENGTH = 32
 

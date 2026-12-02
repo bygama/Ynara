@@ -1,4 +1,4 @@
-"""Modelo SQLAlchemy de los códigos de invitación de la beta cerrada.
+"""Modelo SQLAlchemy de los códigos de invitación del registro.
 
 Tabla OPERATIVA (no sagrada, regla #3): cada fila es un código que habilita registros
 en ``POST /v1/auth/register`` mientras ``AUTH_INVITE_REQUIRED`` esté prendido. El
