@@ -138,6 +138,15 @@ class Settings(BaseSettings):
     # registro queda abierto (sin beta cerrada). ``AUTH_INVITE_REQUIRED=true`` lo vuelve a
     # cerrar sin tocar código; apagado, el ``invite_code`` del body se ignora.
     auth_invite_required: bool = Field(False, alias="AUTH_INVITE_REQUIRED")
+    # Ingreso con Google (ADR-032 D1). El Client ID del cliente OAuth web de Google Cloud:
+    # es público (va también en la web), no hay client secret. Vacío = el ingreso con
+    # Google está apagado (``POST /v1/auth/google`` responde 404).
+    google_client_id: str = Field("", alias="GOOGLE_CLIENT_ID")
+    # Rate-limit de /auth/google, por IP. Cada ingreso con Google pasa por acá (no solo el
+    # alta), y una clase entera puede salir por la misma IP: más laxo que el register.
+    # fail-OPEN si Redis cae (el uso único del token igual falla cerrado).
+    auth_google_max_attempts: int = Field(30, gt=0, alias="AUTH_GOOGLE_MAX_ATTEMPTS")
+    auth_google_window_seconds: int = Field(900, gt=0, alias="AUTH_GOOGLE_WINDOW_SECONDS")
     # Rate-limit de /auth/refresh, por (ip, sub). El refresh es rotacion legitima
     # frecuente (mobile que reconecta), asi que es MAS permisivo que el login: la
     # rama benign-retry del grace ya absorbe los reenvios sanos, este freno es solo
@@ -630,6 +639,12 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_voice_text(cls, value: str) -> str:
         """Los ids viajan tal cual al proveedor: sin espacios alrededor; vacío es faltante."""
+        return value.strip()
+
+    @field_validator("google_client_id")
+    @classmethod
+    def _strip_google_client_id(cls, value: str) -> str:
+        """Sin espacios alrededor: el ``aud`` del ID token se compara exacto."""
         return value.strip()
 
     @model_validator(mode="after")

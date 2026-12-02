@@ -24,8 +24,9 @@ dependencies = [
     "celery[redis]>=5.4.0",
     "redis>=5.0.0",
     # JWT con PyJWT (no python-jose: sin mantenimiento desde 2021 + CVE-2024-33664
-    # `denial of service` por claim `jwt` anidado; Ynara solo usa HS256 simétrico, así
-    # que `pyjwt` pelado alcanza —el extra [crypto] solo hace falta para RS*/ES*/EdDSA).
+    # `denial of service` por claim `jwt` anidado). Los tokens propios son HS256; el ID
+    # token de Google (RS256, core/google_id_token.py) usa `cryptography`, que ya es
+    # dependencia directa (abajo), así que no hace falta el extra [crypto].
     "pyjwt>=2.9.0",
     # bcrypt directo (dependencia de primer nivel, no transitiva): el código hashea con
     # `bcrypt.hashpw`/`checkpw` directo en core/security.py. passlib 1.7.4 no es compatible
