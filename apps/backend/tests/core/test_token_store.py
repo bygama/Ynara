@@ -7,6 +7,7 @@ para simular TTL). La conformidad del Protocol se afirma para ambas impls
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 from unittest.mock import MagicMock
 
@@ -678,3 +679,49 @@ async def test_raise_user_epoch_redis_falla_cerrado() -> None:
     store = RedisTokenStore(_BoomRedisClient())
     with pytest.raises(TokenStoreUnavailableError):
         await store.raise_user_epoch("user-A", 1, ttl_seconds=60)
+
+
+# ---------- Uso único del ID token de Google (ADR-032 D1) ----------
+
+
+async def test_claim_google_token_inmemory_una_sola_vez_y_expira() -> None:
+    store = InMemoryTokenStore()
+    assert await store.claim_google_token("jti-g", ttl_seconds=10) is True
+    assert await store.claim_google_token("jti-g", ttl_seconds=10) is False
+    assert await store.claim_google_token("otro-jti", ttl_seconds=10) is True
+    store.advance(11)
+    assert await store.claim_google_token("jti-g", ttl_seconds=10) is True
+
+
+async def test_claim_google_token_ttl_no_positivo_levanta() -> None:
+    for store in (InMemoryTokenStore(), RedisTokenStore(MagicMock())):
+        with pytest.raises(ValueError, match="ttl_seconds"):
+            await store.claim_google_token("jti-g", ttl_seconds=0)
+
+
+async def test_claim_google_token_redis_set_nx_con_el_hash_del_jti() -> None:
+    """``SET NX EX`` sobre el SHA-256 del ``jti``: el jti crudo no va en la key."""
+    redis = MagicMock()
+    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    results = iter([True, None])
+
+    async def _set(*args: object, **kwargs: object) -> object:
+        calls.append((args, kwargs))
+        return next(results)
+
+    redis.set = _set
+    store = RedisTokenStore(redis)
+    assert await store.claim_google_token("jti-g", ttl_seconds=90) is True
+    assert await store.claim_google_token("jti-g", ttl_seconds=90) is False
+    (key, value), kwargs = calls[0]
+    assert key == "auth:google_jti:" + hashlib.sha256(b"jti-g").hexdigest()
+    assert "jti-g" not in str(key)
+    assert value == "1"
+    assert kwargs == {"nx": True, "ex": 90}
+
+
+async def test_claim_google_token_redis_falla_cerrado() -> None:
+    """Si Redis no responde, levanta: un token que no se puede marcar no se acepta."""
+    store = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.claim_google_token("jti-g", ttl_seconds=60)
