@@ -137,7 +137,7 @@ export function SidebarNav() {
   const initial = displayName.trim().charAt(0).toUpperCase() || "Y";
 
   // Pendientes reactivos: bajan a medida que se resuelven avisos en Hoy o /avisos.
-  const resolvedCount = useAvisosStore((s) => s.resolvedIds.size);
+  const resolvedCount = useAvisosStore((s) => s.resolved.size);
   const avisosCount = Math.max(0, TOTAL_AVISOS - resolvedCount);
 
   return (
