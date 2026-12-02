@@ -15,7 +15,7 @@ import type { IconName } from "@ynara/ui";
  *  - `nota` → Audit Log: el registro escrito de operaciones.
  *  - `conexion` → System Health: el enlace con la infra (DB/Redis).
  *  - `dialogo` → Playground: el probe conversacional crudo del modelo.
- *  - `enviar` → Invitaciones: los códigos que se reparten para entrar a la beta.
+ *  - `enviar` → Invitaciones: los códigos del registro por invitación (opcional).
  */
 export type NavItem = {
   href: string;

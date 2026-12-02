@@ -151,7 +151,7 @@ export const adminHandlers = [
   // GET /v1/admin/serving  (sin range: runtime/config) — backend "api" real.
   http.get(apiUrl("/v1/admin/serving"), () => HttpResponse.json(servingFixture())),
 
-  // ── Códigos de invitación (beta cerrada) ────────────────────────────────
+  // ── Códigos de invitación del registro ──────────────────────────────────
   // GET /v1/admin/invite-codes  → listado del más nuevo al más viejo.
   http.get(apiUrl("/v1/admin/invite-codes"), () => HttpResponse.json({ items: devInvites })),
 
