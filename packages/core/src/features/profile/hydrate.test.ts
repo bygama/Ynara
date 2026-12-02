@@ -29,6 +29,8 @@ function makeMe(overrides: Partial<UserOut> = {}): UserOut {
     },
     created_at: "2025-01-01T00:00:00+00:00",
     updated_at: "2025-01-01T00:00:00+00:00",
+    has_password: true,
+    has_google: false,
     ...overrides,
   };
 }

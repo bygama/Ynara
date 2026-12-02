@@ -34,6 +34,8 @@ let currentUser: UserOut = {
   },
   created_at: "2025-01-01T00:00:00+00:00",
   updated_at: new Date().toISOString(),
+  has_password: true,
+  has_google: false,
 };
 
 function errorResponse(body: ApiErrorBody, status: number) {
