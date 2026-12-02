@@ -39,13 +39,23 @@ function buildStreamHeaders(url: string): Headers {
   return headers;
 }
 
+/**
+ * Cómo terminó un `send`. `started: false` si no arrancó (ya había un stream
+ * en vuelo). `finishReason` es el del evento `done` real (`"stop"` si el
+ * backend no lo seteó), o `null` si el stream no llegó a un `done`: error,
+ * cancelación o un corte sin cierre (la respuesta puede estar truncada).
+ */
+export type ChatStreamOutcome = { started: boolean; finishReason: string | null };
+
+const NOT_STARTED: ChatStreamOutcome = { started: false, finishReason: null };
+
 export type UseChatStream = {
   /**
    * Abre un stream para `req`. `userMessageId` es el id del mensaje optimista
    * del usuario (de `appendUserMessage`) que se cierra al arrancar el stream.
-   * No-op si ya hay un stream en vuelo.
+   * No-op si ya hay un stream en vuelo (devuelve `started: false`).
    */
-  send: (req: ChatRequest, userMessageId: string) => Promise<void>;
+  send: (req: ChatRequest, userMessageId: string) => Promise<ChatStreamOutcome>;
   /** Aborta el stream en curso (path "canceled"). No-op si no hay ninguno. */
   cancel: () => void;
   /** True mientras hay un stream abierto (para el `busy` del composer). */
@@ -70,12 +80,12 @@ export function useChatStream(sessionId: string): UseChatStream {
   const inflightRef = useRef<{ controller: AbortController; assistantId: string } | null>(null);
 
   const send = useCallback(
-    async (req: ChatRequest, userMessageId: string): Promise<void> => {
+    async (req: ChatRequest, userMessageId: string): Promise<ChatStreamOutcome> => {
       // Guard: un solo stream en vuelo. Mismo criterio que el single-mutation
       // de la versión no-streaming. No hay `await` entre este check y el seteo
       // de `inflightRef.current` de abajo, así que el guard es un mutex sólido
       // en JS single-thread (dos `send()` sincrónicos no pueden pasar ambos).
-      if (inflightRef.current) return;
+      if (inflightRef.current) return NOT_STARTED;
 
       const controller = new AbortController();
       // Placeholder de assistant ANTES del fetch (affordance optimista). Todo
@@ -91,6 +101,9 @@ export function useChatStream(sessionId: string): UseChatStream {
       // path de salida (incluido el happy path, que si no dejaría el body sin
       // drenar y el reader bloqueado en servidores keep-alive).
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      // Solo lo setea un `done` real: un EOF sin `done` deja `null`.
+      let finishReason: string | null = null;
+      const outcome = (): ChatStreamOutcome => ({ started: true, finishReason });
 
       try {
         let response = await fetch(url, {
@@ -102,7 +115,7 @@ export function useChatStream(sessionId: string): UseChatStream {
 
         if (response.status === 401) {
           const refreshedToken = await tryRefreshSession();
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted) return outcome();
           if (refreshedToken) {
             const retryHeaders = buildStreamHeaders(url);
             retryHeaders.set("Authorization", `Bearer ${refreshedToken}`);
@@ -123,7 +136,7 @@ export function useChatStream(sessionId: string): UseChatStream {
           // su `error` a un code igual que el path no-streaming.
           const body = await response.json().catch(() => null);
           failAssistantStream(sessionId, assistantId, extractErrorCode(body));
-          return;
+          return outcome();
         }
 
         reader = response.body.getReader();
@@ -147,6 +160,7 @@ export function useChatStream(sessionId: string): UseChatStream {
               // lo que permite encadenar los turnos siguientes; sin esto el 2do
               // turno volvería a crear sesión (memoria/historial fragmentados).
               setBackendSessionId(sessionId, event.data.session_id);
+              finishReason = event.data.finish_reason ?? "stop";
               // Pasamos `finish_reason` (antes se descartaba): si es "degraded"
               // (ADR-027, IA no disponible) el store marca el turno degradado y
               // la UI muestra un estado honesto en vez de la respuesta enlatada.
@@ -201,7 +215,7 @@ export function useChatStream(sessionId: string): UseChatStream {
         // AbortError = path de cancel: ya lo maneja `cancel()` vía
         // cancelAssistantStream, lo tragamos.
         if (error instanceof DOMException && error.name === "AbortError") {
-          return;
+          return outcome();
         }
         // SseParseError u otro fallo del transporte: cerramos en error.
         const code = error instanceof SseParseError ? "stream_parse_error" : undefined;
@@ -221,6 +235,7 @@ export function useChatStream(sessionId: string): UseChatStream {
         inflightRef.current = null;
         setIsStreaming(false);
       }
+      return outcome();
     },
     [
       sessionId,
