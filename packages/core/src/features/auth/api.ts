@@ -35,7 +35,7 @@ export type SignupInput = Credentials & { displayName?: string; inviteCode?: str
  * backend responde el `UserOut` completo (`UserOut.model_validate`), así que se
  * parsea con `UserOutSchema` (la fuente canónica) en vez de un subset divergente.
  *
- * Beta cerrada: el `inviteCode` viaja como `invite_code` solo si trae algo (sin
+ * Registro por invitación (opcional): el `inviteCode` viaja como `invite_code` solo si trae algo (sin
  * espacios en los bordes). Si el backend lo exige y falta o no sirve, responde 403
  * con `detail.code`; ver `inviteErrorCode`.
  */
@@ -61,7 +61,7 @@ export const SIGNUP_LOGIN_FAILED_COPY =
 /**
  * El alta salió bien pero el login de después falló (por ejemplo, se cortó la red).
  *
- * La cuenta ya existe y, en la beta cerrada, el código ya gastó su uso: reintentar el
+ * La cuenta ya existe (y, si se exige invitación, el código ya gastó su uso): reintentar el
  * signup daría 409 o `invite_exhausted`. Por eso se distingue de los errores del alta,
  * para que la UI mande a iniciar sesión. El error original queda en `cause`.
  */
