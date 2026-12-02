@@ -16,7 +16,9 @@ import app.core.token_store as token_store_module
 from app.core.token_store import (
     InMemoryTokenStore,
     RedisTokenStore,
+    SessionStatus,
     TokenStore,
+    TokenStoreUnavailableError,
 )
 
 # asyncio_mode = "auto" (pyproject): los `async def test_*` corren sin marker.
@@ -515,3 +517,164 @@ def test_auth_status_exige_sub_sin_default(cls: type) -> None:
     params = inspect.signature(cls.auth_status).parameters
     assert list(params) == ["self", "jti", "sid", "sub"]
     assert all(p.default is inspect.Parameter.empty for p in params.values())
+
+
+# ---------- época de sesión (ADR-032 D5) ----------
+
+
+async def test_session_status_inmemory_trae_la_epoca() -> None:
+    """``session_status`` suma la copia de la época del ``sub`` a las tres revocaciones."""
+    store = InMemoryTokenStore()
+    assert await store.session_status("jti-A", "sid-A", "user-A") == SessionStatus(
+        False, False, False, None
+    )
+    await store.raise_user_epoch("user-A", 2, ttl_seconds=60)
+    await store.revoke_family("sid-A", ttl_seconds=60)
+    assert await store.session_status("jti-A", "sid-A", "user-A") == SessionStatus(
+        False, True, False, 2
+    )
+    # Otro sub no ve la época de user-A; sin sub no hay época que leer.
+    assert (await store.session_status(None, None, "user-B")).user_epoch is None
+    assert (await store.session_status("jti-A", None, None)).user_epoch is None
+
+
+async def test_raise_user_epoch_inmemory_solo_sube_y_expira() -> None:
+    """La copia no baja (una época vieja tardía no la pisa) y vence con su TTL."""
+    store = InMemoryTokenStore()
+    await store.raise_user_epoch("user-A", 3, ttl_seconds=10)
+    await store.raise_user_epoch("user-A", 2, ttl_seconds=10)
+    assert (await store.session_status(None, None, "user-A")).user_epoch == 3
+    await store.raise_user_epoch("user-A", 4, ttl_seconds=10)
+    assert (await store.session_status(None, None, "user-A")).user_epoch == 4
+    store.advance(11)
+    assert (await store.session_status(None, None, "user-A")).user_epoch is None
+
+
+async def test_raise_user_epoch_inmemory_igual_renueva_el_ttl() -> None:
+    """La misma época reescribe la copia: un corte repetido cubre desde el segundo."""
+    store = InMemoryTokenStore()
+    await store.raise_user_epoch("user-A", 3, ttl_seconds=10)
+    store.advance(8)
+    await store.raise_user_epoch("user-A", 3, ttl_seconds=10)
+    store.advance(8)
+    assert (await store.session_status(None, None, "user-A")).user_epoch == 3
+
+
+async def test_raise_user_epoch_ttl_no_positivo_levanta() -> None:
+    """Sin TTL no se escribe nada, y eso dejaría vivos los access viejos: ``ValueError``."""
+    store = InMemoryTokenStore()
+    with pytest.raises(ValueError, match="ttl_seconds"):
+        await store.raise_user_epoch("user-A", 1, ttl_seconds=0)
+
+
+async def test_raise_user_epoch_redis_ttl_no_positivo_levanta() -> None:
+    store = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(ValueError, match="ttl_seconds"):
+        await store.raise_user_epoch("user-A", 1, ttl_seconds=-1)
+
+
+async def test_drop_user_epoch_inmemory_solo_si_sigue_valiendo() -> None:
+    """La compensación borra la copia de esa época, no la de un corte posterior."""
+    store = InMemoryTokenStore()
+    await store.raise_user_epoch("user-A", 3, ttl_seconds=60)
+    await store.drop_user_epoch("user-A", 2)
+    assert (await store.session_status(None, None, "user-A")).user_epoch == 3
+    await store.drop_user_epoch("user-A", 3)
+    assert (await store.session_status(None, None, "user-A")).user_epoch is None
+
+
+async def test_drop_user_epoch_redis_usa_el_lua_y_falla_abierto() -> None:
+    redis = MagicMock()
+    calls: list[tuple[object, ...]] = []
+
+    async def _eval(*args: object) -> int:
+        calls.append(args)
+        return 1
+
+    redis.eval = _eval
+    await RedisTokenStore(redis).drop_user_epoch("user-A", 4)
+    assert calls == [(token_store_module._DROP_EPOCH_LUA, 1, "auth:user_epoch:user-A", 4)]
+    # Sin Redis no propaga: la copia vence sola con su TTL.
+    await RedisTokenStore(_BoomRedisClient()).drop_user_epoch("user-A", 4)
+
+
+async def test_session_status_redis_epoca_en_el_mismo_mget() -> None:
+    """Con ``sub``, la key de la época va en el MISMO MGET, después de la de usuario."""
+
+    class _RecordingMgetRedis:
+        def __init__(self, values: dict[str, object]) -> None:
+            self._values = values
+            self.calls: list[list[str]] = []
+
+        async def mget(self, keys: list[str]) -> list[object]:
+            self.calls.append(list(keys))
+            return [self._values.get(k) for k in keys]
+
+    redis = _RecordingMgetRedis({"auth:user_epoch:user-A": b"5"})
+    store = RedisTokenStore(redis)
+    assert await store.session_status("jti-A", "sid-A", "user-A") == SessionStatus(
+        False, False, False, 5
+    )
+    assert await store.session_status(None, None, "user-B") == SessionStatus(
+        False, False, False, None
+    )
+    assert redis.calls == [
+        [
+            "auth:blocklist:jti:jti-A",
+            "auth:revoked_family:sid-A",
+            "auth:revoked_user:user-A",
+            "auth:user_epoch:user-A",
+        ],
+        ["auth:revoked_user:user-B", "auth:user_epoch:user-B"],
+    ]
+    # auth_status no lee la época: sigue con sus tres keys.
+    assert await store.auth_status(None, None, "user-A") == (False, False, False)
+    assert redis.calls[-1] == ["auth:revoked_user:user-A"]
+
+
+async def test_session_status_redis_epoca_basura_es_none() -> None:
+    """Un valor que no es un entero en la key de la época no corta nada."""
+
+    class _MgetRedis:
+        def __init__(self, value: object) -> None:
+            self._value = value
+
+        async def mget(self, keys: list[str]) -> list[object]:
+            return [self._value if k.startswith("auth:user_epoch:") else None for k in keys]
+
+    for basura in (b"no-es-un-numero", bytes([0xFF, 0xFE])):
+        store = RedisTokenStore(_MgetRedis(basura))
+        assert (await store.session_status(None, None, "user-A")).user_epoch is None
+
+
+async def test_session_status_redis_fail_open() -> None:
+    """fail-open: si el MGET explota, nada revocado y sin época."""
+    store = RedisTokenStore(_BoomRedisClient())
+    assert await store.session_status("jti", "sid", "user-A") == SessionStatus(
+        False, False, False, None
+    )
+
+
+async def test_raise_user_epoch_redis_usa_el_lua_con_ttl() -> None:
+    """La subida va en un solo EVAL (solo si es mayor) con la época y el TTL."""
+    redis = MagicMock()
+    calls: list[tuple[object, ...]] = []
+
+    async def _eval(*args: object) -> int:
+        calls.append(args)
+        return 1
+
+    redis.eval = _eval
+    store = RedisTokenStore(redis)
+    await store.raise_user_epoch("user-A", 7, ttl_seconds=90)
+    assert len(calls) == 1
+    script, numkeys, key, epoch, ttl = calls[0]
+    assert script == token_store_module._RAISE_EPOCH_LUA
+    assert (numkeys, key, epoch, ttl) == (1, "auth:user_epoch:user-A", 7, 90)
+
+
+async def test_raise_user_epoch_redis_falla_cerrado() -> None:
+    """Si Redis no responde, levanta ``TokenStoreUnavailableError`` (no se traga)."""
+    store = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.raise_user_epoch("user-A", 1, ttl_seconds=60)

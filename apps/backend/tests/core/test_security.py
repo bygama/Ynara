@@ -15,10 +15,13 @@ import pytest
 
 from app.core.config import Settings
 from app.core.security import (
+    SESSION_EPOCH_MARGIN_SECONDS,
     InvalidTokenError,
     create_access_token,
     create_refresh_token,
     hash_password,
+    session_epoch_ttl_seconds,
+    token_epoch,
     verify_access_token,
     verify_password,
     verify_token,
@@ -244,3 +247,30 @@ def test_bcrypt_truncates_at_72_bytes() -> None:
     assert verify_password(base + "extra", hashed) is True
     # Y el propio base (sin sufijo) obviamente también.
     assert verify_password(base, hashed) is True
+
+
+# ---------- época de sesión (ADR-032 D5) ----------
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({}, 0),
+        ({"sep": 0}, 0),
+        ({"sep": 3}, 3),
+        ({"sep": "3"}, 0),
+        ({"sep": True}, 0),
+        ({"sep": None}, 0),
+        ({"sep": 1.5}, 0),
+    ],
+)
+def test_token_epoch(payload: dict[str, object], expected: int) -> None:
+    """Sin claim o con un valor que no es un entero (``bool`` incluido), la época es 0."""
+    assert token_epoch(payload) == expected
+
+
+def test_session_epoch_ttl_cubre_la_vida_del_access() -> None:
+    settings = _settings(expire_minutes=60)
+    assert session_epoch_ttl_seconds(settings) == (
+        settings.jwt_expire_minutes * 60 + SESSION_EPOCH_MARGIN_SECONDS
+    )

@@ -15,6 +15,10 @@ implementaciones:
   caída de Redis vuelve al baseline pre-#63 (JWT stateless puro, sin rate-limit),
   no a una caída total de auth.
 
+  Excepción: ``raise_user_epoch`` (la copia de la época de sesión, ADR-032 D5) falla
+  **cerrado**: si no se puede escribir, levanta ``TokenStoreUnavailableError`` para que
+  quien corta las sesiones cancele su transacción en vez de dejar vivos los access viejos.
+
 - ``InMemoryTokenStore`` (tests): un ``dict`` con expiries simulados, sin red y
   sin ``fakeredis``. Determinista; expone ``advance(seconds)`` para simular TTL
   sin ``sleep`` real.
@@ -27,7 +31,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
 
 import sentry_sdk
 
@@ -59,6 +63,33 @@ _ROTATED_GRACE_PREFIX = "auth:rotated_grace:"
 # emitido antes. Vencida la marca ya no sobrevive ningun access de ese sub; el refresh
 # lo frena ademas la DB.
 _USER_REVOKED_PREFIX = "auth:revoked_user:"
+# Copia de ``users.session_epoch`` (ADR-032 D5): la lee ``get_current_claims`` en el mismo
+# MGET que las revocaciones, para rechazar un access de una época vieja sin leer la base.
+# Valor = la época (entero); TTL = vida del access + margen (``session_epoch_ttl_seconds``).
+_USER_EPOCH_PREFIX = "auth:user_epoch:"
+
+# Sube la copia de la época solo si la nueva no es menor (SET con EX). Dos cortes
+# concurrentes pueden escribir en desorden; sin el "solo si no es menor", una escritura
+# tardía de una época vieja revivía los access que el corte más nuevo había matado. Con
+# una época igual se reescribe para renovar el TTL (un corte que se deshizo y se repitió
+# tiene que cubrir los access desde el segundo). Un valor que no es número cuenta como -1.
+_RAISE_EPOCH_LUA = (
+    'local cur = tonumber(redis.call("GET", KEYS[1])) or -1\n'
+    "if tonumber(ARGV[1]) >= cur then\n"
+    '  redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[2])\n'
+    "  return 1\n"
+    "end\n"
+    "return 0"
+)
+
+# Deshace la copia de una época que no llegó a la base (el commit del corte falló): la
+# borra solo si todavía vale esa época, para no pisar un corte posterior.
+_DROP_EPOCH_LUA = (
+    'if redis.call("GET", KEYS[1]) == ARGV[1] then\n'
+    '  return redis.call("DEL", KEYS[1])\n'
+    "end\n"
+    "return 0"
+)
 
 # INCR + EXPIRE atómico para el contador de rate-limit (fixed-window). El EXPIRE
 # corre SOLO en el primer incr (``c == 1``), así la ventana no se reinicia en cada
@@ -84,6 +115,26 @@ _DEGRADED_ALERT_WINDOW_SECONDS = 60.0
 # que se esperan hasta N alerts por ventana (uno por proceso). Aceptable: el
 # objetivo es acotar el ruido, no garantizar exactamente-uno global.
 _last_degraded_alert: dict[str, float] = {}
+
+
+class TokenStoreUnavailableError(Exception):
+    """Redis no respondió en una operación que falla cerrado (``raise_user_epoch``).
+
+    Regla #4: se levanta sin el detalle de Redis; la causa queda en ``__cause__``.
+    """
+
+
+class SessionStatus(NamedTuple):
+    """Estado de un token en un solo round-trip (``session_status``).
+
+    Las tres revocaciones de ``auth_status`` más la copia de la época de sesión del
+    usuario (``None`` si no hay copia, no se pidió el ``sub`` o Redis cayó).
+    """
+
+    jti_revoked: bool
+    family_revoked: bool
+    user_revoked: bool
+    user_epoch: int | None
 
 
 @runtime_checkable
@@ -161,6 +212,34 @@ class TokenStore(Protocol):
         """
         ...
 
+    # --- Época de sesión (ADR-032 D5) ---
+    async def session_status(
+        self, jti: str | None, sid: str | None, sub: str | None
+    ) -> SessionStatus:
+        """``auth_status`` más la copia de la época del ``sub``, en el mismo round-trip.
+
+        La usa ``get_current_claims``. fail-OPEN como ``auth_status``: si Redis cae,
+        nada revocado y ``user_epoch=None`` (el access vale hasta su ``exp``).
+        """
+        ...
+
+    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
+        """Sube la copia de la época del ``sub`` a ``epoch`` si es mayor que la guardada.
+
+        Falla **cerrado**: si Redis no responde, levanta ``TokenStoreUnavailableError``.
+        Con una época igual a la guardada renueva el TTL. ``ttl_seconds <= 0`` levanta
+        ``ValueError``: no escribir dejaría vivos los access viejos sin avisar.
+        """
+        ...
+
+    async def drop_user_epoch(self, sub: str, epoch: int) -> None:
+        """Borra la copia de la época del ``sub`` solo si todavía vale ``epoch``.
+
+        Compensación de un corte cuyo commit falló: sin esto la copia quedaría por delante
+        de la base y la cuenta no podría entrar hasta que venza. Best-effort (fail-open).
+        """
+        ...
+
     # --- Primitivas genéricas (rate-limit) ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         """INCRBY atómico; setea TTL solo si la key nace. Devuelve el contador.
@@ -199,6 +278,21 @@ def _grace_key(jti: str) -> str:
 
 def _user_key(sub: str) -> str:
     return f"{_USER_REVOKED_PREFIX}{sub}"
+
+
+def _epoch_key(sub: str) -> str:
+    return f"{_USER_EPOCH_PREFIX}{sub}"
+
+
+def _parse_epoch(value: object) -> int | None:
+    """La época guardada en Redis como entero; ``None`` si falta o no es un entero."""
+    if value is None:
+        return None
+    try:
+        raw = value.decode() if isinstance(value, bytes) else str(value)
+        return int(raw)
+    except (ValueError, UnicodeDecodeError):
+        return None
 
 
 def _report_degraded(op: str, exc: Exception) -> None:
@@ -300,13 +394,31 @@ class RedisTokenStore:
     async def auth_status(
         self, jti: str | None, sid: str | None, sub: str | None
     ) -> tuple[bool, bool, bool]:
-        # Un solo MGET de las keys presentes (1 RTT en vez de 3). Trackeamos que
+        status = await self._read_status(jti, sid, sub, with_epoch=False, op="auth_status")
+        return (status.jti_revoked, status.family_revoked, status.user_revoked)
+
+    async def session_status(
+        self, jti: str | None, sid: str | None, sub: str | None
+    ) -> SessionStatus:
+        return await self._read_status(jti, sid, sub, with_epoch=True, op="session_status")
+
+    async def _read_status(
+        self,
+        jti: str | None,
+        sid: str | None,
+        sub: str | None,
+        *,
+        with_epoch: bool,
+        op: str,
+    ) -> SessionStatus:
+        # Un solo MGET de las keys presentes (1 RTT en vez de 3 o 4). Trackeamos que
         # slot de la respuesta corresponde a cada componente (con menos keys
         # presentes, MGET devuelve una lista mas corta: no hay indice fijo).
         keys: list[str] = []
         jti_idx: int | None = None
         sid_idx: int | None = None
         sub_idx: int | None = None
+        epoch_idx: int | None = None
         if jti is not None:
             jti_idx = len(keys)
             keys.append(_blocklist_key(jti))
@@ -316,17 +428,38 @@ class RedisTokenStore:
         if sub is not None:
             sub_idx = len(keys)
             keys.append(_user_key(sub))
+            if with_epoch:
+                epoch_idx = len(keys)
+                keys.append(_epoch_key(sub))
         if not keys:
-            return (False, False, False)
+            return SessionStatus(False, False, False, None)
         try:
             vals = await self._redis.mget(keys)  # 1 RTT
         except Exception as exc:  # fail-open: Redis caido -> nada revocado.
-            _report_degraded("auth_status", exc)
-            return (False, False, False)
-        jti_revoked = jti_idx is not None and vals[jti_idx] is not None
-        family_revoked = sid_idx is not None and vals[sid_idx] is not None
-        user_revoked = sub_idx is not None and vals[sub_idx] is not None
-        return (jti_revoked, family_revoked, user_revoked)
+            _report_degraded(op, exc)
+            return SessionStatus(False, False, False, None)
+        return SessionStatus(
+            jti_revoked=jti_idx is not None and vals[jti_idx] is not None,
+            family_revoked=sid_idx is not None and vals[sid_idx] is not None,
+            user_revoked=sub_idx is not None and vals[sub_idx] is not None,
+            user_epoch=_parse_epoch(vals[epoch_idx]) if epoch_idx is not None else None,
+        )
+
+    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
+        if ttl_seconds <= 0:
+            msg = "ttl_seconds tiene que ser positivo"
+            raise ValueError(msg)
+        try:
+            await self._redis.eval(_RAISE_EPOCH_LUA, 1, _epoch_key(sub), epoch, ttl_seconds)
+        except Exception as exc:  # fail-CLOSED: el caller cancela el corte.
+            _report_degraded("raise_user_epoch", exc)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+
+    async def drop_user_epoch(self, sub: str, epoch: int) -> None:
+        try:
+            await self._redis.eval(_DROP_EPOCH_LUA, 1, _epoch_key(sub), epoch)
+        except Exception as exc:  # best-effort: la copia vence sola con su TTL.
+            _report_degraded("drop_user_epoch", exc)
 
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
@@ -382,6 +515,8 @@ class InMemoryTokenStore:
         # grace marker (item 1 de #142): guarda un VALOR (successor_jti), no solo
         # presencia. grace_key -> (successor_jti, expiry epoch).
         self._grace: dict[str, tuple[str, float]] = {}
+        # Copia de la época de sesión (ADR-032 D5): epoch_key -> (época, expiry epoch).
+        self._epochs: dict[str, tuple[int, float]] = {}
         self._offset: float = 0.0  # segundos avanzados artificialmente
 
     def _now(self) -> float:
@@ -400,6 +535,8 @@ class InMemoryTokenStore:
             del self._counter_expiry[key]
         for key in [k for k, (_succ, exp) in self._grace.items() if exp <= now]:
             del self._grace[key]
+        for key in [k for k, (_epoch, exp) in self._epochs.items() if exp <= now]:
+            del self._epochs[key]
 
     # --- Blocklist (delegan en las primitivas de flag) ---
     async def revoke(self, jti: str, *, ttl_seconds: int) -> None:
@@ -450,6 +587,34 @@ class InMemoryTokenStore:
         user_revoked = sub is not None and await self.has_flag(_user_key(sub))
         return (jti_revoked, family_revoked, user_revoked)
 
+    async def session_status(
+        self, jti: str | None, sid: str | None, sub: str | None
+    ) -> SessionStatus:
+        jti_revoked, family_revoked, user_revoked = await self.auth_status(jti, sid, sub)
+        user_epoch: int | None = None
+        if sub is not None:
+            self._purge_expired()
+            entry = self._epochs.get(_epoch_key(sub))
+            user_epoch = entry[0] if entry is not None else None
+        return SessionStatus(jti_revoked, family_revoked, user_revoked, user_epoch)
+
+    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
+        if ttl_seconds <= 0:
+            msg = "ttl_seconds tiene que ser positivo"
+            raise ValueError(msg)
+        self._purge_expired()
+        key = _epoch_key(sub)
+        current = self._epochs.get(key)
+        if current is None or epoch >= current[0]:
+            self._epochs[key] = (epoch, self._now() + ttl_seconds)
+
+    async def drop_user_epoch(self, sub: str, epoch: int) -> None:
+        self._purge_expired()
+        key = _epoch_key(sub)
+        current = self._epochs.get(key)
+        if current is not None and current[0] == epoch:
+            del self._epochs[key]
+
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         self._purge_expired()
@@ -474,3 +639,4 @@ class InMemoryTokenStore:
             self._counters.pop(key, None)
             self._counter_expiry.pop(key, None)
             self._grace.pop(key, None)
+            self._epochs.pop(key, None)
