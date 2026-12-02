@@ -1,4 +1,4 @@
-"""Endpoints HTTP del módulo de auth: ``/v1/auth/register`` y ``/v1/auth/token``.
+"""Endpoints HTTP del módulo de auth: register, token, google, refresh, logout y me.
 
 JSON-only (sin OAuth2PasswordRequestForm / python-multipart): el front manda
 ``{email, password}`` como JSON. El trabajo de dominio (hashing, normalización,
@@ -49,6 +49,12 @@ Decisiones de seguridad (criticadas adversarialmente, NO re-litigar):
     aislamiento "ajena == inexistente → 404 sin oráculo" de ``/sessions/{id}`` /
     ``/memory`` aplica a recursos de OTROS users, no a la identidad del propio token.
 
+(f) Ingreso con Google (ADR-032). ``/auth/google`` recibe el ID token de Google
+    Identity Services, lo verifica (``app/core/google_id_token.py``), lo acepta una sola
+    vez (``jti`` en Redis, falla cerrado) y entra, une o crea la cuenta
+    (``sign_in_with_google``). Google solo prueba la identidad al entrar: la sesión es la
+    de siempre, con los JWT de Ynara (regla #5).
+
 Regla #4: ningún password ni hash llega a logs, respuestas ni excepciones. El
 422 de Pydantic puede ecoar el ``input`` del campo que falló; en register el
 campo que típicamente falla por longitud es ``password``, así que ese eco se
@@ -58,11 +64,12 @@ devuelve el ``input`` en ningún 422. Ver el test ``test_no_leak_password_en_err
 
 from __future__ import annotations
 
+import time
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
-from app.api.v1._http import too_many_requests
+from app.api.v1._http import service_unavailable, too_many_requests
 from app.api.v1._invites import admit_with_invite
 from app.core.client_ip import parse_ip_networks as _trusted_networks
 from app.core.client_ip import resolve_client_ip
@@ -72,9 +79,16 @@ from app.core.deps import (
     CurrentClaims,
     CurrentUser,
     DbSession,
+    GoogleVerifierDep,
     TokenStoreDep,
 )
+from app.core.google_id_token import (
+    CLOCK_SKEW_SECONDS,
+    GoogleKeysUnavailableError,
+    InvalidGoogleTokenError,
+)
 from app.core.ratelimit import (
+    check_google_rate_limit,
     check_login_rate_limit,
     check_refresh_rate_limit,
     check_register_rate_limit,
@@ -88,12 +102,16 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     refresh_ttl_seconds,
+    session_epoch_ttl_seconds,
     token_epoch,
     ttl_from_exp,
     verify_token,
 )
+from app.core.token_store import TokenStoreUnavailableError
 from app.models.user import User
 from app.schemas.auth import (
+    GoogleSignInRequest,
+    GoogleTokenOut,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
@@ -103,8 +121,11 @@ from app.schemas.auth import (
 from app.schemas.user import UserOut
 from app.services.auth import (
     EmailAlreadyRegisteredError,
+    GoogleSignInConflictError,
+    GoogleSignInRaceError,
     authenticate_user,
     register_user,
+    sign_in_with_google,
 )
 
 router = APIRouter()
@@ -126,6 +147,27 @@ def _client_ip(request: Request) -> str:
         peer,
         request.headers.get(settings.real_ip_header),
         trusted_networks=_trusted_networks(tuple(settings.trusted_proxy_ips)),
+    )
+
+
+# Textos del 409 del ingreso con Google (``detail.message``), por ``detail.code``.
+_GOOGLE_CONFLICT_MESSAGES = {
+    "google_link_requires_password": "Ya tenés una cuenta con este mail: entrá con tu contraseña.",
+    "google_account_conflict": "Este mail ya está unido a otra cuenta de Google.",
+}
+
+
+def _session_tokens(user: User) -> tuple[str, str]:
+    """Access y refresh de una sesión nueva (``sid`` nuevo), con la época de la cuenta."""
+    # Cada login nace una sesión nueva (sid uuid4) que va en AMBOS tokens: agrupa
+    # el access + todos los refresh rotados bajo una única unidad de revocación
+    # (familia). El logout-de-sesión y la reuse-detection del refresh la matan de
+    # una (item 1 de #142). La época de sesión (ADR-032 D5) va en los dos tokens:
+    # subirla los corta.
+    claims = {SID_CLAIM: uuid4().hex, SEP_CLAIM: user.session_epoch or 0}
+    return (
+        create_access_token(str(user.id), claims),
+        create_refresh_token(str(user.id), claims),
     )
 
 
@@ -230,16 +272,79 @@ async def token(
         await register_login_failure(store, ip=ip, email=body.email)
         raise _unauthorized()
     await reset_login_rate_limit(store, ip=ip, email=body.email)
-    # Cada login nace una sesión nueva (sid uuid4) que va en AMBOS tokens: agrupa
-    # el access + todos los refresh rotados bajo una única unidad de revocación
-    # (familia). El logout-de-sesión y la reuse-detection del refresh la matan de
-    # una (item 1 de #142).
-    sid = uuid4().hex
-    # La época de sesión (ADR-032 D5) va en los dos tokens: subirla los corta.
-    claims = {SID_CLAIM: sid, SEP_CLAIM: user.session_epoch or 0}
-    return TokenOut(
-        access_token=create_access_token(str(user.id), claims),
-        refresh_token=create_refresh_token(str(user.id), claims),
+    access_token, refresh_token = _session_tokens(user)
+    return TokenOut(access_token=access_token, refresh_token=refresh_token)
+
+
+@router.post("/auth/google", response_model=GoogleTokenOut, status_code=status.HTTP_200_OK)
+async def google(
+    body: GoogleSignInRequest,
+    session: DbSession,
+    store: TokenStoreDep,
+    verifier: GoogleVerifierDep,
+    request: Request,
+) -> GoogleTokenOut:
+    """Entra con Google (ADR-032 D1 y D2): access + refresh + ``account_linked``.
+
+    En este orden:
+
+    1. Sin ``GOOGLE_CLIENT_ID`` el ingreso con Google está apagado: 404.
+    2. Rate-limit por IP (bucket propio, ``AUTH_GOOGLE_*``): 429. fail-open.
+    3. Verifica el ID token: 401 uniforme si no vale; 503 si no hay claves de Google con
+       qué verificarlo.
+    4. Lo acepta una sola vez: marca su ``jti`` en Redis hasta que deja de valer (``exp``
+       más el margen de reloj). Ya usado: 401. Redis caído: 503 (falla cerrado).
+    5. Entra, une o crea la cuenta (``sign_in_with_google``, que commitea):
+       - 409 con ``detail = {code, message}`` si el mail es de otra cuenta que no se puede
+         unir (``google_link_requires_password`` o ``google_account_conflict``);
+       - 503 si al unir no se pudo cortar las sesiones (Redis) o si los choques de único
+         no se resolvieron.
+
+    Entra sin código de invitación aunque ``AUTH_INVITE_REQUIRED`` esté prendido.
+
+    Regla #4: ni el token ni sus claims van a logs ni a respuestas de error.
+    """
+    if verifier is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    settings = get_settings()
+    if not await check_google_rate_limit(store, ip=_client_ip(request)):
+        raise too_many_requests(settings.auth_google_window_seconds)
+    try:
+        identity = await verifier.verify(body.credential)
+    except InvalidGoogleTokenError as exc:
+        raise _unauthorized() from exc
+    except GoogleKeysUnavailableError as exc:
+        raise service_unavailable() from exc
+    # Hasta que el token deja de valer: el verificador lo acepta hasta ``exp`` más el
+    # margen de reloj, y la marca tiene que durar lo mismo.
+    ttl = max(identity.exp + CLOCK_SKEW_SECONDS - int(time.time()), 1)
+    try:
+        first_use = await store.claim_google_token(identity.jti, ttl_seconds=ttl)
+    except TokenStoreUnavailableError as exc:
+        raise service_unavailable() from exc
+    if not first_use:
+        raise _unauthorized()
+    try:
+        result = await sign_in_with_google(
+            session,
+            store,
+            identity,
+            admin_ids=settings.admin_bootstrap_ids,
+            epoch_ttl_seconds=session_epoch_ttl_seconds(settings),
+        )
+    except GoogleSignInConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": exc.code, "message": _GOOGLE_CONFLICT_MESSAGES[exc.code]},
+        ) from exc
+    except (TokenStoreUnavailableError, GoogleSignInRaceError) as exc:
+        await session.rollback()
+        raise service_unavailable() from exc
+    access_token, refresh_token = _session_tokens(result.user)
+    return GoogleTokenOut(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        account_linked=result.linked,
     )
 
 

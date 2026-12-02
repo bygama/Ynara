@@ -14,6 +14,10 @@ email y las dos garantías de seguridad del módulo:
     resultado. Sin esto, el camino "email inexistente" volvería notablemente más
     rápido (no hace bcrypt) y filtraría qué emails están registrados por timing.
 
+Además, el ingreso con Google (``sign_in_with_google``, ADR-032 D2): entra, une una cuenta
+de mail y contraseña o crea una cuenta nueva, a partir de una identidad que ya verificó
+``app/core/google_id_token.py``.
+
 Regla #4: ningún password ni hash se loguea, se devuelve ni se mete en una
 excepción. Las excepciones de dominio (``EmailAlreadyRegisteredError``) son
 señales sin payload sensible.
@@ -21,16 +25,20 @@ señales sin payload sensible.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.orm.util import identity_key
 
+from app.core.google_id_token import GoogleIdentity
 from app.core.security import hash_password, verify_password
 from app.core.token_store import TokenStore
+from app.models.device_token import DeviceToken
 from app.models.user import User
 
 # Hash dummy precomputado UNA vez a import-time (no por request): el password en
@@ -208,3 +216,137 @@ async def bump_session_epoch(
         await store.drop_user_epoch(str(user_id), epoch)
         raise
     return epoch
+
+
+# ---------------------------------------------------------------------------
+# Ingreso con Google (ADR-032 D2)
+# ---------------------------------------------------------------------------
+
+# Dominios de mail de los que Google responde siempre (los suyos).
+_GOOGLE_MAIL_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
+# Vueltas ante un choque de único entre dos primeros ingresos simultáneos.
+_GOOGLE_SIGN_IN_ATTEMPTS = 3
+
+# Códigos del 409 (``detail.code``): los lee la web.
+# S105: es un código de error, no una credencial.
+GOOGLE_LINK_REQUIRES_PASSWORD = "google_link_requires_password"  # noqa: S105
+GOOGLE_ACCOUNT_CONFLICT = "google_account_conflict"
+
+
+class GoogleSignInConflictError(Exception):
+    """El ingreso con Google no puede entrar ni unir la cuenta del mail (409).
+
+    ``code`` es ``google_link_requires_password`` (la cuenta del mail entra con contraseña:
+    Google no responde por ese mail, o es de un admin) o ``google_account_conflict`` (el
+    mail ya está unido a otra cuenta de Google).
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class GoogleSignInRaceError(Exception):
+    """Los choques de único no se resolvieron en ``_GOOGLE_SIGN_IN_ATTEMPTS`` vueltas."""
+
+
+@dataclass(frozen=True, slots=True)
+class GoogleSignIn:
+    """Resultado del ingreso con Google: la cuenta y si se unió o se creó recién."""
+
+    user: User
+    linked: bool
+    created: bool
+
+
+def google_vouches_for_email(identity: GoogleIdentity) -> bool:
+    """``True`` si Google responde por el mail del token (ADR-032 D2).
+
+    Responde por los mails de Gmail y por los de una cuenta de Google Workspace (el token
+    trae ``hd``). El verificador ya exigió ``email_verified``. Para cualquier otro mail,
+    Google puede decir que está verificado aunque ya no sea de esa persona.
+    """
+    domain = identity.email.rsplit("@", 1)[-1].strip().lower()
+    return domain in _GOOGLE_MAIL_DOMAINS or identity.hd is not None
+
+
+async def sign_in_with_google(
+    session: AsyncSession,
+    store: TokenStore,
+    identity: GoogleIdentity,
+    *,
+    admin_ids: Collection[str],
+    epoch_ttl_seconds: int,
+) -> GoogleSignIn:
+    """Entra, une o crea la cuenta de una identidad de Google ya verificada. **Commitea.**
+
+    En este orden (ADR-032 D2):
+
+    1. Hay una cuenta con ese ``google_sub``: entra (no escribe nada).
+    2. Hay una cuenta con ese mail (normalizado como en el register):
+
+       - ya tiene otro ``google_sub`` -> ``GoogleSignInConflictError``
+         (``google_account_conflict``);
+       - es admin (``is_admin`` o ``admin_ids``), o Google no responde por el mail ->
+         ``GoogleSignInConflictError`` (``google_link_requires_password``);
+       - si no, se unen: se guarda el ``google_sub``, se anula la contraseña, se borran
+         los ``device_tokens`` y se sube la época de sesión, que corta todas las sesiones
+         anteriores y commitea todo junto (``bump_session_epoch``).
+
+    3. No hay ninguna: se crea la cuenta con el mail y el ``google_sub``, sin contraseña.
+
+    Si dos primeros ingresos chocan con el único de ``email`` o de ``google_sub``, se hace
+    rollback y se vuelve a resolver desde el paso 1.
+
+    El código de recuperación pendiente (D4) todavía no existe; lo borra al unir el PR que
+    agrega los códigos.
+
+    Raises:
+        GoogleSignInConflictError: el 409 de los casos del paso 2.
+        TokenStoreUnavailableError: Redis no respondió al cortar las sesiones (no se unió).
+        GoogleSignInRaceError: los choques de único no se resolvieron.
+    """
+    email = _normalize_email(identity.email)
+    for _ in range(_GOOGLE_SIGN_IN_ATTEMPTS):
+        user = await session.scalar(select(User).where(User.google_sub == identity.sub))
+        if user is not None:
+            return GoogleSignIn(user=user, linked=False, created=False)
+
+        user = await session.scalar(select(User).where(User.email == email))
+        if user is None:
+            created = User(
+                email=email,
+                google_sub=identity.sub,
+                password_hash=None,
+                display_name=None,
+                is_ephemeral=False,
+            )
+            session.add(created)
+            try:
+                await session.flush()
+            except IntegrityError:
+                await session.rollback()
+                continue
+            await session.refresh(created)
+            await session.commit()
+            return GoogleSignIn(user=created, linked=False, created=True)
+
+        if user.google_sub is not None:
+            raise GoogleSignInConflictError(GOOGLE_ACCOUNT_CONFLICT)
+        if user.is_admin or str(user.id) in admin_ids:
+            # Un admin entra al panel solo con contraseña: unirlo lo dejaría afuera.
+            raise GoogleSignInConflictError(GOOGLE_LINK_REQUIRES_PASSWORD)
+        if not google_vouches_for_email(identity):
+            raise GoogleSignInConflictError(GOOGLE_LINK_REQUIRES_PASSWORD)
+
+        user.google_sub = identity.sub
+        user.password_hash = None
+        await session.execute(delete(DeviceToken).where(DeviceToken.user_id == user.id))
+        try:
+            await session.flush()
+        except IntegrityError:
+            await session.rollback()
+            continue
+        await bump_session_epoch(session, store, user.id, ttl_seconds=epoch_ttl_seconds)
+        return GoogleSignIn(user=user, linked=True, created=False)
+    raise GoogleSignInRaceError
