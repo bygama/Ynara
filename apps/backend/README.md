@@ -89,6 +89,8 @@ Copiar `.env.example` a `.env` (gitignored). Críticas:
 | `VOICE_REQUEST_DEADLINE_S` | Plazo total de un request de voz (60s): subida del audio (408), llamada al STT y espera de los headers del TTS (504). |
 | `VOICE_{STT,TTS}_{MAX_REQUESTS,WINDOW_SECONDS}` | Rate-limit por usuario y por sentido (30 por 60s). fail-open si Redis cae. |
 | `VOICE_DAILY_AUDIO_SECONDS` / `VOICE_DAILY_SPEECH_CHARS` | Cuota diaria por usuario (1800 s de audio estimados por tamaño a 16 kbit/s, ajustados a los reales si el proveedor los informa; 20000 caracteres), con corte a la medianoche de Buenos Aires. Se reserva antes de llamar al proveedor y se queda si la llamada falla; al llegar, 429 `voice_quota_exceeded`. Con audio de bitrate bajo los segundos reales pueden ser hasta ~2x lo estimado. fail-open si Redis cae. |
+| `GOOGLE_CLIENT_ID` | Client ID web de Google para `POST /v1/auth/google` (ADR-032). Vacío (default) apaga la entrada con Google: la ruta da 404. No es secreto, pero va en el entorno. |
+| `AUTH_GOOGLE_MAX_ATTEMPTS` / `AUTH_GOOGLE_WINDOW_SECONDS` | Rate-limit por IP de la entrada con Google (30 por 900s). fail-open si Redis cae. |
 | `TEST_DATABASE_URL` | Solo tests de integración — DB **dedicada**, nunca prod. |
 | `MEMORY_ENCRYPTION_MASTER_KEY` | Cifrado de memoria (implementado, ADR-007 D3). |
 
