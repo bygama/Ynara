@@ -258,7 +258,9 @@ class TokenStore(Protocol):
         ``SET NX EX`` atómico: de dos pedidos con el mismo token, uno solo recibe ``True``.
         Falla **cerrado**: si Redis no responde, levanta ``TokenStoreUnavailableError``.
         ``ttl_seconds <= 0`` levanta ``ValueError``: una marca que no se escribe dejaría
-        reusar el token.
+        reusar el token. La marca tiene que durar hasta ``exp + CLOCK_SKEW_SECONDS``
+        (``app/core/google_id_token.py``), porque el verificador acepta el token hasta
+        ese momento: con una TTL más corta, el token se podría reusar en ese margen.
         """
         ...
 
@@ -328,8 +330,12 @@ def _parse_epoch(value: object) -> int | None:
         return None
 
 
-def _report_degraded(op: str, exc: Exception) -> None:
-    """Reporta un fail-open del ``RedisTokenStore``: WARNING + Sentry rate-limitado.
+def _report_degraded(op: str, exc: Exception, *, fail_closed: bool = False) -> None:
+    """Reporta un fallo de Redis en el ``RedisTokenStore``: WARNING + Sentry rate-limitado.
+
+    ``fail_closed`` marca las ops que, en vez de degradar, cortan el pedido
+    (``raise_user_epoch``, ``claim_google_token``): el aviso lo dice, para no leerlo como
+    un fail-open inofensivo.
 
     Centraliza lo que cada ``except`` del ``RedisTokenStore`` hace al degradar
     (item 2 de #142): el ``logger.warning`` de siempre MÁS un
@@ -349,8 +355,9 @@ def _report_degraded(op: str, exc: Exception) -> None:
     if last is not None and now - last < _DEGRADED_ALERT_WINDOW_SECONDS:
         return  # dentro de la ventana: no re-disparar el alert para esta op.
     _last_degraded_alert[op] = now
+    mode = "fail-closed" if fail_closed else "fail-open"
     sentry_sdk.capture_message(
-        f"token_store.{op} degradado (fail-open): {type(exc).__name__}",
+        f"token_store.{op} degradado ({mode}): {type(exc).__name__}",
         level="warning",
     )
 
@@ -483,7 +490,7 @@ class RedisTokenStore:
         try:
             await self._redis.eval(_RAISE_EPOCH_LUA, 1, _epoch_key(sub), epoch, ttl_seconds)
         except Exception as exc:  # fail-CLOSED: el caller cancela el corte.
-            _report_degraded("raise_user_epoch", exc)
+            _report_degraded("raise_user_epoch", exc, fail_closed=True)
             raise TokenStoreUnavailableError("token store no disponible") from exc
 
     async def drop_user_epoch(self, sub: str, epoch: int) -> None:
@@ -497,7 +504,7 @@ class RedisTokenStore:
         try:
             res = await self._redis.set(_google_jti_key(jti), "1", nx=True, ex=ttl_seconds)
         except Exception as exc:  # fail-CLOSED: sin la marca, el token no se acepta.
-            _report_degraded("claim_google_token", exc)
+            _report_degraded("claim_google_token", exc, fail_closed=True)
             raise TokenStoreUnavailableError("token store no disponible") from exc
         return res is True
 
