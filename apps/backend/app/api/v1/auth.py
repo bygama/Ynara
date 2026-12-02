@@ -18,9 +18,10 @@ Decisiones de seguridad (criticadas adversarialmente, NO re-litigar):
     email existe. Se acepta a propósito en un despliegue mono-tenant (MVP):
     el alternativo (aceptar siempre y mandar un mail de "ya tenés cuenta") exige
     infra de mail que el MVP no tiene, y el valor de UX de un error claro de
-    duplicado supera el riesgo de enumeración en este contexto. Con la beta cerrada
-    (``AUTH_INVITE_REQUIRED``) el código de invitación se valida antes del alta, así que
-    sin un código usable no se llega al 409.
+    duplicado supera el riesgo de enumeración en este contexto. Con el registro abierto
+    (el default) el único freno es el rate-limit por IP del register; si se prende el
+    registro por invitación (``AUTH_INVITE_REQUIRED``), el código se valida antes del
+    alta y sin un código usable no se llega al 409.
 
 (c) Revocación con blocklist Redis (issue #63). ``/auth/logout`` blocklistea el
     ``jti`` del access (y del refresh si viene): ese token deja de servir aunque
@@ -151,14 +152,14 @@ async def register(
     Rate-limit por IP (issue #63): un freno laxo contra el registro masivo. Es la
     primera barrera, ANTES de tocar la DB. fail-open si Redis cae.
 
-    Beta cerrada: con ``AUTH_INVITE_REQUIRED`` prendido exige un ``invite_code`` con
+    Registro por invitación: con ``AUTH_INVITE_REQUIRED`` prendido exige un ``invite_code`` con
     cupo y lo descuenta en la misma transacción del alta (``admit_with_invite``). Sin un
     código usable responde 403 con ``detail = {code, message}``; ``code`` es
     ``invite_required``, ``invite_invalid``, ``invite_exhausted`` o ``invite_expired``.
     Apagado, el ``invite_code`` del body se ignora.
 
     Mapeo de errores: 429 rate-limit (por IP), 422 validación (Pydantic,
-    automático), 403 código de invitación (beta cerrada), 409 email duplicado
+    automático), 403 código de invitación (si se exige), 409 email duplicado
     (trade-off de enumeración consciente, ver docstring del módulo), 201 éxito.
     """
     settings = get_settings()
@@ -166,7 +167,7 @@ async def register(
         raise too_many_requests(settings.auth_register_window_seconds)
     password_hash: str | None = None
     if settings.auth_invite_required:
-        # Beta cerrada: valida y consume el código (ver ``_invites.admit_with_invite``).
+        # Registro por invitación: valida y consume el código (ver ``_invites.admit_with_invite``).
         password_hash = await admit_with_invite(
             session, invite_code=body.invite_code, password=body.password
         )

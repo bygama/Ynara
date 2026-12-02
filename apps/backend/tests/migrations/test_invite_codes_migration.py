@@ -1,4 +1,4 @@
-"""Tests de la migración ``invite_codes_table`` (beta cerrada).
+"""Tests de la migración ``invite_codes_table`` (registro por invitación).
 
 Tabla OPERATIVA (no sagrada): ``invite_codes``. Mismo patrón que
 ``test_device_tokens_migration.py``:

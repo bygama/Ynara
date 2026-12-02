@@ -22,7 +22,7 @@ from app.schemas.base import YnaraBaseModel
 # 403 ``invite_exhausted``/``invite_expired`` confirma que existen. Los generados
 # tienen 10 caracteres al azar.
 INVITE_CODE_MIN_LENGTH = 8
-# Tope del cupo de un código: alcanza para una cohorte entera de la beta y evita un
+# Tope del cupo de un código: alcanza para un grupo entero de invitados y evita un
 # código que en la práctica es registro abierto por un error de tipeo.
 INVITE_MAX_USES_LIMIT = 10_000
 

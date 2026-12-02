@@ -35,7 +35,7 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     son seteables desde el wire: el request no hereda de `UserBase`, se evita el mass-assignment).
   - Response 201: `UserOut` (incluye `id` / `created_at` / `updated_at`; **nunca**
     `password_hash`). El `email` se persiste normalizado (`strip().lower()`).
-  - **Beta cerrada** (`AUTH_INVITE_REQUIRED`, default `true`): exige un `invite_code`
+  - **Registro por invitación** (`AUTH_INVITE_REQUIRED`, default `false`): prendido, exige un `invite_code`
     con cupo, activo y sin vencer, y descuenta un uso en la **misma transacción** del
     alta (un `UPDATE` condicional, sin carreras: el último cupo lo gana un solo
     registro). Se valida antes del alta: si después falla (409), el uso vuelve. El
@@ -46,8 +46,8 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     está dado de baja, sin distinguir), `invite_exhausted` (sin cupo), `invite_expired`
     (vencido). `message` es un texto neutro de respaldo; el cliente elige el copy por
     `code`. Ni el código ni el email vuelven en la respuesta.
-  - Response 409: email ya registrado (`{ "detail": "email ya registrado" }`). Con la
-    beta cerrada solo lo ve quien trae un código usable.
+  - Response 409: email ya registrado (`{ "detail": "email ya registrado" }`). Con el
+    registro por invitación prendido, solo lo ve quien trae un código usable.
   - Response 422: validación (password corto, email malformado, `invite_code` de más
     de 32 caracteres, etc.). Como en todos los 422 de la API, cada error trae solo
     `type`, `loc`, `msg` y `ctx`: **nunca** el `input`, así que ni la contraseña ni el
@@ -859,7 +859,7 @@ Invariantes transversales:
   - Bloque `ai` (ADR-028): un elemento de `providers` por entrada de `LLM_PROVIDERS`, en su orden (el primero es el principal; el resto, el respaldo), con sus alias → id de modelo ordenados por alias. `embeddings` lleva el `EMBEDDING_MODEL` configurado (default `BAAI/bge-m3`) y `dim` = `EMBEDDING_DIM` (1024). Con backend `fake` no se sondea a nadie: `status=unconfigured`. Con `api`, cada request sondea en paralelo el `health()` de cada proveedor y el de embeddings (lo hace el cliente de cada uno en `app/llm/clients/providers/`, regla #4b, con un timeout corto de 5 s): `ok` si respondió, `down` si no o si el sondeo levantó. Un proveedor caído demora la respuesta hasta ese timeout.
   - **Privacidad**: de cada URL base sale solo el **host** (sin esquema, puerto, path ni credenciales; `unknown` si no se puede leer, y `host=null` en embeddings sin `EMBEDDING_BASE_URL`), **nunca** una API key. A diferencia de `/serving`, acá sí viajan los ids de modelo de `LLM_PROVIDERS`: son config del operador, no datos de usuario.
 
-### Códigos de invitación (beta cerrada)
+### Códigos de invitación (registro por invitación, apagado por default)
 
 Alta, listado con su uso y baja de los códigos que exige `POST /v1/auth/register` con
 `AUTH_INVITE_REQUIRED` prendido. Contrato en

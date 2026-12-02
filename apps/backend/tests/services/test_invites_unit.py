@@ -188,8 +188,8 @@ async def test_register_403_con_code(monkeypatch: pytest.MonkeyPatch, reason: st
     assert session.rolled_back
 
 
-def test_exigencia_prendida_por_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sin la variable, la beta queda cerrada (la suite la apaga en el conftest)."""
+def test_exigencia_apagada_por_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sin la variable, el registro queda abierto: no exige código de invitación."""
     from app.core.config import Settings
 
     monkeypatch.delenv("AUTH_INVITE_REQUIRED", raising=False)
@@ -199,7 +199,7 @@ def test_exigencia_prendida_por_default(monkeypatch: pytest.MonkeyPatch) -> None
         REDIS_URL="redis://localhost:6379/0",
         JWT_SECRET="test-secret-no-usar-en-prod-min-32b",
     )
-    assert settings.auth_invite_required is True
+    assert settings.auth_invite_required is False
 
 
 @pytest.mark.parametrize("invite_code", [None, "", "   "])
