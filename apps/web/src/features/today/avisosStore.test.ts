@@ -6,22 +6,30 @@ beforeEach(() => {
 });
 
 describe("useAvisosStore", () => {
-  it("resolve marca un aviso como resuelto (idempotente)", () => {
-    useAvisosStore.getState().resolve("a");
-    expect(useAvisosStore.getState().resolvedIds.has("a")).toBe(true);
-    useAvisosStore.getState().resolve("a");
-    expect(useAvisosStore.getState().resolvedIds.size).toBe(1);
+  it("resolve guarda qué pasó con el aviso", () => {
+    useAvisosStore.getState().resolve("a", "descartado");
+    useAvisosStore.getState().resolve("b", "chat");
+    expect(useAvisosStore.getState().resolved.get("a")).toBe("descartado");
+    expect(useAvisosStore.getState().resolved.get("b")).toBe("chat");
   });
 
-  it("acumula varios avisos resueltos", () => {
-    useAvisosStore.getState().resolve("a");
-    useAvisosStore.getState().resolve("b");
-    expect(useAvisosStore.getState().resolvedIds.size).toBe(2);
+  it("resolver dos veces el mismo aviso no lo duplica", () => {
+    useAvisosStore.getState().resolve("a", "descartado");
+    useAvisosStore.getState().resolve("a", "descartado");
+    expect(useAvisosStore.getState().resolved.size).toBe(1);
   });
 
-  it("reset limpia el set (lo usa el logout-total)", () => {
-    useAvisosStore.getState().resolve("a");
+  it("restore devuelve el aviso a los activos", () => {
+    useAvisosStore.getState().resolve("a", "descartado");
+    useAvisosStore.getState().resolve("b", "descartado");
+    useAvisosStore.getState().restore("a");
+    expect(useAvisosStore.getState().resolved.has("a")).toBe(false);
+    expect(useAvisosStore.getState().resolved.has("b")).toBe(true);
+  });
+
+  it("reset limpia todo (lo usa el logout-total)", () => {
+    useAvisosStore.getState().resolve("a", "chat");
     useAvisosStore.getState().reset();
-    expect(useAvisosStore.getState().resolvedIds.size).toBe(0);
+    expect(useAvisosStore.getState().resolved.size).toBe(0);
   });
 });

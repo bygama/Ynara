@@ -6,6 +6,12 @@ export type AnticipationAction = {
   label: string;
   /** Si `true`, se renderiza con fondo sólido teñido por el modo. */
   primary?: boolean;
+  /**
+   * Pedido que se carga en el chat al aceptar. Ynara no hace nada sola desde la
+   * tarjeta: aceptar es pedírselo en la conversación. Sin `prompt`, la acción
+   * descarta el aviso.
+   */
+  prompt?: string;
 };
 
 /** Anticipación proactiva de Ynara: algo que se adelanta a la necesidad. */
@@ -30,6 +36,8 @@ export type Anticipation = {
  * UI queda vacía — los consumidores ya gatean por `length > 0` y los empty-states
  * honestos toman el relevo. Cuando exista el endpoint real se reemplaza esta
  * fuente y la UI queda intacta.
+ *
+ * Los textos proponen, no afirman: ninguno dice que Ynara ya hizo algo.
  */
 export function buildAnticipations(): Anticipation[] {
   if (!shouldEnableMocks) return [];
@@ -40,15 +48,29 @@ export function buildAnticipations(): Anticipation[] {
       time: "10:30",
       text: "Tenés 90 min libres antes de la reunión. ¿Bloqueo un tiempo de foco para la propuesta?",
       mode: "productividad",
-      actions: [{ label: "Sí, bloquealo", primary: true }, { label: "Ahora no" }],
+      actions: [
+        {
+          label: "Sí, bloquealo",
+          primary: true,
+          prompt: "Bloqueame 90 minutos de foco para la propuesta, antes de la reunión.",
+        },
+        { label: "Ahora no" },
+      ],
     },
     {
       id: "ant-pausa-001",
       kind: "Recordatorio",
       time: "12:00",
-      text: "Llevás más de 2 horas en pantalla. Una pausa corta te ayuda a mantener el ritmo.",
+      text: "Llevás más de 2 horas en pantalla. ¿Te armo una pausa corta para mantener el ritmo?",
       mode: "bienestar",
-      actions: [{ label: "Listo, paro un rato", primary: true }, { label: "Ignorar" }],
+      actions: [
+        {
+          label: "Sí, armala",
+          primary: true,
+          prompt: "Armame una pausa corta: llevo más de dos horas en pantalla.",
+        },
+        { label: "Ignorar" },
+      ],
     },
     {
       id: "ant-estudio-001",
@@ -56,15 +78,29 @@ export function buildAnticipations(): Anticipation[] {
       time: "15:00",
       text: "Tu sesión de estudio de hoy todavía no arrancó. ¿Querés que te arme un plan de 45 minutos?",
       mode: "estudio",
-      actions: [{ label: "Armalo", primary: true }, { label: "Más tarde" }],
+      actions: [
+        {
+          label: "Armalo",
+          primary: true,
+          prompt: "Armame un plan de estudio de 45 minutos para hoy.",
+        },
+        { label: "Más tarde" },
+      ],
     },
     {
       id: "ant-vida-001",
       kind: "Anticipación",
       time: "18:30",
-      text: "La semana estuvo intensa. Te reservé un espacio para desconectarte un rato antes de la noche.",
+      text: "La semana estuvo intensa. ¿Te reservo un espacio para desconectarte un rato antes de la noche?",
       mode: "vida",
-      actions: [{ label: "Gracias, lo tomo", primary: true }, { label: "Seguir trabajando" }],
+      actions: [
+        {
+          label: "Sí, reservalo",
+          primary: true,
+          prompt: "Reservame un rato para desconectarme antes de la noche.",
+        },
+        { label: "Seguir trabajando" },
+      ],
     },
   ];
 }

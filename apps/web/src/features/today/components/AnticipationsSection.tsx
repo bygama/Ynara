@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
+import { useStartChat } from "@/features/chat/useStartChat";
 import { buildAnticipations } from "../anticipations";
 import { useAvisosStore } from "../avisosStore";
 import { AnticipationCard } from "./AnticipationCard";
@@ -9,6 +10,9 @@ import { AnticipationCard } from "./AnticipationCard";
 /**
  * Sección **Anticipación** de la vista Hoy: renderiza las anticipaciones
  * canned de Ynara entre el header y las Prioridades.
+ *
+ * Aceptar abre un chat con el pedido cargado (ahí Ynara sí puede hacerlo);
+ * descartar la saca de Hoy y queda en /avisos, con "Deshacer".
  *
  * `aria-live="polite"` anuncia el cambio al stack de accesibilidad cuando
  * las cards aparecen o desaparecen dinámicamente.
@@ -20,12 +24,13 @@ import { AnticipationCard } from "./AnticipationCard";
  */
 export function AnticipationsSection() {
   const initial = useMemo(() => buildAnticipations(), []);
-  // Estado compartido (store): descartar acá lo deja resuelto en /avisos y baja
-  // el badge del sidebar — antes era estado local desincronizado.
-  const resolvedIds = useAvisosStore((s) => s.resolvedIds);
+  // Estado compartido (store): lo que pasa acá se refleja en /avisos y baja el
+  // badge del sidebar — antes era estado local desincronizado.
+  const resolved = useAvisosStore((s) => s.resolved);
   const resolve = useAvisosStore((s) => s.resolve);
+  const startChat = useStartChat();
 
-  const visible = initial.filter((a) => !resolvedIds.has(a.id));
+  const visible = initial.filter((a) => !resolved.has(a.id));
 
   return (
     <section aria-live="polite" className="flex flex-col gap-3">
@@ -33,7 +38,11 @@ export function AnticipationsSection() {
         <AnticipationCard
           key={anticipation.id}
           anticipation={anticipation}
-          onDismiss={() => resolve(anticipation.id)}
+          onAccept={(prompt) => {
+            resolve(anticipation.id, "chat");
+            startChat(anticipation.mode, prompt);
+          }}
+          onDismiss={() => resolve(anticipation.id, "descartado")}
         />
       ))}
       {/* Link discreto hacia /avisos — accesible en mobile donde no hay sidebar peek */}

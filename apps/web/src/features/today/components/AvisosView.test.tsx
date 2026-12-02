@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAvisosStore } from "../avisosStore";
@@ -27,6 +27,12 @@ vi.mock("@/hooks/useActiveMode", () => ({
   useActiveMode: () => "productividad" as const,
 }));
 
+// Aceptar un aviso abre un chat con el pedido cargado: espiamos esa salida.
+const startChat = vi.hoisted(() => vi.fn());
+vi.mock("@/features/chat/useStartChat", () => ({
+  useStartChat: () => startChat,
+}));
+
 // buildAnticipations: dos avisos mock para el smoke.
 vi.mock("../anticipations", () => ({
   buildAnticipations: () => [
@@ -36,7 +42,10 @@ vi.mock("../anticipations", () => ({
       time: "10:30",
       text: "Aviso de prueba uno",
       mode: "productividad",
-      actions: [{ label: "Aceptar", primary: true }, { label: "Ignorar" }],
+      actions: [
+        { label: "Aceptar", primary: true, prompt: "Pedido de prueba uno" },
+        { label: "Ignorar" },
+      ],
     },
     {
       id: "aviso-test-002",
@@ -44,7 +53,10 @@ vi.mock("../anticipations", () => ({
       time: "12:00",
       text: "Aviso de prueba dos",
       mode: "bienestar",
-      actions: [{ label: "Listo", primary: true }, { label: "Más tarde" }],
+      actions: [
+        { label: "Dale", primary: true, prompt: "Pedido de prueba dos" },
+        { label: "Más tarde" },
+      ],
     },
   ],
 }));
@@ -71,21 +83,61 @@ describe("AvisosView", () => {
     expect(screen.getByText("Aviso de prueba dos")).toBeInTheDocument();
   });
 
-  it("al resolver un aviso, aparece en Resueltos y desaparece de activos", () => {
+  it("aceptar un aviso abre el chat con el pedido cargado, en el modo del aviso", () => {
     render(<AvisosView />);
-    // El primer aviso tiene el botón "Aceptar" (primary).
     fireEvent.click(screen.getByRole("button", { name: "Aceptar" }));
-
-    // La sección Resueltos aparece con el texto calmo.
-    expect(screen.getByText("Listo. Lo dejé resuelto por vos.")).toBeInTheDocument();
-    // El aviso ya no está en activos (el texto principal desapareció).
-    expect(screen.queryByText("Aviso de prueba uno")).not.toBeInTheDocument();
+    expect(startChat).toHaveBeenCalledExactlyOnceWith("productividad", "Pedido de prueba uno");
   });
 
-  it("cuando todos los avisos se resuelven, el subline dice 'Todo al día.'", () => {
+  it("un aviso aceptado queda en 'Ya vistos' como llevado al chat, sin decir que se resolvió", () => {
     render(<AvisosView />);
     fireEvent.click(screen.getByRole("button", { name: "Aceptar" }));
-    fireEvent.click(screen.getByRole("button", { name: "Listo" }));
+
+    const seen = screen.getByRole("region", { name: "Avisos ya vistos" });
+    expect(within(seen).getByText("Aviso de prueba uno")).toBeInTheDocument();
+    expect(within(seen).getByText("Lo llevaste al chat")).toBeInTheDocument();
+    expect(screen.queryByText(/resuelto por vos/i)).not.toBeInTheDocument();
+    // Ya no está entre los activos.
+    expect(
+      within(screen.getByRole("region", { name: "Avisos activos" })).queryByText(
+        "Aviso de prueba uno",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("descartar un aviso lo deja como 'Descartado' y no abre el chat", () => {
+    render(<AvisosView />);
+    fireEvent.click(screen.getByRole("button", { name: "Ignorar" }));
+
+    const seen = screen.getByRole("region", { name: "Avisos ya vistos" });
+    expect(within(seen).getByText("Descartado")).toBeInTheDocument();
+    expect(startChat).not.toHaveBeenCalled();
+    expect(screen.queryByText(/resuelto por vos/i)).not.toBeInTheDocument();
+  });
+
+  it("'Deshacer' devuelve el aviso descartado a los activos", () => {
+    render(<AvisosView />);
+    fireEvent.click(screen.getByRole("button", { name: "Ignorar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+
+    expect(
+      within(screen.getByRole("region", { name: "Avisos activos" })).getByText(
+        "Aviso de prueba uno",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Avisos ya vistos" })).not.toBeInTheDocument();
+  });
+
+  it("un aviso llevado al chat no ofrece 'Deshacer'", () => {
+    render(<AvisosView />);
+    fireEvent.click(screen.getByRole("button", { name: "Aceptar" }));
+    expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
+  });
+
+  it("cuando no quedan avisos activos, el subline dice 'Todo al día.'", () => {
+    render(<AvisosView />);
+    fireEvent.click(screen.getByRole("button", { name: "Ignorar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Más tarde" }));
     expect(screen.getByText("Todo al día.")).toBeInTheDocument();
   });
 

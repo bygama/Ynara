@@ -24,7 +24,7 @@ const ITEMS: readonly HubItem[] = [
 
 export function HoyHub() {
   // Pendientes reactivos del badge de Avisos (misma fuente que el sidebar).
-  const resolvedCount = useAvisosStore((s) => s.resolvedIds.size);
+  const resolvedCount = useAvisosStore((s) => s.resolved.size);
   const avisosPending = Math.max(0, TOTAL_AVISOS - resolvedCount);
 
   return (

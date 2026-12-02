@@ -42,14 +42,14 @@ describe("HoyHub", () => {
   });
 
   it("resolver avisos baja el contador del acceso", () => {
-    useAvisosStore.getState().resolve("ant-foco-001");
+    useAvisosStore.getState().resolve("ant-foco-001", "descartado");
     render(<HoyHub />);
     expect(screen.getByRole("link", { name: /avisos — 3 pendientes/i })).toBeInTheDocument();
   });
 
   it("sin pendientes, el acceso a Avisos cae al nombre simple (sin badge)", () => {
     for (const id of ["ant-foco-001", "ant-pausa-001", "ant-estudio-001", "ant-vida-001"]) {
-      useAvisosStore.getState().resolve(id);
+      useAvisosStore.getState().resolve(id, "descartado");
     }
     render(<HoyHub />);
     expect(screen.getByRole("link", { name: "Avisos" })).toBeInTheDocument();

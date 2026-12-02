@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { HeroReveal } from "@/components/ui/HeroReveal";
 import { LivingField } from "@/components/ui/LivingField";
+import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { buildAnticipations } from "../anticipations";
 import { useAvisosStore } from "../avisosStore";
@@ -12,9 +13,11 @@ import { AnticipationCard } from "./AnticipationCard";
  * Vista **Avisos** — pantalla de anticipaciones proactivas de Ynara
  * (mockup screen-reminders.jsx / AvisosScreen).
  *
- * Activos: cards glass reutilizando `AnticipationCard` + `onDismiss`
- * que mueve el ítem a la lista de resueltos (estado local, mock sin backend).
- * Resueltos: filas calmas con check y texto "Listo. Lo dejé resuelto por vos."
+ * Activos: cards glass reutilizando `AnticipationCard`. Aceptar abre un chat con
+ * el pedido cargado; descartar lo pasa a "Ya vistos".
+ * Ya vistos: filas calmas que dicen solo lo que hizo la persona ("Lo llevaste
+ * al chat" / "Descartado", este último con "Deshacer"). Nunca afirman que
+ * Ynara resolvió algo: desde acá no ejecuta nada.
  * Pie: nota sobre Premium.
  *
  * Sin gradientes de UI (guard §3.4): superficies glass con `--color-glass`
@@ -23,13 +26,15 @@ import { AnticipationCard } from "./AnticipationCard";
 export function AvisosView() {
   const activeMode = useActiveMode();
   const initial = useMemo(() => buildAnticipations(), []);
-  // Estado compartido (store): resolver acá baja el badge del sidebar y saca el
-  // aviso de Hoy — antes era estado local desincronizado de los otros dos.
-  const resolvedIds = useAvisosStore((s) => s.resolvedIds);
+  // Estado compartido (store): lo que pasa acá baja el badge del sidebar y saca
+  // el aviso de Hoy — antes era estado local desincronizado de los otros dos.
+  const resolved = useAvisosStore((s) => s.resolved);
   const resolve = useAvisosStore((s) => s.resolve);
+  const restore = useAvisosStore((s) => s.restore);
+  const startChat = useStartChat();
 
-  const active = initial.filter((a) => !resolvedIds.has(a.id));
-  const resolved = initial.filter((a) => resolvedIds.has(a.id));
+  const active = initial.filter((a) => !resolved.has(a.id));
+  const seen = initial.filter((a) => resolved.has(a.id));
 
   const pendientes = active.length;
   const subline =
@@ -63,50 +68,50 @@ export function AvisosView() {
               <AnticipationCard
                 key={anticipation.id}
                 anticipation={anticipation}
-                onDismiss={() => resolve(anticipation.id)}
+                onAccept={(prompt) => {
+                  resolve(anticipation.id, "chat");
+                  startChat(anticipation.mode, prompt);
+                }}
+                onDismiss={() => resolve(anticipation.id, "descartado")}
               />
             ))}
           </section>
         )}
 
-        {/* Resueltos */}
-        {resolved.length > 0 && (
-          <section aria-label="Avisos resueltos" data-hero-reveal>
+        {/* Ya vistos */}
+        {seen.length > 0 && (
+          <section aria-label="Avisos ya vistos" data-hero-reveal>
             <p className="mb-2 px-0.5 text-caption font-bold uppercase tracking-[0.14em] text-[var(--color-ink-soft)]">
-              Resueltos
+              Ya vistos
             </p>
             <ul className="flex flex-col" aria-live="polite">
-              {resolved.map((a) => (
-                <li
-                  key={a.id}
-                  className="flex items-center gap-3 border-b border-[var(--color-border)] py-3 last:border-b-0"
-                  style={{ opacity: 0.7 }}
-                >
-                  {/* Check calmo (decorativo) */}
-                  <svg
-                    role="img"
-                    aria-label="Resuelto"
-                    width="18"
-                    height="18"
-                    viewBox="0 0 18 18"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="shrink-0"
+              {seen.map((a) => {
+                const dismissed = resolved.get(a.id) === "descartado";
+                return (
+                  <li
+                    key={a.id}
+                    className="flex items-center gap-3 border-b border-[var(--color-border)] py-3 last:border-b-0"
                   >
-                    <title>Resuelto</title>
-                    <path
-                      d="M3.5 9.5 7 13 14.5 5.5"
-                      stroke="var(--color-ink-soft)"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <span className="text-body-sm text-[var(--color-ink-soft)]">
-                    Listo. Lo dejé resuelto por vos.
-                  </span>
-                </li>
-              ))}
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-body-sm text-[var(--color-ink)]">
+                        {a.text}
+                      </span>
+                      <span className="text-body-sm text-[var(--color-ink-soft)]">
+                        {dismissed ? "Descartado" : "Lo llevaste al chat"}
+                      </span>
+                    </div>
+                    {dismissed ? (
+                      <button
+                        type="button"
+                        onClick={() => restore(a.id)}
+                        className="min-h-[44px] shrink-0 rounded-[var(--radius-sm)] px-2 text-body-sm text-[var(--color-ink)] underline underline-offset-4 transition-colors hover:text-[var(--color-ink-deep)]"
+                      >
+                        Deshacer
+                      </button>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

@@ -2,11 +2,13 @@
 
 import { MODE_BY_ID } from "@/components/ui/modes";
 import { YnaraOrb } from "@/components/ui/YnaraOrb";
-import type { Anticipation } from "../anticipations";
+import type { Anticipation, AnticipationAction } from "../anticipations";
 
 type Props = {
   anticipation: Anticipation;
-  /** Callback cuando el usuario acciona o descarta la card (MVP: cierra la card). */
+  /** El usuario aceptó: recibe el pedido para llevarlo al chat. */
+  onAccept: (prompt: string) => void;
+  /** El usuario descartó el aviso. */
   onDismiss: () => void;
 };
 
@@ -17,15 +19,21 @@ type Props = {
  * para que el campo vivo se vea detrás.
  *
  * El estado de visibilidad lo maneja el padre (`AnticipationsSection`);
- * esta card es pura presentación + dispara `onDismiss` en cualquier acción.
+ * esta card es pura presentación. Una acción con `prompt` avisa `onAccept` con
+ * ese pedido (el padre lo lleva al chat); una sin `prompt` avisa `onDismiss`.
  *
  * Sin gradientes: §3.4 lo prohíbe fuera de LivingField/YnaraMark/YnaraOrb.
  * El glass usa `color-mix` con transparente, nunca `linear/radial-gradient`.
  */
-export function AnticipationCard({ anticipation, onDismiss }: Props) {
+export function AnticipationCard({ anticipation, onAccept, onDismiss }: Props) {
   const mode = MODE_BY_ID[anticipation.mode];
   const tint = mode.tintVar;
   const fill = mode.fillVar;
+
+  const run = (action: AnticipationAction) => {
+    if (action.prompt) onAccept(action.prompt);
+    else onDismiss();
+  };
 
   // Glass: token `--color-glass` (88% opaco, sólido bajo reduced-transparency)
   // para legibilidad sobre el campo vivo + borde teñido por el modo.
@@ -84,7 +92,7 @@ export function AnticipationCard({ anticipation, onDismiss }: Props) {
             <button
               key={action.label}
               type="button"
-              onClick={onDismiss}
+              onClick={() => run(action)}
               className="flex-[1.5] rounded-[var(--radius-md)] py-3 text-[13.5px] font-semibold transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:opacity-90"
               style={{
                 // `fill` (no `tint`): tono AA-safe del modo para texto blanco
@@ -100,7 +108,7 @@ export function AnticipationCard({ anticipation, onDismiss }: Props) {
             <button
               key={action.label}
               type="button"
-              onClick={onDismiss}
+              onClick={() => run(action)}
               className="flex-1 rounded-[var(--radius-md)] py-3 text-[13.5px] font-semibold text-[var(--color-ink)] transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-bg-soft)]"
               style={{
                 backgroundColor: "transparent",
