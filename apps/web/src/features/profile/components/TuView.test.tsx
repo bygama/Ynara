@@ -108,6 +108,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
+// Flags mutables: por defecto como en el producto (plan pago apagado).
+const flags = vi.hoisted(() => ({ avisos: false, checkin: false, paidPlan: false }));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
+
 // Cargamos el componente después de los mocks.
 import { ApiError } from "@ynara/core/api";
 // biome-ignore lint/style/useImportType: se usa en JSX
@@ -141,6 +145,7 @@ describe("TuView — smoke", () => {
     // fallo lo sobrescriben) y `me` sin data (retención en el default 365).
     updateMe.mutateAsync = vi.fn().mockResolvedValue({ display_name: "Mateo" });
     meQuery.data = undefined;
+    flags.paidPlan = false;
   });
 
   it("renderiza el nombre del usuario como heading principal", () => {
@@ -153,9 +158,17 @@ describe("TuView — smoke", () => {
     expect(screen.getByRole("img", { name: /avatar de mateo/i })).toBeInTheDocument();
   });
 
-  it("muestra el badge de plan", () => {
+  it("no ofrece ni nombra el plan pago mientras no exista", () => {
+    renderTuView();
+    expect(screen.queryByText(/plan gratis/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /premium/i })).not.toBeInTheDocument();
+  });
+
+  it("con el plan pago prendido muestra el plan y el acceso a Premium", () => {
+    flags.paidPlan = true;
     renderTuView();
     expect(screen.getByText(/plan gratis/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /subir a premium/i })).toBeInTheDocument();
   });
 
   it("muestra el campo de nombre con el valor del usuario", () => {

@@ -5,6 +5,7 @@ import { HeroReveal } from "@/components/ui/HeroReveal";
 import { LivingField } from "@/components/ui/LivingField";
 import { Toast } from "@/components/ui/Toast";
 import { useActiveMode } from "@/hooks/useActiveMode";
+import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 import { useToday } from "../useToday";
 import { AnticipationsSection } from "./AnticipationsSection";
@@ -29,9 +30,11 @@ const getWelcomeServerSnapshot = () => false;
 
 /**
  * Vista **Hoy** — la home real de la app (wireframe 06, build-plan Fase E):
- * header + Prioridades + Sugerencias + Recap. El fondo es el campo vivo
- * (`LivingField`, variante `aurora`: ondas que fluyen + atmósfera, DESIGN.md
- * §2.2), teñido por el modo activo del usuario.
+ * header + Prioridades + Sugerencias + Recap, que son las secciones con datos
+ * del backend. Anticipaciones y check-in todavía no lo tienen y solo se montan
+ * con su flag (`FEATURES`). El fondo es el campo vivo (`LivingField`, variante
+ * `aurora`: ondas que fluyen + atmósfera, DESIGN.md §2.2), teñido por el modo
+ * activo del usuario.
  *
  * El modo y el nombre salen del onboarding (`useUserStore`); `now` sale de
  * `useToday`: fijo dentro del día (sin drift en la fecha del header ni en el
@@ -85,18 +88,22 @@ export function HoyView() {
         <div data-hero-reveal>
           <HoyHub />
         </div>
-        <div data-hero-reveal>
-          <AnticipationsSection />
-        </div>
+        {FEATURES.avisos ? (
+          <div data-hero-reveal>
+            <AnticipationsSection />
+          </div>
+        ) : null}
         <div data-hero-reveal>
           <PrioritiesSection now={now} />
         </div>
         <div data-hero-reveal>
           <SuggestionsSection />
         </div>
-        <div data-hero-reveal>
-          <CheckinSection now={now} />
-        </div>
+        {FEATURES.checkin ? (
+          <div data-hero-reveal>
+            <CheckinSection now={now} />
+          </div>
+        ) : null}
         <div data-hero-reveal>
           <RecapSection />
         </div>

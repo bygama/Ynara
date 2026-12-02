@@ -10,6 +10,7 @@ import { buildAnticipations } from "@/features/today/anticipations";
 import { useAvisosStore } from "@/features/today/avisosStore";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { useActiveModeStore } from "@/stores/mode";
 import { applyThemeClass, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
@@ -242,29 +243,31 @@ export function SidebarNav() {
           </ul>
         </div>
 
-        {/* Peeks: avisos + memoria + búsqueda. */}
+        {/* Peeks: avisos (solo con su flag: no tienen backend) + memoria + búsqueda. */}
         <div className="flex flex-col">
           {/* Peek "Ynara se adelanta" → /avisos, con badge de pendientes */}
-          <Link
-            href="/avisos"
-            aria-label={`Ynara se adelanta — ${avisosCount} avisos pendientes`}
-            className="flex items-center gap-3 rounded-[var(--radius-md)] px-2 py-2.5 text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-ink)]"
-          >
-            <Icon name="recordatorio" size={20} strokeWidth={2} />
-            <span className="flex-1 text-body-sm">Ynara se adelanta</span>
-            {avisosCount > 0 && (
-              <span
-                aria-hidden
-                className="flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-[var(--color-on-dark)]"
-                // fill (no tint): el tint de memoria es lavanda claro y el
-                // número blanco encima fallaría AA; el *-fill es AA-safe.
-                style={{ backgroundColor: "var(--mode-memoria-fill)" }}
-              >
-                {avisosCount}
-              </span>
-            )}
-            <Icon name="chevron" size={16} strokeWidth={2} />
-          </Link>
+          {FEATURES.avisos ? (
+            <Link
+              href="/avisos"
+              aria-label={`Ynara se adelanta — ${avisosCount} avisos pendientes`}
+              className="flex items-center gap-3 rounded-[var(--radius-md)] px-2 py-2.5 text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-ink)]"
+            >
+              <Icon name="recordatorio" size={20} strokeWidth={2} />
+              <span className="flex-1 text-body-sm">Ynara se adelanta</span>
+              {avisosCount > 0 && (
+                <span
+                  aria-hidden
+                  className="flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-[var(--color-on-dark)]"
+                  // fill (no tint): el tint de memoria es lavanda claro y el
+                  // número blanco encima fallaría AA; el *-fill es AA-safe.
+                  style={{ backgroundColor: "var(--mode-memoria-fill)" }}
+                >
+                  {avisosCount}
+                </span>
+              )}
+              <Icon name="chevron" size={16} strokeWidth={2} />
+            </Link>
+          ) : null}
           <Link
             href="/memoria"
             className="flex items-center gap-3 rounded-[var(--radius-md)] px-2 py-2.5 text-[var(--color-ink-soft)] transition-colors hover:text-[var(--color-ink)]"
@@ -306,7 +309,10 @@ export function SidebarNav() {
             <span className="truncate text-body-sm font-semibold text-[var(--color-ink)]">
               {displayName || "Vos"}
             </span>
-            <span className="text-caption text-[var(--color-ink-soft)]">Plan gratis</span>
+            {/* El plan solo se nombra cuando exista el plan pago. */}
+            {FEATURES.paidPlan ? (
+              <span className="text-caption text-[var(--color-ink-soft)]">Plan gratis</span>
+            ) : null}
           </span>
           <Icon name="chevron" size={16} strokeWidth={2} />
         </Link>

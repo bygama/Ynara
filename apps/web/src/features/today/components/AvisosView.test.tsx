@@ -33,6 +33,10 @@ vi.mock("@/features/chat/useStartChat", () => ({
   useStartChat: () => startChat,
 }));
 
+// Flags mutables: por defecto como en el producto (plan pago apagado).
+const flags = vi.hoisted(() => ({ avisos: true, checkin: false, paidPlan: false }));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
+
 // buildAnticipations: dos avisos mock para el smoke.
 vi.mock("../anticipations", () => ({
   buildAnticipations: () => [
@@ -68,6 +72,7 @@ describe("AvisosView", () => {
   // entre tests para que resolver en uno no filtre al siguiente.
   beforeEach(() => {
     useAvisosStore.getState().reset();
+    flags.paidPlan = false;
   });
 
   it("muestra el header 'Avisos' y el subline con pendientes", () => {
@@ -141,7 +146,13 @@ describe("AvisosView", () => {
     expect(screen.getByText("Todo al día.")).toBeInTheDocument();
   });
 
-  it("muestra la nota de Premium al pie", () => {
+  it("no nombra el plan pago mientras no exista", () => {
+    render(<AvisosView />);
+    expect(screen.queryByText(/premium/i)).not.toBeInTheDocument();
+  });
+
+  it("con el plan pago prendido muestra la nota de Premium al pie", () => {
+    flags.paidPlan = true;
     render(<AvisosView />);
     expect(screen.getByText(/premium suma anticipaciones ilimitadas/i)).toBeInTheDocument();
   });

@@ -9,7 +9,8 @@ import { AnticipationCard } from "./AnticipationCard";
 
 /**
  * Sección **Anticipación** de la vista Hoy: renderiza las anticipaciones
- * canned de Ynara entre el header y las Prioridades.
+ * canned de Ynara entre el header y las Prioridades. Hoy solo la monta con
+ * `FEATURES.avisos` (no hay endpoint de avisos todavía).
  *
  * Aceptar abre un chat con el pedido cargado (ahí Ynara sí puede hacerlo);
  * descartar la saca de Hoy y queda en /avisos, con "Deshacer".

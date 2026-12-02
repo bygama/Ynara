@@ -5,20 +5,21 @@ import { HeroReveal } from "@/components/ui/HeroReveal";
 import { LivingField } from "@/components/ui/LivingField";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveMode } from "@/hooks/useActiveMode";
+import { FEATURES } from "@/lib/features";
 import { buildAnticipations } from "../anticipations";
 import { useAvisosStore } from "../avisosStore";
 import { AnticipationCard } from "./AnticipationCard";
 
 /**
  * Vista **Avisos** — pantalla de anticipaciones proactivas de Ynara
- * (mockup screen-reminders.jsx / AvisosScreen).
+ * (mockup screen-reminders.jsx / AvisosScreen). Sin endpoint todavía: la ruta
+ * solo existe con `FEATURES.avisos`.
  *
  * Activos: cards glass reutilizando `AnticipationCard`. Aceptar abre un chat con
  * el pedido cargado; descartar lo pasa a "Ya vistos".
  * Ya vistos: filas calmas que dicen solo lo que hizo la persona ("Lo llevaste
  * al chat" / "Descartado", este último con "Deshacer"). Nunca afirman que
  * Ynara resolvió algo: desde acá no ejecuta nada.
- * Pie: nota sobre Premium.
  *
  * Sin gradientes de UI (guard §3.4): superficies glass con `--color-glass`
  * y fill AA-safe para texto blanco sobre color de modo.
@@ -118,20 +119,21 @@ export function AvisosView() {
 
         {/* Nota Premium — la proactividad base es gratis (estos avisos son
             tuyos); Premium suma anticipaciones ilimitadas y más adelantadas.
-            Antes decía "los avisos proactivos son parte de Premium", que
-            contradecía la pantalla que justamente los muestra. */}
-        <footer
-          className="flex items-center justify-center gap-2 pt-2 text-caption text-[var(--color-ink-soft)]"
-          data-hero-reveal
-        >
-          {/* Punto decorativo en lugar de ícono inexistente */}
-          <span
-            aria-hidden
-            className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: "var(--color-ink-faint)" }}
-          />
-          Premium suma anticipaciones ilimitadas.
-        </footer>
+            Solo con el plan pago prendido: mientras no exista, no se nombra. */}
+        {FEATURES.paidPlan ? (
+          <footer
+            className="flex items-center justify-center gap-2 pt-2 text-caption text-[var(--color-ink-soft)]"
+            data-hero-reveal
+          >
+            {/* Punto decorativo en lugar de ícono inexistente */}
+            <span
+              aria-hidden
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: "var(--color-ink-faint)" }}
+            />
+            Premium suma anticipaciones ilimitadas.
+          </footer>
+        ) : null}
       </HeroReveal>
     </div>
   );
