@@ -1,0 +1,138 @@
+# docker-compose del backend para Coolify (VPS de Hostinger, detrás de Traefik).
+#
+# Es el mismo stack que infra/docker/docker-compose.yml (api, worker, beat y
+# redis), adaptado a cómo despliega Coolify:
+# - La imagen se compila desde el repo (`build:`), no se baja de un registry.
+# - Sin cloudflared: Traefik de Coolify termina el TLS y enruta por la red
+#   interna al puerto 8080 de `api`. Nada publica puertos en el host
+#   (`expose`, nunca `ports`): el VPS es compartido con otros proyectos.
+# - Sin env_file: Coolify inyecta las variables del panel solo en las que el
+#   compose nombra con ${VAR}. Los valores secretos se cargan en el panel,
+#   nunca en este archivo (regla #2). api, worker y beat repiten la misma lista
+#   a propósito: los tres validan la misma config al arrancar.
+# - Sin container_name: Coolify les pone el suyo.
+#
+# En Coolify: Base directory `/infra/coolify`, Docker compose location
+# `/docker-compose.yml` y el dominio en el servicio `api` con el puerto 8080.
+# El build context `../..` es la raíz del repo, igual que en deploy-backend.yml.
+# Las migraciones no corren solas: van a mano, con confirmación humana
+# (docs/operations/DEPLOY.md, sección Coolify).
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.backend
+    restart: unless-stopped
+    environment: &backend-env
+      ENVIRONMENT: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL requerido}
+      DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
+      # Redis vive en este mismo compose: las URLs se arman con la pass del
+      # panel, así no hay que escribirla dos veces (SEC-001).
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/0
+      LLM_BACKEND: api
+      LLM_PROVIDERS: ${LLM_PROVIDERS:?LLM_PROVIDERS requerido}
+      # Una credencial por `name` de LLM_PROVIDERS. Si se agrega un proveedor
+      # con otro nombre, sumar acá su LLM_API_KEY_<NAME> en los tres servicios.
+      LLM_API_KEY_PRINCIPAL: ${LLM_API_KEY_PRINCIPAL:-}
+      LLM_API_KEY_RESPALDO: ${LLM_API_KEY_RESPALDO:-}
+      EMBEDDING_BACKEND: api
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:?EMBEDDING_BASE_URL requerido}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:?EMBEDDING_API_KEY requerido}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      MEMORY_ENCRYPTION_MASTER_KEY: ${MEMORY_ENCRYPTION_MASTER_KEY:?MEMORY_ENCRYPTION_MASTER_KEY requerido}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET requerido}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS requerido}
+      # Traefik es el peer de api y manda la IP del cliente en X-Real-Ip. Su IP
+      # en la red del recurso cae en estos rangos privados de Docker.
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-10.0.0.0/8,172.16.0.0/12}
+      REAL_IP_HEADER: ${REAL_IP_HEADER:-X-Real-Ip}
+      AUTH_INVITE_REQUIRED: ${AUTH_INVITE_REQUIRED:-false}
+      ADMIN_BOOTSTRAP_IDS: ${ADMIN_BOOTSTRAP_IDS:-}
+      ADMIN_ALLOWED_IPS: ${ADMIN_ALLOWED_IPS:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Voz (ADR-029): `off` apaga ese sentido; `fake` no arranca en production.
+      VOICE_STT_BACKEND: ${VOICE_STT_BACKEND:-off}
+      VOICE_TTS_BACKEND: ${VOICE_TTS_BACKEND:-off}
+      VOICE_OPENAI_API_KEY: ${VOICE_OPENAI_API_KEY:-}
+      VOICE_ELEVENLABS_API_KEY: ${VOICE_ELEVENLABS_API_KEY:-}
+      VOICE_ELEVENLABS_VOICE_ID: ${VOICE_ELEVENLABS_VOICE_ID:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.backend
+    restart: unless-stopped
+    command: >
+      uv run celery -A app.workers.celery_app worker
+      --loglevel=info --concurrency=${CELERY_CONCURRENCY:-2}
+    environment: *backend-env
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - uv run celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+
+  beat:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.backend
+    restart: unless-stopped
+    # Un solo beat: con --beat dentro del worker cada job saldría una vez por
+    # proceso (ver infra/docker/docker-compose.yml).
+    command: >
+      uv run celery -A app.workers.celery_app beat
+      --loglevel=info --schedule /app/celerybeat/celerybeat-schedule
+    environment: *backend-env
+    depends_on:
+      redis:
+        condition: service_healthy
+    # La imagen trae un HEALTHCHECK que le pega a :8080, y beat no sirve HTTP.
+    healthcheck:
+      disable: true
+    volumes:
+      - celerybeat-data:/app/celerybeat
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD requerido (SEC-001)}
+    command: >
+      sh -c 'exec redis-server --save 60 1 --loglevel warning --maxmemory 512mb
+      --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli --no-auth-warning ping | grep -q PONG
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  redis-data:
+  celerybeat-data:
