@@ -46,6 +46,7 @@ app/
 │   ├── config.py      # Settings (pydantic-settings); get_settings() cacheado y lazy. LLM_BACKEND (fake|api), LLM_PROVIDERS y las credenciales LLM_API_KEY_<NAME> (SecretStr); EMBEDDING_BACKEND (fake|api) con EMBEDDING_BASE_URL, EMBEDDING_API_KEY (SecretStr), EMBEDDING_MODEL, EMBEDDING_BATCH_SIZE y EMBEDDING_TIMEOUT_S; production no arranca con el LLM o el embedder fake, sin proveedores o sin una credencial
 │   ├── constants.py   # constantes cross-módulo (EMBEDDING_DIM: única fuente de verdad de la dim del embedding; DEFAULT_EMBEDDING_MODEL / DEFAULT_EMBEDDING_BATCH_SIZE: defaults del embedder por API; MODEL_ALIAS_CONVERSATIONAL / MODEL_ALIAS_AGENT / MODEL_ALIASES: los alias de modelo)
 │   ├── crypto.py      # AES-256-GCM per-user (HKDF-SHA256); encrypt_for_user / decrypt_for_user
+│   ├── google_id_token.py  # verificación del ID token de Google (ADR-032 D1): RS256 contra las claves públicas de Google con cache y refetch acotado, aud/iss/email_verified; GoogleIdTokenVerifier vive en el lifespan solo si hay GOOGLE_CLIENT_ID
 │   ├── db_guard.py    # guard anti-prod en lifespan: aborta el boot si DATABASE_URL apunta a Supabase prod sin opt-in
 │   ├── deps.py        # engine async LAZY (get_engine/get_sessionmaker cacheados, no module-level) + get_db (AsyncSession por request); dispose en el shutdown del lifespan
 │   ├── logging_setup.py  # configure_logging(): logs en JSON de una línea con request_id, nivel del logger `app` por LOG_LEVEL, idempotente bajo gunicorn/uvicorn; saca el query string del access log y del handshake de WebSocket — regla #4
@@ -55,7 +56,7 @@ app/
 │   ├── request_id.py  # RequestIdMiddleware (ASGI puro): X-Request-ID entrante validado o generado, en un contextvar y en la respuesta
 │   ├── validation_errors.py # handler del 422: cada error con type/loc/msg/ctx, NUNCA el input (regla #4); un body que no es JSON también da 422
 │   ├── security.py    # JWT/hashing — implementado con PyJWT + bcrypt directo (ADR-015, no python-jose/passlib): create_access_token, verify_access_token, hash_password, verify_password
-│   ├── token_store.py # blocklist de jti + revocación por familia (sid) y por usuario (sub, borrado de cuenta) + contadores genéricos; Protocol + RedisTokenStore + InMemoryTokenStore (tests)
+│   ├── token_store.py # blocklist de jti + revocación por familia (sid) y por usuario (sub, borrado de cuenta) + uso único del token de Google (claim_google_token, fail-closed) + contadores genéricos; Protocol + RedisTokenStore + InMemoryTokenStore (tests)
 │   ├── voice_providers.py  # validación de la config de voz (ADR-029): backends por sentido, URL base, fail-fast de production sin `fake` y con la config del proveedor elegido
 │   ├── voice_quota.py # cuotas DIARIAS de voz por usuario (segundos estimados de STT, caracteres de TTS) reservadas con INCRBY atómico antes de llamar al proveedor, en Redis vía TokenStore, día cortado a la medianoche de Buenos Aires, fail-open
 │   └── urls.py        # validated_base_url(): URL base de un proveedor de IA (https; http solo contra la propia máquina), la usan Settings y los clientes de providers/
