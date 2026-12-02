@@ -168,8 +168,50 @@ async def test_un_admin_no_se_une(db_session: AsyncSession) -> None:
             await _sign_in(db_session, InMemoryTokenStore(), _identity(email), admin_ids=admin_ids)
         assert exc_info.value.code == GOOGLE_LINK_REQUIRES_PASSWORD
 
-    await db_session.refresh(admin)
-    assert admin.password_hash == _PASSWORD_HASH
+    for row in (admin, bootstrap):
+        await db_session.refresh(row)
+        assert row.password_hash == _PASSWORD_HASH
+        assert row.google_sub is None
+
+
+async def test_choque_de_unico_al_unir_reintenta(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otro pedido dejó el ``google_sub`` en otra cuenta justo después del paso 1.
+
+    La primera búsqueda por ``google_sub`` se fuerza a no encontrar nada: el service intenta
+    unir por mail, choca con el único de ``google_sub``, hace rollback y en el reintento
+    entra a la cuenta que ya lo tiene. La cuenta del mail queda como estaba.
+    """
+    sub = f"sub-{uuid.uuid4().hex}"
+    target = await _seed(db_session, "carrera@gmail.com")
+    other = await _seed(db_session, "otra.carrera@gmail.com", google_sub=sub)
+    target_id, other_id = target.id, other.id
+
+    original = db_session.scalar
+    calls = 0
+
+    async def _scalar_que_llega_tarde(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return None
+        return await original(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(db_session, "scalar", _scalar_que_llega_tarde)
+
+    identity = _identity("carrera@gmail.com", sub=sub)
+    result = await _sign_in(db_session, InMemoryTokenStore(), identity)
+
+    assert result.user.id == other_id
+    assert result.linked is False
+    assert result.created is False
+    monkeypatch.undo()
+    row = await db_session.get(User, target_id)
+    assert row is not None
+    await db_session.refresh(row)
+    assert row.google_sub is None
+    assert row.password_hash == _PASSWORD_HASH
 
 
 class _StoreSinRedis(InMemoryTokenStore):
@@ -180,12 +222,14 @@ class _StoreSinRedis(InMemoryTokenStore):
 async def test_sin_redis_no_se_une(db_session: AsyncSession) -> None:
     """La época no se puede escribir: no se commitea nada y la cuenta queda como estaba."""
     user = await _seed(db_session, "sin.redis@gmail.com")
+    # El rollback expira la instancia: leer ``user.id`` después haría IO fuera de await.
+    user_id = user.id
 
     with pytest.raises(TokenStoreUnavailableError):
         await _sign_in(db_session, _StoreSinRedis(), _identity("sin.redis@gmail.com"))
     await db_session.rollback()
 
-    row = await db_session.get(User, user.id)
+    row = await db_session.get(User, user_id)
     assert row is not None
     await db_session.refresh(row)
     assert row.google_sub is None
