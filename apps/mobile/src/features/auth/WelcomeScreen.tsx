@@ -11,6 +11,7 @@ import { TextField } from "@/components/ui/TextField";
 // Side-effect: asegura configureApi (baseUrl + token) antes del primer request.
 import "@/lib/api";
 import { shouldEnableMocks } from "@/lib/env";
+import { FEATURES } from "@/lib/features";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { useOnboardingStepStore } from "@/stores/onboardingStep";
 import { useUserStore } from "@/stores/user";
@@ -23,13 +24,17 @@ const MOCK_OAUTH_USER_ID = "0193f000-0000-7000-8000-0000000000bb";
 
 /**
  * Bienvenida (entrada sin sesión): logo + nombre arriba, y abajo login email/clave
- * + OAuth (maqueta) + olvidé contraseña + crear cuenta. Layout sin scroll: dos
- * bloques flex reparten el alto (nunca desborda). Fondo vivo constellation.
+ * + crear cuenta. Layout sin scroll: dos bloques flex reparten el alto (nunca
+ * desborda). Fondo vivo constellation.
  *
- * El login usa `logIn` de core (mock-first vía el seam de fetch). El OAuth se
- * simula sólo con ENABLE_MOCKS (dev); con el flag off muestra "próximamente"
- * (queda listo para cablear el OAuth real). Login/OAuth = usuario que vuelve →
- * Hoy directo.
+ * El login usa `logIn` de core (mock-first vía el seam de fetch). Login = usuario
+ * que vuelve → Hoy directo.
+ *
+ * El ingreso con Google o Apple y «Olvidé mi contraseña» son maquetas: no tienen
+ * un flujo real en mobile, así que solo se muestran con su flag de `FEATURES`
+ * (hoy apagados). `onOAuth` es lo que quedó de esa maqueta (simula con
+ * ENABLE_MOCKS y, sin mocks, contesta "próximamente"): el día que mobile tenga
+ * ingreso con Google de verdad, se reemplaza.
  */
 export function WelcomeScreen() {
   const router = useRouter();
@@ -154,13 +159,15 @@ export function WelcomeScreen() {
                 onSubmitEditing={onLogin}
                 error={passwordError}
               />
-              <Button
-                variant="subtle"
-                onPress={() => router.push("/forgot-password")}
-                className="self-end"
-              >
-                Olvidé mi contraseña
-              </Button>
+              {FEATURES.passwordRecovery ? (
+                <Button
+                  variant="subtle"
+                  onPress={() => router.push("/forgot-password")}
+                  className="self-end"
+                >
+                  Olvidé mi contraseña
+                </Button>
+              ) : null}
               {createdEmail && !submitError ? (
                 <Text className="text-body-sm text-ink" accessibilityLiveRegion="polite">
                   {SIGNUP_LOGIN_FAILED_COPY}
@@ -172,20 +179,24 @@ export function WelcomeScreen() {
               </Button>
             </View>
 
-            <View className="flex-row items-center gap-3">
-              <View className="h-px flex-1 bg-border" />
-              <Text className="text-caption text-ink-soft">o</Text>
-              <View className="h-px flex-1 bg-border" />
-            </View>
+            {FEATURES.oauth ? (
+              <>
+                <View className="flex-row items-center gap-3">
+                  <View className="h-px flex-1 bg-border" />
+                  <Text className="text-caption text-ink-soft">o</Text>
+                  <View className="h-px flex-1 bg-border" />
+                </View>
 
-            <View className="gap-3">
-              <Button variant="secondary" onPress={() => onOAuth("google")}>
-                Continuar con Google
-              </Button>
-              <Button variant="secondary" onPress={() => onOAuth("apple")}>
-                Continuar con Apple
-              </Button>
-            </View>
+                <View className="gap-3">
+                  <Button variant="secondary" onPress={() => onOAuth("google")}>
+                    Continuar con Google
+                  </Button>
+                  <Button variant="secondary" onPress={() => onOAuth("apple")}>
+                    Continuar con Apple
+                  </Button>
+                </View>
+              </>
+            ) : null}
 
             <View className="flex-row items-baseline justify-center gap-2">
               <Text className="text-body-sm text-ink-soft">¿No tenés cuenta?</Text>
