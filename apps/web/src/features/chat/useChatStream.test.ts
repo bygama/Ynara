@@ -79,13 +79,16 @@ describe("useChatStream", () => {
     const { sessionId, userMessageId } = setupSession("productividad");
     const { result } = renderHook(() => useChatStream(sessionId));
 
+    let outcome: unknown;
     await act(async () => {
-      await result.current.send(
+      outcome = await result.current.send(
         { text: "hola", mode: "productividad", session_id: sessionId },
         userMessageId,
       );
     });
 
+    // La voz solo lee con un done real: send devuelve su finish_reason.
+    expect(outcome).toEqual({ started: true, finishReason: "stop" });
     const assistant = assistantOf(sessionId);
     expect(assistant?.text).toBe("Hola mundo");
     expect(assistant?.status).toBe("done");
@@ -294,7 +297,7 @@ describe("useChatStream", () => {
     // Capturamos refs estables: tras el primer render el hook no recrea send/cancel.
     const { send, cancel } = result.current;
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<unknown> = Promise.resolve();
     await act(async () => {
       sendPromise = send({ text: "hola", mode: "vida", session_id: sessionId }, userMessageId);
       // Dejamos que llegue el primer token antes de cancelar.
@@ -340,15 +343,18 @@ describe("useChatStream", () => {
     const { result } = renderHook(() => useChatStream(sessionId));
     const { send, cancel } = result.current;
 
-    let first: Promise<void> = Promise.resolve();
+    let first: Promise<unknown> = Promise.resolve();
+    let second: unknown;
     await act(async () => {
       first = send({ text: "uno", mode: "vida", session_id: sessionId }, userMessageId);
       await new Promise((r) => setTimeout(r, 0));
       // Segundo send debe ser no-op (un solo stream en vuelo).
-      await send({ text: "dos", mode: "vida", session_id: sessionId }, userMessageId);
+      second = await send({ text: "dos", mode: "vida", session_id: sessionId }, userMessageId);
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Avisa que no arrancó, para que quien mandó no deje su mensaje colgado.
+    expect(second).toEqual({ started: false, finishReason: null });
 
     // Limpieza: abortamos el stream colgado para no dejar el test pendiente.
     await act(async () => {
@@ -394,8 +400,9 @@ describe("useChatStream", () => {
 
     const { sessionId, userMessageId } = setupSession();
     const { result } = renderHook(() => useChatStream(sessionId));
+    let outcome: unknown;
     await act(async () => {
-      await result.current.send(
+      outcome = await result.current.send(
         { text: "hola", mode: "vida", session_id: sessionId },
         userMessageId,
       );
@@ -404,6 +411,9 @@ describe("useChatStream", () => {
     const assistant = assistantOf(sessionId);
     expect(assistant?.text).toBe("hola");
     expect(assistant?.status).toBe("done");
+    // El store lo cierra en done, pero sin done real no hay finish_reason: la
+    // voz no lee un texto que pudo quedar cortado.
+    expect(outcome).toEqual({ started: true, finishReason: null });
     expect(useChatStore.getState().streamStatus).toBe("idle");
   });
 
@@ -436,7 +446,7 @@ describe("useChatStream", () => {
     const { sessionId, userMessageId } = setupSession();
     const { result, unmount } = renderHook(() => useChatStream(sessionId));
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<unknown> = Promise.resolve();
     await act(async () => {
       sendPromise = result.current.send(
         { text: "hola", mode: "vida", session_id: sessionId },
