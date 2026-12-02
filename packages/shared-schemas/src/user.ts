@@ -168,5 +168,10 @@ export const UserOutSchema = z.object({
   preferences: UserPreferencesSchema.default({}),
   created_at: z.string().datetime({ offset: true }),
   updated_at: z.string().datetime({ offset: true }),
+  // Cómo entra la cuenta (ADR-032 D3): con contraseña, con Google o con las dos. Una
+  // cuenta efímera no tiene ninguna. `.default(false)` tolera respuestas y exports
+  // anteriores que no las traen.
+  has_password: z.boolean().default(false),
+  has_google: z.boolean().default(false),
 });
 export type UserOut = z.infer<typeof UserOutSchema>;

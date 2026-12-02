@@ -69,6 +69,8 @@ describe("UserOutSchema", () => {
     },
     created_at: ISO,
     updated_at: ISO,
+    has_password: true,
+    has_google: false,
   };
 
   it("acepta un UserOut válido con preferences pobladas", () => {
@@ -80,6 +82,13 @@ describe("UserOutSchema", () => {
     const parsed = UserOutSchema.parse(rest);
     expect(parsed.is_ephemeral).toBe(false);
     expect(parsed.time_zone).toBe("UTC");
+  });
+
+  it("default has_password y has_google en false cuando faltan (respuestas viejas)", () => {
+    const { has_password: _p, has_google: _g, ...rest } = valid;
+    const parsed = UserOutSchema.parse(rest);
+    expect(parsed.has_password).toBe(false);
+    expect(parsed.has_google).toBe(false);
   });
 
   it("default preferences a {} cuando la clave falta (defensivo)", () => {
