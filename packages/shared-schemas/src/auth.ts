@@ -20,8 +20,8 @@ export const SignupRequestSchema = z.object({
     .min(8, "La contraseña debe tener al menos 8 caracteres")
     .max(128, "La contraseña es demasiado larga"),
   /**
-   * Código de invitación de la beta cerrada. Opcional acá: lo exige el backend solo si
-   * corre con `AUTH_INVITE_REQUIRED` (en dev suele estar apagado), y si falta responde
+   * Código de invitación del registro. Opcional acá: lo exige el backend solo si corre
+   * con `AUTH_INVITE_REQUIRED` (apagado por default), y si falta responde
    * 403 `invite_required`. Mismo tope que `RegisterRequest.invite_code` (32).
    */
   inviteCode: z.string().trim().max(32, "El código de invitación es demasiado largo").optional(),

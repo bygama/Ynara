@@ -218,7 +218,7 @@ nunca la URL entera, el path ni la credencial.
 
 ---
 
-## `/v1/admin/invite-codes` (beta cerrada)
+## `/v1/admin/invite-codes` (registro por invitación, apagado por default)
 
 La única superficie del panel que **escribe**, y solo sobre la tabla operativa
 `invite_codes` (sin contenido de usuarios). Este bloque copia

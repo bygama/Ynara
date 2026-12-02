@@ -53,7 +53,7 @@ No usa token: crea su propio usuario.
 Entorno:
   YNARA_API_URL       URL base de la API (default http://localhost:8080).
   YNARA_INVITE_CODE   Código de invitación para el registro, si el backend
-                      corre con AUTH_INVITE_REQUIRED prendido (beta cerrada).
+                      corre con AUTH_INVITE_REQUIRED prendido (apagado por default).
 
 Si falla a la mitad (onboarding, un evento o un recordatorio), el usuario
 queda creado con lo que llegó a cargarse; volver a correrlo crea otro
