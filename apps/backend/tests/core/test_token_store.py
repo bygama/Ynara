@@ -508,6 +508,25 @@ async def test_fail_open_alert_por_op_independiente(monkeypatch: pytest.MonkeyPa
     assert any("delete" in m for m in ops)
 
 
+async def test_fail_closed_avisa_como_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Las ops que cortan el pedido no se reportan como un fail-open."""
+    calls: list[str] = []
+
+    def _fake_capture(message: str, *, level: str = "info", **_k: object) -> None:
+        calls.append(message)
+
+    monkeypatch.setattr(token_store_module.sentry_sdk, "capture_message", _fake_capture)
+
+    store = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.claim_google_token("jti", ttl_seconds=60)
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.raise_user_epoch("sub", 1, ttl_seconds=60)
+
+    assert len(calls) == 2
+    assert all("(fail-closed)" in m for m in calls)
+
+
 @pytest.mark.parametrize("cls", [TokenStore, RedisTokenStore, InMemoryTokenStore])
 def test_auth_status_exige_sub_sin_default(cls: type) -> None:
     """``sub`` es obligatorio (sin default) en el Protocol y en las dos impls.
