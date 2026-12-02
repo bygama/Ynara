@@ -48,6 +48,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
+| 032 | Streaming real en los modos de charla (el turno se guarda al cerrar; solo para clientes que lo piden, detrás de una opción apagada) | Propuesto |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
