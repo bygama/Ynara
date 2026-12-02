@@ -237,15 +237,30 @@ describe("sesión y timeout", () => {
     }
   });
 
-  it("el plazo es hasta la respuesta: la descarga del audio no se corta por tiempo", async () => {
+  /**
+   * Un fetch cuyos headers llegan al toque pero el cuerpo (`blob()` o `json()`)
+   * tarda hasta que se llama a `deliver`, y rechaza si cortan la señal del pedido.
+   */
+  function slowBodyFetch() {
+    let deliver: (body: unknown) => void = () => {};
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = new Promise<unknown>((resolve, reject) => {
+        deliver = resolve;
+        init.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("cortado", "AbortError")),
+          { once: true },
+        );
+      });
+      return { ok: true, status: 200, blob: () => body, json: () => body };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return { fetchMock, deliver: (body: unknown) => deliver(body) };
+  }
+
+  it("synthesize: la descarga del audio no se corta por tiempo", async () => {
     await withFakeClock(async () => {
-      let deliver: (audio: Blob) => void = () => {};
-      const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
-        ok: true,
-        status: 200,
-        blob: () => new Promise<Blob>((resolve) => (deliver = resolve)),
-      }));
-      vi.stubGlobal("fetch", fetchMock);
+      const { fetchMock, deliver } = slowBodyFetch();
 
       const pending = synthesize("Una respuesta larga.");
       await vi.advanceTimersByTimeAsync(VOICE_REQUEST_TIMEOUT_MS * 2);
@@ -254,6 +269,48 @@ describe("sesión y timeout", () => {
 
       deliver(new Blob(["mp3"], { type: "audio/mpeg" }));
       await expect(pending).resolves.toMatchObject({ size: 3 });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it("synthesize: quien llama sí puede cortar la descarga", async () => {
+    await withFakeClock(async () => {
+      slowBodyFetch();
+      const controller = new AbortController();
+
+      const pending = synthesize("Una respuesta larga.", controller.signal).catch(
+        (e: unknown) => e,
+      );
+      await vi.advanceTimersByTimeAsync(VOICE_REQUEST_TIMEOUT_MS * 2);
+      controller.abort();
+
+      expect(await pending).toMatchObject({ name: "AbortError" });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it("transcribe: el plazo cubre también el cuerpo de la respuesta", async () => {
+    await withFakeClock(async () => {
+      slowBodyFetch();
+
+      const pending = transcribe(audio()).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(VOICE_REQUEST_TIMEOUT_MS);
+
+      expect(await pending).toMatchObject({ code: "voice_timeout" });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it("transcribe: un éxito no deja el plazo corriendo", async () => {
+    await withFakeClock(async () => {
+      const { deliver } = slowBodyFetch();
+
+      const pending = transcribe(audio());
+      await vi.advanceTimersByTimeAsync(0);
+      deliver({ text: "Hola" });
+
+      await expect(pending).resolves.toBe("Hola");
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

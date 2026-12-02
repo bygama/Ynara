@@ -20,12 +20,15 @@ export const VOICE_MAX_AUDIO_BYTES = 2 * 1024 * 1024;
  */
 export const VOICE_MAX_SPEECH_CHARS = 2000;
 /**
- * Plazo de cada pedido de voz hasta que llega la respuesta (los headers, con el
- * refresco de sesión incluido). Un poco más que `VOICE_REQUEST_DEADLINE_S` del
- * backend (60 s), que también corta ahí: si la red se cuelga, la voz sale con
- * error y no queda trabada en "transcribiendo". La descarga del cuerpo no tiene
- * plazo (el audio de una lectura larga en una red lenta ya está cobrado); la
- * corta quien llama, con su `signal`.
+ * Plazo de cada pedido de voz, con el refresco de sesión incluido. Un poco más
+ * que `VOICE_REQUEST_DEADLINE_S` del backend (60 s): si la red se cuelga, la voz
+ * sale con error y no queda trabada.
+ *
+ * - `transcribe`: cubre el pedido entero, también la lectura del JSON de la
+ *   respuesta. Mientras transcribe no hay nada que tocar para cortarla.
+ * - `synthesize`: cubre hasta que llegan los headers. La descarga del audio no
+ *   tiene plazo (una lectura larga en una red lenta ya está cobrada); en
+ *   "hablando" se corta con un toque, por la `signal` de quien llama.
  */
 export const VOICE_REQUEST_TIMEOUT_MS = 70_000;
 
@@ -211,9 +214,15 @@ export async function transcribe(audio: Blob, signal?: AbortSignal): Promise<str
       body: audio,
       signal: limit.signal,
     });
-    limit.stopTimer();
+    // Sin `stopTimer`: el plazo cubre también el cuerpo (un JSON chico). Si la
+    // red se cuelga después de los headers, la voz no queda en "transcribiendo".
     if (!response.ok) throw await voiceErrorFrom(response);
-    body = await response.json().catch(() => null);
+    // Un JSON roto da `null` (error genérico abajo); un corte (plazo o quien
+    // llama) sigue siendo un corte.
+    body = await response.json().catch((error: unknown) => {
+      if (limit.signal.aborted) throw error;
+      return null;
+    });
   } catch (error) {
     if (limit.timedOut()) throw new VoiceError("voice_timeout", TIMEOUT_MESSAGE);
     throw error;
