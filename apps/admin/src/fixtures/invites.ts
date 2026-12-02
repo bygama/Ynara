@@ -2,7 +2,7 @@ import { InviteCodeList, InviteCodeOut, type InviteCodeOutT } from "@/features/i
 import { FIXTURE_NOW, seededUuid } from "./seed";
 
 /**
- * Fixture de `GET /v1/admin/invite-codes` (beta cerrada).
+ * Fixture de `GET /v1/admin/invite-codes` (registro por invitación).
  *
  * Un código por estado (`active`, `exhausted`, `expired`, `inactive`) para ver la
  * pantalla entera en dev. Los códigos son de ejemplo, del mismo alfabeto que generan

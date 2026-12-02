@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Contrato de `/v1/admin/invite-codes` (beta cerrada): mirror de `InviteCodeOut` /
+ * Contrato de `/v1/admin/invite-codes` (registro por invitación): mirror de `InviteCodeOut` /
  * `InviteCodeList` / `InviteCodeCreate` de `apps/backend/app/schemas/invite_code.py`.
  *
  * El código sí viaja (el operador lo necesita para repartirlo); no es contenido de

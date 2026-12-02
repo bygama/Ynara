@@ -30,7 +30,8 @@ function endOfLocalDay(date: string): string {
 }
 
 /**
- * Códigos de invitación de la beta cerrada: alta, listado con su uso y baja.
+ * Códigos de invitación del registro (solo se piden con `AUTH_INVITE_REQUIRED`): alta,
+ * listado con su uso y baja.
  *
  * Es la única pantalla del panel que escribe, y solo sobre `invite_codes` (tabla
  * operativa, sin contenido de usuarios). Los números (uso, cupo) van con
@@ -83,7 +84,7 @@ function CreateInviteForm() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             maxLength={32}
-            placeholder="BETA-UNSAM"
+            placeholder="PROFES-UNSAM"
             autoComplete="off"
             spellCheck={false}
             className={cn(CONTROL_CLASS, "w-48 uppercase")}
@@ -155,7 +156,7 @@ function InvitesTable() {
   if (data.items.length === 0) {
     return (
       <p className="text-body-sm text-[var(--color-ink-soft)]">
-        Todavía no hay códigos. Creá el primero para abrir la beta.
+        Todavía no hay códigos. Solo hacen falta si el registro exige invitación.
       </p>
     );
   }
