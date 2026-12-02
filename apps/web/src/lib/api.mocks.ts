@@ -9,6 +9,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { agendaHandlers } from "@/features/agenda/mocks";
 import { cannedActions, cannedReply, isAgentMode } from "@/features/chat/constants";
+import { voiceHandlers } from "@/features/chat/voiceMocks";
 import { memoryHandlers } from "@/features/memory/mocks";
 import { profileHandlers } from "@/features/profile/mocks";
 import { todayHandlers } from "@/features/today/mocks";
@@ -253,6 +254,9 @@ export const handlers = [
       },
     });
   }),
+
+  // Voz (ADR-029): transcripción y síntesis. Handlers viven con el chat.
+  ...voiceHandlers,
 
   // Perfil (PATCH /v1/users/me) — Fase G. Handlers viven con la feature. También
   // es el endpoint que cierra el onboarding (`onboarding_completed: true`): no hay
