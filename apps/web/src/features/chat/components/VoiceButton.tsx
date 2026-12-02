@@ -39,7 +39,6 @@ export function VoiceButton({ state, mode, onPress, chatBusy }: Props) {
   const kind = state.kind;
   const recording = kind === "recording";
   const speaking = kind === "speaking";
-  const pending = kind === "requesting" || kind === "transcribing" || kind === "waiting";
   // Transcribiendo o esperando no hay nada que tocar; mientras el chat responde
   // un mensaje escrito, tampoco se puede empezar una toma. En `requesting` el
   // toque sí vale: cancela un permiso que nadie contesta.
@@ -66,7 +65,7 @@ export function VoiceButton({ state, mode, onPress, chatBusy }: Props) {
     >
       <span
         className="flex transition-opacity duration-[var(--duration-fast)]"
-        style={{ opacity: pending || inert ? 0.5 : 1 }}
+        style={{ opacity: inert ? 0.5 : 1 }}
       >
         <Diamond
           size={13}

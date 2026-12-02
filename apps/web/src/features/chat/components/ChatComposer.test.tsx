@@ -188,7 +188,10 @@ describe("ChatComposer", () => {
       );
       expect(screen.getByLabelText("Escribí tu mensaje")).toBeEnabled();
       expect(screen.getByLabelText("Enviar")).toBeEnabled();
-      fireEvent.click(screen.getByLabelText("Cancelar el pedido de micrófono"));
+      const diamond = screen.getByLabelText("Cancelar el pedido de micrófono");
+      // Se puede tocar, así que no se ve apagado.
+      expect(diamond.firstElementChild).toHaveStyle({ opacity: "1" });
+      fireEvent.click(diamond);
       expect(onPress).toHaveBeenCalledOnce();
     });
 
