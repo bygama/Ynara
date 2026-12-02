@@ -26,6 +26,8 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
+from sqlalchemy.orm.util import identity_key
 
 from app.core.security import hash_password, verify_password
 from app.core.token_store import TokenStore
@@ -168,8 +170,10 @@ async def bump_session_epoch(
     junto. En este orden:
 
     1. ``UPDATE users SET session_epoch = session_epoch + 1 ... RETURNING``: atómico en la
-       base, dos cortes concurrentes no pisan el mismo número. ``synchronize_session=
-       "fetch"`` deja el ``User`` cargado en la sesión con la época que devolvió la base.
+       base, dos cortes concurrentes no pisan el mismo número. Si el ``User`` está cargado
+       en la sesión, se le pone la época que devolvió la base (``set_committed_value``):
+       la sincronización del ORM la calcularía en memoria (la cargada + 1) y quedaría mal
+       si otro corte la subió entre medio.
     2. Sube la copia en Redis (``raise_user_epoch``) para que ``get_current_claims``
        rechace los access viejos sin leer la base. Falla cerrado: si Redis no responde,
        levanta ``TokenStoreUnavailableError`` sin commitear y el caller hace rollback (503).
@@ -190,10 +194,13 @@ async def bump_session_epoch(
         .where(User.id == user_id)
         .values(session_epoch=User.session_epoch + 1)
         .returning(User.session_epoch)
-        .execution_options(synchronize_session="fetch")
+        .execution_options(synchronize_session=False)
     )
     if epoch is None:
         raise UserNotFoundError
+    loaded = session.identity_map.get(identity_key(User, user_id))
+    if isinstance(loaded, User):
+        set_committed_value(loaded, "session_epoch", epoch)
     await store.raise_user_epoch(str(user_id), epoch, ttl_seconds=ttl_seconds)
     try:
         await session.commit()
