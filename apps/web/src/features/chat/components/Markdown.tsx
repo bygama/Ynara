@@ -58,7 +58,7 @@ export function Markdown({ children }: Props) {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[var(--color-accent)] underline underline-offset-2"
+              className="text-[var(--color-accent-text)] underline underline-offset-2"
             >
               {linkChildren}
             </a>

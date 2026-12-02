@@ -47,7 +47,7 @@ function DayCell({ day, events, inMonth, isToday, onSelect }: DayCellProps) {
       className={cn(
         "flex min-h-[84px] flex-col gap-1 rounded-[var(--radius-md)] border border-transparent p-1.5 text-left",
         "transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]",
-        "hover:border-[var(--color-border)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-selected-ring)] md:min-h-[104px]",
+        "hover:border-[var(--color-border)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent-text)] md:min-h-[104px]",
         !inMonth && "opacity-40",
       )}
     >

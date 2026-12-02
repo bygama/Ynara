@@ -138,7 +138,7 @@ function CheckinForm({ onDone }: { onDone: () => void }) {
           >
             Energía
           </span>
-          <span className="text-[16px] font-semibold text-[var(--color-blue-flat)]">
+          <span className="text-[16px] font-semibold text-[var(--color-accent-text)]">
             {energy} <span className="text-[13px] text-[var(--color-ink-soft)]">/ 10</span>
           </span>
         </div>

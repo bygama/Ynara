@@ -42,7 +42,7 @@ export function EmptyConversation({ mode, onSend }: Props) {
                 borderColor: `color-mix(in srgb, var(--mode-${mode}) 35%, transparent)`,
                 backgroundColor: `color-mix(in srgb, var(--mode-${mode}) 10%, transparent)`,
                 color: "var(--color-ink)",
-                outlineColor: `var(--mode-${mode})`,
+                outlineColor: "var(--color-accent-text)",
               }}
             >
               {prompt}

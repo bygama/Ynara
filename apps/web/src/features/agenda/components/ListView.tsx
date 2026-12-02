@@ -92,7 +92,7 @@ function EventRow({ event, now: _now, onEventClick }: RowProps) {
         onClick={() => onEventClick(event)}
         title={longLabel}
         aria-label={`Editar ${event.title}`}
-        className="flex w-full items-start gap-3 rounded-[var(--radius-sm)] py-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-selected-ring)]"
+        className="flex w-full items-start gap-3 rounded-[var(--radius-sm)] py-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent-text)]"
       >
         {/* Dot de modo */}
         <span
