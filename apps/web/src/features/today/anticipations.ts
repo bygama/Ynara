@@ -32,10 +32,9 @@ export type Anticipation = {
  * Anticipaciones canned para el mock de Hoy y Avisos. **No hay endpoint backend
  * de avisos todavía**, así que solo existen con los mocks prendidos: el gate es
  * `shouldEnableMocks` (mismo criterio que el resto de los datos fake del front).
- * Con mocks apagados (backend real / producción) devuelve `[]` y la cascada de
- * UI queda vacía — los consumidores ya gatean por `length > 0` y los empty-states
- * honestos toman el relevo. Cuando exista el endpoint real se reemplaza esta
- * fuente y la UI queda intacta.
+ * Con mocks apagados (backend real / producción) devuelve `[]` y los accesos a
+ * Avisos ni se muestran (`FEATURES.avisos`). Cuando exista el endpoint real se
+ * reemplaza esta fuente y la UI queda intacta.
  *
  * Los textos proponen, no afirman: ninguno dice que Ynara ya hizo algo.
  */

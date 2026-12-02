@@ -2,6 +2,8 @@
 
 import { Icon, type IconName } from "@ynara/ui";
 import Link from "next/link";
+import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { buildAnticipations } from "../anticipations";
 import { useAvisosStore } from "../avisosStore";
 
@@ -10,7 +12,8 @@ import { useAvisosStore } from "../avisosStore";
  * estaban enterrados dos niveles dentro de "Tú" en mobile (no hay sidebar
  * peek como en desktop). Memoria es el pilar #2 del producto; este hub le da
  * acceso de primer nivel sin tocar las 4 tabs. En desktop se oculta
- * (`lg:hidden`): el sidebar ya tiene estos peeks.
+ * (`lg:hidden`): el sidebar ya tiene estos peeks. Avisos no tiene backend:
+ * su acceso solo aparece con `FEATURES.avisos`.
  */
 const TOTAL_AVISOS = buildAnticipations().length;
 
@@ -26,10 +29,14 @@ export function HoyHub() {
   // Pendientes reactivos del badge de Avisos (misma fuente que el sidebar).
   const resolvedCount = useAvisosStore((s) => s.resolved.size);
   const avisosPending = Math.max(0, TOTAL_AVISOS - resolvedCount);
+  const items = FEATURES.avisos ? ITEMS : ITEMS.filter((item) => item.href !== "/avisos");
 
   return (
-    <nav aria-label="Accesos rápidos" className="grid grid-cols-3 gap-2 lg:hidden">
-      {ITEMS.map((item) => {
+    <nav
+      aria-label="Accesos rápidos"
+      className={cn("grid gap-2 lg:hidden", items.length === 3 ? "grid-cols-3" : "grid-cols-2")}
+    >
+      {items.map((item) => {
         const isAvisos = item.href === "/avisos";
         const showBadge = isAvisos && avisosPending > 0;
         return (

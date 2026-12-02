@@ -21,6 +21,7 @@ import {
   MEMORY_EXPORT_FILENAME,
 } from "@/features/profile/download";
 import { useActiveMode } from "@/hooks/useActiveMode";
+import { FEATURES } from "@/lib/features";
 import { qk } from "@/lib/queryKeys";
 import { clearWebSession } from "@/lib/session";
 import { applyA11yClasses, type TextSize, useA11yStore } from "@/stores/a11y";
@@ -295,20 +296,23 @@ export function TuView() {
             <h1 className="text-title text-[var(--color-ink-deep)] leading-tight">
               {displayName ?? "Vos"}
             </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="text-caption inline-block rounded-full bg-[var(--color-bg-soft)] px-2.5 py-0.5 text-[var(--color-ink-soft)]">
-                Plan gratis
-              </span>
-              <button
-                type="button"
-                onClick={() => setPaywallOpen(true)}
-                className="text-caption inline-block rounded-full px-2.5 py-0.5 font-semibold text-[var(--color-on-dark)] transition-opacity hover:opacity-90 active:opacity-75"
-                style={{ backgroundColor: MODE_BY_ID.bienestar.fillVar }}
-                aria-label="Subir a Premium"
-              >
-                Subir a Premium
-              </button>
-            </div>
+            {/* Plan y acceso a Premium: solo cuando exista el plan pago. */}
+            {FEATURES.paidPlan ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className="text-caption inline-block rounded-full bg-[var(--color-bg-soft)] px-2.5 py-0.5 text-[var(--color-ink-soft)]">
+                  Plan gratis
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPaywallOpen(true)}
+                  className="text-caption inline-block rounded-full px-2.5 py-0.5 font-semibold text-[var(--color-on-dark)] transition-opacity hover:opacity-90 active:opacity-75"
+                  style={{ backgroundColor: MODE_BY_ID.bienestar.fillVar }}
+                  aria-label="Subir a Premium"
+                >
+                  Subir a Premium
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -492,8 +496,10 @@ export function TuView() {
         onConfirm={handleLogout}
       />
 
-      {/* Sheet de paywall — maquetado, sin pago real */}
-      <PaywallSheet open={paywallOpen} onClose={() => setPaywallOpen(false)} />
+      {/* Sheet de paywall — maquetado, sin pago real: solo con el plan pago prendido */}
+      {FEATURES.paidPlan ? (
+        <PaywallSheet open={paywallOpen} onClose={() => setPaywallOpen(false)} />
+      ) : null}
     </div>
   );
 }

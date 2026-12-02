@@ -20,11 +20,16 @@ vi.mock("@/lib/env", async () => {
   return { ...actual, shouldEnableMocks: true };
 });
 
+// Flags mutables: cada test decide si los avisos existen.
+const flags = vi.hoisted(() => ({ avisos: true, checkin: false, paidPlan: false }));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
+
 const { useAvisosStore } = await import("../avisosStore");
 const { HoyHub } = await import("./HoyHub");
 
 beforeEach(() => {
   useAvisosStore.getState().reset();
+  flags.avisos = true;
 });
 
 describe("HoyHub", () => {
@@ -33,6 +38,13 @@ describe("HoyHub", () => {
     expect(screen.getByRole("link", { name: /tu memoria/i })).toHaveAttribute("href", "/memoria");
     expect(screen.getByRole("link", { name: /avisos/i })).toHaveAttribute("href", "/avisos");
     expect(screen.getByRole("link", { name: /buscar/i })).toHaveAttribute("href", "/buscar");
+  });
+
+  it("sin avisos (no tienen backend) deja solo Memoria y Buscar", () => {
+    flags.avisos = false;
+    render(<HoyHub />);
+    expect(screen.queryByRole("link", { name: /avisos/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link")).toHaveLength(2);
   });
 
   it("el acceso a Avisos expone los pendientes en el nombre accesible", () => {

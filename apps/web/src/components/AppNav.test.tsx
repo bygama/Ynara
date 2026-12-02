@@ -40,6 +40,10 @@ vi.mock("@/features/today/anticipations", () => ({
   ],
 }));
 
+// Flags mutables: cada test decide qué funciones sin backend están prendidas.
+const flags = vi.hoisted(() => ({ avisos: true, checkin: false, paidPlan: false }));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
+
 // Import después de los mocks.
 const { MobileTabBar, SidebarNav } = await import("./AppNav");
 
@@ -87,6 +91,8 @@ describe("SidebarNav", () => {
   afterEach(() => {
     useThemeStore.getState().reset();
     localStorage.clear();
+    flags.avisos = true;
+    flags.paidPlan = false;
   });
 
   it("renderiza el lockup + las 4 tabs y marca la activa", () => {
@@ -124,5 +130,28 @@ describe("SidebarNav", () => {
       name: /Ynara se adelanta/i,
     });
     expect(peek).toHaveAttribute("href", "/avisos");
+  });
+
+  it("sin avisos (no tienen backend) no muestra el peek", () => {
+    mockPathname = "/hoy";
+    flags.avisos = false;
+    render(<SidebarNav />);
+    expect(screen.queryByRole("link", { name: /Ynara se adelanta/i })).not.toBeInTheDocument();
+    // Memoria y Buscar siguen estando.
+    expect(screen.getByRole("link", { name: "Tu memoria" })).toHaveAttribute("href", "/memoria");
+    expect(screen.getByRole("link", { name: "Buscar" })).toHaveAttribute("href", "/buscar");
+  });
+
+  it("no nombra ningún plan mientras no exista el plan pago", () => {
+    mockPathname = "/hoy";
+    render(<SidebarNav />);
+    expect(screen.queryByText(/plan gratis/i)).not.toBeInTheDocument();
+  });
+
+  it("con el plan pago prendido muestra el plan en el perfil del pie", () => {
+    mockPathname = "/hoy";
+    flags.paidPlan = true;
+    render(<SidebarNav />);
+    expect(screen.getByText(/plan gratis/i)).toBeInTheDocument();
   });
 });
