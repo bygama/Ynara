@@ -204,6 +204,8 @@ familia entera vía `sid` + blocklist por `jti` — #142).
 | `id` | UUID PK | |
 | `email` | VARCHAR(254) UNIQUE | Nullable hasta que auth real esté implementada (ephemeral users no tienen email) |
 | `password_hash` | VARCHAR(255) | Nullable hasta auth real |
+| `google_sub` | VARCHAR(255) UNIQUE | `sub` del ID token de Google (ADR-032 D2). NULL en las cuentas de mail y contraseña. Agregada en la migración `20261202_1200_users_google_sub_session_epoch` |
+| `session_epoch` | INTEGER NOT NULL DEFAULT 0 | Época de sesión (ADR-032 D5): los JWT la llevan en el claim `sep`; subirla corta todas las sesiones anteriores. Agregada en la migración `20261202_1200_users_google_sub_session_epoch` |
 | `display_name` | VARCHAR(40) | Nullable hasta que onboarding lo capture |
 | `is_ephemeral` | BOOLEAN NOT NULL DEFAULT false | Modo "probar sin cuenta" |
 | `onboarding_completed` | BOOLEAN NOT NULL DEFAULT false | Setea el frontend al final del onboarding |
