@@ -199,6 +199,55 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
   });
 });
 
+describe("acento de texto y foco (DESIGN.md §2.2)", () => {
+  const darkBlock = block(/html\.theme-dark\s*\{/);
+  const SURFACES = ["color-bg", "color-bg-canvas", "color-bg-soft"];
+
+  /** Hex de un token declarado con un literal dentro de `source`. */
+  function hexOf(source: string, token: string): string {
+    const m = source.match(new RegExp(`--${token}\\s*:\\s*(#[0-9a-fA-F]{6})`));
+    if (!m?.[1]) throw new Error(`token --${token} sin valor hex`);
+    return m[1];
+  }
+
+  /** Luminancia relativa de WCAG 2.x. */
+  function luminance(hex: string): number {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5]
+      .map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function contrast(a: string, b: string): number {
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+
+  it("en marfil es el azul plano de marca", () => {
+    expect(rootBlock).toMatch(/--color-accent-text\s*:\s*var\(--color-blue-flat\)/);
+  });
+
+  it("en Noche se aclara, porque el azul plano no lee sobre oscuro", () => {
+    expect(darkBlock).toMatch(/--color-accent-text\s*:\s*#a9b9e6/i);
+  });
+
+  it("pasa 4,5:1 sobre las tres superficies de cada tema", () => {
+    const lightAccent = hexOf(rootBlock, "color-blue-flat");
+    const darkAccent = hexOf(darkBlock, "color-accent-text");
+    for (const surface of SURFACES) {
+      expect(contrast(lightAccent, hexOf(rootBlock, surface))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(darkAccent, hexOf(darkBlock, surface))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("el anillo de foco global lo usa, en vez del acento de fills", () => {
+    const focusRing = block(/(?<![\w.-]):focus-visible\s*\{/);
+    expect(focusRing).toMatch(/var\(--color-accent-text\)/);
+    expect(focusRing).not.toMatch(/var\(--color-accent\)/);
+  });
+});
+
 describe("clima del canvas (§3.5) — sincronía MODE_CLIMATE ↔ paleta", () => {
   /**
    * Valor hex de un token de la paleta oficial declarado en `:root`.

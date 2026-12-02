@@ -102,8 +102,16 @@
    */
   --color-memory: var(--color-lavanda-deep);
 
-  /* Acento puntual (focus-ring, text-link). Alineado al CTA primary. */
+  /* Acento como fill (el día de hoy en la agenda, la línea de "ahora"): lleva
+     texto blanco encima. Alineado al CTA primary. */
   --color-accent: var(--color-blue-flat);
+
+  /*
+   * Acento como TEXTO (links) y como anillo de foco (DESIGN.md §2.2). En marfil
+   * es el azul plano. En Noche ese azul da ~2:1 sobre las superficies oscuras,
+   * así que se re-declara a un azul aclarado.
+   */
+  --color-accent-text: var(--color-blue-flat);
 
   /*
    * Ring de "seleccionado" (OptionCard, etc.) — theme-aware porque el azul de
@@ -411,6 +419,11 @@ html.theme-dark {
      línea se vea sobre el navy; el azul plano de marca queda invisible acá. */
   --color-selected-ring: var(--color-celeste);
 
+  /* Acento de texto y foco (§2.2): el azul plano da 1.7-2.1:1 sobre Noche.
+     Aclarado pasa AA en las tres superficies: 5.80:1 sobre bg-soft, 6.47:1
+     sobre bg y 7.15:1 sobre el lienzo. */
+  --color-accent-text: #a9b9e6;
+
   /* Error (§3.2): el ladrillo #c0392b sobre las superficies de Noche cae a
      ~2.1-2.6:1 (falla AA como texto, y el error SÍ se usa como texto en
      form fields/toasts). Se sube a un coral claro que cumple AA en las tres
@@ -516,8 +529,9 @@ html.motion-off *::after {
 
 /* ============================================================
  * Focus rings — accesibles y con identidad.
- * El ring usa --color-accent (azul plano de marca), separado del fondo
- * por un anillo de --color-bg para legibilidad sobre cualquier surface.
+ * El ring usa --color-accent-text (azul de marca, aclarado en Noche),
+ * separado del fondo por un anillo de --color-bg para legibilidad sobre
+ * cualquier surface.
  * ============================================================ */
 
 :focus-visible {
@@ -525,7 +539,7 @@ html.motion-off *::after {
   outline-offset: 2px;
   box-shadow:
     0 0 0 2px var(--color-bg),
-    0 0 0 4px var(--color-accent);
+    0 0 0 4px var(--color-accent-text);
   /* Sin `border-radius` forzado: el ring por box-shadow ya sigue el radio
      propio del elemento. Forzar --radius-sm cuadraba los pills (chips, switch)
      a 8px al recibir foco de teclado. */
