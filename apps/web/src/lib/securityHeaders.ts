@@ -44,6 +44,10 @@ export function buildContentSecurityPolicy(options: SecurityHeadersOptions = {})
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
+    // La voz (ADR-029) reproduce el audio de Ynara desde un `blob:` que arma el
+    // propio front con la respuesta de `/v1/voice/speech`. Sin esto rige
+    // `default-src 'self'` y el navegador bloquea el audio.
+    "media-src 'self' blob:",
     `connect-src ${connectSources.join(" ")}`,
   ];
 
@@ -65,7 +69,9 @@ export function buildSecurityHeaders(options: SecurityHeadersOptions = {}): Secu
     { key: "X-Frame-Options", value: "DENY" },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-    { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+    // El micrófono solo para el propio origen (modo voz del chat, ADR-029):
+    // `microphone=()` lo bloqueaba también para nosotros. Ningún iframe lo hereda.
+    { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
     { key: "X-DNS-Prefetch-Control", value: "off" },
   ];
 
