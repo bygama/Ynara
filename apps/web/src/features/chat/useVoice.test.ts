@@ -542,6 +542,8 @@ describe("useVoice", () => {
 
 describe("useVoice — bordes", () => {
   it("dismiss (un envío escrito) cancela un pedido de permiso, y el permiso tardío no graba", async () => {
+    const audioSession = { type: "auto" };
+    Object.defineProperty(navigator, "audioSession", { value: audioSession, configurable: true });
     let grant: (stream: unknown) => void = () => {};
     getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
     const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
@@ -554,6 +556,8 @@ describe("useVoice — bordes", () => {
     expect(result.current.state.kind).toBe("idle");
     expect(track.stop).toHaveBeenCalled();
     expect(FakeRecorder.last).toBeNull();
+    // El permiso tardío no deja la sesión en playback con la voz en reposo.
+    expect(audioSession.type).toBe("auto");
   });
 
   it("un AbortError que no pidió nadie se muestra (no queda trabada en transcribiendo)", async () => {
