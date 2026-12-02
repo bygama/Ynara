@@ -24,6 +24,12 @@ describe("spokenReply", () => {
     expect(spokenReply([user, reply()], "u1", "degraded")).toBeNull();
   });
 
+  it("solo lee una respuesta completa: no una cortada por largo ni un motivo desconocido", () => {
+    expect(spokenReply([user, reply()], "u1", "length")).toBeNull();
+    expect(spokenReply([user, reply()], "u1", "max_iterations")).toBeNull();
+    expect(spokenReply([user, reply()], "u1", "algo_nuevo")).toBeNull();
+  });
+
   it("no lee un turno con error, cancelado o vacío", () => {
     expect(spokenReply([user, reply({ status: "error" })], "u1", "stop")).toBeNull();
     expect(spokenReply([user, reply({ status: "canceled" })], "u1", "stop")).toBeNull();
