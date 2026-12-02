@@ -183,6 +183,11 @@ function kindOf(ref: { current: VoiceState }): VoiceState["kind"] {
   return ref.current.kind;
 }
 
+/** La voz no está haciendo nada: la sesión de audio vuelve a `auto`. */
+function isResting(kind: VoiceState["kind"]): boolean {
+  return kind === "idle" || kind === "denied" || kind === "error";
+}
+
 function isVoiceDisabled(error: unknown): boolean {
   return error instanceof VoiceError && error.code === "voice_disabled";
 }
@@ -382,8 +387,9 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     // Desmontado o cancelado mientras se pedía el permiso: se suelta ya.
     if (!current()) {
       for (const track of stream.getTracks()) track.stop();
-      // La sesión de audio es de quien esté grabando ahora, si hay alguien.
-      if (attempt === attemptRef.current) setAudioSession("playback");
+      // La sesión de audio es de quien esté pidiendo o grabando ahora; si la
+      // voz quedó en reposo (se canceló), vuelve a la de siempre.
+      if (isResting(kindOf(stateRef))) setAudioSession("auto");
       return;
     }
     streamRef.current = stream;
@@ -452,7 +458,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     const current = kindOf(stateRef);
     if (current === "requesting") {
       // El stream que llegue tarde se suelta en `startRecording`.
-      setAudioSession("playback");
+      setAudioSession("auto");
       setState(IDLE);
       return;
     }
@@ -516,9 +522,11 @@ export function useVoice({ onTranscript }: Options): UseVoice {
 
   // En reposo la sesión de audio vuelve a la de siempre: `playback` y
   // `play-and-record` son solo para la toma y la lectura.
-  const resting = state.kind === "idle" || state.kind === "denied" || state.kind === "error";
+  const resting = isResting(state.kind);
   useEffect(() => {
-    if (resting) setAudioSession("auto");
+    // Releído del ref: un toque entre el render y el efecto ya pudo arrancar
+    // otra toma, y su `play-and-record` no se pisa.
+    if (resting && isResting(kindOf(stateRef))) setAudioSession("auto");
   }, [resting]);
 
   // Al desmontar: sin micrófono abierto, sin pedidos en vuelo, sin audio sonando.
