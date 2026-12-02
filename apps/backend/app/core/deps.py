@@ -26,6 +26,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.client_ip import parse_ip_networks, resolve_verified_client_ip
 from app.core.config import get_settings
+from app.core.google_id_token import GoogleIdTokenVerifier
 from app.core.llm_protocol import (
     EmbeddingClientProtocol,
     LLMClientProtocol,
@@ -126,6 +127,18 @@ def get_token_store(request: Request) -> TokenStore:
 
 
 TokenStoreDep = Annotated[TokenStore, Depends(get_token_store)]
+
+
+def get_google_verifier(request: Request) -> GoogleIdTokenVerifier | None:
+    """El verificador del ID token de Google del lifespan; ``None`` si no hay Client ID.
+
+    ``None`` = el ingreso con Google está apagado (ADR-032 D1). ``getattr`` con default
+    para las apps de tests que no corren el lifespan.
+    """
+    return getattr(request.app.state, "google_verifier", None)
+
+
+GoogleVerifierDep = Annotated[GoogleIdTokenVerifier | None, Depends(get_google_verifier)]
 
 
 async def get_current_claims(

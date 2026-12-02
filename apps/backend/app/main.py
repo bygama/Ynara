@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
+import httpx
 import redis.asyncio as aioredis
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -35,6 +36,7 @@ from app.api.v1 import (
 from app.core.config import get_settings
 from app.core.db_guard import guard_against_prod_db_in_dev
 from app.core.deps import get_engine
+from app.core.google_id_token import KEYS_FETCH_TIMEOUT_S, GoogleIdTokenVerifier
 from app.core.logging_setup import configure_logging
 from app.core.observability import init_sentry
 from app.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
@@ -173,6 +175,17 @@ async def lifespan(app: FastAPI):
     app.state.redis = aioredis.from_url(settings.redis_url)
     app.state.token_store = RedisTokenStore(app.state.redis)
 
+    # Ingreso con Google (ADR-032 D1): solo con ``GOOGLE_CLIENT_ID``; sin él queda en
+    # ``None`` y ``/v1/auth/google`` responde 404. Su httpx.AsyncClient baja las claves
+    # públicas de Google y se cierra en el shutdown.
+    app.state.google_verifier = (
+        GoogleIdTokenVerifier(
+            settings.google_client_id, httpx.AsyncClient(timeout=KEYS_FETCH_TIMEOUT_S)
+        )
+        if settings.google_client_id
+        else None
+    )
+
     yield
 
     # shutdown — liberar recursos. El llm_client puede ser un ResilientClient REAL
@@ -188,6 +201,8 @@ async def lifespan(app: FastAPI):
         if _aclose is not None:
             await _aclose()
     await app.state.voice.aclose()
+    if app.state.google_verifier is not None:
+        await app.state.google_verifier.aclose()
     await app.state.redis.aclose()
     # Engine de DB: get_engine() es lazy (lru_cache), así que sólo lo disponemos si
     # llegó a construirse (alguna request/health-probe lo materializó). dispose() cierra
