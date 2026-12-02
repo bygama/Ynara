@@ -283,8 +283,10 @@ async def sign_in_with_google(
     En este orden (ADR-032 D2):
 
     1. Hay una cuenta con ese ``google_sub``: entra (no escribe nada).
-    2. Hay una cuenta con ese mail (normalizado como en el register):
+    2. Hay una cuenta con ese mail (normalizado como en el register), leída con
+       ``FOR UPDATE`` para ordenar dos uniones simultáneas:
 
+       - ya tiene este ``google_sub`` (la unió otro pedido mientras este esperaba): entra;
        - ya tiene otro ``google_sub`` -> ``GoogleSignInConflictError``
          (``google_account_conflict``);
        - es admin (``is_admin`` o ``admin_ids``), o Google no responde por el mail ->
@@ -312,7 +314,15 @@ async def sign_in_with_google(
         if user is not None:
             return GoogleSignIn(user=user, linked=False, created=False)
 
-        user = await session.scalar(select(User).where(User.email == email))
+        # FOR UPDATE: dos uniones simultáneas de la misma cuenta se ordenan, y la segunda
+        # lee el ``google_sub`` que dejó la primera (populate_existing: la fila fresca,
+        # no la del identity map).
+        user = await session.scalar(
+            select(User)
+            .where(User.email == email)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if user is None:
             created = User(
                 email=email,
@@ -331,6 +341,10 @@ async def sign_in_with_google(
             await session.commit()
             return GoogleSignIn(user=created, linked=False, created=True)
 
+        if user.google_sub == identity.sub:
+            # La unió otro pedido de la misma persona mientras este esperaba el lock.
+            await session.commit()
+            return GoogleSignIn(user=user, linked=False, created=False)
         if user.google_sub is not None:
             raise GoogleSignInConflictError(GOOGLE_ACCOUNT_CONFLICT)
         if user.is_admin or str(user.id) in admin_ids:
@@ -339,14 +353,17 @@ async def sign_in_with_google(
         if not google_vouches_for_email(identity):
             raise GoogleSignInConflictError(GOOGLE_LINK_REQUIRES_PASSWORD)
 
+        user_id = user.id
         user.google_sub = identity.sub
         user.password_hash = None
-        await session.execute(delete(DeviceToken).where(DeviceToken.user_id == user.id))
         try:
+            # El ``execute`` hace autoflush del UPDATE de ``users``: el choque de único sale
+            # de acá, así que va adentro del ``try``.
+            await session.execute(delete(DeviceToken).where(DeviceToken.user_id == user_id))
             await session.flush()
         except IntegrityError:
             await session.rollback()
             continue
-        await bump_session_epoch(session, store, user.id, ttl_seconds=epoch_ttl_seconds)
+        await bump_session_epoch(session, store, user_id, ttl_seconds=epoch_ttl_seconds)
         return GoogleSignIn(user=user, linked=True, created=False)
     raise GoogleSignInRaceError
