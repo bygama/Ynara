@@ -18,7 +18,7 @@ import { pickRecordingType, speakableText, synthesize, transcribe, VoiceError } 
  * nada), y Escape descarta una toma sin mandarla.
  *
  * Si la voz falla, el texto sigue andando (ADR-029): con el STT apagado en el
- * backend (`voice_disabled`) el diamante se esconde por el resto de la sesión;
+ * backend (`voice_disabled`) el diamante se esconde mientras dure la pestaña;
  * con el TTS apagado, las respuestas dejan de pedirse en audio, sin error.
  *
  * Safari de iOS solo deja reproducir audio desde un gesto de la persona, y la
@@ -27,7 +27,8 @@ import { pickRecordingType, speakableText, synthesize, transcribe, VoiceError } 
  * silencio; si eso falla, se reintenta en el toque que la termina) y se reusa
  * para la respuesta. El micrófono se apaga apenas termina la toma y, donde
  * existe `navigator.audioSession`, la sesión vuelve a `playback`: con la
- * captura abierta, iOS manda el audio al auricular.
+ * captura abierta, iOS manda el audio al auricular. En reposo vuelve a `auto`,
+ * para no dejarle ese modo al resto de la página.
  *
  * Regla 4a: ni el audio ni la transcripción se loguean.
  */
@@ -67,8 +68,9 @@ export type UseVoice = {
   /** Descarta la toma en curso (o el pedido de permiso) sin mandar nada. */
   cancel: () => void;
   /**
-   * Corta la voz si está sonando y saca el aviso de `denied` o `error`. Se
-   * llama al mandar un mensaje escrito.
+   * Corta la voz si está sonando, cancela un pedido de permiso sin contestar y
+   * saca el aviso de `denied` o `error`. Se llama antes de cualquier envío que
+   * no sea de la voz (escrito, prompt sugerido, reintento).
    */
   dismiss: () => void;
 };
@@ -106,6 +108,18 @@ const PLAYBACK_FAILED = "No pude reproducir la respuesta.";
 const GENERIC = "No pude usar la voz. Probá de nuevo o escribime.";
 
 const IDLE: VoiceState = { kind: "idle" };
+
+/**
+ * Lo que el backend dijo que tiene apagado (`voice_disabled`). Vive en el
+ * módulo: dura lo que dura la pestaña, no lo que dura una pantalla de chat.
+ */
+const backendOff = { stt: false, tts: false };
+
+/** Vuelve a ofrecer la voz entera. Para los tests (y un futuro cierre de sesión). */
+export function resetVoiceBackendOff(): void {
+  backendOff.stt = false;
+  backendOff.tts = false;
+}
 
 export function isVoiceSupported(): boolean {
   return (
@@ -145,7 +159,7 @@ function silentWav(): Blob {
  * `navigator.audioSession` (Safari 16.4+): el tipo de sesión decide por dónde
  * sale el audio en iOS. No está en los tipos del DOM; donde no existe, no-op.
  */
-function setAudioSession(type: "play-and-record" | "playback"): void {
+function setAudioSession(type: "play-and-record" | "playback" | "auto"): void {
   const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
   if (!session) return;
   try {
@@ -169,10 +183,6 @@ function kindOf(ref: { current: VoiceState }): VoiceState["kind"] {
   return ref.current.kind;
 }
 
-function isAbort(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
-}
-
 function isVoiceDisabled(error: unknown): boolean {
   return error instanceof VoiceError && error.code === "voice_disabled";
 }
@@ -180,8 +190,8 @@ function isVoiceDisabled(error: unknown): boolean {
 export function useVoice({ onTranscript }: Options): UseVoice {
   const [state, setStateRaw] = useState<VoiceState>(IDLE);
   const [browserSupported] = useState(isVoiceSupported);
-  // El backend tiene la transcripción apagada: el diamante no vuelve en esta sesión.
-  const [sttOff, setSttOff] = useState(false);
+  // El backend tiene la transcripción apagada: el diamante no vuelve en esta pestaña.
+  const [sttOff, setSttOff] = useState(() => backendOff.stt);
   const supported = browserSupported && !sttOff;
 
   // El estado también vive en un ref: `press` lo lee sin re-crearse y los
@@ -206,7 +216,6 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   const abortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const unlockedRef = useRef(false);
-  const ttsOffRef = useRef(false);
   const silenceUrlRef = useRef<string | null>(null);
   const speechUrlRef = useRef<string | null>(null);
 
@@ -256,7 +265,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   const speak = useCallback(
     async (reply: string) => {
       const text = speakableText(reply);
-      if (!text || ttsOffRef.current) {
+      if (!text || backendOff.tts) {
         setState(IDLE);
         return;
       }
@@ -283,12 +292,14 @@ export function useVoice({ onTranscript }: Options): UseVoice {
         audio.src = speechUrlRef.current;
         await audio.play();
       } catch (error) {
-        if (isAbort(error) || !mountedRef.current) return;
+        // Callado solo si cortamos nosotros (tocar, un envío escrito, desmontar).
+        // Cualquier otro rechazo, aunque se llame AbortError, se muestra.
+        if (controller.signal.aborted || !mountedRef.current) return;
         if (kindOf(stateRef) !== "speaking") return;
         releaseSpeech();
         if (isVoiceDisabled(error)) {
           // Lectura apagada en el backend: se sigue en texto, sin aviso.
-          ttsOffRef.current = true;
+          backendOff.tts = true;
           setState(IDLE);
           return;
         }
@@ -312,8 +323,11 @@ export function useVoice({ onTranscript }: Options): UseVoice {
       try {
         text = await transcribe(audio, controller.signal);
       } catch (error) {
-        if (isAbort(error) || !mountedRef.current) return;
-        if (isVoiceDisabled(error)) setSttOff(true);
+        if (controller.signal.aborted || !mountedRef.current) return;
+        if (isVoiceDisabled(error)) {
+          backendOff.stt = true;
+          setSttOff(true);
+        }
         setState({
           kind: "error",
           message: error instanceof VoiceError ? error.message : GENERIC,
@@ -475,24 +489,37 @@ export function useVoice({ onTranscript }: Options): UseVoice {
 
   const dismiss = useCallback(() => {
     const current = kindOf(stateRef);
+    if (current === "requesting") {
+      // Un permiso que se conceda después no arranca una toma en medio del envío.
+      cancel();
+      return;
+    }
     if (current === "speaking") {
       stopSpeaking();
       setState(IDLE);
       return;
     }
     if (current === "denied" || current === "error") setState(IDLE);
-  }, [setState, stopSpeaking]);
+  }, [cancel, setState, stopSpeaking]);
 
   // Escape descarta la toma (o el pedido de permiso) sin mandarla.
   const listening = state.kind === "recording" || state.kind === "requesting";
   useEffect(() => {
     if (!listening) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") cancel();
+      // Un Escape que ya usó otro (un menú, un diálogo) no corta la toma.
+      if (event.key === "Escape" && !event.defaultPrevented) cancel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [listening, cancel]);
+
+  // En reposo la sesión de audio vuelve a la de siempre: `playback` y
+  // `play-and-record` son solo para la toma y la lectura.
+  const resting = state.kind === "idle" || state.kind === "denied" || state.kind === "error";
+  useEffect(() => {
+    if (resting) setAudioSession("auto");
+  }, [resting]);
 
   // Al desmontar: sin micrófono abierto, sin pedidos en vuelo, sin audio sonando.
   useEffect(() => {
@@ -506,6 +533,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
       releaseSpeech();
       if (silenceUrlRef.current) URL.revokeObjectURL(silenceUrlRef.current);
       silenceUrlRef.current = null;
+      setAudioSession("auto");
     };
   }, [releaseMic, releaseSpeech]);
 
