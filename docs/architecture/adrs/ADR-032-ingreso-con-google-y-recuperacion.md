@@ -6,6 +6,11 @@ Aceptado
 
 <!-- Aprobado por Mateo el 2026-12-02 en el PR #547. -->
 
+> Nota de implementación (D5): la copia de la época se lee con un método nuevo del
+> `TokenStore`, `session_status`, en el mismo `MGET`; `auth_status` queda como estaba. El
+> corte (`bump_session_epoch`) commitea él mismo, al final del cambio, y si el commit
+> falla deshace la copia en Redis.
+
 Enmienda [ADR-017](./ADR-017-admin-app-observabilidad-control-plane.md) (D4: el panel genera
 códigos de recuperación para una cuenta identificada por su mail).
 
