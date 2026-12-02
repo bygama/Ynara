@@ -9,6 +9,11 @@ import type { VoiceState } from "../useVoice";
  * Botón de voz del composer: el diamante (la presencia de Ynara, skill
  * `ynara-interfaz` §4). Cada estado cambia una sola cosa: el fondo (grabando),
  * el relleno del diamante (hablando) o la opacidad (esperando).
+ *
+ * Nunca `disabled`: un botón deshabilitado suelta el foco al `<body>` en cada
+ * turno hablado. Cuando no hay nada que hacer va `aria-disabled` y el toque se
+ * ignora. El nombre accesible cambia con el estado (sin `aria-pressed`, que
+ * con un nombre cambiante se anuncia doble).
  */
 type Props = {
   state: VoiceState;
@@ -20,7 +25,7 @@ type Props = {
 
 const LABELS: Record<VoiceState["kind"], string> = {
   idle: "Hablarle a Ynara",
-  requesting: "Pidiendo permiso para el micrófono",
+  requesting: "Cancelar el pedido de micrófono",
   denied: "Hablarle a Ynara",
   recording: "Terminar y enviar",
   transcribing: "Transcribiendo",
@@ -35,27 +40,33 @@ export function VoiceButton({ state, mode, onPress, chatBusy }: Props) {
   const recording = kind === "recording";
   const speaking = kind === "speaking";
   const pending = kind === "requesting" || kind === "transcribing" || kind === "waiting";
-  // Mientras el chat responde un mensaje escrito solo se puede cortar la voz.
-  const disabled = pending || (chatBusy && !speaking && !recording);
+  // Transcribiendo o esperando no hay nada que tocar; mientras el chat responde
+  // un mensaje escrito, tampoco se puede empezar una toma. En `requesting` el
+  // toque sí vale: cancela un permiso que nadie contesta.
+  const inert =
+    kind === "transcribing" ||
+    kind === "waiting" ||
+    (chatBusy && (kind === "idle" || kind === "denied" || kind === "error"));
 
   return (
     <button
       type="button"
-      onClick={onPress}
-      disabled={disabled}
+      onClick={() => {
+        if (!inert) onPress();
+      }}
+      aria-disabled={inert || undefined}
       aria-label={LABELS[kind]}
-      aria-pressed={recording || speaking}
       className={cn(
         "flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full",
         "transition-[background-color,transform] duration-[var(--duration-fast)] ease-[cubic-bezier(.22,1,.36,1)]",
-        "active:scale-[0.96] disabled:cursor-not-allowed",
-        !recording && "hover:bg-[var(--color-bg-soft)]",
+        inert ? "cursor-not-allowed" : "active:scale-[0.96]",
+        !recording && !inert && "hover:bg-[var(--color-bg-soft)]",
       )}
       style={recording ? { backgroundColor: fillVar } : undefined}
     >
       <span
         className="flex transition-opacity duration-[var(--duration-fast)]"
-        style={{ opacity: pending || disabled ? 0.5 : 1 }}
+        style={{ opacity: pending || inert ? 0.5 : 1 }}
       >
         <Diamond
           size={13}

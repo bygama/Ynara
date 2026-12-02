@@ -12,7 +12,7 @@ import {
 } from "react";
 import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
-import type { VoiceState } from "../useVoice";
+import { isVoiceTakeBusy, type VoiceState } from "../useVoice";
 import { ReasoningToggle } from "./ReasoningToggle";
 import { VoiceButton, voiceStatusText } from "./VoiceButton";
 
@@ -86,13 +86,9 @@ export function ChatComposer({ onSend, busy, mode, onStop, initialText = "", voi
   const tooLong = text.length > CHAT_TEXT_MAX_LENGTH;
   // Mientras hay una toma en curso (grabando, transcribiendo o esperando la
   // respuesta) el campo se bloquea: un mensaje escrito en el medio haría que
-  // el chat descarte la toma.
-  const voiceKind = voice?.state.kind;
-  const voiceBusy =
-    voiceKind === "requesting" ||
-    voiceKind === "recording" ||
-    voiceKind === "transcribing" ||
-    voiceKind === "waiting";
+  // el chat descarte la toma. El pedido de permiso NO bloquea: si nadie lo
+  // contesta, el texto tiene que seguir andando (ADR-029).
+  const voiceBusy = isVoiceTakeBusy(voice?.state);
   const canSend = trimmed.length > 0 && !tooLong && !busy && !voiceBusy;
 
   const handleSend = () => {
@@ -127,22 +123,27 @@ export function ChatComposer({ onSend, busy, mode, onStop, initialText = "", voi
         <ReasoningToggle />
       </div>
       {/* Estado de la voz, en su propia fila pegada al campo: en un celular
-          compartir fila con el switch lo dejaba en una columna angosta. Vacío
-          (alto 0) en reposo; la región `aria-live` existe siempre para que el
-          lector de pantalla anuncie los cambios. */}
-      <p
-        aria-live="polite"
-        className={cn(
-          // `text-body-sm` y no `text-caption`: este es un aviso para leer,
-          // no un rótulo (caption va en mayúsculas espaciadas).
-          "min-w-0 px-3 text-body-sm text-pretty",
-          voice?.state.kind === "error" || voice?.state.kind === "denied"
-            ? "text-[var(--color-error)]"
-            : "text-[var(--color-ink-soft)]",
-        )}
-      >
-        {voiceStatus}
-      </p>
+          compartir fila con el switch lo dejaba en una columna angosta. La
+          región `aria-live` existe siempre (para que el lector de pantalla
+          anuncie los cambios), pero vacía va `sr-only`: no ocupa lugar ni
+          suma el gap del flex. */}
+      {voice ? (
+        <p
+          aria-live="polite"
+          className={cn(
+            !voiceStatus && "sr-only",
+            // `text-body-sm` y no `text-caption`: este es un aviso para leer,
+            // no un rótulo (caption va en mayúsculas espaciadas).
+            voiceStatus && "min-w-0 px-3 text-body-sm text-pretty",
+            voiceStatus &&
+              (voice.state.kind === "error" || voice.state.kind === "denied"
+                ? "text-[var(--color-error)]"
+                : "text-[var(--color-ink-soft)]"),
+          )}
+        >
+          {voiceStatus}
+        </p>
+      ) : null}
       {/* Composer glassmorphism (mockup): borde teñido por modo + blur + sombra.
           El bg semitransparente deja ver el campo vivo por detrás. */}
       <div

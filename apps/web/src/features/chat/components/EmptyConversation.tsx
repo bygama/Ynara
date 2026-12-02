@@ -5,6 +5,8 @@ type Props = {
   mode: ModeId;
   /** Callback al hacer click en un prompt sugerido: manda ese texto. */
   onSend: (text: string) => void;
+  /** Hay una toma de voz en curso: un prompt en el medio la haría perder. */
+  disabled?: boolean;
 };
 
 /**
@@ -16,7 +18,7 @@ type Props = {
  * guard `gradient-guard.test.ts`). Scroll horizontal en mobile. Accesibles
  * por teclado (botones nativos, `type="button"`).
  */
-export function EmptyConversation({ mode, onSend }: Props) {
+export function EmptyConversation({ mode, onSend, disabled = false }: Props) {
   const prompts = CHAT_PROMPTS[mode];
 
   return (
@@ -37,7 +39,8 @@ export function EmptyConversation({ mode, onSend }: Props) {
             <button
               type="button"
               onClick={() => onSend(prompt)}
-              className="rounded-[var(--radius-pill)] border px-4 py-2 text-sm transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 active:opacity-70"
+              disabled={disabled}
+              className="rounded-[var(--radius-pill)] border px-4 py-2 text-sm transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 active:opacity-70 disabled:cursor-not-allowed disabled:opacity-50"
               style={{
                 borderColor: `color-mix(in srgb, var(--mode-${mode}) 35%, transparent)`,
                 backgroundColor: `color-mix(in srgb, var(--mode-${mode}) 10%, transparent)`,

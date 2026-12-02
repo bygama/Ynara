@@ -2,13 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
+import { VoiceError } from "@/lib/voice";
 import { useBackendSessionStore } from "../backendSessions";
+import { spokenReply } from "../spokenReply";
 import { useChatStore } from "../store";
 import { useChatStream } from "../useChatStream";
-import { useVoice } from "../useVoice";
+import { isVoiceTakeBusy, useVoice } from "../useVoice";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { MessageList } from "./MessageList";
+
+const VOICE_NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
 
 /**
  * Pantalla de conversación (W3, streaming). Orquesta el flujo optimistic:
@@ -59,27 +63,36 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   // bien, la respuesta se lee en voz alta. Solo se leen los turnos hablados.
   const voice = useVoice({
     onTranscript: async (text) => {
-      if (!session || stream.isStreaming) return null;
+      // Otro envío ganó de mano (no debería: los envíos se deshabilitan durante
+      // la toma). La toma no se pierde en silencio: se avisa.
+      if (!session || stream.isStreaming) throw new VoiceError("voice_not_sent", VOICE_NOT_SENT);
       const userMessageId = appendUserMessage(sessionId, text);
-      await stream.send(
+      const outcome = await stream.send(
         { text, mode: session.mode, session_id: getBackendSessionId(sessionId) },
         userMessageId,
       );
-      const all = useChatStore.getState().messages[sessionId] ?? [];
-      const reply = all
-        .slice(all.findIndex((m) => m.id === userMessageId) + 1)
-        .find((m) => m.role === "assistant");
-      return reply?.status === "done" && reply.text.trim() ? reply.text : null;
+      if (!outcome.started) {
+        // Dos envíos en el mismo tick: el mensaje queda en error (con su
+        // "Reintentar") en vez de colgado en "sending".
+        setMessageStatus(sessionId, userMessageId, "error");
+        throw new VoiceError("voice_not_sent", VOICE_NOT_SENT);
+      }
+      return spokenReply(
+        useChatStore.getState().messages[sessionId] ?? [],
+        userMessageId,
+        outcome.finishReason,
+      );
     },
   });
+  const voiceBusy = isVoiceTakeBusy(voice.state);
 
   // session puede ser undefined si el guard del dispatcher no corrió todavía;
   // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
   if (!session) return null;
 
   const handleSend = (text: string) => {
-    // Un aviso viejo de la voz (sin permiso, error) no queda colgado debajo
-    // de una conversación escrita que siguió.
+    // Un mensaje escrito corta la lectura que esté sonando, y un aviso viejo
+    // de la voz (sin permiso, error) no queda colgado debajo de la conversación.
     voice.dismiss();
     const userMessageId = appendUserMessage(sessionId, text);
     // 1er turno → backendSessionId null (el backend crea la sesión); turnos
@@ -95,7 +108,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // single-in-flight, pero el mensaje ya quedaría marcado "sending" sin que nada
     // lo cierre (ni done ni error) → burbuja colgada. Gateamos antes de tocar el
     // status para evitar ese estado huérfano.
-    if (stream.isStreaming) return;
+    // Tampoco durante una toma de voz: el reintento la haría perder.
+    if (stream.isStreaming || voiceBusy) return;
     const msg = (messages ?? []).find((m) => m.id === messageId);
     if (!msg) return;
     setMessageStatus(sessionId, messageId, "sending");
@@ -124,6 +138,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           onRetry={handleRetry}
           isStreaming={stream.isStreaming}
           onSend={handleSend}
+          sendDisabled={voiceBusy}
         />
         <div className="px-4 pb-4">
           <ChatComposer

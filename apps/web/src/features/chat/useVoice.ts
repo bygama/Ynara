@@ -13,13 +13,21 @@ import { pickRecordingType, speakableText, synthesize, transcribe, VoiceError } 
  *   responde por el chat) → speaking → idle
  *
  * con salidas a `denied` (sin permiso de micrófono) y `error` (mensaje para
- * mostrar). Desde `denied` y `error` se puede volver a empezar.
+ * mostrar). Desde `denied` y `error` se puede volver a empezar. Tocar el
+ * diamante mientras pide permiso cancela (un permiso sin contestar no traba
+ * nada), y Escape descarta una toma sin mandarla.
+ *
+ * Si la voz falla, el texto sigue andando (ADR-029): con el STT apagado en el
+ * backend (`voice_disabled`) el diamante se esconde por el resto de la sesión;
+ * con el TTS apagado, las respuestas dejan de pedirse en audio, sin error.
  *
  * Safari de iOS solo deja reproducir audio desde un gesto de la persona, y la
  * respuesta llega varios segundos después del toque. Por eso hay un único
  * `<audio>` que se "destraba" en el toque que arranca la toma (reproduce un
- * silencio) y se reusa para la respuesta. El micrófono se apaga apenas termina
- * la toma: con la captura abierta, iOS manda el audio al auricular.
+ * silencio; si eso falla, se reintenta en el toque que la termina) y se reusa
+ * para la respuesta. El micrófono se apaga apenas termina la toma y, donde
+ * existe `navigator.audioSession`, la sesión vuelve a `playback`: con la
+ * captura abierta, iOS manda el audio al auricular.
  *
  * Regla 4a: ni el audio ni la transcripción se loguean.
  */
@@ -38,23 +46,56 @@ type Options = {
   /**
    * Manda la transcripción como mensaje y resuelve con el texto de la
    * respuesta para leer en voz alta, o `null` si no hay nada que leer (el
-   * turno falló, se canceló o quedó degradado).
+   * turno falló, se canceló, quedó degradado o se cortó). Si no pudo mandarla,
+   * tira un `VoiceError` y su mensaje se muestra.
    */
   onTranscript: (text: string) => Promise<string | null>;
 };
 
 export type UseVoice = {
   state: VoiceState;
-  /** `false` si el navegador no puede grabar (sin `MediaRecorder` o sin HTTPS). */
+  /**
+   * `false` si el navegador no puede grabar (sin `MediaRecorder` o sin HTTPS)
+   * o si el backend tiene la transcripción apagada.
+   */
   supported: boolean;
-  /** El toque del diamante: empieza, termina la toma o corta la voz según el estado. */
+  /**
+   * El toque del diamante: empieza o termina la toma, cancela el pedido de
+   * permiso o corta la voz, según el estado.
+   */
   press: () => void;
-  /** Saca el aviso de `denied` o `error` (p. ej. al mandar un mensaje escrito). */
+  /** Descarta la toma en curso (o el pedido de permiso) sin mandar nada. */
+  cancel: () => void;
+  /**
+   * Corta la voz si está sonando y saca el aviso de `denied` o `error`. Se
+   * llama al mandar un mensaje escrito.
+   */
   dismiss: () => void;
 };
 
-/** Una toma larga se corta sola: con AAC de Safari, 2 MiB son unos minutos. */
-export const MAX_RECORDING_MS = 120_000;
+/**
+ * Hay una toma en curso que un envío escrito haría perder: grabando,
+ * transcribiendo o esperando la respuesta. El pedido de permiso no cuenta: si
+ * nadie lo contesta, el texto tiene que seguir andando.
+ */
+export function isVoiceTakeBusy(state: VoiceState | undefined): boolean {
+  const kind = state?.kind;
+  return kind === "recording" || kind === "transcribing" || kind === "waiting";
+}
+
+/** Una toma de menos de esto es un toque sin querer: no se sube. */
+export const MIN_RECORDING_MS = 500;
+
+/**
+ * Corte automático de una toma, según lo que pese por segundo. Opus de
+ * Chrome y Firefox respeta los 32 kbps pedidos (2 MiB son unos 8 minutos).
+ * Safari graba AAC en mp4 y puede ignorar el bitrate: a 192 kbps, 2 MiB son
+ * unos 87 s, así que ahí (y si no se sabe el formato) se corta antes.
+ */
+export function maxRecordingMs(mimeType: string): number {
+  return /webm|ogg/.test(mimeType) ? 120_000 : 60_000;
+}
+
 /** Bitrate pedido al grabador: voz clara y lejos del tope de 2 MiB. */
 const RECORDING_BITS_PER_SECOND = 32_000;
 
@@ -100,6 +141,20 @@ function silentWav(): Blob {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
+/**
+ * `navigator.audioSession` (Safari 16.4+): el tipo de sesión decide por dónde
+ * sale el audio en iOS. No está en los tipos del DOM; donde no existe, no-op.
+ */
+function setAudioSession(type: "play-and-record" | "playback"): void {
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (!session) return;
+  try {
+    session.type = type;
+  } catch {
+    // Un tipo no soportado no rompe la voz.
+  }
+}
+
 function micErrorState(error: unknown): VoiceState {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") return { kind: "denied" };
@@ -118,9 +173,16 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+function isVoiceDisabled(error: unknown): boolean {
+  return error instanceof VoiceError && error.code === "voice_disabled";
+}
+
 export function useVoice({ onTranscript }: Options): UseVoice {
   const [state, setStateRaw] = useState<VoiceState>(IDLE);
-  const [supported] = useState(isVoiceSupported);
+  const [browserSupported] = useState(isVoiceSupported);
+  // El backend tiene la transcripción apagada: el diamante no vuelve en esta sesión.
+  const [sttOff, setSttOff] = useState(false);
+  const supported = browserSupported && !sttOff;
 
   // El estado también vive en un ref: `press` lo lee sin re-crearse y los
   // pasos async chequean que nadie lo haya cambiado mientras esperaban.
@@ -137,17 +199,24 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const discardRef = useRef(false);
+  const startedAtRef = useRef(0);
+  /** Sube en cada pedido de micrófono: un permiso que llega tarde no pisa el intento actual. */
+  const attemptRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const unlockedRef = useRef(false);
+  const ttsOffRef = useRef(false);
   const silenceUrlRef = useRef<string | null>(null);
   const speechUrlRef = useRef<string | null>(null);
 
   const releaseMic = useCallback(() => {
     if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
     stopTimerRef.current = null;
-    for (const track of streamRef.current?.getTracks() ?? []) track.stop();
+    const stream = streamRef.current;
     streamRef.current = null;
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    if (stream) setAudioSession("playback");
   }, []);
 
   const releaseSpeech = useCallback(() => {
@@ -161,7 +230,13 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     speechUrlRef.current = null;
   }, []);
 
-  /** Destraba el `<audio>` reproduciendo un silencio. Va DENTRO del gesto. */
+  /** Corta lo que suena y el pedido del audio si todavía no llegó. */
+  const stopSpeaking = useCallback(() => {
+    abortRef.current?.abort();
+    releaseSpeech();
+  }, [releaseSpeech]);
+
+  /** Destraba el `<audio>` reproduciendo un silencio. Va DENTRO del gesto, antes de cualquier `await`. */
   const unlockPlayback = useCallback(() => {
     if (!audioRef.current) audioRef.current = new Audio();
     if (unlockedRef.current) return;
@@ -172,6 +247,8 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     // jsdom y algunos navegadores viejos devuelven `undefined` en vez de una promesa.
     const played = audio.play() as Promise<void> | undefined;
     played?.catch(() => {
+      // Rechazado (p. ej. getUserMedia lo interrumpió): se reintenta en el
+      // próximo gesto, el toque que termina la toma.
       unlockedRef.current = false;
     });
   }, []);
@@ -179,7 +256,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   const speak = useCallback(
     async (reply: string) => {
       const text = speakableText(reply);
-      if (!text) {
+      if (!text || ttsOffRef.current) {
         setState(IDLE);
         return;
       }
@@ -209,6 +286,12 @@ export function useVoice({ onTranscript }: Options): UseVoice {
         if (isAbort(error) || !mountedRef.current) return;
         if (kindOf(stateRef) !== "speaking") return;
         releaseSpeech();
+        if (isVoiceDisabled(error)) {
+          // Lectura apagada en el backend: se sigue en texto, sin aviso.
+          ttsOffRef.current = true;
+          setState(IDLE);
+          return;
+        }
         setState({
           kind: "error",
           message: error instanceof VoiceError ? error.message : PLAYBACK_FAILED,
@@ -230,6 +313,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
         text = await transcribe(audio, controller.signal);
       } catch (error) {
         if (isAbort(error) || !mountedRef.current) return;
+        if (isVoiceDisabled(error)) setSttOff(true);
         setState({
           kind: "error",
           message: error instanceof VoiceError ? error.message : GENERIC,
@@ -247,8 +331,13 @@ export function useVoice({ onTranscript }: Options): UseVoice {
       let reply: string | null;
       try {
         reply = await onTranscriptRef.current(text);
-      } catch {
-        reply = null;
+      } catch (error) {
+        if (!mountedRef.current || kindOf(stateRef) !== "waiting") return;
+        setState({
+          kind: "error",
+          message: error instanceof VoiceError ? error.message : GENERIC,
+        });
+        return;
       }
       if (!mountedRef.current || kindOf(stateRef) !== "waiting") return;
       if (reply) await speak(reply);
@@ -258,18 +347,29 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   );
 
   const startRecording = useCallback(async () => {
+    const attempt = ++attemptRef.current;
+    // Sigue vigente si no se desmontó, no se canceló y no arrancó otro pedido
+    // (tocar, cancelar y volver a tocar antes de que conteste el primero).
+    const current = () =>
+      mountedRef.current && attempt === attemptRef.current && kindOf(stateRef) === "requesting";
     setState({ kind: "requesting" });
+    setAudioSession("play-and-record");
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       });
     } catch (error) {
-      if (mountedRef.current) setState(micErrorState(error));
+      if (!current()) return;
+      setAudioSession("playback");
+      setState(micErrorState(error));
       return;
     }
-    if (!mountedRef.current || kindOf(stateRef) !== "requesting") {
+    // Desmontado o cancelado mientras se pedía el permiso: se suelta ya.
+    if (!current()) {
       for (const track of stream.getTracks()) track.stop();
+      // La sesión de audio es de quien esté grabando ahora, si hay alguien.
+      if (attempt === attemptRef.current) setAudioSession("playback");
       return;
     }
     streamRef.current = stream;
@@ -291,6 +391,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
       }
     }
     recorderRef.current = recorder;
+    discardRef.current = false;
     const chunks: Blob[] = [];
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data);
@@ -298,42 +399,100 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     recorder.onstop = () => {
       recorderRef.current = null;
       releaseMic();
-      // Desmontado o descartado: la toma no se sube.
+      // Desmontado o descartado (Escape): la toma no se sube.
       if (!mountedRef.current || kindOf(stateRef) !== "recording") return;
+      if (discardRef.current) {
+        setState(IDLE);
+        return;
+      }
+      // Un toque sin querer: ni se sube ni gasta cuota.
+      if (performance.now() - startedAtRef.current < MIN_RECORDING_MS) {
+        setState(IDLE);
+        return;
+      }
       const type = recorder.mimeType || mimeType || chunks[0]?.type || "";
       void handleRecording(new Blob(chunks, { type }));
     };
-    recorder.start(1000);
+    try {
+      // Sin timeslice: la toma se junta entera al final. Con timeslice, Safari
+      // de iOS arma un mp4 fragmentado que el STT puede rechazar.
+      recorder.start();
+    } catch {
+      recorder.onstop = null;
+      recorderRef.current = null;
+      releaseMic();
+      setState({ kind: "error", message: MIC_FAILED });
+      return;
+    }
+    startedAtRef.current = performance.now();
     setState({ kind: "recording" });
-    stopTimerRef.current = setTimeout(() => {
-      if (recorder.state !== "inactive") recorder.stop();
-    }, MAX_RECORDING_MS);
+    stopTimerRef.current = setTimeout(
+      () => {
+        if (recorder.state !== "inactive") recorder.stop();
+      },
+      maxRecordingMs(recorder.mimeType || mimeType || ""),
+    );
   }, [handleRecording, releaseMic, setState]);
+
+  const cancel = useCallback(() => {
+    const current = kindOf(stateRef);
+    if (current === "requesting") {
+      // El stream que llegue tarde se suelta en `startRecording`.
+      setAudioSession("playback");
+      setState(IDLE);
+      return;
+    }
+    if (current === "recording") {
+      discardRef.current = true;
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+    }
+  }, [setState]);
 
   const press = useCallback(() => {
     const current = kindOf(stateRef);
     if (current === "recording") {
+      // Este toque también es un gesto: si el destrabe del arranque falló, se reintenta.
+      unlockPlayback();
       const recorder = recorderRef.current;
       if (recorder && recorder.state !== "inactive") recorder.stop();
       return;
     }
+    if (current === "requesting") {
+      cancel();
+      return;
+    }
     if (current === "speaking") {
-      // Interrumpir: corta el pedido del audio si todavía no llegó y lo que suena.
-      abortRef.current?.abort();
-      releaseSpeech();
+      stopSpeaking();
       setState(IDLE);
       return;
     }
-    if (current === "requesting" || current === "transcribing" || current === "waiting") return;
+    if (current === "transcribing" || current === "waiting") return;
     if (!supported) return;
     unlockPlayback();
     void startRecording();
-  }, [releaseSpeech, setState, startRecording, supported, unlockPlayback]);
+  }, [cancel, setState, startRecording, stopSpeaking, supported, unlockPlayback]);
 
   const dismiss = useCallback(() => {
     const current = kindOf(stateRef);
+    if (current === "speaking") {
+      stopSpeaking();
+      setState(IDLE);
+      return;
+    }
     if (current === "denied" || current === "error") setState(IDLE);
-  }, [setState]);
+  }, [setState, stopSpeaking]);
+
+  // Escape descarta la toma (o el pedido de permiso) sin mandarla.
+  const listening = state.kind === "recording" || state.kind === "requesting";
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listening, cancel]);
 
   // Al desmontar: sin micrófono abierto, sin pedidos en vuelo, sin audio sonando.
   useEffect(() => {
@@ -350,5 +509,5 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     };
   }, [releaseMic, releaseSpeech]);
 
-  return { state, supported, press, dismiss };
+  return { state, supported, press, cancel, dismiss };
 }
