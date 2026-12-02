@@ -2,7 +2,9 @@
 
 ## Estado
 
-Propuesto
+Aceptado
+
+<!-- Aprobado por Mateo el 2026-12-02 en el PR #547. -->
 
 Enmienda [ADR-017](./ADR-017-admin-app-observabilidad-control-plane.md) (D4: el panel genera
 códigos de recuperación para una cuenta identificada por su mail).
