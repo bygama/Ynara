@@ -51,6 +51,14 @@ class User(UUIDPKMixin, TimestampMixin, Base):
 
     email: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ``sub`` del ID token de Google (ADR-032 D2): la identidad de una cuenta que entra con
+    # Google. NULL para las cuentas de mail y contraseña.
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    # Época de sesión (ADR-032 D5): los JWT la llevan en el claim ``sep``. Unir la cuenta con
+    # Google o restablecer la contraseña la sube, y eso corta todas las sesiones anteriores.
+    session_epoch: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     display_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
     is_ephemeral: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
