@@ -47,6 +47,9 @@ from app.core.token_store import TokenStore
 _LOGIN_COUNTER_PREFIX = "auth:ratelimit:login:"
 _LOGIN_LOCKOUT_PREFIX = "auth:lockout:login:"
 _REGISTER_COUNTER_PREFIX = "auth:ratelimit:register:"
+# Ingreso con Google (ADR-032 D1), por IP. Bucket propio: cada ingreso con Google pasa por
+# acá, no solo el alta, así que no comparte el techo del register.
+_GOOGLE_COUNTER_PREFIX = "auth:ratelimit:google:"
 # Buckets de los rate-limits agregados en S4 (P1 seguridad). El refresh va por
 # (ip, sub); chat, export y wipe por user_id. El ``sub``/``user_id`` NO se hashea: a
 # diferencia del email NO es PII directa (es un UUID opaco, no un identificador
@@ -102,6 +105,10 @@ def _login_lockout_key(ip: str, email: str) -> str:
 
 def _register_counter_key(ip: str) -> str:
     return f"{_REGISTER_COUNTER_PREFIX}{ip}"
+
+
+def _google_counter_key(ip: str) -> str:
+    return f"{_GOOGLE_COUNTER_PREFIX}{ip}"
 
 
 def _refresh_counter_key(ip: str, sub: str) -> str:
@@ -214,6 +221,20 @@ async def check_register_rate_limit(store: TokenStore, *, ip: str) -> bool:
         ttl_seconds=settings.auth_register_window_seconds,
     )
     return count <= settings.auth_register_max_attempts
+
+
+async def check_google_rate_limit(store: TokenStore, *, ip: str) -> bool:
+    """``True`` si el ``/auth/google`` está permitido; ``False`` si excede el límite.
+
+    Mismo patrón que ``check_register_rate_limit`` (cada POST cuenta), con su propio
+    bucket y techo (``AUTH_GOOGLE_*``). fail-open si Redis cae.
+    """
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _google_counter_key(ip),
+        ttl_seconds=settings.auth_google_window_seconds,
+    )
+    return count <= settings.auth_google_max_attempts
 
 
 # ---------------------------------------------------------------------------

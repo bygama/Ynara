@@ -170,3 +170,31 @@ class LogoutRequest(YnaraBaseModel):
     )
 
     refresh_token: str | None = None
+
+
+class GoogleSignInRequest(YnaraBaseModel):
+    """Payload de ``POST /v1/auth/google`` (ADR-032 D1): el ID token que dio Google.
+
+    ``credential`` es el nombre que usa Google Identity Services. El tope de largo es
+    holgado (un ID token mide ~1 KB) y corta un body desmedido antes de decodificarlo.
+    """
+
+    model_config = ConfigDict(
+        strict=False,
+        from_attributes=True,
+        populate_by_name=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    credential: str = Field(min_length=1, max_length=8192)
+
+
+class GoogleTokenOut(TokenOut):
+    """Response de ``POST /v1/auth/google``: los tokens del login más ``account_linked``.
+
+    ``account_linked`` es ``True`` cuando este ingreso unió con Google una cuenta que
+    entraba con contraseña: la contraseña dejó de valer y la web lo explica.
+    """
+
+    account_linked: bool = False
