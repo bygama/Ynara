@@ -30,9 +30,11 @@ type Props = {
   mode: ModeId;
   /** Reintentar el envío del mensaje del usuario que falló. */
   onRetry?: () => void;
+  /** Hay una toma de voz en curso: reintentar ahora la haría perder. */
+  retryDisabled?: boolean;
 };
 
-export function MessageBubble({ message, mode, onRetry }: Props) {
+export function MessageBubble({ message, mode, onRetry, retryDisabled = false }: Props) {
   // Toggle display-only: SOLO decide si se renderiza el colapsable de
   // razonamiento (no controla el thinking del modelo). Se lee acá arriba, antes
   // de los early returns, para no romper el orden de hooks.
@@ -45,7 +47,12 @@ export function MessageBubble({ message, mode, onRetry }: Props) {
           <p className="text-body text-[var(--color-ink)]">{chatErrorCopy(message.errorCode)}</p>
         </div>
         {onRetry ? (
-          <Button variant="ghost" onClick={onRetry} className="px-3 py-1.5 text-body-sm">
+          <Button
+            variant="ghost"
+            onClick={onRetry}
+            disabled={retryDisabled}
+            className="px-3 py-1.5 text-body-sm"
+          >
             Reintentar
           </Button>
         ) : null}

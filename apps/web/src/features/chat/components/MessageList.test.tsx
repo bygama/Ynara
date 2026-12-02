@@ -172,3 +172,23 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+describe("MessageList — con una toma de voz en curso", () => {
+  it("los prompts sugeridos no se pueden tocar (la toma no se pierde)", () => {
+    render(<MessageList messages={[]} mode="vida" onRetry={noop} onSend={vi.fn()} sendDisabled />);
+    const chips = screen.getAllByRole("button");
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) expect(chip).toBeDisabled();
+  });
+
+  it("el reintento de un mensaje con error queda deshabilitado", () => {
+    const failed = msg({ id: "u", role: "user", status: "error", text: "hola" });
+    const { rerender } = render(
+      <MessageList messages={[failed]} mode="vida" onRetry={noop} sendDisabled />,
+    );
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeDisabled();
+
+    rerender(<MessageList messages={[failed]} mode="vida" onRetry={noop} />);
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
+  });
+});

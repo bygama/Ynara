@@ -38,6 +38,11 @@ type Props = {
   isStreaming?: boolean;
   /** Callback para enviar un prompt sugerido desde el estado vacío. */
   onSend?: (text: string) => void;
+  /**
+   * Hay una toma de voz en curso: los prompts sugeridos y el reintento se
+   * deshabilitan, porque un envío en el medio haría perder la toma.
+   */
+  sendDisabled?: boolean;
 };
 
 /**
@@ -70,7 +75,14 @@ function isWaitingForFirstToken(messages: ChatUiMessage[]): boolean {
   return false;
 }
 
-export function MessageList({ messages, mode, onRetry, isStreaming = false, onSend }: Props) {
+export function MessageList({
+  messages,
+  mode,
+  onRetry,
+  isStreaming = false,
+  onSend,
+  sendDisabled = false,
+}: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
 
   // El contenido "crece" al llegar un mensaje nuevo o al sumar un token al
@@ -122,7 +134,7 @@ export function MessageList({ messages, mode, onRetry, isStreaming = false, onSe
   }
 
   if (messages.length === 0) {
-    return <EmptyConversation mode={mode} onSend={onSend ?? (() => {})} />;
+    return <EmptyConversation mode={mode} onSend={onSend ?? (() => {})} disabled={sendDisabled} />;
   }
 
   return (
@@ -156,6 +168,7 @@ export function MessageList({ messages, mode, onRetry, isStreaming = false, onSe
                 ? () => onRetry(message.id)
                 : undefined
             }
+            retryDisabled={sendDisabled}
           />
         ))}
 

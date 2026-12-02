@@ -1,12 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { synthesize, transcribe } from "@/lib/voice";
-import { useVoice } from "./useVoice";
+import { synthesize, transcribe, VoiceError } from "@/lib/voice";
+import { MIN_RECORDING_MS, maxRecordingMs, useVoice } from "./useVoice";
 
 /**
  * Tests de la máquina de estados de la voz. El navegador se falsea en la
- * frontera (micrófono, `MediaRecorder`, `<audio>`) y el cliente HTTP de la voz
- * se mockea entero: el wire lo cubre `lib/voice.test.ts`.
+ * frontera (micrófono, `MediaRecorder`, `<audio>`, reloj) y el cliente HTTP de
+ * la voz se mockea entero: el wire lo cubre `lib/voice.test.ts`.
  */
 
 vi.mock("@/lib/voice", async (importOriginal) => ({
@@ -18,18 +18,25 @@ vi.mock("@/lib/voice", async (importOriginal) => ({
 const transcribeMock = vi.mocked(transcribe);
 const synthesizeMock = vi.mocked(synthesize);
 
+/** Orden de las llamadas al navegador, para chequear que el destrabe va antes del primer await. */
+let calls: string[] = [];
+
 class FakeRecorder {
   static isTypeSupported = (type: string) => type === "audio/mp4";
   static last: FakeRecorder | null = null;
+  static startThrows = false;
   state: "inactive" | "recording" = "inactive";
   mimeType: string;
+  startArgs: unknown[] = [];
   ondataavailable: ((event: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;
   constructor(_stream: MediaStream, options?: { mimeType?: string }) {
     this.mimeType = options?.mimeType ?? "audio/webm";
     FakeRecorder.last = this;
   }
-  start() {
+  start(...args: unknown[]) {
+    if (FakeRecorder.startThrows) throw new DOMException("no", "NotSupportedError");
+    this.startArgs = args;
     this.state = "recording";
   }
   stop() {
@@ -41,10 +48,16 @@ class FakeRecorder {
 
 class FakeAudio {
   static last: FakeAudio | null = null;
+  static playRejectsOnce: DOMException | null = null;
   src = "";
   onended: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  play = vi.fn(() => Promise.resolve());
+  play = vi.fn(() => {
+    calls.push("play");
+    const reject = FakeAudio.playRejectsOnce;
+    FakeAudio.playRejectsOnce = null;
+    return reject ? Promise.reject(reject) : Promise.resolve();
+  });
   pause = vi.fn();
   constructor() {
     FakeAudio.last = this;
@@ -53,14 +66,23 @@ class FakeAudio {
 
 const track = { stop: vi.fn() };
 const getUserMedia = vi.fn();
+let now = 0;
 
 beforeEach(() => {
+  calls = [];
+  now = 0;
   FakeRecorder.last = null;
+  FakeRecorder.startThrows = false;
   FakeAudio.last = null;
+  FakeAudio.playRejectsOnce = null;
   track.stop = vi.fn();
-  getUserMedia.mockResolvedValue({ getTracks: () => [track] });
+  getUserMedia.mockImplementation(async () => {
+    calls.push("getUserMedia");
+    return { getTracks: () => [track] };
+  });
   vi.stubGlobal("MediaRecorder", FakeRecorder);
   vi.stubGlobal("Audio", FakeAudio);
+  vi.spyOn(performance, "now").mockImplementation(() => now);
   Object.defineProperty(navigator, "mediaDevices", {
     value: { getUserMedia },
     configurable: true,
@@ -70,15 +92,31 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "mediaDevices");
+  Reflect.deleteProperty(navigator, "audioSession");
 });
 
-/** Toca el diamante dos veces: abre el micrófono y termina la toma. */
+/** Toca el diamante, habla un segundo y lo vuelve a tocar para mandar. */
 async function recordOnce(press: () => void) {
   await act(async () => press());
   expect(FakeRecorder.last?.state).toBe("recording");
+  now += 1000;
   await act(async () => press());
+}
+
+/** Un `synthesize` que no resuelve hasta que lo cortan (el audio "no llegó"). */
+function pendingSynthesis() {
+  let signal: AbortSignal | undefined;
+  synthesizeMock.mockImplementation(
+    (_text, s) =>
+      new Promise((_resolve, reject) => {
+        signal = s;
+        s?.addEventListener("abort", () => reject(new DOMException("corte", "AbortError")));
+      }),
+  );
+  return () => signal;
 }
 
 describe("useVoice", () => {
@@ -91,9 +129,12 @@ describe("useVoice", () => {
     expect(result.current.supported).toBe(true);
     await act(async () => result.current.press());
     expect(result.current.state.kind).toBe("recording");
-    // Safari: se graba en el formato que sabe (mp4) y sube con ese tipo.
+    // Safari: se graba en el formato que sabe (mp4) y sin timeslice (un mp4
+    // fragmentado puede rebotar en el STT).
     expect(FakeRecorder.last?.mimeType).toBe("audio/mp4");
+    expect(FakeRecorder.last?.startArgs).toEqual([]);
 
+    now += 1000;
     await act(async () => result.current.press());
     await waitFor(() => expect(result.current.state.kind).toBe("speaking"));
 
@@ -104,20 +145,34 @@ describe("useVoice", () => {
     expect(synthesizeMock.mock.calls[0]?.[0]).toBe("Listo, agendado.");
     const audio = FakeAudio.last;
     expect(audio?.src).toBe("blob:voz");
-    expect(audio?.play).toHaveBeenCalled();
 
     act(() => audio?.onended?.());
     expect(result.current.state.kind).toBe("idle");
   });
 
-  it("sin permiso de micrófono queda en denied", async () => {
+  it("destraba el audio en el gesto, antes de pedir el micrófono", () => {
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    act(() => result.current.press());
+    expect(calls).toEqual(["play", "getUserMedia"]);
+  });
+
+  it("si el destrabe falla, lo reintenta en el toque que termina la toma", async () => {
+    FakeAudio.playRejectsOnce = new DOMException("interrumpido", "AbortError");
+    transcribeMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await recordOnce(result.current.press);
+    expect(FakeAudio.last?.play).toHaveBeenCalledTimes(2);
+  });
+
+  it("sin permiso de micrófono queda en denied, y dismiss lo saca", async () => {
     getUserMedia.mockRejectedValue(new DOMException("no", "NotAllowedError"));
     const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
 
     await act(async () => result.current.press());
     expect(result.current.state.kind).toBe("denied");
 
-    // Al seguir por escrito, el aviso se va.
     act(() => result.current.dismiss());
     expect(result.current.state.kind).toBe("idle");
   });
@@ -128,6 +183,138 @@ describe("useVoice", () => {
 
     await act(async () => result.current.press());
     expect(result.current.state).toEqual({ kind: "error", message: "No encontré un micrófono." });
+  });
+
+  it("un permiso que llega tarde no pisa el pedido siguiente", async () => {
+    const audioSession = { type: "auto" };
+    Object.defineProperty(navigator, "audioSession", { value: audioSession, configurable: true });
+    const oldTrack = { stop: vi.fn() };
+    const newTrack = { stop: vi.fn() };
+    let grantOld: (stream: unknown) => void = () => {};
+    let grantNew: (stream: unknown) => void = () => {};
+    getUserMedia
+      .mockReturnValueOnce(new Promise((resolve) => (grantOld = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (grantNew = resolve)));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    // Tocar, cancelar y volver a tocar antes de que conteste el primero.
+    act(() => result.current.press());
+    act(() => result.current.press());
+    act(() => result.current.press());
+    expect(result.current.state.kind).toBe("requesting");
+
+    await act(async () => grantOld({ getTracks: () => [oldTrack] }));
+    expect(oldTrack.stop).toHaveBeenCalled();
+    expect(result.current.state.kind).toBe("requesting");
+    expect(audioSession.type).toBe("play-and-record");
+    expect(FakeRecorder.last).toBeNull();
+
+    await act(async () => grantNew({ getTracks: () => [newTrack] }));
+    expect(result.current.state.kind).toBe("recording");
+    expect(newTrack.stop).not.toHaveBeenCalled();
+    expect(audioSession.type).toBe("play-and-record");
+  });
+
+  it("un rechazo que llega tarde no muestra denied en el pedido siguiente", async () => {
+    let denyOld: (error: unknown) => void = () => {};
+    getUserMedia
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (denyOld = reject)))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    act(() => result.current.press());
+    act(() => result.current.press());
+    act(() => result.current.press());
+    await act(async () => denyOld(new DOMException("no", "NotAllowedError")));
+    expect(result.current.state.kind).toBe("requesting");
+  });
+
+  it("tocar mientras pide permiso cancela, y el micrófono que llega tarde se suelta", async () => {
+    let grant: (stream: unknown) => void = () => {};
+    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    act(() => result.current.press());
+    expect(result.current.state.kind).toBe("requesting");
+    act(() => result.current.press());
+    expect(result.current.state.kind).toBe("idle");
+
+    await act(async () => grant({ getTracks: () => [track] }));
+    expect(track.stop).toHaveBeenCalled();
+    expect(result.current.state.kind).toBe("idle");
+    expect(FakeRecorder.last).toBeNull();
+  });
+
+  it("si el grabador no arranca, suelta el micrófono y lo dice", async () => {
+    FakeRecorder.startThrows = true;
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.press());
+    expect(result.current.state).toEqual({
+      kind: "error",
+      message: "No pude abrir el micrófono.",
+    });
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it("un toque de menos de medio segundo no se sube", async () => {
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.press());
+    now += MIN_RECORDING_MS - 1;
+    await act(async () => result.current.press());
+
+    expect(result.current.state.kind).toBe("idle");
+    expect(transcribeMock).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it("Escape descarta la toma sin mandarla", async () => {
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.press());
+    now += 3000;
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+
+    expect(result.current.state.kind).toBe("idle");
+    expect(transcribeMock).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it("corta sola la toma al llegar al tope de su formato", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    transcribeMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.press());
+    now += 59_000;
+    act(() => vi.advanceTimersByTime(maxRecordingMs("audio/mp4") - 1));
+    expect(result.current.state.kind).toBe("recording");
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.state.kind).toBe("transcribing");
+    expect(transcribeMock).toHaveBeenCalledOnce();
+  });
+
+  it("el tope es más corto para mp4 (Safari puede ignorar el bitrate)", () => {
+    expect(maxRecordingMs("audio/webm;codecs=opus")).toBe(120_000);
+    expect(maxRecordingMs("audio/mp4")).toBe(60_000);
+    expect(maxRecordingMs("")).toBe(60_000);
+  });
+
+  it("en iOS pasa la sesión de audio a playback al soltar el micrófono", async () => {
+    const audioSession = { type: "auto" };
+    Object.defineProperty(navigator, "audioSession", { value: audioSession, configurable: true });
+    transcribeMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.press());
+    expect(audioSession.type).toBe("play-and-record");
+    now += 1000;
+    await act(async () => result.current.press());
+    expect(audioSession.type).toBe("playback");
   });
 
   it("una toma en silencio no se manda al chat", async () => {
@@ -141,17 +328,57 @@ describe("useVoice", () => {
   });
 
   it("muestra el mensaje del backend si la transcripción falla", async () => {
-    const { VoiceError } = await import("@/lib/voice");
+    transcribeMock.mockRejectedValue(new VoiceError("voice_timeout", "La voz tardó demasiado."));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await recordOnce(result.current.press);
+    await waitFor(() =>
+      expect(result.current.state).toEqual({ kind: "error", message: "La voz tardó demasiado." }),
+    );
+    expect(result.current.supported).toBe(true);
+  });
+
+  it("con la transcripción apagada en el backend, esconde el diamante", async () => {
     transcribeMock.mockRejectedValue(
       new VoiceError("voice_disabled", "La voz no está disponible."),
     );
     const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
 
     await recordOnce(result.current.press);
+    await waitFor(() => expect(result.current.supported).toBe(false));
+    expect(result.current.state).toEqual({ kind: "error", message: "La voz no está disponible." });
+  });
+
+  it("con la lectura apagada en el backend, sigue en texto sin error ni más pedidos", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    synthesizeMock.mockRejectedValue(
+      new VoiceError("voice_disabled", "La voz no está disponible."),
+    );
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(synthesizeMock).toHaveBeenCalledOnce());
+    await waitFor(() => expect(result.current.state.kind).toBe("idle"));
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(result.current.state.kind).toBe("idle"));
+    expect(synthesizeMock).toHaveBeenCalledOnce();
+  });
+
+  it("si el mensaje no se pudo mandar, lo dice en vez de perder la toma", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    const onTranscript = vi
+      .fn()
+      .mockRejectedValue(new VoiceError("voice_not_sent", "No pude mandar lo que dijiste."));
+    const { result } = renderHook(() => useVoice({ onTranscript }));
+
+    await recordOnce(result.current.press);
     await waitFor(() =>
       expect(result.current.state).toEqual({
         kind: "error",
-        message: "La voz no está disponible.",
+        message: "No pude mandar lo que dijiste.",
       }),
     );
   });
@@ -167,7 +394,7 @@ describe("useVoice", () => {
     expect(synthesizeMock).not.toHaveBeenCalled();
   });
 
-  it("tocar mientras habla corta la voz", async () => {
+  it("tocar mientras suena corta el audio y libera la URL", async () => {
     transcribeMock.mockResolvedValue("Hola");
     synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
     const { result } = renderHook(() =>
@@ -175,14 +402,65 @@ describe("useVoice", () => {
     );
 
     await recordOnce(result.current.press);
-    await waitFor(() => expect(FakeAudio.last?.play).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(FakeAudio.last?.src).toBe("blob:voz"));
     await act(async () => result.current.press());
+
+    expect(result.current.state.kind).toBe("idle");
+    expect(FakeAudio.last?.pause).toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:voz");
+  });
+
+  it("tocar antes de que llegue el audio corta el pedido", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    const signalOf = pendingSynthesis();
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(result.current.state.kind).toBe("speaking"));
+    await act(async () => result.current.press());
+
+    expect(signalOf()?.aborted).toBe(true);
+    expect(result.current.state.kind).toBe("idle");
+  });
+
+  it("dismiss (un mensaje escrito) corta la lectura que suena", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(FakeAudio.last?.src).toBe("blob:voz"));
+    act(() => result.current.dismiss());
 
     expect(result.current.state.kind).toBe("idle");
     expect(FakeAudio.last?.pause).toHaveBeenCalled();
   });
 
-  it("si el audio no se puede reproducir, lo dice", async () => {
+  it("si el navegador no deja reproducir (play rechazado), lo dice", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    let deliver: (audio: Blob) => void = () => {};
+    synthesizeMock.mockReturnValue(new Promise((resolve) => (deliver = resolve)));
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(synthesizeMock).toHaveBeenCalled());
+    FakeAudio.playRejectsOnce = new DOMException("sin gesto", "NotAllowedError");
+    await act(async () => deliver(new Blob(["mp3"], { type: "audio/mpeg" })));
+    await waitFor(() =>
+      expect(result.current.state).toEqual({
+        kind: "error",
+        message: "No pude reproducir la respuesta.",
+      }),
+    );
+  });
+
+  it("si el audio no se puede decodificar (onerror), lo dice", async () => {
     transcribeMock.mockResolvedValue("Hola");
     synthesizeMock.mockResolvedValue(new Blob(["no-es-mp3"], { type: "audio/mpeg" }));
     const { result } = renderHook(() =>
@@ -190,7 +468,6 @@ describe("useVoice", () => {
     );
 
     await recordOnce(result.current.press);
-    await waitFor(() => expect(result.current.state.kind).toBe("speaking"));
     await waitFor(() => expect(FakeAudio.last?.onerror).not.toBeNull());
     act(() => FakeAudio.last?.onerror?.());
     expect(result.current.state).toEqual({
@@ -209,12 +486,54 @@ describe("useVoice", () => {
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 
-  it("al desmontar suelta el micrófono", async () => {
-    const { result, unmount } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+  describe("al desmontar", () => {
+    it("mientras graba, suelta el micrófono y no sube nada", async () => {
+      const { result, unmount } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
 
-    await act(async () => result.current.press());
-    unmount();
-    expect(track.stop).toHaveBeenCalled();
-    expect(transcribeMock).not.toHaveBeenCalled();
+      await act(async () => result.current.press());
+      now += 1000;
+      unmount();
+      expect(track.stop).toHaveBeenCalled();
+      expect(transcribeMock).not.toHaveBeenCalled();
+    });
+
+    it("mientras pide permiso, suelta el micrófono que llega después", async () => {
+      let grant: (stream: unknown) => void = () => {};
+      getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+      const { result, unmount } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+      act(() => result.current.press());
+      unmount();
+      await act(async () => grant({ getTracks: () => [track] }));
+      expect(track.stop).toHaveBeenCalled();
+      expect(FakeRecorder.last).toBeNull();
+    });
+
+    it("mientras transcribe, corta el pedido", async () => {
+      let signal: AbortSignal | undefined;
+      transcribeMock.mockImplementation((_audio, s) => {
+        signal = s;
+        return new Promise(() => {});
+      });
+      const { result, unmount } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+      await recordOnce(result.current.press);
+      unmount();
+      expect(signal?.aborted).toBe(true);
+    });
+
+    it("mientras habla, corta el audio", async () => {
+      transcribeMock.mockResolvedValue("Hola");
+      synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+      const { result, unmount } = renderHook(() =>
+        useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+      );
+
+      await recordOnce(result.current.press);
+      await waitFor(() => expect(FakeAudio.last?.src).toBe("blob:voz"));
+      unmount();
+      expect(FakeAudio.last?.pause).toHaveBeenCalled();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:voz");
+    });
   });
 });

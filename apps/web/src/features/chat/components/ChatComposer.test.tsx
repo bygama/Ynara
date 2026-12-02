@@ -122,15 +122,21 @@ describe("ChatComposer", () => {
     });
 
     it("mientras transcribe el diamante no se puede tocar", () => {
+      const onPress = vi.fn();
       render(
         <ChatComposer
           onSend={vi.fn()}
           busy={false}
           mode="productividad"
-          voice={{ state: { kind: "transcribing" }, supported: true, onPress: vi.fn() }}
+          voice={{ state: { kind: "transcribing" }, supported: true, onPress }}
         />,
       );
-      expect(screen.getByLabelText("Transcribiendo")).toBeDisabled();
+      const diamond = screen.getByLabelText("Transcribiendo");
+      // aria-disabled, no disabled: el foco no se cae al <body> en cada turno.
+      expect(diamond).toHaveAttribute("aria-disabled", "true");
+      expect(diamond).toBeEnabled();
+      fireEvent.click(diamond);
+      expect(onPress).not.toHaveBeenCalled();
     });
 
     it("mientras graba no se puede escribir ni enviar (la toma no se pierde)", () => {
@@ -156,7 +162,7 @@ describe("ChatComposer", () => {
           voice={{ state: { kind: "idle" }, supported: true, onPress: vi.fn() }}
         />,
       );
-      expect(screen.getByLabelText("Hablarle a Ynara")).toBeDisabled();
+      expect(screen.getByLabelText("Hablarle a Ynara")).toHaveAttribute("aria-disabled", "true");
 
       rerender(
         <ChatComposer
@@ -166,7 +172,49 @@ describe("ChatComposer", () => {
           voice={{ state: { kind: "speaking" }, supported: true, onPress: vi.fn() }}
         />,
       );
-      expect(screen.getByLabelText("Cortar la voz")).toBeEnabled();
+      expect(screen.getByLabelText("Cortar la voz")).not.toHaveAttribute("aria-disabled");
+    });
+
+    it("mientras pide permiso se puede escribir y el diamante cancela", () => {
+      const onPress = vi.fn();
+      render(
+        <ChatComposer
+          onSend={vi.fn()}
+          busy={false}
+          mode="productividad"
+          initialText="hola"
+          voice={{ state: { kind: "requesting" }, supported: true, onPress }}
+        />,
+      );
+      expect(screen.getByLabelText("Escribí tu mensaje")).toBeEnabled();
+      expect(screen.getByLabelText("Enviar")).toBeEnabled();
+      fireEvent.click(screen.getByLabelText("Cancelar el pedido de micrófono"));
+      expect(onPress).toHaveBeenCalledOnce();
+    });
+
+    it("el diamante no usa aria-pressed (su nombre ya cambia con el estado)", () => {
+      render(
+        <ChatComposer
+          onSend={vi.fn()}
+          busy={false}
+          mode="productividad"
+          voice={{ state: { kind: "recording" }, supported: true, onPress: vi.fn() }}
+        />,
+      );
+      expect(screen.getByLabelText("Terminar y enviar")).not.toHaveAttribute("aria-pressed");
+    });
+
+    it("en reposo la línea de estado no ocupa lugar", () => {
+      render(
+        <ChatComposer
+          onSend={vi.fn()}
+          busy={false}
+          mode="productividad"
+          voice={{ state: { kind: "idle" }, supported: true, onPress: vi.fn() }}
+        />,
+      );
+      const status = document.querySelector('[aria-live="polite"]');
+      expect(status).toHaveClass("sr-only");
     });
   });
 });
