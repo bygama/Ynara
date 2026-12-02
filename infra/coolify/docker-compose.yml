@@ -8,8 +8,10 @@
 #   interna al puerto 8080 de `api`. Nada publica puertos en el host
 #   (`expose`, nunca `ports`): el VPS es compartido con otros proyectos.
 # - Sin env_file: Coolify inyecta las variables del panel solo en las que el
-#   compose nombra con ${VAR}. Los valores secretos se cargan en el panel,
-#   nunca en este archivo (regla #2). api, worker y beat repiten la misma lista
+#   compose nombra con ${VAR}. Las credenciales de los proveedores se cargan en
+#   el panel; las pass internas y las claves propias (SERVICE_HEX_64_*,
+#   SERVICE_REALBASE64_*) las genera Coolify. Ningún valor va en este archivo
+#   (regla #2). Para levantarlo fuera de Coolify, exportar esas variables. api, worker y beat repiten la misma lista
 #   a propósito: los tres validan la misma config al arrancar.
 # - Sin container_name: Coolify les pone el suyo.
 #
@@ -28,13 +30,13 @@ services:
     environment: &backend-env
       ENVIRONMENT: production
       # Postgres y Redis viven en este mismo compose: las URLs se arman con las
-      # pass del panel, así no hay que escribirlas dos veces. Las dos pass van
-      # en hexadecimal, porque quedan dentro de una URL.
-      DATABASE_URL: postgresql://ynara:${POSTGRES_PASSWORD}@postgres:5432/ynara
+      # pass que genera Coolify (SERVICE_HEX_64_*, hexadecimal porque quedan
+      # dentro de una URL), así nadie las escribe a mano.
+      DATABASE_URL: postgresql://ynara:${SERVICE_HEX_64_POSTGRES}@postgres:5432/ynara
       DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/0
+      REDIS_URL: redis://:${SERVICE_HEX_64_REDIS}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${SERVICE_HEX_64_REDIS}@redis:6379/0
+      CELERY_RESULT_BACKEND: redis://:${SERVICE_HEX_64_REDIS}@redis:6379/0
       LLM_BACKEND: api
       LLM_PROVIDERS: ${LLM_PROVIDERS:?LLM_PROVIDERS requerido}
       # Una credencial por `name` de LLM_PROVIDERS. Si se agrega un proveedor
@@ -45,8 +47,11 @@ services:
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:?EMBEDDING_BASE_URL requerido}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:?EMBEDDING_API_KEY requerido}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
-      MEMORY_ENCRYPTION_MASTER_KEY: ${MEMORY_ENCRYPTION_MASTER_KEY:?MEMORY_ENCRYPTION_MASTER_KEY requerido}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET requerido}
+      # Generadas por Coolify al primer deploy y guardadas en el panel: la master
+      # key es base64 de 32 bytes aleatorios (AES-256, ADR-007 D3). Copiarla al
+      # gestor de secretos del equipo: sin ella la memoria cifrada no se lee más.
+      MEMORY_ENCRYPTION_MASTER_KEY: ${SERVICE_REALBASE64_MEMORYKEY}
+      JWT_SECRET: ${SERVICE_HEX_64_JWT}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS requerido}
       # Traefik es el peer de api y manda la IP del cliente en X-Real-Ip. Su IP
       # en la red del recurso cae en estos rangos privados de Docker.
@@ -126,14 +131,14 @@ services:
     # Postgres 16 con pgvector, la misma imagen que el CI. Solo en la red
     # interna del recurso: sin `ports`. El usuario `ynara` es superusuario de su
     # instancia, así la migración inicial crea las extensiones vector y pgcrypto.
-    # La pass se fija ANTES del primer deploy: initdb corre solo con el volumen
-    # vacío, y después cambiarla en el panel no cambia la de la base.
+    # La pass la genera Coolify antes del primer deploy: initdb corre solo con el
+    # volumen vacío, y después cambiarla en el panel no cambia la de la base.
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       POSTGRES_USER: ynara
       POSTGRES_DB: ynara
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerido}
+      POSTGRES_PASSWORD: ${SERVICE_HEX_64_POSTGRES}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     expose:
@@ -149,7 +154,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD requerido (SEC-001)}
+      REDIS_PASSWORD: ${SERVICE_HEX_64_REDIS}
     command: >
       sh -c 'exec redis-server --save 60 1 --loglevel warning --maxmemory 512mb
       --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"'
