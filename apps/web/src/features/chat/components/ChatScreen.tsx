@@ -90,17 +90,27 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
   if (!session) return null;
 
+  /**
+   * Manda el turno. Si el stream no arrancó (otro envío ganó en el mismo tick),
+   * el mensaje queda en error, con su "Reintentar", en vez de colgado en "sending".
+   */
+  const sendTurn = (text: string, messageId: string) => {
+    void stream
+      .send({ text, mode: session.mode, session_id: getBackendSessionId(sessionId) }, messageId)
+      .then((outcome) => {
+        if (!outcome.started) setMessageStatus(sessionId, messageId, "error");
+      });
+  };
+
   const handleSend = (text: string) => {
-    // Un mensaje escrito corta la lectura que esté sonando, y un aviso viejo
-    // de la voz (sin permiso, error) no queda colgado debajo de la conversación.
+    // Un mensaje escrito corta la lectura que esté sonando, cancela un pedido
+    // de permiso sin contestar y saca un aviso viejo de la voz (sin permiso,
+    // error) de debajo de la conversación.
     voice.dismiss();
     const userMessageId = appendUserMessage(sessionId, text);
     // 1er turno → backendSessionId null (el backend crea la sesión); turnos
     // siguientes → el id real ya confirmado.
-    stream.send(
-      { text, mode: session.mode, session_id: getBackendSessionId(sessionId) },
-      userMessageId,
-    );
+    sendTurn(text, userMessageId);
   };
 
   const handleRetry = (messageId: string) => {
@@ -112,11 +122,10 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (stream.isStreaming || voiceBusy) return;
     const msg = (messages ?? []).find((m) => m.id === messageId);
     if (!msg) return;
+    // Igual que un envío escrito: corta la lectura y cancela el pedido de permiso.
+    voice.dismiss();
     setMessageStatus(sessionId, messageId, "sending");
-    stream.send(
-      { text: msg.text, mode: session.mode, session_id: getBackendSessionId(sessionId) },
-      messageId,
-    );
+    sendTurn(msg.text, messageId);
   };
 
   // `h-full`: calza exacto en el área de contenido del shell (que es de
