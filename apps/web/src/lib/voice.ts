@@ -1,0 +1,210 @@
+import { applyAuthHeader, notifyUnauthorized, tryRefreshSession } from "@/lib/api";
+import { env } from "@/lib/env";
+
+/**
+ * Cliente de la voz (ADR-029): habla SOLO con nuestro backend
+ * (`/v1/voice/transcriptions` y `/v1/voice/speech`), nunca con un proveedor
+ * (regla 4b). `fetch` crudo como en `useChatStream`: el audio sube como body
+ * crudo y el sintetizado vuelve como bytes, y `api.post` solo sabe de JSON.
+ *
+ * Regla 4a: nada de este módulo loguea el audio, la transcripción ni el texto.
+ */
+
+/** Tope del backend para un audio (`VOICE_MAX_AUDIO_BYTES`, 2 MiB). */
+export const VOICE_MAX_AUDIO_BYTES = 2 * 1024 * 1024;
+/** Tope del backend para un texto a leer (`VOICE_MAX_SPEECH_CHARS`, 2000). */
+export const VOICE_MAX_SPEECH_CHARS = 2000;
+
+/**
+ * Formatos que se le piden a `MediaRecorder`, en orden de preferencia. Todos
+ * entran en la allowlist del backend (`AUDIO_EXTENSIONS`). Chrome y Firefox
+ * graban webm/opus; Safari (también el de iOS) graba mp4/AAC.
+ */
+const RECORDING_TYPES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/mp4",
+  "audio/ogg;codecs=opus",
+] as const;
+
+/** Tipos que acepta el backend, sin parámetros (espejo de `AUDIO_EXTENSIONS`). */
+const ACCEPTED_AUDIO_TYPES = new Set([
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/x-m4a",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+]);
+
+/**
+ * El primer formato de `RECORDING_TYPES` que el navegador sabe grabar, o
+ * `undefined` para dejar que elija él (después se usa `recorder.mimeType`).
+ */
+export function pickRecordingType(
+  isTypeSupported: (type: string) => boolean = (type) =>
+    typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type),
+): string | undefined {
+  return RECORDING_TYPES.find((type) => isTypeSupported(type));
+}
+
+/**
+ * El `Content-Type` con el que sube el audio: el tipo real del blob, sin
+ * parámetros. `null` si el navegador grabó algo que el backend no acepta.
+ */
+export function uploadContentType(blobType: string): string | null {
+  const base = blobType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return ACCEPTED_AUDIO_TYPES.has(base) ? base : null;
+}
+
+/**
+ * Error de la voz, ya listo para mostrar: `message` es el texto para la
+ * persona (el del backend si lo mandó, uno neutro si no).
+ */
+export class VoiceError extends Error {
+  readonly code: string;
+  readonly status: number | null;
+
+  constructor(code: string, message: string, status: number | null = null) {
+    super(message);
+    this.name = "VoiceError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const GENERIC_MESSAGE = "No pude usar la voz. Probá de nuevo o escribime.";
+const RATE_LIMIT_MESSAGE = "Fueron muchos pedidos de voz seguidos. Esperá un momento.";
+
+/**
+ * Arma un `VoiceError` desde una respuesta no-ok. El backend manda
+ * `detail = {code, message}`; el rate-limit genérico de la API manda
+ * `detail = "<texto>"` y un 401 o un 500 pueden no traer JSON.
+ */
+export async function voiceErrorFrom(response: Response): Promise<VoiceError> {
+  const body: unknown = await response.json().catch(() => null);
+  const detail =
+    body && typeof body === "object" && "detail" in body
+      ? (body as { detail: unknown }).detail
+      : null;
+  if (detail && typeof detail === "object") {
+    const { code, message } = detail as { code?: unknown; message?: unknown };
+    if (typeof code === "string" && typeof message === "string") {
+      return new VoiceError(code, message, response.status);
+    }
+  }
+  if (response.status === 429) {
+    return new VoiceError("rate_limited", RATE_LIMIT_MESSAGE, 429);
+  }
+  return new VoiceError("voice_error", GENERIC_MESSAGE, response.status);
+}
+
+/**
+ * `fetch` autenticado contra nuestra API, con un reintento si el token venció
+ * (mismo camino que `useChatStream`). `init.headers` no lleva el Bearer: lo
+ * pone `applyAuthHeader`, que solo lo manda a nuestro origen.
+ */
+async function authedFetch(
+  path: string,
+  init: RequestInit & { headers: Record<string, string> },
+): Promise<Response> {
+  const url = `${env.NEXT_PUBLIC_API_URL}${path}`;
+  const headers = new Headers(init.headers);
+  applyAuthHeader(headers, url);
+  let response = await fetch(url, { ...init, headers });
+  if (response.status !== 401) return response;
+
+  const refreshed = await tryRefreshSession();
+  init.signal?.throwIfAborted();
+  if (refreshed) {
+    const retry = new Headers(init.headers);
+    retry.set("Authorization", `Bearer ${refreshed}`);
+    response = await fetch(url, { ...init, headers: retry });
+  }
+  if (response.status === 401) notifyUnauthorized();
+  return response;
+}
+
+/**
+ * Transcribe una toma (`POST /v1/voice/transcriptions`, body crudo). Devuelve
+ * el texto sin espacios alrededor; puede ser `""` si la toma fue silencio.
+ */
+export async function transcribe(audio: Blob, signal?: AbortSignal): Promise<string> {
+  const contentType = uploadContentType(audio.type);
+  if (!contentType) {
+    throw new VoiceError(
+      "unsupported_media_type",
+      "Este navegador graba en un formato que no uso.",
+    );
+  }
+  if (audio.size === 0) {
+    throw new VoiceError("audio_empty", "No llegué a escuchar nada. Probá de nuevo.");
+  }
+  if (audio.size > VOICE_MAX_AUDIO_BYTES) {
+    throw new VoiceError(
+      "audio_too_large",
+      "El audio es demasiado largo. Probá con algo más corto.",
+    );
+  }
+  const response = await authedFetch("/v1/voice/transcriptions", {
+    method: "POST",
+    headers: { "Content-Type": contentType, Accept: "application/json" },
+    body: audio,
+    signal,
+  });
+  if (!response.ok) throw await voiceErrorFrom(response);
+  const body: unknown = await response.json().catch(() => null);
+  const text = body && typeof body === "object" && "text" in body ? body.text : null;
+  if (typeof text !== "string") {
+    throw new VoiceError("voice_error", GENERIC_MESSAGE, response.status);
+  }
+  return text.trim();
+}
+
+/**
+ * Pide el audio de `text` (`POST /v1/voice/speech`) y lo devuelve entero como
+ * Blob `audio/mpeg`. Se junta entero antes de reproducir: es lo único que
+ * suena igual en todos los navegadores, Safari de iOS incluido.
+ */
+export async function synthesize(text: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await authedFetch("/v1/voice/speech", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
+    body: JSON.stringify({ text }),
+    signal,
+  });
+  if (!response.ok) throw await voiceErrorFrom(response);
+  const audio = await response.blob();
+  if (audio.size === 0) {
+    throw new VoiceError("voice_error", GENERIC_MESSAGE, response.status);
+  }
+  return audio;
+}
+
+/**
+ * Lo que Ynara dice en voz alta de una respuesta escrita en markdown: sin
+ * bloques de código, sin la sintaxis (enlaces, énfasis, títulos, viñetas) y
+ * recortado al tope del backend en el último fin de oración que entre.
+ */
+export function speakableText(markdown: string, max = VOICE_MAX_SPEECH_CHARS): string {
+  const plain = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/^\s*(?:[-*_]\s*){3,}$/gm, " ")
+    // Solo `*` y `~~`: el `_` aparece dentro de palabras (snake_case) y se rompería.
+    .replace(/(\*\*|\*|~~)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s*\n\s*/g, "\n")
+    .trim();
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
+  return (end > max / 2 ? cut.slice(0, end + 1) : cut).trim();
+}

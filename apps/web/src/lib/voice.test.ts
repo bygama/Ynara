@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  pickRecordingType,
+  speakableText,
+  synthesize,
+  transcribe,
+  uploadContentType,
+  VOICE_MAX_AUDIO_BYTES,
+  VoiceError,
+  voiceErrorFrom,
+} from "./voice";
+
+/** Lo mismo que hace `vitest.setup`: el fetch se mockea en la frontera. */
+function stubFetch(...responses: Response[]) {
+  const fetchMock = vi.fn();
+  for (const response of responses) fetchMock.mockResolvedValueOnce(response);
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("pickRecordingType", () => {
+  it("prefiere webm/opus cuando el navegador lo graba (Chrome, Firefox)", () => {
+    expect(pickRecordingType(() => true)).toBe("audio/webm;codecs=opus");
+  });
+
+  it("cae a mp4 en Safari, que no graba webm", () => {
+    expect(pickRecordingType((type) => type === "audio/mp4")).toBe("audio/mp4");
+  });
+
+  it("devuelve undefined si no sabe ninguno (elige el navegador)", () => {
+    expect(pickRecordingType(() => false)).toBeUndefined();
+  });
+});
+
+describe("uploadContentType", () => {
+  it("saca los parámetros y deja el tipo base de la allowlist", () => {
+    expect(uploadContentType("audio/webm;codecs=opus")).toBe("audio/webm");
+    expect(uploadContentType("audio/mp4")).toBe("audio/mp4");
+  });
+
+  it("rechaza lo que el backend no acepta", () => {
+    expect(uploadContentType("video/webm")).toBeNull();
+    expect(uploadContentType("")).toBeNull();
+  });
+});
+
+describe("voiceErrorFrom", () => {
+  it("usa el code y el message del backend", async () => {
+    const error = await voiceErrorFrom(
+      json({ detail: { code: "voice_quota_exceeded", message: "Llegaste al límite." } }, 429),
+    );
+    expect(error).toBeInstanceOf(VoiceError);
+    expect(error.code).toBe("voice_quota_exceeded");
+    expect(error.message).toBe("Llegaste al límite.");
+    expect(error.status).toBe(429);
+  });
+
+  it("traduce el rate-limit genérico (detail de texto)", async () => {
+    const error = await voiceErrorFrom(json({ detail: "Too many requests" }, 429));
+    expect(error.code).toBe("rate_limited");
+  });
+
+  it("cae a un mensaje neutro si el body no es JSON", async () => {
+    const error = await voiceErrorFrom(new Response("Internal Server Error", { status: 500 }));
+    expect(error.code).toBe("voice_error");
+    expect(error.message).toMatch(/escribime/);
+  });
+});
+
+describe("transcribe", () => {
+  it("sube el audio crudo con su tipo base y devuelve el texto", async () => {
+    const fetchMock = stubFetch(json({ text: "  Hola Ynara  " }));
+    const audio = new Blob(["abc"], { type: "audio/webm;codecs=opus" });
+
+    await expect(transcribe(audio)).resolves.toBe("Hola Ynara");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/v1\/voice\/transcriptions$/);
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(audio);
+    expect(new Headers(init.headers).get("Content-Type")).toBe("audio/webm");
+  });
+
+  it("no sube un audio vacío, de otro tipo o más grande que el tope", async () => {
+    const fetchMock = stubFetch();
+    await expect(transcribe(new Blob([], { type: "audio/webm" }))).rejects.toMatchObject({
+      code: "audio_empty",
+    });
+    await expect(transcribe(new Blob(["x"], { type: "video/mp4" }))).rejects.toMatchObject({
+      code: "unsupported_media_type",
+    });
+    const big = new Blob([new Uint8Array(VOICE_MAX_AUDIO_BYTES + 1)], { type: "audio/mp4" });
+    await expect(transcribe(big)).rejects.toMatchObject({ code: "audio_too_large" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("propaga el error del backend con su mensaje", async () => {
+    stubFetch(
+      json({ detail: { code: "voice_disabled", message: "La voz no está disponible." } }, 503),
+    );
+    await expect(transcribe(new Blob(["a"], { type: "audio/mp4" }))).rejects.toMatchObject({
+      code: "voice_disabled",
+      message: "La voz no está disponible.",
+    });
+  });
+});
+
+describe("synthesize", () => {
+  it("manda el texto y devuelve el audio entero", async () => {
+    const fetchMock = stubFetch(
+      new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "audio/mpeg" } }),
+    );
+    const audio = await synthesize("Listo, agendado.");
+    expect(audio.size).toBe(3);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/v1\/voice\/speech$/);
+    expect(JSON.parse(init.body as string)).toEqual({ text: "Listo, agendado." });
+  });
+
+  it("propaga el error del backend", async () => {
+    stubFetch(json({ detail: { code: "speech_too_long", message: "El texto es largo." } }, 422));
+    await expect(synthesize("x")).rejects.toMatchObject({ code: "speech_too_long" });
+  });
+});
+
+describe("speakableText", () => {
+  it("saca la sintaxis del markdown y los bloques de código", () => {
+    const markdown = [
+      "## Tu día",
+      "",
+      "- **Reunión** a las 10",
+      "- Ver [la agenda](https://ynara.app/agenda)",
+      "",
+      "```js",
+      "console.log(1)",
+      "```",
+      "> Usá `snake_case_var` sin miedo.",
+    ].join("\n");
+    expect(speakableText(markdown)).toBe(
+      "Tu día\nReunión a las 10\nVer la agenda\nUsá snake_case_var sin miedo.",
+    );
+  });
+
+  it("recorta al tope en el último fin de oración", () => {
+    const text = `${"Una oración corta. ".repeat(10)}Otra más.`;
+    const out = speakableText(text, 50);
+    expect(out.length).toBeLessThanOrEqual(50);
+    expect(out.endsWith(".")).toBe(true);
+  });
+});
