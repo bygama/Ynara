@@ -33,7 +33,7 @@ from app.core.llm_protocol import (
     SpeechToTextProtocol,
     TextToSpeechProtocol,
 )
-from app.core.security import InvalidTokenError, verify_access_token
+from app.core.security import InvalidTokenError, token_epoch, verify_access_token
 from app.core.token_store import TokenStore
 from app.models.user import User
 
@@ -140,7 +140,7 @@ async def get_current_claims(
     incluye según el RFC 6750.
 
     Chequeo de blocklist + familia + usuario (issue #63 + item 1 de #142 + borrado de
-    cuenta): un solo round-trip a Redis (``auth_status`` -> ``MGET`` de la key de
+    cuenta): un solo round-trip a Redis (``session_status`` -> ``MGET`` de la key de
     blocklist del ``jti``, la de revocación de familia del ``sid`` y la de revocación
     del usuario del ``sub``). Si el access fue revocado individualmente (``jti``
     blocklisteado por logout/rotación), O su familia entera fue revocada (``sid``
@@ -150,11 +150,16 @@ async def get_current_claims(
     el refresh COMO todos los access hermanos de esa sesión, cerrando el hueco de
     "revoqué el refresh pero el access robado vive 7 días".
 
+    Época de sesión (ADR-032 D5): el mismo ``MGET`` (``session_status``) trae la copia de
+    ``users.session_epoch``. Un access con ``sep`` menor que esa copia es de una sesión que
+    se cortó (cuenta unida con Google o contraseña restablecida) -> 401. Sin copia (nunca se
+    cortó, o venció) no se compara; la base no se lee acá.
+
     Compat: si el token NO tiene ``jti`` (pre-#63) o NO tiene ``sid`` (pre-item 1),
-    ese componente del chequeo se saltea (``auth_status`` recibe ``None`` y devuelve
-    ``False`` para ese slot). fail-OPEN: si Redis cae, ``auth_status`` devuelve
-    ``(False, False, False)`` y el token se acepta hasta su ``exp`` natural, nunca una
-    caída total de auth.
+    ese componente del chequeo se saltea (``session_status`` recibe ``None`` y devuelve
+    ``False`` para ese slot). fail-OPEN: si Redis cae, ``session_status`` devuelve nada
+    revocado y sin época, y el token se acepta hasta su ``exp`` natural, nunca una caída
+    total de auth.
 
     Regla #4: el ``detail`` es estático (``UNAUTHORIZED_DETAIL``); NUNCA se
     construye con ``str(exc)`` ni con el token/jti/sid/sub crudo.
@@ -171,13 +176,14 @@ async def get_current_claims(
     jti = payload.get("jti")
     sid = payload.get("sid")
     sub = payload.get("sub")
-    jti_revoked, family_revoked, user_revoked = await store.auth_status(
-        jti, sid, str(sub) if sub is not None else None
-    )
-    if jti_revoked or family_revoked or user_revoked:
+    status_ = await store.session_status(jti, sid, str(sub) if sub is not None else None)
+    if status_.jti_revoked or status_.family_revoked or status_.user_revoked:
         # Token revocado (logout/rotación), familia revocada (logout-de-sesión /
         # reuse-detection) o usuario revocado (cuenta borrada): 401 uniforme, igual
         # que un token malo.
+        raise _unauthorized
+    if status_.user_epoch is not None and token_epoch(payload) < status_.user_epoch:
+        # Sesión cortada (ADR-032 D5): el access es de una época anterior.
         raise _unauthorized
     return payload
 

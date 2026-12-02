@@ -21,11 +21,14 @@ señales sin payload sensible.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from uuid import UUID
+
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_password, verify_password
+from app.core.token_store import TokenStore
 from app.models.user import User
 
 # Hash dummy precomputado UNA vez a import-time (no por request): el password en
@@ -33,6 +36,10 @@ from app.models.user import User
 # correr ``verify_password`` cuando el usuario no existe (timing-safe). El valor
 # es de relleno, no una credencial real.
 _DUMMY_HASH = hash_password("ynara-timing-safe-dummy")
+
+
+class UserNotFoundError(Exception):
+    """No hay fila en ``users`` para el id pedido (señal de dominio, sin payload)."""
 
 
 class EmailAlreadyRegisteredError(Exception):
@@ -148,3 +155,49 @@ async def authenticate_user(
         return None
 
     return user
+
+
+async def bump_session_epoch(
+    session: AsyncSession, store: TokenStore, user_id: UUID, *, ttl_seconds: int
+) -> int:
+    """Sube la época de sesión, corta todas las sesiones y **commitea** (ADR-032 D5).
+
+    Contrato: va **al final** del cambio que corta las sesiones (unir la cuenta con Google o
+    restablecer la contraseña). El caller deja todo su cambio en la sesión y flusheado (un
+    choque de único tiene que saltar antes de llegar acá), y esta función commitea todo
+    junto. En este orden:
+
+    1. ``UPDATE users SET session_epoch = session_epoch + 1 ... RETURNING``: atómico en la
+       base, dos cortes concurrentes no pisan el mismo número. ``synchronize_session=
+       "fetch"`` deja el ``User`` cargado en la sesión con la época que devolvió la base.
+    2. Sube la copia en Redis (``raise_user_epoch``) para que ``get_current_claims``
+       rechace los access viejos sin leer la base. Falla cerrado: si Redis no responde,
+       levanta ``TokenStoreUnavailableError`` sin commitear y el caller hace rollback (503).
+    3. Commit. Si falla, se deshace la copia (``drop_user_epoch``, solo si todavía vale esta
+       época) y se re-levanta: sin eso la copia quedaría por delante de la base y ningún
+       access nuevo de la cuenta valdría hasta que venza (hasta ``ttl_seconds``). Si la
+       compensación tampoco llega a Redis, ese es el costo, y es un caso doble raro.
+
+    Raises:
+        UserNotFoundError: no hay fila para ``user_id`` (no se tocó Redis).
+        TokenStoreUnavailableError: Redis no respondió (no se commiteó).
+
+    Returns:
+        La época nueva.
+    """
+    epoch = await session.scalar(
+        update(User)
+        .where(User.id == user_id)
+        .values(session_epoch=User.session_epoch + 1)
+        .returning(User.session_epoch)
+        .execution_options(synchronize_session="fetch")
+    )
+    if epoch is None:
+        raise UserNotFoundError
+    await store.raise_user_epoch(str(user_id), epoch, ttl_seconds=ttl_seconds)
+    try:
+        await session.commit()
+    except Exception:
+        await store.drop_user_epoch(str(user_id), epoch)
+        raise
+    return epoch

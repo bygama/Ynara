@@ -30,6 +30,10 @@ Decisiones de seguridad (criticadas adversarialmente, NO re-litigar):
     vida-restante del token (self-expire, sin GC). fail-OPEN: si Redis cae se
     pierde la revocación anticipada pero NO se rompe auth (se vuelve al baseline
     JWT-stateless: el token vale hasta su ``exp`` natural). Ver ENDPOINTS.md.
+    Época de sesión (ADR-032 D5): los dos tokens llevan ``sep`` (copia de
+    ``users.session_epoch``). ``/auth/refresh`` la compara contra la fila que ya lee
+    (rama 0-ter) y ``get_current_claims`` contra una copia en Redis; subir la época corta
+    todas las sesiones de la cuenta sin bloquearla.
 
 (d) Rate-limit / lockout aplicativo (issue #63 + S4 P1 seguridad). ``/auth/token``
     limita por ``(ip, email_hash)``, ``/auth/register`` por ``ip`` y ``/auth/refresh``
@@ -78,11 +82,13 @@ from app.core.ratelimit import (
     reset_login_rate_limit,
 )
 from app.core.security import (
+    SEP_CLAIM,
     SID_CLAIM,
     InvalidTokenError,
     create_access_token,
     create_refresh_token,
     refresh_ttl_seconds,
+    token_epoch,
     ttl_from_exp,
     verify_token,
 )
@@ -229,9 +235,11 @@ async def token(
     # (familia). El logout-de-sesión y la reuse-detection del refresh la matan de
     # una (item 1 de #142).
     sid = uuid4().hex
+    # La época de sesión (ADR-032 D5) va en los dos tokens: subirla los corta.
+    claims = {SID_CLAIM: sid, SEP_CLAIM: user.session_epoch or 0}
     return TokenOut(
-        access_token=create_access_token(str(user.id), {SID_CLAIM: sid}),
-        refresh_token=create_refresh_token(str(user.id), {SID_CLAIM: sid}),
+        access_token=create_access_token(str(user.id), claims),
+        refresh_token=create_refresh_token(str(user.id), claims),
     )
 
 
@@ -259,6 +267,11 @@ async def refresh(
        consume (no hay ``revoke_if_absent``), igual que en la rama 0. Sin esto, cada
        rotación traía un ``exp`` nuevo y las sesiones de una cuenta borrada se
        renovaban sin fin. Un ``sub`` que no es un UUID cae al mismo 401.
+
+    0-ter. **sesión cortada (ADR-032 D5):** si el ``sep`` del refresh no es la
+       ``session_epoch`` de la fila que leyó la 0-bis, NO rota -> 401. Compara contra la
+       base, así que corta aunque Redis esté caído; también va ANTES del gate atómico.
+       Las ramas 1 y 2 emiten con la época de la fila.
 
     1. **first-use (camino feliz):** el gate atómico ``revoke_if_absent`` (SET NX
        EX, cierra el TOCTOU de rotaciones concurrentes) blocklistea el ``jti`` viejo
@@ -340,7 +353,18 @@ async def refresh(
         user_id = UUID(str(sub))
     except ValueError as exc:
         raise _unauthorized() from exc
-    if await session.get(User, user_id) is None:
+    user = await session.get(User, user_id)
+    if user is None:
+        raise _unauthorized()
+    # --- RAMA 0-ter: sesión cortada (ADR-032 D5) ---
+    # Si la época del refresh no es la de la fila, la cuenta se unió con Google o se le
+    # restableció la contraseña después de emitirlo: no rota. Compara contra la base (no
+    # contra la copia en Redis), así que corta aunque Redis esté caído. Va antes del gate
+    # atómico, igual que las ramas 0 y 0-bis.
+    # ``or 0``: un ``User`` sin persistir (tests con la fila en un mock) no tiene el default
+    # de la columna aplicado; en la base es NOT NULL DEFAULT 0.
+    epoch = user.session_epoch or 0
+    if token_epoch(payload) != epoch:
         raise _unauthorized()
 
     # --- RAMA 1: first-use (gate atómico gana el claim) ---
@@ -357,9 +381,10 @@ async def refresh(
             )
         # Propaga el sid; si faltaba (token pre-item 1), arranca una familia nueva.
         new_sid = sid if sid is not None else uuid4().hex
+        new_claims = {SID_CLAIM: new_sid, SEP_CLAIM: epoch}
         return TokenOut(
-            access_token=create_access_token(sub, {SID_CLAIM: new_sid}),
-            refresh_token=create_refresh_token(sub, {SID_CLAIM: new_sid}, jti=new_refresh_jti),
+            access_token=create_access_token(sub, new_claims),
+            refresh_token=create_refresh_token(sub, new_claims, jti=new_refresh_jti),
         )
 
     # Llegamos acá: revoke_if_absent devolvió False => old_jti YA estaba revocado.
@@ -374,9 +399,10 @@ async def refresh(
         # sigue blocklisteado (no se des-revoca); un reuse posterior del sucesor
         # fuera de SU propio grace vuelve a caer en la rama 3 (breach) y la familia
         # se revoca. El access es nuevo (independiente, vida corta propia).
+        retry_claims = {SID_CLAIM: sid, SEP_CLAIM: epoch}
         return TokenOut(
-            access_token=create_access_token(sub, {SID_CLAIM: sid}),
-            refresh_token=create_refresh_token(sub, {SID_CLAIM: sid}, jti=successor_jti),
+            access_token=create_access_token(sub, retry_claims),
+            refresh_token=create_refresh_token(sub, retry_claims, jti=successor_jti),
         )
 
     # --- RAMA 3: breach (reuse fuera del grace) ---

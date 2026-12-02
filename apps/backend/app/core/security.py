@@ -29,12 +29,16 @@ import jwt
 from app.core.config import Settings, get_settings
 
 __all__ = [
+    "SEP_CLAIM",
+    "SESSION_EPOCH_MARGIN_SECONDS",
     "SID_CLAIM",
     "InvalidTokenError",
     "create_access_token",
     "create_refresh_token",
     "hash_password",
     "refresh_ttl_seconds",
+    "session_epoch_ttl_seconds",
+    "token_epoch",
     "ttl_from_exp",
     "verify_access_token",
     "verify_password",
@@ -48,6 +52,17 @@ __all__ = [
 # asi que va legitimamente en `extra_claims`. Se comparte como constante entre
 # auth.py y deps.py para evitar un typo silencioso que rompa la family-revocation.
 SID_CLAIM = "sid"
+
+# Claim de la época de sesión (ADR-032 D5): copia de ``users.session_epoch`` al emitir el
+# token. Subir la época corta todas las sesiones anteriores de la cuenta sin bloquearla. Un
+# token sin el claim (emitido antes de ADR-032) cuenta como época 0. Mismo criterio que
+# ``SID_CLAIM``: va en ``extra_claims`` y se comparte como constante.
+SEP_CLAIM = "sep"
+
+# Margen de la copia de la época en Redis por encima de la vida del access. Cubre un
+# refresh que leyó la fila justo antes de que subiera la época y emitió su access después:
+# ese access vence unos instantes más tarde que uno emitido antes.
+SESSION_EPOCH_MARGIN_SECONDS = 300
 
 # bcrypt solo usa los primeros 72 bytes de la contraseña y bcrypt >= 4.1 levanta
 # si se pasan más (en vez de truncar). Truncamos explícito. Usamos bcrypt directo
@@ -225,6 +240,27 @@ def ttl_from_exp(payload: dict[str, Any]) -> int:
     exp = int(payload["exp"])
     now = int(datetime.now(UTC).timestamp())
     return max(exp - now, 0)
+
+
+def token_epoch(payload: dict[str, Any]) -> int:
+    """Época de sesión de un token (claim ``sep``). Sin el claim, o si no es un entero, 0.
+
+    ``bool`` se descarta a propósito (es subclase de ``int`` en Python): un ``true`` no es
+    una época.
+    """
+    value = payload.get(SEP_CLAIM, 0)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value
+
+
+def session_epoch_ttl_seconds(settings: Settings) -> int:
+    """TTL de la copia de la época en Redis: vida del access más un margen (ADR-032 D5).
+
+    Vencida la copia ya no sobrevive ningún access de una época vieja; el refresh lo frena
+    además la base.
+    """
+    return settings.jwt_expire_minutes * 60 + SESSION_EPOCH_MARGIN_SECONDS
 
 
 def refresh_ttl_seconds(settings: Settings) -> int:

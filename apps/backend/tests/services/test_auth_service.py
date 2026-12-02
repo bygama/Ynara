@@ -19,13 +19,15 @@ aislamiento por savepoint: ver ``tests/conftest.py``).
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.token_store import InMemoryTokenStore
 from app.models.user import User
 from app.services.auth import (
     EmailAlreadyRegisteredError,
     _normalize_email,
+    bump_session_epoch,
     register_user,
 )
 
@@ -172,3 +174,38 @@ async def test_register_user_carrera_real_dos_registros(
             password="otrapass12345",
             display_name="Segundo",
         )
+
+
+async def test_bump_session_epoch_sube_la_fila(db_session: AsyncSession) -> None:
+    """Contra Postgres: dos cortes seguidos dejan la época en 2, en la base, en el ``User``
+    cargado en la sesión y en la copia."""
+    user = User(email="epoca.bump@example.com", is_ephemeral=False)
+    db_session.add(user)
+    await db_session.flush()
+    assert user.session_epoch == 0
+    store = InMemoryTokenStore()
+
+    assert await bump_session_epoch(db_session, store, user.id, ttl_seconds=60) == 1
+    assert await bump_session_epoch(db_session, store, user.id, ttl_seconds=60) == 2
+
+    stored = await db_session.scalar(select(User.session_epoch).where(User.id == user.id))
+    assert stored == 2
+    assert user.session_epoch == 2
+    assert (await store.session_status(None, None, str(user.id))).user_epoch == 2
+
+
+async def test_bump_session_epoch_usa_el_valor_de_la_base(db_session: AsyncSession) -> None:
+    """Con el ``User`` cargado y un UPDATE que no pasó por el ORM (otro corte concurrente),
+    la época que devuelve y la del objeto en memoria son las de la base, no la cargada + 1."""
+    user = User(email="epoca.concurrente@example.com", is_ephemeral=False)
+    db_session.add(user)
+    await db_session.flush()
+    assert user.session_epoch == 0
+    await db_session.execute(
+        text("UPDATE users SET session_epoch = 5 WHERE id = :id"), {"id": user.id}
+    )
+    store = InMemoryTokenStore()
+
+    assert await bump_session_epoch(db_session, store, user.id, ttl_seconds=60) == 6
+    assert user.session_epoch == 6
+    assert (await store.session_status(None, None, str(user.id))).user_epoch == 6

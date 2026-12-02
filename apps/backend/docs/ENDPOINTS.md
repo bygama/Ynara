@@ -61,7 +61,8 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     **sin** `min/max_length` a propósito: un 422 por longitud sería un oráculo de
     formato; login solo distingue 200 / 401.
   - Response 200: `TokenOut = { access_token: string, token_type: "bearer", refresh_token: string }`.
-    En `/token` (y en `/refresh`) el `refresh_token` **siempre** viene poblado.
+    En `/token` (y en `/refresh`) el `refresh_token` **siempre** viene poblado. Los dos
+    tokens llevan `sid` (la familia) y `sep` (la época de sesión de la cuenta, ADR-032 D5).
   - Response 401: credenciales inválidas. **MISMO** 401 (status + `detail` +
     `WWW-Authenticate: Bearer`) para email inexistente y para password incorrecto
     (anti-enumeración); además timing-safe (dummy hash en el camino "email
@@ -81,7 +82,7 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
   - Response 200: `TokenOut = { access_token, token_type: "bearer", refresh_token }`
     (par nuevo; el `refresh_token` siempre viene poblado).
   - **Rotación single-use con reuse-detection a nivel familia (claim `sid`)** —
-    el handler tiene 5 ramas:
+    el handler tiene 6 ramas:
     0. El `sid` del refresh ya pertenece a una familia revocada, **o** su `sub`
        tiene la marca de usuario revocado (`auth:revoked_user:<sub>`, la escribe
        `DELETE /v1/users/me`) → **401**. Las dos marcas salen de un solo `MGET`, sin
@@ -94,6 +95,11 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
        se consume. **Efecto lateral:** el refresh ahora **lee la base** en cada
        rotación; con Postgres caído responde **500** en vez de rotar (antes rotaba
        solo con Redis).
+    0-ter. **Sesión cortada** (ADR-032 D5): el claim `sep` del refresh (época de
+       sesión; sin el claim cuenta como 0) no coincide con `users.session_epoch` de
+       la fila que leyó la rama 0-bis → **401**, sin rotar ni consumir el `jti`.
+       Compara contra la base, así que corta aunque Redis esté caído. Los tokens que
+       emiten las ramas 1 y 2 llevan la época de la fila.
     1. **first-use**: el gate atómico `revoke_if_absent` (SET NX EX) gana el
        claim → mintea un par nuevo (propaga el mismo `sid`) + setea un **grace
        marker** apuntando al `jti` del sucesor → **200**.
@@ -105,8 +111,8 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
        **familia entera** (`revoke_family(sid)`, TTL = vida completa del refresh)
        → **401**.
   - Response 401: token inválido, no es `type=refresh`, expirado, usuario revocado por
-    el borrado de la cuenta (rama 0), `sub` sin fila en `users` (rama 0-bis), **o**
-    reuse fuera del grace (breach) que revoca la familia entera vía `sid` (ramas 0 y 3).
+    el borrado de la cuenta (rama 0), `sub` sin fila en `users` (rama 0-bis), época de
+    sesión vieja (rama 0-ter), **o** reuse fuera del grace (breach) que revoca la familia entera vía `sid` (ramas 0 y 3).
   - Permisos: **público** (el propio refresh token es la credencial).
 - **POST** `/v1/auth/logout` — revoca la sesión activa (blocklist Redis).
   - Request: `{ refresh_token?: string }` (opcional) + `Authorization: Bearer <access>`.
@@ -118,7 +124,9 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     vida restante del token (self-expire) — los `revoke` por `jti` individual
     quedan como compat para tokens pre-#142 sin `sid`. Un token blocklisteado, de
     una familia revocada o de un usuario revocado (cuenta borrada, ver
-    `DELETE /v1/users/me`) da 401 en `get_current_user`.
+    `DELETE /v1/users/me`) da 401 en `get_current_user`. También un access con `sep`
+    menor que la copia de la época en Redis (`auth:user_epoch:<sub>`, ADR-032 D5), que
+    se lee en el mismo `MGET`; sin copia, o con Redis caído, no se compara.
   - Response **204** No Content (sin body). **Best-effort / idempotente**: llamar
     logout dos veces es inocuo.
   - **fail-open**: si Redis está caído, la revocación se desactiva (degrada al
