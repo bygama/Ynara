@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { synthesize, transcribe, VoiceError } from "@/lib/voice";
-import { MIN_RECORDING_MS, maxRecordingMs, useVoice } from "./useVoice";
+import { MIN_RECORDING_MS, maxRecordingMs, resetVoiceBackendOff, useVoice } from "./useVoice";
 
 /**
  * Tests de la máquina de estados de la voz. El navegador se falsea en la
@@ -22,7 +22,7 @@ const synthesizeMock = vi.mocked(synthesize);
 let calls: string[] = [];
 
 class FakeRecorder {
-  static isTypeSupported = (type: string) => type === "audio/mp4";
+  static isTypeSupported: (type: string) => boolean = (type) => type === "audio/mp4";
   static last: FakeRecorder | null = null;
   static startThrows = false;
   state: "inactive" | "recording" = "inactive";
@@ -69,6 +69,8 @@ const getUserMedia = vi.fn();
 let now = 0;
 
 beforeEach(() => {
+  resetVoiceBackendOff();
+  FakeRecorder.isTypeSupported = (type: string) => type === "audio/mp4";
   calls = [];
   now = 0;
   FakeRecorder.last = null;
@@ -534,6 +536,162 @@ describe("useVoice", () => {
       unmount();
       expect(FakeAudio.last?.pause).toHaveBeenCalled();
       expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:voz");
+    });
+  });
+});
+
+describe("useVoice — bordes", () => {
+  it("dismiss (un envío escrito) cancela un pedido de permiso, y el permiso tardío no graba", async () => {
+    let grant: (stream: unknown) => void = () => {};
+    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    act(() => result.current.press());
+    act(() => result.current.dismiss());
+    expect(result.current.state.kind).toBe("idle");
+
+    await act(async () => grant({ getTracks: () => [track] }));
+    expect(result.current.state.kind).toBe("idle");
+    expect(track.stop).toHaveBeenCalled();
+    expect(FakeRecorder.last).toBeNull();
+  });
+
+  it("un AbortError que no pidió nadie se muestra (no queda trabada en transcribiendo)", async () => {
+    transcribeMock.mockRejectedValue(new DOMException("cortado", "AbortError"));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(result.current.state.kind).toBe("error"));
+  });
+
+  it("lo mismo al pedir el audio de la respuesta", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    synthesizeMock.mockRejectedValue(new DOMException("cortado", "AbortError"));
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() =>
+      expect(result.current.state).toEqual({
+        kind: "error",
+        message: "No pude reproducir la respuesta.",
+      }),
+    );
+  });
+
+  it("la transcripción apagada sigue apagada en otra pantalla de la misma pestaña", async () => {
+    transcribeMock.mockRejectedValue(
+      new VoiceError("voice_disabled", "La voz no está disponible."),
+    );
+    const first = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+    await recordOnce(first.result.current.press);
+    await waitFor(() => expect(first.result.current.supported).toBe(false));
+    first.unmount();
+
+    const second = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+    expect(second.result.current.supported).toBe(false);
+  });
+
+  it("la lectura apagada sigue apagada en otra pantalla de la misma pestaña", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    synthesizeMock.mockRejectedValue(
+      new VoiceError("voice_disabled", "La voz no está disponible."),
+    );
+    const onTranscript = vi.fn().mockResolvedValue("Respuesta.");
+    const first = renderHook(() => useVoice({ onTranscript }));
+    await recordOnce(first.result.current.press);
+    await waitFor(() => expect(synthesizeMock).toHaveBeenCalledOnce());
+    await waitFor(() => expect(first.result.current.state.kind).toBe("idle"));
+    first.unmount();
+
+    const second = renderHook(() => useVoice({ onTranscript }));
+    await recordOnce(second.result.current.press);
+    await waitFor(() => expect(onTranscript).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(second.result.current.state.kind).toBe("idle"));
+    expect(synthesizeMock).toHaveBeenCalledOnce();
+  });
+
+  it("un Escape que ya usó otro (defaultPrevented) no corta la toma", async () => {
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.press());
+    act(() => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+      event.preventDefault();
+      window.dispatchEvent(event);
+    });
+    expect(result.current.state.kind).toBe("recording");
+  });
+
+  it("la sesión de audio vuelve a auto al terminar de hablar y al desmontar", async () => {
+    const audioSession = { type: "auto" };
+    Object.defineProperty(navigator, "audioSession", { value: audioSession, configurable: true });
+    transcribeMock.mockResolvedValue("Hola");
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    const { result, unmount } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(FakeAudio.last?.src).toBe("blob:voz"));
+    expect(audioSession.type).toBe("playback");
+
+    act(() => FakeAudio.last?.onended?.());
+    expect(result.current.state.kind).toBe("idle");
+    expect(audioSession.type).toBe("auto");
+
+    await act(async () => result.current.press());
+    expect(audioSession.type).toBe("play-and-record");
+    unmount();
+    expect(audioSession.type).toBe("auto");
+  });
+
+  it("corta sola una toma webm a los 2 minutos", async () => {
+    FakeRecorder.isTypeSupported = () => true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    transcribeMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.press());
+    expect(FakeRecorder.last?.mimeType).toBe("audio/webm;codecs=opus");
+    now += 119_000;
+    act(() => vi.advanceTimersByTime(120_000 - 1));
+    expect(result.current.state.kind).toBe("recording");
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.state.kind).toBe("transcribing");
+  });
+
+  describe("al desmontar", () => {
+    it("mientras espera la respuesta del chat, no pide el audio cuando llega", async () => {
+      transcribeMock.mockResolvedValue("Hola");
+      let answer: (reply: string) => void = () => {};
+      const onTranscript = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
+      const { result, unmount } = renderHook(() => useVoice({ onTranscript }));
+
+      await recordOnce(result.current.press);
+      await waitFor(() => expect(result.current.state.kind).toBe("waiting"));
+      unmount();
+      await act(async () => answer("Respuesta."));
+      expect(synthesizeMock).not.toHaveBeenCalled();
+    });
+
+    it("con el audio de la respuesta pedido, corta el pedido", async () => {
+      transcribeMock.mockResolvedValue("Hola");
+      let signal: AbortSignal | undefined;
+      synthesizeMock.mockImplementation((_text, s) => {
+        signal = s;
+        return new Promise(() => {});
+      });
+      const { result, unmount } = renderHook(() =>
+        useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+      );
+
+      await recordOnce(result.current.press);
+      await waitFor(() => expect(synthesizeMock).toHaveBeenCalled());
+      unmount();
+      expect(signal?.aborted).toBe(true);
     });
   });
 });
