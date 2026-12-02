@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type AuthSession,
-  inviteErrorMessage,
   type LoginResult,
   logIn,
   SIGNUP_LOGIN_FAILED_COPY,
@@ -75,7 +74,7 @@ function SignupForm({
 
   const form = useForm<SignupValues>({
     resolver: zodResolver(SignupRequestSchema),
-    defaultValues: { email: "", password: "", inviteCode: "" },
+    defaultValues: { email: "", password: "" },
     mode: "onSubmit",
   });
 
@@ -104,16 +103,10 @@ function SignupForm({
       next();
     },
     onError: (error, values) => {
-      // La cuenta ya existe (el login de después falló): reintentar el alta daría 409
-      // o `invite_exhausted`, así que se pasa al login con el email ya cargado.
+      // La cuenta ya existe (el login de después falló): reintentar el alta daría 409,
+      // así que se pasa al login con el email ya cargado.
       if (error instanceof SignupLoginError) {
         onAccountCreated(values.email);
-        return;
-      }
-      // Beta cerrada: el 403 del código de invitación va a su propio campo.
-      const inviteMessage = inviteErrorMessage(error);
-      if (inviteMessage) {
-        form.setError("inviteCode", { message: inviteMessage });
         return;
       }
       bindServerError(error, form.setError);
@@ -171,16 +164,6 @@ function SignupForm({
           placeholder="Mínimo 8 caracteres"
           error={form.formState.errors.password?.message}
           {...form.register("password")}
-        />
-        <TextField
-          label="CÓDIGO DE INVITACIÓN"
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          placeholder="El que te pasaron con la invitación"
-          hint="Ynara está en beta cerrada: para crear la cuenta necesitás un código."
-          error={form.formState.errors.inviteCode?.message}
-          {...form.register("inviteCode")}
         />
       </form>
 
@@ -363,7 +346,9 @@ function AuthModeSwitchLink({ mode, onChange }: { mode: AuthMode; onChange: () =
  * El backend real responde FastAPI-style: el 409 de `/register` (email ya
  * registrado) y el 401 uniforme de `/token` traen `{ detail: string }` sin
  * `field`, así que caen al fallback a `password` — que es justamente lo que
- * queremos para no enumerar cuentas.
+ * queremos para no enumerar cuentas. Un `detail` que no es texto (por ejemplo el 403
+ * `{ code, message }` del registro por invitación, si el backend lo prende) usa su
+ * `message` o un texto genérico: nunca se pasa un objeto como mensaje.
  */
 type SetErrorFn = (name: "email" | "password", value: { message: string }) => void;
 
@@ -375,12 +360,23 @@ function bindServerError(error: unknown, setError: SetErrorFn): void {
     return;
   }
   const body = error.body as Partial<ApiErrorBody> | null;
+  const detail = detailMessage(body?.detail);
   if (body && typeof body === "object" && "field" in body && body.field) {
     const field = body.field === "email" ? "email" : "password";
-    setError(field, { message: body.detail ?? "Revisá este campo." });
+    setError(field, { message: detail ?? "Revisá este campo." });
     return;
   }
   setError("password", {
-    message: body?.detail ?? "No pudimos validar tus datos. Reintentá.",
+    message: detail ?? "No pudimos validar tus datos. Reintentá.",
   });
+}
+
+/** El `detail` del backend como texto: el string tal cual o el `message` de un objeto. */
+function detailMessage(detail: unknown): string | undefined {
+  if (typeof detail === "string") return detail;
+  if (detail && typeof detail === "object" && "message" in detail) {
+    const { message } = detail as { message: unknown };
+    if (typeof message === "string") return message;
+  }
+  return undefined;
 }
