@@ -6,6 +6,7 @@ Las claves de Google se simulan con un par RSA generado en el test y un JWKS ser
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -217,7 +218,11 @@ async def test_hs256_firmado_con_la_clave_publica_es_invalido() -> None:
         await verifier.verify(token)
 
 
-@pytest.mark.parametrize("credential", ["", "no-es-un-jwt", "a.b.c", "x" * 9000])
+@pytest.mark.parametrize(
+    "credential",
+    ["", "no-es-un-jwt", "a.b.c", "x" * 9000, "\ud800.a.b", "ñ.a.b"],
+    ids=["vacio", "sin-puntos", "segmentos-basura", "largo", "surrogate", "no-ascii"],
+)
 async def test_basura_es_invalida(credential: str) -> None:
     verifier = _verifier(_Google([_jwk(KEY_A, "kid-a")]))
     with pytest.raises(InvalidGoogleTokenError):
@@ -301,6 +306,43 @@ async def test_kid_nuevo_con_la_bajada_caida_es_503() -> None:
     clock.now += 61
     with pytest.raises(GoogleKeysUnavailableError):
         await verifier.verify(_token(key=KEY_B, kid="kid-b"))
+    # Dentro del mismo minuto no se vuelve a intentar, pero sigue siendo un 503.
+    clock.now += 10
+    with pytest.raises(GoogleKeysUnavailableError):
+        await verifier.verify(_token(key=KEY_B, kid="kid-b"))
+    assert google.calls == 2
+    # Cuando Google vuelve, un kid que no está es un token inválido.
+    google.fail = False
+    clock.now += 61
+    with pytest.raises(InvalidGoogleTokenError):
+        await verifier.verify(_token(key=KEY_B, kid="kid-b"))
+    assert google.calls == 3
+
+
+async def test_una_clave_con_campos_raros_se_descarta_sola() -> None:
+    google = _Google([{**_jwk(KEY_B, "kid-b"), "n": 12345}, _jwk(KEY_A, "kid-a")])
+    verifier = _verifier(google)
+    assert await verifier.verify(_token())
+    with pytest.raises(InvalidGoogleTokenError):
+        await verifier.verify(_token(key=KEY_B, kid="kid-b"))
+
+
+async def test_pedidos_simultaneos_bajan_las_claves_una_sola_vez() -> None:
+    calls = 0
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.05)
+        return httpx.Response(200, json={"keys": [_jwk(KEY_A, "kid-a")]})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    verifier = GoogleIdTokenVerifier(CLIENT_ID, http, monotonic=_Clock())
+
+    results = await asyncio.gather(*(verifier.verify(_token(jti=f"j{i}")) for i in range(10)))
+
+    assert len(results) == 10
+    assert calls == 1
 
 
 async def test_jwks_sin_claves_usables_es_503() -> None:

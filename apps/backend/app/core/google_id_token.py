@@ -27,7 +27,11 @@ Claves de Google (``https://www.googleapis.com/oauth2/v3/certs``):
 
 Errores: ``InvalidGoogleTokenError`` (el endpoint responde un 401 uniforme) y
 ``GoogleKeysUnavailableError`` (503): no hay ninguna clave con la que verificar, porque
-nunca se pudieron bajar o porque el ``kid`` es nuevo y la bajada falló.
+nunca se pudieron bajar o porque el ``kid`` es nuevo y la última bajada falló (también
+si en ese minuto no toca volver a intentar).
+
+Quien marca el token como usado (``TokenStore.claim_google_token``) tiene que guardar la
+marca hasta ``exp + CLOCK_SKEW_SECONDS``: el verificador acepta tokens hasta ese momento.
 
 Regla #4: ni el token ni sus claims (mail incluido) van a logs ni a mensajes de error; el
 detalle de PyJWT queda solo en ``__cause__``.
@@ -124,7 +128,8 @@ def _parse_keys(body: object) -> dict[str, jwt.PyJWK]:
             continue
         try:
             keys[kid] = jwt.PyJWK(raw, algorithm="RS256")
-        except jwt.PyJWTError:
+        except (jwt.PyJWTError, TypeError, ValueError, KeyError):
+            # Una clave con campos de tipo raro se descarta sola, sin tirar el resto.
             continue
     return keys
 
@@ -168,6 +173,8 @@ class GoogleIdTokenVerifier:
         self._keys: dict[str, jwt.PyJWK] = {}
         self._expires_at = 0.0
         self._last_fetch: float | None = None
+        # Si la última bajada falló: un kid nuevo es 503 hasta que una bajada salga bien.
+        self._last_fetch_ok = False
         self._lock = asyncio.Lock()
 
     async def aclose(self) -> None:
@@ -180,7 +187,9 @@ class GoogleIdTokenVerifier:
             InvalidGoogleTokenError: el token no es válido.
             GoogleKeysUnavailableError: no hay clave con la que verificarlo.
         """
-        if not credential or len(credential) > _MAX_CREDENTIAL:
+        # Un JWT es siempre ASCII; sin este corte, un surrogate suelto rompe la decodificación
+        # del header con un UnicodeEncodeError (un 500) en vez de un 401.
+        if not credential or len(credential) > _MAX_CREDENTIAL or not credential.isascii():
             raise InvalidGoogleTokenError
         try:
             header = jwt.get_unverified_header(credential)
@@ -233,30 +242,32 @@ class GoogleIdTokenVerifier:
             now = self._monotonic()
             if key is not None and now < self._expires_at:
                 return key
-            fetched: bool | None = None
             if self._last_fetch is None or now - self._last_fetch >= KEYS_REFETCH_MIN_INTERVAL_S:
-                fetched = await self._refresh()
+                await self._refresh()
             key = self._keys.get(kid)
             if key is not None:
                 # Recién bajada, o vencida pero la bajada falló o no tocaba: sirve igual.
                 return key
-            if not self._keys or fetched is False:
+            # Sin claves, o con la última bajada fallida (en este pedido o en uno anterior
+            # del mismo minuto): no se sabe si el kid es de Google, así que 503 y no 401.
+            if not self._keys or not self._last_fetch_ok:
                 raise GoogleKeysUnavailableError
             raise InvalidGoogleTokenError
 
-    async def _refresh(self) -> bool:
-        """Baja las claves. ``True`` si las reemplazó; si falla, quedan las anteriores."""
+    async def _refresh(self) -> None:
+        """Baja las claves y anota si salió bien; si falla, quedan las anteriores."""
         self._last_fetch = self._monotonic()
+        self._last_fetch_ok = False
         try:
             response = await self._http.get(GOOGLE_CERTS_URL, timeout=KEYS_FETCH_TIMEOUT_S)
             response.raise_for_status()
             keys = _parse_keys(response.json())
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("google_id_token: no se bajaron las claves: %s", type(exc).__name__)
-            return False
+            return
         if not keys:
             logger.warning("google_id_token: la respuesta de claves no trajo ninguna usable")
-            return False
+            return
         self._keys = keys
         self._expires_at = self._monotonic() + keys_max_age(response.headers.get("cache-control"))
-        return True
+        self._last_fetch_ok = True
