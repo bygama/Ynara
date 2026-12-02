@@ -96,6 +96,13 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     del `jti` o la época falla cerrado) o se agotaron los reintentos por un choque de
     único entre dos altas simultáneas.
   - Ignora `AUTH_INVITE_REQUIRED`: la entrada con Google no pide código.
+  - El token se marca como usado antes de resolver la cuenta: después de un 409 o un 503,
+    el cliente tiene que pedirle a Google una credencial nueva para reintentar.
+  - Límite aceptado: el mail se compara normalizado (`strip().lower()`), sin canonicalizar
+    las variantes de Gmail (puntos, `+etiqueta`, `googlemail.com`). Quien se registró con
+    una variante distinta de la que devuelve Google termina con una cuenta nueva.
+  - Límite aceptado: el rate-limit por IP cuenta también los ingresos que salen bien, así
+    que muchas personas detrás de la misma IP (un aula con NAT) pueden ver un 429.
 - **GET** `/v1/auth/me` — devuelve la identidad autenticada.
   - Request: ninguno (el `user_id` sale del JWT, `CurrentUser`).
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` /
