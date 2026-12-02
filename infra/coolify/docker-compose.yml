@@ -1,7 +1,8 @@
 # docker-compose del backend para Coolify (VPS de Hostinger, detrás de Traefik).
 #
 # Es el mismo stack que infra/docker/docker-compose.yml (api, worker, beat y
-# redis), adaptado a cómo despliega Coolify:
+# redis) más Postgres 16 con pgvector en el mismo VPS, en vez de Supabase
+# (ADR-033), adaptado a cómo despliega Coolify:
 # - La imagen se compila desde el repo (`build:`), no se baja de un registry.
 # - Sin cloudflared: Traefik de Coolify termina el TLS y enruta por la red
 #   interna al puerto 8080 de `api`. Nada publica puertos en el host
@@ -26,10 +27,11 @@ services:
     restart: unless-stopped
     environment: &backend-env
       ENVIRONMENT: production
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL requerido}
+      # Postgres y Redis viven en este mismo compose: las URLs se arman con las
+      # pass del panel, así no hay que escribirlas dos veces. Las dos pass van
+      # en hexadecimal, porque quedan dentro de una URL.
+      DATABASE_URL: postgresql://ynara:${POSTGRES_PASSWORD}@postgres:5432/ynara
       DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
-      # Redis vive en este mismo compose: las URLs se arman con la pass del
-      # panel, así no hay que escribirla dos veces (SEC-001).
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -62,6 +64,8 @@ services:
       VOICE_ELEVENLABS_API_KEY: ${VOICE_ELEVENLABS_API_KEY:-}
       VOICE_ELEVENLABS_VOICE_ID: ${VOICE_ELEVENLABS_VOICE_ID:-}
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     expose:
@@ -83,6 +87,8 @@ services:
       --loglevel=info --concurrency=${CELERY_CONCURRENCY:-2}
     environment: *backend-env
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
@@ -106,6 +112,8 @@ services:
       --loglevel=info --schedule /app/celerybeat/celerybeat-schedule
     environment: *backend-env
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     # La imagen trae un HEALTHCHECK que le pega a :8080, y beat no sirve HTTP.
@@ -113,6 +121,29 @@ services:
       disable: true
     volumes:
       - celerybeat-data:/app/celerybeat
+
+  postgres:
+    # Postgres 16 con pgvector, la misma imagen que el CI. Solo en la red
+    # interna del recurso: sin `ports`. El usuario `ynara` es superusuario de su
+    # instancia, así la migración inicial crea las extensiones vector y pgcrypto.
+    # La pass se fija ANTES del primer deploy: initdb corre solo con el volumen
+    # vacío, y después cambiarla en el panel no cambia la de la base.
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ynara
+      POSTGRES_DB: ynara
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerido}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ynara -d ynara"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   redis:
     image: redis:7-alpine
@@ -134,5 +165,6 @@ services:
       start_period: 5s
 
 volumes:
+  postgres-data:
   redis-data:
   celerybeat-data:
