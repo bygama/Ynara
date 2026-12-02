@@ -20,9 +20,12 @@ export const VOICE_MAX_AUDIO_BYTES = 2 * 1024 * 1024;
  */
 export const VOICE_MAX_SPEECH_CHARS = 2000;
 /**
- * Plazo de cada pedido de voz. Un poco más que `VOICE_REQUEST_DEADLINE_S` del
- * backend (60 s): si la red se cuelga, la voz sale con error y no queda
- * trabada en "transcribiendo".
+ * Plazo de cada pedido de voz hasta que llega la respuesta (los headers, con el
+ * refresco de sesión incluido). Un poco más que `VOICE_REQUEST_DEADLINE_S` del
+ * backend (60 s), que también corta ahí: si la red se cuelga, la voz sale con
+ * error y no queda trabada en "transcribiendo". La descarga del cuerpo no tiene
+ * plazo (el audio de una lectura larga en una red lenta ya está cobrado); la
+ * corta quien llama, con su `signal`.
  */
 export const VOICE_REQUEST_TIMEOUT_MS = 70_000;
 
@@ -90,25 +93,41 @@ const GENERIC_MESSAGE = "No pude usar la voz. Probá de nuevo o escribime.";
 const TIMEOUT_MESSAGE = "La voz tardó demasiado en responder, probá de nuevo.";
 
 /**
- * `signal` (el corte de quien llama) más un plazo. `AbortSignal.any` no existe
- * en Safari < 17.4: ahí se combinan a mano.
+ * Un pedido con plazo: `signal` corta si corta quien llama o si vence el plazo.
+ * Se arma con un `AbortController` propio, sin `AbortSignal.any` ni
+ * `AbortSignal.timeout` (Safari < 17.4 no tiene el primero), y el timeout se
+ * decide por `timedOut()`, no por el nombre del error: cada motor rechaza el
+ * fetch abortado a su manera.
  */
-function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
-  const timeout = AbortSignal.timeout(ms);
-  if (!signal) return timeout;
-  if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
-  const controller = new AbortController();
-  const abort = (source: AbortSignal) => () => controller.abort(source.reason);
-  signal.addEventListener("abort", abort(signal), { once: true });
-  timeout.addEventListener("abort", abort(timeout), { once: true });
-  return controller.signal;
-}
+type Deadline = {
+  signal: AbortSignal;
+  /** Venció el plazo (y no fue quien llama el que cortó antes). */
+  timedOut: () => boolean;
+  /** Llegó la respuesta: el plazo deja de correr; el corte de quien llama sigue. */
+  stopTimer: () => void;
+  /** Terminó el pedido: suelta el listener sobre la señal de quien llama. */
+  dispose: () => void;
+};
 
-/** Un fetch que venció el plazo sale como `TimeoutError`; uno cortado, como `AbortError`. */
-function timeoutAsVoiceError(error: unknown): unknown {
-  return error instanceof DOMException && error.name === "TimeoutError"
-    ? new VoiceError("voice_timeout", TIMEOUT_MESSAGE)
-    : error;
+function deadline(signal: AbortSignal | undefined, ms: number): Deadline {
+  const controller = new AbortController();
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort(new DOMException("La voz tardó demasiado.", "TimeoutError"));
+  }, ms);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    stopTimer: () => clearTimeout(timer),
+    dispose: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
 }
 const RATE_LIMIT_MESSAGE = "Fueron muchos pedidos de voz seguidos. Esperá un momento.";
 
@@ -184,17 +203,22 @@ export async function transcribe(audio: Blob, signal?: AbortSignal): Promise<str
   }
   let response: Response;
   let body: unknown;
+  const limit = deadline(signal, VOICE_REQUEST_TIMEOUT_MS);
   try {
     response = await authedFetch("/v1/voice/transcriptions", {
       method: "POST",
       headers: { "Content-Type": contentType, Accept: "application/json" },
       body: audio,
-      signal: withTimeout(signal, VOICE_REQUEST_TIMEOUT_MS),
+      signal: limit.signal,
     });
+    limit.stopTimer();
     if (!response.ok) throw await voiceErrorFrom(response);
     body = await response.json().catch(() => null);
   } catch (error) {
-    throw timeoutAsVoiceError(error);
+    if (limit.timedOut()) throw new VoiceError("voice_timeout", TIMEOUT_MESSAGE);
+    throw error;
+  } finally {
+    limit.dispose();
   }
   const text = body && typeof body === "object" && "text" in body ? body.text : null;
   if (typeof text !== "string") {
@@ -211,17 +235,23 @@ export async function transcribe(audio: Blob, signal?: AbortSignal): Promise<str
 export async function synthesize(text: string, signal?: AbortSignal): Promise<Blob> {
   let response: Response;
   let audio: Blob;
+  const limit = deadline(signal, VOICE_REQUEST_TIMEOUT_MS);
   try {
     response = await authedFetch("/v1/voice/speech", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
       body: JSON.stringify({ text }),
-      signal: withTimeout(signal, VOICE_REQUEST_TIMEOUT_MS),
+      signal: limit.signal,
     });
+    // El plazo es hasta la respuesta: la descarga del audio no se corta por tiempo.
+    limit.stopTimer();
     if (!response.ok) throw await voiceErrorFrom(response);
     audio = await response.blob();
   } catch (error) {
-    throw timeoutAsVoiceError(error);
+    if (limit.timedOut()) throw new VoiceError("voice_timeout", TIMEOUT_MESSAGE);
+    throw error;
+  } finally {
+    limit.dispose();
   }
   if (audio.size === 0) {
     throw new VoiceError("voice_error", GENERIC_MESSAGE, response.status);

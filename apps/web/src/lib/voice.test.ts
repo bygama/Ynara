@@ -148,23 +148,113 @@ describe("sesión y timeout", () => {
     expect(notifyUnauthorized).toHaveBeenCalledOnce();
   });
 
-  it("le pone un tope de tiempo a cada pedido", async () => {
-    const timeout = vi.spyOn(AbortSignal, "timeout");
-    stubFetch(json({ text: "Hola" }));
+  /**
+   * Un fetch que cuelga hasta que lo cortan y rechaza con un `AbortError`
+   * genérico, como algunos motores (Safari sin `AbortSignal.any`), sin el
+   * `TimeoutError` del motivo.
+   */
+  function hangingFetch() {
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init.signal;
+          const fail = () => reject(new DOMException("cortado", "AbortError"));
+          if (signal?.aborted) fail();
+          else signal?.addEventListener("abort", fail, { once: true });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
 
-    await transcribe(audio(), new AbortController().signal);
-    expect(timeout).toHaveBeenCalledWith(VOICE_REQUEST_TIMEOUT_MS);
+  /** Corre `run` con los timers falsos, y la deja colgando hasta avanzar el reloj. */
+  async function withFakeClock(run: () => Promise<void>) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("vence a los 70 s aunque el motor no diga TimeoutError", async () => {
+    await withFakeClock(async () => {
+      const fetchMock = hangingFetch();
+      const pending = transcribe(audio());
+      const outcome = pending.then(
+        () => "resolvió",
+        (error: unknown) => error,
+      );
+
+      await vi.advanceTimersByTimeAsync(VOICE_REQUEST_TIMEOUT_MS - 1);
+      const signal = (fetchMock.mock.calls[0]?.[1] as RequestInit).signal;
+      // La señal del plazo es la que llega al fetch.
+      expect(signal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal?.aborted).toBe(true);
+      expect(await outcome).toMatchObject({ code: "voice_timeout" });
+    });
   });
 
-  it("si el pedido se pasa del tope, lo dice como error de voz", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("tarde", "TimeoutError")));
-    await expect(transcribe(audio())).rejects.toMatchObject({ code: "voice_timeout" });
-    await expect(synthesize("Hola")).rejects.toMatchObject({ code: "voice_timeout" });
+  it("el corte de quien llama sigue cortando y no se disfraza de timeout", async () => {
+    hangingFetch();
+    const controller = new AbortController();
+    const pending = synthesize("Hola", controller.signal);
+
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("un corte del usuario no se disfraza de timeout", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("corte", "AbortError")));
-    await expect(transcribe(audio())).rejects.toMatchObject({ name: "AbortError" });
+  it("una señal que ya llega cortada corta el pedido al instante", async () => {
+    const fetchMock = hangingFetch();
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(transcribe(audio(), controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal?.aborted).toBe(true);
+  });
+
+  it("no depende de AbortSignal.any ni de AbortSignal.timeout (Safari < 17.4)", async () => {
+    const { any, timeout } = AbortSignal;
+    Object.assign(AbortSignal, { any: undefined, timeout: undefined });
+    try {
+      await withFakeClock(async () => {
+        hangingFetch();
+        const late = transcribe(audio(), new AbortController().signal).catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(VOICE_REQUEST_TIMEOUT_MS);
+        expect(await late).toMatchObject({ code: "voice_timeout" });
+
+        const controller = new AbortController();
+        const cut = transcribe(audio(), controller.signal).catch((e: unknown) => e);
+        controller.abort();
+        expect(await cut).toMatchObject({ name: "AbortError" });
+      });
+    } finally {
+      Object.assign(AbortSignal, { any, timeout });
+    }
+  });
+
+  it("el plazo es hasta la respuesta: la descarga del audio no se corta por tiempo", async () => {
+    await withFakeClock(async () => {
+      let deliver: (audio: Blob) => void = () => {};
+      const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
+        ok: true,
+        status: 200,
+        blob: () => new Promise<Blob>((resolve) => (deliver = resolve)),
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const pending = synthesize("Una respuesta larga.");
+      await vi.advanceTimersByTimeAsync(VOICE_REQUEST_TIMEOUT_MS * 2);
+      const signal = (fetchMock.mock.calls[0]?.[1] as RequestInit).signal;
+      expect(signal?.aborted).toBe(false);
+
+      deliver(new Blob(["mp3"], { type: "audio/mpeg" }));
+      await expect(pending).resolves.toMatchObject({ size: 3 });
+    });
   });
 });
 
