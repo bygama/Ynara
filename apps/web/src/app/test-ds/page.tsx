@@ -25,6 +25,7 @@ const COLOR_TOKENS = [
   { name: "bg-soft", value: "var(--color-bg-soft)" },
   { name: "border", value: "var(--color-border)" },
   { name: "border-strong", value: "var(--color-border-strong)" },
+  { name: "accent-text", value: "var(--color-accent-text)" },
 ] as const;
 
 /* Gradientes que sobreviven en v4: el azul de acento del sandbox (§3.4). El
