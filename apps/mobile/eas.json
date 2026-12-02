@@ -12,13 +12,19 @@
     "preview": {
       "distribution": "internal",
       "channel": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.ynara.app"
+      },
       "ios": {
         "simulator": false
       }
     },
     "production": {
       "channel": "production",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.ynara.app"
+      }
     }
   },
   "submit": {
