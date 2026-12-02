@@ -33,7 +33,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 014 | Motor de serving local = Ollama/GGUF en 16 GB (vLLM reservado para 24 GB+) | Reemplazado por ADR-028 |
 | 015 | Librería JWT = PyJWT (sale python-jose); bcrypt directo (sale passlib) | Aceptado |
 | 016 | Código compartido web/mobile vía packages/core (ex-ADR-012) | Aceptado |
-| 017 | App de administración interna (apps/admin): observabilidad y control plane | Aceptado — enmendado por ADR-028 (soberanía, telemetría de GPU, D7) |
+| 017 | App de administración interna (apps/admin): observabilidad y control plane | Aceptado — enmendado por ADR-028 (soberanía, telemetría de GPU, D7) y por ADR-032 (códigos de recuperación) |
 | 018 | Playground de modelos en el panel admin (control plane, fase 1) | Aceptado — enmendado por ADR-028 (serving real por API) |
 | 019 | Playground agente observado (tool-loop sin efectos) — refina ADR-018 | Aceptado — enmendado por ADR-028 (serving real por API, alias `agente`) |
 | 020 | Circuit breaker per-proceso — cota de despliegue 1-2 workers | Aceptado — enmendado por ADR-028 (premisa de la GPU única) |
@@ -48,7 +48,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
-| 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Propuesto |
+| 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file

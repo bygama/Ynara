@@ -2,7 +2,11 @@
 
 ## Estado
 
-Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (soberanía, telemetría de GPU y control plane de D7)
+Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (soberanía, telemetría de GPU y control plane de D7) y **por [ADR-032](./ADR-032-ingreso-con-google-y-recuperacion.md)** (D4, códigos de recuperación de contraseña)
+
+> ADR-032 suma una escritura del panel: generar un código de recuperación para una cuenta
+> identificada por su mail. El admin escribe ese mail y se entera de si tiene cuenta; el
+> código y el mail no van a `admin_audit`.
 
 > La frontera de soberanía pasa a la regla #4 partida de `AGENTS.md`: el dato del
 > usuario sale solo hacia los proveedores de IA aprobados (4b) y nunca a logs
