@@ -12,8 +12,19 @@ import { env } from "@/lib/env";
 
 /** Tope del backend para un audio (`VOICE_MAX_AUDIO_BYTES`, 2 MiB). */
 export const VOICE_MAX_AUDIO_BYTES = 2 * 1024 * 1024;
-/** Tope del backend para un texto a leer (`VOICE_MAX_SPEECH_CHARS`, 2000). */
+/**
+ * Tope de un texto a leer. Espejo del default de `VOICE_MAX_SPEECH_CHARS` del
+ * backend (`apps/backend/app/core/config.py`, configurable de 1 a 4096): si se
+ * baja allá, hay que bajarlo acá, o los textos largos vuelven con 422
+ * `speech_too_long` y la respuesta no se lee.
+ */
 export const VOICE_MAX_SPEECH_CHARS = 2000;
+/**
+ * Plazo de cada pedido de voz. Un poco más que `VOICE_REQUEST_DEADLINE_S` del
+ * backend (60 s): si la red se cuelga, la voz sale con error y no queda
+ * trabada en "transcribiendo".
+ */
+export const VOICE_REQUEST_TIMEOUT_MS = 70_000;
 
 /**
  * Formatos que se le piden a `MediaRecorder`, en orden de preferencia. Todos
@@ -76,6 +87,29 @@ export class VoiceError extends Error {
 }
 
 const GENERIC_MESSAGE = "No pude usar la voz. Probá de nuevo o escribime.";
+const TIMEOUT_MESSAGE = "La voz tardó demasiado en responder, probá de nuevo.";
+
+/**
+ * `signal` (el corte de quien llama) más un plazo. `AbortSignal.any` no existe
+ * en Safari < 17.4: ahí se combinan a mano.
+ */
+function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  if (!signal) return timeout;
+  if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
+  const controller = new AbortController();
+  const abort = (source: AbortSignal) => () => controller.abort(source.reason);
+  signal.addEventListener("abort", abort(signal), { once: true });
+  timeout.addEventListener("abort", abort(timeout), { once: true });
+  return controller.signal;
+}
+
+/** Un fetch que venció el plazo sale como `TimeoutError`; uno cortado, como `AbortError`. */
+function timeoutAsVoiceError(error: unknown): unknown {
+  return error instanceof DOMException && error.name === "TimeoutError"
+    ? new VoiceError("voice_timeout", TIMEOUT_MESSAGE)
+    : error;
+}
 const RATE_LIMIT_MESSAGE = "Fueron muchos pedidos de voz seguidos. Esperá un momento.";
 
 /**
@@ -148,14 +182,20 @@ export async function transcribe(audio: Blob, signal?: AbortSignal): Promise<str
       "El audio es demasiado largo. Probá con algo más corto.",
     );
   }
-  const response = await authedFetch("/v1/voice/transcriptions", {
-    method: "POST",
-    headers: { "Content-Type": contentType, Accept: "application/json" },
-    body: audio,
-    signal,
-  });
-  if (!response.ok) throw await voiceErrorFrom(response);
-  const body: unknown = await response.json().catch(() => null);
+  let response: Response;
+  let body: unknown;
+  try {
+    response = await authedFetch("/v1/voice/transcriptions", {
+      method: "POST",
+      headers: { "Content-Type": contentType, Accept: "application/json" },
+      body: audio,
+      signal: withTimeout(signal, VOICE_REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) throw await voiceErrorFrom(response);
+    body = await response.json().catch(() => null);
+  } catch (error) {
+    throw timeoutAsVoiceError(error);
+  }
   const text = body && typeof body === "object" && "text" in body ? body.text : null;
   if (typeof text !== "string") {
     throw new VoiceError("voice_error", GENERIC_MESSAGE, response.status);
@@ -169,14 +209,20 @@ export async function transcribe(audio: Blob, signal?: AbortSignal): Promise<str
  * suena igual en todos los navegadores, Safari de iOS incluido.
  */
 export async function synthesize(text: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await authedFetch("/v1/voice/speech", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify({ text }),
-    signal,
-  });
-  if (!response.ok) throw await voiceErrorFrom(response);
-  const audio = await response.blob();
+  let response: Response;
+  let audio: Blob;
+  try {
+    response = await authedFetch("/v1/voice/speech", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify({ text }),
+      signal: withTimeout(signal, VOICE_REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) throw await voiceErrorFrom(response);
+    audio = await response.blob();
+  } catch (error) {
+    throw timeoutAsVoiceError(error);
+  }
   if (audio.size === 0) {
     throw new VoiceError("voice_error", GENERIC_MESSAGE, response.status);
   }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { notifyUnauthorized, tryRefreshSession } from "@/lib/api";
 import {
   pickRecordingType,
   speakableText,
@@ -6,9 +7,16 @@ import {
   transcribe,
   uploadContentType,
   VOICE_MAX_AUDIO_BYTES,
+  VOICE_REQUEST_TIMEOUT_MS,
   VoiceError,
   voiceErrorFrom,
 } from "./voice";
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  tryRefreshSession: vi.fn(),
+  notifyUnauthorized: vi.fn(),
+}));
 
 /** Lo mismo que hace `vitest.setup`: el fetch se mockea en la frontera. */
 function stubFetch(...responses: Response[]) {
@@ -26,6 +34,9 @@ const json = (body: unknown, status = 200) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.mocked(tryRefreshSession).mockReset();
+  vi.mocked(notifyUnauthorized).mockReset();
 });
 
 describe("pickRecordingType", () => {
@@ -112,6 +123,48 @@ describe("transcribe", () => {
       code: "voice_disabled",
       message: "La voz no está disponible.",
     });
+  });
+});
+
+describe("sesión y timeout", () => {
+  const audio = () => new Blob(["a"], { type: "audio/mp4" });
+
+  it("con un 401 refresca la sesión y reintenta con el token nuevo", async () => {
+    vi.mocked(tryRefreshSession).mockResolvedValue("token-nuevo");
+    const fetchMock = stubFetch(json({ detail: "expirado" }, 401), json({ text: "Hola" }));
+
+    await expect(transcribe(audio())).resolves.toBe("Hola");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const retry = fetchMock.mock.calls[1]?.[1] as RequestInit;
+    expect(new Headers(retry.headers).get("Authorization")).toBe("Bearer token-nuevo");
+    expect(notifyUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("si el refresco no alcanza, avisa que la sesión venció", async () => {
+    vi.mocked(tryRefreshSession).mockResolvedValue(null);
+    stubFetch(json({ detail: "expirado" }, 401));
+
+    await expect(synthesize("Hola")).rejects.toMatchObject({ status: 401 });
+    expect(notifyUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it("le pone un tope de tiempo a cada pedido", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    stubFetch(json({ text: "Hola" }));
+
+    await transcribe(audio(), new AbortController().signal);
+    expect(timeout).toHaveBeenCalledWith(VOICE_REQUEST_TIMEOUT_MS);
+  });
+
+  it("si el pedido se pasa del tope, lo dice como error de voz", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("tarde", "TimeoutError")));
+    await expect(transcribe(audio())).rejects.toMatchObject({ code: "voice_timeout" });
+    await expect(synthesize("Hola")).rejects.toMatchObject({ code: "voice_timeout" });
+  });
+
+  it("un corte del usuario no se disfraza de timeout", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("corte", "AbortError")));
+    await expect(transcribe(audio())).rejects.toMatchObject({ name: "AbortError" });
   });
 });
 
