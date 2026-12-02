@@ -67,10 +67,41 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     `WWW-Authenticate: Bearer`) para email inexistente y para password incorrecto
     (anti-enumeración); además timing-safe (dummy hash en el camino "email
     inexistente"). **NUNCA** un 404.
+- **POST** `/v1/auth/google` — entra con una cuenta de Google (ADR-032 D1 y D2).
+  - Sin `GOOGLE_CLIENT_ID` configurado responde **404** (la ruta no existe para el cliente).
+  - Request: `GoogleSignInRequest = { credential: string (1..8192) }`, el ID token que
+    devuelve Google Identity Services. `extra: forbid`; el 422 no devuelve el token.
+  - El token se verifica en el backend (`app/core/google_id_token.py`): firma RS256
+    contra las claves públicas de Google (cache según `Cache-Control`, refetch como
+    mucho una vez por minuto), `aud` igual al Client ID, `iss` de Google,
+    `email_verified` en `true` y `exp`/`iat` con 60 s de margen. Cada token sirve una
+    sola vez: su `jti` (hasheado) se marca en Redis con `SET NX` hasta que vence.
+  - Orden: rate-limit (429) → verificación (401 / 503) → marca del `jti` (401 si ya se
+    usó, 503 si Redis no responde) → resolución de la cuenta:
+    1. Hay un usuario con ese `google_sub` → entra.
+    2. Hay un usuario con ese email: si ya tiene otro `google_sub`, **409**
+       `google_account_conflict`. Si es admin, o Google no responde por ese mail (solo
+       `gmail.com` / `googlemail.com`, o cuentas de Workspace con `hd`), **409**
+       `google_link_requires_password`. Si no, **se une**: guarda el `google_sub`,
+       borra la contraseña y los tokens de dispositivo y sube la época de sesión (se
+       cortan las sesiones abiertas). La respuesta trae `account_linked: true`.
+    3. No hay usuario → crea uno sin contraseña.
+  - Response 200: `GoogleTokenOut = { access_token, token_type: "bearer", refresh_token, account_linked: bool }`,
+    con `sid` y `sep` como `/token`.
+  - Response 401: token inválido, vencido, de otra app o ya usado. **Mismo** 401 para
+    todos los casos, con `WWW-Authenticate: Bearer`.
+  - Response 409: `{ "detail": { "code", "message" } }` con los dos `code` de arriba;
+    el cliente elige el copy por `code`.
+  - Response 503: no hay claves de Google para verificar, Redis no responde (la marca
+    del `jti` o la época falla cerrado) o se agotaron los reintentos por un choque de
+    único entre dos altas simultáneas.
+  - Ignora `AUTH_INVITE_REQUIRED`: la entrada con Google no pide código.
 - **GET** `/v1/auth/me` — devuelve la identidad autenticada.
   - Request: ninguno (el `user_id` sale del JWT, `CurrentUser`).
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` /
-    timestamps; **nunca** `password_hash` — no es campo del schema).
+    timestamps; **nunca** `password_hash` — no es campo del schema). Trae además
+    `has_password` y `has_google` (cómo entra la cuenta, ADR-032 D3), sin exponer el
+    hash ni el `google_sub`.
   - Response 401: sin token / token inválido / expirado (`get_current_user`); **y
     también** si el `sub` del token (válido) ya no tiene fila (user borrado, caso
     raro): es la **propia identidad** caduca, así que 401 con `WWW-Authenticate:
@@ -132,7 +163,7 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
   - **fail-open**: si Redis está caído, la revocación se desactiva (degrada al
     baseline JWT-stateless); el token vale hasta su `exp`.
   - Permisos: **usuario autenticado**.
-- Permisos: `register` / `token` / `refresh` son **público** (punto de entrada de
+- Permisos: `register` / `token` / `google` / `refresh` son **público** (punto de entrada de
   auth); `me` y `logout` requieren token.
 - **Rate limit** — implementado en `app/core/ratelimit.py`, estado en Redis:
   - `POST /auth/token`: lockout por `(ip, sha256(email)[:32])` tras
@@ -142,6 +173,8 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     exista o no el email.
   - `POST /auth/register`: por IP (`AUTH_REGISTER_MAX_ATTEMPTS` 10,
     `AUTH_REGISTER_WINDOW_SECONDS` 3600s).
+  - `POST /auth/google`: por IP (`AUTH_GOOGLE_MAX_ATTEMPTS` 30,
+    `AUTH_GOOGLE_WINDOW_SECONDS` 900s), antes de verificar el token.
   - `POST /auth/refresh`: por `(ip, sub)` (`AUTH_REFRESH_MAX_ATTEMPTS` 30,
     `AUTH_REFRESH_WINDOW_SECONDS` 900s) — más permisivo que el login (rotación
     legítima frecuente). El 429 va DESPUÉS de validar firma + `sub`, así no
