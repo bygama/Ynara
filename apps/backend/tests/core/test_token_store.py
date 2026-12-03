@@ -830,3 +830,97 @@ async def test_delete_challenge_redis_falla_cerrado(monkeypatch: pytest.MonkeyPa
         await store.consume_delete_challenge("user-A", "nonce")
     assert len(calls) == 2
     assert all("(fail-closed)" in m for m in calls)
+
+
+# ---------- Código de recuperación de la contraseña (ADR-034 D3) ----------
+
+
+async def test_reset_code_inmemory_sirve_una_sola_vez_y_solo_a_su_usuario() -> None:
+    store = InMemoryTokenStore()
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    assert await store.consume_password_reset_code("user-B", "ABCD2345", max_attempts=5) is False
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is True
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
+
+
+async def test_reset_code_inmemory_se_borra_al_quinto_intento_errado() -> None:
+    store = InMemoryTokenStore()
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    for _ in range(4):
+        assert not await store.consume_password_reset_code("user-A", "ZZZZ9999", max_attempts=5)
+    # Cuatro errados no lo queman: el correcto todavía sirve.
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is True
+
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    for _ in range(5):
+        assert not await store.consume_password_reset_code("user-A", "ZZZZ9999", max_attempts=5)
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
+
+
+async def test_reset_code_inmemory_el_nuevo_reemplaza_y_reinicia_los_intentos() -> None:
+    store = InMemoryTokenStore()
+    await store.put_password_reset_code("user-A", "VIEJO234", ttl_seconds=1800)
+    for _ in range(4):
+        await store.consume_password_reset_code("user-A", "ZZZZ9999", max_attempts=5)
+    await store.put_password_reset_code("user-A", "NUEVO234", ttl_seconds=1800)
+    assert await store.consume_password_reset_code("user-A", "VIEJO234", max_attempts=5) is False
+    # Con el viejo eran 4 errados; el nuevo arrancó de cero y aguanta este quinto.
+    assert await store.consume_password_reset_code("user-A", "NUEVO234", max_attempts=5) is True
+
+
+async def test_reset_code_inmemory_vence_y_se_puede_borrar() -> None:
+    store = InMemoryTokenStore()
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    store.advance(1801)
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
+
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    await store.drop_password_reset_code("user-A")
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
+
+
+async def test_reset_code_ttl_no_positivo_levanta() -> None:
+    for store in (InMemoryTokenStore(), RedisTokenStore(MagicMock())):
+        with pytest.raises(ValueError, match="ttl_seconds"):
+            await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=0)
+
+
+async def test_reset_code_redis_guarda_solo_el_hash_y_usa_los_lua() -> None:
+    redis = MagicMock()
+    evals: list[tuple[object, ...]] = []
+    deletes: list[tuple[object, ...]] = []
+    results = iter([1, 1, 0])
+
+    async def _eval(*args: object) -> int:
+        evals.append(args)
+        return next(results)
+
+    async def _delete(*args: object) -> int:
+        deletes.append(args)
+        return 1
+
+    redis.eval = _eval
+    redis.delete = _delete
+    store = RedisTokenStore(redis)
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is True
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
+    await store.drop_password_reset_code("user-A")
+
+    digest = hashlib.sha256(b"ABCD2345").hexdigest()
+    key = "auth:password_reset:user-A"
+    assert evals[0] == (token_store_module._PUT_RESET_CODE_LUA, 1, key, digest, 1800)
+    assert evals[1] == (token_store_module._CONSUME_RESET_CODE_LUA, 1, key, digest, 5)
+    assert deletes == [(key,)]
+    # El código en claro no viaja a Redis.
+    assert all("ABCD2345" not in str(arg) for call in evals for arg in call[2:])
+
+
+async def test_reset_code_redis_falla_cerrado() -> None:
+    store = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5)
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.drop_password_reset_code("user-A")
