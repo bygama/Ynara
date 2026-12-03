@@ -70,6 +70,14 @@ describe("AccountDeleteRequestSchema", () => {
       AccountDeleteRequestSchema.safeParse({ google_credential: "x".repeat(8193) }).success,
     ).toBe(false);
   });
+
+  it("rechaza un campo en null, como el backend", () => {
+    expect(
+      AccountDeleteRequestSchema.safeParse({ password: null, google_credential: "id-token" })
+        .success,
+    ).toBe(false);
+    expect(AccountDeleteRequestSchema.safeParse({ password: null }).success).toBe(false);
+  });
 });
 
 describe("DeleteChallengeOutSchema", () => {
