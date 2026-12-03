@@ -3,7 +3,7 @@ import { Pressable, type PressableProps } from "react-native";
 import { Text } from "@/components/ui/Text";
 import { cn } from "@/lib/cn";
 
-type Variant = "primary" | "secondary" | "ghost" | "subtle";
+type Variant = "primary" | "secondary" | "ghost" | "subtle" | "danger";
 
 type Props = Omit<PressableProps, "children"> & {
   variant?: Variant;
@@ -20,6 +20,9 @@ const CONTAINER: Record<Variant, string> = {
   secondary: "px-6 py-3 rounded-md bg-transparent border border-border-strong active:bg-bg-soft",
   ghost: "px-4 py-3 rounded-md bg-transparent active:bg-bg-soft",
   subtle: "px-1 py-1 bg-transparent",
+  // Confirmar algo irreversible (borrar la cuenta). Es variante y no un `className`
+  // sobre `primary` porque `cn` no deduplica: con dos `bg-` no se sabe cuál gana.
+  danger: "px-6 py-3 rounded-md bg-error",
 };
 
 // Color/estilo del texto por variante.
@@ -28,6 +31,7 @@ const LABEL: Record<Variant, string> = {
   secondary: "text-ink",
   ghost: "text-ink-soft",
   subtle: "text-ink-soft underline",
+  danger: "text-on-dark",
 };
 
 /**
