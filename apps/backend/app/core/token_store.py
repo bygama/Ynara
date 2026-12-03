@@ -22,6 +22,8 @@ implementaciones:
     access viejos.
   - ``claim_google_token`` (el uso único del ID token de Google, ADR-032 D1): un token que
     no se puede marcar como usado no se acepta.
+  - ``put_delete_challenge`` / ``consume_delete_challenge`` (el desafío del borrado de
+    cuenta con Google, ADR-032 D6): sin Redis no se puede confirmar, y el borrado da 503.
 
 - ``InMemoryTokenStore`` (tests): un ``dict`` con expiries simulados, sin red y
   sin ``fakeredis``. Determinista; expone ``advance(seconds)`` para simular TTL
@@ -76,6 +78,10 @@ _USER_EPOCH_PREFIX = "auth:user_epoch:"
 # de valer. La key lleva el SHA-256 del ``jti`` (largo acotado; el ``jti`` no es secreto,
 # pero no hace falta guardarlo crudo).
 _GOOGLE_JTI_PREFIX = "auth:google_jti:"
+# Desafío del borrado de cuenta con Google (ADR-032 D6): uno por usuario (``user_id``
+# opaco en la key, como ``auth:revoked_user:``). El valor es el SHA-256 del ``nonce``, que
+# vuelve dentro del ID token; pedir uno nuevo reemplaza al anterior.
+_DELETE_CHALLENGE_PREFIX = "users:delete_challenge:"
 
 # Sube la copia de la época solo si la nueva no es menor (SET con EX). Dos cortes
 # concurrentes pueden escribir en desorden; sin el "solo si no es menor", una escritura
@@ -91,9 +97,12 @@ _RAISE_EPOCH_LUA = (
     "return 0"
 )
 
-# Deshace la copia de una época que no llegó a la base (el commit del corte falló): la
-# borra solo si todavía vale esa época, para no pisar un corte posterior.
-_DROP_EPOCH_LUA = (
+# Borra la key solo si todavía tiene ese valor; devuelve 1 si la borró. Lo usan:
+# - ``drop_user_epoch``: deshace la copia de una época que no llegó a la base (el commit
+#   del corte falló), sin pisar un corte posterior;
+# - ``consume_delete_challenge``: consume el desafío del borrado una sola vez, comparando
+#   y borrando en un solo paso (dos pedidos con el mismo nonce: uno solo recibe 1).
+_DEL_IF_EQUALS_LUA = (
     'if redis.call("GET", KEYS[1]) == ARGV[1] then\n'
     '  return redis.call("DEL", KEYS[1])\n'
     "end\n"
@@ -264,6 +273,24 @@ class TokenStore(Protocol):
         """
         ...
 
+    # --- Borrado de cuenta con Google (ADR-032 D6) ---
+    async def put_delete_challenge(self, user_id: str, nonce: str, *, ttl_seconds: int) -> None:
+        """Guarda el desafío de borrado del usuario (reemplaza al anterior).
+
+        Falla **cerrado**: sin Redis levanta ``TokenStoreUnavailableError``.
+        ``ttl_seconds <= 0`` levanta ``ValueError``.
+        """
+        ...
+
+    async def consume_delete_challenge(self, user_id: str, nonce: str) -> bool:
+        """``True`` si ``nonce`` es el desafío vigente del usuario; lo borra en el mismo paso.
+
+        Comparar y borrar es atómico: un desafío sirve una sola vez. Un ``nonce`` que no
+        coincide no borra el vigente. Falla **cerrado**: sin Redis levanta
+        ``TokenStoreUnavailableError``.
+        """
+        ...
+
     # --- Primitivas genéricas (rate-limit) ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         """INCRBY atómico; setea TTL solo si la key nace. Devuelve el contador.
@@ -311,6 +338,14 @@ def _epoch_key(sub: str) -> str:
 def _google_jti_key(jti: str) -> str:
     digest = hashlib.sha256(jti.encode("utf-8")).hexdigest()
     return f"{_GOOGLE_JTI_PREFIX}{digest}"
+
+
+def _delete_challenge_key(user_id: str) -> str:
+    return f"{_DELETE_CHALLENGE_PREFIX}{user_id}"
+
+
+def _challenge_digest(nonce: str) -> str:
+    return hashlib.sha256(nonce.encode("utf-8")).hexdigest()
 
 
 def _require_positive_ttl(ttl_seconds: int) -> None:
@@ -495,7 +530,7 @@ class RedisTokenStore:
 
     async def drop_user_epoch(self, sub: str, epoch: int) -> None:
         try:
-            await self._redis.eval(_DROP_EPOCH_LUA, 1, _epoch_key(sub), epoch)
+            await self._redis.eval(_DEL_IF_EQUALS_LUA, 1, _epoch_key(sub), epoch)
         except Exception as exc:  # best-effort: la copia vence sola con su TTL.
             _report_degraded("drop_user_epoch", exc)
 
@@ -507,6 +542,26 @@ class RedisTokenStore:
             _report_degraded("claim_google_token", exc, fail_closed=True)
             raise TokenStoreUnavailableError("token store no disponible") from exc
         return res is True
+
+    async def put_delete_challenge(self, user_id: str, nonce: str, *, ttl_seconds: int) -> None:
+        _require_positive_ttl(ttl_seconds)
+        try:
+            await self._redis.set(
+                _delete_challenge_key(user_id), _challenge_digest(nonce), ex=ttl_seconds
+            )
+        except Exception as exc:  # fail-CLOSED: sin desafío no se puede confirmar.
+            _report_degraded("put_delete_challenge", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+
+    async def consume_delete_challenge(self, user_id: str, nonce: str) -> bool:
+        try:
+            res = await self._redis.eval(
+                _DEL_IF_EQUALS_LUA, 1, _delete_challenge_key(user_id), _challenge_digest(nonce)
+            )
+        except Exception as exc:  # fail-CLOSED: sin poder consumirlo, no se borra.
+            _report_degraded("consume_delete_challenge", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+        return int(res) == 1
 
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
@@ -564,6 +619,8 @@ class InMemoryTokenStore:
         self._grace: dict[str, tuple[str, float]] = {}
         # Copia de la época de sesión (ADR-032 D5): epoch_key -> (época, expiry epoch).
         self._epochs: dict[str, tuple[int, float]] = {}
+        # Desafío del borrado (ADR-032 D6): key -> (sha256 del nonce, expiry epoch).
+        self._challenges: dict[str, tuple[str, float]] = {}
         self._offset: float = 0.0  # segundos avanzados artificialmente
 
     def _now(self) -> float:
@@ -584,6 +641,8 @@ class InMemoryTokenStore:
             del self._grace[key]
         for key in [k for k, (_epoch, exp) in self._epochs.items() if exp <= now]:
             del self._epochs[key]
+        for key in [k for k, (_digest, exp) in self._challenges.items() if exp <= now]:
+            del self._challenges[key]
 
     # --- Blocklist (delegan en las primitivas de flag) ---
     async def revoke(self, jti: str, *, ttl_seconds: int) -> None:
@@ -669,6 +728,22 @@ class InMemoryTokenStore:
         self._flags[key] = self._now() + ttl_seconds
         return True
 
+    async def put_delete_challenge(self, user_id: str, nonce: str, *, ttl_seconds: int) -> None:
+        _require_positive_ttl(ttl_seconds)
+        self._challenges[_delete_challenge_key(user_id)] = (
+            _challenge_digest(nonce),
+            self._now() + ttl_seconds,
+        )
+
+    async def consume_delete_challenge(self, user_id: str, nonce: str) -> bool:
+        self._purge_expired()
+        key = _delete_challenge_key(user_id)
+        current = self._challenges.get(key)
+        if current is None or current[0] != _challenge_digest(nonce):
+            return False
+        del self._challenges[key]
+        return True
+
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         self._purge_expired()
@@ -694,3 +769,4 @@ class InMemoryTokenStore:
             self._counter_expiry.pop(key, None)
             self._grace.pop(key, None)
             self._epochs.pop(key, None)
+            self._challenges.pop(key, None)

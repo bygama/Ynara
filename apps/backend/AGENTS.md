@@ -56,7 +56,7 @@ app/
 │   ├── request_id.py  # RequestIdMiddleware (ASGI puro): X-Request-ID entrante validado o generado, en un contextvar y en la respuesta
 │   ├── validation_errors.py # handler del 422: cada error con type/loc/msg/ctx, NUNCA el input (regla #4); un body que no es JSON también da 422
 │   ├── security.py    # JWT/hashing — implementado con PyJWT + bcrypt directo (ADR-015, no python-jose/passlib): create_access_token, verify_access_token, hash_password, verify_password
-│   ├── token_store.py # blocklist de jti + revocación por familia (sid) y por usuario (sub, borrado de cuenta) + uso único del token de Google (claim_google_token, fail-closed) + contadores genéricos; Protocol + RedisTokenStore + InMemoryTokenStore (tests)
+│   ├── token_store.py # blocklist de jti + revocación por familia (sid) y por usuario (sub, borrado de cuenta) + uso único del token de Google (claim_google_token, fail-closed) + desafío del borrado con Google (put/consume_delete_challenge, fail-closed) + contadores genéricos; Protocol + RedisTokenStore + InMemoryTokenStore (tests)
 │   ├── voice_providers.py  # validación de la config de voz (ADR-029): backends por sentido, URL base, fail-fast de production sin `fake` y con la config del proveedor elegido
 │   ├── voice_quota.py # cuotas DIARIAS de voz por usuario (segundos estimados de STT, caracteres de TTS) reservadas con INCRBY atómico antes de llamar al proveedor, en Redis vía TokenStore, día cortado a la medianoche de Buenos Aires, fail-open
 │   └── urls.py        # validated_base_url(): URL base de un proveedor de IA (https; http solo contra la propia máquina), la usan Settings y los clientes de providers/
