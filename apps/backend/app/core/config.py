@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import uuid
 from functools import lru_cache
 from typing import Annotated, Literal
@@ -33,6 +34,10 @@ from app.core.llm_providers import (
 from app.core.urls import validated_base_url
 
 __all__ = ["LLM_API_KEY_PREFIX", "LlmProvider", "Settings", "get_settings"]
+
+
+# MAIL_FROM: una dirección pelada (persona@dominio.tld), sin nombre ni <>.
+_PLAIN_ADDRESS = re.compile(r"[^@\s<>\"]+@[^@\s<>\"]+\.[^@\s<>\"]+")
 
 
 class Settings(BaseSettings):
@@ -665,6 +670,69 @@ class Settings(BaseSettings):
         from app.core.voice_providers import validate_voice_config
 
         validate_voice_config(self)
+        return self
+
+    # ---------- Mail de recuperación de la contraseña (ADR-034 D1) ----------
+    # ``off`` (default: ``/auth/password/forgot`` responde 503), ``fake`` (guarda los mails
+    # en memoria, para dev y tests) o ``smtp`` (Gmail con una contraseña de aplicación). En
+    # production ``fake`` no arranca, y ``smtp`` exige usuario, contraseña y remitente.
+    mail_backend: Literal["off", "fake", "smtp"] = Field("off", alias="MAIL_BACKEND")
+    mail_smtp_host: str = Field("smtp.gmail.com", alias="MAIL_SMTP_HOST")
+    # 587 con STARTTLS obligatorio: sin TLS el cliente no manda nada.
+    mail_smtp_port: int = Field(587, gt=0, le=65535, alias="MAIL_SMTP_PORT")
+    mail_smtp_user: str = Field("", alias="MAIL_SMTP_USER")
+    # La contraseña de aplicación de la cuenta: un secreto (regla #2), nunca en logs.
+    mail_smtp_password: SecretStr = Field(SecretStr(""), alias="MAIL_SMTP_PASSWORD")
+    # Dirección del remitente. Con Gmail tiene que ser la de la cuenta (o un alias suyo).
+    mail_from: str = Field("", alias="MAIL_FROM")
+    # Por operación de socket, no total: un envío son ~7 (connect, EHLO, STARTTLS, EHLO,
+    # login, envío, QUIT). Con 12 s el peor caso entra en el soft limit de las tasks (90 s).
+    mail_timeout_s: float = Field(10.0, gt=0, le=12, alias="MAIL_TIMEOUT_S")
+    # Rate-limit de /auth/password/forgot (ADR-034 D2): por el hash del mail, sin la IP,
+    # para que nadie le llene la bandeja a otra persona desde muchas IPs, y por IP. Los
+    # contadores suben exista o no la cuenta. fail-open si Redis cae.
+    auth_password_forgot_max_attempts: int = Field(
+        3, gt=0, alias="AUTH_PASSWORD_FORGOT_MAX_ATTEMPTS"
+    )
+    auth_password_forgot_ip_max_attempts: int = Field(
+        10, gt=0, alias="AUTH_PASSWORD_FORGOT_IP_MAX_ATTEMPTS"
+    )
+    auth_password_forgot_window_seconds: int = Field(
+        3600, gt=0, alias="AUTH_PASSWORD_FORGOT_WINDOW_SECONDS"
+    )
+
+    @field_validator("mail_smtp_host", "mail_smtp_user", "mail_from")
+    @classmethod
+    def _strip_mail_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("mail_smtp_password")
+    @classmethod
+    def _strip_mail_password(cls, value: SecretStr) -> SecretStr:
+        """Sin espacios: Google muestra la contraseña de aplicación en grupos de 4."""
+        return SecretStr("".join(value.get_secret_value().split()))
+
+    @model_validator(mode="after")
+    def _require_mail_config(self) -> Settings:
+        """Fail-fast del mail: production sin ``fake`` y ``smtp`` con lo que necesita."""
+        if self.environment == "production" and self.mail_backend == "fake":
+            raise ValueError("MAIL_BACKEND=fake no se usa en production: off o smtp")
+        if self.mail_backend == "smtp":
+            missing = [
+                alias
+                for alias, value in (
+                    ("MAIL_SMTP_HOST", self.mail_smtp_host),
+                    ("MAIL_SMTP_USER", self.mail_smtp_user),
+                    ("MAIL_SMTP_PASSWORD", self.mail_smtp_password.get_secret_value()),
+                    ("MAIL_FROM", self.mail_from),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(f"MAIL_BACKEND=smtp necesita {', '.join(missing)}")
+            if not _PLAIN_ADDRESS.fullmatch(self.mail_from):
+                # El nombre que se ve lo pone el mailer: acá va solo la dirección.
+                raise ValueError("MAIL_FROM tiene que ser solo una dirección, sin nombre")
         return self
 
 
