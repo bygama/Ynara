@@ -98,11 +98,31 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
   - Ignora `AUTH_INVITE_REQUIRED`: la entrada con Google no pide código.
   - El token se marca como usado antes de resolver la cuenta: después de un 409 o un 503,
     el cliente tiene que pedirle a Google una credencial nueva para reintentar.
+  - Al unir una cuenta también se borra su código de recuperación pendiente (ADR-034).
   - Límite aceptado: el mail se compara normalizado (`strip().lower()`), sin canonicalizar
     las variantes de Gmail (puntos, `+etiqueta`, `googlemail.com`). Quien se registró con
     una variante distinta de la que devuelve Google termina con una cuenta nueva.
   - Límite aceptado: el rate-limit por IP cuenta también los ingresos que salen bien, así
     que muchas personas detrás de la misma IP (un aula con NAT) pueden ver un 429.
+- **POST** `/v1/auth/password/reset` — restablece la contraseña con el código que llegó por
+  mail ([ADR-034](../../../docs/architecture/adrs/ADR-034-recuperar-la-contrasena-por-mail.md) D4).
+  - Request: `PasswordResetRequest = { email, code: string (1..32), new_password }`,
+    `extra: forbid`. `code` son 8 caracteres de un alfabeto de 31 sin ambiguos; se ignoran
+    mayúsculas, espacios y guiones. `new_password` sigue las reglas del register (422 si
+    no; el 422 no devuelve el valor).
+  - El código vale 30 minutos y acepta 5 intentos: en Redis se guarda solo su SHA-256 y
+    los intentos, y un script Lua compara y borra en un paso. Algo sin forma de código no
+    gasta un intento.
+  - Response 204: guardó la contraseña nueva, cortó todas las sesiones (sube la época,
+    ADR-032 D5) y limpió el bloqueo del login de ese mail desde esa IP. No devuelve
+    tokens: después se entra con `/token`.
+  - Response 400: `{"detail": "codigo invalido o vencido"}`, el **mismo** para mail
+    desconocido, cuenta sin contraseña o de un admin, código incorrecto, vencido o ya
+    usado.
+  - Response 503: Redis no responde (el código falla cerrado). Da 503 exista o no la
+    cuenta: con un código con forma, Redis se consulta siempre. La contraseña no cambia,
+    pero si lo que falló fue el corte de las sesiones el código ya se gastó y hay que
+    pedir otro.
 - **GET** `/v1/auth/me` — devuelve la identidad autenticada.
   - Request: ninguno (el `user_id` sale del JWT, `CurrentUser`).
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` /
@@ -170,7 +190,7 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
   - **fail-open**: si Redis está caído, la revocación se desactiva (degrada al
     baseline JWT-stateless); el token vale hasta su `exp`.
   - Permisos: **usuario autenticado**.
-- Permisos: `register` / `token` / `google` / `refresh` son **público** (punto de entrada de
+- Permisos: `register` / `token` / `google` / `password/reset` / `refresh` son **público** (punto de entrada de
   auth); `me` y `logout` requieren token.
 - **Rate limit** — implementado en `app/core/ratelimit.py`, estado en Redis:
   - `POST /auth/token`: lockout por `(ip, sha256(email)[:32])` tras
@@ -182,6 +202,10 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     `AUTH_REGISTER_WINDOW_SECONDS` 3600s).
   - `POST /auth/google`: por IP (`AUTH_GOOGLE_MAX_ATTEMPTS` 30,
     `AUTH_GOOGLE_WINDOW_SECONDS` 900s), antes de verificar el token.
+  - `POST /auth/password/reset`: por `(ip, sha256(email)[:32])`, como el login
+    (`AUTH_PASSWORD_RESET_MAX_ATTEMPTS` 10), y por IP
+    (`AUTH_PASSWORD_RESET_IP_MAX_ATTEMPTS` 30), en `AUTH_PASSWORD_RESET_WINDOW_SECONDS`
+    (3600s). Cada POST suma en los dos, exista o no la cuenta.
   - `POST /auth/refresh`: por `(ip, sub)` (`AUTH_REFRESH_MAX_ATTEMPTS` 30,
     `AUTH_REFRESH_WINDOW_SECONDS` 900s) — más permisivo que el login (rotación
     legítima frecuente). El 429 va DESPUÉS de validar firma + `sub`, así no

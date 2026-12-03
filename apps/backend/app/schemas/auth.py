@@ -87,18 +87,49 @@ class RegisterRequest(YnaraBaseModel):
     @classmethod
     def _validate_password_strength(cls, value: str, info: ValidationInfo) -> str:
         """Exige letra + dígito, rechaza contraseñas comunes y el propio email (sin ecoar)."""
-        if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
-            raise ValueError("la contraseña debe incluir al menos una letra y un número")
-        if value.strip().lower() in _COMMON_PASSWORDS:
-            raise ValueError("la contraseña elegida es demasiado común")
-        email_val = info.data.get("email")
-        if email_val:
-            lowered = value.lower()
-            email_lower = str(email_val).lower()
-            local_part = email_lower.split("@", 1)[0]
-            if email_lower in lowered or (len(local_part) >= 4 and local_part in lowered):
-                raise ValueError("la contraseña no puede incluir tu dirección de correo")
-        return value
+        return _check_password_strength(value, info.data.get("email"))
+
+
+def _check_password_strength(value: str, email: object) -> str:
+    """Reglas de una contraseña nueva (register y reset): letra + dígito, no común, sin el mail."""
+    if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
+        raise ValueError("la contraseña debe incluir al menos una letra y un número")
+    if value.strip().lower() in _COMMON_PASSWORDS:
+        raise ValueError("la contraseña elegida es demasiado común")
+    if email:
+        lowered = value.lower()
+        email_lower = str(email).lower()
+        local_part = email_lower.split("@", 1)[0]
+        if email_lower in lowered or (len(local_part) >= 4 and local_part in lowered):
+            raise ValueError("la contraseña no puede incluir tu dirección de correo")
+    return value
+
+
+class PasswordResetRequest(YnaraBaseModel):
+    """Payload de ``POST /v1/auth/password/reset`` (ADR-034 D4).
+
+    ``code`` acepta los 8 caracteres con espacios o guiones de por medio (se normalizan
+    en el service); el tope de largo solo frena un body inflado. ``new_password`` sigue
+    las reglas del register.
+    """
+
+    model_config = ConfigDict(
+        strict=False,
+        from_attributes=True,
+        populate_by_name=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    email: EmailStr
+    code: str = Field(min_length=1, max_length=32)
+    new_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+
+    @field_validator("new_password")
+    @classmethod
+    def _validate_password_strength(cls, value: str, info: ValidationInfo) -> str:
+        """Mismas reglas que el register (sin ecoar la contraseña)."""
+        return _check_password_strength(value, info.data.get("email"))
 
 
 class LoginRequest(YnaraBaseModel):

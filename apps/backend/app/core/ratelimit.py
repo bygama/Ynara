@@ -50,6 +50,10 @@ _REGISTER_COUNTER_PREFIX = "auth:ratelimit:register:"
 # Ingreso con Google (ADR-032 D1), por IP. Bucket propio: cada ingreso con Google pasa por
 # acá, no solo el alta, así que no comparte el techo del register.
 _GOOGLE_COUNTER_PREFIX = "auth:ratelimit:google:"
+# Restablecer la contraseña con el código (ADR-034 D4): un bucket por el hash del mail y
+# otro por IP. S105: son prefijos de key, no credenciales.
+_PASSWORD_RESET_EMAIL_PREFIX = "auth:ratelimit:password_reset:email:"  # noqa: S105
+_PASSWORD_RESET_IP_PREFIX = "auth:ratelimit:password_reset:ip:"  # noqa: S105
 # Buckets de los rate-limits agregados en S4 (P1 seguridad). El refresh va por
 # (ip, sub); chat, export y wipe por user_id. El ``sub``/``user_id`` NO se hashea: a
 # diferencia del email NO es PII directa (es un UUID opaco, no un identificador
@@ -109,6 +113,14 @@ def _register_counter_key(ip: str) -> str:
 
 def _google_counter_key(ip: str) -> str:
     return f"{_GOOGLE_COUNTER_PREFIX}{ip}"
+
+
+def _password_reset_email_key(ip: str, email: str) -> str:
+    return f"{_PASSWORD_RESET_EMAIL_PREFIX}{ip}:{_email_hash(email)}"
+
+
+def _password_reset_ip_key(ip: str) -> str:
+    return f"{_PASSWORD_RESET_IP_PREFIX}{ip}"
 
 
 def _refresh_counter_key(ip: str, sub: str) -> str:
@@ -235,6 +247,27 @@ async def check_google_rate_limit(store: TokenStore, *, ip: str) -> bool:
         ttl_seconds=settings.auth_google_window_seconds,
     )
     return count <= settings.auth_google_max_attempts
+
+
+async def check_password_reset_rate_limit(store: TokenStore, *, ip: str, email: str) -> bool:
+    """``True`` si el ``/auth/password/reset`` está permitido (ADR-034 D4).
+
+    Cada POST suma en los dos buckets, exista o no la cuenta: por IP y hash del mail
+    (``AUTH_PASSWORD_RESET_MAX_ATTEMPTS``) y por IP (``AUTH_PASSWORD_RESET_IP_MAX_ATTEMPTS``),
+    con la misma ventana. Pasa si los dos están bajo su techo. fail-open si Redis cae.
+
+    El bucket del mail lleva la IP, como el del login: uno solo por mail dejaría que
+    cualquiera, con 10 pedidos por hora, le trabe el reset a otra persona. Contra adivinar,
+    el techo lo pone el código (5 intentos, ADR-034 D3) más los 3 códigos por hora.
+    """
+    settings = get_settings()
+    window = settings.auth_password_reset_window_seconds
+    by_email = await store.incr_with_ttl(_password_reset_email_key(ip, email), ttl_seconds=window)
+    by_ip = await store.incr_with_ttl(_password_reset_ip_key(ip), ttl_seconds=window)
+    return (
+        by_email <= settings.auth_password_reset_max_attempts
+        and by_ip <= settings.auth_password_reset_ip_max_attempts
+    )
 
 
 # ---------------------------------------------------------------------------
