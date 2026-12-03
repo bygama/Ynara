@@ -4,11 +4,18 @@
 
 Ver `docs/architecture/diagrams/deploy-topology.md`.
 
-- **Web** → Vercel (Next.js 16).
+Producción corre en el VPS de Hostinger con Coolify
+([ADR-033](../architecture/adrs/ADR-033-vps-con-coolify-y-postgres-propio.md)); el
+procedimiento está en [Coolify](#coolify). Las secciones [Web (Vercel)](#web-vercel) y
+[Backend (VPS)](#backend-vps) describen el esquema anterior, con Vercel y Cloudflare
+Tunnel, que no está en uso.
+
+- **Web** → Coolify en el VPS, `https://yanarapp.mateogs.tech` (Next.js 16).
 - **Mobile** → Expo EAS Build (iOS + Android).
-- **Backend** → VPS LATAM sin GPU, detrás de Cloudflare Tunnel.
-- **DB** → Supabase (MVP) → Postgres self-hosted (V2).
-- **Cache / queue / auth store** → Redis (Upstash o Docker en VPS).
+- **Backend** → Coolify en el VPS, sin GPU, detrás de Traefik:
+  `https://ynara-api.mateogs.tech`.
+- **DB** → Postgres 16 con pgvector, en el compose del backend.
+- **Cache / queue / auth store** → Redis, en el compose del backend.
   **Requerido**: además de caché y broker/result de Celery, desde #63 es
   el store de AUTH (blocklist de tokens para logout/refresh + rate-limit
   de login). La auth degrada a fail-open si Redis cae, pero el servicio
@@ -166,6 +173,106 @@ aditivas (columnas nullable, tablas o índices nuevos) eso funciona. Un
 `alembic downgrade` en producción no es parte del rollback: ver el
 RUNBOOK antes de considerarlo.
 
+## Coolify
+
+Producción: el VPS de Hostinger con Coolify, en el proyecto **Ynara** del panel. El
+acceso lo da Mateo. El VPS es compartido con otros proyectos, así que no se tocan
+sus recursos, no se reinicia Coolify y no se publican puertos en el host
+([ADR-033](../architecture/adrs/ADR-033-vps-con-coolify-y-postgres-propio.md)).
+
+### Recursos
+
+**Backend.** Recurso de tipo Docker Compose:
+
+| Campo | Valor |
+|---|---|
+| Repositorio | `https://github.com/bygama/Ynara` (la rama va en la URL: `/tree/<rama>`) |
+| Base directory | `/infra/coolify` |
+| Docker compose location | `/docker-compose.yml` |
+| Dominio | `https://ynara-api.mateogs.tech`, en el servicio `api` y el puerto 8080 |
+
+**Web.** Recurso de tipo Dockerfile:
+
+| Campo | Valor |
+|---|---|
+| Repositorio | El mismo, con la base `/` |
+| Dockerfile | `infra/docker/Dockerfile.web` |
+| Dominio | `https://yanarapp.mateogs.tech`, en el puerto 3000 |
+
+Al cargar un dominio, Coolify suma solo la variante `www.`. Esa variante no resuelve y
+rompe el certificado: hay que borrarla dejando sin tildar "delete DNS record". Un recurso
+nuevo trae además una URL de prueba en `sslip.io`, que también se borra.
+
+### Variables
+
+Las del backend van en *Environment Variables* del recurso. Coolify inyecta solo las
+que el compose nombra con `${VAR}`.
+
+- **Las genera Coolify al primer deploy:**
+  - `SERVICE_HEX_64_POSTGRES` y `SERVICE_HEX_64_REDIS`: las pass de la base y de Redis.
+  - `SERVICE_HEX_64_JWT`: el `JWT_SECRET`.
+  - `SERVICE_REALBASE64_MEMORYKEY`: la master key de la memoria. Hay que copiarla al
+    gestor de secretos: si se pierde, la memoria cifrada no se lee más.
+
+  Ninguna se cambia después. La pass de Postgres en particular queda fijada en el
+  volumen.
+- **Las carga una persona en el panel:**
+  - `LLM_PROVIDERS`, con los `name` `principal` y `respaldo`.
+  - `LLM_API_KEY_PRINCIPAL` y `LLM_API_KEY_RESPALDO`.
+  - `EMBEDDING_BASE_URL` y `EMBEDDING_API_KEY`.
+  - `CORS_ORIGINS`, con el origen de la web.
+  - Las de voz, si se prende.
+
+  El resto tiene default en el compose.
+
+  En el backend, *Build secrets* va en **Docker BuildKit secrets**. Con *Standard build arguments*,
+  Coolify pasa todas las variables como build args, y los secretos quedan en la metadata
+  de la imagen.
+
+La web lleva una sola variable: `NEXT_PUBLIC_API_URL=https://ynara-api.mateogs.tech`,
+con *Build time* prendido y *Build secrets* en *Standard build arguments*: el Dockerfile
+la lee como `ARG`. Next la inlinea al compilar, así que cambiarla obliga a
+redeployar.
+
+### Deploy
+
+1. Cambio en el compose: *Reload Compose*, *Save* y recién ahí *Redeploy*. Coolify
+   despliega el compose guardado en el panel, no el del repo.
+2. *Redeploy* (o *Deploy* la primera vez). Seguir el log hasta "New container
+   started". Coolify compila la imagen y reemplaza los contenedores.
+3. **Migraciones**, a mano y con confirmación humana. Van en la terminal del contenedor
+   `api` (*Terminal* del recurso). La terminal junta el texto multilínea en una sola
+   línea, así que los comandos van de a uno, con Enter después de cada uno:
+   ```sh
+   sh -c 'test -z "$TEST_DATABASE_URL" && echo "sin TEST_DATABASE_URL" || echo "TEST_DATABASE_URL definida: frenar"'
+   uv run alembic current
+   uv run alembic heads
+   uv run alembic upgrade head
+   uv run alembic current
+   ```
+   El último tiene que mostrar la revisión de `heads` con `(head)`.
+
+   Coolify levanta el código nuevo antes de migrar: entre el paso 2 y este, el código
+   nuevo corre contra el esquema viejo. Con migraciones aditivas, la ventana dura lo
+   que tarda el `upgrade`. Con una que no lo sea, ver el RUNBOOK antes de deployar.
+
+   Antes de migrar una base con datos va un `pg_dump`. Todavía no hay backups
+   programados.
+4. Verificar:
+   ```sh
+   curl https://ynara-api.mateogs.tech/v1/health
+   curl https://ynara-api.mateogs.tech/v1/health/ready
+   ```
+   El primero tiene que dar `ok`, y el segundo, `database` y `redis` en `ok`. En
+   *Logs*, `api` tiene que decir "Application startup complete", `worker` "ready" y
+   `beat` "Starting...". Los proveedores de IA se ven en System Health del panel
+   admin.
+
+### Rollback
+
+Revertir el commit en la rama que despliega Coolify y redeployar. Igual que en el
+esquema anterior, volver el código atrás no deshace migraciones.
+
 ## Proveedores de IA
 
 La IA se consume por API (ADR-028): en la VPS no hay GPU, pesos ni
@@ -229,8 +336,9 @@ proveedor: [`RUNBOOK.md`](./RUNBOOK.md).
 
 ## Migración a V2
 
-Cuando llegue el momento de mover de Supabase a Postgres self-hosted,
-seguir `MIGRATION-SUPABASE-TO-SELFHOSTED.md`.
+Ya hecha: producción arrancó con Postgres propio en el VPS
+([ADR-033](../architecture/adrs/ADR-033-vps-con-coolify-y-postgres-propio.md)).
+`MIGRATION-SUPABASE-TO-SELFHOSTED.md` queda para una base que venga de Supabase.
 
 ## Open questions
 
