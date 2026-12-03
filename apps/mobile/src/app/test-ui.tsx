@@ -24,6 +24,7 @@ export default function TestUi() {
           <Button variant="secondary">Volver</Button>
           <Button variant="ghost">Cancelar</Button>
           <Button variant="subtle">Probar sin cuenta</Button>
+          <Button variant="danger">Borrar mi cuenta</Button>
         </View>
 
         <View className="gap-3">
