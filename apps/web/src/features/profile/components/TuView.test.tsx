@@ -12,7 +12,9 @@ const updateMe = vi.hoisted(() => ({
 // Mock mutable de useMe (G3): por defecto sin data (la retención arranca en el
 // default 365); los tests que ejercitan la hidratación setean `meQuery.data`.
 const meQuery = vi.hoisted(() => ({
-  data: undefined as { retention_sensitive_days: number } | undefined,
+  data: undefined as
+    | { retention_sensitive_days: number; has_password?: boolean; has_google?: boolean }
+    | undefined,
 }));
 // Mock mutable del export de la cuenta: cada test define qué devuelve o con qué
 // error falla `mutateAsync`, y si está en vuelo.
@@ -25,6 +27,7 @@ vi.mock("@/features/profile/api", () => ({
   useMe: () => meQuery,
   useAccountExport: () => accountExport,
   useDeleteAccount: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
+  useDeleteChallenge: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
 }));
 
 // jsdom no implementa `URL.createObjectURL`: mockeamos solo la descarga y dejamos
@@ -176,6 +179,8 @@ describe("TuView — smoke", () => {
   });
 
   it("muestra la fila de borrar la cuenta y abre su dialog", () => {
+    // Una cuenta con contraseña: el dialog la pide.
+    meQuery.data = { retention_sensitive_days: 365, has_password: true, has_google: false };
     renderTuView();
     // El dialog está cerrado: su botón de confirmar no está montado.
     expect(screen.queryByRole("button", { name: "Borrar mi cuenta" })).not.toBeInTheDocument();
