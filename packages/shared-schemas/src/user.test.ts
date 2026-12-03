@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AboutYouSchema,
   AccountDeleteRequestSchema,
+  DeleteChallengeOutSchema,
   OnboardingIntakeSchema,
   UserOutSchema,
   UserUpdateSchema,
@@ -51,6 +52,30 @@ describe("AccountDeleteRequestSchema", () => {
     expect(
       AccountDeleteRequestSchema.safeParse({ password: "secreta-123", confirm: true }).success,
     ).toBe(false);
+  });
+
+  it("acepta la confirmación con Google sola", () => {
+    expect(AccountDeleteRequestSchema.parse({ google_credential: "id-token" })).toEqual({
+      google_credential: "id-token",
+    });
+  });
+
+  it("exige exactamente uno: ni los dos ni una credencial vacía o larga", () => {
+    expect(
+      AccountDeleteRequestSchema.safeParse({ password: "x", google_credential: "id-token" })
+        .success,
+    ).toBe(false);
+    expect(AccountDeleteRequestSchema.safeParse({ google_credential: "" }).success).toBe(false);
+    expect(
+      AccountDeleteRequestSchema.safeParse({ google_credential: "x".repeat(8193) }).success,
+    ).toBe(false);
+  });
+});
+
+describe("DeleteChallengeOutSchema", () => {
+  it("valida el nonce", () => {
+    expect(DeleteChallengeOutSchema.parse({ nonce: "abc" })).toEqual({ nonce: "abc" });
+    expect(DeleteChallengeOutSchema.safeParse({ nonce: "" }).success).toBe(false);
   });
 });
 
