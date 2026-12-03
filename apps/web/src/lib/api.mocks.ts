@@ -164,6 +164,21 @@ export const handlers = [
     });
   }),
 
+  // POST /v1/auth/password/forgot -> 202 sin body, haya o no cuenta (ADR-034 D2).
+  http.post(apiUrl("/v1/auth/password/forgot"), () => new HttpResponse(null, { status: 202 })),
+
+  // POST /v1/auth/password/reset -> 204 con el código de prueba `ABCD-2345`; con otro, el
+  // mismo 400 del backend (ADR-034 D4).
+  http.post(apiUrl("/v1/auth/password/reset"), async ({ request }) => {
+    const json = (await request.json().catch(() => null)) as { code?: unknown } | null;
+    const code =
+      typeof json?.code === "string" ? json.code.replace(/[\s-]/g, "").toUpperCase() : "";
+    if (code !== "ABCD2345") {
+      return HttpResponse.json({ detail: "codigo invalido o vencido" }, { status: 400 });
+    }
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   // GET /v1/auth/me -> UserOut. logIn de core lo llama (con el Bearer del
   // token recién emitido) para resolver el userId. Sin este handler el login
   // con mocks daría 404 tras /token.
