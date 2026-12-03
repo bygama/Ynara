@@ -82,6 +82,10 @@ _GOOGLE_JTI_PREFIX = "auth:google_jti:"
 # opaco en la key, como ``auth:revoked_user:``). El valor es el SHA-256 del ``nonce``, que
 # vuelve dentro del ID token; pedir uno nuevo reemplaza al anterior.
 _DELETE_CHALLENGE_PREFIX = "users:delete_challenge:"
+# Código de recuperación de la contraseña (ADR-034 D3): uno por usuario (``user_id`` opaco
+# en la key). Es un hash con el SHA-256 del código (``h``) y los intentos fallidos (``n``);
+# pedir uno nuevo reemplaza al anterior y reinicia los intentos.
+_PASSWORD_RESET_PREFIX = "auth:password_reset:"  # noqa: S105 (prefijo de key, no una credencial)
 
 # Sube la copia de la época solo si la nueva no es menor (SET con EX). Dos cortes
 # concurrentes pueden escribir en desorden; sin el "solo si no es menor", una escritura
@@ -106,6 +110,31 @@ _DEL_IF_EQUALS_LUA = (
     'if redis.call("GET", KEYS[1]) == ARGV[1] then\n'
     '  return redis.call("DEL", KEYS[1])\n'
     "end\n"
+    "return 0"
+)
+
+# Guarda el código de recuperación: borra el anterior, escribe hash e intentos en cero y
+# pone la TTL, todo en un paso.
+_PUT_RESET_CODE_LUA = (
+    'redis.call("DEL", KEYS[1])\n'
+    'redis.call("HSET", KEYS[1], "h", ARGV[1], "n", 0)\n'
+    'redis.call("EXPIRE", KEYS[1], ARGV[2])\n'
+    "return 1"
+)
+
+# Consume el código de recuperación: si el hash coincide lo borra y devuelve 1. Si no,
+# suma un intento y, al llegar al tope (ARGV[2]), lo borra; devuelve 0. Comparar y borrar
+# en un solo paso: dos pedidos con el código correcto no lo usan dos veces, y un intento
+# errado no lo quema antes del tope.
+_CONSUME_RESET_CODE_LUA = (
+    'local h = redis.call("HGET", KEYS[1], "h")\n'
+    "if not h then return 0 end\n"
+    "if h == ARGV[1] then\n"
+    '  redis.call("DEL", KEYS[1])\n'
+    "  return 1\n"
+    "end\n"
+    'local n = redis.call("HINCRBY", KEYS[1], "n", 1)\n'
+    'if n >= tonumber(ARGV[2]) then redis.call("DEL", KEYS[1]) end\n'
     "return 0"
 )
 
@@ -291,6 +320,32 @@ class TokenStore(Protocol):
         """
         ...
 
+    # --- Recuperación de la contraseña (ADR-034) ---
+    async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
+        """Guarda el código de recuperación del usuario: reemplaza al anterior y sus intentos.
+
+        Se guarda solo el SHA-256 del código. Falla **cerrado**: sin Redis levanta
+        ``TokenStoreUnavailableError``. ``ttl_seconds <= 0`` levanta ``ValueError``.
+        """
+        ...
+
+    async def consume_password_reset_code(
+        self, user_id: str, code: str, *, max_attempts: int
+    ) -> bool:
+        """``True`` si ``code`` es el código vigente del usuario; lo borra en el mismo paso.
+
+        Si no coincide, suma un intento y al llegar a ``max_attempts`` borra el código.
+        Falla **cerrado**: sin Redis levanta ``TokenStoreUnavailableError``.
+        """
+        ...
+
+    async def drop_password_reset_code(self, user_id: str) -> None:
+        """Borra el código pendiente del usuario, si hay (unir la cuenta con Google, D2).
+
+        Falla **cerrado**: sin Redis levanta ``TokenStoreUnavailableError``.
+        """
+        ...
+
     # --- Primitivas genéricas (rate-limit) ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         """INCRBY atómico; setea TTL solo si la key nace. Devuelve el contador.
@@ -346,6 +401,10 @@ def _delete_challenge_key(user_id: str) -> str:
 
 def _challenge_digest(nonce: str) -> str:
     return hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+
+
+def _password_reset_key(user_id: str) -> str:
+    return f"{_PASSWORD_RESET_PREFIX}{user_id}"
 
 
 def _require_positive_ttl(ttl_seconds: int) -> None:
@@ -564,6 +623,43 @@ class RedisTokenStore:
             raise TokenStoreUnavailableError("token store no disponible") from exc
         return int(res) == 1
 
+    async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
+        _require_positive_ttl(ttl_seconds)
+        try:
+            await self._redis.eval(
+                _PUT_RESET_CODE_LUA,
+                1,
+                _password_reset_key(user_id),
+                _challenge_digest(code),
+                ttl_seconds,
+            )
+        except Exception as exc:  # fail-CLOSED: sin guardarlo, el código no sirve.
+            _report_degraded("put_password_reset_code", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+
+    async def consume_password_reset_code(
+        self, user_id: str, code: str, *, max_attempts: int
+    ) -> bool:
+        try:
+            res = await self._redis.eval(
+                _CONSUME_RESET_CODE_LUA,
+                1,
+                _password_reset_key(user_id),
+                _challenge_digest(code),
+                max_attempts,
+            )
+        except Exception as exc:  # fail-CLOSED: sin poder consumirlo, no se acepta.
+            _report_degraded("consume_password_reset_code", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+        return int(res) == 1
+
+    async def drop_password_reset_code(self, user_id: str) -> None:
+        try:
+            await self._redis.delete(_password_reset_key(user_id))
+        except Exception as exc:  # fail-CLOSED: un código vivo después de unir la cuenta.
+            _report_degraded("drop_password_reset_code", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         try:
@@ -622,6 +718,8 @@ class InMemoryTokenStore:
         self._epochs: dict[str, tuple[int, float]] = {}
         # Desafío del borrado (ADR-032 D6): key -> (sha256 del nonce, expiry epoch).
         self._challenges: dict[str, tuple[str, float]] = {}
+        # Código de recuperación (ADR-034): key -> [sha256 del código, intentos, expiry].
+        self._reset_codes: dict[str, list[str | int | float]] = {}
         self._offset: float = 0.0  # segundos avanzados artificialmente
 
     def _now(self) -> float:
@@ -644,6 +742,8 @@ class InMemoryTokenStore:
             del self._epochs[key]
         for key in [k for k, (_digest, exp) in self._challenges.items() if exp <= now]:
             del self._challenges[key]
+        for key in [k for k, entry in self._reset_codes.items() if float(entry[2]) <= now]:
+            del self._reset_codes[key]
 
     # --- Blocklist (delegan en las primitivas de flag) ---
     async def revoke(self, jti: str, *, ttl_seconds: int) -> None:
@@ -745,6 +845,33 @@ class InMemoryTokenStore:
         del self._challenges[key]
         return True
 
+    async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
+        _require_positive_ttl(ttl_seconds)
+        self._reset_codes[_password_reset_key(user_id)] = [
+            _challenge_digest(code),
+            0,
+            self._now() + ttl_seconds,
+        ]
+
+    async def consume_password_reset_code(
+        self, user_id: str, code: str, *, max_attempts: int
+    ) -> bool:
+        self._purge_expired()
+        key = _password_reset_key(user_id)
+        entry = self._reset_codes.get(key)
+        if entry is None:
+            return False
+        if entry[0] == _challenge_digest(code):
+            del self._reset_codes[key]
+            return True
+        entry[1] = int(entry[1]) + 1
+        if int(entry[1]) >= max_attempts:
+            del self._reset_codes[key]
+        return False
+
+    async def drop_password_reset_code(self, user_id: str) -> None:
+        self._reset_codes.pop(_password_reset_key(user_id), None)
+
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
         self._purge_expired()
@@ -771,3 +898,4 @@ class InMemoryTokenStore:
             self._grace.pop(key, None)
             self._epochs.pop(key, None)
             self._challenges.pop(key, None)
+            self._reset_codes.pop(key, None)
