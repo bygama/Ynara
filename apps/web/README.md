@@ -65,5 +65,18 @@ Con mocks off (default), `pnpm dev` necesita el backend corriendo en
 `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`). En `production` los mocks
 están **siempre off** sin importar el flag (hard-gate por `NODE_ENV`).
 
+### Ingreso con Google
+
+`NEXT_PUBLIC_GOOGLE_CLIENT_ID` es el Client ID web de Google (público: no hay client
+secret, ADR-032). Sin la variable la web no muestra el botón «Continuar con Google» ni
+suma los orígenes de Google a la CSP. Se lee **en el build**: el botón la inlinea en el
+bundle y la CSP sale de `headers()` en `next.config.ts`, así que tiene que estar cargada
+donde se corre `next build`, no solo en el runtime. En el cliente OAuth de Google, los
+orígenes autorizados son `http://localhost`, `http://localhost:3000` y el dominio de prod.
+
+En desarrollo, con la variable, `Referrer-Policy` pasa a `no-referrer-when-downgrade`:
+Google lo pide para probar su botón en `http://localhost`. En producción sigue
+`strict-origin-when-cross-origin`.
+
 > **Regla #5**: prohibido usar `@supabase/supabase-js` desde acá.
 > Todo dato pasa por la API de FastAPI.
