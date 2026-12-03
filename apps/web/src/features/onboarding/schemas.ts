@@ -8,6 +8,8 @@ import {
   ModeSchema,
   OnboardingIntakeSchema,
   OnboardRequestSchema,
+  PasswordForgotRequestSchema,
+  PasswordResetRequestSchema,
   SignupRequestSchema,
 } from "@ynara/shared-schemas";
 import { z } from "zod";
@@ -51,5 +53,7 @@ export {
   ModeSchema,
   OnboardingIntakeSchema,
   OnboardRequestSchema,
+  PasswordForgotRequestSchema,
+  PasswordResetRequestSchema,
   SignupRequestSchema,
 };

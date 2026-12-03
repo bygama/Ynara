@@ -10,12 +10,13 @@ import {
   type LoginResult,
   logIn,
   logInWithGoogle,
+  PASSWORD_RESET_DONE_COPY,
   SIGNUP_LOGIN_FAILED_COPY,
   SignupLoginError,
   signUp,
 } from "@ynara/core/features/auth";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import type { z } from "zod";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
@@ -33,36 +34,76 @@ import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { recoverProfileFromLogin } from "../recoverProfileFromLogin";
 import { type ApiErrorBody, LoginRequestSchema, SignupRequestSchema } from "../schemas";
 import { useOnboardingStore } from "../store";
+import {
+  INITIAL_RECOVERY,
+  PasswordRecovery,
+  type RecoveryState,
+  sameEmail,
+} from "./PasswordRecovery";
 
 type AuthMode = "signup" | "login";
+
+/** Aviso arriba del login: la cuenta se creó pero no entró, o se cambió la contraseña. */
+type LoginNotice = "created" | "reset";
+type LoginStart = { email: string; notice: LoginNotice | null };
 
 type SignupValues = z.infer<typeof SignupRequestSchema>;
 type LoginValues = z.infer<typeof LoginRequestSchema>;
 
 export function AuthStep() {
-  const [mode, setMode] = useState<AuthMode>("signup");
-  // Email de una cuenta que se creó pero no pudo loguearse (`SignupLoginError`): el
-  // login arranca con él cargado. Solo el email: la contraseña no pasa de un form a otro.
-  const [createdEmail, setCreatedEmail] = useState<string | null>(null);
+  const [mode, setMode] = useState<AuthMode | "recover">("signup");
+  // Email con el que arranca el login: el de una cuenta que se creó pero no pudo loguearse
+  // (`SignupLoginError`), el de una contraseña recién cambiada o el que estaba escrito al
+  // ir a recuperarla. Solo el email: la contraseña no pasa de un form a otro.
+  const [loginEmail, setLoginEmail] = useState<LoginStart | null>(null);
+  // La recuperación de la contraseña: sobrevive a «Volver» para no tener que pedir otro código.
+  const [recovery, setRecovery] = useState<RecoveryState>(INITIAL_RECOVERY);
   // Sesión de una cuenta que el ingreso con Google unió (`account_linked`): mientras dure se
   // muestra solo el aviso, sin el form con contraseña, que ya no sirve para esa cuenta.
   const [linked, setLinked] = useState<GoogleLoginResult | null>(null);
   if (linked) return <AccountLinkedNotice session={linked} />;
+  if (mode === "recover") {
+    return (
+      <PasswordRecovery
+        state={recovery}
+        onChange={setRecovery}
+        onDone={(email) => {
+          setRecovery(INITIAL_RECOVERY);
+          setLoginEmail({ email, notice: "reset" });
+          setMode("login");
+        }}
+        onCancel={(email) => {
+          setLoginEmail({ email, notice: null });
+          setMode("login");
+        }}
+      />
+    );
+  }
   return mode === "signup" ? (
     <SignupForm
       onLinked={setLinked}
       onSwitch={() => setMode("login")}
       onAccountCreated={(email) => {
-        setCreatedEmail(email);
+        setLoginEmail({ email, notice: "created" });
         setMode("login");
       }}
     />
   ) : (
     <LoginForm
       onLinked={setLinked}
-      createdEmail={createdEmail}
+      start={loginEmail}
+      onForgot={(email) => {
+        // Con un código ya pedido para este mail (o sin mail escrito) se vuelve a su pantalla;
+        // si no, el pedido arranca con el mail escrito.
+        setRecovery((current) =>
+          current.stage === "code" && (email.trim() === "" || sameEmail(email, current.email))
+            ? current
+            : { email, stage: "request", sentAt: null },
+        );
+        setMode("recover");
+      }}
       onSwitch={() => {
-        setCreatedEmail(null);
+        setLoginEmail(null);
         setMode("signup");
       }}
     />
@@ -197,18 +238,20 @@ function SignupForm({
 
 function LoginForm({
   onSwitch,
-  createdEmail,
+  onForgot,
+  start,
   onLinked,
 }: {
   onSwitch: () => void;
-  createdEmail: string | null;
+  onForgot: (email: string) => void;
+  start: LoginStart | null;
   onLinked: (session: GoogleLoginResult) => void;
 }) {
   const completeLogin = useCompleteLogin();
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(LoginRequestSchema),
-    defaultValues: { email: createdEmail ?? "", password: "" },
+    defaultValues: { email: start?.email ?? "", password: "" },
     mode: "onSubmit",
   });
 
@@ -250,10 +293,10 @@ function LoginForm({
       subtitle={AUTH_STEP_COPY.login.subtitle}
       footer={<StepFooter customNext={customNext} />}
     >
-      {createdEmail ? (
-        <p role="status" className="text-body-sm text-[var(--color-ink)]">
-          {SIGNUP_LOGIN_FAILED_COPY}
-        </p>
+      {start?.notice ? (
+        <DelayedStatus
+          text={start.notice === "reset" ? PASSWORD_RESET_DONE_COPY : SIGNUP_LOGIN_FAILED_COPY}
+        />
       ) : null}
       <form
         id="login-form"
@@ -265,7 +308,7 @@ function LoginForm({
           label="EMAIL"
           type="email"
           autoComplete="email"
-          autoFocus={!createdEmail}
+          autoFocus={!start?.email}
           placeholder="vos@ejemplo.com"
           error={form.formState.errors.email?.message}
           {...form.register("email")}
@@ -274,12 +317,21 @@ function LoginForm({
           label="CONTRASEÑA"
           type="password"
           autoComplete="current-password"
-          autoFocus={Boolean(createdEmail)}
+          autoFocus={Boolean(start?.email)}
           placeholder="Tu contraseña"
           error={form.formState.errors.password?.message}
           {...form.register("password")}
         />
       </form>
+      <div>
+        <Button
+          variant="subtle"
+          onClick={() => onForgot(form.getValues("email"))}
+          className="text-body-sm"
+        >
+          ¿Te olvidaste la contraseña?
+        </Button>
+      </div>
 
       <GoogleSignIn mode="login" onLinked={onLinked} />
 
@@ -433,6 +485,23 @@ function AccountLinkedNotice({ session }: { session: GoogleLoginResult }) {
 // ============================================================
 // Sub-componentes
 // ============================================================
+
+/**
+ * Aviso en una región viva que nace vacía y se llena enseguida: muchos lectores de pantalla
+ * no anuncian una región que se monta ya con texto, y acá el foco salta a la contraseña.
+ */
+function DelayedStatus({ text }: { text: string }) {
+  const [shown, setShown] = useState("");
+  useEffect(() => {
+    const id = window.setTimeout(() => setShown(text), 100);
+    return () => window.clearTimeout(id);
+  }, [text]);
+  return (
+    <p role="status" className="text-body-sm text-[var(--color-ink)]">
+      {shown}
+    </p>
+  );
+}
 
 /**
  * Invalida los caches de TanStack scoped por usuario tras un cambio de
