@@ -105,17 +105,36 @@ export const UserUpdateSchema = z.object({
 export type UserUpdate = z.infer<typeof UserUpdateSchema>;
 
 /**
- * Body de `DELETE /v1/users/me` — borrado de la cuenta, confirmado con la contraseña
- * actual. Mirror de `AccountDeleteRequest` (Pydantic, `extra=forbid`): el backend no le
- * pone topes de largo (igual que al login); acá solo se exige que no venga vacía, como
- * el `LoginRequestSchema`. `strict()` para no mandar nada de más.
+ * Body de `DELETE /v1/users/me` — borrado de la cuenta. Mirror de `AccountDeleteRequest`
+ * (Pydantic, `extra=forbid`): exactamente uno de los dos (ADR-032 D6).
+ *
+ * - `password`: la contraseña actual. El backend no le pone topes de largo (igual que al
+ *   login); acá solo se exige que no venga vacía, como el `LoginRequestSchema`.
+ * - `google_credential`: un ID token nuevo de Google, pedido con el `nonce` de
+ *   `POST /v1/users/me/delete-challenge` (1..8192, como en el backend).
+ *
+ * `strict()` para no mandar nada de más.
  */
 export const AccountDeleteRequestSchema = z
   .object({
-    password: z.string().min(1, "Ingresá tu contraseña"),
+    password: z.string().min(1, "Ingresá tu contraseña").optional(),
+    google_credential: z.string().min(1).max(8192).optional(),
   })
-  .strict();
+  .strict()
+  .refine((body) => (body.password === undefined) !== (body.google_credential === undefined), {
+    message: "Confirmá con tu contraseña o con Google",
+  });
 export type AccountDeleteRequest = z.infer<typeof AccountDeleteRequestSchema>;
+
+/**
+ * Respuesta de `POST /v1/users/me/delete-challenge` (ADR-032 D6). Mirror de
+ * `DeleteChallengeOut`: el `nonce` que la web le pasa a Google para pedir el ID token que
+ * confirma el borrado. Vale 5 minutos y sirve una sola vez.
+ */
+export const DeleteChallengeOutSchema = z.object({
+  nonce: z.string().min(1),
+});
+export type DeleteChallengeOut = z.infer<typeof DeleteChallengeOutSchema>;
 
 /**
  * a11y como vive en `users.preferences` (JSONB) — **snake_case del wire**.
