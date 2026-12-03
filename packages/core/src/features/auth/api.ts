@@ -1,6 +1,12 @@
 import { type UserOut, UserOutSchema } from "@ynara/shared-schemas";
 import { api } from "../../api";
-import { type TokenResponse, TokenResponseSchema } from "./schemas";
+import { GoogleSignInIncompleteError } from "./google";
+import {
+  type GoogleTokenResponse,
+  GoogleTokenResponseSchema,
+  type TokenResponse,
+  TokenResponseSchema,
+} from "./schemas";
 
 /*
  * Llamadas de auth contra el backend real, compartibles web + mobile (ADR-012).
@@ -103,6 +109,48 @@ export async function logIn(input: Credentials): Promise<LoginResult> {
   });
   const user = UserOutSchema.parse(raw);
   return { userId: user.id, token: token.access_token, refreshToken: token.refresh_token, user };
+}
+
+/** Resultado del ingreso con Google: el del login más si este ingreso unió la cuenta. */
+export type GoogleLoginResult = LoginResult & { accountLinked: boolean };
+
+/**
+ * `POST /v1/auth/google` — entra con el ID token que devolvió Google (ADR-032 D1).
+ *
+ * El backend marca el token como usado antes de resolver la cuenta: después de cualquier
+ * error hay que pedirle a Google una credencial nueva, nunca reintentar con esta.
+ */
+export async function googleSignIn(credential: string): Promise<GoogleTokenResponse> {
+  const raw = await api.post<unknown>("/v1/auth/google", { credential }, { skipAuth: true });
+  return GoogleTokenResponseSchema.parse(raw);
+}
+
+/**
+ * Ingreso con Google: `google` + `GET /v1/auth/me`, igual que `logIn`. Devuelve la sesión,
+ * el `UserOut` completo y `accountLinked`. El backend no dice si creó la cuenta: el caller
+ * decide por `user.onboarding_completed`, como en el login.
+ *
+ * Si falla el `me`, tira `GoogleSignInIncompleteError` con `accountLinked`: el ingreso ya
+ * tuvo efecto y una unión no se puede perder de vista.
+ */
+export async function logInWithGoogle(credential: string): Promise<GoogleLoginResult> {
+  const token = await googleSignIn(credential);
+  let user: UserOut;
+  try {
+    const raw = await api.get<unknown>("/v1/auth/me", {
+      headers: { Authorization: `Bearer ${token.access_token}` },
+    });
+    user = UserOutSchema.parse(raw);
+  } catch (error) {
+    throw new GoogleSignInIncompleteError(error, token.account_linked);
+  }
+  return {
+    userId: user.id,
+    token: token.access_token,
+    refreshToken: token.refresh_token,
+    user,
+    accountLinked: token.account_linked,
+  };
 }
 
 /** `POST /v1/auth/refresh` — rota el refresh token y devuelve un par nuevo. */

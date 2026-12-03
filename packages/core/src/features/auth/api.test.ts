@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Mockeamos el cliente HTTP de core para verificar el armado del request de
 // logout (endpoint + Bearer + body vacío), no la red.
 const post = vi.fn();
-vi.mock("../../api", () => ({ api: { post } }));
+const get = vi.fn();
+vi.mock("../../api", () => ({ api: { post, get } }));
 
-const { logOut, register, signUp, SignupLoginError } = await import("./api");
+const { logInWithGoogle, logOut, register, signUp, SignupLoginError } = await import("./api");
+const { GoogleSignInIncompleteError } = await import("./google");
 
 beforeEach(() => {
   post.mockReset();
   post.mockResolvedValue(undefined);
+  get.mockReset();
 });
 
 describe("logOut", () => {
@@ -90,5 +93,56 @@ describe("signUp", () => {
       rejected,
     );
     expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("logInWithGoogle", () => {
+  const TOKENS = { access_token: "acc-1", token_type: "bearer", refresh_token: "ref-1" };
+
+  it("manda la credencial sin Bearer y pide el me con el access nuevo", async () => {
+    post.mockResolvedValue({ ...TOKENS, account_linked: true });
+    get.mockResolvedValue(USER_OUT);
+
+    const result = await logInWithGoogle("id-token-sintetico");
+
+    expect(post).toHaveBeenCalledWith(
+      "/v1/auth/google",
+      { credential: "id-token-sintetico" },
+      { skipAuth: true },
+    );
+    expect(get).toHaveBeenCalledWith("/v1/auth/me", {
+      headers: { Authorization: "Bearer acc-1" },
+    });
+    expect(result).toMatchObject({
+      userId: USER_OUT.id,
+      token: "acc-1",
+      refreshToken: "ref-1",
+      accountLinked: true,
+    });
+    expect(result.user.email).toBe(USER_OUT.email);
+  });
+
+  it("account_linked ausente cuenta como false", async () => {
+    post.mockResolvedValue(TOKENS);
+    get.mockResolvedValue(USER_OUT);
+
+    expect((await logInWithGoogle("id-token-sintetico")).accountLinked).toBe(false);
+  });
+
+  it("si el me falla después de unir, el error conserva account_linked", async () => {
+    post.mockResolvedValue({ ...TOKENS, account_linked: true });
+    get.mockRejectedValue(new Error("red"));
+
+    const error = await logInWithGoogle("id-token-sintetico").catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(GoogleSignInIncompleteError);
+    expect((error as InstanceType<typeof GoogleSignInIncompleteError>).accountLinked).toBe(true);
+  });
+
+  it("si el backend rechaza el token no pide el me", async () => {
+    post.mockRejectedValue(new Error("409"));
+
+    await expect(logInWithGoogle("id-token-sintetico")).rejects.toThrow();
+    expect(get).not.toHaveBeenCalled();
   });
 });
