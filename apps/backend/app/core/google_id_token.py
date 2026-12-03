@@ -99,6 +99,17 @@ class GoogleIdentity:
     nonce: str | None
 
 
+def single_use_ttl(identity: GoogleIdentity, *, now: float | None = None) -> int:
+    """Segundos que tiene que durar la marca de uso único del token (al menos 1).
+
+    El verificador acepta el token hasta ``exp + CLOCK_SKEW_SECONDS``: la marca tiene que
+    durar hasta ahí, o el token se podría reusar en ese margen. Lo usan el ingreso y el
+    borrado de cuenta, para que el cálculo viva en un solo lugar.
+    """
+    current = int(time.time() if now is None else now)
+    return max(identity.exp + CLOCK_SKEW_SECONDS - current, 1)
+
+
 def keys_max_age(cache_control: str | None) -> float:
     """Segundos de vida de las claves según el ``Cache-Control`` de Google, acotados."""
     if cache_control:

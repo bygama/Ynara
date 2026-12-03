@@ -64,7 +64,6 @@ devuelve el ``input`` en ningún 422. Ver el test ``test_no_leak_password_en_err
 
 from __future__ import annotations
 
-import time
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -83,9 +82,9 @@ from app.core.deps import (
     TokenStoreDep,
 )
 from app.core.google_id_token import (
-    CLOCK_SKEW_SECONDS,
     GoogleKeysUnavailableError,
     InvalidGoogleTokenError,
+    single_use_ttl,
 )
 from app.core.ratelimit import (
     check_google_rate_limit,
@@ -315,11 +314,10 @@ async def google(
         raise _unauthorized() from exc
     except GoogleKeysUnavailableError as exc:
         raise service_unavailable() from exc
-    # Hasta que el token deja de valer: el verificador lo acepta hasta ``exp`` más el
-    # margen de reloj, y la marca tiene que durar lo mismo.
-    ttl = max(identity.exp + CLOCK_SKEW_SECONDS - int(time.time()), 1)
     try:
-        first_use = await store.claim_google_token(identity.jti, ttl_seconds=ttl)
+        first_use = await store.claim_google_token(
+            identity.jti, ttl_seconds=single_use_ttl(identity)
+        )
     except TokenStoreUnavailableError as exc:
         raise service_unavailable() from exc
     if not first_use:
