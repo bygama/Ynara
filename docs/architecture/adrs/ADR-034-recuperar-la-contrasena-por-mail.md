@@ -6,6 +6,11 @@ Aceptado
 
 <!-- Aprobado por Mateo el 2026-12-03 en el PR #568. -->
 
+Nota de implementación: el `argsrepr` de D2 no puede ser vacío. Con `""` Celery muestra
+`repr(args)`, con el mail. La task se encola con un texto fijo (`('<oculto>',)`). Y el worker
+nuevo se despliega antes de prender `MAIL_BACKEND=smtp` en la api: un worker que no conoce
+la task loguea el mensaje entero, con el mail.
+
 Enmienda [ADR-032](./ADR-032-ingreso-con-google-y-recuperacion.md) D4: el código de
 recuperación ya no lo genera el admin, lo pide la persona y le llega por mail. Enmienda la
 regla 4a de [`AGENTS.md`](../../../AGENTS.md): el proveedor de mail recibe la dirección y el
