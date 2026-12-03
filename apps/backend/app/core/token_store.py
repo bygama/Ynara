@@ -369,8 +369,9 @@ def _report_degraded(op: str, exc: Exception, *, fail_closed: bool = False) -> N
     """Reporta un fallo de Redis en el ``RedisTokenStore``: WARNING + Sentry rate-limitado.
 
     ``fail_closed`` marca las ops que, en vez de degradar, cortan el pedido
-    (``raise_user_epoch``, ``claim_google_token``): el aviso lo dice, para no leerlo como
-    un fail-open inofensivo.
+    (``raise_user_epoch``, ``claim_google_token``, ``put_delete_challenge``,
+    ``consume_delete_challenge``): el aviso lo dice, para no leerlo como un fail-open
+    inofensivo.
 
     Centraliza lo que cada ``except`` del ``RedisTokenStore`` hace al degradar
     (item 2 de #142): el ``logger.warning`` de siempre MÁS un
