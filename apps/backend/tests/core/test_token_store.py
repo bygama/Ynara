@@ -759,13 +759,24 @@ async def test_delete_challenge_inmemory_sirve_una_sola_vez() -> None:
     assert await store.consume_delete_challenge("user-A", "nonce-1") is False
 
 
-async def test_delete_challenge_inmemory_vence_y_el_nuevo_reemplaza() -> None:
+async def test_delete_challenge_inmemory_el_nuevo_reemplaza_al_viejo() -> None:
     store = InMemoryTokenStore()
     await store.put_delete_challenge("user-A", "viejo", ttl_seconds=300)
     await store.put_delete_challenge("user-A", "nuevo", ttl_seconds=300)
+    # El viejo ya no sirve, y probarlo no borra el vigente.
     assert await store.consume_delete_challenge("user-A", "viejo") is False
+    assert await store.consume_delete_challenge("user-A", "nuevo") is True
+
+
+async def test_delete_challenge_inmemory_vale_hasta_que_vence() -> None:
+    store = InMemoryTokenStore()
+    await store.put_delete_challenge("user-A", "antes", ttl_seconds=300)
+    store.advance(299)
+    assert await store.consume_delete_challenge("user-A", "antes") is True
+
+    await store.put_delete_challenge("user-A", "despues", ttl_seconds=300)
     store.advance(301)
-    assert await store.consume_delete_challenge("user-A", "nuevo") is False
+    assert await store.consume_delete_challenge("user-A", "despues") is False
 
 
 async def test_delete_challenge_ttl_no_positivo_levanta() -> None:
