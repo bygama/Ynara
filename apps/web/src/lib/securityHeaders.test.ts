@@ -61,4 +61,64 @@ describe("securityHeaders", () => {
 
     expect(headers.some((h) => h.key === "Strict-Transport-Security")).toBe(false);
   });
+
+  describe("Google Identity Services (ADR-032 D7)", () => {
+    const base = { apiUrl: "https://api.ynara.app", isProduction: true };
+
+    it("sin Client ID, o vacío, la CSP queda igual que antes", () => {
+      const before = buildContentSecurityPolicy(base);
+      // La CSP de producción de antes de Google, literal.
+      expect(before).toBe(
+        "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; " +
+          "object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+          "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; " +
+          "connect-src 'self' https://api.ynara.app; upgrade-insecure-requests",
+      );
+      expect(buildContentSecurityPolicy({ ...base, googleClientId: undefined })).toBe(before);
+      expect(buildContentSecurityPolicy({ ...base, googleClientId: "  " })).toBe(before);
+      expect(before).not.toContain("accounts.google.com");
+      expect(before).not.toContain("frame-src");
+    });
+
+    it("con Client ID suma solo los orígenes de Google que pide el botón", () => {
+      const csp = buildContentSecurityPolicy({ ...base, googleClientId: "id.apps.example" });
+
+      expect(csp).toContain(
+        "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client;",
+      );
+      expect(csp).toContain(
+        "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;",
+      );
+      expect(csp).toContain(
+        "connect-src 'self' https://api.ynara.app https://accounts.google.com/gsi/;",
+      );
+      // `frame-src` es nueva: repite 'self' para no perder lo que daba `default-src`.
+      expect(csp).toContain("frame-src 'self' https://accounts.google.com/gsi/");
+      expect(csp).toContain("default-src 'self'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      // Nada de Google fuera de esas cuatro directivas.
+      for (const directive of ["img-src", "font-src", "media-src", "default-src"]) {
+        const value = csp.split("; ").find((d) => d.startsWith(directive));
+        expect(value).not.toContain("google");
+      }
+    });
+
+    it("Referrer-Policy: no-referrer-when-downgrade solo en desarrollo y con Client ID", () => {
+      const referrer = (options: Parameters<typeof buildSecurityHeaders>[0]) =>
+        buildSecurityHeaders(options).find((h) => h.key === "Referrer-Policy")?.value;
+
+      expect(referrer({ isProduction: false, googleClientId: "id" })).toBe(
+        "no-referrer-when-downgrade",
+      );
+      expect(referrer({ isProduction: true, googleClientId: "id" })).toBe(
+        "strict-origin-when-cross-origin",
+      );
+      expect(referrer({ isProduction: false })).toBe("strict-origin-when-cross-origin");
+    });
+
+    it("no agrega Cross-Origin-Opener-Policy", () => {
+      const headers = buildSecurityHeaders({ ...base, googleClientId: "id" });
+      expect(headers.some((h) => h.key === "Cross-Origin-Opener-Policy")).toBe(false);
+    });
+  });
 });

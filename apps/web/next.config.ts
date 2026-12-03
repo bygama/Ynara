@@ -22,6 +22,8 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: buildSecurityHeaders({
           apiUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080",
+          // Se lee en `next build`: sin la variable en el build no hay CSP de Google ni botón.
+          googleClientId: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
         }),
       },
     ];

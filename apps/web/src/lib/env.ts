@@ -15,6 +15,12 @@ const ClientEnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  // Client ID de Google (ADR-032 D1). Es público: no hay client secret. Sin la variable (o
+  // vacía) la web no muestra el botón de Google ni suma sus orígenes a la CSP.
+  NEXT_PUBLIC_GOOGLE_CLIENT_ID: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || undefined),
 });
 
 export type ClientEnv = z.infer<typeof ClientEnvSchema>;
@@ -27,6 +33,7 @@ export type ClientEnv = z.infer<typeof ClientEnvSchema>;
 const rawEnv = {
   NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
   NEXT_PUBLIC_ENABLE_MOCKS: process.env.NEXT_PUBLIC_ENABLE_MOCKS,
+  NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
 };
 
 const parsed = ClientEnvSchema.safeParse(rawEnv);
