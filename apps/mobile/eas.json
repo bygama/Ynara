@@ -13,7 +13,7 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.ynara.app"
+        "EXPO_PUBLIC_API_URL": "https://ynara-api.mateogs.tech"
       },
       "ios": {
         "simulator": false
@@ -23,7 +23,7 @@
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.ynara.app"
+        "EXPO_PUBLIC_API_URL": "https://ynara-api.mateogs.tech"
       }
     }
   },
