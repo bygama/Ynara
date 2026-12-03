@@ -11,12 +11,24 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "className"> & {
   ref?: Ref<HTMLInputElement>;
 };
 
-export function TextField({ label, hint, error, id, className, ref, type, ...rest }: Props) {
+export function TextField({
+  label,
+  hint,
+  error,
+  id,
+  className,
+  ref,
+  type,
+  "aria-describedby": extraDescribedBy,
+  ...rest
+}: Props) {
   const generatedId = useId();
   const fieldId = id ?? generatedId;
   const hintId = hint ? `${fieldId}-hint` : undefined;
   const errorId = error ? `${fieldId}-error` : undefined;
-  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
+  // Un `aria-describedby` de afuera (un texto que no es del campo) se suma, no pisa el
+  // hint ni el error.
+  const describedBy = [extraDescribedBy, hintId, errorId].filter(Boolean).join(" ") || undefined;
   const invalid = Boolean(error);
 
   // Campo de contraseña: el ojito togglea entre ocultar (`password`) y mostrar
