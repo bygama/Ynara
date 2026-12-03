@@ -149,6 +149,21 @@ export const handlers = [
     });
   }),
 
+  // POST /v1/auth/google -> GoogleTokenOut (ADR-032 D1). El mock no verifica el ID token:
+  // cualquier `credential` no vacío entra como una cuenta que no se unió.
+  http.post(apiUrl("/v1/auth/google"), async ({ request }) => {
+    const json = (await request.json().catch(() => null)) as { credential?: unknown } | null;
+    if (typeof json?.credential !== "string" || json.credential.length === 0) {
+      return errorResponse({ error: "validation", detail: "credential inválido" }, 422);
+    }
+    return HttpResponse.json({
+      access_token: `mock-token-${Date.now()}`,
+      token_type: "bearer",
+      refresh_token: `mock-refresh-${Date.now()}`,
+      account_linked: false,
+    });
+  }),
+
   // GET /v1/auth/me -> UserOut. logIn de core lo llama (con el Bearer del
   // token recién emitido) para resolver el userId. Sin este handler el login
   // con mocks daría 404 tras /token.
