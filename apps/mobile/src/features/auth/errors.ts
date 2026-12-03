@@ -15,7 +15,8 @@ export type AuthMode = "signup" | "login";
 export function authErrorMessage(error: unknown, mode: AuthMode): string {
   // El alta salió bien y el login no: la cuenta ya existe, hay que iniciar sesión.
   if (error instanceof SignupLoginError) return SIGNUP_LOGIN_FAILED_COPY;
-  // Beta cerrada: el 403 del código de invitación trae su motivo en `detail.code`.
+  // Si el backend exige invitación (apagado por default), su 403 trae el motivo en
+  // `detail.code`. El alta no tiene campo para el código: se muestra como error del form.
   const inviteMessage = inviteErrorMessage(error);
   if (inviteMessage) return inviteMessage;
   if (error instanceof ApiError) {
