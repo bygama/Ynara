@@ -15,7 +15,12 @@ type Props = {
   context?: GoogleIdConfiguration["context"];
   /** El desafío que el backend espera en el token, para confirmar el borrado (D6). */
   nonce?: string;
+  /** Qué decir si el script de Google no carga. Por default, la salida del ingreso. */
+  unavailableMessage?: string;
 };
+
+const DEFAULT_UNAVAILABLE_MESSAGE =
+  "No pudimos cargar el botón de Google. Revisá tu conexión o entrá con tu mail.";
 
 /** Ancho máximo que acepta Google para su botón, en píxeles. */
 const MAX_WIDTH = 400;
@@ -37,6 +42,7 @@ export function GoogleSignInButton({
   text = "continue_with",
   context = "signin",
   nonce,
+  unavailableMessage = DEFAULT_UNAVAILABLE_MESSAGE,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   // El callback de Google se registra una vez por configuración: el ref le da siempre el
@@ -88,7 +94,7 @@ export function GoogleSignInButton({
   if (failed) {
     return (
       <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
-        No pudimos cargar el botón de Google. Revisá tu conexión o entrá con tu mail.
+        {unavailableMessage}
       </p>
     );
   }
