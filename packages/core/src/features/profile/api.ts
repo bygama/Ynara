@@ -6,6 +6,8 @@ import {
   AccountDeleteRequestSchema,
   type AccountExport,
   AccountExportSchema,
+  type DeleteChallengeOut,
+  DeleteChallengeOutSchema,
   type UserOut,
   UserOutSchema,
   type UserUpdate,
@@ -114,5 +116,41 @@ export function useDeleteAccount() {
   });
 }
 
+/** El `nonce` vale 5 minutos en el backend. */
+export const DELETE_CHALLENGE_TTL_MS = 5 * 60_000;
+/** Edad a partir de la cual conviene pedir otro, antes de que venza. */
+export const DELETE_CHALLENGE_REFRESH_MS = 4 * 60_000;
+
+/**
+ * Desafío para confirmar el borrado con Google (`POST /v1/users/me/delete-challenge`,
+ * ADR-032 D6). Devuelve el `nonce` que la web le pasa a Google al pedir el ID token.
+ *
+ * Es un POST con efecto (cada pedido reemplaza al desafío anterior), modelado como query
+ * para que el `nonce` viva mientras se muestra la confirmación. Sin cache entre usos:
+ * cada montaje pide uno nuevo (`staleTime: 0`) y al desmontarse se descarta (`gcTime: 0`),
+ * así que quien lo usa tiene que montarlo solo mientras la confirmación está a la vista.
+ *
+ * No se renueva solo: cada pedido invalida el anterior, y renovarlo con el popup de Google
+ * abierto haría fallar el token que está por llegar. Quien lo usa decide cuándo pedir otro
+ * (`refetch()`), según la edad del `nonce` (`dataUpdatedAt`) y después de un borrado
+ * fallido, porque el desafío pudo haberse gastado.
+ *
+ * Solo para una cuenta sin contraseña unida a Google: las demás reciben 403. Sin
+ * `GOOGLE_CLIENT_ID` en el backend, o sin Redis, 503.
+ */
+export function useDeleteChallenge(options: { enabled: boolean }) {
+  return useQuery({
+    queryKey: qk.profile.deleteChallenge(),
+    queryFn: async (): Promise<DeleteChallengeOut> =>
+      DeleteChallengeOutSchema.parse(await api.post<unknown>("/v1/users/me/delete-challenge", {})),
+    enabled: options.enabled,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: 1,
+  });
+}
+
 /** Re-exporta los tipos del dominio para los componentes. */
-export type { AccountDeleteRequest, AccountExport, UserOut, UserUpdate };
+export type { AccountDeleteRequest, AccountExport, DeleteChallengeOut, UserOut, UserUpdate };

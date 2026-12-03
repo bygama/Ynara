@@ -6,12 +6,16 @@ export type {
   AccountDeleteRequest,
   AccountExport,
   AccountExportResult,
+  DeleteChallengeOut,
   UserOut,
   UserUpdate,
 } from "@ynara/core/features/profile";
 export {
+  DELETE_CHALLENGE_REFRESH_MS,
+  DELETE_CHALLENGE_TTL_MS,
   useAccountExport,
   useDeleteAccount,
+  useDeleteChallenge,
   useMe,
   useUpdateMe,
 } from "@ynara/core/features/profile";
