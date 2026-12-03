@@ -1,14 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import {
-  type AuthSession,
-  inviteErrorMessage,
-  SignupLoginError,
-  signUp,
-} from "@ynara/core/features/auth";
+import { type AuthSession, SignupLoginError, signUp } from "@ynara/core/features/auth";
 import { SignupRequestSchema } from "@ynara/shared-schemas";
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
-import { AccessibilityInfo, type TextInput, View } from "react-native";
+import { useState } from "react";
+import { AccessibilityInfo, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { TextField } from "@/components/ui/TextField";
@@ -23,11 +18,10 @@ import { useOnboardingNav } from "../useOnboardingNav";
 
 /**
  * Step 1 del onboarding: **crear cuenta** (signup). El login vive en `/welcome`;
- * acá sólo se crea cuenta. El token resultante va al draft store; al cerrar el
+ * acá sólo se crea cuenta, con mail y contraseña: el registro es abierto y no pide
+ * código de invitación. El token resultante va al draft store; al cerrar el
  * wizard `useCompleteOnboarding` lo pasa al user store.
  */
-const INVITE_HINT = "Ynara está en beta cerrada: para crear la cuenta necesitás un código.";
-
 export function AuthStep() {
   const router = useRouter();
   const { next } = useOnboardingNav();
@@ -35,21 +29,14 @@ export function AuthStep() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
-  const inviteRef = useRef<TextInput>(null);
   const [emailError, setEmailError] = useState<string>();
   const [passwordError, setPasswordError] = useState<string>();
-  const [inviteError, setInviteError] = useState<string>();
   const [submitError, setSubmitError] = useState<string>();
 
   const copy = AUTH_STEP_COPY.signup;
 
   const mutation = useMutation({
-    mutationFn: (input: {
-      email: string;
-      password: string;
-      inviteCode?: string;
-    }): Promise<AuthSession> => signUp(input),
+    mutationFn: (input: { email: string; password: string }): Promise<AuthSession> => signUp(input),
     // Las `variables` llevan la contraseña: que no queden en el MutationCache.
     gcTime: 0,
     onSuccess: (session) => {
@@ -62,21 +49,14 @@ export function AuthStep() {
       next();
     },
     onError: (error, input) => {
-      // La cuenta ya existe (el login de después falló): reintentar el alta daría 409
-      // o `invite_exhausted`. Se pasa al login con SOLO el email (la contraseña no viaja).
+      // La cuenta ya existe (el login de después falló): reintentar el alta daría 409.
+      // Se pasa al login con SOLO el email (la contraseña no viaja).
       if (error instanceof SignupLoginError) {
         router.replace({ pathname: "/welcome", params: { email: input.email } });
         return;
       }
-      // Beta cerrada: el 403 del código de invitación va a su propio campo.
-      const inviteMessage = inviteErrorMessage(error);
       // El error aparece lejos del botón que se tocó: se anuncia al lector de pantalla
       // (announceForAccessibility funciona en iOS y Android, como en el MoodStep).
-      if (inviteMessage) {
-        setInviteError(inviteMessage);
-        AccessibilityInfo.announceForAccessibility(inviteMessage);
-        return;
-      }
       const message = authErrorMessage(error, "signup");
       setSubmitError(message);
       AccessibilityInfo.announceForAccessibility(message);
@@ -86,14 +66,12 @@ export function AuthStep() {
   const onSubmit = () => {
     setEmailError(undefined);
     setPasswordError(undefined);
-    setInviteError(undefined);
     setSubmitError(undefined);
-    const parsed = SignupRequestSchema.safeParse({ email: email.trim(), password, inviteCode });
+    const parsed = SignupRequestSchema.safeParse({ email: email.trim(), password });
     if (!parsed.success) {
       const fields = parsed.error.flatten().fieldErrors;
       setEmailError(fields.email?.[0]);
       setPasswordError(fields.password?.[0]);
-      setInviteError(fields.inviteCode?.[0]);
       return;
     }
     mutation.mutate(parsed.data);
@@ -144,31 +122,9 @@ export function AuthStep() {
           secureTextEntry
           autoCapitalize="none"
           autoComplete="new-password"
-          returnKeyType="next"
-          onSubmitEditing={() => inviteRef.current?.focus()}
-          error={passwordError}
-        />
-        <TextField
-          ref={inviteRef}
-          label="CÓDIGO DE INVITACIÓN"
-          // El label visual va en mayúsculas y no está atado al input: el lector de
-          // pantalla necesita su propio nombre, y el error (si hay) como pista.
-          accessibilityLabel="Código de invitación"
-          accessibilityHint={inviteError ?? INVITE_HINT}
-          placeholder="El que te pasaron con la invitación"
-          hint={INVITE_HINT}
-          value={inviteCode}
-          onChangeText={(t) => {
-            setInviteCode(t);
-            setInviteError(undefined);
-            setSubmitError(undefined);
-          }}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          autoComplete="off"
           returnKeyType="go"
           onSubmitEditing={onSubmit}
-          error={inviteError}
+          error={passwordError}
         />
         {submitError ? <Text className="text-body-sm text-error">{submitError}</Text> : null}
       </View>
