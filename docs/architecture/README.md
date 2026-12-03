@@ -21,7 +21,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 002 | Gemma + Qwen dual stack | Reemplazado por ADR-028 |
 | 003 | Mem0 vs Letta para memoria | Superseded by ADR-010 |
 | 004 | Postgres + pgvector vs Pinecone | Aceptado — con nota de ADR-028 (embeddings por API) |
-| 005 | Supabase en MVP, Postgres self-hosted en V2 | Aceptado |
+| 005 | Supabase en MVP, Postgres self-hosted en V2 | Aceptado — enmendado por ADR-033 (Postgres propio desde el primer deploy) |
 | 006 | Pinear next-auth a 5.0.0-beta.31 hasta release estable | Aceptado |
 | 007 | Políticas operacionales de memoria (decay, retention diferenciada, encriptación a nivel campo) | Aceptado — enmendado por ADR-030 (D2, la marca de sensible) |
 | 008 | Modelo de embedding — BAAI bge-m3 (1024-dim, on-prem) | Aceptado — ratificado por ADR-028 (serving por API) |
@@ -49,6 +49,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
 | 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado — enmendado por ADR-034 (D4, el código llega por mail) |
+| 033 | Backend y web en el VPS con Coolify, y Postgres propio en vez de Supabase | Propuesto |
 | 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de

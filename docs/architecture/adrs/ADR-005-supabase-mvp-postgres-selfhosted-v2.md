@@ -1,7 +1,11 @@
 # ADR-005: Supabase en MVP, Postgres self-hosted en V2
 
 ## Estado
-Aceptado
+Aceptado — enmendado por ADR-033
+
+> Nota: el primer deploy ya usa Postgres propio en el VPS y Supabase no llega a usarse
+> ([ADR-033](./ADR-033-vps-con-coolify-y-postgres-propio.md)). Las reglas de abajo siguen
+> valiendo.
 
 ## Fecha
 2026-05-XX  <!-- TODO: fecha exacta cuando se apruebe en PR -->
