@@ -1,5 +1,5 @@
 import { Redirect, Tabs } from "expo-router";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { useUserStore } from "@/stores/user";
 
 // Tints del tab bar: van como valores crudos porque React Navigation no toma
@@ -33,6 +33,10 @@ export default function TabsLayout() {
         tabBarActiveTintColor: ACTIVE_TINT,
         tabBarInactiveTintColor: INACTIVE_TINT,
         tabBarStyle: { backgroundColor: TAB_BAR_BG, borderTopColor: TAB_BAR_BORDER },
+        // Con el teclado abierto la barra se esconde: si no, queda flotando arriba
+        // del teclado y le saca lugar al contenido. Solo Android, como el padding
+        // de teclado del layout raíz: iOS no cambia.
+        tabBarHideOnKeyboard: Platform.OS === "android",
       }}
     >
       <Tabs.Screen

@@ -4,6 +4,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { colorScheme } from "nativewind";
 import { useEffect, useSyncExternalStore } from "react";
+import { KeyboardAvoidingView, Platform } from "react-native";
 import "../global.css";
 // Side-effect: polyfill de crypto.randomUUID (RN no lo trae) — lo usa el chat
 // store de @ynara/core. Va primero, antes de tocar cualquier store.
@@ -49,7 +50,16 @@ export default function RootLayout() {
   return (
     <Providers>
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false }} />
+      {/* Android va de borde a borde (SDK 54): la ventana ya no se achica sola cuando
+          aparece el teclado. Este padding la achica para TODAS las pantallas, así
+          ningún campo ni botón queda tapado. iOS no cambia: el chat ya trae el suyo. */}
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior="padding"
+        enabled={Platform.OS === "android"}
+      >
+        <Stack screenOptions={{ headerShown: false }} />
+      </KeyboardAvoidingView>
     </Providers>
   );
 }

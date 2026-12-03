@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type Props = {
@@ -25,18 +25,26 @@ export function BottomSheet({ open, onClose, onShow, children }: Props) {
       onRequestClose={onClose}
       onShow={onShow}
     >
-      <View className="flex-1 justify-end bg-black/40">
-        {/* Backdrop: tap fuera del panel cierra. */}
-        <Pressable
-          className="flex-1"
-          accessibilityRole="button"
-          accessibilityLabel="Cerrar"
-          onPress={onClose}
-        />
-        <SafeAreaView edges={["bottom"]} className="rounded-t-xl bg-bg">
-          {children}
-        </SafeAreaView>
-      </View>
+      {/* El `Modal` es otra ventana: el padding de teclado del layout raíz no le
+          llega, así que lleva el suyo (Android; ver `app/_layout.tsx`). */}
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior="padding"
+        enabled={Platform.OS === "android"}
+      >
+        <View className="flex-1 justify-end bg-black/40">
+          {/* Backdrop: tap fuera del panel cierra. */}
+          <Pressable
+            className="flex-1"
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar"
+            onPress={onClose}
+          />
+          <SafeAreaView edges={["bottom"]} className="rounded-t-xl bg-bg">
+            {children}
+          </SafeAreaView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
