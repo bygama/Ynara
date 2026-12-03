@@ -99,9 +99,11 @@ class AccountDeleteRequest(YnaraBaseModel):
     - ``google_credential``: un ID token nuevo de Google, pedido con el ``nonce`` de
       ``POST /v1/users/me/delete-challenge``. Mismo tope que ``GoogleSignInRequest``.
 
-    Los dos o ninguno: 422. ``strict=False`` por el mismo motivo que los requests de auth;
-    ``extra='forbid'`` se mantiene: un campo de más da 422. El 422 nunca devuelve el valor
-    mandado (``app/core/validation_errors.py``, regla #4).
+    Los dos o ninguno: 422. Un campo mandado en ``null`` cuenta como mandado y también da
+    422, así ``{"password": null, "google_credential": "..."}`` no pasa como si fuera solo
+    Google (Zod rechaza el ``null`` igual). ``strict=False`` por el mismo motivo que los
+    requests de auth; ``extra='forbid'`` se mantiene: un campo de más da 422. El 422 nunca
+    devuelve el valor mandado (``app/core/validation_errors.py``, regla #4).
     """
 
     model_config = ConfigDict(
@@ -117,7 +119,8 @@ class AccountDeleteRequest(YnaraBaseModel):
 
     @model_validator(mode="after")
     def _exactly_one(self) -> AccountDeleteRequest:
-        if (self.password is None) == (self.google_credential is None):
+        sent = self.model_fields_set & {"password", "google_credential"}
+        if len(sent) != 1 or any(getattr(self, field) is None for field in sent):
             raise PydanticCustomError(
                 "delete_confirmation",
                 "hace falta exactamente uno de password o google_credential",
