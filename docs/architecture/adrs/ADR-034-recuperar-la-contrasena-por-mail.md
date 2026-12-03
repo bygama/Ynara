@@ -2,7 +2,9 @@
 
 ## Estado
 
-Propuesto
+Aceptado
+
+<!-- Aprobado por Mateo el 2026-12-03 en el PR #568. -->
 
 Enmienda [ADR-032](./ADR-032-ingreso-con-google-y-recuperacion.md) D4: el código de
 recuperación ya no lo genera el admin, lo pide la persona y le llega por mail. Enmienda la

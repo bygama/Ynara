@@ -6,6 +6,9 @@ Aceptado
 
 <!-- Aprobado por Mateo el 2026-12-02 en el PR #547. -->
 
+> Enmendado por [ADR-034](./ADR-034-recuperar-la-contrasena-por-mail.md): el código de
+> recuperación (D4) lo pide la persona y le llega por mail; el admin ya no lo genera.
+
 > Nota de implementación (D5): la copia de la época se lee con un método nuevo del
 > `TokenStore`, `session_status`, en el mismo `MGET`; `auth_status` queda como estaba. El
 > corte (`bump_session_epoch`) commitea él mismo, al final del cambio, y si el commit

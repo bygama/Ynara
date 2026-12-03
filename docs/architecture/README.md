@@ -48,8 +48,8 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
-| 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado |
-| 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Propuesto |
+| 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado — enmendado por ADR-034 (D4, el código llega por mail) |
+| 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
