@@ -20,23 +20,32 @@ forense, ver ``app/models/audit.py``).
 
 from __future__ import annotations
 
+import hmac
 import logging
+import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete
 
-from app.api.v1._http import too_many_requests
+from app.api.v1._http import service_unavailable, too_many_requests
 from app.core.config import get_settings
 from app.core.deps import (
     UNAUTHORIZED_DETAIL,
     CurrentClaims,
     CurrentUser,
     DbSession,
+    GoogleVerifierDep,
     TokenStoreDep,
     get_embedder,
     get_reranker,
+)
+from app.core.google_id_token import (
+    GoogleIdTokenVerifier,
+    GoogleKeysUnavailableError,
+    InvalidGoogleTokenError,
+    single_use_ttl,
 )
 from app.core.ratelimit import check_account_delete_rate_limit, check_memory_export_rate_limit
 from app.core.security import (
@@ -45,10 +54,11 @@ from app.core.security import (
     ttl_from_exp,
     verify_password,
 )
+from app.core.token_store import TokenStore, TokenStoreUnavailableError
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.models.user import User
-from app.schemas.user import AccountDeleteRequest, UserOut, UserUpdate
+from app.schemas.user import AccountDeleteRequest, DeleteChallengeOut, UserOut, UserUpdate
 from app.services.account_export import AccountExportService, AccountNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -58,6 +68,13 @@ router = APIRouter()
 # Detail del 403 del borrado con la contraseña mal. Estático y sin eco (regla #4). No es
 # un 401: el front trata el 401 como sesión vencida y cerraría la sesión.
 _DELETE_FORBIDDEN_DETAIL = "contrasena incorrecta"
+# Detail del 403 cuando la confirmación con Google no sirve (token inválido, de otra
+# cuenta, sin el desafío vigente) o la cuenta no confirma con Google. Mismo criterio.
+_DELETE_GOOGLE_FORBIDDEN_DETAIL = "confirmacion con google invalida"
+
+# Vida del desafío del borrado con Google (ADR-032 D6): lo que tarda la persona en elegir
+# su cuenta en la ventana de Google.
+DELETE_CHALLENGE_TTL_SECONDS = 300
 
 # Margen de la marca de usuario revocado por encima de la vida del access. Cubre un
 # refresh que leyó la fila justo antes del commit del borrado y emitió su access después
@@ -78,6 +95,57 @@ def _unauthorized() -> HTTPException:
         detail=UNAUTHORIZED_DETAIL,
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def _google_forbidden() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN, detail=_DELETE_GOOGLE_FORBIDDEN_DETAIL
+    )
+
+
+def _confirms_with_google(user: User) -> bool:
+    """Una cuenta sin contraseña y unida a Google confirma el borrado con Google (D6)."""
+    return user.password_hash is None and user.google_sub is not None
+
+
+async def _confirm_with_google(
+    user: User,
+    credential: str,
+    verifier: GoogleIdTokenVerifier | None,
+    store: TokenStore,
+) -> None:
+    """Confirma el borrado con un ID token nuevo de Google (ADR-032 D6), o levanta.
+
+    403 si la cuenta no confirma con Google, si el token no es válido, si es de otra
+    cuenta de Google o si no trae el desafío vigente de este usuario. 503 sin el
+    verificador, sin las claves de Google o sin Redis: no se puede confirmar, y no es
+    culpa de quien pide. El desafío se consume una sola vez y el ``jti`` queda marcado,
+    así el token tampoco sirve después para ``POST /v1/auth/google``.
+    """
+    if not _confirms_with_google(user):
+        raise _google_forbidden()
+    if verifier is None:
+        raise service_unavailable()
+    try:
+        identity = await verifier.verify(credential)
+    except InvalidGoogleTokenError as exc:
+        raise _google_forbidden() from exc
+    except GoogleKeysUnavailableError as exc:
+        raise service_unavailable() from exc
+    google_sub = user.google_sub or ""
+    if identity.nonce is None or not hmac.compare_digest(identity.sub, google_sub):
+        raise _google_forbidden()
+    try:
+        consumed = await store.consume_delete_challenge(str(user.id), identity.nonce)
+        if not consumed:
+            raise _google_forbidden()
+        first_use = await store.claim_google_token(
+            identity.jti, ttl_seconds=single_use_ttl(identity)
+        )
+    except TokenStoreUnavailableError as exc:
+        raise service_unavailable() from exc
+    if not first_use:
+        raise _google_forbidden()
 
 
 @router.patch("/users/me", response_model=UserOut, status_code=status.HTTP_200_OK)
@@ -119,6 +187,41 @@ async def update_me(
     return UserOut.model_validate(user)
 
 
+@router.post(
+    "/users/me/delete-challenge",
+    response_model=DeleteChallengeOut,
+    status_code=status.HTTP_200_OK,
+)
+async def create_delete_challenge(
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+) -> DeleteChallengeOut:
+    """Pide el desafío para confirmar el borrado con Google (ADR-032 D6). 200 ``{nonce}``.
+
+    - Solo para una cuenta que confirma con Google (sin contraseña, con ``google_sub``):
+      las demás reciben **403**, como el borrado.
+    - El ``nonce`` (``secrets.token_urlsafe``) se guarda en Redis por
+      ``DELETE_CHALLENGE_TTL_SECONDS`` y reemplaza al anterior. Sin Redis: **503**.
+    - 401 si el token falta / es inválido o si el ``sub`` ya no tiene fila.
+    - Sin rate-limit: es un ``SET`` sobre una sola key por usuario, que se pisa. El
+      intento de borrado sí cuenta en su bucket.
+    """
+    user = await session.get(User, user_id)
+    if user is None:
+        raise _unauthorized()
+    if not _confirms_with_google(user):
+        raise _google_forbidden()
+    nonce = secrets.token_urlsafe(32)
+    try:
+        await store.put_delete_challenge(
+            str(user_id), nonce, ttl_seconds=DELETE_CHALLENGE_TTL_SECONDS
+        )
+    except TokenStoreUnavailableError as exc:
+        raise service_unavailable() from exc
+    return DeleteChallengeOut(nonce=nonce)
+
+
 @router.delete("/users/me", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_me(
     body: AccountDeleteRequest,
@@ -126,14 +229,21 @@ async def delete_me(
     user_id: CurrentUser,
     claims: CurrentClaims,
     store: TokenStoreDep,
+    verifier: GoogleVerifierDep,
 ) -> Response:
     """Borra la cuenta propia y todo lo que cuelga de ella. 204 No Content.
 
-    - Confirmación: la contraseña ACTUAL (``AccountDeleteRequest``), verificada con
-      bcrypt igual que el login (``verify_password``, sync como en
-      ``authenticate_user``). Si no coincide → **403** con un ``detail`` neutro y NO se
-      borra nada. Una cuenta sin ``password_hash`` (efímera) también da 403: no tiene con
-      qué confirmar. No es 401 a propósito: el front trata el 401 como sesión vencida.
+    - Confirmación (``AccountDeleteRequest``, exactamente uno de los dos; ADR-032 D6):
+      - ``password``: la contraseña ACTUAL, verificada con bcrypt igual que el login
+        (``verify_password``, sync como en ``authenticate_user``). Si no coincide →
+        **403** con un ``detail`` neutro y NO se borra nada. Una cuenta sin
+        ``password_hash`` también da 403. No es 401 a propósito: el front trata el 401
+        como sesión vencida.
+      - ``google_credential``: solo para una cuenta sin contraseña unida a Google. Un ID
+        token nuevo de la misma cuenta de Google, con el ``nonce`` del desafío vigente
+        (``POST /v1/users/me/delete-challenge``), que se consume una sola vez. Si no
+        sirve → **403**; sin verificador, sin claves de Google o sin Redis → **503**
+        (``_confirm_with_google``).
     - Rate-limit: bucket propio por ``user_id`` (``check_account_delete_rate_limit``),
       chequeado ANTES de tocar la DB y bcrypt. Cuenta CADA intento, acertado o no: con un
       access robado frena el brute force de la contraseña. 429 con ``Retry-After``;
@@ -174,8 +284,13 @@ async def delete_me(
     user = await session.get(User, user_id)
     if user is None:
         raise _unauthorized()
-    if user.password_hash is None or not verify_password(body.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_DELETE_FORBIDDEN_DETAIL)
+    if body.password is not None:
+        if user.password_hash is None or not verify_password(body.password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=_DELETE_FORBIDDEN_DETAIL
+            )
+    else:
+        await _confirm_with_google(user, body.google_credential or "", verifier, store)
 
     await session.execute(delete(User).where(User.id == user_id))
     await session.commit()

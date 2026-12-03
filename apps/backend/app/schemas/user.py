@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import ConfigDict, EmailStr, Field, field_validator
+from pydantic import ConfigDict, EmailStr, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from app.core.timezones import validate_iana_tz
@@ -88,14 +88,20 @@ class UserOut(UserBase):
 
 
 class AccountDeleteRequest(YnaraBaseModel):
-    """Payload de ``DELETE /v1/users/me``: la contraseña actual, para confirmar.
+    """Payload de ``DELETE /v1/users/me``: cómo se confirma el borrado (ADR-032 D6).
 
-    Mismo trato que ``LoginRequest.password`` (``app/schemas/auth.py``): ``str`` SIN
-    ``min_length`` / ``max_length``. Un 422 por largo sería un oráculo de la política de
-    contraseñas; si coincide o no lo decide bcrypt en el endpoint (403 si no coincide).
-    ``strict=False`` por el mismo motivo que los requests de auth; ``extra='forbid'`` se
-    mantiene: un campo de más da 422. El eco del valor en un 422 lo scrubea el handler de
-    validación de ``app/main.py`` (campo ``password``, regla #4).
+    Exactamente uno de:
+
+    - ``password``: la contraseña actual. Mismo trato que ``LoginRequest.password``
+      (``app/schemas/auth.py``): ``str`` SIN ``min_length`` / ``max_length``. Un 422 por
+      largo sería un oráculo de la política de contraseñas; si coincide o no lo decide
+      bcrypt en el endpoint (403 si no coincide).
+    - ``google_credential``: un ID token nuevo de Google, pedido con el ``nonce`` de
+      ``POST /v1/users/me/delete-challenge``. Mismo tope que ``GoogleSignInRequest``.
+
+    Los dos o ninguno: 422. ``strict=False`` por el mismo motivo que los requests de auth;
+    ``extra='forbid'`` se mantiene: un campo de más da 422. El 422 nunca devuelve el valor
+    mandado (``app/core/validation_errors.py``, regla #4).
     """
 
     model_config = ConfigDict(
@@ -103,6 +109,27 @@ class AccountDeleteRequest(YnaraBaseModel):
         from_attributes=True,
         populate_by_name=True,
         extra="forbid",
+        hide_input_in_errors=True,
     )
 
-    password: str
+    password: str | None = None
+    google_credential: str | None = Field(default=None, min_length=1, max_length=8192)
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> AccountDeleteRequest:
+        if (self.password is None) == (self.google_credential is None):
+            raise PydanticCustomError(
+                "delete_confirmation",
+                "hace falta exactamente uno de password o google_credential",
+            )
+        return self
+
+
+class DeleteChallengeOut(YnaraBaseModel):
+    """Respuesta de ``POST /v1/users/me/delete-challenge`` (ADR-032 D6).
+
+    ``nonce`` es el que la web le pasa a Google para pedir el ID token que confirma el
+    borrado. Vale 5 minutos y sirve una sola vez.
+    """
+
+    nonce: str
