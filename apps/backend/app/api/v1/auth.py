@@ -64,6 +64,8 @@ devuelve el ``input`` en ningún 422. Ver el test ``test_no_leak_password_en_err
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -89,6 +91,7 @@ from app.core.google_id_token import (
 from app.core.ratelimit import (
     check_google_rate_limit,
     check_login_rate_limit,
+    check_password_forgot_rate_limit,
     check_password_reset_rate_limit,
     check_refresh_rate_limit,
     check_register_rate_limit,
@@ -114,6 +117,7 @@ from app.schemas.auth import (
     GoogleTokenOut,
     LoginRequest,
     LogoutRequest,
+    PasswordForgotRequest,
     PasswordResetRequest,
     RefreshRequest,
     RegisterRequest,
@@ -125,12 +129,15 @@ from app.services.auth import (
     GoogleSignInConflictError,
     GoogleSignInRaceError,
     authenticate_user,
+    normalize_email,
     register_user,
     sign_in_with_google,
 )
 from app.services.password_reset import reset_password
+from app.workflows.password_reset_mail import enqueue_password_reset_mail
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 # El mismo 400 para mail desconocido, código incorrecto, vencido o gastado (ADR-034 D4).
 _RESET_INVALID_DETAIL = "codigo invalido o vencido"
@@ -350,6 +357,41 @@ async def google(
         refresh_token=refresh_token,
         account_linked=result.linked,
     )
+
+
+@router.post("/auth/password/forgot", status_code=status.HTTP_202_ACCEPTED)
+async def password_forgot(
+    body: PasswordForgotRequest,
+    store: TokenStoreDep,
+    request: Request,
+) -> Response:
+    """Pide el código para recuperar la contraseña (ADR-034 D2). 202, sin body.
+
+    En este orden:
+
+    1. ``MAIL_BACKEND=off``: 503. No dice nada de la cuenta.
+    2. Rate-limit por el hash del mail y por IP (``AUTH_PASSWORD_FORGOT_*``): 429. Cuenta
+       exista o no la cuenta. fail-open.
+    3. Encola la task que busca la cuenta y manda el mail. La request no busca la cuenta:
+       la respuesta es la misma y tarda lo mismo haya o no una. Si el broker no responde,
+       503.
+
+    Regla #4: el mail no va a logs ni a los eventos de Celery (se encola con un ``argsrepr``
+    fijo que no lo muestra).
+    """
+    settings = get_settings()
+    if settings.mail_backend == "off":
+        raise service_unavailable()
+    ip = _client_ip(request)
+    if not await check_password_forgot_rate_limit(store, ip=ip, email=body.email):
+        raise too_many_requests(settings.auth_password_forgot_window_seconds)
+    try:
+        # ``apply_async`` publica al broker de forma sincrónica: fuera del event loop.
+        await asyncio.to_thread(enqueue_password_reset_mail, normalize_email(body.email))
+    except Exception as exc:
+        logger.error("password_forgot: no se pudo encolar: %s", type(exc).__name__)
+        raise service_unavailable() from None
+    return Response(status_code=status.HTTP_202_ACCEPTED)
 
 
 @router.post("/auth/password/reset", status_code=status.HTTP_204_NO_CONTENT)

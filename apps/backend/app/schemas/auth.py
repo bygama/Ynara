@@ -105,6 +105,20 @@ def _check_password_strength(value: str, email: object) -> str:
     return value
 
 
+class PasswordForgotRequest(YnaraBaseModel):
+    """Payload de ``POST /v1/auth/password/forgot`` (ADR-034 D2)."""
+
+    model_config = ConfigDict(
+        strict=False,
+        from_attributes=True,
+        populate_by_name=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    email: EmailStr
+
+
 class PasswordResetRequest(YnaraBaseModel):
     """Payload de ``POST /v1/auth/password/reset`` (ADR-034 D4).
 
