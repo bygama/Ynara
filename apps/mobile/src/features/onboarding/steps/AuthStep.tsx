@@ -112,7 +112,7 @@ export function AuthStep() {
         />
         <TextField
           label="CONTRASEÑA"
-          placeholder="Mínimo 8 caracteres"
+          placeholder="Mínimo 10 caracteres, con letras y números"
           value={password}
           onChangeText={(t) => {
             setPassword(t);
