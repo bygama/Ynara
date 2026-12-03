@@ -46,7 +46,8 @@ const TEXT_SIZE_OPTIONS: readonly { value: TextSize; label: string }[] = [
  * - **Retención**: días de retención de memoria sensible (ChipGroup 30/90/180/365).
  * - **Memoria**: links a /memoria y /buscar, export JSON, borrar toda la memoria.
  * - **Accesibilidad**: textSize / highContrast / motion (espeja A11yStep).
- * - **Cuenta**: cerrar sesión (→ clearMobileSession + /welcome).
+ * - **Cuenta**: cerrar sesión (→ clearMobileSession + /welcome) y borrar la cuenta
+ *   (→ /borrar-cuenta, con su propia pantalla).
  */
 export function TuScreen() {
   const router = useRouter();
@@ -288,6 +289,9 @@ export function TuScreen() {
             <Text className="text-caption text-ink-soft">CUENTA</Text>
             <Button variant="ghost" onPress={() => setLogoutOpen(true)}>
               Cerrar sesión
+            </Button>
+            <Button variant="ghost" onPress={() => router.push("/borrar-cuenta")}>
+              Borrar mi cuenta
             </Button>
           </View>
         </ScrollView>
