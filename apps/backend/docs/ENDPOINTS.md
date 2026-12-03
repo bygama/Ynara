@@ -227,12 +227,12 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Request: sin body. Response 200: `DeleteChallengeOut = { nonce: string }`. La web le pasa el `nonce` a Google al pedir el ID token que confirma el borrado.
   - El `nonce` (`secrets.token_urlsafe`) se guarda en Redis por 5 minutos (`DELETE_CHALLENGE_TTL_SECONDS`), atado al `user_id` (`users:delete_challenge:<user_id>`, con el SHA-256 del `nonce` como valor). Pedir otro reemplaza al anterior.
   - Response 403: la cuenta no confirma con Google (tiene contraseña, o no está unida a Google) → `{ "detail": "confirmacion con google invalida" }`.
-  - Response 503: Redis no responde (el desafío falla cerrado).
+  - Response 503: sin `GOOGLE_CLIENT_ID` (el borrado tampoco podría confirmarse) o Redis no responde (el desafío falla cerrado).
   - Response 401: sin token / token inválido, o el `sub` ya no tiene fila.
   - Sin rate-limit: es un `SET` sobre una sola key por usuario, que se pisa. El intento de borrado sí cuenta en su bucket.
   - Permisos: **usuario autenticado**, solo su propia cuenta.
 - **DELETE** `/v1/users/me` — borra la cuenta propia, **inmediato y total**.
-  - Request: `AccountDeleteRequest`, con **exactamente uno** de (ADR-032 D6); los dos o ninguno dan 422. `extra: forbid`.
+  - Request: `AccountDeleteRequest`, con **exactamente uno** de (ADR-032 D6); los dos o ninguno dan 422, y un campo mandado en `null` cuenta como mandado (también 422). `extra: forbid`.
     - `password`: la contraseña **actual**. Mismo trato que el `password` del login: sin `min_length` / `max_length` (un 422 por largo sería un oráculo de la política).
     - `google_credential` (1..8192): para una cuenta **sin contraseña unida a Google**. Un ID token nuevo de la misma cuenta de Google (`sub` igual al `google_sub`), pedido con el `nonce` de `POST /v1/users/me/delete-challenge`. Se verifica como en `POST /v1/auth/google`, el desafío se consume una sola vez (comparar y borrar atómico en Redis) y el `jti` queda marcado, así el token tampoco sirve después para entrar. Un token del login (sin `nonce`) no alcanza.
     - El método lo decide la cuenta: con contraseña solo vale `password`; sin contraseña y con Google, solo `google_credential`.
@@ -244,7 +244,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Response 403: la contraseña no coincide, o la cuenta no tiene contraseña → `{ "detail": "contrasena incorrecta" }`. Con `google_credential`: la cuenta no confirma con Google, el token no es válido, es de otra cuenta de Google, no trae el desafío vigente de este usuario o ya se usó → `{ "detail": "confirmacion con google invalida" }`. No borra nada. No es 401 a propósito: el front trata el 401 como sesión vencida.
   - Response 503: solo con `google_credential`, sin `GOOGLE_CLIENT_ID`, sin las claves de Google o sin Redis (el desafío y la marca del `jti` fallan cerrado). No borra nada. La contraseña no depende de Redis.
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
-  - Response 422: body ausente, sin ninguno o con los dos campos, con un campo de más, con un tipo que no es string o con un `google_credential` vacío o de más de 8192. Los valores no se ecoan (handler de validación de `main.py`).
+  - Response 422: body ausente, sin ninguno o con los dos campos, con un campo en `null`, con un campo de más, con un tipo que no es string o con un `google_credential` vacío o de más de 8192. Los valores no se ecoan (handler de validación de `main.py`).
   - Response 429: bucket propio por `user_id`, `ACCOUNT_DELETE_MAX_REQUESTS` (5) por `ACCOUNT_DELETE_WINDOW_SECONDS` (3600s), vía `check_account_delete_rate_limit`. Cuenta **cada** intento, con la contraseña bien o mal (frena el brute force con un access robado). `Retry-After` con la ventana; chequeado **antes** de tocar la DB y bcrypt; **fail-open** si Redis cae.
   - Permisos: **usuario autenticado**, solo su propia cuenta (el `user_id` sale del JWT).
 
