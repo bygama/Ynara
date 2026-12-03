@@ -17,6 +17,8 @@ type Props = {
    * — DESIGN.md §4 / comentario de `.text-display` en globals.
    */
   hero?: boolean;
+  /** Id del subtítulo, para que un campo lo referencie con `aria-describedby`. */
+  subtitleId?: string;
   className?: string;
 };
 
@@ -39,6 +41,7 @@ export function StepShell({
   children,
   footer,
   hero = false,
+  subtitleId,
   className,
 }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -81,7 +84,11 @@ export function StepShell({
         >
           {title}
         </h1>
-        {subtitle ? <p className="text-body text-[var(--color-ink-soft)]">{subtitle}</p> : null}
+        {subtitle ? (
+          <p id={subtitleId} className="text-body text-[var(--color-ink-soft)]">
+            {subtitle}
+          </p>
+        ) : null}
       </header>
       <div className="flex flex-1 flex-col gap-6">{children}</div>
       {footer ? <div className="pt-2">{footer}</div> : null}
