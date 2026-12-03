@@ -1,4 +1,5 @@
-"""Perfil del usuario: ``PATCH``/``DELETE /v1/users/me`` y ``GET /v1/users/me/export``.
+"""Perfil del usuario: ``PATCH``/``DELETE /v1/users/me``, ``GET /v1/users/me/export`` y
+``POST /v1/users/me/delete-challenge``.
 
 Escritura parcial del propio perfil (``display_name``, ``onboarding_completed``,
 ``retention_sensitive_days``). Es la identidad **PROPIA** (``CurrentUser`` del
@@ -15,7 +16,8 @@ El borrado de la cuenta (``DELETE /v1/users/me``) es inmediato y total: un solo
 ``DELETE`` sobre ``users`` y la base borra el resto por ``ON DELETE CASCADE`` (memoria,
 sesiones, turnos, agenda, tareas, recordatorios, dispositivos, uso del modelo
 (``llm_usage_daily``), ``admin_audit`` y también ``audit_log``: privacidad > compliance
-forense, ver ``app/models/audit.py``).
+forense, ver ``app/models/audit.py``). Una cuenta sin contraseña unida a Google lo confirma
+con un ID token nuevo de Google, pedido con el ``nonce`` del desafío (ADR-032 D6).
 """
 
 from __future__ import annotations
@@ -132,8 +134,9 @@ async def _confirm_with_google(
         raise _google_forbidden() from exc
     except GoogleKeysUnavailableError as exc:
         raise service_unavailable() from exc
-    google_sub = user.google_sub or ""
-    if identity.nonce is None or not hmac.compare_digest(identity.sub, google_sub):
+    # En bytes: con ``str``, ``compare_digest`` levanta ante cualquier carácter no ASCII.
+    google_sub = (user.google_sub or "").encode()
+    if identity.nonce is None or not hmac.compare_digest(identity.sub.encode(), google_sub):
         raise _google_forbidden()
     try:
         consumed = await store.consume_delete_challenge(str(user.id), identity.nonce)
@@ -196,11 +199,14 @@ async def create_delete_challenge(
     session: DbSession,
     user_id: CurrentUser,
     store: TokenStoreDep,
+    verifier: GoogleVerifierDep,
 ) -> DeleteChallengeOut:
     """Pide el desafío para confirmar el borrado con Google (ADR-032 D6). 200 ``{nonce}``.
 
     - Solo para una cuenta que confirma con Google (sin contraseña, con ``google_sub``):
       las demás reciben **403**, como el borrado.
+    - Sin ``GOOGLE_CLIENT_ID`` (sin verificador): **503**, porque el borrado tampoco podría
+      confirmarse.
     - El ``nonce`` (``secrets.token_urlsafe``) se guarda en Redis por
       ``DELETE_CHALLENGE_TTL_SECONDS`` y reemplaza al anterior. Sin Redis: **503**.
     - 401 si el token falta / es inválido o si el ``sub`` ya no tiene fila.
@@ -212,6 +218,8 @@ async def create_delete_challenge(
         raise _unauthorized()
     if not _confirms_with_google(user):
         raise _google_forbidden()
+    if verifier is None:
+        raise service_unavailable()
     nonce = secrets.token_urlsafe(32)
     try:
         await store.put_delete_challenge(

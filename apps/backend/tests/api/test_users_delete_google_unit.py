@@ -37,6 +37,7 @@ _URL = "/v1/users/me"
 _CHALLENGE_URL = "/v1/users/me/delete-challenge"
 _SUB = "google-sub-sintetico"
 _CREDENTIAL = "id-token-sintetico"
+_PASSWORD = "pw-sintetica-99"
 _NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 
 
@@ -158,7 +159,12 @@ async def test_desafio_para_una_cuenta_de_google() -> None:
     store = InMemoryTokenStore()
 
     resp = await _send(
-        _db_with_user(_user(user_id)), "POST", _CHALLENGE_URL, headers=_bearer(user_id), store=store
+        _db_with_user(_user(user_id)),
+        "POST",
+        _CHALLENGE_URL,
+        headers=_bearer(user_id),
+        store=store,
+        verifier=_Verifier(_identity()),
     )
 
     assert resp.status_code == 200
@@ -172,7 +178,12 @@ async def test_desafio_vence_a_los_cinco_minutos() -> None:
     user_id = uuid.uuid4()
     store = InMemoryTokenStore()
     resp = await _send(
-        _db_with_user(_user(user_id)), "POST", _CHALLENGE_URL, headers=_bearer(user_id), store=store
+        _db_with_user(_user(user_id)),
+        "POST",
+        _CHALLENGE_URL,
+        headers=_bearer(user_id),
+        store=store,
+        verifier=_Verifier(_identity()),
     )
     store.advance(DELETE_CHALLENGE_TTL_SECONDS + 1)
     assert await store.consume_delete_challenge(str(user_id), resp.json()["nonce"]) is False
@@ -190,7 +201,9 @@ async def test_desafio_403_si_la_cuenta_no_confirma_con_google(
     user_id = uuid.uuid4()
     db = _db_with_user(_user(user_id, google_sub=google_sub, password_hash=password_hash))
 
-    resp = await _send(db, "POST", _CHALLENGE_URL, headers=_bearer(user_id))
+    resp = await _send(
+        db, "POST", _CHALLENGE_URL, headers=_bearer(user_id), verifier=_Verifier(_identity())
+    )
 
     assert resp.status_code == 403
 
@@ -208,8 +221,24 @@ async def test_desafio_sin_redis_503() -> None:
         _CHALLENGE_URL,
         headers=_bearer(user_id),
         store=_StoreSinRedis(),
+        verifier=_Verifier(_identity()),
     )
     assert resp.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_desafio_sin_verificador_503_y_no_guarda_nada() -> None:
+    """Sin ``GOOGLE_CLIENT_ID`` el borrado no podría confirmarse: no se entrega el nonce."""
+    user_id = uuid.uuid4()
+    store = InMemoryTokenStore()
+
+    resp = await _send(
+        _db_with_user(_user(user_id)), "POST", _CHALLENGE_URL, headers=_bearer(user_id), store=store
+    )
+
+    assert resp.status_code == 503
+    assert "nonce" not in resp.text
+    assert store._challenges == {}
 
 
 @pytest.mark.asyncio
@@ -301,6 +330,40 @@ async def test_token_de_otra_cuenta_de_google_403_y_no_consume_el_desafio() -> N
     assert resp.status_code == 403
     _assert_not_deleted(db)
     assert await store.consume_delete_challenge(str(user_id), "nonce-1") is True
+    # El sub se compara antes de marcar el jti: el token no quedó marcado.
+    assert await store.claim_google_token("jti-1", ttl_seconds=60) is True
+
+
+@pytest.mark.asyncio
+async def test_sub_no_ascii_403_y_no_500() -> None:
+    user_id = uuid.uuid4()
+    db = _db_with_user(_user(user_id))
+    store = InMemoryTokenStore()
+    await store.put_delete_challenge(str(user_id), "nonce-1", ttl_seconds=300)
+
+    resp = await _delete_with_google(
+        db, user_id, store=store, verifier=_Verifier(_identity(sub="sub-ñandú"))
+    )
+
+    assert resp.status_code == 403
+    _assert_not_deleted(db)
+
+
+@pytest.mark.asyncio
+async def test_nonce_que_no_coincide_403_sin_gastar_el_desafio_ni_marcar_el_jti() -> None:
+    user_id = uuid.uuid4()
+    db = _db_with_user(_user(user_id))
+    store = InMemoryTokenStore()
+    await store.put_delete_challenge(str(user_id), "nonce-1", ttl_seconds=300)
+
+    resp = await _delete_with_google(
+        db, user_id, store=store, verifier=_Verifier(_identity(nonce="nonce-2"))
+    )
+
+    assert resp.status_code == 403
+    _assert_not_deleted(db)
+    assert await store.claim_google_token("jti-1", ttl_seconds=60) is True
+    assert await store.consume_delete_challenge(str(user_id), "nonce-1") is True
 
 
 @pytest.mark.asyncio
@@ -315,6 +378,8 @@ async def test_token_ya_usado_403() -> None:
 
     assert resp.status_code == 403
     _assert_not_deleted(db)
+    # El desafío se consume antes de marcar el jti: queda gastado y hay que pedir otro.
+    assert await store.consume_delete_challenge(str(user_id), "nonce-1") is False
 
 
 @pytest.mark.asyncio
@@ -400,16 +465,29 @@ async def test_cuenta_de_google_no_confirma_con_contrasena() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "body",
+    ("body", "sent"),
     [
-        {"password": "x", "google_credential": _CREDENTIAL},
-        {"google_credential": ""},
-        {"google_credential": "x" * 9000},
-        {"google_credential": 12345},
+        ({"password": _PASSWORD, "google_credential": _CREDENTIAL}, [_PASSWORD, _CREDENTIAL]),
+        ({"google_credential": ""}, []),
+        ({"google_credential": "x" * 9000}, ["x" * 64]),
+        ({"google_credential": 12345}, ["12345"]),
+        ({}, []),
+        ({"password": None}, []),
+        ({"password": None, "google_credential": _CREDENTIAL}, [_CREDENTIAL]),
+        ({"password": _PASSWORD, "google_credential": None}, [_PASSWORD]),
     ],
-    ids=["los-dos", "vacio", "largo", "tipo-mal"],
+    ids=[
+        "los-dos",
+        "vacio",
+        "largo",
+        "tipo-mal",
+        "ninguno",
+        "password-null",
+        "password-null-con-google",
+        "google-null-con-password",
+    ],
 )
-async def test_body_invalido_422_sin_eco(body: dict[str, Any]) -> None:
+async def test_body_invalido_422_sin_eco(body: dict[str, Any], sent: list[str]) -> None:
     user_id = uuid.uuid4()
     db = _db_with_user(_user(user_id))
 
@@ -418,6 +496,6 @@ async def test_body_invalido_422_sin_eco(body: dict[str, Any]) -> None:
     )
 
     assert resp.status_code == 422
-    assert _CREDENTIAL not in resp.text
-    assert "12345" not in resp.text
+    for value in sent:
+        assert value not in resp.text
     _assert_not_deleted(db)
