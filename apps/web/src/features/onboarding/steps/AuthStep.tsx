@@ -4,21 +4,27 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type AuthSession,
+  GOOGLE_ACCOUNT_LINKED_COPY,
+  type GoogleLoginResult,
+  googleSignInErrorMessage,
   type LoginResult,
   logIn,
+  logInWithGoogle,
   SIGNUP_LOGIN_FAILED_COPY,
   SignupLoginError,
   signUp,
 } from "@ynara/core/features/auth";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import type { z } from "zod";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 // Importar desde `@/lib/api` corre el side-effect que configura el cliente HTTP
 // de core (base URL + token provider) antes de la primera llamada signUp/logIn.
 import { ApiError } from "@/lib/api";
+import { env } from "@/lib/env";
 import { qk } from "@/lib/queryKeys";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
@@ -38,8 +44,13 @@ export function AuthStep() {
   // Email de una cuenta que se creó pero no pudo loguearse (`SignupLoginError`): el
   // login arranca con él cargado. Solo el email: la contraseña no pasa de un form a otro.
   const [createdEmail, setCreatedEmail] = useState<string | null>(null);
+  // Sesión de una cuenta que el ingreso con Google unió (`account_linked`): mientras dure se
+  // muestra solo el aviso, sin el form con contraseña, que ya no sirve para esa cuenta.
+  const [linked, setLinked] = useState<GoogleLoginResult | null>(null);
+  if (linked) return <AccountLinkedNotice session={linked} />;
   return mode === "signup" ? (
     <SignupForm
+      onLinked={setLinked}
       onSwitch={() => setMode("login")}
       onAccountCreated={(email) => {
         setCreatedEmail(email);
@@ -48,6 +59,7 @@ export function AuthStep() {
     />
   ) : (
     <LoginForm
+      onLinked={setLinked}
       createdEmail={createdEmail}
       onSwitch={() => {
         setCreatedEmail(null);
@@ -64,9 +76,11 @@ export function AuthStep() {
 function SignupForm({
   onSwitch,
   onAccountCreated,
+  onLinked,
 }: {
   onSwitch: () => void;
   onAccountCreated: (email: string) => void;
+  onLinked: (session: GoogleLoginResult) => void;
 }) {
   const { next } = useOnboardingNav("auth");
   const queryClient = useQueryClient();
@@ -167,6 +181,8 @@ function SignupForm({
         />
       </form>
 
+      <GoogleSignIn mode="signup" onLinked={onLinked} />
+
       {/* Cambio signup ↔ login, alineado a la izquierda (mismo eje que el form). */}
       <div className="flex flex-col gap-3 pt-2">
         <AuthModeSwitchLink mode="signup" onChange={onSwitch} />
@@ -182,14 +198,13 @@ function SignupForm({
 function LoginForm({
   onSwitch,
   createdEmail,
+  onLinked,
 }: {
   onSwitch: () => void;
   createdEmail: string | null;
+  onLinked: (session: GoogleLoginResult) => void;
 }) {
-  const router = useRouter();
-  const { next } = useOnboardingNav("auth");
-  const queryClient = useQueryClient();
-  const setAuth = useOnboardingStore((s) => s.setAuth);
+  const completeLogin = useCompleteLogin();
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(LoginRequestSchema),
@@ -198,38 +213,14 @@ function LoginForm({
   });
 
   // logIn de core = token() + GET /v1/auth/me. Devuelve la sesión + el `UserOut`
-  // completo. La invalidación de cache vive en onSuccess vía
-  // `invalidateUserScopedQueries` (helper); react-doctor no la ve a través del
-  // wrapper → falso positivo.
+  // completo. La invalidación de cache vive en `useCompleteLogin`; react-doctor no la
+  // ve a través del helper → falso positivo.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const mutation = useMutation({
     mutationFn: (values: LoginValues): Promise<LoginResult> => logIn(values),
     // Las `variables` llevan la contraseña: que no queden en el MutationCache.
     gcTime: 0,
-    onSuccess: (session) => {
-      // G3b — recuperación de perfil: un usuario que YA completó el onboarding
-      // (otro dispositivo) no debe rehacerlo. Hidratamos el user store + a11y
-      // desde el `me` (gap-fill, sin pisar lo local) y vamos directo a la app.
-      if (session.user.onboarding_completed) {
-        recoverProfileFromLogin(session);
-        // Invalidar DESPUÉS de que recoverProfileFromLogin setee el token: así un
-        // refetch posterior usa el Bearer del usuario, no el vacío.
-        invalidateUserScopedQueries(queryClient);
-        router.replace("/hoy");
-        return;
-      }
-      // No completó: el token va al draft, el wizard continúa y al cerrar
-      // `submitOnboarding` persiste todo. Login cruza el borde de identidad:
-      // limpiamos los caches por usuario para no mostrar datos de otra sesión.
-      setAuth({
-        userId: session.userId,
-        token: session.token,
-        refreshToken: session.refreshToken,
-        mode: "login",
-      });
-      invalidateUserScopedQueries(queryClient);
-      next();
-    },
+    onSuccess: completeLogin,
     onError: (error) => bindServerError(error, form.setError),
   });
 
@@ -290,9 +281,151 @@ function LoginForm({
         />
       </form>
 
+      <GoogleSignIn mode="login" onLinked={onLinked} />
+
       <div className="pt-2">
         <AuthModeSwitchLink mode="login" onChange={onSwitch} />
       </div>
+    </StepShell>
+  );
+}
+
+// ============================================================
+// Google (ADR-032 D1)
+// ============================================================
+
+/**
+ * Cierra un login (con contraseña o con Google) que ya tiene la sesión y el `me`.
+ *
+ * G3b — recuperación de perfil: un usuario que YA completó el onboarding (otro
+ * dispositivo) no debe rehacerlo. Hidratamos el user store + a11y desde el `me`
+ * (gap-fill, sin pisar lo local) y vamos directo a la app. Si no completó, el token va
+ * al draft, el wizard continúa y al cerrar `submitOnboarding` persiste todo. Una cuenta
+ * nueva de Google cae acá: el backend no avisa que la creó, se decide por el `me`.
+ */
+function useCompleteLogin(): (session: LoginResult) => void {
+  const router = useRouter();
+  const { next } = useOnboardingNav("auth");
+  const queryClient = useQueryClient();
+  const setAuth = useOnboardingStore((s) => s.setAuth);
+
+  return useCallback(
+    (session: LoginResult) => {
+      if (session.user.onboarding_completed) {
+        recoverProfileFromLogin(session);
+        // Invalidar DESPUÉS de que recoverProfileFromLogin setee el token: así un
+        // refetch posterior usa el Bearer del usuario, no el vacío.
+        invalidateUserScopedQueries(queryClient);
+        router.replace("/hoy");
+        return;
+      }
+      // Login cruza el borde de identidad: limpiamos los caches por usuario para no
+      // mostrar datos de otra sesión.
+      setAuth({
+        userId: session.userId,
+        token: session.token,
+        refreshToken: session.refreshToken,
+        mode: "login",
+      });
+      invalidateUserScopedQueries(queryClient);
+      next();
+    },
+    [next, queryClient, router, setAuth],
+  );
+}
+
+type GoogleSignInProps = { mode: AuthMode; onLinked: (session: GoogleLoginResult) => void };
+
+/** El botón de Google solo existe si la web tiene el Client ID (si no, ni se carga el script). */
+function GoogleSignIn({ mode, onLinked }: GoogleSignInProps) {
+  const clientId = env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+  if (!clientId) return null;
+  return <GoogleSignInSection clientId={clientId} mode={mode} onLinked={onLinked} />;
+}
+
+function GoogleSignInSection({
+  clientId,
+  mode,
+  onLinked,
+}: GoogleSignInProps & { clientId: string }) {
+  const completeLogin = useCompleteLogin();
+
+  // La invalidación de cache vive en `useCompleteLogin` → falso positivo de react-doctor.
+  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
+  const mutation = useMutation({
+    mutationFn: (credential: string): Promise<GoogleLoginResult> => logInWithGoogle(credential),
+    // Nunca reintentar: el backend marca el token como usado antes de resolver la cuenta, así
+    // que un reintento con la misma credencial daría 401. Cada intento sale de un clic nuevo.
+    retry: false,
+    // Las `variables` llevan el ID token: que no queden en el MutationCache.
+    gcTime: 0,
+    onSuccess: (session) => {
+      if (session.accountLinked) {
+        onLinked(session);
+        return;
+      }
+      completeLogin(session);
+    },
+  });
+
+  const onCredential = (credential: string) => {
+    if (mutation.isPending) return;
+    mutation.mutate(credential);
+  };
+
+  return (
+    <div className="flex flex-col gap-3 pt-2">
+      <p className="text-body-sm text-[var(--color-ink-soft)]">O seguí con tu cuenta de Google:</p>
+      {/* Mientras hay un ingreso en curso el botón queda inerte: sin clics ni foco. */}
+      <div inert={mutation.isPending} className={mutation.isPending ? "opacity-50" : undefined}>
+        <GoogleSignInButton
+          clientId={clientId}
+          onCredential={onCredential}
+          context={mode === "signup" ? "signup" : "signin"}
+        />
+      </div>
+      {/* Región viva montada desde el principio: los lectores anuncian el cambio de texto. */}
+      <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
+        {mutation.isPending ? "Entrando con Google…" : ""}
+      </p>
+      {mutation.isError ? (
+        <p role="alert" className="text-body-sm text-[var(--color-error)]">
+          {googleSignInErrorMessage(mutation.error)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Aviso de una cuenta que el ingreso con Google unió: la contraseña dejó de valer. Reemplaza
+ * al paso entero y lleva el foco a «Seguir», para no dejarlo perdido en el iframe de Google
+ * que se desmontó.
+ */
+function AccountLinkedNotice({ session }: { session: GoogleLoginResult }) {
+  const completeLogin = useCompleteLogin();
+  return (
+    <StepShell
+      hero
+      eyebrow="Paso 1 — Cuenta"
+      title="Tu cuenta quedó unida a Google"
+      subtitle={GOOGLE_ACCOUNT_LINKED_COPY}
+      footer={
+        <StepFooter
+          customNext={
+            <Button
+              autoFocus
+              fullWidth
+              onClick={() => completeLogin(session)}
+              className="sm:w-auto sm:min-w-[220px]"
+            >
+              Seguir
+            </Button>
+          }
+        />
+      }
+    >
+      {null}
     </StepShell>
   );
 }

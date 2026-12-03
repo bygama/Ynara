@@ -2,24 +2,64 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@ynara/core/api";
-import { SIGNUP_LOGIN_FAILED_COPY, SignupLoginError } from "@ynara/core/features/auth";
+import {
+  GOOGLE_ACCOUNT_LINKED_COPY,
+  GOOGLE_SIGN_IN_CONFLICT_COPY,
+  GoogleSignInIncompleteError,
+  SIGNUP_LOGIN_FAILED_COPY,
+  SignupLoginError,
+} from "@ynara/core/features/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // signUp real pega a /register + /token; acá se aísla el form del signup.
 const signUp = vi.hoisted(() => vi.fn());
+const logInWithGoogle = vi.hoisted(() => vi.fn());
 vi.mock("@ynara/core/features/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@ynara/core/features/auth")>()),
   signUp,
+  logInWithGoogle,
 }));
 
+const replace = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace }),
 }));
+
+// El Client ID se lee del env en build; acá se prende y se apaga por test.
+const testEnv = vi.hoisted(() => ({
+  NEXT_PUBLIC_API_URL: "http://localhost:8080",
+  NEXT_PUBLIC_ENABLE_MOCKS: false,
+  NEXT_PUBLIC_GOOGLE_CLIENT_ID: undefined as string | undefined,
+}));
+vi.mock("@/lib/env", () => ({ env: testEnv, shouldEnableMocks: false }));
+
+// El botón real lo dibuja Google: el doble entrega una credencial nueva por clic.
+vi.mock("@/components/GoogleSignInButton", () => {
+  let clicks = 0;
+  return {
+    GoogleSignInButton: ({ onCredential }: { onCredential: (credential: string) => void }) => (
+      <button
+        type="button"
+        onClick={() => {
+          clicks += 1;
+          onCredential(`cred-${clicks}`);
+        }}
+      >
+        Continuar con Google
+      </button>
+    ),
+  };
+});
 
 const { AuthStep } = await import("./AuthStep");
+const { useOnboardingStore } = await import("../store");
 
 beforeEach(() => {
   signUp.mockReset();
+  logInWithGoogle.mockReset();
+  replace.mockReset();
+  testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = undefined;
+  useOnboardingStore.getState().reset();
 });
 
 function renderStep() {
@@ -96,5 +136,110 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
         "email ya registrado",
       ),
     );
+  });
+});
+
+const NOW = "2026-12-10T12:00:00Z";
+function googleSession(overrides: { accountLinked?: boolean; onboardingCompleted?: boolean } = {}) {
+  return {
+    userId: "00000000-0000-4000-8000-000000000001",
+    token: "acc-google",
+    refreshToken: "ref-google",
+    accountLinked: overrides.accountLinked ?? false,
+    user: {
+      id: "00000000-0000-4000-8000-000000000001",
+      email: "persona@gmail.com",
+      display_name: null,
+      is_ephemeral: false,
+      onboarding_completed: overrides.onboardingCompleted ?? false,
+      time_zone: "UTC",
+      retention_sensitive_days: 180,
+      preferences: {},
+      created_at: NOW,
+      updated_at: NOW,
+      has_password: false,
+      has_google: true,
+    },
+  };
+}
+
+describe("AuthStep — ingreso con Google (ADR-032 D1)", () => {
+  it("sin Client ID no muestra el botón", () => {
+    renderStep();
+    expect(screen.queryByRole("button", { name: "Continuar con Google" })).not.toBeInTheDocument();
+  });
+
+  it("con Client ID, una cuenta nueva entra y sigue el onboarding", async () => {
+    testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "id.apps.example";
+    logInWithGoogle.mockResolvedValue(googleSession());
+    renderStep();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Continuar con Google" }));
+
+    await waitFor(() => expect(useOnboardingStore.getState().authedToken).toBe("acc-google"));
+    expect(logInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(useOnboardingStore.getState().authMode).toBe("login");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("si unió una cuenta con contraseña, lo explica antes de seguir y sin el form", async () => {
+    testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "id.apps.example";
+    logInWithGoogle.mockResolvedValue(googleSession({ accountLinked: true }));
+    renderStep();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Continuar con Google" }));
+
+    expect(await screen.findByText(GOOGLE_ACCOUNT_LINKED_COPY)).toBeInTheDocument();
+    // La contraseña ya no sirve: el form no queda a mano, y el foco va a «Seguir».
+    expect(screen.queryByLabelText("CONTRASEÑA")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Seguir" })).toHaveFocus();
+    expect(useOnboardingStore.getState().authedToken).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Seguir" }));
+    expect(useOnboardingStore.getState().authedToken).toBe("acc-google");
+  });
+
+  it("un error no se reintenta solo: la credencial ya quedó usada", async () => {
+    testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "id.apps.example";
+    logInWithGoogle.mockRejectedValue(new ApiError(503, { detail: "no disponible" }));
+    renderStep();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Continuar con Google" }));
+
+    // Con reintento, el error recién se vería después del segundo llamado.
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(logInWithGoogle).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el me falla después de unir, el error avisa que la cuenta quedó unida", async () => {
+    testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "id.apps.example";
+    logInWithGoogle.mockRejectedValue(new GoogleSignInIncompleteError(new Error("red"), true));
+    renderStep();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Continuar con Google" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(GOOGLE_ACCOUNT_LINKED_COPY);
+  });
+
+  it("un 409 muestra el copy por código y el reintento usa una credencial nueva", async () => {
+    testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "id.apps.example";
+    logInWithGoogle.mockRejectedValueOnce(
+      new ApiError(409, {
+        detail: { code: "google_link_requires_password", message: "respaldo del backend" },
+      }),
+    );
+    logInWithGoogle.mockResolvedValueOnce(googleSession());
+    renderStep();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Continuar con Google" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      GOOGLE_SIGN_IN_CONFLICT_COPY.google_link_requires_password,
+    );
+    expect(screen.queryByText("respaldo del backend")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Continuar con Google" }));
+    await waitFor(() => expect(logInWithGoogle).toHaveBeenCalledTimes(2));
+    expect(logInWithGoogle.mock.calls[0]?.[0]).not.toBe(logInWithGoogle.mock.calls[1]?.[0]);
   });
 });
