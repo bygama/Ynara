@@ -14,7 +14,7 @@ import { z } from "zod";
 // ============================================================
 
 /**
- * Contraseña del alta: mirror de `PASSWORD_MIN_LENGTH` (10),
+ * Contraseña del alta y del cambio por código: mirror de `PASSWORD_MIN_LENGTH` (10),
  * `PASSWORD_MAX_LENGTH` (128) y de la regla de letras y números del backend. Lo que el backend
  * chequea además (contraseñas comunes, el mail adentro) vuelve como 422. Bordes conocidos: Zod
  * cuenta unidades UTF-16 (un emoji vale 2) y `\d` es solo 0-9, mientras Python cuenta caracteres
@@ -44,6 +44,42 @@ export const LoginRequestSchema = z.object({
   password: z.string().min(1, "Ingresá tu contraseña"),
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+/**
+ * Pedido del código para recuperar la contraseña (`POST /v1/auth/password/forgot`, ADR-034 D2).
+ * El backend responde 202 haya o no una cuenta con ese mail.
+ */
+export const PasswordForgotRequestSchema = z.object({
+  // El autocompletado del celular suele dejar un espacio al final.
+  email: z.string().trim().email("Email inválido"),
+});
+export type PasswordForgotRequest = z.infer<typeof PasswordForgotRequestSchema>;
+
+/**
+ * Código del mail: 8 caracteres del alfabeto del backend (`RESET_CODE_ALPHABET`: sin 0, O, 1,
+ * I ni L). Se aceptan minúsculas, espacios y guiones (el backend los normaliza); acá se frena
+ * lo que no puede ser un código, para no gastar un pedido.
+ */
+const RESET_CODE_PATTERN = /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8}$/;
+
+/**
+ * Cambio de contraseña con el código (`POST /v1/auth/password/reset`, ADR-034 D4). Mirror de
+ * `PasswordResetRequest`: `newPassword` viaja como `new_password` y tiene los topes del alta.
+ */
+export const PasswordResetRequestSchema = z.object({
+  email: z.string().trim().email("Email inválido"),
+  code: z
+    .string()
+    .trim()
+    .min(1, "Ingresá el código del mail")
+    .max(32, "El código tiene 8 caracteres, como ABCD-2345")
+    .refine(
+      (value) => RESET_CODE_PATTERN.test(value.replace(/[\s-]/g, "").toUpperCase()),
+      "El código tiene 8 letras y números, sin 0, O, 1, I ni L, como ABCD-2345",
+    ),
+  newPassword: PasswordSchema,
+});
+export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>;
 
 // ============================================================
 // Response shapes
