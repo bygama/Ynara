@@ -613,7 +613,7 @@ async def test_drop_user_epoch_redis_usa_el_lua_y_falla_abierto() -> None:
 
     redis.eval = _eval
     await RedisTokenStore(redis).drop_user_epoch("user-A", 4)
-    assert calls == [(token_store_module._DROP_EPOCH_LUA, 1, "auth:user_epoch:user-A", 4)]
+    assert calls == [(token_store_module._DEL_IF_EQUALS_LUA, 1, "auth:user_epoch:user-A", 4)]
     # Sin Redis no propaga: la copia vence sola con su TTL.
     await RedisTokenStore(_BoomRedisClient()).drop_user_epoch("user-A", 4)
 
@@ -744,3 +744,78 @@ async def test_claim_google_token_redis_falla_cerrado() -> None:
     store = RedisTokenStore(_BoomRedisClient())
     with pytest.raises(TokenStoreUnavailableError):
         await store.claim_google_token("jti-g", ttl_seconds=60)
+
+
+# ---------- Desafío del borrado de cuenta con Google (ADR-032 D6) ----------
+
+
+async def test_delete_challenge_inmemory_sirve_una_sola_vez() -> None:
+    store = InMemoryTokenStore()
+    await store.put_delete_challenge("user-A", "nonce-1", ttl_seconds=300)
+    # Otro nonce, u otro usuario, no lo consumen ni lo borran.
+    assert await store.consume_delete_challenge("user-A", "nonce-x") is False
+    assert await store.consume_delete_challenge("user-B", "nonce-1") is False
+    assert await store.consume_delete_challenge("user-A", "nonce-1") is True
+    assert await store.consume_delete_challenge("user-A", "nonce-1") is False
+
+
+async def test_delete_challenge_inmemory_vence_y_el_nuevo_reemplaza() -> None:
+    store = InMemoryTokenStore()
+    await store.put_delete_challenge("user-A", "viejo", ttl_seconds=300)
+    await store.put_delete_challenge("user-A", "nuevo", ttl_seconds=300)
+    assert await store.consume_delete_challenge("user-A", "viejo") is False
+    store.advance(301)
+    assert await store.consume_delete_challenge("user-A", "nuevo") is False
+
+
+async def test_delete_challenge_ttl_no_positivo_levanta() -> None:
+    for store in (InMemoryTokenStore(), RedisTokenStore(MagicMock())):
+        with pytest.raises(ValueError, match="ttl_seconds"):
+            await store.put_delete_challenge("user-A", "nonce", ttl_seconds=0)
+
+
+async def test_delete_challenge_redis_guarda_el_hash_y_consume_con_el_lua() -> None:
+    redis = MagicMock()
+    sets: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    evals: list[tuple[object, ...]] = []
+    results = iter([1, 0])
+
+    async def _set(*args: object, **kwargs: object) -> bool:
+        sets.append((args, kwargs))
+        return True
+
+    async def _eval(*args: object) -> int:
+        evals.append(args)
+        return next(results)
+
+    redis.set = _set
+    redis.eval = _eval
+    store = RedisTokenStore(redis)
+    await store.put_delete_challenge("user-A", "nonce-1", ttl_seconds=300)
+    assert await store.consume_delete_challenge("user-A", "nonce-1") is True
+    assert await store.consume_delete_challenge("user-A", "nonce-1") is False
+
+    digest = hashlib.sha256(b"nonce-1").hexdigest()
+    assert sets == [(("users:delete_challenge:user-A", digest), {"ex": 300})]
+    assert evals[0] == (
+        token_store_module._DEL_IF_EQUALS_LUA,
+        1,
+        "users:delete_challenge:user-A",
+        digest,
+    )
+
+
+async def test_delete_challenge_redis_falla_cerrado(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        token_store_module.sentry_sdk,
+        "capture_message",
+        lambda message, **_k: calls.append(message),
+    )
+    store = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.put_delete_challenge("user-A", "nonce", ttl_seconds=300)
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.consume_delete_challenge("user-A", "nonce")
+    assert len(calls) == 2
+    assert all("(fail-closed)" in m for m in calls)
