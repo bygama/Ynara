@@ -54,6 +54,8 @@ _GOOGLE_COUNTER_PREFIX = "auth:ratelimit:google:"
 # otro por IP. S105: son prefijos de key, no credenciales.
 _PASSWORD_RESET_EMAIL_PREFIX = "auth:ratelimit:password_reset:email:"  # noqa: S105
 _PASSWORD_RESET_IP_PREFIX = "auth:ratelimit:password_reset:ip:"  # noqa: S105
+_PASSWORD_FORGOT_EMAIL_PREFIX = "auth:ratelimit:password_forgot:email:"  # noqa: S105
+_PASSWORD_FORGOT_IP_PREFIX = "auth:ratelimit:password_forgot:ip:"  # noqa: S105
 # Buckets de los rate-limits agregados en S4 (P1 seguridad). El refresh va por
 # (ip, sub); chat, export y wipe por user_id. El ``sub``/``user_id`` NO se hashea: a
 # diferencia del email NO es PII directa (es un UUID opaco, no un identificador
@@ -121,6 +123,14 @@ def _password_reset_email_key(ip: str, email: str) -> str:
 
 def _password_reset_ip_key(ip: str) -> str:
     return f"{_PASSWORD_RESET_IP_PREFIX}{ip}"
+
+
+def _password_forgot_email_key(email: str) -> str:
+    return f"{_PASSWORD_FORGOT_EMAIL_PREFIX}{_email_hash(email)}"
+
+
+def _password_forgot_ip_key(ip: str) -> str:
+    return f"{_PASSWORD_FORGOT_IP_PREFIX}{ip}"
 
 
 def _refresh_counter_key(ip: str, sub: str) -> str:
@@ -268,6 +278,28 @@ async def check_password_reset_rate_limit(store: TokenStore, *, ip: str, email: 
         by_email <= settings.auth_password_reset_max_attempts
         and by_ip <= settings.auth_password_reset_ip_max_attempts
     )
+
+
+async def check_password_forgot_rate_limit(store: TokenStore, *, ip: str, email: str) -> bool:
+    """``True`` si el ``/auth/password/forgot`` está permitido (ADR-034 D2).
+
+    Dos buckets con la misma ventana, exista o no la cuenta: por IP
+    (``AUTH_PASSWORD_FORGOT_IP_MAX_ATTEMPTS``) y por el hash del mail, sin la IP
+    (``AUTH_PASSWORD_FORGOT_MAX_ATTEMPTS``). El del mail no lleva la IP a propósito: es lo
+    que impide llenarle la bandeja a alguien desde muchas IPs.
+
+    Primero la IP: si ya pasó su tope, corta sin sumar en el del mail. Si no, una sola IP
+    podría gastarle los pedidos a cualquier cuenta con POSTs que igual reciben 429. Lo que
+    queda aceptado: alguien que pasa el chequeo de IP puede gastar los pedidos de un mail
+    ajeno (3 por hora), y la persona espera a la ventana siguiente. fail-open si Redis cae.
+    """
+    settings = get_settings()
+    window = settings.auth_password_forgot_window_seconds
+    by_ip = await store.incr_with_ttl(_password_forgot_ip_key(ip), ttl_seconds=window)
+    if by_ip > settings.auth_password_forgot_ip_max_attempts:
+        return False
+    by_email = await store.incr_with_ttl(_password_forgot_email_key(email), ttl_seconds=window)
+    return by_email <= settings.auth_password_forgot_max_attempts
 
 
 # ---------------------------------------------------------------------------

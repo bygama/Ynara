@@ -104,6 +104,27 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     una variante distinta de la que devuelve Google termina con una cuenta nueva.
   - Límite aceptado: el rate-limit por IP cuenta también los ingresos que salen bien, así
     que muchas personas detrás de la misma IP (un aula con NAT) pueden ver un 429.
+- **POST** `/v1/auth/password/forgot` — pide el código para recuperar la contraseña
+  ([ADR-034](../../../docs/architecture/adrs/ADR-034-recuperar-la-contrasena-por-mail.md) D2).
+  - Request: `PasswordForgotRequest = { email }`, `extra: forbid`.
+  - Response 202 sin body, **siempre igual** exista o no la cuenta: la request no la busca,
+    solo encola la task `workflows.send_password_reset_mail` con el mail normalizado (con
+    un `argsrepr` fijo que no lo muestra, sin guardar resultado y con vencimiento a los 30
+    minutos). La task decide:
+    - cuenta con contraseña, no admin ni efímera: genera el código, guarda su hash y manda
+      el mail con el código (vale 30 minutos; pedir otro reemplaza al anterior);
+    - cuenta sin contraseña y con Google: manda un mail que dice que entra con Google;
+    - admin, efímera o mail desconocido: no manda nada.
+  - Response 503: `MAIL_BACKEND=off`, o el broker no responde. El broker es el mismo Redis
+    del rate-limit: si Redis cae, el rate-limit deja pasar (fail-open) pero no se puede
+    encolar, así que la respuesta es 503 y no sale ningún mail. Un 503 por el broker igual
+    gasta uno de los 3 pedidos del mail (límite aceptado).
+  - Deploy: el worker con esta task sube antes de prender `MAIL_BACKEND=smtp` en la api. Un
+    worker que no la conoce loguea el mensaje entero, con el mail. Por lo mismo, nunca
+    `DEBUG` en el logger `celery` en prod, y `celery inspect active` muestra el mail.
+  - El mail sale por SMTP con STARTTLS (`MAIL_*`, `app/services/mail.py`), desde el worker,
+    con la sesión de DB ya cerrada. Ni el mail ni el código van a logs: un error de SMTP se
+    loguea con su tipo y el id de la cuenta.
 - **POST** `/v1/auth/password/reset` — restablece la contraseña con el código que llegó por
   mail ([ADR-034](../../../docs/architecture/adrs/ADR-034-recuperar-la-contrasena-por-mail.md) D4).
   - Request: `PasswordResetRequest = { email, code: string (1..32), new_password }`,
@@ -190,7 +211,7 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
   - **fail-open**: si Redis está caído, la revocación se desactiva (degrada al
     baseline JWT-stateless); el token vale hasta su `exp`.
   - Permisos: **usuario autenticado**.
-- Permisos: `register` / `token` / `google` / `password/reset` / `refresh` son **público** (punto de entrada de
+- Permisos: `register` / `token` / `google` / `password/forgot` / `password/reset` / `refresh` son **público** (punto de entrada de
   auth); `me` y `logout` requieren token.
 - **Rate limit** — implementado en `app/core/ratelimit.py`, estado en Redis:
   - `POST /auth/token`: lockout por `(ip, sha256(email)[:32])` tras
@@ -202,6 +223,13 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     `AUTH_REGISTER_WINDOW_SECONDS` 3600s).
   - `POST /auth/google`: por IP (`AUTH_GOOGLE_MAX_ATTEMPTS` 30,
     `AUTH_GOOGLE_WINDOW_SECONDS` 900s), antes de verificar el token.
+  - `POST /auth/password/forgot`: por `sha256(email)[:32]`, sin la IP, para que nadie le
+    llene la bandeja a otra persona (`AUTH_PASSWORD_FORGOT_MAX_ATTEMPTS` 3), y por IP
+    (`AUTH_PASSWORD_FORGOT_IP_MAX_ATTEMPTS` 10), en `AUTH_PASSWORD_FORGOT_WINDOW_SECONDS`
+    (3600s), exista o no la cuenta. Primero la IP: si ya pasó su tope, el POST no suma en
+    el del mail, así una sola IP no le gasta los pedidos a nadie. Límite aceptado: quien
+    pasa el chequeo de IP puede gastar los 3 pedidos de un mail ajeno, y la persona espera
+    a la ventana siguiente.
   - `POST /auth/password/reset`: por `(ip, sha256(email)[:32])`, como el login
     (`AUTH_PASSWORD_RESET_MAX_ATTEMPTS` 10), y por IP
     (`AUTH_PASSWORD_RESET_IP_MAX_ATTEMPTS` 30), en `AUTH_PASSWORD_RESET_WINDOW_SECONDS`
