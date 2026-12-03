@@ -147,6 +147,18 @@ class Settings(BaseSettings):
     # fail-OPEN si Redis cae (el uso único del token igual falla cerrado).
     auth_google_max_attempts: int = Field(30, gt=0, alias="AUTH_GOOGLE_MAX_ATTEMPTS")
     auth_google_window_seconds: int = Field(900, gt=0, alias="AUTH_GOOGLE_WINDOW_SECONDS")
+    # Rate-limit de /auth/password/reset (ADR-034 D4), con dos buckets: por IP y hash del
+    # mail, como el login, y por IP (freno a probar muchas cuentas). Contra adivinar un
+    # código frenan sus 5 intentos. fail-OPEN si Redis cae (el código igual falla cerrado).
+    auth_password_reset_max_attempts: int = Field(
+        10, gt=0, alias="AUTH_PASSWORD_RESET_MAX_ATTEMPTS"
+    )
+    auth_password_reset_ip_max_attempts: int = Field(
+        30, gt=0, alias="AUTH_PASSWORD_RESET_IP_MAX_ATTEMPTS"
+    )
+    auth_password_reset_window_seconds: int = Field(
+        3600, gt=0, alias="AUTH_PASSWORD_RESET_WINDOW_SECONDS"
+    )
     # Rate-limit de /auth/refresh, por (ip, sub). El refresh es rotacion legitima
     # frecuente (mobile que reconecta), asi que es MAS permisivo que el login: la
     # rama benign-retry del grace ya absorbe los reenvios sanos, este freno es solo

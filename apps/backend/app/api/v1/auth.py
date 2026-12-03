@@ -89,6 +89,7 @@ from app.core.google_id_token import (
 from app.core.ratelimit import (
     check_google_rate_limit,
     check_login_rate_limit,
+    check_password_reset_rate_limit,
     check_refresh_rate_limit,
     check_register_rate_limit,
     register_login_failure,
@@ -113,6 +114,7 @@ from app.schemas.auth import (
     GoogleTokenOut,
     LoginRequest,
     LogoutRequest,
+    PasswordResetRequest,
     RefreshRequest,
     RegisterRequest,
     TokenOut,
@@ -126,8 +128,12 @@ from app.services.auth import (
     register_user,
     sign_in_with_google,
 )
+from app.services.password_reset import reset_password
 
 router = APIRouter()
+
+# El mismo 400 para mail desconocido, código incorrecto, vencido o gastado (ADR-034 D4).
+_RESET_INVALID_DETAIL = "codigo invalido o vencido"
 
 
 def _client_ip(request: Request) -> str:
@@ -344,6 +350,55 @@ async def google(
         refresh_token=refresh_token,
         account_linked=result.linked,
     )
+
+
+@router.post("/auth/password/reset", status_code=status.HTTP_204_NO_CONTENT)
+async def password_reset(
+    body: PasswordResetRequest,
+    session: DbSession,
+    store: TokenStoreDep,
+    request: Request,
+) -> Response:
+    """Restablece la contraseña con el código que llegó por mail (ADR-034 D4). 204.
+
+    En este orden:
+
+    1. Pydantic valida el body y la contraseña nueva con las reglas del register: 422, que
+       no cuenta en el rate-limit.
+    2. Rate-limit por IP y mail, y por IP (``AUTH_PASSWORD_RESET_*``): 429. Cuenta exista o
+       no la cuenta. fail-open.
+    3. ``reset_password``: consume el código, guarda la contraseña y corta todas las
+       sesiones. Mail desconocido, cuenta sin contraseña o de un admin, código incorrecto,
+       vencido o ya usado: el mismo 400. Redis caído: 503 (falla cerrado), exista o no la
+       cuenta.
+    4. Limpia el bloqueo del login de ese mail desde esta IP.
+
+    Después se entra con el login normal: este endpoint no devuelve tokens.
+
+    Regla #4: ni el mail, ni el código, ni la contraseña van a logs ni a errores.
+    """
+    settings = get_settings()
+    ip = _client_ip(request)
+    if not await check_password_reset_rate_limit(store, ip=ip, email=body.email):
+        raise too_many_requests(settings.auth_password_reset_window_seconds)
+    try:
+        user_id = await reset_password(
+            session,
+            store,
+            email=body.email,
+            code=body.code,
+            new_password=body.new_password,
+            admin_ids=settings.admin_bootstrap_ids,
+            epoch_ttl_seconds=session_epoch_ttl_seconds(settings),
+        )
+    except TokenStoreUnavailableError as exc:
+        await session.rollback()
+        raise service_unavailable() from exc
+    if user_id is None:
+        await session.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_RESET_INVALID_DETAIL)
+    await reset_login_rate_limit(store, ip=ip, email=body.email)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/auth/refresh", response_model=TokenOut, status_code=status.HTTP_200_OK)

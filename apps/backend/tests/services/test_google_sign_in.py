@@ -101,6 +101,8 @@ async def test_une_una_cuenta_de_gmail(db_session: AsyncSession) -> None:
     db_session.add(DeviceToken(user_id=user.id, platform=DevicePlatform.WEB, token="tok-unir"))
     await db_session.commit()
     store = InMemoryTokenStore()
+    # Un código de recuperación pendiente: unir la cuenta lo borra (ADR-034 D3).
+    await store.put_password_reset_code(str(user.id), "ABCD2345", ttl_seconds=600)
     identity = _identity("UNIR@gmail.com")
 
     result = await _sign_in(db_session, store, identity)
@@ -108,6 +110,7 @@ async def test_une_una_cuenta_de_gmail(db_session: AsyncSession) -> None:
     assert result.linked is True
     assert result.created is False
     assert result.user.id == user.id
+    assert not await store.consume_password_reset_code(str(user.id), "ABCD2345", max_attempts=5)
     row = await db_session.get(User, user.id)
     assert row is not None
     assert row.google_sub == identity.sub

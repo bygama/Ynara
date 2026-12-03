@@ -72,6 +72,11 @@ def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+def normalize_email(email: str) -> str:
+    """La normalización del register y el login, para otros services (``password_reset``)."""
+    return _normalize_email(email)
+
+
 async def register_user(
     session: AsyncSession,
     *,
@@ -300,8 +305,8 @@ async def sign_in_with_google(
     Si dos primeros ingresos chocan con el único de ``email`` o de ``google_sub``, se hace
     rollback y se vuelve a resolver desde el paso 1.
 
-    El código de recuperación pendiente (D4) todavía no existe; lo borra al unir el PR que
-    agrega los códigos.
+    Al unir también se borra el código de recuperación pendiente (ADR-034): la cuenta ya no
+    tiene contraseña que restablecer.
 
     Raises:
         GoogleSignInConflictError: el 409 de los casos del paso 2.
@@ -364,6 +369,7 @@ async def sign_in_with_google(
         except IntegrityError:
             await session.rollback()
             continue
+        await store.drop_password_reset_code(str(user_id))
         await bump_session_epoch(session, store, user_id, ttl_seconds=epoch_ttl_seconds)
         return GoogleSignIn(user=user, linked=True, created=False)
     raise GoogleSignInRaceError
