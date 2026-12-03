@@ -142,8 +142,15 @@ export const profileHandlers = [
     }),
   ),
 
-  // `DELETE /v1/users/me` — borrado de la cuenta. El mock no tiene contraseñas: acepta
-  // cualquiera no vacía (204) y da 422 con un body inválido, como el backend. No borra
+  // `POST /v1/users/me/delete-challenge` — desafío del borrado con Google (ADR-032 D6). El
+  // mock no guarda nada: entrega un nonce cualquiera.
+  http.post(apiUrl("/v1/users/me/delete-challenge"), () =>
+    HttpResponse.json({ nonce: `mock-nonce-${Date.now()}` }),
+  ),
+
+  // `DELETE /v1/users/me` — borrado de la cuenta. El mock no tiene contraseñas ni
+  // verifica tokens de Google: acepta cualquier `password` o `google_credential` no vacío
+  // (204) y da 422 con un body inválido, como el backend. No borra
   // los stores de demo (son privados de cada feature); el front igual cierra la sesión.
   http.delete(apiUrl("/v1/users/me"), async ({ request }) => {
     const json = await request.json().catch(() => null);
