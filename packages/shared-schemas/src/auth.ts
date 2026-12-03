@@ -13,12 +13,23 @@ import { z } from "zod";
 // Request shapes
 // ============================================================
 
+/**
+ * Contraseña del alta: mirror de `PASSWORD_MIN_LENGTH` (10),
+ * `PASSWORD_MAX_LENGTH` (128) y de la regla de letras y números del backend. Lo que el backend
+ * chequea además (contraseñas comunes, el mail adentro) vuelve como 422. Bordes conocidos: Zod
+ * cuenta unidades UTF-16 (un emoji vale 2) y `\d` es solo 0-9, mientras Python cuenta caracteres
+ * y `isdigit()` acepta otros dígitos Unicode.
+ */
+const PasswordSchema = z
+  .string()
+  .min(10, "La contraseña tiene que tener al menos 10 caracteres")
+  .max(128, "La contraseña es demasiado larga")
+  .regex(/\p{L}/u, "La contraseña tiene que tener letras y números")
+  .regex(/\d/, "La contraseña tiene que tener letras y números");
+
 export const SignupRequestSchema = z.object({
   email: z.string().email("Email inválido"),
-  password: z
-    .string()
-    .min(8, "La contraseña debe tener al menos 8 caracteres")
-    .max(128, "La contraseña es demasiado larga"),
+  password: PasswordSchema,
   /**
    * Código de invitación del registro. Opcional acá: lo exige el backend solo si corre
    * con `AUTH_INVITE_REQUIRED` (apagado por default), y si falta responde
