@@ -4,7 +4,8 @@ import { ApiError, configureApi } from "@ynara/core/api";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
-import { useDeleteAccount } from "./api";
+import { qk } from "@/lib/queryKeys";
+import { useDeleteAccount, useDeleteChallenge } from "./api";
 
 /**
  * `useDeleteAccount` contra un fetch stubbeado (misma frontera que
@@ -100,5 +101,57 @@ describe("useDeleteAccount", () => {
 
     expect(await runDelete("")).toBeInstanceOf(ZodError);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("useDeleteChallenge", () => {
+  it("pide el desafío por POST y devuelve el nonce; apagado no pide nada", async () => {
+    const fetchImpl = stubFetch(
+      () =>
+        new Response(JSON.stringify({ nonce: "nonce-sintetico" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const off = renderHook(() => useDeleteChallenge({ enabled: false }), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(off.result.current.data).toBeUndefined();
+    expect(off.result.current.fetchStatus).toBe("idle");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    off.unmount();
+
+    const { result } = renderHook(() => useDeleteChallenge({ enabled: true }), { wrapper });
+    await vi.waitFor(() => expect(result.current.data).toEqual({ nonce: "nonce-sintetico" }));
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.test/v1/users/me/delete-challenge");
+    expect(init.method).toBe("POST");
+  });
+
+  it("no guarda el nonce entre usos: cada montaje pide uno nuevo", async () => {
+    const fetchImpl = stubFetch(
+      () =>
+        new Response(JSON.stringify({ nonce: "nonce-sintetico" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const first = renderHook(() => useDeleteChallenge({ enabled: true }), { wrapper });
+    await vi.waitFor(() => expect(first.result.current.data).toBeDefined());
+    first.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(qk.profile.deleteChallenge())).toBeUndefined();
+    const second = renderHook(() => useDeleteChallenge({ enabled: true }), { wrapper });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    second.unmount();
   });
 });

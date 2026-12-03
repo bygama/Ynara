@@ -16,6 +16,8 @@ export const qk = {
   profile: {
     /** Perfil propio (`GET /v1/auth/me`). Singleton por sesión. */
     me: () => ["profile", "me"] as const,
+    /** Desafío del borrado con Google (`POST /v1/users/me/delete-challenge`). */
+    deleteChallenge: () => ["profile", "delete-challenge"] as const,
   },
   sessions: {
     all: () => ["sessions"] as const,
