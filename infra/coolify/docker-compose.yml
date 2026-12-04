@@ -68,6 +68,18 @@ services:
       VOICE_OPENAI_API_KEY: ${VOICE_OPENAI_API_KEY:-}
       VOICE_ELEVENLABS_API_KEY: ${VOICE_ELEVENLABS_API_KEY:-}
       VOICE_ELEVENLABS_VOICE_ID: ${VOICE_ELEVENLABS_VOICE_ID:-}
+      # Ingreso con Google (ADR-032): vacío apaga la ruta (/v1/auth/google da 404).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Mail de recuperación de la contraseña (ADR-034). `off` responde 503 en
+      # /v1/auth/password/forgot. Pasar a `smtp` recién con el worker que trae la
+      # task ya deployado: un worker viejo loguea el cuerpo de la task que no
+      # conoce. MAIL_FROM es solo la dirección, sin nombre.
+      MAIL_BACKEND: ${MAIL_BACKEND:-off}
+      MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-smtp.gmail.com}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_SMTP_USER: ${MAIL_SMTP_USER:-}
+      MAIL_SMTP_PASSWORD: ${MAIL_SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     depends_on:
       postgres:
         condition: service_healthy
