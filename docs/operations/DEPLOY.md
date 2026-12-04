@@ -222,17 +222,33 @@ que el compose nombra con `${VAR}`.
   - `EMBEDDING_BASE_URL` y `EMBEDDING_API_KEY`.
   - `CORS_ORIGINS`, con el origen de la web.
   - Las de voz, si se prende.
+  - `GOOGLE_CLIENT_ID`, para el ingreso con Google. Vacía, la ruta responde 404.
+  - Las del mail de recuperación de la contraseña: `MAIL_SMTP_USER`,
+    `MAIL_SMTP_PASSWORD` (la contraseña de aplicación de la cuenta de Gmail) y
+    `MAIL_FROM` (solo la dirección, sin nombre). `MAIL_BACKEND` queda en `off`
+    hasta que el worker con la task esté deployado; recién ahí se pasa a `smtp`.
+    Con `off`, pedir el código responde 503.
 
   El resto tiene default en el compose.
+
+  Las variables se leen al arrancar: después de cambiar una en el panel hay que hacer
+  *Redeploy* para que `api`, `worker` y `beat` la tomen. Los valores de los backends van
+  en minúscula (`smtp`, `elevenlabs`), y para volver al default se borra la variable en
+  vez de dejarla vacía.
 
   En el backend, *Build secrets* va en **Docker BuildKit secrets**. Con *Standard build arguments*,
   Coolify pasa todas las variables como build args, y los secretos quedan en la metadata
   de la imagen.
 
-La web lleva una sola variable: `NEXT_PUBLIC_API_URL=https://ynara-api.mateogs.tech`,
-con *Build time* prendido y *Build secrets* en *Standard build arguments*: el Dockerfile
-la lee como `ARG`. Next la inlinea al compilar, así que cambiarla obliga a
-redeployar.
+La web lleva dos variables, las dos con *Build time* prendido y *Build secrets* en
+*Standard build arguments*, porque el Dockerfile las lee como `ARG`:
+
+- `NEXT_PUBLIC_API_URL=https://ynara-api.mateogs.tech`.
+- `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, el mismo client id que `GOOGLE_CLIENT_ID` del
+  backend. Es público. Sin ella no aparece el botón de Google. El cliente OAuth de
+  Google tiene que listar el origen de la web en *Authorized JavaScript origins*.
+
+Next las inlinea al compilar, así que cambiarlas obliga a redeployar.
 
 ### Deploy
 
