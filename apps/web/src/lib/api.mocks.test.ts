@@ -1,14 +1,16 @@
 import { configureApi } from "@ynara/core/api";
 import { logIn, signUp } from "@ynara/core/features/auth";
+import { submitOnboarding } from "@ynara/core/features/onboarding";
 import { getResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { handlers } from "./api.mocks";
 import { env } from "./env";
 
 /**
- * El alta y el ingreso de verdad (los de `@ynara/core`), contestados por los datos
- * de mentira. El cliente valida lo que recibe: si un mock devuelve algo que no
- * acepta, la web con mocks no deja crear una cuenta ni entrar.
+ * El alta, el ingreso y el cierre de la bienvenida de verdad (los de `@ynara/core`),
+ * contestados por los datos de mentira. El cliente valida lo que recibe: si un mock
+ * devuelve algo que no acepta, o falta el de una ruta, la web con mocks no deja
+ * crear una cuenta ni entrar.
  */
 describe("datos de mentira de la cuenta", () => {
   beforeEach(() => {
@@ -34,5 +36,32 @@ describe("datos de mentira de la cuenta", () => {
 
     expect(result.token).toMatch(/^mock-token-/);
     expect(result.user.email).toBe("mock@ynara.app");
+  });
+
+  it("terminar la bienvenida guarda el perfil", async () => {
+    const intake = await submitOnboarding({
+      draft: {
+        currentStep: "a11y",
+        authedUserId: "0193f010-0000-7000-8000-000000000001",
+        authedToken: "mock-token-1",
+        authedRefreshToken: null,
+        authMode: "signup",
+        displayName: "Facu",
+        mood: [],
+        moodFreeText: "",
+        interestedModes: ["productividad"],
+        dedication: null,
+        studyWhat: "",
+        workWhat: "",
+        purpose: "",
+        interests: "",
+        a11yTextSize: "md",
+        a11yHighContrast: false,
+        a11yMotion: "auto",
+      },
+      a11y: { textSize: "md", highContrast: false, motion: "auto" },
+    });
+
+    expect(intake.displayName).toBe("Facu");
   });
 });
