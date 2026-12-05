@@ -2,6 +2,7 @@
 
 import { ProgressDots } from "@/components/ui/ProgressDots";
 import { YnaraMark } from "@/components/ui/YnaraMark";
+import { InstallButton } from "@/features/install/components/InstallButton";
 import { cn } from "@/lib/cn";
 
 type Props = {
@@ -11,7 +12,8 @@ type Props = {
 };
 
 /**
- * Header sticky del onboarding: YnaraMark + ProgressDots centrado.
+ * Header sticky del onboarding: YnaraMark + ProgressDots centrado y, en el primer
+ * paso, el botón «Instalar» a la derecha si Ynara se puede instalar acá.
  *
  * Layout: contenedor centrado (max-w 640) con mismo eje que el StepShell.
  * Background semi-transparente con `backdrop-blur-md` para que el campo vivo
@@ -26,12 +28,19 @@ export function OnboardingHeader({ total, current, className }: Props) {
         className,
       )}
     >
-      <div className="mx-auto flex w-full max-w-[640px] items-center justify-between gap-3 px-6 py-3.5 sm:px-10">
-        <YnaraMark size={32} title="Ynara" />
+      {/* Los dos costados miden lo mismo (`flex-1`): así el ProgressDots queda
+          centrado haya o no botón a la derecha. */}
+      <div className="mx-auto flex w-full max-w-[640px] items-center gap-3 px-6 py-3.5 sm:px-10">
+        <div className="flex flex-1 justify-start">
+          <YnaraMark size={32} title="Ynara" />
+        </div>
         <ProgressDots total={total} current={current} ariaLabel="Progreso del onboarding" />
-        {/* Spacer del ancho del YnaraMark para que el ProgressDots quede
-            centrado óptico ahora que no hay botón "Saltar" a la derecha. */}
-        <span aria-hidden className="w-8" />
+        <div className="flex flex-1 justify-end">
+          {/* Solo en el primer paso: quien instala a mitad de camino abre la app sin
+              la cuenta que estaba creando. 44 px de alto para el dedo; los márgenes
+              negativos evitan que estire el header y alinean el texto con la columna. */}
+          {current === 0 ? <InstallButton className="-my-1.5 -mr-2 min-h-11 px-2" /> : null}
+        </div>
       </div>
     </header>
   );
