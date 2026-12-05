@@ -32,7 +32,12 @@ import { StepShell } from "../components/StepShell";
 import { AUTH_STEP_COPY } from "../constants";
 import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { recoverProfileFromLogin } from "../recoverProfileFromLogin";
-import { type ApiErrorBody, LoginRequestSchema, SignupRequestSchema } from "../schemas";
+import {
+  type ApiErrorBody,
+  LoginRequestSchema,
+  SignupFormSchema,
+  type SignupFormValues,
+} from "../schemas";
 import { useOnboardingStore } from "../store";
 import {
   INITIAL_RECOVERY,
@@ -47,7 +52,8 @@ type AuthMode = "signup" | "login";
 type LoginNotice = "created" | "reset";
 type LoginStart = { email: string; notice: LoginNotice | null };
 
-type SignupValues = z.infer<typeof SignupRequestSchema>;
+/** Lo que viaja en el alta: la contraseña repetida se queda en el form. */
+type SignupCredentials = Pick<SignupFormValues, "email" | "password">;
 type LoginValues = z.infer<typeof LoginRequestSchema>;
 
 export function AuthStep() {
@@ -127,9 +133,9 @@ function SignupForm({
   const queryClient = useQueryClient();
   const setAuth = useOnboardingStore((s) => s.setAuth);
 
-  const form = useForm<SignupValues>({
-    resolver: zodResolver(SignupRequestSchema),
-    defaultValues: { email: "", password: "" },
+  const form = useForm<SignupFormValues>({
+    resolver: zodResolver(SignupFormSchema),
+    defaultValues: { email: "", password: "", passwordConfirm: "" },
     mode: "onSubmit",
   });
 
@@ -141,7 +147,7 @@ function SignupForm({
   // (helper); react-doctor no la ve a través del wrapper → falso positivo.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const mutation = useMutation({
-    mutationFn: (values: SignupValues): Promise<AuthSession> => signUp(values),
+    mutationFn: (credentials: SignupCredentials): Promise<AuthSession> => signUp(credentials),
     // Las `variables` llevan la contraseña: que no queden en el MutationCache.
     gcTime: 0,
     onSuccess: (session) => {
@@ -157,19 +163,21 @@ function SignupForm({
       invalidateUserScopedQueries(queryClient);
       next();
     },
-    onError: (error, values) => {
+    onError: (error, credentials) => {
       // La cuenta ya existe (el login de después falló): reintentar el alta daría 409,
       // así que se pasa al login con el email ya cargado.
       if (error instanceof SignupLoginError) {
-        onAccountCreated(values.email);
+        onAccountCreated(credentials.email);
         return;
       }
       bindServerError(error, form.setError);
     },
   });
 
-  const onSubmit: SubmitHandler<SignupValues> = (values) => {
-    mutation.mutate(values);
+  // La contraseña repetida ya se comparó en el form: al backend van solo el mail y la
+  // contraseña.
+  const onSubmit: SubmitHandler<SignupFormValues> = ({ email, password }) => {
+    mutation.mutate({ email, password });
   };
 
   // Memoizado: StepFooter es un hijo que recibe JSX por prop; sin memo recibiría
@@ -218,7 +226,16 @@ function SignupForm({
           autoComplete="new-password"
           placeholder="Mínimo 10, con letras y números"
           error={form.formState.errors.password?.message}
-          {...form.register("password")}
+          // Con el aviso de «no coinciden» a la vista, corregir esta también revisa la repetida.
+          {...form.register("password", { deps: ["passwordConfirm"] })}
+        />
+        <TextField
+          label="REPETIR CONTRASEÑA"
+          type="password"
+          autoComplete="new-password"
+          placeholder="Escribila otra vez"
+          error={form.formState.errors.passwordConfirm?.message}
+          {...form.register("passwordConfirm")}
         />
       </form>
 
