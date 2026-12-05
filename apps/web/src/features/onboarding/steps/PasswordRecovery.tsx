@@ -330,7 +330,7 @@ function ResetForm({
           label="CONTRASEÑA NUEVA"
           type="password"
           autoComplete="new-password"
-          placeholder="Mínimo 10 caracteres, con letras y números"
+          placeholder="Mínimo 10, con letras y números"
           error={form.formState.errors.newPassword?.message}
           {...form.register("newPassword")}
         />
