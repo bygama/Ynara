@@ -23,6 +23,25 @@ import { z } from "zod";
  */
 
 // ============================================================
+// Step 1 · Crear cuenta
+// ============================================================
+
+/** Aviso del campo «repetir contraseña» cuando no es igual a la contraseña. */
+export const PASSWORD_MISMATCH_COPY = "Las contraseñas no coinciden";
+
+/**
+ * Form del alta: el mail y la contraseña que viajan al backend, más la contraseña
+ * repetida. La repetida es solo de la pantalla: se compara acá y no se manda.
+ */
+export const SignupFormSchema = SignupRequestSchema.pick({ email: true, password: true })
+  .extend({ passwordConfirm: z.string() })
+  .refine((values) => values.password === values.passwordConfirm, {
+    path: ["passwordConfirm"],
+    message: PASSWORD_MISMATCH_COPY,
+  });
+export type SignupFormValues = z.infer<typeof SignupFormSchema>;
+
+// ============================================================
 // Step 2 · Nombre
 // ============================================================
 

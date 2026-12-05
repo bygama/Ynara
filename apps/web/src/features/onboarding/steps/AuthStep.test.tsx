@@ -52,6 +52,7 @@ vi.mock("@/components/GoogleSignInButton", () => {
 });
 
 const { AuthStep } = await import("./AuthStep");
+const { PASSWORD_MISMATCH_COPY } = await import("../schemas");
 const { useOnboardingStore } = await import("../store");
 
 beforeEach(() => {
@@ -74,8 +75,60 @@ async function fillAndSubmit() {
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("EMAIL"), "nueva@example.com");
   await user.type(screen.getByLabelText("CONTRASEÑA"), "supersecreta1");
+  await user.type(screen.getByLabelText("REPETIR CONTRASEÑA"), "supersecreta1");
   await user.click(screen.getByRole("button", { name: "Crear cuenta" }));
 }
+
+describe("AuthStep — repetir la contraseña", () => {
+  async function submitWithMismatch() {
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("EMAIL"), "nueva@example.com");
+    await user.type(screen.getByLabelText("CONTRASEÑA"), "supersecreta1");
+    await user.type(screen.getByLabelText("REPETIR CONTRASEÑA"), "supersecreta2");
+    await user.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("REPETIR CONTRASEÑA")).toHaveAccessibleDescription(
+        PASSWORD_MISMATCH_COPY,
+      ),
+    );
+    return user;
+  }
+
+  it("si no coinciden, avisa en la repetida y no crea la cuenta", async () => {
+    renderStep();
+
+    await submitWithMismatch();
+
+    expect(signUp).not.toHaveBeenCalled();
+    // El aviso es de la repetida: la primera contraseña cumple las reglas.
+    expect(screen.getByLabelText("CONTRASEÑA")).not.toHaveAccessibleDescription();
+  });
+
+  it("al corregir la primera contraseña, el aviso de la repetida se va solo", async () => {
+    renderStep();
+
+    const user = await submitWithMismatch();
+    await user.clear(screen.getByLabelText("CONTRASEÑA"));
+    await user.type(screen.getByLabelText("CONTRASEÑA"), "supersecreta2");
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("REPETIR CONTRASEÑA")).not.toHaveAccessibleDescription(),
+    );
+  });
+
+  it("cada contraseña tiene su botón para verla", async () => {
+    renderStep();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("REPETIR CONTRASEÑA"), "supersecreta1");
+
+    const toggles = screen.getAllByRole("button", { name: "Mostrar contraseña" });
+    expect(toggles).toHaveLength(2);
+    await user.click(toggles[1] as HTMLElement);
+
+    expect(screen.getByLabelText("REPETIR CONTRASEÑA")).toHaveAttribute("type", "text");
+    expect(screen.getByLabelText("CONTRASEÑA")).toHaveAttribute("type", "password");
+  });
+});
 
 describe("AuthStep — signup abierto, sin código de invitación", () => {
   it("no muestra el campo del código y manda solo las credenciales", async () => {
