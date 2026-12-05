@@ -290,9 +290,9 @@ export const handlers = [
   // Voz (ADR-029): transcripción y síntesis. Handlers viven con el chat.
   ...voiceHandlers,
 
-  // Perfil (PATCH /v1/users/me) — Fase G. Handlers viven con la feature. También
-  // es el endpoint que cierra el onboarding (`onboarding_completed: true`): no hay
-  // ruta `/v1/user/onboard` en el backend real, el onboarding se marca acá.
+  // Perfil (PATCH /v1/users/me) — Fase G. Handlers viven con la feature. Ahí va
+  // también `POST /v1/onboarding`, que cierra la bienvenida sobre el mismo usuario
+  // de demo (ADR-026).
   ...profileHandlers,
 
   // Memoria — Fase C. Handlers + fixtures viven con la feature.

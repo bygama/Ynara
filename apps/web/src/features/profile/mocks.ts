@@ -1,5 +1,9 @@
 import type { AccountExport, ApiErrorBody, UserOut } from "@ynara/shared-schemas";
-import { AccountDeleteRequestSchema, UserUpdateSchema } from "@ynara/shared-schemas";
+import {
+  AccountDeleteRequestSchema,
+  UserPreferencesSchema,
+  UserUpdateSchema,
+} from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
 import { buildEvents } from "@/features/agenda/mocks";
 import { buildMemoryList } from "@/features/memory/mocks";
@@ -128,6 +132,31 @@ export const profileHandlers = [
     }
     currentUser = { ...currentUser, updated_at: new Date().toISOString() };
 
+    return HttpResponse.json(currentUser);
+  }),
+
+  // `POST /v1/onboarding` — cierra la bienvenida (ADR-026). Igual que el backend:
+  // guarda lo operativo (nombre, modos y a11y) en el usuario y lo marca como
+  // onboardeado; el resto del intake (mood, sobre-vos) lo acepta sin guardarlo.
+  http.post(apiUrl("/v1/onboarding"), async ({ request }) => {
+    const json = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const invalid = () => errorResponse({ error: "validation", detail: "body inválido" }, 422);
+    const displayName = json?.display_name;
+    const preferences = UserPreferencesSchema.safeParse({
+      interested_modes: json?.interested_modes,
+      a11y: json?.a11y,
+    });
+    if (typeof displayName !== "string" || displayName.length > 40) return invalid();
+    if (!preferences.success) return invalid();
+    if (!preferences.data.interested_modes?.length || !preferences.data.a11y) return invalid();
+
+    currentUser = {
+      ...currentUser,
+      display_name: displayName,
+      onboarding_completed: true,
+      preferences: preferences.data,
+      updated_at: new Date().toISOString(),
+    };
     return HttpResponse.json(currentUser);
   }),
 
