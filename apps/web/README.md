@@ -78,5 +78,30 @@ En desarrollo, con la variable, `Referrer-Policy` pasa a `no-referrer-when-downg
 Google lo pide para probar su botón en `http://localhost`. En producción sigue
 `strict-origin-when-cross-origin`.
 
+## Web instalable
+
+La web se puede instalar como una app: en la compu y en Android desde Chrome o Edge, y
+en iPhone y iPad desde Safari («Compartir» → «Agregar a Inicio»). Una vez instalada se
+abre en su propia ventana, sin la barra del navegador.
+
+- `src/app/manifest.ts`: el nombre, los colores y los íconos que lee el navegador.
+- `public/icons/`: los íconos. Salen del ícono oficial de la app
+  (`apps/mobile/assets/app-icon.png`); si cambia ese, se regeneran estos.
+- `src/features/install/`: la opción «Instalar». Aparece en el primer paso de la
+  bienvenida y en Tú, solo cuando hay algo para ofrecer: si ya está instalada, o el
+  navegador no deja instalarla, no se dibuja.
+
+No hay service worker: para instalarla no hace falta, y sin conexión Ynara no tiene qué
+mostrar. Para probar la instalación hace falta HTTPS o `localhost`, y una ventana común
+(en incógnito el navegador no la ofrece). Chrome la ofrece recién cuando la persona tocó
+la página al menos una vez y pasó unos 30 segundos en ella: hasta entonces «Instalar» no
+aparece.
+
+Dos límites que conviene saber:
+
+- La sesión vive en `sessionStorage`, así que la web instalada pide entrar de nuevo
+  cada vez que se cierra del todo.
+- La web no manda avisos de recordatorios.
+
 > **Regla #5**: prohibido usar `@supabase/supabase-js` desde acá.
 > Todo dato pasa por la API de FastAPI.
