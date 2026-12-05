@@ -108,10 +108,11 @@ export const handlers = [
       );
     }
     const now = new Date().toISOString();
-    // Shape de UserOut (snake_case) que parsea UserOutSchema de core.
+    // Shape de UserOut (snake_case) que parsea UserOutSchema de core. El id va como
+    // UUID porque ese schema lo exige: con otro formato el alta falla en el cliente.
     return HttpResponse.json(
       {
-        id: `mock-user-${Date.now()}`,
+        id: crypto.randomUUID(),
         email: parsed.data.email,
         display_name: null,
         is_ephemeral: false,
@@ -185,7 +186,8 @@ export const handlers = [
   http.get(apiUrl("/v1/auth/me"), () => {
     const now = new Date().toISOString();
     return HttpResponse.json({
-      id: `mock-user-${Date.now()}`,
+      // UUID, igual que en /register: logIn valida esta respuesta con UserOutSchema.
+      id: crypto.randomUUID(),
       email: "mock@ynara.app",
       display_name: null,
       is_ephemeral: false,
