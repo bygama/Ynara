@@ -28,6 +28,7 @@ import { applyA11yClasses, type TextSize, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
 import { DeleteAccountRow } from "./DeleteAccountDialog";
+import { InstallAppGroup } from "./InstallAppGroup";
 import { LogoutDialog } from "./LogoutDialog";
 import { PaywallSheet } from "./PaywallSheet";
 import { A11yCard, ChevronRight, SettingsGroup, SettingsRow } from "./settings-rows";
@@ -454,6 +455,8 @@ export function TuView() {
             sub="Tu memoria la podés exportar cuando quieras, y tus charlas, sus resúmenes y los hechos que Ynara aprende de vos se guardan cifrados. Para responderte, Ynara usa modelos de proveedores externos: les pasa solo lo necesario, y solo trabaja con los que no entrenan con tus datos."
           />
         </SettingsGroup>
+
+        <InstallAppGroup />
 
         {/* ── Sección: Cuenta ── */}
         <SettingsGroup label="Cuenta">
