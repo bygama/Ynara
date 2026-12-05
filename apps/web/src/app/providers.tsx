@@ -2,6 +2,7 @@
 
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { watchInstall } from "@/features/install/installStore";
 // Side-effect import: corre `configureApi` (instala baseUrl + getToken del cliente
 // HTTP de @ynara/core) en TODA ruta, ANTES de cualquier request. Sin esto, una ruta
 // que solo importa hooks de @ynara/core (p.ej. /hoy → useTasks importa el `api` de
@@ -13,6 +14,10 @@ import { shouldEnableMocks } from "@/lib/env";
 import { handleWebUnauthorized, registerWebQueryClient } from "@/lib/session";
 import { applyA11yClasses, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, useThemeStore } from "@/stores/theme";
+
+// Al cargar el archivo y no desde un efecto: el navegador avisa una sola vez, y
+// temprano, que la web se puede instalar. Un efecto puede llegar tarde y perderlo.
+if (typeof window !== "undefined") watchInstall(window);
 
 function makeQueryClient() {
   let client: QueryClient;
