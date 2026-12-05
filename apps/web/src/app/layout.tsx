@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { siteConfig } from "@/config/site";
 import { a11yInitScript, themeInitScript } from "./a11y-init";
@@ -12,6 +12,21 @@ export const metadata: Metadata = {
     template: `%s — ${siteConfig.name}`,
   },
   description: siteConfig.description,
+  applicationName: siteConfig.name,
+  // El ícono de la pestaña y el que usa iPhone al agregar la web al inicio. Los de
+  // la web instalada en Android y en la compu van en `manifest.ts`.
+  icons: {
+    icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  // iPhone: el nombre debajo del ícono y la barra de la hora en oscuro. Con `black`
+  // la web queda debajo de esa barra, no por detrás.
+  appleWebApp: { title: siteConfig.name, statusBarStyle: "black" },
+};
+
+// El color de la barra del navegador en el celular y de la ventana de la web instalada.
+export const viewport: Viewport = {
+  themeColor: siteConfig.themeColor,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
