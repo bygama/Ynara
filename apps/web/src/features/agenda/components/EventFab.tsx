@@ -32,6 +32,7 @@ type FabState = {
   title: string;
   startAt: string;
   durationMin: string;
+  location: string;
   modeId: ModeId;
   titleError: string | null;
   durationError: string | null;
@@ -44,6 +45,7 @@ type FabAction =
   | { type: "setTitle"; value: string }
   | { type: "setStartAt"; value: string }
   | { type: "setDurationMin"; value: string }
+  | { type: "setLocation"; value: string }
   | { type: "setModeId"; value: ModeId }
   | { type: "setTitleError"; value: string | null }
   | { type: "setDurationError"; value: string | null }
@@ -59,6 +61,7 @@ function initFabState(activeMode: ModeId): FabState {
     title: "",
     startAt: defaultStartAt(),
     durationMin: "60",
+    location: "",
     modeId: activeMode,
     titleError: null,
     durationError: null,
@@ -87,6 +90,8 @@ function fabReducer(state: FabState, action: FabAction): FabState {
       return { ...state, startAt: action.value };
     case "setDurationMin":
       return { ...state, durationMin: action.value };
+    case "setLocation":
+      return { ...state, location: action.value };
     case "setModeId":
       return { ...state, modeId: action.value };
     case "setTitleError":
@@ -107,7 +112,7 @@ function fabReducer(state: FabState, action: FabAction): FabState {
 
 /**
  * FAB redondo "+" fijo en la esquina inferior derecha + Sheet de creación
- * rápida de eventos (título + fecha/hora + duración + modo).
+ * rápida de eventos (título + fecha/hora + duración + lugar + modo).
  *
  * El FAB se tiñe con el modo activo de la pantalla. El Sheet usa `useCreateEvent`
  * y cierra al crear exitosamente.
@@ -117,8 +122,17 @@ export function EventFab({ fillVar, activeMode }: Props) {
   // `activeMode` (el usuario puede cambiarlo). Los errores por campo (aria-invalid
   // + describedby vía TextField) van separados del error de red, que es global.
   const [state, dispatch] = useReducer(fabReducer, activeMode, initFabState);
-  const { open, title, startAt, durationMin, modeId, titleError, durationError, submitError } =
-    state;
+  const {
+    open,
+    title,
+    startAt,
+    durationMin,
+    location,
+    modeId,
+    titleError,
+    durationError,
+    submitError,
+  } = state;
 
   const { mutateAsync, isPending } = useCreateEvent();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -149,6 +163,8 @@ export function EventFab({ fillVar, activeMode }: Props) {
         title: title.trim(),
         start_at: new Date(startAt).toISOString(),
         duration_min: dur,
+        // Igual que al editar: sin lugar va `null`, nunca un texto vacío.
+        location: location.trim() || null,
         mode: modeId,
       });
       // Limpiar y cerrar (incluido startAt, recomputado fresco).
@@ -210,6 +226,12 @@ export function EventFab({ fillVar, activeMode }: Props) {
             }}
             error={durationError ?? undefined}
             required
+          />
+
+          <TextField
+            label="Lugar (opcional)"
+            value={location}
+            onChange={(e) => dispatch({ type: "setLocation", value: e.target.value })}
           />
 
           {/* Selector de modo — fieldset/legend = grupo con nombre accesible */}
