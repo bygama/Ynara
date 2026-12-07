@@ -82,9 +82,7 @@ export function AvisosView() {
         {/* Ya vistos */}
         {seen.length > 0 && (
           <section aria-label="Avisos ya vistos" data-hero-reveal>
-            <p className="mb-2 px-0.5 text-caption font-bold uppercase tracking-[0.14em] text-[var(--color-ink-soft)]">
-              Ya vistos
-            </p>
+            <p className="mb-2 px-0.5 text-caption text-[var(--color-ink-soft)]">Ya vistos</p>
             <ul className="flex flex-col" aria-live="polite">
               {seen.map((a) => {
                 const dismissed = resolved.get(a.id) === "descartado";

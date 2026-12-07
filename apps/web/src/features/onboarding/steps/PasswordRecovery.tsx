@@ -162,7 +162,7 @@ function ForgotForm({
         className="flex flex-col gap-5"
       >
         <TextField
-          label="EMAIL"
+          label="Email"
           type="email"
           autoComplete="username"
           autoFocus
@@ -313,7 +313,7 @@ function ResetForm({
           {...form.register("email")}
         />
         <TextField
-          label="CÓDIGO"
+          label="Código"
           autoComplete="one-time-code"
           autoCapitalize="characters"
           autoCorrect="off"
@@ -327,7 +327,7 @@ function ResetForm({
           {...form.register("code")}
         />
         <TextField
-          label="CONTRASEÑA NUEVA"
+          label="Contraseña nueva"
           type="password"
           autoComplete="new-password"
           placeholder="Mínimo 10, con letras y números"

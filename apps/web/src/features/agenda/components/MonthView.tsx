@@ -117,7 +117,7 @@ export function MonthView({ events, anchor, now, onSelectDay }: Props) {
         {weekdayHeaders.map((d) => (
           <span
             key={d.toISOString()}
-            className="text-center text-[12px] font-semibold uppercase text-[var(--color-ink-soft)]"
+            className="text-center text-[12px] font-semibold text-[var(--color-ink-soft)]"
           >
             {formatWeekdayShort(d)}
           </span>

@@ -212,7 +212,7 @@ function SignupForm({
         className="flex flex-col gap-5"
       >
         <TextField
-          label="EMAIL"
+          label="Email"
           type="email"
           autoComplete="email"
           autoFocus
@@ -221,7 +221,7 @@ function SignupForm({
           {...form.register("email")}
         />
         <TextField
-          label="CONTRASEÑA"
+          label="Contraseña"
           type="password"
           autoComplete="new-password"
           placeholder="Mínimo 10, con letras y números"
@@ -230,7 +230,7 @@ function SignupForm({
           {...form.register("password", { deps: ["passwordConfirm"] })}
         />
         <TextField
-          label="REPETIR CONTRASEÑA"
+          label="Repetir contraseña"
           type="password"
           autoComplete="new-password"
           placeholder="Escribila otra vez"
@@ -322,7 +322,7 @@ function LoginForm({
         className="flex flex-col gap-5"
       >
         <TextField
-          label="EMAIL"
+          label="Email"
           type="email"
           autoComplete="email"
           autoFocus={!start?.email}
@@ -331,7 +331,7 @@ function LoginForm({
           {...form.register("email")}
         />
         <TextField
-          label="CONTRASEÑA"
+          label="Contraseña"
           type="password"
           autoComplete="current-password"
           autoFocus={Boolean(start?.email)}

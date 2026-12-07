@@ -78,7 +78,7 @@ export function SettingsRow({
 }
 
 /**
- * Grupo de filas calmas con label de sección en caption uppercase.
+ * Grupo de filas calmas con label de sección en caption.
  */
 export function SettingsGroup({
   label,
@@ -91,9 +91,7 @@ export function SettingsGroup({
 }) {
   return (
     <section {...(dataHeroReveal ? { "data-hero-reveal": true } : {})}>
-      <p className="text-caption mb-1 font-semibold uppercase tracking-widest text-[var(--color-ink-soft)]">
-        {label}
-      </p>
+      <p className="text-caption mb-1 text-[var(--color-ink-soft)]">{label}</p>
       <div>{children}</div>
     </section>
   );

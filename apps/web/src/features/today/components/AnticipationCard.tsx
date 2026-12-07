@@ -63,9 +63,11 @@ export function AnticipationCard({ anticipation, onAccept, onDismiss }: Props) {
             {/* Badge del kind: pill SÓLIDO con el fill del modo + texto blanco
                 (AA por diseño). Antes usaba el fill como color de TEXTO sobre un
                 color-mix tenue — invisible sobre la card oscura (el fill es un
-                tono medio-oscuro, AA-safe sólo COMO fondo de texto blanco). */}
+                tono medio-oscuro, AA-safe sólo COMO fondo de texto blanco).
+                El `!` de la negrita hace falta: `.text-caption` fija el peso en
+                400 y, sin forzarlo, le gana a `font-semibold`. */}
             <span
-              className="text-[10px] font-bold uppercase tracking-[0.06em]"
+              className="text-caption font-semibold!"
               style={{
                 padding: "2px 8px",
                 borderRadius: "var(--radius-pill)",

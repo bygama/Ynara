@@ -108,7 +108,7 @@ export function MoodStep() {
           }}
         />
         <Textarea
-          label="ALGO MÁS"
+          label="Algo más"
           placeholder="Si querés, contame algo más (opcional)"
           maxLength={160}
           error={form.formState.errors.moodFreeText?.message}

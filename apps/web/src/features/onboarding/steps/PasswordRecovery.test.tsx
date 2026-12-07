@@ -59,7 +59,7 @@ function renderStep() {
 async function openRecovery(user: ReturnType<typeof userEvent.setup>) {
   renderStep();
   await user.click(screen.getByRole("button", { name: "Iniciar sesión" }));
-  await user.type(screen.getByLabelText("EMAIL"), EMAIL);
+  await user.type(screen.getByLabelText("Email"), EMAIL);
   await user.click(screen.getByRole("button", { name: "¿Te olvidaste la contraseña?" }));
 }
 
@@ -75,7 +75,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     await openRecovery(user);
 
     expect(screen.getByRole("heading", { name: "Recuperá tu contraseña" })).toBeInTheDocument();
-    expect(screen.getByLabelText("EMAIL")).toHaveValue(EMAIL);
+    expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
   });
 
   it("después de pedir el código muestra el aviso neutro y el form del código", async () => {
@@ -83,16 +83,16 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     await requestCode(user);
 
     expect(requestPasswordReset).toHaveBeenCalledWith(EMAIL);
-    expect(screen.getByLabelText("CÓDIGO")).toBeInTheDocument();
-    expect(screen.getByLabelText("CONTRASEÑA NUEVA")).toBeInTheDocument();
+    expect(screen.getByLabelText("Código")).toBeInTheDocument();
+    expect(screen.getByLabelText("Contraseña nueva")).toBeInTheDocument();
   });
 
   it.each(["1234", "ABCD0345"])("un código sin forma (%s) no sale al backend", async (code) => {
     const user = userEvent.setup();
     await requestCode(user);
 
-    await user.type(screen.getByLabelText("CÓDIGO"), code);
-    await user.type(screen.getByLabelText("CONTRASEÑA NUEVA"), "nueva-clave-77");
+    await user.type(screen.getByLabelText("Código"), code);
+    await user.type(screen.getByLabelText("Contraseña nueva"), "nueva-clave-77");
     await user.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
     expect(await screen.findByText(/sin 0, O, 1, I ni L/)).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     const user = userEvent.setup();
     await requestCode(user);
 
-    const code = screen.getByLabelText("CÓDIGO");
+    const code = screen.getByLabelText("Código");
     expect(code).toHaveFocus();
     expect(code).toHaveAccessibleDescription(expect.stringContaining(PASSWORD_RESET_SENT_COPY));
   });
@@ -112,8 +112,8 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     const user = userEvent.setup();
     await requestCode(user);
 
-    await user.type(screen.getByLabelText("CÓDIGO"), "abcd-2345");
-    await user.type(screen.getByLabelText("CONTRASEÑA NUEVA"), "nueva-clave-77");
+    await user.type(screen.getByLabelText("Código"), "abcd-2345");
+    await user.type(screen.getByLabelText("Contraseña nueva"), "nueva-clave-77");
     await user.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
     await waitFor(() =>
@@ -125,8 +125,8 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     );
     expect(await screen.findByText(PASSWORD_RESET_DONE_COPY)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
-    expect(screen.getByLabelText("EMAIL")).toHaveValue(EMAIL);
-    expect(screen.getByLabelText("CONTRASEÑA")).toHaveValue("");
+    expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
+    expect(screen.getByLabelText("Contraseña")).toHaveValue("");
   });
 
   it("un 400 marca el código", async () => {
@@ -134,12 +134,12 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     const user = userEvent.setup();
     await requestCode(user);
 
-    await user.type(screen.getByLabelText("CÓDIGO"), "ABCD2345");
-    await user.type(screen.getByLabelText("CONTRASEÑA NUEVA"), "nueva-clave-77");
+    await user.type(screen.getByLabelText("Código"), "ABCD2345");
+    await user.type(screen.getByLabelText("Contraseña nueva"), "nueva-clave-77");
     await user.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
     expect(await screen.findByText(PASSWORD_RESET_INVALID_CODE_COPY)).toBeInTheDocument();
-    expect(screen.getByLabelText("CÓDIGO")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Código")).toHaveAttribute("aria-invalid", "true");
   });
 
   it("un 422 de la contraseña nueva la marca a ella", async () => {
@@ -149,14 +149,14 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     const user = userEvent.setup();
     await requestCode(user);
 
-    await user.type(screen.getByLabelText("CÓDIGO"), "ABCD2345");
-    await user.type(screen.getByLabelText("CONTRASEÑA NUEVA"), "persona-12345");
+    await user.type(screen.getByLabelText("Código"), "ABCD2345");
+    await user.type(screen.getByLabelText("Contraseña nueva"), "persona-12345");
     await user.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
     await waitFor(() =>
-      expect(screen.getByLabelText("CONTRASEÑA NUEVA")).toHaveAttribute("aria-invalid", "true"),
+      expect(screen.getByLabelText("Contraseña nueva")).toHaveAttribute("aria-invalid", "true"),
     );
-    expect(screen.getByLabelText("CÓDIGO")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByLabelText("Código")).not.toHaveAttribute("aria-invalid");
   });
 
   it("un 503 en el cambio va al error del form", async () => {
@@ -164,8 +164,8 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     const user = userEvent.setup();
     await requestCode(user);
 
-    await user.type(screen.getByLabelText("CÓDIGO"), "ABCD2345");
-    await user.type(screen.getByLabelText("CONTRASEÑA NUEVA"), "nueva-clave-77");
+    await user.type(screen.getByLabelText("Código"), "ABCD2345");
+    await user.type(screen.getByLabelText("Contraseña nueva"), "nueva-clave-77");
     await user.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("no está disponible");
@@ -179,14 +179,14 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     await user.click(screen.getByRole("button", { name: "Mandarme un código" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("no está disponible");
-    expect(screen.queryByLabelText("CÓDIGO")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Código")).not.toBeInTheDocument();
   });
 
   it("«Mandar otro código» espera un minuto y vuelve a pedirlo para el mismo mail", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await requestCode(user);
-    await user.type(screen.getByLabelText("CÓDIGO"), "ABCD2345");
+    await user.type(screen.getByLabelText("Código"), "ABCD2345");
 
     // Recién pedido: el botón espera, así un doble clic no invalida el código que llegó.
     expect(screen.getByRole("button", { name: /Mandar otro código en \d+ s/ })).toHaveAttribute(
@@ -202,7 +202,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     expect(requestPasswordReset).toHaveBeenCalledTimes(2);
     expect(requestPasswordReset).toHaveBeenLastCalledWith(EMAIL);
     // El código escrito ya no sirve, y la espera arranca de nuevo.
-    expect(screen.getByLabelText("CÓDIGO")).toHaveValue("");
+    expect(screen.getByLabelText("Código")).toHaveValue("");
     expect(screen.getByRole("button", { name: /Mandar otro código en \d+ s/ })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -214,11 +214,11 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     await requestCode(user);
 
     await user.click(screen.getByRole("button", { name: "Volver" }));
-    expect(screen.getByLabelText("EMAIL")).toHaveValue(EMAIL);
+    expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
     expect(screen.queryByText(PASSWORD_RESET_DONE_COPY)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "¿Te olvidaste la contraseña?" }));
 
-    expect(screen.getByLabelText("CÓDIGO")).toBeInTheDocument();
+    expect(screen.getByLabelText("Código")).toBeInTheDocument();
     expect(requestPasswordReset).toHaveBeenCalledTimes(1);
   });
 
@@ -228,7 +228,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
 
     await user.click(screen.getByRole("button", { name: "Ya tengo un código" }));
 
-    expect(screen.getByLabelText("CÓDIGO")).toBeInTheDocument();
+    expect(screen.getByLabelText("Código")).toBeInTheDocument();
     expect(screen.getByText(EMAIL)).toBeInTheDocument();
     expect(requestPasswordReset).not.toHaveBeenCalled();
     // Sin un pedido reciente, no hay espera para pedir otro.
@@ -245,7 +245,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     await user.click(screen.getByRole("button", { name: "Usar otro mail" }));
 
     expect(screen.getByRole("heading", { name: "Recuperá tu contraseña" })).toBeInTheDocument();
-    expect(screen.getByLabelText("EMAIL")).toHaveValue(EMAIL);
+    expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
   });
 
   it("«Volver» desde el pedido lleva al login sin perder el mail", async () => {
@@ -255,7 +255,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
     await user.click(screen.getByRole("button", { name: "Volver" }));
 
     expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
-    expect(screen.getByLabelText("EMAIL")).toHaveValue(EMAIL);
+    expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
     expect(screen.queryByText(PASSWORD_RESET_DONE_COPY)).not.toBeInTheDocument();
   });
 });
@@ -265,7 +265,7 @@ describe("Recuperar la contraseña — pedidos que cuidan el tope por hora", () 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await requestCode(user);
-    await user.type(screen.getByLabelText("CÓDIGO"), "ABCD2345");
+    await user.type(screen.getByLabelText("Código"), "ABCD2345");
     act(() => {
       vi.advanceTimersByTime(61_000);
     });
@@ -280,7 +280,7 @@ describe("Recuperar la contraseña — pedidos que cuidan el tope por hora", () 
     expect(waiting).toHaveAttribute("aria-disabled", "true");
     await user.click(waiting);
     expect(requestPasswordReset).toHaveBeenCalledTimes(2);
-    expect(screen.getByLabelText("CÓDIGO")).toHaveValue("ABCD2345");
+    expect(screen.getByLabelText("Código")).toHaveValue("ABCD2345");
   });
 
   it("un doble clic en «Mandarme un código» manda un solo pedido", async () => {
@@ -306,13 +306,13 @@ describe("Recuperar la contraseña — pedidos que cuidan el tope por hora", () 
     await requestCode(user);
     await user.click(screen.getByRole("button", { name: "Volver" }));
 
-    const email = screen.getByLabelText("EMAIL");
+    const email = screen.getByLabelText("Email");
     await user.clear(email);
     await user.type(email, "otra@ejemplo.com");
     await user.click(screen.getByRole("button", { name: "¿Te olvidaste la contraseña?" }));
 
     expect(screen.getByRole("heading", { name: "Recuperá tu contraseña" })).toBeInTheDocument();
-    expect(screen.getByLabelText("EMAIL")).toHaveValue("otra@ejemplo.com");
+    expect(screen.getByLabelText("Email")).toHaveValue("otra@ejemplo.com");
   });
 
   it("un 429 en el primer pedido frena «Mandarme un código» hasta el Retry-After", async () => {

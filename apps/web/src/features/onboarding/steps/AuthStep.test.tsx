@@ -73,21 +73,21 @@ function renderStep() {
 
 async function fillAndSubmit() {
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("EMAIL"), "nueva@example.com");
-  await user.type(screen.getByLabelText("CONTRASEÑA"), "supersecreta1");
-  await user.type(screen.getByLabelText("REPETIR CONTRASEÑA"), "supersecreta1");
+  await user.type(screen.getByLabelText("Email"), "nueva@example.com");
+  await user.type(screen.getByLabelText("Contraseña"), "supersecreta1");
+  await user.type(screen.getByLabelText("Repetir contraseña"), "supersecreta1");
   await user.click(screen.getByRole("button", { name: "Crear cuenta" }));
 }
 
 describe("AuthStep — repetir la contraseña", () => {
   async function submitWithMismatch() {
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("EMAIL"), "nueva@example.com");
-    await user.type(screen.getByLabelText("CONTRASEÑA"), "supersecreta1");
-    await user.type(screen.getByLabelText("REPETIR CONTRASEÑA"), "supersecreta2");
+    await user.type(screen.getByLabelText("Email"), "nueva@example.com");
+    await user.type(screen.getByLabelText("Contraseña"), "supersecreta1");
+    await user.type(screen.getByLabelText("Repetir contraseña"), "supersecreta2");
     await user.click(screen.getByRole("button", { name: "Crear cuenta" }));
     await waitFor(() =>
-      expect(screen.getByLabelText("REPETIR CONTRASEÑA")).toHaveAccessibleDescription(
+      expect(screen.getByLabelText("Repetir contraseña")).toHaveAccessibleDescription(
         PASSWORD_MISMATCH_COPY,
       ),
     );
@@ -101,32 +101,32 @@ describe("AuthStep — repetir la contraseña", () => {
 
     expect(signUp).not.toHaveBeenCalled();
     // El aviso es de la repetida: la primera contraseña cumple las reglas.
-    expect(screen.getByLabelText("CONTRASEÑA")).not.toHaveAccessibleDescription();
+    expect(screen.getByLabelText("Contraseña")).not.toHaveAccessibleDescription();
   });
 
   it("al corregir la primera contraseña, el aviso de la repetida se va solo", async () => {
     renderStep();
 
     const user = await submitWithMismatch();
-    await user.clear(screen.getByLabelText("CONTRASEÑA"));
-    await user.type(screen.getByLabelText("CONTRASEÑA"), "supersecreta2");
+    await user.clear(screen.getByLabelText("Contraseña"));
+    await user.type(screen.getByLabelText("Contraseña"), "supersecreta2");
 
     await waitFor(() =>
-      expect(screen.getByLabelText("REPETIR CONTRASEÑA")).not.toHaveAccessibleDescription(),
+      expect(screen.getByLabelText("Repetir contraseña")).not.toHaveAccessibleDescription(),
     );
   });
 
   it("cada contraseña tiene su botón para verla", async () => {
     renderStep();
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("REPETIR CONTRASEÑA"), "supersecreta1");
+    await user.type(screen.getByLabelText("Repetir contraseña"), "supersecreta1");
 
     const toggles = screen.getAllByRole("button", { name: "Mostrar contraseña" });
     expect(toggles).toHaveLength(2);
     await user.click(toggles[1] as HTMLElement);
 
-    expect(screen.getByLabelText("REPETIR CONTRASEÑA")).toHaveAttribute("type", "text");
-    expect(screen.getByLabelText("CONTRASEÑA")).toHaveAttribute("type", "password");
+    expect(screen.getByLabelText("Repetir contraseña")).toHaveAttribute("type", "text");
+    expect(screen.getByLabelText("Contraseña")).toHaveAttribute("type", "password");
   });
 });
 
@@ -155,8 +155,8 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
       expect(screen.getByRole("status")).toHaveTextContent(SIGNUP_LOGIN_FAILED_COPY),
     );
     expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
-    expect(screen.getByLabelText("EMAIL")).toHaveValue("nueva@example.com");
-    const password = screen.getByLabelText("CONTRASEÑA");
+    expect(screen.getByLabelText("Email")).toHaveValue("nueva@example.com");
+    const password = screen.getByLabelText("Contraseña");
     expect(password).toHaveValue("");
     expect(password).toHaveFocus();
   });
@@ -172,7 +172,7 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
     await fillAndSubmit();
 
     await waitFor(() =>
-      expect(screen.getByLabelText("CONTRASEÑA")).toHaveAccessibleDescription(
+      expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(
         "El registro pide un código.",
       ),
     );
@@ -185,7 +185,7 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
     await fillAndSubmit();
 
     await waitFor(() =>
-      expect(screen.getByLabelText("CONTRASEÑA")).toHaveAccessibleDescription(
+      expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(
         "email ya registrado",
       ),
     );
@@ -245,7 +245,7 @@ describe("AuthStep — ingreso con Google (ADR-032 D1)", () => {
 
     expect(await screen.findByText(GOOGLE_ACCOUNT_LINKED_COPY)).toBeInTheDocument();
     // La contraseña ya no sirve: el form no queda a mano, y el foco va a «Seguir».
-    expect(screen.queryByLabelText("CONTRASEÑA")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Contraseña")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Seguir" })).toHaveFocus();
     expect(useOnboardingStore.getState().authedToken).toBeNull();
     await user.click(screen.getByRole("button", { name: "Seguir" }));
