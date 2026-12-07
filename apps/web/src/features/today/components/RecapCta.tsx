@@ -5,9 +5,9 @@ type Props = {
 };
 
 /**
- * CTA "Recap pendiente" (wireframe 06): card oscura full-width que invita a
- * cerrar el día con Ynara. Usa `--color-ink` de fondo + `--color-bg` de texto,
- * así se invierte solo en dark mode. Abre el sheet de recap (Fase E4).
+ * Invitación a cerrar el día con Ynara (wireframe 06): tarjeta a todo el ancho
+ * que abre el sheet del cierre (Fase E4). Sin rótulo chico adelante: el botón se
+ * llama por lo que hace.
  */
 export function RecapCta({ onOpen }: Props) {
   return (
@@ -19,11 +19,8 @@ export function RecapCta({ onOpen }: Props) {
       // de la marca, no a una superficie nocturna.
       className="group flex w-full items-center gap-4 rounded-[var(--radius-lg)] bg-[var(--color-blue-flat)] p-4 text-left shadow-soft transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-blue-flat-hover)]"
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-caption text-[var(--color-on-dark)] opacity-80">Recap pendiente</span>
-        <span className="text-body font-medium text-[var(--color-on-dark)]">
-          Cerrá el día con Ynara
-        </span>
+      <span className="text-body min-w-0 flex-1 font-medium text-[var(--color-on-dark)]">
+        Cerrá el día con Ynara
       </span>
       <span
         aria-hidden

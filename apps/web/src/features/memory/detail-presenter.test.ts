@@ -52,7 +52,11 @@ describe("presentDetail", () => {
     const p = presentDetail("semantic", semantic);
     expect(p.quote).toBe(semantic.content);
     expect(p.fromSession).toBe(true);
-    expect(p.meta).toContainEqual({ label: "Importancia", value: "80/100" });
+  });
+
+  it("semántica: el puntaje de importancia es interno y no va al detalle", () => {
+    // `semantic` trae importance: 80; aun así no hay filas de contexto para mostrar.
+    expect(presentDetail("semantic", semantic).meta).toEqual([]);
   });
 
   it("episódica: marca recuerdo sensible y mapea topics a tags", () => {

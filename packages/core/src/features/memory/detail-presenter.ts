@@ -18,7 +18,7 @@ export type DetailMeta = { label: string; value: string };
 export type DetailPresentation = {
   quote: string;
   dateIso: string;
-  /** Si el ítem nació de una sesión (para el bloque "Contexto original"). */
+  /** Si el ítem nació de una conversación (para mostrar lo relacionado de esa charla). */
   fromSession: boolean;
   meta: DetailMeta[];
   tags: string[];
@@ -34,14 +34,13 @@ function tagsFromRecord(rec: Record<string, unknown>): string[] {
 }
 
 function presentSemantic(item: SemanticMemoryOut): DetailPresentation {
-  const meta: DetailMeta[] = [];
-  if (item.importance !== null)
-    meta.push({ label: "Importancia", value: `${item.importance}/100` });
   return {
     quote: item.content,
     dateIso: item.created_at,
     fromSession: item.source_session_id !== null,
-    meta,
+    // `importance` es un puntaje interno (0 a 100) con el que se ordena la memoria:
+    // a la persona no le dice nada, así que no va al detalle.
+    meta: [],
     tags: [],
   };
 }

@@ -20,7 +20,7 @@ type Props = {
 
 /**
  * Detalle de un recuerdo (wireframe 20 / build-plan C2): back bar, capa, el
- * recuerdo como quote editorial, contexto, meta y relacionados. Sube fidelidad
+ * recuerdo como quote editorial, meta y relacionados. Sube fidelidad
  * con el design system v2 (tipografía display para el quote, tokens, set de
  * íconos propio). Las acciones se inyectan por slot (C2b).
  */
@@ -60,15 +60,6 @@ export function MemoryDetailView({ layer, item, related, relatedPending, now, ac
             </div>
           ) : null}
         </header>
-
-        {p.fromSession ? (
-          <section className="flex flex-col gap-2">
-            <h2 className="text-caption text-[var(--color-ink-soft)]">Contexto</h2>
-            <p className="text-body max-w-[var(--measure-prose)] text-[var(--color-ink-soft)]">
-              Esto surgió en una conversación con Ynara.
-            </p>
-          </section>
-        ) : null}
 
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
           <div className="flex flex-col gap-1">
