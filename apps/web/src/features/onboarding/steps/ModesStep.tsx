@@ -55,7 +55,6 @@ export function ModesStep() {
 
   return (
     <StepShell
-      eyebrow="Paso 4 — Para qué te sirvo"
       title={copy.title}
       subtitle={copy.subtitle}
       footer={<StepFooter onBack={back} customNext={MODES_NEXT_BUTTON} />}

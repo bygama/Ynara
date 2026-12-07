@@ -9,7 +9,7 @@ export { ONBOARDING_STEPS, STEP_INDEX };
 
 export const STEP_COPY: Record<OnboardingStep, { title: string; subtitle: string }> = {
   auth: {
-    title: "Antes que nada",
+    title: "Creá tu cuenta",
     subtitle:
       "Me hace falta una cuenta para acordarme de vos. Tu memoria es tuya: la podés exportar, y nuestras charlas, sus resúmenes y los hechos que aprendo de vos se guardan cifrados. Para responderte uso modelos de proveedores externos: les paso solo lo necesario, y solo trabajo con los que no entrenan con tus datos.",
   },
@@ -38,13 +38,13 @@ export const STEP_COPY: Record<OnboardingStep, { title: string; subtitle: string
 /**
  * Copy específico de los dos modos visuales del step `auth` (signup y
  * login). `STEP_COPY.auth` mantiene el copy de signup por compatibilidad
- * con el header. `LoginForm` lee desde `AUTH_STEP_COPY.login`.
+ * con el header. `LoginForm` lee desde `AUTH_STEP_COPY.login`, que no lleva
+ * subtítulo: quien vuelve ya sabe a qué viene.
  */
 export const AUTH_STEP_COPY = {
   signup: STEP_COPY.auth,
   login: {
-    title: "Bienvenido de vuelta",
-    subtitle: "Ingresá con tu cuenta existente.",
+    title: "Qué bueno verte de nuevo",
   },
 } as const;
 

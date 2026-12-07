@@ -200,7 +200,6 @@ function SignupForm({
   return (
     <StepShell
       hero
-      eyebrow="Paso 1 — Cuenta"
       title={AUTH_STEP_COPY.signup.title}
       subtitle={AUTH_STEP_COPY.signup.subtitle}
       footer={<StepFooter customNext={customNext} />}
@@ -296,7 +295,7 @@ function LoginForm({
         form="login-form"
         className="sm:w-auto sm:min-w-[220px]"
       >
-        {mutation.isPending ? "Entrando…" : "Entrar"}
+        {mutation.isPending ? "Iniciando sesión…" : "Iniciar sesión"}
       </Button>
     ),
     [mutation.isPending],
@@ -305,9 +304,7 @@ function LoginForm({
   return (
     <StepShell
       hero
-      eyebrow="Paso 1 — Cuenta"
       title={AUTH_STEP_COPY.login.title}
-      subtitle={AUTH_STEP_COPY.login.subtitle}
       footer={<StepFooter customNext={customNext} />}
     >
       {start?.notice ? (
@@ -476,7 +473,6 @@ function AccountLinkedNotice({ session }: { session: GoogleLoginResult }) {
   return (
     <StepShell
       hero
-      eyebrow="Paso 1 — Cuenta"
       title="Tu cuenta quedó unida a Google"
       subtitle={GOOGLE_ACCOUNT_LINKED_COPY}
       footer={
@@ -548,7 +544,7 @@ function invalidateUserScopedQueries(queryClient: QueryClient): void {
 function AuthModeSwitchLink({ mode, onChange }: { mode: AuthMode; onChange: () => void }) {
   return (
     <div className="flex items-baseline gap-2 text-body-sm text-[var(--color-ink-soft)]">
-      <span>{mode === "signup" ? "¿Ya tenés cuenta?" : "¿Sos nuevo?"}</span>
+      <span>{mode === "signup" ? "¿Ya tenés cuenta?" : "¿Primera vez?"}</span>
       <Button variant="subtle" onClick={onChange} className="text-body-sm">
         {mode === "signup" ? "Iniciar sesión" : "Crear cuenta"}
       </Button>

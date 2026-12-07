@@ -4,8 +4,6 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 
 type Props = {
-  /** Caption opcional encima del title (text-caption, ink-soft). */
-  eyebrow?: string;
   title: string;
   subtitle?: string;
   children: ReactNode;
@@ -29,13 +27,13 @@ type Props = {
  *    aire vertical entre header / body. NO usamos card blanca en
  *    desktop — el lenguaje del onboarding es "papel sobre canvas
  *    ivory + LivingField"; un card-in-card mata la respiración.
- *  - Header con jerarquía clara: eyebrow opcional → title (ink-deep) →
- *    subtitle (ink-soft).
+ *  - Header con jerarquía clara: title (ink-deep) → subtitle (ink-soft). Sin
+ *    rótulo chico arriba del título: el paso ya lo marcan los puntos del
+ *    header (DESIGN.md §3).
  *  - Animación de entrada `anim-fade-up` (respeta prefers-reduced-motion
  *    + override del a11y store).
  */
 export function StepShell({
-  eyebrow,
   title,
   subtitle,
   children,
@@ -73,7 +71,6 @@ export function StepShell({
       )}
     >
       <header className="flex flex-col gap-3">
-        {eyebrow ? <p className="text-caption text-[var(--color-ink-soft)]">{eyebrow}</p> : null}
         {/* Template literal (no cn): tailwind-merge trataría `text-display`/
             `text-title` y `text-[var(--color-ink-deep)]` como `text-*` en
             conflicto y descartaría el de tamaño. */}

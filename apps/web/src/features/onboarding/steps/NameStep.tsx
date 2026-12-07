@@ -38,7 +38,6 @@ export function NameStep() {
 
   return (
     <StepShell
-      eyebrow="Paso 2 — Tu nombre"
       title={copy.title}
       subtitle={copy.subtitle}
       footer={<StepFooter onBack={back} customNext={NAME_NEXT_BUTTON} />}

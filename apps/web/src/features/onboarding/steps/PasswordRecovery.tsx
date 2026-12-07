@@ -144,7 +144,6 @@ function ForgotForm({
   return (
     <StepShell
       hero
-      eyebrow="Paso 1 — Cuenta"
       title="Recuperá tu contraseña"
       subtitle="Escribí el mail de tu cuenta y te mandamos un código para elegir una contraseña nueva."
       footer={
@@ -284,7 +283,6 @@ function ResetForm({
   return (
     <StepShell
       hero
-      eyebrow="Paso 1 — Cuenta"
       title="Revisá tu mail"
       subtitle={PASSWORD_RESET_SENT_COPY}
       subtitleId={subtitleId}
