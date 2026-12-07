@@ -65,6 +65,16 @@ Con mocks off (default), `pnpm dev` necesita el backend corriendo en
 `NEXT_PUBLIC_API_URL` (default `http://localhost:8080`). En `production` los mocks
 están **siempre off** sin importar el flag (hard-gate por `NODE_ENV`).
 
+Para entrar directo al app shell sin login ni onboarding, junto con los mocks:
+
+```sh
+# apps/web/.env.local
+NEXT_PUBLIC_DEV_SKIP_AUTH=true
+```
+
+Arma una sesión de mentira al cargar (`src/stores/user.ts`). Para volver a ver el
+login hay que sacar el flag y reiniciar `pnpm dev`. En `production` no corre.
+
 ### Ingreso con Google
 
 `NEXT_PUBLIC_GOOGLE_CLIENT_ID` es el Client ID web de Google (público: no hay client
