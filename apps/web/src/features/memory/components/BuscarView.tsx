@@ -4,25 +4,17 @@ import { Icon } from "@ynara/ui";
 import { useEffect, useState } from "react";
 import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
 import { LivingField } from "@/components/ui/LivingField";
-import { PromptChip } from "@/components/ui/PromptChip";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { SEARCH_MIN_LENGTH, useMemorySearch } from "../api";
 import { MemoryTimelineSkeleton } from "./MemoryTimelineSkeleton";
 import { SearchResultRow } from "./SearchResultRow";
 
-/** Disparadores de búsqueda (matchean el dataset de demo). */
-const SUGGESTIONS = ["tesis", "brief de Õmi", "jerga técnica", "foco"] as const;
-
 const DEBOUNCE_MS = 250;
-
-// Ícono `leading` estable para los chips de sugerencia: idéntico en cada chip,
-// así que vive a nivel de módulo y no se reconstruye por render.
-const SUGGESTION_ICON = <Icon name="buscar" size={16} />;
 
 /**
  * Vista **Búsqueda** (wireframes 18/19 / build-plan C3). Input con debounce que
  * pega a `GET /v1/memory/search` (PROVISIONAL, mock por ahora) y resuelve los
- * estados: vacío (sugerencias), cargando (skeleton), resultados ("N RESULTADOS"
+ * estados: vacío (una línea de ayuda), cargando (skeleton), resultados ("N resultados"
  * + lista) y sin resultados. Sube fidelidad sobre el wireframe de media con el
  * design system v2.
  */
@@ -109,16 +101,11 @@ export function BuscarView({ initialQuery = "" }: { initialQuery?: string }) {
         </output>
 
         {!active ? (
-          <section className="flex flex-col gap-3">
-            <h2 className="text-caption text-[var(--color-ink-soft)]">Probá buscar</h2>
-            <ul className="flex flex-wrap gap-2">
-              {SUGGESTIONS.map((s) => (
-                <li key={s}>
-                  <PromptChip label={s} leading={SUGGESTION_ICON} onClick={() => setInput(s)} />
-                </li>
-              ))}
-            </ul>
-          </section>
+          // Sin sugerencias fijas: las que había eran palabras de la cuenta de
+          // ejemplo y se le mostraban a todo el mundo.
+          <p className="text-body-sm text-[var(--color-ink-soft)]">
+            Escribí una palabra o un nombre para buscar entre tus recuerdos.
+          </p>
         ) : search.isLoading ? (
           <MemoryTimelineSkeleton rows={3} />
         ) : search.isError ? (
