@@ -53,7 +53,11 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Next 16.5 escribe reglas propias en AGENTS.md en cada `next dev`; el contexto
+  // de los agentes lo mantenemos nosotros.
+  agentRules: false,
   experimental: {
+    agentUpgrade: false,
     optimizePackageImports: ["three", "gsap", "lenis"],
   },
 };
