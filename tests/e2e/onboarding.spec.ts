@@ -21,7 +21,7 @@ import { gatedViolations } from "./axe-utils";
  */
 
 const STEP_TITLES = {
-  auth: "Antes que nada",
+  auth: "Creá tu cuenta",
   nombre: "¿Cómo te llamo?",
   dia: "¿Cómo viene tu día, en general?",
   modos: "¿Para qué te puedo servir?",
@@ -35,22 +35,25 @@ async function completeOnboarding(page: Page): Promise<void> {
 
   // --- Step 1: Auth (signup) ---
   await expect(page.getByRole("heading", { name: STEP_TITLES.auth })).toBeVisible();
-  await page.getByLabel("EMAIL").fill("vos@ejemplo.com");
-  await page.getByLabel("CONTRASEÑA").fill("supersecreta1");
+  await page.getByLabel("Email").fill("vos@ejemplo.com");
+  // `exact`: «Repetir contraseña» también contiene la palabra.
+  await page.getByLabel("Contraseña", { exact: true }).fill("supersecreta1");
+  await page.getByLabel("Repetir contraseña").fill("supersecreta1");
   await page.getByRole("button", { name: "Crear cuenta" }).click();
 
   // --- Step 2: Nombre — esperamos el heading antes de seguir, así el
   // locator "Seguir" no pega al botón del step anterior ---
   await expect(page.getByRole("heading", { name: STEP_TITLES.nombre })).toBeVisible();
-  await page.getByLabel("TU NOMBRE").fill("Mateo");
+  await page.getByLabel("Tu nombre").fill("Mateo");
   await page.getByRole("button", { name: "Seguir" }).click();
 
   // --- Step 3: Día (mood) — opcional, lo pasamos sin elegir ---
   await expect(page.getByRole("heading", { name: STEP_TITLES.dia })).toBeVisible();
   await page.getByRole("button", { name: "Seguir" }).click();
 
-  // --- Step 4: Modos — productividad viene pre-marcado ---
+  // --- Step 4: Modos — no viene ninguno marcado y hay que elegir al menos uno ---
   await expect(page.getByRole("heading", { name: STEP_TITLES.modos })).toBeVisible();
+  await page.getByRole("button", { name: /^Productividad/ }).click();
   await page.getByRole("button", { name: "Seguir" }).click();
 
   // --- Step 5: Sobre vos — opcional, lo pasamos sin completar ---
@@ -70,16 +73,18 @@ test.describe("Onboarding", () => {
     await completeOnboarding(page);
 
     await expect(page).toHaveURL(/\/hoy/);
-    // El home saluda con el nombre cargado durante el onboarding.
-    await expect(page.getByText("Mateo")).toBeVisible();
+    // El home saluda con el nombre cargado durante el onboarding. Por el título:
+    // el nombre también aparece en otros lugares de la pantalla.
+    await expect(page.getByRole("heading", { name: /Mateo/ })).toBeVisible();
   });
 
   test("auth muestra error inline con un email inválido", async ({ page }) => {
     await page.goto("/onboarding/auth");
     await expect(page.getByRole("heading", { name: STEP_TITLES.auth })).toBeVisible();
 
-    await page.getByLabel("EMAIL").fill("no-es-un-email");
-    await page.getByLabel("CONTRASEÑA").fill("supersecreta1");
+    await page.getByLabel("Email").fill("no-es-un-email");
+    await page.getByLabel("Contraseña", { exact: true }).fill("supersecreta1");
+    await page.getByLabel("Repetir contraseña").fill("supersecreta1");
     await page.getByRole("button", { name: "Crear cuenta" }).click();
 
     // La validación cliente (zodResolver) muestra el error sin navegar.
