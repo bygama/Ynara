@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mutateAsync = vi.fn();
@@ -50,5 +50,49 @@ describe("EventFab", () => {
       title: "Reunión con cátedra",
       mode: "productividad",
     });
+  });
+
+  it("con lugar, lo manda al crear sin los espacios de los costados", () => {
+    mutateAsync.mockResolvedValue({});
+    openSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /título/i }), {
+      target: { value: "Reunión con cátedra" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /lugar/i }), {
+      target: { value: "  Aula 3 " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^crear$/i }));
+
+    expect(mutateAsync.mock.calls[0]?.[0]).toMatchObject({ location: "Aula 3" });
+  });
+
+  it("sin lugar, manda que no tiene y no un texto vacío", () => {
+    mutateAsync.mockResolvedValue({});
+    openSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /título/i }), {
+      target: { value: "Gym" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /lugar/i }), {
+      target: { value: "   " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^crear$/i }));
+
+    expect(mutateAsync.mock.calls[0]?.[0]).toMatchObject({ location: null });
+  });
+
+  it("después de crear, el formulario vuelve a abrir sin el lugar anterior", async () => {
+    mutateAsync.mockResolvedValue({});
+    openSheet();
+    fireEvent.change(screen.getByRole("textbox", { name: /título/i }), {
+      target: { value: "Reunión con cátedra" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /lugar/i }), {
+      target: { value: "Aula 3" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^crear$/i }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /crear evento/i }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: /lugar/i })).toHaveValue(""));
   });
 });
