@@ -32,36 +32,14 @@ import { InstallAppGroup } from "./InstallAppGroup";
 import { LogoutDialog } from "./LogoutDialog";
 import { PaywallSheet } from "./PaywallSheet";
 import { A11yCard, ChevronRight, SettingsGroup, SettingsRow } from "./settings-rows";
+import {
+  RETENTION_OPTIONS,
+  type RetentionValue,
+  SENSITIVE_RETENTION_LABEL,
+  TEXT_SIZE_OPTIONS,
+  THEME_OPTIONS,
+} from "./tu-options";
 import { WipeMemoryDialog } from "./WipeMemoryDialog";
-
-// ---------------------------------------------------------------------------
-// Opciones
-// ---------------------------------------------------------------------------
-
-const TEXT_SIZE_OPTIONS = [
-  { value: "sm" as const, label: "Chico" },
-  { value: "md" as const, label: "Normal" },
-  { value: "lg" as const, label: "Grande" },
-] as const;
-
-// Título de la sección y nombre del grupo de opciones para lectores de pantalla:
-// el mismo texto, escrito una sola vez.
-const SENSITIVE_RETENTION_LABEL = "Cuánto tiempo guardar lo sensible";
-
-const RETENTION_OPTIONS = [
-  { value: "30", label: "30 días" },
-  { value: "90", label: "90 días" },
-  { value: "180", label: "180 días" },
-  { value: "365", label: "1 año" },
-] as const;
-
-const THEME_OPTIONS = [
-  { value: "light" as const, label: "Claro" },
-  { value: "dark" as const, label: "Oscuro" },
-  { value: "system" as const, label: "Sistema" },
-] as const;
-
-type RetentionValue = "30" | "90" | "180" | "365";
 
 // ---------------------------------------------------------------------------
 // Vista principal
