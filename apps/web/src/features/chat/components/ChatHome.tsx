@@ -1,12 +1,11 @@
 "use client";
 
 import { Icon } from "@ynara/ui";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
 import { MODE_BY_ID } from "@/components/ui/modes";
-import { useChatStore } from "@/features/chat/store";
+import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { SessionsList } from "./SessionsList";
 
@@ -18,16 +17,12 @@ import { SessionsList } from "./SessionsList";
  * un modo, así que la sesión nace en el modo activo del momento.
  */
 export function ChatHome() {
-  const router = useRouter();
-  const createSession = useChatStore((s) => s.createSession);
+  const startChat = useStartChat();
   const activeMode = useActiveMode();
   const [sheetOpen, setSheetOpen] = useState(false);
   const mode = MODE_BY_ID[activeMode];
 
-  const startNew = () => {
-    const id = createSession(activeMode);
-    router.push(`/chat/${id}`);
-  };
+  const startNew = () => startChat(activeMode);
 
   return (
     <div className="relative isolate flex min-h-full flex-col">
@@ -46,8 +41,10 @@ export function ChatHome() {
 
         <SessionsList />
 
-        <section className="flex flex-col gap-3">
-          <h2 className="text-caption text-[var(--color-ink-soft)]">EMPEZAR UNA NUEVA</h2>
+        {/* En escritorio, empezar una conversación y elegir el modo viven en la
+            barra lateral (único selector global): acá sobrarían. */}
+        <section className="flex flex-col gap-3 lg:hidden">
+          <h2 className="text-caption text-[var(--color-ink-soft)]">Empezar una nueva</h2>
 
           {/* Acción primaria: arranca en el modo activo, sin elegir nada. El fill
             del modo es AA-safe con texto blanco (regla fill-vs-tint). */}

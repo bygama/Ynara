@@ -127,6 +127,14 @@
   /* Overlay para modales/dialogs (backdrop). */
   --color-overlay: rgb(36 44 63 / 0.4);
 
+  /*
+   * Fondos de fila sobre el lienzo (barra lateral): hover y seleccionada. Se
+   * derivan de la tinta, así siguen al tema sin redeclararse en Noche (las dos
+   * variables viven en <html>, donde también cambia --color-ink).
+   */
+  --color-fill-hover: color-mix(in srgb, var(--color-ink) 4%, transparent);
+  --color-fill-selected: color-mix(in srgb, var(--color-ink) 8%, transparent);
+
   /* ---- Gradientes — uso semántico ----
    * Acentos azules del showcase del sandbox (§3.4). Derivan de la paleta
    * oficial (DESIGN.md §3.5), con los mismos pares que el clima del canvas:
@@ -153,6 +161,24 @@
   --mode-bienestar-fill: var(--color-violeta);
   --mode-vida-fill: var(--color-violaceo);
   --mode-memoria-fill: var(--color-lavanda-deep);
+
+  /*
+   * Modo como MARCA chica (el diamante del selector de modo): tiene que leer
+   * >=3:1 sobre el lienzo y las superficies. Los `*-on-dark` son los tonos
+   * aclarados de Noche (DESIGN.md §2.3); `*-mark` es el alias que sigue al tema,
+   * como `--color-memory`: en marfil el tint (Memoria usa lavanda-deep, el
+   * lavanda claro da ~2.8:1 sobre marfil) y en Noche se re-declara al aclarado.
+   */
+  --mode-productividad-on-dark: #7d9fd6;
+  --mode-estudio-on-dark: #8b9ad0;
+  --mode-bienestar-on-dark: #b29acb;
+  --mode-vida-on-dark: #95a3d6;
+  --mode-memoria-on-dark: #a3abc7;
+  --mode-productividad-mark: var(--mode-productividad);
+  --mode-estudio-mark: var(--mode-estudio);
+  --mode-bienestar-mark: var(--mode-bienestar);
+  --mode-vida-mark: var(--mode-vida);
+  --mode-memoria-mark: var(--color-lavanda-deep);
 
   /* ---- Radius ---- */
   --radius-sm: 0.5rem;
@@ -417,6 +443,14 @@ html.theme-dark {
   /* Memoria (§3.5): el texto/icono de modo va claro sobre oscuro —
      lavanda claro (4.1:1 sobre #313a52, ok para icono/acento >=3:1). */
   --color-memory: var(--color-lavanda);
+
+  /* Marca de modo (diamante del selector): los tonos aclarados de Noche,
+     >=4.5:1 sobre el lienzo y la superficie. */
+  --mode-productividad-mark: var(--mode-productividad-on-dark);
+  --mode-estudio-mark: var(--mode-estudio-on-dark);
+  --mode-bienestar-mark: var(--mode-bienestar-on-dark);
+  --mode-vida-mark: var(--mode-vida-on-dark);
+  --mode-memoria-mark: var(--mode-memoria-on-dark);
 
   /* Ring de seleccionado: celeste claro (≈4:1 sobre la card) para que la
      línea se vea sobre el navy; el azul plano de marca queda invisible acá. */

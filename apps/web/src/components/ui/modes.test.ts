@@ -17,6 +17,7 @@ describe("modes — contrato de tint plano (§3.5)", () => {
     for (const mode of MODES) {
       expect(mode.tintVar).toBe(`var(--mode-${mode.id})`);
       expect(mode.fillVar).toBe(`var(--mode-${mode.id}-fill)`);
+      expect(mode.markVar).toBe(`var(--mode-${mode.id}-mark)`);
     }
   });
 

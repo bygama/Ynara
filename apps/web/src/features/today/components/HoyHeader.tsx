@@ -32,7 +32,8 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
 
   return (
     <header className="flex flex-col gap-5">
-      <div className="flex items-center justify-between gap-3">
+      {/* En escritorio el modo y la cuenta están en la barra lateral. */}
+      <div className="flex items-center justify-between gap-3 lg:hidden">
         <button
           type="button"
           onClick={() => setSheetOpen(true)}

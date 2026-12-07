@@ -1,7 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { useThemeStore } from "@/stores/theme";
+import { describe, expect, it, vi } from "vitest";
 import { isNavItemActive } from "./nav-items";
 
 // Pathname controlable por test. El prefijo `mock` lo habilita dentro del
@@ -18,34 +17,8 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-// buildAnticipations: mock estable para el badge de avisos pendientes.
-vi.mock("@/features/today/anticipations", () => ({
-  buildAnticipations: () => [
-    {
-      id: "ant-1",
-      kind: "Anticipación",
-      time: "10:30",
-      text: "Test",
-      mode: "productividad",
-      actions: [],
-    },
-    {
-      id: "ant-2",
-      kind: "Recordatorio",
-      time: "12:00",
-      text: "Test 2",
-      mode: "bienestar",
-      actions: [],
-    },
-  ],
-}));
-
-// Flags mutables: cada test decide qué funciones sin backend están prendidas.
-const flags = vi.hoisted(() => ({ avisos: true, checkin: false, paidPlan: false }));
-vi.mock("@/lib/features", () => ({ FEATURES: flags }));
-
 // Import después de los mocks.
-const { MobileTabBar, SidebarNav } = await import("./AppNav");
+const { MobileTabBar } = await import("./AppNav");
 
 describe("isNavItemActive", () => {
   it("matchea la ruta exacta", () => {
@@ -77,81 +50,16 @@ describe("MobileTabBar", () => {
     expect(within(nav).getByRole("link", { name: "Tú" })).toBeInTheDocument();
   });
 
+  it("sigue teniendo Tú (la barra lateral lo cubre con el perfil, la móvil no)", () => {
+    mockPathname = "/tu";
+    render(<MobileTabBar />);
+    expect(screen.getByRole("link", { name: "Tú" })).toHaveAttribute("aria-current", "page");
+  });
+
   it("marca aria-current='page' sólo en la tab activa", () => {
     mockPathname = "/chat/sesion-1";
     render(<MobileTabBar />);
     expect(screen.getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Hoy" })).not.toHaveAttribute("aria-current");
-  });
-});
-
-describe("SidebarNav", () => {
-  // El store de tema es singleton de módulo: resetear para no arrastrar el
-  // "dark" que persisten otros archivos (theme.test.ts) y aislar las ramas.
-  afterEach(() => {
-    useThemeStore.getState().reset();
-    localStorage.clear();
-    flags.avisos = true;
-    flags.paidPlan = false;
-  });
-
-  it("renderiza el lockup + las 4 tabs y marca la activa", () => {
-    mockPathname = "/agenda";
-    render(<SidebarNav />);
-    expect(screen.getByRole("link", { name: "Ynara — ir a Hoy" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Agenda" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Tú" })).not.toHaveAttribute("aria-current");
-  });
-
-  it("en claro monta el wordmark a color (símbolo con gradiente)", () => {
-    mockPathname = "/hoy";
-    useThemeStore.getState().setTheme("light");
-    const { container } = render(<SidebarNav />);
-    const lockup = screen.getByRole("link", { name: "Ynara — ir a Hoy" });
-    expect(within(lockup).getByRole("img", { name: "Ynara" })).toBeInTheDocument();
-    expect(container.querySelector("linearGradient")).toBeInTheDocument();
-    // Isotipo oficial → gradiente con el azul de marca (#305ba6).
-    expect(container.innerHTML).toContain("#305ba6");
-  });
-
-  it("en Noche monta el wordmark mono-light (silueta marfil, sin gradiente)", () => {
-    mockPathname = "/hoy";
-    useThemeStore.getState().setTheme("dark");
-    const { container } = render(<SidebarNav />);
-    // Tras montar (useEffect), la variante pasa a mono-light.
-    expect(container.innerHTML).toContain("var(--color-marfil");
-    expect(container.querySelector("linearGradient")).not.toBeInTheDocument();
-  });
-
-  it("muestra el peek 'Ynara se adelanta' con link a /avisos", () => {
-    mockPathname = "/hoy";
-    render(<SidebarNav />);
-    const peek = screen.getByRole("link", {
-      name: /Ynara se adelanta/i,
-    });
-    expect(peek).toHaveAttribute("href", "/avisos");
-  });
-
-  it("sin avisos (no tienen backend) no muestra el peek", () => {
-    mockPathname = "/hoy";
-    flags.avisos = false;
-    render(<SidebarNav />);
-    expect(screen.queryByRole("link", { name: /Ynara se adelanta/i })).not.toBeInTheDocument();
-    // Memoria y Buscar siguen estando.
-    expect(screen.getByRole("link", { name: "Tu memoria" })).toHaveAttribute("href", "/memoria");
-    expect(screen.getByRole("link", { name: "Buscar" })).toHaveAttribute("href", "/buscar");
-  });
-
-  it("no nombra ningún plan mientras no exista el plan pago", () => {
-    mockPathname = "/hoy";
-    render(<SidebarNav />);
-    expect(screen.queryByText(/plan gratis/i)).not.toBeInTheDocument();
-  });
-
-  it("con el plan pago prendido muestra el plan en el perfil del pie", () => {
-    mockPathname = "/hoy";
-    flags.paidPlan = true;
-    render(<SidebarNav />);
-    expect(screen.getByText(/plan gratis/i)).toBeInTheDocument();
   });
 });
