@@ -99,6 +99,9 @@ export function MemoryView() {
             options={FILTER_OPTIONS}
             value={filter}
             onChange={setFilter}
+            // En el celular los cuatro no entran en un renglón: «Costumbres»
+            // quedaba cortado contra el borde.
+            narrow="grid"
           />
           {/* Blurb de la capa elegida: explica qué guarda cada una (pilar de las
               3 capas), en vez de dejar "Hechos/Momentos/Costumbres" sin contexto. */}
