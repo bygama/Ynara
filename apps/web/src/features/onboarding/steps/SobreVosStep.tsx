@@ -69,7 +69,7 @@ export function SobreVosStep() {
             así que el gap-3 quedaba sin efecto y el legend pegado a las pills. El
             margin propio garantiza el aire (12px) de forma consistente. */}
         <legend className="text-caption mb-3 text-[var(--color-ink-soft)]">
-          ¿A QUÉ TE DEDICÁS?
+          ¿A qué te dedicás?
         </legend>
         <div className="flex flex-wrap gap-2">
           {DEDICATION_OPTIONS.map((opt) => {
@@ -96,7 +96,7 @@ export function SobreVosStep() {
 
       {showStudy ? (
         <TextField
-          label="¿QUÉ ESTUDIÁS?"
+          label="¿Qué estudiás?"
           placeholder="Ej. Ingeniería, Medicina…"
           value={studyWhat}
           onChange={(e) => setStudyWhat(e.target.value)}
@@ -104,7 +104,7 @@ export function SobreVosStep() {
       ) : null}
       {showWork ? (
         <TextField
-          label="¿DE QUÉ TRABAJÁS?"
+          label="¿De qué trabajás?"
           placeholder="Ej. Diseño, ventas…"
           value={workWhat}
           onChange={(e) => setWorkWhat(e.target.value)}
@@ -112,13 +112,13 @@ export function SobreVosStep() {
       ) : null}
 
       <TextField
-        label="¿PARA QUÉ QUERÉS USAR YNARA?"
+        label="¿Para qué querés usar Ynara?"
         placeholder="Ej. organizarme, estudiar mejor…"
         value={purpose}
         onChange={(e) => setPurpose(e.target.value)}
       />
       <TextField
-        label="¿QUÉ ES LO QUE MÁS TE INTERESA?"
+        label="¿Qué es lo que más te interesa?"
         placeholder="Ej. música, programación, deporte…"
         value={interests}
         onChange={(e) => setInterests(e.target.value)}
