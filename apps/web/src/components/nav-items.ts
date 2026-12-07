@@ -16,13 +16,17 @@ export type NavItem = {
   href: string;
   label: string;
   icon: IconName;
+  /** Pantallas que en el celular no tienen pestaña propia y cuelgan de esta. */
+  alsoFor?: readonly string[];
 };
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { id: "hoy", href: "/hoy", label: "Hoy", icon: "foco" },
   { id: "chat", href: "/chat", label: "Chat", icon: "dialogo" },
   { id: "agenda", href: "/agenda", label: "Agenda", icon: "recordatorio" },
-  { id: "tu", href: "/tu", label: "Vos", icon: "adaptacion" },
+  // Memoria y Buscar se abren desde Vos (y desde los accesos de Hoy): mientras
+  // no tengan pestaña propia, la barra marca Vos para que se sepa dónde se está.
+  { id: "tu", href: "/tu", label: "Vos", icon: "adaptacion", alsoFor: ["/memoria", "/buscar"] },
 ];
 
 /**
@@ -32,4 +36,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
  */
 export function isNavItemActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** ¿`item` es la pestaña de la pantalla actual? Cuenta su ruta y las que cuelgan de ella. */
+export function isNavItemCurrent(pathname: string, item: NavItem): boolean {
+  return [item.href, ...(item.alsoFor ?? [])].some((href) => isNavItemActive(pathname, href));
 }

@@ -56,6 +56,18 @@ describe("MobileTabBar", () => {
     expect(screen.getByRole("link", { name: "Vos" })).toHaveAttribute("aria-current", "page");
   });
 
+  // En el celular, Memoria y Buscar no tienen pestaña propia: se entra desde Vos.
+  it.each([
+    "/memoria",
+    "/memoria/semantic/0193f010-0000-7000-8000-000000000001",
+    "/buscar",
+  ])("en %s marca Vos, que es de donde cuelga", (path) => {
+    mockPathname = path;
+    render(<MobileTabBar />);
+    expect(screen.getByRole("link", { name: "Vos" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Hoy" })).not.toHaveAttribute("aria-current");
+  });
+
   it("marca aria-current='page' sólo en la tab activa", () => {
     mockPathname = "/chat/sesion-1";
     render(<MobileTabBar />);

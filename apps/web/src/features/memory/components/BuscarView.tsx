@@ -2,6 +2,7 @@
 
 import { Icon } from "@ynara/ui";
 import { useEffect, useState } from "react";
+import { BackLink } from "@/components/ui/BackLink";
 import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
 import { LivingField } from "@/components/ui/LivingField";
 import { useActiveMode } from "@/hooks/useActiveMode";
@@ -64,7 +65,13 @@ export function BuscarView({ initialQuery = "" }: { initialQuery?: string }) {
           es una vista hermana — DESIGN.md §2.2), teñido por el modo activo. */}
       <LivingField variant="network" modeId={activeMode} />
 
-      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-6 pb-10 pt-10">
+      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-6 pb-10 pt-6 lg:pt-10">
+        {/* Solo en el celular: Buscar no tiene pestaña propia y busca en Memoria.
+            En la compu ya está en la barra lateral. */}
+        <BackLink href="/memoria" className="lg:hidden">
+          Memoria
+        </BackLink>
+
         <h1 className="text-title text-[var(--color-ink-deep)]">Buscar</h1>
 
         {/* Buscador como única superficie suave de la vista: vidrio sobre el

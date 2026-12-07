@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { BackLink } from "@/components/ui/BackLink";
 import { ChipGroup } from "@/components/ui/ChipGroup";
 import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
 import { LivingField } from "@/components/ui/LivingField";
@@ -76,7 +77,13 @@ export function MemoryView() {
           DESIGN.md §2.2), teñido por el modo activo del usuario. */}
       <LivingField variant="network" modeId={activeMode} />
 
-      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-6 pb-10 pt-10">
+      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-6 pb-10 pt-6 lg:pt-10">
+        {/* Solo en el celular: ahí Memoria no tiene pestaña propia y se entra desde
+            Vos. En la compu ya está en la barra lateral. */}
+        <BackLink href="/tu" className="lg:hidden">
+          Vos
+        </BackLink>
+
         <header className="flex flex-col gap-2">
           <h1 className="text-title text-[var(--color-ink-deep)]">Memoria</h1>
           <p className="text-body text-[var(--color-ink-soft)]">

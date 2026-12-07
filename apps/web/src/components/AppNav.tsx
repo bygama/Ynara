@@ -4,7 +4,7 @@ import { Icon } from "@ynara/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
-import { isNavItemActive, NAV_ITEMS } from "./nav-items";
+import { isNavItemCurrent, NAV_ITEMS } from "./nav-items";
 
 /**
  * Navegación principal del app shell, en dos chrome por breakpoint
@@ -28,7 +28,7 @@ export function MobileTabBar() {
     >
       <ul className="mx-auto flex max-w-[640px] items-stretch justify-around px-2 pb-[env(safe-area-inset-bottom)]">
         {NAV_ITEMS.map((item) => {
-          const active = isNavItemActive(pathname, item.href);
+          const active = isNavItemCurrent(pathname, item);
           return (
             <li key={item.id} className="flex-1">
               <Link

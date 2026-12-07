@@ -1,6 +1,6 @@
 import type { MemoryItemOut, MemoryLayer } from "@ynara/shared-schemas";
 import { Icon } from "@ynara/ui";
-import Link from "next/link";
+import { BackLink } from "@/components/ui/BackLink";
 import { LivingField } from "@/components/ui/LivingField";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { presentDetail } from "../detail-presenter";
@@ -37,13 +37,7 @@ export function MemoryDetailView({ layer, item, related, relatedPending, now, ac
       <LivingField variant="network" modeId={activeMode} />
 
       <article className="mx-auto flex w-full max-w-[680px] flex-col gap-8 px-6 pb-16 pt-6">
-        <Link
-          href="/memoria"
-          className="-ml-2 inline-flex w-fit items-center gap-1 rounded-[var(--radius-md)] px-2 py-1.5 text-button text-[var(--color-ink-soft)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--color-ink)]"
-        >
-          <Icon name="atras" size={20} />
-          Memoria
-        </Link>
+        <BackLink href="/memoria">Memoria</BackLink>
 
         <header className="flex flex-col gap-5">
           <span className="inline-flex w-fit items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-1 text-caption text-[var(--color-ink-soft)]">

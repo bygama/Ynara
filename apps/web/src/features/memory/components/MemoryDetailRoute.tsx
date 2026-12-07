@@ -1,9 +1,8 @@
 "use client";
 
 import { MemoryLayerSchema } from "@ynara/shared-schemas";
-import { Icon } from "@ynara/ui";
-import Link from "next/link";
 import { useState } from "react";
+import { BackLink } from "@/components/ui/BackLink";
 import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
 import { ApiError } from "@/lib/api";
 import { useMemoryDetail, useMemoryRelated } from "../api";
@@ -15,13 +14,7 @@ import { MemoryDetailView } from "./MemoryDetailView";
 function NotFound({ title, hint }: { title: string; hint: string }) {
   return (
     <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6 px-6 pb-16 pt-6">
-      <Link
-        href="/memoria"
-        className="-ml-2 inline-flex w-fit items-center gap-1 rounded-[var(--radius-md)] px-2 py-1.5 text-button text-[var(--color-ink-soft)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--color-ink)]"
-      >
-        <Icon name="atras" size={20} />
-        Volver a Memoria
-      </Link>
+      <BackLink href="/memoria">Volver a Memoria</BackLink>
       <EmptyStateCard title={title} hint={hint} />
     </div>
   );
