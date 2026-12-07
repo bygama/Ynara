@@ -2,12 +2,12 @@ import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
 import { MODE_BY_ID } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import type { AgendaEvent } from "../api";
-import { eventsForDay, weekDays } from "../format";
-import { formatDayLong, formatWeekdayShort, isSameDay } from "../labels";
+import { eventsForDay, startOfWeek, weekDays } from "../format";
+import { formatDayLong, formatWeekdayDayMonth, formatWeekdayShort, isSameDay } from "../labels";
 
 type Props = {
   events: AgendaEvent[];
-  /** Referencia de "ahora" para agrupar Hoy / Mañana / Esta semana. */
+  /** Referencia de "ahora" para agrupar Hoy / Mañana / Esta semana / Más adelante. */
   now: Date;
   /** Tocar una fila abre el sheet de edición de ese evento. */
   onEventClick: (event: AgendaEvent) => void;
@@ -16,6 +16,8 @@ type Props = {
 type Grupo = {
   label: string;
   events: AgendaEvent[];
+  /** Cómo nombra el día cada fila. `null` cuando el título del grupo ya lo dice. */
+  dayLabel: ((start: Date) => string) | null;
 };
 
 /** Hora local "HH:MM" de un Date (helper puro, sin estado). */
@@ -23,7 +25,12 @@ function hhmm(d: Date): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** Agrupa los eventos de la semana en Hoy / Mañana / Esta semana. */
+/** Día corto dentro de la semana: "Mié 9". */
+function weekdayAndNumber(start: Date): string {
+  return `${formatWeekdayShort(start)} ${start.getDate()}`;
+}
+
+/** Agrupa los eventos en Hoy / Mañana / Esta semana / Más adelante. */
 function buildGroups(events: AgendaEvent[], now: Date): Grupo[] {
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -41,11 +48,26 @@ function buildGroups(events: AgendaEvent[], now: Date): Grupo[] {
   }
   semanaEvents.sort((a, b) => a.start_at.localeCompare(b.start_at));
 
-  return [
-    { label: "Hoy", events: hoy },
-    { label: "Mañana", events: manana },
-    { label: "Esta semana", events: semanaEvents },
-  ].filter((g) => g.events.length > 0);
+  // Todo lo que arranca del lunes que viene en adelante. Sin esto, un evento de
+  // la semana próxima no aparecía en la lista, que es la vista con la que abre
+  // la Agenda en el celular. Los domingos ese lunes es «Mañana»: lo que ya salió
+  // ahí no se repite acá.
+  const nextMonday = startOfWeek(now);
+  nextMonday.setDate(nextMonday.getDate() + 7);
+  const masAdelante = events
+    .filter((e) => {
+      const start = new Date(e.start_at);
+      return start.getTime() >= nextMonday.getTime() && !isSameDay(start, tomorrow);
+    })
+    .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
+
+  const groups: Grupo[] = [
+    { label: "Hoy", events: hoy, dayLabel: null },
+    { label: "Mañana", events: manana, dayLabel: null },
+    { label: "Esta semana", events: semanaEvents, dayLabel: weekdayAndNumber },
+    { label: "Más adelante", events: masAdelante, dayLabel: formatWeekdayDayMonth },
+  ];
+  return groups.filter((g) => g.events.length > 0);
 }
 
 /** Etiqueta de sección aireada (caption uppercase, ink-soft). */
@@ -59,15 +81,15 @@ function SectionLabel({ children }: { children: string }) {
 
 type RowProps = {
   event: AgendaEvent;
-  now: Date;
+  dayLabel: Grupo["dayLabel"];
   onEventClick: (event: AgendaEvent) => void;
 };
 
 /** Fila de evento aireada (botón): sin caja, separada por hairline. Tocarla
  *  abre el sheet de edición. Es la vía accesible por teclado/lector para los
- *  eventos de la semana actual (la Lista se ancla a `now`); los de otras semanas
- *  se editan con mouse desde Día/Semana — deuda de a11y a cerrar. */
-function EventRow({ event, now: _now, onEventClick }: RowProps) {
+ *  eventos de esta semana y los que vienen; los de semanas anteriores se editan
+ *  con mouse desde Día/Semana — deuda de a11y a cerrar. */
+function EventRow({ event, dayLabel, onEventClick }: RowProps) {
   const start = new Date(event.start_at);
   const end = new Date(start.getTime() + event.duration_min * 60_000);
   const range = `${hhmm(start)} – ${hhmm(end)}`;
@@ -75,9 +97,6 @@ function EventRow({ event, now: _now, onEventClick }: RowProps) {
   const tintVar = event.mode ? MODE_BY_ID[event.mode].tintVar : "var(--color-border-strong)";
   const cancelled = event.status === "cancelled";
 
-  // Etiqueta legible del día (para "Esta semana" donde el día es relevante)
-  const dayLabel = formatWeekdayShort(start);
-  const dayNum = start.getDate();
   const longLabel = formatDayLong(start);
 
   return (
@@ -102,10 +121,10 @@ function EventRow({ event, now: _now, onEventClick }: RowProps) {
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {/* Día breve (lunes 7) */}
-          <span className="text-caption text-[var(--color-ink-soft)]">
-            {dayLabel} {dayNum}
-          </span>
+          {/* Día de la fila. En «Hoy» y «Mañana» no va: lo dice el grupo. */}
+          {dayLabel ? (
+            <span className="text-caption text-[var(--color-ink-soft)]">{dayLabel(start)}</span>
+          ) : null}
           {/* Título */}
           <span className={cn("text-body text-[var(--color-ink)]", cancelled && "line-through")}>
             {event.title}
@@ -127,13 +146,15 @@ function EventRow({ event, now: _now, onEventClick }: RowProps) {
 
 /**
  * Vista **lista** de la Agenda: eventos agrupados por día relativo
- * (Hoy / Mañana / Esta semana), filas aireadas sin caja.
+ * (Hoy / Mañana / Esta semana / Más adelante), filas aireadas sin caja.
  */
 export function ListView({ events, now, onEventClick }: Props) {
   const groups = buildGroups(events, now);
 
   if (groups.length === 0) {
-    return <EmptyStateCard title="Nada en la semana" hint="Tenés la semana libre." />;
+    return (
+      <EmptyStateCard title="Nada agendado" hint="No tenés nada esta semana ni más adelante." />
+    );
   }
 
   return (
@@ -143,7 +164,7 @@ export function ListView({ events, now, onEventClick }: Props) {
           <SectionLabel>{g.label}</SectionLabel>
           <ul aria-label={g.label}>
             {g.events.map((e) => (
-              <EventRow key={e.id} event={e} now={now} onEventClick={onEventClick} />
+              <EventRow key={e.id} event={e} dayLabel={g.dayLabel} onEventClick={onEventClick} />
             ))}
           </ul>
         </section>

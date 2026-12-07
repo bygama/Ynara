@@ -32,6 +32,11 @@ export function formatWeekdayShort(day: Date): string {
   return capitalize(WEEKDAY_SHORT_FMT.format(day).replace(/\.$/, ""));
 }
 
+/** Día con su mes, para lo que cae fuera de esta semana: "Mar 12 de mayo". */
+export function formatWeekdayDayMonth(day: Date): string {
+  return `${formatWeekdayShort(day)} ${DAY_MONTH_FMT.format(day)}`;
+}
+
 /** Número de día del mes: "7". */
 export function formatDayNum(day: Date): string {
   return DAY_NUM_FMT.format(day);

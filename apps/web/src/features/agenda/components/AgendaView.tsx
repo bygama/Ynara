@@ -95,12 +95,16 @@ export function AgendaView() {
   // Etiqueta de la unidad navegable (para los aria-label de prev/next).
   const unitLabel = effectiveView === "dia" ? "Día" : effectiveView === "mes" ? "Mes" : "Semana";
 
+  // La lista ya no es solo de esta semana: sigue con lo que viene («Más
+  // adelante»). Por eso arriba va la fecha de hoy y no el rango de la semana.
   const periodLabel =
-    effectiveView === "dia"
-      ? formatDayLong(anchor)
-      : effectiveView === "mes"
-        ? formatMonthYear(anchor)
-        : formatWeekRange(startOfWeek(anchor));
+    effectiveView === "lista"
+      ? formatDayLong(now)
+      : effectiveView === "dia"
+        ? formatDayLong(anchor)
+        : effectiveView === "mes"
+          ? formatMonthYear(anchor)
+          : formatWeekRange(startOfWeek(anchor));
 
   const onNow =
     effectiveView === "dia"
