@@ -24,7 +24,10 @@ export type IconName =
   | "detener"
   | "atras"
   | "cerrar"
-  | "chevron";
+  | "chevron"
+  | "nuevo"
+  | "aviso"
+  | "panel";
 
 /**
  * Primitivas de dibujo. Todas se trazan (stroke), nunca se rellenan: el
