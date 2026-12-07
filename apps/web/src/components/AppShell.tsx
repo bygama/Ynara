@@ -2,14 +2,18 @@
 
 import { type ReactNode, useRef } from "react";
 import { useSmoothScroll } from "@/hooks/useSmoothScroll";
-import { MobileTabBar, SidebarNav } from "./AppNav";
+import { MobileTabBar } from "./AppNav";
+import { SidebarNav } from "./sidebar/SidebarNav";
 
 /**
  * Cáscara de la app autenticada (build-plan §3.1). Modelo de **viewport
  * fijo con scroll interno** (estilo Claude/ChatGPT), no scroll de documento:
  *
  *  - Outer: `h-[100dvh]` + `overflow-hidden`. Columna en mobile, fila en `lg+`.
- *  - `SidebarNav` (desktop) a la izquierda; `MobileTabBar` (mobile) como
+ *  - `SidebarNav` (desktop) a la izquierda, sobre el lienzo; en `lg+` el
+ *    `<main>` es un panel redondeado apoyado encima, con 8 px de aire
+ *    alrededor (DESIGN.md §7). Su elevación se declara una vez por tema:
+ *    sombra en marfil, filete en Noche (ahí la sombra no se ve). `MobileTabBar` (mobile) como
  *    hermano en flujo DEBAJO del `<main>` (no fixed) — así el composer del
  *    chat nunca queda tapado por la tab bar.
  *  - `<main>`: `flex-1 min-h-0 overflow-y-auto`, único landmark de contenido y
@@ -26,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useSmoothScroll(mainRef);
 
   return (
-    <div className="relative isolate flex h-[100dvh] flex-col overflow-hidden bg-[var(--color-bg)] lg:flex-row">
+    <div className="relative isolate flex h-[100dvh] flex-col overflow-hidden bg-[var(--color-bg)] lg:flex-row lg:bg-[var(--color-bg-canvas)]">
       {/* Skip-link: primer foco tabbable, salta la nav y va directo al
           contenido. Oculto hasta recibir foco de teclado (DESIGN §12). */}
       <a
@@ -39,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main
         ref={mainRef}
         id="contenido"
-        className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto"
+        className="relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto lg:my-2 lg:mr-2 lg:rounded-[var(--radius-lg)] lg:bg-[var(--color-bg)] lg:shadow-soft lg:[html.theme-dark_&]:shadow-none lg:[html.theme-dark_&]:ring-1 lg:[html.theme-dark_&]:ring-[var(--color-border)]"
       >
         {children}
       </main>

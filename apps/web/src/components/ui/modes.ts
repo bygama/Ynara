@@ -22,6 +22,11 @@ export type ModeDescriptor = {
    * Solo Memoria difiere del tint (lavanda-deep); el resto comparte tono.
    */
   fillVar: `var(--mode-${ModeId}-fill)`;
+  /**
+   * Tono del modo como marca chica (el diamante del selector): >=3:1 sobre el
+   * lienzo en los dos temas. En Noche se re-declara al tono aclarado.
+   */
+  markVar: `var(--mode-${ModeId}-mark)`;
 };
 
 /**
@@ -35,6 +40,7 @@ export const MODES: readonly ModeDescriptor[] = MODE_DESCRIPTORS.map((d) => ({
   blurb: d.blurb,
   tintVar: `var(--mode-${d.id})`,
   fillVar: `var(--mode-${d.id}-fill)`,
+  markVar: `var(--mode-${d.id}-mark)`,
 }));
 
 export const MODE_BY_ID: Record<ModeId, ModeDescriptor> = MODES.reduce(
