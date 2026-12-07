@@ -39,7 +39,7 @@ export const PASSWORD_RESET_RESEND_COOLDOWN_MS = 60_000;
 
 /** Después de cambiarla: las otras sesiones se cerraron y se entra con la nueva. */
 export const PASSWORD_RESET_DONE_COPY =
-  "Listo, cambiaste tu contraseña y cerramos las sesiones abiertas. Entrá con la nueva.";
+  "Listo, cambiaste tu contraseña y cerramos las sesiones abiertas. Iniciá sesión con la nueva.";
 
 export const PASSWORD_RESET_INVALID_CODE_COPY =
   "El código no sirve o ya venció. Revisalo o pedí uno nuevo.";
