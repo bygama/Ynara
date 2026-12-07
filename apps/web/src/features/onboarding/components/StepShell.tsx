@@ -73,11 +73,14 @@ export function StepShell({
       <header className="flex flex-col gap-3">
         {/* Template literal (no cn): tailwind-merge trataría `text-display`/
             `text-title` y `text-[var(--color-ink-deep)]` como `text-*` en
-            conflicto y descartaría el de tamaño. */}
+            conflicto y descartaría el de tamaño.
+            El título recibe el foco por código y no lleva anillo. Va con `!` porque
+            el anillo global (`:focus-visible` en globals.css) está fuera de las capas
+            de Tailwind y le ganaba a `shadow-none`: el recuadro aparecía igual. */}
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className={`${hero ? "text-display" : "text-title"} text-[var(--color-ink-deep)] outline-none focus-visible:shadow-none`}
+          className={`${hero ? "text-display" : "text-title"} text-[var(--color-ink-deep)] outline-none focus-visible:shadow-none!`}
         >
           {title}
         </h1>
