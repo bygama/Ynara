@@ -119,8 +119,10 @@ export function AgendaView() {
 
       <HeroReveal className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-6 px-6 pb-24 pt-10 md:px-8">
         <header data-hero-reveal className="flex flex-col gap-4">
-          {/* Título grande + período */}
-          <div className="flex items-end justify-between gap-3">
+          {/* Título grande + período. En el celular el selector de vistas baja a
+              su propio renglón: al lado del título no entraba y «Mes» quedaba
+              cortado contra el borde. */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
             <div>
               <h1 className="text-title text-[var(--color-ink-deep)]">Agenda</h1>
               <p className="text-body text-[var(--color-ink-soft)] mt-1">{periodLabel}</p>
