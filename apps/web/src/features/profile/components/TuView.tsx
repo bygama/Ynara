@@ -404,6 +404,8 @@ export function TuView() {
               options={RETENTION_OPTIONS}
               value={retention}
               onChange={handleRetentionChange}
+              // En el celular las cuatro no entran en un renglón: «1 año» quedaba cortado.
+              narrow="grid"
             />
             <p className="text-caption mt-2 text-[var(--color-ink-soft)]">
               Los recuerdos marcados como sensibles se borran automáticamente después de este plazo.
