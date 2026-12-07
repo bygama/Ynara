@@ -3,10 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { RecapCta } from "./RecapCta";
 
 describe("RecapCta", () => {
-  it("muestra el copy del recap pendiente", () => {
+  it("el botón se llama por lo que hace, sin rótulo adelante", () => {
     render(<RecapCta onOpen={vi.fn()} />);
-    expect(screen.getByText("Recap pendiente")).toBeInTheDocument();
-    expect(screen.getByText("Cerrá el día con Ynara")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrá el día con Ynara" })).toBeInTheDocument();
   });
 
   it("dispara onOpen al clickear", () => {
