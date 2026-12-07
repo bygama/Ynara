@@ -270,18 +270,23 @@ function DayGrid({ events, day, now, rowPx, onEventClick, onCommit }: GridProps)
   }, [isToday]);
 
   return (
+    // Aire arriba y abajo: la etiqueta de cada hora va centrada en su línea, y
+    // sin esto la primera y la última quedaban cortadas por la mitad.
     <div
       ref={scrollRef}
-      className="max-h-[60vh] overflow-y-auto overflow-x-hidden overscroll-contain"
+      className="max-h-[60vh] overflow-y-auto overflow-x-hidden overscroll-contain py-2"
     >
       <div className="relative" style={{ paddingLeft: LEFT_GUTTER, height: totalHeight }}>
         {/* Líneas horizontales + etiquetas de hora */}
         {hours.map((h) => (
+          // La línea arranca después de la columna de horas: así la etiqueta
+          // (`right-full`) cae adentro de esa columna. Antes arrancaba en el borde
+          // y la hora quedaba afuera del recuadro, recortada: no se veía.
           <div
             key={h}
             aria-hidden
-            className="pointer-events-none absolute inset-x-0"
-            style={{ top: (h - minH) * rowPx }}
+            className="pointer-events-none absolute right-0"
+            style={{ top: (h - minH) * rowPx, left: LEFT_GUTTER }}
           >
             {/* Etiqueta de hora */}
             <span className="absolute right-full top-[-7px] w-8 pr-2 text-right text-[12px] font-semibold leading-none tabular-nums text-[var(--color-ink-soft)]">
