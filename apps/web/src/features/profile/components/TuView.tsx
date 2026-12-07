@@ -64,7 +64,7 @@ type RetentionValue = "30" | "90" | "180" | "365";
 // ---------------------------------------------------------------------------
 
 /**
- * Vista **Tú** — perfil fiel al mockup: presencia (avatar + nombre + plan),
+ * Vista **Vos** (ruta `/tu`) — perfil fiel al mockup: presencia (avatar + nombre + plan),
  * filas aireadas calmas, selector de tema Claro/Oscuro, sección de memoria
  * completa, accesibilidad en card sutil, y footer con versión + tagline.
  *

@@ -1,9 +1,10 @@
 import type { IconName } from "@ynara/ui";
 
 /**
- * Las 4 tabs del app shell (FRONTEND-APP-BUILD-PLAN §3.1): `Hoy / Chat /
- * Agenda / Tú`. Misma config para el bottom-tab bar mobile y el sidebar
- * desktop — el chrome cambia por breakpoint, los destinos no.
+ * Las 4 tabs del bottom-tab bar mobile (FRONTEND-APP-BUILD-PLAN §3.1): `Hoy /
+ * Chat / Agenda / Vos`. La sección personal se llama «Vos» (DESIGN.md §14: la app
+ * habla de vos); la ruta sigue siendo `/tu`. La barra lateral de escritorio arma
+ * sus propios destinos en `sidebar/SidebarNav.tsx`.
  *
  * Los íconos salen del set propio (`@ynara/ui`, DESIGN.md §9), nunca emojis
  * ni flechas: `foco` es el diamante (presencia/foco del día), `dialogo` la
@@ -21,7 +22,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "hoy", href: "/hoy", label: "Hoy", icon: "foco" },
   { id: "chat", href: "/chat", label: "Chat", icon: "dialogo" },
   { id: "agenda", href: "/agenda", label: "Agenda", icon: "recordatorio" },
-  { id: "tu", href: "/tu", label: "Tú", icon: "adaptacion" },
+  { id: "tu", href: "/tu", label: "Vos", icon: "adaptacion" },
 ];
 
 /**

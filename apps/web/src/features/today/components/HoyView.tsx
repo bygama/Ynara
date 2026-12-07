@@ -84,7 +84,7 @@ export function HoyView() {
         <div data-hero-reveal>
           <HoyHeader displayName={displayName} activeMode={activeMode} now={now} />
         </div>
-        {/* Hub de accesos (mobile): Memoria/Avisos/Buscar, enterrados en "Tú". */}
+        {/* Hub de accesos (mobile): Memoria/Avisos/Buscar, enterrados en «Vos». */}
         <div data-hero-reveal>
           <HoyHub />
         </div>

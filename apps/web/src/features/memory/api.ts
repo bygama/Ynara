@@ -16,7 +16,7 @@ export {
   usePatchMemory,
 } from "@ynara/core/features/memory";
 
-// Tipos del dominio wipe/export (Fase G — tab Tú).
+// Tipos del dominio wipe/export (Fase G — pestaña Vos).
 export type {
   MemoryExport,
   MemoryWipeConfirm,

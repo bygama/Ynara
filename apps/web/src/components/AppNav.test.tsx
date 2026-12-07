@@ -47,13 +47,13 @@ describe("MobileTabBar", () => {
     expect(within(nav).getByRole("link", { name: "Hoy" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Chat" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Agenda" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Tú" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Vos" })).toBeInTheDocument();
   });
 
-  it("sigue teniendo Tú (la barra lateral lo cubre con el perfil, la móvil no)", () => {
+  it("sigue teniendo Vos (la barra lateral lo cubre con el perfil, la móvil no)", () => {
     mockPathname = "/tu";
     render(<MobileTabBar />);
-    expect(screen.getByRole("link", { name: "Tú" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Vos" })).toHaveAttribute("aria-current", "page");
   });
 
   it("marca aria-current='page' sólo en la tab activa", () => {

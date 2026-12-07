@@ -1,7 +1,7 @@
 import { ApiError, parseRetryAfter } from "@ynara/core/api";
 
 /**
- * Descargas de la tab Tú (export de memoria y de la cuenta). Vive fuera de
+ * Descargas de la pestaña Vos (export de memoria y de la cuenta). Vive fuera de
  * `TuView.tsx` para que la vista no pase las 500 líneas y para poder mockear la
  * descarga en los tests (jsdom no implementa `URL.createObjectURL`).
  */
