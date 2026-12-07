@@ -28,7 +28,11 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Next 16.5 escribe reglas propias en AGENTS.md en cada `next dev`; el contexto
+  // de los agentes lo mantenemos nosotros.
+  agentRules: false,
   experimental: {
+    agentUpgrade: false,
     // TODO: revisar flags experimentales de Next 16 que nos sirvan.
   },
 };
