@@ -8,7 +8,7 @@ import type { IconName, IconShape } from "./types";
  * diamante como acento (lo encarna `foco`, un cuadrado rotado 45°, y la
  * capa superior de `memoria`).
  *
- * Los 5 utilitarios (enviar…chevron) no están en la guía: se diseñaron en
+ * Los 8 utilitarios (enviar…panel) no están en la guía: se diseñaron en
  * la misma grilla y trazo para convivir sin costura. Reemplazan los
  * "tells" amateur del código actual (flechas `→ ← ↓` como íconos, §9).
  */
@@ -72,6 +72,15 @@ export const ICON_SHAPES: Record<IconName, readonly IconShape[]> = {
   atras: [{ type: "path", d: "M26 12 15 22 26 32" }],
   cerrar: [{ type: "path", d: "M14 14 30 30M30 14 14 30" }],
   chevron: [{ type: "path", d: "M12 18 22 28 32 18" }],
+  nuevo: [{ type: "path", d: "M22 11v22M11 22h22" }],
+  aviso: [
+    { type: "path", d: "M12 31h20l-3-4v-8a7 7 0 0 0-14 0v8Z" },
+    { type: "path", d: "M19 35a3 3 0 0 0 6 0" },
+  ],
+  panel: [
+    { type: "rect", x: 7, y: 9, w: 30, h: 26, rx: 4 },
+    { type: "path", d: "M18 9v26" },
+  ],
 };
 
 /** Orden de iteración estable (showcase/grid, tests). */
