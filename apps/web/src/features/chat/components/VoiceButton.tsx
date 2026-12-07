@@ -4,6 +4,7 @@ import { Diamond } from "@/components/ui/Diamond";
 import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import type { VoiceState } from "../useVoice";
+import { DISC_BUTTON } from "./disc";
 
 /**
  * Botón de voz del composer: el diamante (la presencia de Ynara, skill
@@ -55,10 +56,11 @@ export function VoiceButton({ state, mode, onPress, chatBusy }: Props) {
       }}
       aria-disabled={inert || undefined}
       aria-label={LABELS[kind]}
+      // Disco de 32 px con toque de 44 (`DISC_BUTTON`): al grabar se llena
+      // solo el disco, no el toque.
       className={cn(
-        "flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full",
-        "transition-[background-color,transform] duration-[var(--duration-fast)] ease-[cubic-bezier(.22,1,.36,1)]",
-        inert ? "cursor-not-allowed" : "active:scale-[0.96]",
+        DISC_BUTTON,
+        inert && "cursor-not-allowed active:scale-100",
         !recording && !inert && "hover:bg-[var(--color-bg-soft)]",
       )}
       style={recording ? { backgroundColor: fillVar } : undefined}
@@ -86,7 +88,8 @@ export function voiceStatusText(state: VoiceState): string {
     case "requesting":
       return "Pidiendo permiso para el micrófono…";
     case "denied":
-      return "No tengo permiso para usar el micrófono. Habilitalo en el navegador.";
+      // Corto a propósito: la línea de estado es de un renglón.
+      return "Habilitá el micrófono en el navegador.";
     case "recording":
       return "Te escucho. Tocá el diamante para enviar.";
     case "transcribing":

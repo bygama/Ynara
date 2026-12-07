@@ -139,7 +139,10 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           modo de ESTA sesión — acá el modo preciso no es el global del
           onboarding sino el que el usuario eligió para la conversación. */}
       <LivingField variant="constellation" modeId={session.mode} />
-      <div className="mx-auto flex h-full w-full max-w-[720px] flex-col">
+      {/* A todo el ancho: cabecera, hilo y composer ocupan el área entera (el
+          scroll anda sobre los márgenes) y cada uno centra su contenido en la
+          columna de 560 px (`--col`). */}
+      <div className="flex h-full w-full flex-col">
         <ChatHeader mode={session.mode} thinking={stream.isStreaming} />
         <MessageList
           messages={messages ?? []}
@@ -149,15 +152,20 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           onSend={handleSend}
           sendDisabled={voiceBusy}
         />
-        <div className="px-4 pb-4">
-          <ChatComposer
-            onSend={handleSend}
-            busy={stream.isStreaming}
-            onStop={stream.cancel}
-            mode={session.mode}
-            initialText={initialText}
-            voice={{ state: voice.state, supported: voice.supported, onPress: voice.press }}
-          />
+        {/* `shrink-0`: el composer guarda su alto desde el primer frame; lo que
+            cede espacio cuando crece (hasta su tope) es el hilo, no la página. */}
+        <div className="shrink-0 px-4 pb-2">
+          <div className="mx-auto w-full max-w-[var(--col)]">
+            <ChatComposer
+              onSend={handleSend}
+              busy={stream.isStreaming}
+              onStop={stream.cancel}
+              mode={session.mode}
+              initialText={initialText}
+              showNotice={(messages ?? []).length === 0}
+              voice={{ state: voice.state, supported: voice.supported, onPress: voice.press }}
+            />
+          </div>
         </div>
       </div>
     </div>

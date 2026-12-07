@@ -8,7 +8,6 @@ import { useChatAutoScroll } from "../useChatAutoScroll";
 import { EmptyConversation } from "./EmptyConversation";
 import { JumpToBottomButton } from "./JumpToBottomButton";
 import { MessageBubble } from "./MessageBubble";
-import { TypingIndicator } from "./TypingIndicator";
 
 /**
  * Lista de mensajes de la conversación (a11y + auto-scroll inteligente, §10 / PR #9).
@@ -95,6 +94,9 @@ export function MessageList({
   const growthKey = `${messages.length}:${last?.id ?? ""}:${last?.text?.length ?? 0}`;
   const { showJumpButton, jumpToBottom } = useChatAutoScroll(scrollerRef, growthKey);
 
+  // La última respuesta de Ynara: su pie se ve siempre; el de las viejas, callado.
+  const latestAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
+
   const streamingFromStore = messages.some((m) => m.status === "streaming");
   // Combinamos el flag externo (hook) con el interno (store) para mayor robustez.
   const streaming = isStreaming || streamingFromStore;
@@ -154,26 +156,33 @@ export function MessageList({
         // cuando el botón flotante se desmonta. `outline-none`: sin anillo por
         // ese foco programático (es la región scrolleable, no un control).
         tabIndex={-1}
-        className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 outline-none"
+        //
+        // A todo el ancho (la rueda y el arrastre andan también sobre los
+        // márgenes, en escritorio); la columna de 560 px va adentro. `pt-10`:
+        // el primer mensaje cae a la misma altura que la línea del chat vacío.
+        className="flex-1 overflow-y-auto px-4 pt-10 pb-4 outline-none"
         aria-busy={streaming}
         data-lenis-prevent
       >
-        {messages.map((message) => (
-          <MessageBubble
-            key={message.id}
-            message={message}
-            mode={mode}
-            onRetry={
-              message.status === "error" && message.role === "user"
-                ? () => onRetry(message.id)
-                : undefined
-            }
-            retryDisabled={sendDisabled}
-          />
-        ))}
-
-        {/* Typing indicator: Ynara procesando antes del primer token */}
-        {showTypingIndicator && <TypingIndicator modeId={mode} />}
+        <div className="mx-auto flex w-full max-w-[var(--col)] flex-col gap-4">
+          {messages.map((message) => (
+            <MessageBubble
+              key={message.id}
+              message={message}
+              mode={mode}
+              onRetry={
+                message.status === "error" && message.role === "user"
+                  ? () => onRetry(message.id)
+                  : undefined
+              }
+              retryDisabled={sendDisabled}
+              latest={message.id === latestAssistantId}
+              // Ynara procesando antes del primer token: el indicador va en el
+              // renglón del texto de la respuesta que está por llegar.
+              waiting={showTypingIndicator && message.id === latestAssistantId}
+            />
+          ))}
+        </div>
       </div>
 
       {/* Región viva dedicada (visualmente oculta): el lector de pantalla

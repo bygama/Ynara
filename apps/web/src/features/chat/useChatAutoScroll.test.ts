@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { isNearBottom, NEAR_BOTTOM_THRESHOLD, useChatAutoScroll } from "./useChatAutoScroll";
 
 // `useReducedMotion` mockeado para ejercer las dos ramas del salto (smooth/auto)
@@ -94,5 +94,50 @@ describe("useChatAutoScroll", () => {
 
     const lastCall = (el.scrollTo as Mock).mock.lastCall?.[0];
     expect(lastCall).toMatchObject({ behavior: "auto" });
+  });
+});
+
+describe("useChatAutoScroll — cambio de alto del scroller", () => {
+  let onResize: (() => void) | undefined;
+
+  beforeEach(() => {
+    onResize = undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          onResize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("pegado al fondo, re-pinea cuando el scroller cambia de alto (el composer crece)", () => {
+    const el = fakeScroller({ scrollHeight: 800, scrollTop: 700, clientHeight: 100 });
+    renderHook(() => useChatAutoScroll({ current: el }, "k3"));
+
+    // El composer crece: el scroller se achica y el fondo queda más abajo.
+    Object.assign(el, { clientHeight: 60 });
+    act(() => onResize?.());
+    expect(el.scrollTop).toBe(800);
+  });
+
+  it("si la persona subió, no la arrastra al fondo", () => {
+    const el = fakeScroller({ scrollHeight: 800, scrollTop: 700, clientHeight: 100 });
+    renderHook(() => useChatAutoScroll({ current: el }, "k4"));
+    const onScroll = (el.addEventListener as Mock).mock.calls.find(
+      ([type]) => type === "scroll",
+    )?.[1] as () => void;
+
+    Object.assign(el, { scrollTop: 100 });
+    act(() => onScroll());
+    act(() => onResize?.());
+    expect(el.scrollTop).toBe(100);
   });
 });

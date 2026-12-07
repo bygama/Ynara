@@ -169,6 +169,9 @@
    */
   --measure-prose: 60ch;
 
+  /* Columna única de contenido (DESIGN.md §4, `--col`): 560 px. */
+  --col: 560px;
+
   /*
    * ---- Elevation ----
    * Calibrado para card blanca sobre canvas ivory: poca densidad de sombra,
@@ -543,13 +546,4 @@ html.motion-off *::after {
   /* Sin `border-radius` forzado: el ring por box-shadow ya sigue el radio
      propio del elemento. Forzar --radius-sm cuadraba los pills (chips, switch)
      a 8px al recibir foco de teclado. */
-}
-
-/* El composer del chat va SIN focus ring (decisión de producto, como ChatGPT):
-   el caret ya comunica el foco al escribir. Regla unlayered + mayor
-   especificidad para ganarle al `:focus-visible` global de arriba — las
-   utilities de Tailwind viven en `@layer` y la cascada de capas las deja por
-   debajo de lo no-capado. El resto de la app conserva su focus ring accesible. */
-.composer-field:focus-visible {
-  box-shadow: none;
 }

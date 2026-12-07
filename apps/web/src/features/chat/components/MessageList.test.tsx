@@ -166,6 +166,15 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     expect(document.activeElement).toBe(before);
   });
 
+  it("antes del primer token, el indicador va dentro de la respuesta que está por llegar", () => {
+    const waiting = [user, msg({ id: "a", role: "assistant", status: "streaming", text: "" })];
+    render(<MessageList messages={waiting} mode="vida" onRetry={noop} isStreaming />);
+    const indicator = screen.getByRole("status", { name: "Ynara está escribiendo" });
+    // Un solo indicador, y en el renglón del texto (no suelto al pie de la lista).
+    expect(screen.getAllByRole("status", { name: "Ynara está escribiendo" })).toHaveLength(1);
+    expect(indicator.closest(".group\\/turn")).not.toBeNull();
+  });
+
   it("conversación vacía: muestra el empty state, sin scroller ni región viva", () => {
     const { container } = render(<MessageList messages={[]} mode="vida" onRetry={noop} />);
     expect(container.querySelector("[data-lenis-prevent]")).toBeNull();

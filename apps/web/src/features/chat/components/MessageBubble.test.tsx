@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import type { ChatUiMessage } from "../store";
@@ -138,5 +139,106 @@ describe("MessageBubble", () => {
     );
     expect(screen.queryByText(/problema tecnico/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+  });
+
+  describe("pie de la respuesta", () => {
+    it("copia la respuesta y lo confirma", async () => {
+      const user = userEvent.setup();
+      render(
+        <MessageBubble
+          message={userMsg({ role: "assistant", text: "la respuesta" })}
+          mode="vida"
+          latest
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Copiar" }));
+      expect(await navigator.clipboard.readText()).toBe("la respuesta");
+      expect(screen.getByRole("button", { name: "Copiado" })).toBeInTheDocument();
+    });
+
+    it("mientras la respuesta llega, el pie guarda su lugar pero no se puede tocar", () => {
+      render(
+        <MessageBubble
+          message={userMsg({ role: "assistant", status: "streaming", text: "llegan" })}
+          mode="vida"
+          latest
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Copiar" })).toBeNull();
+      const copy = screen.getByRole("button", { name: "Copiar", hidden: true });
+      expect(copy.closest("[inert]")).not.toBeNull();
+    });
+
+    it("antes del primer token, el indicador ocupa el renglón del texto y el pie ya guarda su lugar", () => {
+      render(
+        <MessageBubble
+          message={userMsg({ role: "assistant", status: "streaming", text: "" })}
+          mode="vida"
+          latest
+          waiting
+        />,
+      );
+      expect(screen.getByRole("status", { name: "Ynara está escribiendo" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Copiar" })).toBeNull();
+      const copy = screen.getByRole("button", { name: "Copiar", hidden: true });
+      expect(copy.closest("[inert]")).not.toBeNull();
+    });
+
+    it("con el primer token, el texto reemplaza al indicador", () => {
+      render(
+        <MessageBubble
+          message={userMsg({ role: "assistant", status: "streaming", text: "Hola" })}
+          mode="vida"
+          latest
+          waiting
+        />,
+      );
+      expect(screen.queryByRole("status", { name: "Ynara está escribiendo" })).toBeNull();
+      expect(screen.getByText("Hola")).toBeInTheDocument();
+    });
+
+    it("una respuesta cortada lo dice en el pie", () => {
+      render(
+        <MessageBubble
+          message={userMsg({ role: "assistant", status: "canceled", text: "a medias" })}
+          mode="vida"
+        />,
+      );
+      expect(screen.getByText("Respuesta cancelada")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copiar" })).toBeInTheDocument();
+    });
+
+    it("una acción hecha se cuenta en una frase debajo de la respuesta", () => {
+      render(
+        <MessageBubble
+          message={userMsg({
+            role: "assistant",
+            text: "Listo.",
+            actions: [
+              {
+                id: "a",
+                name: "memory.write",
+                arguments: { content: "Me gusta Kubrick" },
+                result: { status: "ok" },
+              },
+            ],
+          })}
+          mode="memoria"
+        />,
+      );
+      expect(screen.getByText("Guardado en tu memoria: «Me gusta Kubrick».")).toBeInTheDocument();
+    });
+  });
+
+  it("el mensaje de la persona va en un contenedor liviano, sin el color del modo", () => {
+    render(<MessageBubble message={userMsg({ text: "hola" })} mode="bienestar" />);
+    const bubble = screen.getByText("hola");
+    expect(bubble).toHaveClass("bg-[var(--color-bg-soft)]");
+    expect(bubble.getAttribute("style") ?? "").not.toMatch(/mode|color-mix/);
+  });
+
+  it("«Reintentar» tiene toque de 44 px en pantallas táctiles", () => {
+    render(<MessageBubble message={userMsg({ status: "error" })} mode="vida" onRetry={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Reintentar" })).toHaveClass("min-h-11");
   });
 });
