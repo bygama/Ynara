@@ -55,6 +55,15 @@ function renderStep() {
   );
 }
 
+/**
+ * Estamos en el login: su botón de enviar es «Iniciar sesión». En el alta hay otro
+ * botón con ese nombre (el enlace para cambiar de pantalla), por eso se pide que sea
+ * el de enviar: sin eso, la prueba pasaría sin haber salido del alta.
+ */
+function expectLoginScreen() {
+  expect(screen.getByRole("button", { name: "Iniciar sesión" })).toHaveAttribute("type", "submit");
+}
+
 /** Del alta al login, escribe el mail y abre la recuperación. */
 async function openRecovery(user: ReturnType<typeof userEvent.setup>) {
   renderStep();
@@ -124,7 +133,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
       }),
     );
     expect(await screen.findByText(PASSWORD_RESET_DONE_COPY)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    expectLoginScreen();
     expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
     expect(screen.getByLabelText("Contraseña")).toHaveValue("");
   });
@@ -254,7 +263,7 @@ describe("Recuperar la contraseña por mail (ADR-034 D6)", () => {
 
     await user.click(screen.getByRole("button", { name: "Volver" }));
 
-    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    expectLoginScreen();
     expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
     expect(screen.queryByText(PASSWORD_RESET_DONE_COPY)).not.toBeInTheDocument();
   });

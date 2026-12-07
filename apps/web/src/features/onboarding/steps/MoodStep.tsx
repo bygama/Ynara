@@ -52,7 +52,6 @@ export function MoodStep() {
 
   return (
     <StepShell
-      eyebrow="Paso 3 — Tu día"
       title={copy.title}
       subtitle={copy.subtitle}
       footer={<StepFooter onBack={back} customNext={MOOD_NEXT_BUTTON} />}

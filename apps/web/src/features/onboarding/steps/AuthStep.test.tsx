@@ -71,6 +71,15 @@ function renderStep() {
   );
 }
 
+/**
+ * Estamos en el login: su botón de enviar es «Iniciar sesión». En el alta hay otro
+ * botón con ese nombre (el enlace para cambiar de pantalla), por eso se pide que sea
+ * el de enviar: sin eso, la prueba pasaría sin haber salido del alta.
+ */
+function expectLoginScreen() {
+  expect(screen.getByRole("button", { name: "Iniciar sesión" })).toHaveAttribute("type", "submit");
+}
+
 async function fillAndSubmit() {
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Email"), "nueva@example.com");
@@ -154,7 +163,7 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(SIGNUP_LOGIN_FAILED_COPY),
     );
-    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    expectLoginScreen();
     expect(screen.getByLabelText("Email")).toHaveValue("nueva@example.com");
     const password = screen.getByLabelText("Contraseña");
     expect(password).toHaveValue("");

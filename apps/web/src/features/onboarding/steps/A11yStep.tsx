@@ -122,7 +122,6 @@ export function A11yStep() {
 
   return (
     <StepShell
-      eyebrow="Paso 6 — Cómo se lee"
       title={copy.title}
       subtitle={copy.subtitle}
       footer={<StepFooter onBack={back} customNext={customNext} />}

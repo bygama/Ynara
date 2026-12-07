@@ -5,7 +5,7 @@ import { StepShell } from "./StepShell";
 // StepShell es un container presentacional puro — no usa hooks de framework
 // ni store. Verificamos que la jerarquía editorial del lenguaje sobrio se
 // respete: h1 con `--color-ink-deep`, subtítulo con `--color-ink-soft`, y
-// que los slots opcionales (eyebrow, subtitle, footer) sólo monten cuando
+// que los slots opcionales (subtitle, footer) sólo monten cuando
 // se pasan.
 
 describe("StepShell", () => {
@@ -58,27 +58,6 @@ describe("StepShell", () => {
     const heading = screen.getByRole("heading", { level: 1 });
     const header = heading.parentElement as HTMLElement;
     expect(header.querySelectorAll("p").length).toBe(0);
-  });
-
-  it("renderiza el eyebrow opcional como caption ink-soft encima del title", () => {
-    render(
-      <StepShell eyebrow="Paso 1 — Mood" title="¿Cómo viene tu día?">
-        <p>Body</p>
-      </StepShell>,
-    );
-
-    const eyebrow = screen.getByText("Paso 1 — Mood");
-    expect(eyebrow.className).toContain("text-caption");
-    // ink-soft (no muted): el eyebrow es TEXTO y debe pasar AA (PR #11, QA de
-    // contraste). ink-muted (~2.6:1) queda solo para decoración / íconos
-    // aria-hidden (exentos de WCAG 1.4.11).
-    expect(eyebrow.className).toContain("text-[var(--color-ink-soft)]");
-
-    // El eyebrow debe estar antes del h1 dentro del mismo header.
-    const heading = screen.getByRole("heading", { level: 1 });
-    const header = heading.parentElement as HTMLElement;
-    const children = Array.from(header.children);
-    expect(children.indexOf(eyebrow)).toBeLessThan(children.indexOf(heading));
   });
 
   it("lleva el foco al h1 al montar (tabIndex -1) cuando nada más lo toma", () => {

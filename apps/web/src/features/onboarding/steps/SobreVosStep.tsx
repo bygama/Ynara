@@ -56,7 +56,6 @@ export function SobreVosStep() {
 
   return (
     <StepShell
-      eyebrow="Paso 5 — Sobre vos"
       title={copy.title}
       subtitle={copy.subtitle}
       footer={<StepFooter onBack={back} onNext={onNext} nextLabel="Seguir" />}
