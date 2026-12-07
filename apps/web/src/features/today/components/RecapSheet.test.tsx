@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Recap } from "../api";
+import { formatHoyDate } from "../format";
 import { RecapSheet } from "./RecapSheet";
 
 // jsdom no implementa showModal/close del <dialog> (igual que Sheet.test).
@@ -40,6 +41,14 @@ describe("RecapSheet", () => {
     expect(screen.getByRole("heading", { level: 2, name: /cómo te fue hoy/i })).toBeInTheDocument();
     rerender(<RecapSheet open onClose={() => {}} recap={{ ...baseRecap, headline: "" }} />);
     expect(screen.getByRole("heading", { level: 2, name: /cómo te fue hoy/i })).toBeInTheDocument();
+  });
+
+  it("muestra la fecha una sola vez", () => {
+    render(<RecapSheet open onClose={() => {}} recap={baseRecap} />);
+    // La fecha ya va en la descripción de la hoja: repetida arriba del título se leía
+    // dos veces seguidas.
+    const fecha = formatHoyDate(new Date(baseRecap.date));
+    expect(screen.getAllByText(fecha)).toHaveLength(1);
   });
 
   it("muestra el empty-state cuando no hay highlights", () => {

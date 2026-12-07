@@ -14,11 +14,12 @@ type Props = {
 };
 
 /**
- * Sheet del recap del día (wireframe 15 / build-plan E4): header con orbe +
- * fecha e insights reales (los ``highlights`` que devuelve ``GET /v1/recap``,
- * derivados de las tareas del usuario) con Diamond como bullet. Las cifras grandes
- * mock se quitaron: el contrato del recap (`RecapSchema`) no las declara, así que
- * mostrarlas era data falsa. (La voz/cifras LLM son la próxima fase, roadmap F.)
+ * Sheet del recap del día (wireframe 15 / build-plan E4): la fecha como descripción
+ * de la hoja, header con orbe + título e insights reales (los ``highlights`` que
+ * devuelve ``GET /v1/recap``, derivados de las tareas del usuario) con Diamond como
+ * bullet. Las cifras grandes mock se quitaron: el contrato del recap (`RecapSchema`)
+ * no las declara, así que mostrarlas era data falsa. (La voz/cifras LLM son la
+ * próxima fase, roadmap F.)
  */
 export function RecapSheet({ open, onClose, recap }: Props) {
   const activeMode = useActiveMode();
@@ -32,17 +33,13 @@ export function RecapSheet({ open, onClose, recap }: Props) {
       description={formatHoyDate(new Date(recap.date))}
     >
       <div className="flex flex-col gap-6">
-        {/* Header: orbe + fecha + título */}
+        {/* Header: orbe + título. La fecha ya va arriba, en la descripción de la hoja:
+            acá se repetía y se leía dos veces seguidas. */}
         <div className="flex items-center gap-3.5">
           <YnaraOrb size={42} modeId={activeMode} />
-          <div className="min-w-0">
-            <p className="text-caption text-[var(--color-ink-soft)]">
-              {formatHoyDate(new Date(recap.date))}
-            </p>
-            <h2 className="mt-0.5 text-[1.4rem] font-semibold leading-[1.05] tracking-tight text-[var(--color-ink)]">
-              {recap.headline || "Cómo te fue hoy"}
-            </h2>
-          </div>
+          <h2 className="min-w-0 text-[1.4rem] font-semibold leading-[1.05] tracking-tight text-[var(--color-ink)]">
+            {recap.headline || "Cómo te fue hoy"}
+          </h2>
         </div>
 
         {/* Insights: label + lista con Diamond como bullet */}
