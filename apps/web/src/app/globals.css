@@ -340,21 +340,17 @@ body {
     letter-spacing: -0.006em;
   }
 
-  .text-body-sm {
+  /* Letra chica de la escala (14 px): metadatos, un dato por fila y rótulos.
+     `.text-caption` es el mismo estilo con el nombre de antes: era el rótulo de
+     12 px en mayúsculas espaciadas, que DESIGN.md §3 ya no permite. El nombre
+     queda para no reescribir cada lugar que lo usa. */
+  .text-body-sm,
+  .text-caption {
     font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
     font-weight: 400;
     font-size: 0.875rem;
     line-height: 1.25rem;
     letter-spacing: -0.003em;
-  }
-
-  .text-caption {
-    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-    font-weight: 500;
-    font-size: 0.75rem;
-    line-height: 1rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .text-button {

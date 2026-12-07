@@ -427,7 +427,7 @@ export function TuView() {
         <SettingsGroup label="Accesibilidad" dataHeroReveal={false}>
           <A11yCard>
             <ChipGroup
-              label="TAMAÑO DEL TEXTO"
+              label="Tamaño del texto"
               options={TEXT_SIZE_OPTIONS}
               value={textSize}
               onChange={handleTextSize}

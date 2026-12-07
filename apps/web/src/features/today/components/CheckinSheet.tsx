@@ -74,9 +74,7 @@ function CheckinForm({ onDone }: { onDone: () => void }) {
 
       {/* Mood */}
       <fieldset className="flex flex-col gap-3 border-none p-0">
-        <legend className="mb-1 text-[11px] font-bold uppercase tracking-[.14em] text-[var(--color-ink-soft)]">
-          Mood
-        </legend>
+        <legend className="text-caption mb-1 text-[var(--color-ink-soft)]">Mood</legend>
         <div className="flex justify-between gap-2">
           {MOODS.map((m) => {
             const selected = mood === m.id;
@@ -132,10 +130,7 @@ function CheckinForm({ onDone }: { onDone: () => void }) {
       {/* Energía */}
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between px-0.5">
-          <span
-            id={energyLabelId}
-            className="text-[11px] font-bold uppercase tracking-[.14em] text-[var(--color-ink-soft)]"
-          >
+          <span id={energyLabelId} className="text-caption text-[var(--color-ink-soft)]">
             Energía
           </span>
           <span className="text-[16px] font-semibold text-[var(--color-accent-text)]">

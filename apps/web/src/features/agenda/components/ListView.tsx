@@ -70,13 +70,9 @@ function buildGroups(events: AgendaEvent[], now: Date): Grupo[] {
   return groups.filter((g) => g.events.length > 0);
 }
 
-/** Etiqueta de sección aireada (caption uppercase, ink-soft). */
+/** Etiqueta de sección aireada (caption, ink-soft). */
 function SectionLabel({ children }: { children: string }) {
-  return (
-    <p className="text-caption uppercase tracking-widest text-[var(--color-ink-soft)]">
-      {children}
-    </p>
-  );
+  return <p className="text-caption text-[var(--color-ink-soft)]">{children}</p>;
 }
 
 type RowProps = {

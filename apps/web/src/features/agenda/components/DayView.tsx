@@ -201,7 +201,10 @@ function GridEventBlock({
           {event.title}
         </span>
         {height >= rowPx * 0.7 ? (
-          <span className="text-caption tabular-nums text-[var(--color-ink-soft)]">
+          // Queda la letra que tenía (12 px, 500), más chica que el resto de los
+          // rótulos: el bloque de una hora es bajo y con la de 14 px el horario
+          // no entra.
+          <span className="text-xs font-medium tabular-nums text-[var(--color-ink-soft)]">
             {hhmm(start)}–{hhmm(end)}
           </span>
         ) : null}

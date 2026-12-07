@@ -129,12 +129,12 @@ export function A11yStep() {
     >
       <div className="flex flex-col gap-6">
         <ChipGroup
-          label="TAMAÑO DEL TEXTO"
+          label="Tamaño del texto"
           options={TEXT_SIZE_OPTIONS}
           value={textSize}
           onChange={handleTextSize}
         />
-        <ChipGroup label="TEMA" options={THEME_OPTIONS} value={theme} onChange={handleTheme} />
+        <ChipGroup label="Tema" options={THEME_OPTIONS} value={theme} onChange={handleTheme} />
         <Toggle
           label="Alto contraste"
           hint="Bordes y textos más definidos."

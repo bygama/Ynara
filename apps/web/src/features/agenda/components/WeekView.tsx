@@ -120,7 +120,7 @@ function WeekGrid({ days, events, now, onEventClick }: WeekGridProps) {
           const today = isSameDay(day, now);
           return (
             <div key={day.toISOString()} className="flex flex-1 flex-col items-center gap-0.5">
-              <span className="text-[12px] font-semibold uppercase text-[var(--color-ink-soft)]">
+              <span className="text-[12px] font-semibold text-[var(--color-ink-soft)]">
                 {formatWeekdayShort(day)}
               </span>
               <span

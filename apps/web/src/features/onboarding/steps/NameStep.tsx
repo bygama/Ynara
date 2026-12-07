@@ -50,7 +50,7 @@ export function NameStep() {
         className="flex flex-col gap-4"
       >
         <TextField
-          label="TU NOMBRE"
+          label="Tu nombre"
           placeholder="Ej. Mateo"
           autoFocus
           autoComplete="given-name"
