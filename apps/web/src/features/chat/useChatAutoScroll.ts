@@ -93,6 +93,20 @@ export function useChatAutoScroll(
     };
   }, [scrollerRef]);
 
+  // Cuando el scroller cambia de alto (el composer crece o se achica al
+  // escribir, el teclado del celular, la ventana), el contenido no crece pero
+  // el fondo se mueve: si seguías pegado, se re-pinea para que el hilo no se
+  // corra. Sin `ResizeObserver` (jsdom, navegadores viejos) no hace nada.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (stuckRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scrollerRef]);
+
   // Al crecer el contenido: si seguís pegado al fondo, mantenelo pegado (pin
   // instantáneo); si te despegaste, ofrecé el botón en vez de arrastrarte.
   // `useLayoutEffect` (no `useEffect`): corre ANTES del paint, así el token

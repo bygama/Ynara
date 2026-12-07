@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
@@ -202,10 +202,9 @@ describe("ChatScreen — voz", () => {
     voiceMock.state = { kind: "requesting" };
     render(<ChatScreen sessionId={sessionId} />);
 
-    const [chip] = screen
-      .getAllByRole("button", { name: /.+/ })
-      .filter((b) => b.closest('[aria-label="Prompts sugeridos"]'));
-    if (!chip) throw new Error("sin prompts sugeridos");
+    const starters = screen.getByRole("list", { name: "Para arrancar" });
+    const [chip] = within(starters).getAllByRole("button");
+    if (!chip) throw new Error("sin arranques");
     fireEvent.click(chip);
     expect(voiceMock.dismiss).toHaveBeenCalledOnce();
     expect(streamMock.send).toHaveBeenCalledOnce();

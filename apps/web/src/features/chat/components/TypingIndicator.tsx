@@ -4,8 +4,9 @@ import { YnaraOrb } from "@/components/ui/YnaraOrb";
 
 /**
  * Indicador de "Ynara está escribiendo": orbe en modo thinking + 3 puntitos
- * animados con stagger (DESIGN.md §8). Se muestra en `MessageList` mientras
- * `stream.isStreaming` y el assistant aún no tiene texto parcial.
+ * animados con stagger (DESIGN.md §8). Va DENTRO del renglón del texto de la
+ * respuesta que está por llegar (`MessageBubble`), con el alto de una línea:
+ * el primer token lo reemplaza en el mismo lugar, sin salto.
  *
  * a11y: `<output>` con `aria-label` en el contenedor (output aporta role="status"
  * nativo, que implica aria-live="polite" + aria-atomic="true"). El orbe es
@@ -22,11 +23,11 @@ type Props = {
 
 export function TypingIndicator({ modeId }: Props) {
   return (
-    <output aria-label="Ynara está escribiendo" className="flex items-center gap-2 px-1 py-2">
-      <YnaraOrb size={26} modeId={modeId} thinking />
+    <output aria-label="Ynara está escribiendo" className="flex h-[1lh] items-center gap-2">
+      <YnaraOrb size={20} modeId={modeId} thinking />
 
       {/* Puntos animados — ocultos cuando reduce-motion está activo */}
-      <span className="flex items-end gap-[3px] motion-reduce:hidden" aria-hidden="true">
+      <span className="flex items-end gap-1 motion-reduce:hidden" aria-hidden="true">
         {[0, 1, 2].map((i) => (
           <span
             key={i}

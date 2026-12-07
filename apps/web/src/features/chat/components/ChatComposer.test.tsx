@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CHAT_TEXT_MAX_LENGTH } from "@ynara/shared-schemas";
 import { describe, expect, it, vi } from "vitest";
-import { ChatComposer } from "./ChatComposer";
+import { AI_NOTICE, ChatComposer } from "./ChatComposer";
 
 describe("ChatComposer", () => {
   it("Enter envía el texto trimmeado y limpia el textarea", async () => {
@@ -44,15 +44,39 @@ describe("ChatComposer", () => {
     expect(send).toBeDisabled();
   });
 
-  it("no envía cuando busy", async () => {
+  it("con el chat respondiendo se puede seguir escribiendo, pero no enviar", async () => {
     const user = userEvent.setup();
     const onSend = vi.fn();
     render(<ChatComposer onSend={onSend} busy={true} mode="productividad" />);
 
     const textarea = screen.getByLabelText("Escribí tu mensaje");
-    expect(textarea).toBeDisabled();
+    // Habilitado: el foco no se cae al <body> al enviar y el campo no se apaga.
+    expect(textarea).toBeEnabled();
+    await user.type(textarea, "lo próximo");
     await user.keyboard("{Enter}");
     expect(onSend).not.toHaveBeenCalled();
+    expect(textarea).toHaveValue("lo próximo");
+    expect(textarea).toHaveFocus();
+  });
+
+  it("Escape detiene la respuesta en curso", async () => {
+    const user = userEvent.setup();
+    const onStop = vi.fn();
+    render(<ChatComposer onSend={vi.fn()} busy onStop={onStop} mode="productividad" />);
+
+    await user.click(screen.getByLabelText("Escribí tu mensaje"));
+    await user.keyboard("{Escape}");
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("Escape sin una respuesta en curso no hace nada", async () => {
+    const user = userEvent.setup();
+    const onStop = vi.fn();
+    render(<ChatComposer onSend={vi.fn()} busy={false} onStop={onStop} mode="productividad" />);
+
+    await user.click(screen.getByLabelText("Escribí tu mensaje"));
+    await user.keyboard("{Escape}");
+    expect(onStop).not.toHaveBeenCalled();
   });
 
   it("no muestra contador con texto corto", () => {
@@ -101,7 +125,7 @@ describe("ChatComposer", () => {
 
     it.each([
       [{ kind: "requesting" } as const, "Pidiendo permiso para el micrófono…"],
-      [{ kind: "denied" } as const, /No tengo permiso para usar el micrófono/],
+      [{ kind: "denied" } as const, "Habilitá el micrófono en el navegador."],
       [{ kind: "recording" } as const, "Te escucho. Tocá el diamante para enviar."],
       [{ kind: "transcribing" } as const, "Transcribiendo…"],
       [{ kind: "speaking" } as const, "Tocá el diamante para cortar la voz."],
@@ -218,6 +242,103 @@ describe("ChatComposer", () => {
       );
       const status = document.querySelector('[aria-live="polite"]');
       expect(status).toHaveClass("sr-only");
+    });
+  });
+
+  describe("una sola caja", () => {
+    it("el placeholder sigue al modo", () => {
+      const { rerender } = render(<ChatComposer onSend={vi.fn()} busy={false} mode="bienestar" />);
+      expect(screen.getByRole("textbox", { name: "Escribí tu mensaje" })).toHaveAttribute(
+        "placeholder",
+        "Contame cómo venís…",
+      );
+      rerender(<ChatComposer onSend={vi.fn()} busy={false} mode="productividad" />);
+      expect(screen.getByRole("textbox", { name: "Escribí tu mensaje" })).toHaveAttribute(
+        "placeholder",
+        "¿Qué hay que resolver?",
+      );
+    });
+
+    it("enviar se despierta con texto y vuelve a dormirse al vaciar", async () => {
+      const user = userEvent.setup();
+      render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" />);
+      const field = screen.getByRole("textbox", { name: "Escribí tu mensaje" });
+      const send = screen.getByRole("button", { name: "Enviar" });
+      expect(send).toBeDisabled();
+      await user.type(field, "hola");
+      expect(send).toBeEnabled();
+      await user.clear(field);
+      expect(send).toBeDisabled();
+    });
+
+    it("en el chat vacío, debajo dice que responde una IA", () => {
+      render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" showNotice />);
+      expect(screen.getByText(AI_NOTICE)).toBeInTheDocument();
+    });
+
+    it("con la conversación andando, el aviso no se repite bajo cada turno", () => {
+      render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" />);
+      expect(screen.queryByText(AI_NOTICE)).toBeNull();
+    });
+
+    it("el estado de la voz es de un renglón: no empuja la caja", () => {
+      render(
+        <ChatComposer
+          onSend={vi.fn()}
+          busy={false}
+          mode="vida"
+          voice={{
+            state: {
+              kind: "error",
+              message: "Fueron muchos pedidos de voz seguidos. Esperá un momento.",
+            },
+            supported: true,
+            onPress: vi.fn(),
+          }}
+        />,
+      );
+      const status = screen.getByText(/Fueron muchos pedidos/);
+      expect(status).toHaveClass("truncate");
+      // A la vista se corta; el texto entero queda en el `title` y en la región viva.
+      expect(status).toHaveAttribute("title", status.textContent);
+    });
+
+    it("mientras hay voz, esa misma línea dice su estado en vez del aviso", () => {
+      render(
+        <ChatComposer
+          onSend={vi.fn()}
+          busy={false}
+          mode="vida"
+          showNotice
+          voice={{ state: { kind: "recording" }, supported: true, onPress: vi.fn() }}
+        />,
+      );
+      expect(screen.getByText("Te escucho. Tocá el diamante para enviar.")).toBeInTheDocument();
+      expect(screen.queryByText(AI_NOTICE)).toBeNull();
+    });
+
+    it("con el chat respondiendo, el botón redondo detiene", async () => {
+      const user = userEvent.setup();
+      const onStop = vi.fn();
+      render(<ChatComposer onSend={vi.fn()} busy onStop={onStop} mode="vida" />);
+      expect(screen.queryByRole("button", { name: "Enviar" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Detener" }));
+      expect(onStop).toHaveBeenCalledOnce();
+    });
+
+    it("Enter durante una composición (IME) no envía", () => {
+      const onSend = vi.fn();
+      render(<ChatComposer onSend={onSend} busy={false} mode="vida" initialText="hola" />);
+      fireEvent.keyDown(screen.getByRole("textbox", { name: "Escribí tu mensaje" }), {
+        key: "Enter",
+        isComposing: true,
+      });
+      expect(onSend).not.toHaveBeenCalled();
+    });
+
+    it("el switch de razonamiento vive dentro de la caja", () => {
+      render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" />);
+      expect(screen.getByRole("switch", { name: "Ver razonamiento" })).toBeInTheDocument();
     });
   });
 });

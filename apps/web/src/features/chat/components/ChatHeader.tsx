@@ -31,39 +31,43 @@ export function ChatHeader({ mode, thinking = false }: { mode: ModeId; thinking?
   };
 
   return (
-    <header className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-3">
-      <button
-        type="button"
-        onClick={() => router.push("/hoy")}
-        aria-label="Volver al inicio"
-        className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-pill)] text-[var(--color-ink-soft)] hover:bg-[var(--color-bg-soft)] hover:text-[var(--color-ink)]"
-      >
-        <Icon name="atras" size={20} />
-      </button>
-      <YnaraOrb size={34} modeId={mode} thinking={thinking} />
-      <span
-        className="text-body font-semibold text-[var(--color-ink)]"
-        style={{ fontFamily: "var(--font-display), 'Space Grotesk', system-ui, sans-serif" }}
-      >
-        Ynara
-      </span>
-      <button
-        type="button"
-        onClick={() => setSwitcherOpen(true)}
-        aria-haspopup="dialog"
-        aria-label={`Modo ${MODE_BY_ID[mode].label}. Cambiar de modo`}
-        className="ml-auto inline-flex items-center gap-1 rounded-[var(--radius-pill)] py-1 pr-2 text-[var(--color-ink-soft)] hover:bg-[var(--color-bg-soft)]"
-      >
-        <ModeChip modeId={mode} />
-        <Icon name="chevron" size={16} />
-      </button>
-      <ModeSheet
-        open={switcherOpen}
-        onClose={() => setSwitcherOpen(false)}
-        current={mode}
-        onAfterPick={onAfterPick}
-        note="Cambiar de modo arranca una conversación nueva. Esta queda guardada."
-      />
+    // Sin filete: la cabecera se separa del hilo con aire. A todo el ancho, con
+    // el contenido en la columna (`--col`).
+    <header className="shrink-0 px-4 py-2">
+      <div className="mx-auto flex w-full max-w-[var(--col)] items-center gap-2">
+        <button
+          type="button"
+          onClick={() => router.push("/hoy")}
+          aria-label="Volver al inicio"
+          className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-pill)] text-[var(--color-ink-soft)] hover:bg-[var(--color-bg-soft)] hover:text-[var(--color-ink)]"
+        >
+          <Icon name="atras" size={20} />
+        </button>
+        <YnaraOrb size={34} modeId={mode} thinking={thinking} />
+        <span
+          className="text-body font-semibold text-[var(--color-ink)]"
+          style={{ fontFamily: "var(--font-display), 'Space Grotesk', system-ui, sans-serif" }}
+        >
+          Ynara
+        </span>
+        <button
+          type="button"
+          onClick={() => setSwitcherOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`Modo ${MODE_BY_ID[mode].label}. Cambiar de modo`}
+          className="ml-auto inline-flex items-center gap-1 rounded-[var(--radius-pill)] py-1 pr-2 text-[var(--color-ink-soft)] hover:bg-[var(--color-bg-soft)]"
+        >
+          <ModeChip modeId={mode} />
+          <Icon name="chevron" size={16} />
+        </button>
+        <ModeSheet
+          open={switcherOpen}
+          onClose={() => setSwitcherOpen(false)}
+          current={mode}
+          onAfterPick={onAfterPick}
+          note="Cambiar de modo arranca una conversación nueva. Esta queda guardada."
+        />
+      </div>
     </header>
   );
 }
