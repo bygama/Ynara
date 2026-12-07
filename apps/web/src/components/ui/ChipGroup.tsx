@@ -16,6 +16,13 @@ type Props<T extends string> = {
   options: readonly ChipOption<T>[];
   value: T;
   onChange: (value: T) => void;
+  /**
+   * Qué hace el grupo cuando no entra en una pantalla angosta. `scroll` (por
+   * defecto) lo deja en un renglón que se arrastra con el dedo. `grid` lo acomoda
+   * en dos columnas hasta `sm`: para grupos donde la última opción quedaba cortada
+   * a la mitad y parecía un error (los filtros de Memoria).
+   */
+  narrow?: "scroll" | "grid";
   className?: string;
 };
 
@@ -44,6 +51,7 @@ export function ChipGroup<T extends string>({
   options,
   value,
   onChange,
+  narrow = "scroll",
   className,
 }: Props<T>) {
   const groupId = useId();
@@ -107,8 +115,14 @@ export function ChipGroup<T extends string>({
         aria-labelledby={label ? `${groupId}-label` : undefined}
         aria-label={label ? undefined : ariaLabel}
         onKeyDown={handleKeyDown}
-        // Reflow horizontal (M4) — ver JSDoc del componente.
-        className="inline-flex w-fit max-w-full gap-2 overflow-x-auto rounded-[var(--radius-pill)] bg-[var(--color-bg-soft)] p-1"
+        // Reflow horizontal (M4) — ver JSDoc del componente. Con `narrow="grid"`,
+        // hasta `sm` es una grilla de dos columnas y recién ahí vuelve al renglón.
+        className={cn(
+          "max-w-full bg-[var(--color-bg-soft)] p-1",
+          narrow === "grid"
+            ? "grid w-full grid-cols-2 gap-1 rounded-[var(--radius-xl)] sm:inline-flex sm:w-fit sm:gap-2 sm:overflow-x-auto sm:rounded-[var(--radius-pill)]"
+            : "inline-flex w-fit gap-2 overflow-x-auto rounded-[var(--radius-pill)]",
+        )}
       >
         {options.map((opt) => {
           const selected = opt.value === value;
