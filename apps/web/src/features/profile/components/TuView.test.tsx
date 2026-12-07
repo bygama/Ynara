@@ -176,7 +176,7 @@ describe("TuView — smoke", () => {
 
   it("muestra el campo de nombre con el valor del usuario", () => {
     renderTuView();
-    const input = screen.getByRole("textbox", { name: /tu nombre/i });
+    const input = screen.getByRole("textbox", { name: /cómo te llama ynara/i });
     expect((input as HTMLInputElement).value).toBe("Mateo");
   });
 
@@ -216,9 +216,9 @@ describe("TuView — smoke", () => {
     expect(screen.getByText(/oscuro/i)).toBeInTheDocument();
   });
 
-  it("muestra el footer con versión y tagline", () => {
+  it("muestra el footer con el año y el tagline", () => {
     renderTuView();
-    expect(screen.getByText(/ynara · mvp 2026/i)).toBeInTheDocument();
+    expect(screen.getByText(/ynara · 2026/i)).toBeInTheDocument();
     expect(screen.getByText(/pensar mejor, recordar siempre/i)).toBeInTheDocument();
   });
 

@@ -44,6 +44,10 @@ const TEXT_SIZE_OPTIONS = [
   { value: "lg" as const, label: "Grande" },
 ] as const;
 
+// Título de la sección y nombre del grupo de opciones para lectores de pantalla:
+// el mismo texto, escrito una sola vez.
+const SENSITIVE_RETENTION_LABEL = "Cuánto tiempo guardar lo sensible";
+
 const RETENTION_OPTIONS = [
   { value: "30", label: "30 días" },
   { value: "90", label: "90 días" },
@@ -230,7 +234,7 @@ export function TuView() {
       setToast({ message: "Retención actualizada.", variant: "success" });
     } catch {
       setRetention(previous);
-      setToast({ message: "No se pudo actualizar la retención.", variant: "error" });
+      setToast({ message: "No se pudo guardar el cambio.", variant: "error" });
     }
   }
 
@@ -240,7 +244,7 @@ export function TuView() {
     try {
       const data = await memoryExport.mutateAsync();
       downloadJson(data, MEMORY_EXPORT_FILENAME);
-      setToast({ message: "Export descargado.", variant: "success" });
+      setToast({ message: "Tu memoria se descargó.", variant: "success" });
     } catch {
       setToast({ message: "No se pudo exportar la memoria.", variant: "error" });
     }
@@ -319,17 +323,16 @@ export function TuView() {
 
         {/* ── Sección: Perfil ── */}
         <SettingsGroup label="Perfil">
-          <SettingsRow first title="Tu nombre" sub="Cómo te llama Ynara" />
-          <div className="pb-2 pt-1">
+          <div className="pb-2 pt-2">
             <TextField
-              label="Tu nombre"
+              label="Cómo te llama Ynara"
               value={nameValue}
               onChange={(e) => {
                 setNameValue(e.target.value);
                 setNameError(null);
               }}
               error={nameError ?? undefined}
-              placeholder="Como querés que te llame Ynara"
+              placeholder="Tu nombre"
               maxLength={40}
               disabled={updateMe.isPending}
             />
@@ -362,7 +365,7 @@ export function TuView() {
           />
           <SettingsRow
             title="Exportar mi memoria"
-            sub="Descargá un JSON con todo"
+            sub="Descargá un archivo con todo"
             as="button"
             onClick={handleExport}
             action={
@@ -375,7 +378,7 @@ export function TuView() {
           />
           <SettingsRow
             title="Descargar todos mis datos"
-            sub="Perfil, memoria, agenda y más, en un JSON"
+            sub="Perfil, memoria, agenda y más, en un archivo"
             as="button"
             onClick={handleAccountExport}
             action={
@@ -388,7 +391,7 @@ export function TuView() {
           />
           <SettingsRow
             title="Borrar toda mi memoria"
-            sub="Acción permanente e irreversible"
+            sub="Se borra toda tu memoria y no se puede deshacer"
             as="button"
             onClick={() => setWipeOpen(true)}
             action={<ChevronRight />}
@@ -396,11 +399,11 @@ export function TuView() {
           <DeleteAccountRow />
         </SettingsGroup>
 
-        {/* ── Sección: Retención de memoria sensible ── */}
-        <SettingsGroup label="Retención de memoria sensible">
+        {/* ── Sección: cuánto tiempo se guarda lo sensible ── */}
+        <SettingsGroup label={SENSITIVE_RETENTION_LABEL}>
           <div data-hero-reveal className="pt-2">
             <ChipGroup
-              label="Guardar momentos sensibles durante"
+              ariaLabel={SENSITIVE_RETENTION_LABEL}
               options={RETENTION_OPTIONS}
               value={retention}
               onChange={handleRetentionChange}
@@ -408,7 +411,8 @@ export function TuView() {
               narrow="grid"
             />
             <p className="text-caption mt-2 text-[var(--color-ink-soft)]">
-              Los recuerdos marcados como sensibles se borran automáticamente después de este plazo.
+              Lo sensible son los momentos que Ynara guarda de tus charlas más personales, como las
+              de Bienestar. Pasado ese tiempo se borran solos.
             </p>
           </div>
         </SettingsGroup>
@@ -472,7 +476,7 @@ export function TuView() {
         {/* ── Footer ── */}
         <footer data-hero-reveal className="mt-2 text-center">
           <p className="text-caption text-[var(--color-ink-soft)]">
-            Ynara · MVP 2026
+            Ynara · 2026
             <br />
             Pensar mejor, recordar siempre.
           </p>
