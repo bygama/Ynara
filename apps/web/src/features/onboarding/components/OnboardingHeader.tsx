@@ -1,7 +1,7 @@
 "use client";
 
 import { ProgressDots } from "@/components/ui/ProgressDots";
-import { YnaraMark } from "@/components/ui/YnaraMark";
+import { YnaraMarkThemed } from "@/components/ui/YnaraMarkThemed";
 import { InstallButton } from "@/features/install/components/InstallButton";
 import { cn } from "@/lib/cn";
 
@@ -32,7 +32,7 @@ export function OnboardingHeader({ total, current, className }: Props) {
           centrado haya o no botón a la derecha. */}
       <div className="mx-auto flex w-full max-w-[640px] items-center gap-3 px-6 py-3.5 sm:px-10">
         <div className="flex flex-1 justify-start">
-          <YnaraMark size={32} title="Ynara" />
+          <YnaraMarkThemed size={32} title="Ynara" />
         </div>
         <ProgressDots total={total} current={current} ariaLabel="Progreso del onboarding" />
         <div className="flex flex-1 justify-end">
