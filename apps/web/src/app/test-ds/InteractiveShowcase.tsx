@@ -187,14 +187,14 @@ export function InteractiveShowcase() {
         <h2 className="text-caption mb-6 text-[var(--color-ink-soft)]">TextField + Textarea</h2>
         <div className="flex max-w-[480px] flex-col gap-6">
           <TextField
-            label="TU NOMBRE"
+            label="Tu nombre"
             placeholder="Ej. Mateo"
             value={state.name}
             onChange={(e) => dispatch({ type: "setName", value: e.target.value })}
             hint="Lo uso solo cuando hablo con vos."
           />
           <TextField
-            label="EMAIL"
+            label="Email"
             type="email"
             placeholder="vos@ejemplo.com"
             value=""
@@ -202,7 +202,7 @@ export function InteractiveShowcase() {
             error="Esa dirección no parece válida"
           />
           <Textarea
-            label="¿ALGO MÁS?"
+            label="¿Algo más?"
             placeholder="Contame en una línea"
             value={state.bio}
             onChange={(e) => dispatch({ type: "setBio", value: e.target.value })}
@@ -228,7 +228,7 @@ export function InteractiveShowcase() {
             onChange={(value) => dispatch({ type: "setToggle2", value })}
           />
           <ChipGroup
-            label="TAMAÑO DE TEXTO"
+            label="Tamaño de texto"
             options={[
               { value: "sm", label: "Chico" },
               { value: "md", label: "Normal" },
