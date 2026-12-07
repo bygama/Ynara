@@ -273,12 +273,12 @@ definido como token y usado por navegación, hojas y Agenda (reemplaza los
 
 | | Móvil (< 900 px) | Escritorio (≥ 900 px) |
 |---|---|---|
-| Navegación | Barra inferior flotante: **Hoy, Chat, ◆, Agenda, Memoria** | Barra lateral de 232 px con ícono y nombre, mismo orden |
+| Navegación | Barra inferior flotante: **Hoy, Chat, ◆, Agenda, Memoria** | Barra lateral de 232 px con ícono y nombre, mismo orden, y «Recientes»; se contrae a un riel de íconos (⌘\ / Ctrl+\) |
 | Diamante | Al centro de la barra: al tocarlo, la barra se vuelve campo de escritura | Botón de voz dentro del campo, siempre visible |
 | Campo de escritura | Aparece al pedirlo | Fijo abajo, centrado en el contenido |
 | **Vos** (cuenta) | Avatar en la cabecera | Fila con nombre al pie de la barra lateral |
 | Buscar | Se busca escribiéndole a Ynara | Fila «Buscar» con atajo en la barra lateral |
-| Modo | Bandeja que sube desde abajo | Menú que nace del selector, dentro del campo |
+| Modo | Bandeja que sube desde abajo | Fila al pie de la barra lateral, sobre **Vos**; dentro de una conversación lo maneja su cabecera |
 | Hojas | Suben desde abajo | Entran por la derecha |
 
 - El orden de las pestañas es **Hoy · Chat · Agenda · Memoria** (+ **Vos**
@@ -286,9 +286,11 @@ definido como token y usado por navegación, hojas y Agenda (reemplaza los
   móvil.
 - La sección personal se llama **«Vos»** — coherente con el voseo de la marca.
 - **Nunca** una fila de palabras arriba como navegación: eso es un sitio web.
-- **El modo lo elige la persona**, donde se escribe (como el selector de
-  modelo de los asistentes actuales), no en la cabecera. Al cambiarlo, una
-  onda del color nuevo; sin meta-relato.
+- **El modo lo elige la persona**, en un solo lugar por pantalla. En
+  escritorio, la fila de modo de la barra lateral fija el modo de lo nuevo;
+  dentro de una conversación lo maneja su cabecera y la fila se oculta. En
+  móvil, la bandeja. Nunca dos selectores a la vez. Al cambiarlo, una onda
+  del color nuevo; sin meta-relato.
 - El campo de escritura es global: «Decile algo a Ynara…» disponible en todas
   las pantallas; al enviar abre un chat con ese texto.
 - Hojas con `overscroll-behavior: contain`; botones con
