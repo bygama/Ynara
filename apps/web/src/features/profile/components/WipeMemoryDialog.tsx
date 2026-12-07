@@ -132,9 +132,9 @@ export function WipeMemoryDialog({ open, onClose, onSuccess }: Props) {
               total:
             </p>
             <ul className="text-body-sm mt-2 list-inside list-disc space-y-0.5 text-[var(--color-ink-soft)]">
-              <li>{preview.semantic} hechos (semántica)</li>
-              <li>{preview.episodic} momentos (episódica)</li>
-              <li>{preview.procedural} costumbres (procedural)</li>
+              <li>{preview.semantic} hechos</li>
+              <li>{preview.episodic} momentos</li>
+              <li>{preview.procedural} costumbres</li>
             </ul>
           </div>
         ) : null}
