@@ -152,7 +152,7 @@ Ynara es una aplicación integral: escritorio y móvil se ven bien los dos, con 
 
 - Nunca una fila de palabras arriba como navegación: eso es un sitio web.
 - El modo se elige donde se escribe (como el selector de modelo de los asistentes actuales), no en la cabecera.
-- La única letra por debajo de `.text-caption` (12 px) permitida es la de las pestañas de la barra inferior (11 px).
+- La única letra por debajo de la chica de la escala (`.text-body-sm` y `.text-caption`, 14 px) permitida es la de las pestañas de la barra inferior (11 px).
 
 ## 11. Skills de terceros instaladas en el proyecto
 
