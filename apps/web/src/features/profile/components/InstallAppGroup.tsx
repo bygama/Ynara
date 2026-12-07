@@ -5,7 +5,7 @@ import { useInstall } from "@/features/install/useInstall";
 import { ChevronRight, SettingsGroup, SettingsRow } from "./settings-rows";
 
 /**
- * Grupo «Este dispositivo» de Tú: instalar Ynara acá. No aparece si ya está
+ * Grupo «Este dispositivo» de Vos: instalar Ynara acá. No aparece si ya está
  * instalada o si este navegador no deja instalarla.
  */
 export function InstallAppGroup() {

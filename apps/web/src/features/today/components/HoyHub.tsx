@@ -9,7 +9,7 @@ import { useAvisosStore } from "../avisosStore";
 
 /**
  * Hub de accesos rápidos de Hoy (solo mobile): Memoria, Avisos y Buscar
- * estaban enterrados dos niveles dentro de "Tú" en mobile (no hay sidebar
+ * estaban enterrados dos niveles dentro de «Vos» en mobile (no hay sidebar
  * peek como en desktop). Memoria es el pilar #2 del producto; este hub le da
  * acceso de primer nivel sin tocar las 4 tabs. En desktop se oculta
  * (`lg:hidden`): el sidebar ya tiene estos peeks. Avisos no tiene backend:

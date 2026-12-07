@@ -456,7 +456,7 @@ function GoogleConfirm({
 }
 
 /**
- * Fila «Borrar mi cuenta» de la tab Tú, con su dialog. Lleva su propio estado de
+ * Fila «Borrar mi cuenta» de la pestaña Vos, con su dialog. Lleva su propio estado de
  * apertura para que `TuView` no pase las 500 líneas (AI-GUIDELINES #3). El `<dialog>`
  * del `Sheet` es modal (top layer): montarlo dentro del grupo de filas no lo encierra.
  */
