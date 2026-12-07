@@ -54,7 +54,7 @@ const TYPE_TOKENS = [
   { className: "text-subtitle", label: "Subtitle — 22/28" },
   { className: "text-body", label: "Body — 16/24" },
   { className: "text-body-sm", label: "Body small — 14/20" },
-  { className: "text-caption", label: "Caption — 12/16 caps" },
+  { className: "text-caption", label: "Caption — 14/20" },
 ] as const;
 
 export default function TestDsPage() {
