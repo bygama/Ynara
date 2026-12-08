@@ -174,9 +174,10 @@ async def classify_mode(
             source=ModeSource.FALLBACK,
             fallback_reason=reason,
         )
+    # El modo elegido no va al log: un bienestar del clasificador puede delatar
+    # una crisis que el detector de patrones no vio (ADR-030 D7).
     logger.info(
-        "mode classified mode=%s source=%s fallback_reason=%s latency_ms=%d",
-        choice.mode.value,
+        "mode classified source=%s fallback_reason=%s latency_ms=%d",
         choice.source.value,
         choice.fallback_reason.value if choice.fallback_reason else "none",
         latency_ms,

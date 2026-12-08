@@ -222,7 +222,7 @@ async def test_crisis_precheck_leaves_no_log(caplog: pytest.LogCaptureFixture) -
     assert caplog.records == []
 
 
-async def test_log_has_enums_and_latency_but_never_the_text(
+async def test_log_has_enums_and_latency_but_never_the_text_nor_the_mode(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     fake = _fake(_result(f"productividad {_SECRET_TEXT}"))
@@ -232,7 +232,8 @@ async def test_log_has_enums_and_latency_but_never_the_text(
 
     assert len(caplog.records) == 1
     line = caplog.records[0].getMessage()
-    assert "mode=vida" in line
+    # Ni el modo: un bienestar del clasificador puede delatar una crisis.
+    assert "mode=" not in line
     assert "source=fallback" in line
     assert "fallback_reason=invalid" in line
     assert "latency_ms=" in line
