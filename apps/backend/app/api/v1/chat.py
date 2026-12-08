@@ -61,7 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._chat_stream import stream_turn
 from app.api.v1._http import daily_limit_reached, too_many_requests
-from app.api.v1._sessions import previous_session, resolve_chat_session
+from app.api.v1._sessions import has_ended, previous_session, resolve_chat_session
 from app.core.config import get_settings
 from app.core.deps import (
     CurrentUser,
@@ -218,9 +218,10 @@ async def _run_turn(
     señal de crisis va a Bienestar con la opción prendida o apagada: el detector es por
     patrones, no es el clasificador. Con ``drop_last_turns > 0`` y ``session_id`` tampoco
     se clasifica: el turno reemplaza mensajes de esa sesión y sigue en su modo. Tampoco
-    sobre una sesión de Bienestar abierta que tuvo una crisis: sigue en Bienestar hasta
-    que termina (``ChatService.crisis_holds``, ADR-038 D1). Si el modo elegido abre otra
-    sesión, el turno ve los últimos intercambios de la anterior (``carry_from``, D2).
+    sobre una sesión abierta que tuvo una respuesta a una crisis, de cualquier modo: sigue
+    en ese modo hasta que termina (``ChatService.crisis_holds``, ADR-038 D1). Si el modo
+    elegido abre otra sesión en la misma conversación, el turno ve los últimos
+    intercambios de la anterior (``carry_from``, D2).
     ``ChatService`` recibe el pedido con el modo ya resuelto.
 
     ``events`` (solo ``/chat/stream``) llega a ``run_turn``; el turno de crisis no
@@ -232,19 +233,27 @@ async def _run_turn(
         if limit_check.reached:
             return daily_limit_reached(seconds_until_next_day(limit_check.now))
         previous: ChatSession | None = None
+        # Si la sesión del pedido sigue abierta: se mira una sola vez por turno y lo usan
+        # la retención de la crisis, la resolución de la sesión y lo que lleva un cambio
+        # de modo (ADR-038).
+        previous_open = False
         if isinstance(body.mode, Mode):
             mode = body.mode
         else:
             previous = await previous_session(session, user_id=user_id, session_id=body.session_id)
             previous_mode = previous.mode if previous is not None else None
-            if body.drop_last_turns > 0 and previous_mode is not None:
+            if previous is not None:
+                previous_open = not await has_ended(session, previous, now=limit_check.now)
+            if body.drop_last_turns > 0 and previous is not None:
                 # Reescribir (``drop_last_turns``) sigue en el modo de la sesión, sin
                 # clasificar: otro modo abriría otra sesión y el borrado no tocaría nada.
-                mode = previous_mode
-            elif previous is not None and await service.crisis_holds(previous, now=limit_check.now):
-                # Después de una crisis, la conversación sigue en Bienestar hasta que
+                mode = previous.mode
+            elif previous is not None and await service.crisis_holds(
+                previous, is_open=previous_open
+            ):
+                # Después de una crisis, la conversación sigue en su modo hasta que
                 # termina (ADR-038 D1), sin clasificar. Sin log: delataría la crisis.
-                mode = Mode.BIENESTAR
+                mode = previous.mode
             elif get_settings().mode_classifier_enabled:
                 choice = await service.choose_mode(
                     body.text, previous_mode=previous_mode, now=limit_check.now
@@ -261,11 +270,17 @@ async def _run_turn(
             mode=mode,
             new_session_on_mode_change=auto,
             resume_only=body.drop_last_turns > 0,
+            ended=None if previous is None else not previous_open,
         )
         turn_body = body.model_copy(update={"mode": mode})
-        # Un cambio de modo de ``auto`` abrió otra sesión: el turno ve los últimos
-        # intercambios de la anterior (ADR-038 D2; el service decide si corresponde).
-        carry_from = previous if previous is not None and previous.id != chat_session.id else None
+        # Un cambio de modo de ``auto`` en la misma conversación abrió otra sesión: el
+        # turno ve los últimos intercambios de la anterior (ADR-038 D2; el service decide
+        # si corresponden).
+        carry_from = (
+            previous
+            if previous is not None and previous_open and previous.id != chat_session.id
+            else None
+        )
         resp = await service.run_turn(
             chat_session, turn_body, now=limit_check.now, events=events, carry_from=carry_from
         )

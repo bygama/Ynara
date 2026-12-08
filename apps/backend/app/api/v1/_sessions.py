@@ -46,6 +46,7 @@ async def resolve_chat_session(
     allow_mode_mismatch: bool = False,
     new_session_on_mode_change: bool = False,
     resume_only: bool = False,
+    ended: bool | None = None,
 ) -> ChatSession:
     """Crea o valida la ChatSession del usuario para el turno de chat.
 
@@ -68,6 +69,9 @@ async def resolve_chat_session(
       queda en el modo vigente). Con ``new_session_on_mode_change`` (``mode: "auto"``,
       ADR-035 D5), abre una sesión nueva en ``mode``, sin cerrar la vieja.
 
+    ``ended`` es ``has_ended`` de esa misma sesión si el caller ya lo calculó en este
+    turno (``mode: "auto"``): así la inactividad se mira una sola vez por turno.
+
     ``now`` e ``idle_minutes`` son inyectables para tests (default: reloj real y
     ``SESSION_IDLE_CLOSE_MINUTES``).
 
@@ -85,10 +89,9 @@ async def resolve_chat_session(
             detail="sesion no encontrada",
         )
 
-    current = now or datetime.now(UTC)
-    if cs.ended_at is not None or await is_idle(
-        session, cs, now=current, idle_minutes=idle_minutes
-    ):
+    if ended is None:
+        ended = await has_ended(session, cs, now=now, idle_minutes=idle_minutes)
+    if ended:
         if resume_only:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -106,6 +109,23 @@ async def resolve_chat_session(
         )
 
     return cs
+
+
+async def has_ended(
+    session: AsyncSession,
+    cs: ChatSession,
+    *,
+    now: datetime | None = None,
+    idle_minutes: int | None = None,
+) -> bool:
+    """``True`` si la sesión ya terminó: cerrada (``ended_at``) o inactiva.
+
+    Un turno sobre una sesión terminada abre otra (o da 409 ``session_ended`` si la
+    reescribe); una terminada no sostiene la crisis ni lleva intercambios (ADR-038).
+    """
+    if cs.ended_at is not None:
+        return True
+    return await is_idle(session, cs, now=now or datetime.now(UTC), idle_minutes=idle_minutes)
 
 
 async def previous_session(

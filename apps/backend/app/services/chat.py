@@ -62,10 +62,11 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.crypto import decrypt_for_user
 from app.enums import Mode, TurnRole
 from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
@@ -84,7 +85,6 @@ from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
-from app.services.session_idle import is_idle
 from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.consolidation import consolidate_turn
 
@@ -250,42 +250,54 @@ class ChatService:
             await self._record_usage(usage, day=usage_day(now or datetime.now(UTC)))
         return choice
 
-    async def crisis_holds(self, chat_session: ChatSession, *, now: datetime) -> bool:
-        """``True`` si un pedido ``auto`` sobre ``chat_session`` sigue en Bienestar (ADR-038 D1).
+    async def crisis_holds(self, chat_session: ChatSession, *, is_open: bool) -> bool:
+        """``True`` si un pedido ``auto`` sobre ``chat_session`` sigue en su modo (ADR-038 D1).
 
-        Vale para una sesión de Bienestar abierta (sin ``ended_at`` ni inactiva) que tuvo
-        una respuesta a una crisis (``is_crisis_reply``: la del protocolo o la del modelo
-        que siguió su regla). Esa respuesta guardada es la marca: no hay una columna
-        aparte, y es la misma que usa la marca de sensible del resumen (ADR-030 D6). Se
-        mira la sesión entera: la marca dura hasta que la conversación termina. Un
-        Bienestar sin crisis da ``False`` y el clasificador puede sacarlo.
+        Vale para una sesión abierta (``is_open``: sin ``ended_at`` ni inactiva, lo
+        calcula el endpoint una vez por turno) de cualquier modo que tuvo una respuesta a
+        una crisis (``_session_had_crisis``). La marca dura hasta que la conversación
+        termina. Una sesión sin crisis da ``False`` y el clasificador elige como siempre.
 
         Sin log a propósito (ADR-030 D7): cualquier rastro desde acá delata la crisis.
         """
-        if chat_session.mode != Mode.BIENESTAR or chat_session.ended_at is not None:
-            return False
-        if await is_idle(self._session, chat_session, now=now):
-            return False
-        turns = await ConversationTurnStore(self._session, self._user_id).list_for_session(
-            chat_session.id
-        )
-        return any(turn.role == TurnRole.MODEL and is_crisis_reply(turn.content) for turn in turns)
+        return is_open and await self._session_had_crisis(chat_session)
 
-    async def _carried_history(
-        self, carry_from: ChatSession | None, *, mode: Mode, now: datetime
-    ) -> list[ChatMessage]:
+    async def _session_had_crisis(self, chat_session: ChatSession) -> bool:
+        """``True`` si algún turno del modelo de la sesión es una respuesta a una crisis.
+
+        La marca es la respuesta guardada (``is_crisis_reply``: la del protocolo o la del
+        modelo que siguió su regla), sin columna aparte: la misma que usa la marca de
+        sensible del resumen (ADR-030 D6). Trae solo los turnos del modelo, del más viejo
+        al más nuevo, y descifra de a uno hasta la primera que da: la crisis suele estar
+        al principio de la conversación que retiene. La consulta vive acá y no en
+        ``ConversationTurnStore`` porque ``app/memory/`` es ruta de la compuerta de
+        tablas sagradas (mismo criterio que ``_delete_replaced``).
+        """
+        stmt = (
+            select(ConversationTurn.content)
+            .where(
+                ConversationTurn.user_id == self._user_id,
+                ConversationTurn.session_id == chat_session.id,
+                ConversationTurn.role == TurnRole.MODEL,
+            )
+            .order_by(ConversationTurn.seq.asc())
+        )
+        for blob in await self._session.scalars(stmt):
+            if is_crisis_reply(decrypt_for_user(self._user_id, blob)):
+                return True
+        return False
+
+    async def _carried_history(self, carry_from: ChatSession, *, mode: Mode) -> list[ChatMessage]:
         """Los últimos intercambios de la sesión de la que viene un cambio de modo (ADR-038 D2).
 
-        Nada si no hay sesión previa, si es del mismo modo, si alguno de los dos modos es
-        Bienestar (lo de Bienestar no sale ni entra a otra conversación), o si la previa
-        ya terminó o está inactiva: ahí el turno empieza una conversación nueva, no
-        cambia de modo en la misma.
+        ``carry_from`` llega solo si estaba abierta (lo mira el endpoint): una terminada
+        empieza una conversación nueva. Nada si es del mismo modo, si alguno de los dos
+        modos es Bienestar (lo de Bienestar no sale ni entra a otra conversación) o si la
+        sesión previa tuvo alguna vez una respuesta a una crisis.
         """
-        if carry_from is None or carry_from.mode == mode:
+        if carry_from.mode == mode or Mode.BIENESTAR in (carry_from.mode, mode):
             return []
-        if Mode.BIENESTAR in (carry_from.mode, mode) or carry_from.ended_at is not None:
-            return []
-        if await is_idle(self._session, carry_from, now=now):
+        if await self._session_had_crisis(carry_from):
             return []
         turns = await ConversationTurnStore(self._session, self._user_id).list_recent_for_session(
             carry_from.id, 2 * CARRY_OVER_EXCHANGES
@@ -328,8 +340,8 @@ class ChatService:
         transaccional no cambia: el commit sigue al final y el endpoint manda el
         ``done`` recién cuando esto vuelve.
 
-        ``carry_from`` es la sesión de la que viene un cambio de modo de ``auto``: si la
-        sesión del turno todavía no tiene historial, el modelo ve como historial los
+        ``carry_from`` es la sesión abierta de la que viene un cambio de modo de ``auto``:
+        si la sesión del turno todavía no tiene historial, el modelo ve como historial los
         últimos intercambios de aquella (``_carried_history``, ADR-038 D2). Es solo
         contexto: no se copia a la sesión nueva.
 
@@ -373,9 +385,7 @@ class ChatService:
         # En el primer turno de la sesión la lista viene vacía.
         history, replaced = await self._load_history(chat_session, drop=body.drop_last_turns)
         if not history and carry_from is not None:
-            history = await self._carried_history(
-                carry_from, mode=body.mode, now=now or datetime.now(UTC)
-            )
+            history = await self._carried_history(carry_from, mode=body.mode)
 
         # Huso del usuario para el preámbulo de fecha/hora (resuelve "mañana"/"el lunes"
         # contra SU huso, no el de la app). Se lee de ``users.time_zone``; si la fila no
