@@ -494,6 +494,32 @@ class TestNaiveDatetimeInUserZone:
         # 10:00 en Argentina son las 13:00 UTC.
         assert start_at == datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
 
+    async def test_naive_start_at_takes_the_event_zone_over_the_users(self) -> None:
+        # «Los lunes a las 10, hora de Madrid»: la hora es de Madrid, no del usuario.
+        store = FakeCalendarStore()
+        tool = AgentCreateEventTool(store, tz="America/Argentina/Buenos_Aires")  # type: ignore[arg-type]
+
+        result = await tool.execute(
+            {
+                "title": "Clase",
+                "start_at": "2026-12-09T10:00:00",
+                "time_zone": "Europe/Madrid",
+                "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO"],
+            }
+        )
+
+        assert "error" not in result
+        # 10:00 en Madrid (invierno, +01:00) son las 09:00 UTC.
+        assert store.create_calls[0].start_at == datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+
+    async def test_invalid_user_zone_leaves_the_naive_time_without_breaking(self) -> None:
+        store = FakeCalendarStore()
+        tool = AgentCreateEventTool(store, tz="No/Existe")  # type: ignore[arg-type]
+
+        result = await tool.execute({"title": "x", "start_at": "2026-12-09T10:00:00"})
+
+        assert "error" not in result
+
     async def test_start_at_with_offset_is_kept(self) -> None:
         store = FakeCalendarStore()
         tool = AgentCreateEventTool(store, tz="Europe/Madrid")  # type: ignore[arg-type]
