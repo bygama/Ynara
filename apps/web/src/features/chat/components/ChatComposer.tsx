@@ -25,8 +25,9 @@ import { VoiceButton, voiceStatusText } from "./VoiceButton";
 /**
  * Composer del chat: una sola caja (borde, sin sombra ni vidrio) con el texto
  * arriba y una fila de herramientas abajo: el selector de modo (`modeControl`)
- * y el switch de razonamiento a la izquierda; el contador (cerca del límite), el diamante de la voz y el botón
- * redondo de enviar a la derecha. No hay «+»: Ynara todavía no adjunta nada.
+ * a la izquierda; el contador (cerca del límite), el diamante de la voz y el
+ * botón redondo de enviar a la derecha. «Ver razonamiento» vive en Tú ›
+ * Apariencia, no acá. No hay «+»: Ynara todavía no adjunta nada.
  * Debajo, una línea con su alto reservado: en el chat vacío dice que responde
  * una IA; con voz, su estado; si no, queda en blanco.
  *
