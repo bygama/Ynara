@@ -18,7 +18,11 @@ Qué se anota:
 Las claves son el modelo concreto que respondió (``model_name``): un respaldo puede
 cambiar de modelo a mitad del turno. De la entrada se anota además lo que se leyó y se
 escribió en la caché (ya incluido en ``prompt_tokens``), para estimar el costo con el
-precio de cada clase (``app/llm/pricing.py``). Nunca se anota texto (regla #4).
+precio de cada clase (``app/llm/pricing.py``).
+
+``history_sent`` es cuántos mensajes del historial (``user`` / ``assistant`` antes del
+pedido actual) llevó la primera llamada del tally: con el historial cargado, da cuántos
+recortó el router por presupuesto. Nunca se anota texto (regla #4).
 """
 
 from __future__ import annotations
@@ -61,6 +65,13 @@ class UsageTally:
 
     def __init__(self) -> None:
         self._by_model: dict[str, ModelUsage] = {}
+        self.history_sent: int | None = None
+
+    def note_request(self, messages: list[ChatMessage]) -> None:
+        """Anota cuántos mensajes de historial llevó la primera llamada (las demás no)."""
+        if self.history_sent is None:
+            turns = sum(1 for message in messages if message.role in {"user", "assistant"})
+            self.history_sent = max(turns - 1, 0)
 
     def add_result(self, result: CompletionResult) -> None:
         """Anota una completion; ignora la degradada (no respondió ningún proveedor)."""
@@ -90,6 +101,13 @@ class UsageTally:
         entry.cache_read_tokens += usage.cache_read_tokens
         entry.cache_write_tokens += usage.cache_creation_tokens
 
+    def merge(self, other: UsageTally) -> None:
+        """Suma el uso de ``other`` a este tally (la traza junta el clasificador)."""
+        for model, usage in other.by_model().items():
+            entry = self._entry(model)
+            for field, value in vars(usage).items():
+                setattr(entry, field, getattr(entry, field) + value)
+
     def by_model(self) -> dict[str, ModelUsage]:
         """Copia del uso por modelo (vacía si no hubo llamadas que anotar)."""
         return {model: ModelUsage(**vars(entry)) for model, entry in self._by_model.items()}
@@ -117,6 +135,7 @@ class MeteredClient:
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
     ) -> CompletionResult:
+        self._tally.note_request(messages)
         result = await self._inner.complete(
             model=model,
             messages=messages,
@@ -142,6 +161,7 @@ class MeteredClient:
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
     ) -> AsyncIterator[CompletionChunk]:
+        self._tally.note_request(messages)
         return self._stream(
             self._inner.stream(
                 model=model,

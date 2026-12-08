@@ -36,6 +36,10 @@ SEGMENT_SEPARATOR = "\n\n"
 Emit = Callable[[str, dict[str, str]], Awaitable[None]]
 
 
+def _elapsed_ms(since: float) -> int:
+    return round((time.monotonic() - since) * 1000)
+
+
 class TurnEvents:
     """Canal de eventos de un turno. Una instancia por turno, con estado."""
 
@@ -44,6 +48,12 @@ class TurnEvents:
         self._shown_text = False
         self._started = False
         self._filter = ActionsLineFilter()
+        # Tiempos para la traza del turno (``app/services/turn_trace.py``): desde que se
+        # crea el canal hasta el primer texto, y cuánto tardó cada tool, en orden.
+        self._created = time.monotonic()
+        self._tool_started: float | None = None
+        self.first_token_ms: int | None = None
+        self.tool_ms: list[int] = []
 
     @property
     def started(self) -> bool:
@@ -75,6 +85,8 @@ class TurnEvents:
         if not visible:
             return
         self._shown_text = True
+        if self.first_token_ms is None:
+            self.first_token_ms = _elapsed_ms(self._created)
         await self._send("token", {"delta": visible})
 
     async def text_block(self, text: str) -> None:
@@ -92,6 +104,11 @@ class TurnEvents:
 
     async def step(self, tool: str, status: StepStatus) -> None:
         """Una tool que arranca (``running``) o termina (``done`` o ``error``)."""
+        if status == "running":
+            self._tool_started = time.monotonic()
+        elif self._tool_started is not None:
+            self.tool_ms.append(_elapsed_ms(self._tool_started))
+            self._tool_started = None
         await self._send("step", {"tool": tool, "status": status})
 
 

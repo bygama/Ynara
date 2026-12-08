@@ -259,3 +259,37 @@ async def test_cache_split_is_summed_in_complete_and_stream() -> None:
     usage = tally.by_model()["org/agente"]
     assert (usage.cache_read_tokens, usage.cache_write_tokens) == (100, 30)
     assert usage.prompt_tokens == 150
+
+
+async def test_history_sent_counts_the_first_call_only() -> None:
+    fake = _fake()
+    fake.queue_result(_result())
+    fake.queue_result(_result())
+    tally = UsageTally()
+    client = MeteredClient(fake, tally)
+    first = [
+        ChatMessage(role="system", content="s"),
+        ChatMessage(role="user", content="a"),
+        ChatMessage(role="assistant", content="b"),
+        ChatMessage(role="user", content="c"),
+    ]
+
+    await client.complete(model=_MODEL, messages=first)
+    await client.complete(model=_MODEL, messages=_MESSAGES)
+
+    assert tally.history_sent == 2
+
+
+def test_merge_adds_every_counter() -> None:
+    a = UsageTally()
+    a.add_result(_result(prompt=10, completion=1))
+    b = UsageTally()
+    b.add_result(_result(prompt=5, completion=2))
+    b.add_result(_result(model="org/otro", reported=False))
+
+    a.merge(b)
+
+    assert a.by_model() == {
+        "org/agente": ModelUsage(prompt_tokens=15, completion_tokens=3, calls=2),
+        "org/otro": ModelUsage(calls=1, unknown_calls=1),
+    }
