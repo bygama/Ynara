@@ -31,6 +31,22 @@ import { CHAT_SESSION_ENDED_CODE, CHAT_TURN_NOT_REPLACEABLE_CODE } from "./chat"
  */
 export const CHAT_RATE_LIMITED_CODE = "rate_limited";
 
+/**
+ * `error` del 429 del tope diario de uso del chat (`{ error, detail }`, con
+ * `Retry-After` hasta la medianoche de Argentina). Mismo valor que
+ * `DAILY_LIMIT_CODE` de `apps/backend/app/api/v1/_http.py`. Su copy dice a qué
+ * hora se puede seguir: `chatDailyLimitCopy`.
+ */
+export const CHAT_DAILY_LIMIT_CODE = "daily_limit_reached";
+
+/**
+ * Codigo que pone el cliente a una pregunta que la persona detuvo antes de que
+ * llegara la respuesta. No lo manda el backend: el turno igual sigue y se
+ * guarda allá (`_chat_stream.py`, decisión 3), así que mandarla de nuevo lo
+ * reemplaza. No es un fallo: no se anuncia.
+ */
+export const CHAT_STOPPED_CODE = "stopped";
+
 /** Copy generico cuando el codigo de error es interno o desconocido. */
 export const CHAT_ERROR_FALLBACK = "Algo falló de mi lado. Probá de nuevo.";
 
@@ -53,6 +69,8 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
   // este sí llega del backend real): la pregunta queda para mandarla de nuevo.
   [CHAT_SESSION_ENDED_CODE]: "Esta conversación ya cerró. Mandalo como mensaje nuevo.",
   [CHAT_RATE_LIMITED_CODE]: "Necesito un momento antes de seguir.",
+  [CHAT_DAILY_LIMIT_CODE]: "Llegaste al límite de hoy. Podés seguir mañana.",
+  [CHAT_STOPPED_CODE]: "Detenida",
   // 409 de repetir o editar un intercambio que no se puede reemplazar: igual
   // que `session_ended`, la pregunta queda para mandarla como mensaje nuevo.
   [CHAT_TURN_NOT_REPLACEABLE_CODE]: "Ese mensaje no se puede cambiar. Mandalo como mensaje nuevo.",
@@ -65,6 +83,16 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
  */
 export function chatResendRejected(code: string | null | undefined): boolean {
   return code === CHAT_SESSION_ENDED_CODE || code === CHAT_TURN_NOT_REPLACEABLE_CODE;
+}
+
+/**
+ * El copy del tope diario con la hora en que se puede seguir («00:00», en la
+ * zona del dispositivo); sin hora, «mañana».
+ */
+export function chatDailyLimitCopy(reopensAt: string | null): string {
+  return reopensAt === null
+    ? (CHAT_ERROR_COPY[CHAT_DAILY_LIMIT_CODE] ?? CHAT_ERROR_FALLBACK)
+    : `Llegaste al límite de hoy. Podés seguir desde las ${reopensAt}.`;
 }
 
 /**
