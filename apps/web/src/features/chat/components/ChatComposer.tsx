@@ -178,7 +178,14 @@ export function ChatComposer({
       return;
     }
     const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
-    if (e.key === "ArrowUp" && plain && text === "" && onEditLast && !e.nativeEvent.isComposing) {
+    if (
+      e.key === "ArrowUp" &&
+      plain &&
+      text === "" &&
+      onEditLast &&
+      !voiceBusy &&
+      !e.nativeEvent.isComposing
+    ) {
       e.preventDefault();
       onEditLast();
     }
@@ -213,7 +220,10 @@ export function ChatComposer({
           value={text}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          disabled={voiceBusy}
+          // `readOnly` + `aria-disabled`, no `disabled`: un campo deshabilitado
+          // pierde el foco (se cae al <body>) y la persona tiene que volver a él.
+          readOnly={voiceBusy}
+          aria-disabled={voiceBusy || undefined}
           rows={1}
           enterKeyHint="send"
           aria-label="Escribí tu mensaje"
@@ -223,7 +233,7 @@ export function ChatComposer({
           // utilities; inline se apaga solo acá. El contorno transparente
           // global queda, y en colores forzados se ve.
           style={{ boxShadow: "none" }}
-          className="block max-h-[calc(1.5rem*6+1rem)] w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-body text-[var(--color-ink)] placeholder:text-[var(--color-ink-soft)] disabled:opacity-60"
+          className="block max-h-[calc(1.5rem*6+1rem)] w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-body text-[var(--color-ink)] placeholder:text-[var(--color-ink-soft)] aria-disabled:opacity-60"
         />
         <div className="flex items-center gap-2">
           <ReasoningToggle />
