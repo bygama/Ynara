@@ -235,12 +235,15 @@ type ChatActions = {
    *
    * `retryAfterSeconds`: el plazo del `Retry-After` de un 429. Queda en la
    * pregunta como `retryAt`; sin plazo, se borra el de un fallo anterior.
+   * `accepted`: el backend había aceptado el pedido (falló después del 200).
+   * Ese pedido ya olvidó lo que tenía que olvidar, así que la pregunta pierde
+   * `replaceOnResend`; si falló antes (un 429, la red), lo conserva.
    */
   failAssistantStream: (
     sessionId: string,
     assistantId: string,
     errorCode?: string,
-    opts?: { retryAfterSeconds?: number | null },
+    opts?: { retryAfterSeconds?: number | null; accepted?: boolean },
   ) => void;
   /**
    * Cancela el stream (path del AbortController): si llegó texto parcial, el
@@ -617,10 +620,11 @@ export function createChatStore(storage: StateStorage) {
                 ? trimmed
                 : trimmed.map((m) => {
                     if (m.id !== turnUserId) return m;
-                    const { retryAt: _old, ...failed } = m;
+                    const { retryAt: _old, replaceOnResend, ...failed } = m;
                     const seconds = opts?.retryAfterSeconds;
                     return {
                       ...failed,
+                      ...(replaceOnResend && !opts?.accepted ? { replaceOnResend } : {}),
                       status: "error" as const,
                       errorCode,
                       ...(seconds ? { retryAt: Date.now() + seconds * 1000 } : {}),
