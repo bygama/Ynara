@@ -149,7 +149,8 @@ def carry_over_messages(turns: list[ConversationTurnOut]) -> list[ChatMessage]:
     ``turns`` son los turnos recientes de la sesión de la que se viene, en orden
     cronológico. Se quedan los últimos ``CARRY_OVER_EXCHANGES`` intercambios (el corte
     va en un turno del usuario, así no arranca con una respuesta suelta) y cada mensaje
-    se recorta a ``CARRY_OVER_MAX_CHARS``. Si alguno es una respuesta a una crisis
+    se recorta a ``CARRY_OVER_MAX_CHARS``; el turno del modelo lleva, después del recorte,
+    su registro de acciones (``with_actions_line``). Si alguno es una respuesta a una crisis
     (``is_crisis_reply``), no se lleva nada: la crisis no sale de su conversación.
     """
     kept, _ = split_last_exchanges(turns, CARRY_OVER_EXCHANGES)
@@ -162,7 +163,8 @@ def carry_over_messages(turns: list[ConversationTurnOut]) -> list[ChatMessage]:
     return [
         ChatMessage(
             role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"),
-            content=_clip(turn.content, CARRY_OVER_MAX_CHARS),
+            # El registro de acciones va después del recorte: si no, se lo comería.
+            content=with_actions_line(_clip(turn.content, CARRY_OVER_MAX_CHARS), turn.actions),
         )
         for turn in window
     ]

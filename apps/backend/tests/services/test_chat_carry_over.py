@@ -11,12 +11,13 @@ from datetime import UTC, datetime
 
 from app.enums import TurnRole
 from app.llm.crisis import CRISIS_RESPONSE
-from app.schemas.conversation_turn import ConversationTurnOut
+from app.schemas.conversation_turn import ConversationTurnOut, TurnAction
 from app.services.chat import (
     CARRY_OVER_EXCHANGES,
     CARRY_OVER_MAX_CHARS,
     carry_over_messages,
 )
+from app.services.turn_actions import ACTIONS_LINE_PREFIX
 
 _NOW = datetime(2026, 12, 8, tzinfo=UTC)
 _USER = uuid.uuid4()
@@ -76,6 +77,22 @@ def test_truncates_long_messages() -> None:
     assert user.content == "corto"
     assert len(model.content) <= CARRY_OVER_MAX_CHARS
     assert model.content.endswith("…")
+
+
+def test_the_actions_record_survives_the_clip() -> None:
+    """El registro de acciones va después del recorte: un texto largo no se lo come."""
+    turns = _turns(("agendame el café", "a" * (CARRY_OVER_MAX_CHARS * 3)))
+    action = TurnAction(
+        name="calendar.create_event", status="ok", id=str(uuid.UUID(int=1)), effect="created"
+    )
+    turns[1] = turns[1].model_copy(update={"actions": [action]})
+
+    (_, model) = carry_over_messages(turns)
+
+    clipped, line = model.content.split("\n\n")
+    assert len(clipped) <= CARRY_OVER_MAX_CHARS
+    assert line.startswith(ACTIONS_LINE_PREFIX)
+    assert f"id={action.id}" in line
 
 
 def test_a_crisis_reply_carries_nothing() -> None:
