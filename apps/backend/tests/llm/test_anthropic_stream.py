@@ -93,6 +93,11 @@ def _stop(index: int) -> dict[str, Any]:
 _MESSAGE_START = {"type": "message_start", "message": {"id": "msg_test", "content": []}}
 
 
+def _finish_reason(chunks: list[CompletionChunk]) -> str | None:
+    """El ``finish_reason`` del stream (lo trae el chunk del ``message_delta``)."""
+    return next((c.finish_reason for c in reversed(chunks) if c.finish_reason), None)
+
+
 async def test_stream_text_and_reasoning_deltas() -> None:
     body = _sse(
         _MESSAGE_START,
@@ -112,8 +117,35 @@ async def test_stream_text_and_reasoning_deltas() -> None:
     assert captured["payload"]["stream"] is True
     assert "".join(c.reasoning_delta or "" for c in chunks) == "Pienso."
     assert "".join(c.delta_text for c in chunks) == "Hola, ¿qué hacemos?"
-    assert chunks[-1].finish_reason == "stop"
+    assert _finish_reason(chunks) == "stop"
     assert all(c.tool_call_delta is None for c in chunks)
+
+
+async def test_stream_ends_with_the_raw_blocks_of_the_message() -> None:
+    """El último chunk trae los bloques crudos, para reenviarlos en la vuelta (D5).
+
+    Sin ellos, el tool loop con streaming (#598) no podría devolver el razonamiento
+    firmado junto con el ``tool_use`` en la vuelta siguiente.
+    """
+    body = _sse(
+        _MESSAGE_START,
+        _start(0, {"type": "thinking", "thinking": "", "signature": ""}),
+        _delta(0, {"type": "thinking_delta", "thinking": "Pienso."}),
+        _delta(0, {"type": "signature_delta", "signature": "firma"}),
+        _stop(0),
+        _start(1, {"type": "tool_use", "id": "toolu_1", "name": "task__create", "input": {}}),
+        _stop(1),
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use"}},
+        {"type": "message_stop"},
+    )
+    chunks, _ = await _collect(body)
+    last = chunks[-1]
+    assert last.delta_text == ""
+    assert last.provider_blocks is not None
+    assert last.provider_blocks.provider == "claude"
+    assert [b["type"] for b in last.provider_blocks.blocks] == ["thinking", "tool_use"]
+    assert last.provider_blocks.blocks[0]["signature"] == "firma"
+    assert all(c.provider_blocks is None for c in chunks[:-1])
 
 
 async def test_stream_tool_use_comes_out_whole_at_block_stop() -> None:
@@ -131,7 +163,7 @@ async def test_stream_tool_use_comes_out_whole_at_block_stop() -> None:
     chunks, _ = await _collect(body)
     deltas = [c.tool_call_delta for c in chunks if c.tool_call_delta is not None]
     assert len(deltas) == 2
-    assert chunks[-1].finish_reason == "tool_calls"
+    assert _finish_reason(chunks) == "tool_calls"
     # La forma es la de un fragmento de Chat Completions: la junta el parser de siempre.
     calls = OpenAIToolCallParser().accumulate(deltas)
     assert calls == [
@@ -149,7 +181,7 @@ async def test_stream_end_turn_with_tool_use_is_tool_calls() -> None:
         {"type": "message_stop"},
     )
     chunks, _ = await _collect(body)
-    assert chunks[-1].finish_reason == "tool_calls"
+    assert _finish_reason(chunks) == "tool_calls"
 
 
 def test_decoder_keeps_the_complete_blocks() -> None:
