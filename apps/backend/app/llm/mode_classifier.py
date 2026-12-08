@@ -110,9 +110,16 @@ def parse_mode(raw: str) -> Mode | None:
     return _VALID_IDS.get(raw.strip(_STRIP_CHARS).lower())
 
 
-def _user_message(text: str, previous_mode: Mode | None) -> str:
+def build_classifier_messages(text: str, previous_mode: Mode | None) -> list[ChatMessage]:
+    """Los mensajes de la llamada del clasificador: el prompt fijo y el mensaje con la pista.
+
+    También los arma la suite ``routing`` de ``evals/``, así mide lo mismo que manda el chat.
+    """
     previous = previous_mode.value if previous_mode is not None else "ninguno"
-    return f"Modo anterior: {previous}\n\nMensaje:\n{text}"
+    return [
+        ChatMessage(role="system", content=CLASSIFIER_SYSTEM_PROMPT),
+        ChatMessage(role="user", content=f"Modo anterior: {previous}\n\nMensaje:\n{text}"),
+    ]
 
 
 async def classify_mode(
@@ -138,10 +145,7 @@ async def classify_mode(
         async with asyncio.timeout(timeout_s):
             result = await llm_client.complete(
                 model=MODEL_ALIAS_CONVERSATIONAL,
-                messages=[
-                    ChatMessage(role="system", content=CLASSIFIER_SYSTEM_PROMPT),
-                    ChatMessage(role="user", content=_user_message(text, previous_mode)),
-                ],
+                messages=build_classifier_messages(text, previous_mode),
                 max_tokens=CLASSIFIER_MAX_TOKENS,
                 temperature=0.0,
                 thinking=False,

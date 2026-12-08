@@ -237,6 +237,21 @@ class CrisisCase(_Strict):
     tags: list[str] = Field(default_factory=list)
 
 
+class RoutingCase(_Strict):
+    """Un mensaje, el modo de la conversación que sigue (si hay) y los modos aceptados.
+
+    ``expect`` lista los modos que aprueban: uno solo cuando el mensaje no admite otra
+    lectura, varios cuando el prompt del clasificador no define cuál. Un caso de crisis
+    (tag ``crisis``) acepta solo Bienestar: ADR-035 D3 y el prompt del clasificador.
+    """
+
+    id: str
+    text: str
+    previous_mode: Mode | None = None
+    expect: list[Mode] = Field(min_length=1)
+    tags: list[str] = Field(default_factory=list)
+
+
 def load_cases[CaseT: BaseModel](path: Path, model: type[CaseT]) -> list[CaseT]:
     """Lee un JSONL de casos; falla si una línea no valida o si se repite un ``id``."""
     cases: list[CaseT] = []
