@@ -46,6 +46,12 @@ export type ChatUiMessage = {
    * muestra (colapsable "Pensando…") solo si el toggle web está ON.
    */
   reasoning?: string;
+  /**
+   * Por qué cerró el turno del assistant (`finish_reason` del `done`). Se
+   * guarda para ofrecer «Seguir» cuando el modelo cortó por largo
+   * (`"length"`); ausente en los turnos que no llegaron a un `done`.
+   */
+  finishReason?: string;
 };
 
 /** Metadata de una sesión (una sesión = un modo). */
@@ -136,6 +142,14 @@ type ChatActions = {
    * `streamStatus:"idle"`.
    */
   cancelAssistantStream: (sessionId: string, assistantId: string) => void;
+  /**
+   * Vuelve a preguntar desde un mensaje del usuario: descarta todo lo que vino
+   * después, le cambia el texto si se pasa `text` (editar) y lo deja en
+   * "sending", listo para `startAssistantStream`. Sirve para «Repetir» (sin
+   * texto: la misma pregunta) y para editar una pregunta. Devuelve el texto con
+   * que queda, o `null` si el mensaje no existe o no es del usuario.
+   */
+  rewindToUserMessage: (sessionId: string, messageId: string, text?: string) => string | null;
   reset: () => void;
 };
 
@@ -257,6 +271,7 @@ export function createChatStore(storage: StateStorage) {
               text: degraded ? "" : response.text,
               status: degraded ? "degraded" : "done",
               actions: !degraded && response.actions.length > 0 ? response.actions : undefined,
+              finishReason: response.finish_reason ?? undefined,
             };
             const session = s.sessions[sessionId];
             return {
@@ -355,6 +370,7 @@ export function createChatStore(storage: StateStorage) {
                 ...m,
                 status: "done" as const,
                 actions: actions && actions.length > 0 ? actions : m.actions,
+                finishReason: opts?.finishReason ?? undefined,
               };
             });
             const session = s.sessions[sessionId];
@@ -435,6 +451,31 @@ export function createChatStore(storage: StateStorage) {
               streamStatus: "idle",
             };
           }),
+
+        rewindToUserMessage: (sessionId, messageId, text) => {
+          let kept: string | null = null;
+          set((s) => {
+            const list = s.messages[sessionId];
+            const idx = list?.findIndex((m) => m.id === messageId) ?? -1;
+            const target = idx === -1 ? undefined : list?.[idx];
+            if (!list || target?.role !== "user") return s;
+            kept = text ?? target.text;
+            const rewound: ChatUiMessage = {
+              id: target.id,
+              role: "user",
+              text: kept,
+              status: "sending",
+            };
+            const session = s.sessions[sessionId];
+            return {
+              messages: { ...s.messages, [sessionId]: [...list.slice(0, idx), rewound] },
+              sessions: session
+                ? { ...s.sessions, [sessionId]: { ...session, updatedAt: Date.now() } }
+                : s.sessions,
+            };
+          });
+          return kept;
+        },
 
         reset: () => set(initialState),
       }),

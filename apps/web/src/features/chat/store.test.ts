@@ -443,3 +443,53 @@ describe("useChatStore — streaming (W3)", () => {
     expect(list).toHaveLength(2);
   });
 });
+
+describe("useChatStore — acciones del turno", () => {
+  function conversation() {
+    const store = useChatStore.getState();
+    const sid = store.createSession("vida");
+    const q1 = store.appendUserMessage(sid, "primera");
+    const a1 = store.startAssistantStream(sid, q1);
+    store.appendStreamDelta(sid, a1, "uno");
+    store.finishAssistantStream(sid, a1, { finishReason: "stop" });
+    const q2 = store.appendUserMessage(sid, "segunda");
+    const a2 = store.startAssistantStream(sid, q2);
+    store.appendStreamDelta(sid, a2, "dos, cortada");
+    store.finishAssistantStream(sid, a2, { finishReason: "length" });
+    return { sid, q1, a1, q2, a2 };
+  }
+
+  it("guarda por qué cerró cada respuesta", () => {
+    const { sid, a1, a2 } = conversation();
+    const list = useChatStore.getState().messages[sid] ?? [];
+    expect(list.find((m) => m.id === a1)?.finishReason).toBe("stop");
+    expect(list.find((m) => m.id === a2)?.finishReason).toBe("length");
+  });
+
+  it("rewindToUserMessage descarta lo que vino después y deja la pregunta en sending", () => {
+    const { sid, q1 } = conversation();
+    const sent = useChatStore.getState().rewindToUserMessage(sid, q1);
+
+    expect(sent).toBe("primera");
+    const list = useChatStore.getState().messages[sid] ?? [];
+    expect(list.map((m) => [m.text, m.status])).toEqual([["primera", "sending"]]);
+  });
+
+  it("rewindToUserMessage con texto edita la pregunta", () => {
+    const { sid, q2 } = conversation();
+    const sent = useChatStore.getState().rewindToUserMessage(sid, q2, "otra cosa");
+
+    expect(sent).toBe("otra cosa");
+    const list = useChatStore.getState().messages[sid] ?? [];
+    expect(list.map((m) => m.text)).toEqual(["primera", "uno", "otra cosa"]);
+    expect(list.at(-1)?.id).toBe(q2);
+  });
+
+  it("rewindToUserMessage no toca nada si el mensaje no es de la persona", () => {
+    const { sid, a1 } = conversation();
+    const before = useChatStore.getState().messages[sid];
+
+    expect(useChatStore.getState().rewindToUserMessage(sid, a1)).toBeNull();
+    expect(useChatStore.getState().messages[sid]).toBe(before);
+  });
+});
