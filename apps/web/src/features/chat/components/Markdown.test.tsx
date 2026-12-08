@@ -31,4 +31,34 @@ describe("Markdown", () => {
     const link = container.querySelector("a");
     expect(link?.getAttribute("href")).toBeFalsy();
   });
+
+  it("mientras se revela, las palabras nuevas entran y las asentadas no", () => {
+    const { container } = render(
+      <Markdown shown={14} settled={5}>
+        {"Hola che, todo bien por acá"}
+      </Markdown>,
+    );
+    expect(container.textContent).toBe("Hola che, todo");
+    const entering = [...container.querySelectorAll(".ynara-word")].map((w) => w.textContent);
+    expect(entering).toEqual(["che,", "todo"]);
+  });
+
+  it("una negrita a medio llegar se dibuja cerrada, nunca con asteriscos", () => {
+    const { container } = render(
+      <Markdown shown={14} settled={14}>
+        {"Quedan **tres tareas** hoy"}
+      </Markdown>,
+    );
+    expect(container.textContent).toBe("Quedan tres");
+    expect(container.querySelector("strong")?.textContent).toBe("tres");
+  });
+
+  it("entera, se dibuja plana: sin spans de palabras", () => {
+    const { container } = render(
+      <Markdown shown={9} settled={9}>
+        {"Hola che."}
+      </Markdown>,
+    );
+    expect(container.querySelector("span")).toBeNull();
+  });
 });

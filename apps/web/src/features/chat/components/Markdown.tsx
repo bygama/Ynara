@@ -1,7 +1,12 @@
 "use client";
 
+import { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import { closeOpenMarkdown } from "../closeOpenMarkdown";
+
+/** La clase de una palabra que está entrando (`motion.css`). */
+const WORD_CLASS = "ynara-word";
 
 const ALLOWED_TAGS = [
   "a",
@@ -19,6 +24,7 @@ const ALLOWED_TAGS = [
   "ol",
   "p",
   "pre",
+  "span",
   "strong",
   "ul",
 ];
@@ -26,7 +32,9 @@ const ALLOWED_TAGS = [
 /**
  * Schema acotado para `rehype-sanitize`: permite únicamente el subset de texto
  * enriquecido y enlaces HTTP(S)/mailto que emite el asistente, excluyendo
- * elementos embebidos o multimedia (`img`, `iframe`, `svg`, etc.).
+ * elementos embebidos o multimedia (`img`, `iframe`, `svg`, etc.). El `span`
+ * solo pasa con la clase de la palabra que entra (`ynara-word`), la única que
+ * agrega el revelado.
  */
 export const CHAT_MARKDOWN_SCHEMA = {
   ...defaultSchema,
@@ -34,6 +42,7 @@ export const CHAT_MARKDOWN_SCHEMA = {
   attributes: {
     a: ["href"],
     code: ["className"],
+    span: [["className", WORD_CLASS]],
   },
   protocols: {
     href: ["http", "https", "mailto"],
@@ -42,14 +51,85 @@ export const CHAT_MARKDOWN_SCHEMA = {
 
 const DISALLOWED_ELEMENTS = ["img", "picture", "source", "iframe", "video", "audio", "svg"];
 
-type Props = {
-  children: string;
+/** Lo mínimo de un nodo de mdast que lee el plugin de las palabras. */
+type MdNode = {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+  position?: { start: { offset?: number } };
+  data?: { hName?: string; hProperties?: Record<string, unknown> };
 };
 
-export function Markdown({ children }: Props) {
+/** Nodos cuyas palabras nunca se separan: el código se dibuja como se escribió y un enlace entra entero. */
+const WHOLE = new Set(["link", "inlineCode", "code"]);
+
+/**
+ * Cada palabra del texto que se está revelando en su propio span (el plugin
+ * `animate` de Streamdown, Apache-2.0 © Vercel, vía el `conPalabras` de Orbe).
+ * Cada palabra es un span desde que se muestra hasta que el texto se asienta,
+ * así las keys de react-markdown —por etiqueta y posición entre hermanos— no se
+ * corren a medida que las palabras se asientan y nada se vuelve a montar; solo
+ * la palabra que EMPIEZA en `from` o después —lo que se mostraba hace 250 ms—
+ * lleva `ynara-word` y entra con su fundido. La puntuación después de un
+ * espacio va con la palabra de antes.
+ */
+function withWords(from: number) {
+  const walk = (node: MdNode): void => {
+    if (node.children === undefined || WHOLE.has(node.type)) return;
+    node.children = node.children.flatMap((child): MdNode[] => {
+      const start = child.position?.start.offset;
+      if (child.type !== "text" || child.value === undefined || start === undefined) {
+        walk(child);
+        return [child];
+      }
+      let cursor = start;
+      return child.value
+        .split(/(\s+(?![.,;:!?)»”]))/)
+        .filter((piece) => piece !== "")
+        .map((piece): MdNode => {
+          const at = cursor;
+          cursor += piece.length;
+          if (/^\s+$/.test(piece)) return { type: "text", value: piece };
+          return {
+            type: "word",
+            data: { hName: "span", hProperties: at >= from ? { className: [WORD_CLASS] } : {} },
+            children: [{ type: "text", value: piece }],
+          };
+        });
+    });
+  };
+  return () => walk;
+}
+
+type Props = {
+  children: string;
+  /** Hasta dónde se muestra el texto mientras se revela; todo si no viene. */
+  shown?: number;
+  /** Lo que se mostraba hace 250 ms: las palabras de ahí en adelante entran. */
+  settled?: number;
+};
+
+/**
+ * El texto de una respuesta. Mientras se revela (`shown` y `settled` del
+ * ritmo del turno), el pedazo visible se dibuja con lo abierto cerrado
+ * (`closeOpenMarkdown`) y entero —una respuesta asentada se ve igual que una
+ * terminada—, sus palabras en spans estables y las posteriores a `settled`
+ * entrando. Sin ninguno de los dos —terminado o redibujado—, entero y plano.
+ */
+export function Markdown({ children, shown, settled }: Props) {
+  const visible =
+    shown === undefined || shown >= children.length
+      ? children
+      : closeOpenMarkdown(children.slice(0, shown));
+  const from = settled ?? visible.length;
+  // Las palabras guardan sus spans mientras el texto sigue llegando, así una
+  // pausa no las vuelve a envolver; se desenvuelven una vez, al estar entero.
+  const words = from < visible.length || (shown !== undefined && shown < children.length);
+  const remarkPlugins = useMemo(() => (words ? [withWords(from)] : []), [words, from]);
   return (
     <div className="chat-markdown flex flex-col gap-2">
       <ReactMarkdown
+        remarkPlugins={remarkPlugins}
         rehypePlugins={[[rehypeSanitize, CHAT_MARKDOWN_SCHEMA]]}
         disallowedElements={DISALLOWED_ELEMENTS}
         components={{
@@ -76,7 +156,7 @@ export function Markdown({ children }: Props) {
           ),
         }}
       >
-        {children}
+        {visible}
       </ReactMarkdown>
     </div>
   );
