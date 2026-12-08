@@ -50,6 +50,11 @@ type Props = {
   onEdit?: (messageId: string, text: string) => void;
   /** Abrir la edición de una pregunta desde el teclado (↑ en el campo vacío). */
   editRequest?: EditRequest | null;
+  /**
+   * Abre la hoja de modos desde el modo de una respuesta en «Automático»
+   * (ADR-035). Sin esto (flag apagado), las respuestas no dicen su modo.
+   */
+  onModeClick?: () => void;
 };
 
 /** Un pedido de editar una pregunta; `nonce` cambia en cada pedido. */
@@ -100,6 +105,7 @@ export function MessageList({
   onContinue,
   onEdit,
   editRequest = null,
+  onModeClick,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
 
@@ -121,6 +127,15 @@ export function MessageList({
   const latestAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
   // La última pregunta: en táctil, sus acciones se ven sin toque largo.
   const latestUserId = messages.findLast((m) => m.role === "user")?.id;
+  // Las respuestas en «Automático» donde el modo cambió respecto de la
+  // anterior: ahí el modo se ve siempre; en las demás, espera como «Copiar».
+  const modeChanged = new Set<string>();
+  let previousMode: ModeId | undefined;
+  for (const m of messages) {
+    if (m.role !== "assistant" || !m.mode) continue;
+    if (m.auto && m.mode !== previousMode) modeChanged.add(m.id);
+    previousMode = m.mode;
+  }
 
   const streamingFromStore = messages.some((m) => m.status === "streaming");
   // Combinamos el flag externo (hook) con el interno (store) para mayor robustez.
@@ -244,6 +259,8 @@ export function MessageList({
               }
               blockedReason={blockedReason}
               editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
+              onModeClick={message.auto ? onModeClick : undefined}
+              modeQuiet={message.id !== latestAssistantId && !modeChanged.has(message.id)}
             />
           ))}
         </div>

@@ -1,14 +1,18 @@
 "use client";
 
+import { chatTurnTarget, displayMode } from "@ynara/core/features/chat";
+import { AUTO_MODE, CHAT_SESSION_ENDED_CODE, type Mode } from "@ynara/shared-schemas";
 import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
+import { ModeSheet } from "@/components/ui/ModeSheet";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { VoiceError } from "@/lib/voice";
+import { useAutoModeEnabled, useNewChatMode } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { withQuote } from "../quote";
 import { spokenReply } from "../spokenReply";
-import { useChatStore } from "../store";
-import { turnsToDrop } from "../turnsToDrop";
+import { type ChatUiMessage, useChatStore } from "../store";
+import { resendPlan } from "../turnsToDrop";
 import { useChatShortcuts } from "../useChatShortcuts";
 import { useChatStream } from "../useChatStream";
 import { useStartChat } from "../useStartChat";
@@ -55,6 +59,12 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const appendUserMessage = useChatStore((s) => s.appendUserMessage);
   const setMessageStatus = useChatStore((s) => s.setMessageStatus);
   const rewindToUserMessage = useChatStore((s) => s.rewindToUserMessage);
+  const setSessionMode = useChatStore((s) => s.setSessionMode);
+  const undoRewind = useChatStore((s) => s.undoRewind);
+  // «Automático» (ADR-035): con el flag prendido, el modo se cambia en la misma
+  // conversación (cabecera y modo de cada respuesta abren la misma hoja).
+  const autoEnabled = useAutoModeEnabled();
+  const [modesOpen, setModesOpen] = useState(false);
   // El pasaje citado con «Citar», que sale con el próximo mensaje.
   const [quote, setQuote] = useState<string | null>(null);
   // La hoja de atajos, el aviso de copiar y el pedido de editar con ↑.
@@ -62,6 +72,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [editRequest, setEditRequest] = useState<EditRequest | null>(null);
   const startChat = useStartChat();
+  const newChatMode = useNewChatMode();
   const activeMode = useActiveMode();
 
   // Un solo stream en vuelo a la vez: el composer queda `busy` mientras
@@ -102,10 +113,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       // la toma). La toma no se pierde en silencio: se avisa.
       if (!session || stream.isStreaming) throw new VoiceError("voice_not_sent", VOICE_NOT_SENT);
       const userMessageId = appendUserMessage(sessionId, text);
-      const outcome = await stream.send(
-        { text, mode: session.mode, session_id: getBackendSessionId(sessionId) },
-        userMessageId,
-      );
+      const outcome = await stream.send({ text, ...turnTarget() }, userMessageId);
       if (!outcome.started) {
         // Dos envíos en el mismo tick: el mensaje queda en error (con su
         // "Reintentar") en vez de colgado en "sending".
@@ -138,7 +146,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       setShortcutsOpen(true);
     },
     new: () => {
-      startChat(activeMode);
+      startChat(newChatMode);
     },
     copy: () => {
       const answer = (messages ?? []).findLast(
@@ -163,21 +171,45 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   if (!session) return null;
 
   /**
+   * Con qué modo y qué `session_id` sale el turno (`chatTurnTarget`). `mode`
+   * fija el modo (repetir, editar, seguir): nunca sale en «Automático».
+   */
+  function turnTarget(mode?: Mode) {
+    if (!session) throw new Error("ChatScreen sin sesión");
+    return chatTurnTarget(session, getBackendSessionId(sessionId), { autoEnabled, mode });
+  }
+
+  /**
    * Manda el turno. Si el stream no arrancó (otro envío ganó en el mismo tick),
    * el mensaje queda en error, con su "Reintentar", en vez de colgado en "sending".
    *
-   * `_dropLastTurns`: cuántos turnos guardados tiene que olvidar el backend
-   * antes de responder (repetir y editar, ver `turnsToDrop`). Todavía no viaja:
-   * el schema del backend rechaza campos desconocidos (422) hasta que acepte
-   * `drop_last_turns`. Ese día se suma al pedido:
-   * `...(_dropLastTurns > 0 ? { drop_last_turns: _dropLastTurns } : {})`.
+   * `mode`: el modo fijo del turno (ver `turnTarget`). `drop`: cuántos turnos
+   * guardados olvida el backend antes de responder (`drop_last_turns`, repetir
+   * y editar); solo viaja si el turno va a la sesión del backend que los tiene.
+   * `previous`: el hilo antes de descartar; si el backend contesta que esa
+   * sesión ya cerró (409 `session_ended`), vuelve entero y la pregunta queda al
+   * final para mandarla como mensaje nuevo, sin abrir otra sesión a escondidas.
    */
-  const sendTurn = (text: string, messageId: string, _dropLastTurns = 0) => {
-    void stream
-      .send({ text, mode: session.mode, session_id: getBackendSessionId(sessionId) }, messageId)
-      .then((outcome) => {
-        if (!outcome.started) setMessageStatus(sessionId, messageId, "error");
-      });
+  const sendTurn = (
+    text: string,
+    messageId: string,
+    opts: { mode?: Mode; drop?: number; previous?: ChatUiMessage[] } = {},
+  ) => {
+    const target = turnTarget(opts.mode);
+    const drop = opts.drop ?? 0;
+    const req = { text, ...target, ...(drop > 0 ? { drop_last_turns: drop } : {}) };
+    void stream.send(req, messageId).then((outcome) => {
+      if (!outcome.started) {
+        setMessageStatus(sessionId, messageId, "error");
+        return;
+      }
+      const sentMessage = useChatStore
+        .getState()
+        .messages[sessionId]?.find((m) => m.id === messageId);
+      if (opts.previous && sentMessage?.errorCode === CHAT_SESSION_ENDED_CODE) {
+        undoRewind(sessionId, opts.previous, text, CHAT_SESSION_ENDED_CODE);
+      }
+    });
   };
 
   const handleSend = (text: string) => {
@@ -199,16 +231,32 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * hilo local) y la manda otra vez, con `text` si se editó. Mismos guards que
    * el reintento: nada con otro envío ni con una toma de voz en curso.
    *
-   * El backend arma el historial del modelo con los turnos que guardó de la
-   * sesión: hasta que acepte `drop_last_turns`, lo descartado acá todavía le
-   * llega al modelo. La cuenta se hace antes de descartar.
+   * Sale en el modo en que se dio la respuesta que se reemplaza (o en el de la
+   * conversación), nunca en «Automático», y le pide al backend que olvide los
+   * turnos reemplazados (`resendPlan`, contados antes de descartar). Si esos
+   * turnos quedaron en más de una sesión del backend (una edición que cruza un
+   * cambio de modo), olvidar en una sola contaría mal: la pregunta editada sale
+   * como mensaje nuevo, al final, y el hilo queda como estaba.
    */
   const resendFrom = (messageId: string, text?: string) => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
-    const drop = turnsToDrop(messages ?? [], messageId);
+    const list = messages ?? [];
+    const backendId = getBackendSessionId(sessionId);
+    const plan = resendPlan(list, messageId, backendId);
+    if (plan.kind === "append") {
+      const question = text ?? list.find((m) => m.id === messageId)?.text;
+      if (question) sendTurn(question, appendUserMessage(sessionId, question));
+      return;
+    }
+    const mode = plan.mode ?? session.mode;
+    // Olvidar solo en la sesión que tiene esos turnos: si el turno sale sin
+    // `session_id` (otro modo que el de la sesión), no hay nada que olvidar ahí.
+    const sameSession = backendId !== null && turnTarget(mode).session_id === backendId;
     const sent = rewindToUserMessage(sessionId, messageId, text);
-    if (sent !== null) sendTurn(sent, messageId, drop);
+    if (sent !== null) {
+      sendTurn(sent, messageId, { mode, drop: sameSession ? plan.drop : 0, previous: list });
+    }
   };
 
   /** «Repetir»: la pregunta de la última respuesta, otra vez, en el mismo modo. */
@@ -219,11 +267,17 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (question) resendFrom(question.id);
   };
 
-  /** «Seguir»: un turno nuevo que le pide seguir la respuesta cortada. */
+  /**
+   * «Seguir»: un turno nuevo que le pide seguir la respuesta cortada, en el
+   * modo de esa respuesta (en «Automático» otro modo empezaría sin ella).
+   */
   const handleContinue = () => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
-    sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT));
+    const cut = (messages ?? []).findLast((m) => m.role === "assistant");
+    sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), {
+      mode: cut?.mode ?? session.mode,
+    });
   };
 
   /** «Citar»: el pasaje va al chip del campo y el foco, al campo. */
@@ -240,6 +294,13 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (!question) return;
     setEditRequest((prev) => ({ messageId: question.id, nonce: (prev?.nonce ?? 0) + 1 }));
   };
+
+  // El modo con que se ve: el elegido para los próximos mensajes. En
+  // «Automático», el modo activo de la app, fijo: el fondo, el orbe y el campo
+  // no cambian con cada respuesta (una de Bienestar no tiñe la pantalla); el
+  // modo de cada respuesta lo dice su pie.
+  const inAuto = autoEnabled && session.requestMode === AUTO_MODE;
+  const tint = inAuto ? activeMode : displayMode(session);
 
   const handleRetry = (messageId: string) => {
     // No-op si ya hay un stream en vuelo: `stream.send` lo ignoraría por el guard
@@ -266,15 +327,20 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       {/* Fondo vivo de Hablar (constellation, DESIGN.md §2.2), teñido por el
           modo de ESTA sesión — acá el modo preciso no es el global del
           onboarding sino el que el usuario eligió para la conversación. */}
-      <LivingField variant="constellation" modeId={session.mode} />
+      <LivingField variant="constellation" modeId={tint} />
       {/* A todo el ancho: cabecera, hilo y composer ocupan el área entera (el
           scroll anda sobre los márgenes) y cada uno centra su contenido en la
           columna del chat (`--col-chat`). */}
       <div className="flex h-full w-full flex-col">
-        <ChatHeader mode={session.mode} thinking={stream.isStreaming} />
+        <ChatHeader
+          mode={tint}
+          thinking={stream.isStreaming}
+          requestMode={autoEnabled ? (session.requestMode ?? session.mode) : session.mode}
+          onOpenModes={autoEnabled ? () => setModesOpen(true) : undefined}
+        />
         <MessageList
           messages={messages ?? []}
-          mode={session.mode}
+          mode={tint}
           onRetry={handleRetry}
           isStreaming={stream.isStreaming}
           onSend={handleSend}
@@ -283,6 +349,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           onContinue={handleContinue}
           onEdit={(messageId, text) => resendFrom(messageId, text)}
           editRequest={editRequest}
+          onModeClick={autoEnabled ? () => setModesOpen(true) : undefined}
         />
         <QuoteAction onQuote={handleQuote} />
         {/* `shrink-0`: el composer guarda su alto desde el primer frame; lo que
@@ -297,7 +364,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
               onSend={handleSend}
               busy={stream.isStreaming}
               onStop={stream.cancel}
-              mode={session.mode}
+              mode={tint}
+              auto={inAuto}
               initialText={initialText}
               showNotice={(messages ?? []).length === 0}
               voice={{ state: voice.state, supported: voice.supported, onPress: voice.press }}
@@ -308,6 +376,15 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
         </div>
       </div>
       <ShortcutsSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {autoEnabled ? (
+        <ModeSheet
+          open={modesOpen}
+          onClose={() => setModesOpen(false)}
+          current={session.requestMode ?? session.mode}
+          onAfterPick={(next) => setSessionMode(sessionId, next)}
+          conversationOnly
+        />
+      ) : null}
     </div>
   );
 }

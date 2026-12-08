@@ -17,6 +17,7 @@ import { memoryHandlers } from "@/features/memory/mocks";
 import { profileHandlers } from "@/features/profile/mocks";
 import { todayHandlers } from "@/features/today/mocks";
 import { env } from "./env";
+import { AVAILABLE_MODES } from "./modes";
 
 // `mode: "auto"` (ADR-035): el mock no clasifica; responde Vida, el modo por
 // defecto del backend cuando no hay pista ni respuesta del clasificador.
@@ -206,6 +207,21 @@ export const handlers = [
       updated_at: now,
     });
   }),
+
+  // GET /v1/modes (sin auth). `auto_mode_enabled` como el backend por defecto
+  // (ADR-035 D7, apagado): el mock no ofrece «Automático».
+  http.get(apiUrl("/v1/modes"), () =>
+    HttpResponse.json({
+      modes: AVAILABLE_MODES.map((id) => ({
+        id,
+        model: isAgentMode(id) ? "agente" : "conversacional",
+        memory_layers: [],
+        tools_enabled: [],
+        tone: "",
+      })),
+      auto_mode_enabled: false,
+    }),
+  ),
 
   // POST /v1/chat (no-streaming). El streaming va aparte en /v1/chat/stream (W3).
   // Respuesta canned por modo; `actions` solo en los modos del alias agente

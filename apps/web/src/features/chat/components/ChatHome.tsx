@@ -5,10 +5,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
-import { MODE_BY_ID } from "@/components/ui/modes";
+import { AUTO_MODE_LABEL, MODE_BY_ID } from "@/components/ui/modes";
+import { useNewChatMode } from "@/features/chat/autoMode";
 import { NEW_CONVERSATION_ATTRIBUTE } from "@/features/chat/useConversationActions";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveMode } from "@/hooks/useActiveMode";
+import { cn } from "@/lib/cn";
 import { SessionsList } from "./SessionsList";
 
 /**
@@ -16,15 +18,19 @@ import { SessionsList } from "./SessionsList";
  * una nueva. La nueva conversación arranca en el **modo activo** de un toque —
  * sin muro de "elegí un modo" (esa fricción se sacó). El modo se cambia con el
  * chip, que abre el `ModeSheet` compartido (fija el modo global). Una sesión =
- * un modo, así que la sesión nace en el modo activo del momento.
+ * un modo, así que la sesión nace en el modo activo del momento. Con
+ * «Automático» (ADR-035) arranca en él, salvo que la persona haya elegido un modo.
  */
 export function ChatHome() {
   const startChat = useStartChat();
   const activeMode = useActiveMode();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const newChatMode = useNewChatMode();
+  const auto = newChatMode === "auto";
   const mode = MODE_BY_ID[activeMode];
+  const modeLabel = auto ? AUTO_MODE_LABEL : mode.label;
 
-  const startNew = () => startChat(activeMode);
+  const startNew = () => startChat(newChatMode);
 
   return (
     <div className="relative isolate flex min-h-full flex-col">
@@ -63,23 +69,26 @@ export function ChatHome() {
             type="button"
             onClick={() => setSheetOpen(true)}
             aria-haspopup="dialog"
-            aria-label={`Modo ${mode.label}. Cambiar de modo`}
+            aria-label={`Modo ${modeLabel}. Cambiar de modo`}
             className="inline-flex items-center justify-center gap-2 self-center rounded-[var(--radius-pill)] px-3 py-1.5 text-body-sm transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-bg-soft)]"
           >
             <span
               aria-hidden
-              className="h-2 w-2 shrink-0 rounded-[var(--radius-pill)]"
-              style={{ backgroundColor: mode.markVar }}
+              className={cn(
+                "h-2 w-2 shrink-0 rounded-[var(--radius-pill)]",
+                auto && "border border-[var(--color-ink)]",
+              )}
+              style={auto ? undefined : { backgroundColor: mode.markVar }}
             />
             <span className="text-[var(--color-ink-soft)]">
-              Modo · <span className="font-semibold text-[var(--color-ink)]">{mode.label}</span> ·
+              Modo · <span className="font-semibold text-[var(--color-ink)]">{modeLabel}</span> ·
               cambiar
             </span>
           </button>
         </section>
       </div>
 
-      <ModeSheet open={sheetOpen} onClose={() => setSheetOpen(false)} current={activeMode} />
+      <ModeSheet open={sheetOpen} onClose={() => setSheetOpen(false)} current={newChatMode} />
     </div>
   );
 }

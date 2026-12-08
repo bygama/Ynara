@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useActiveModeStore } from "@/stores/mode";
+import { useAutoModeStore } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
@@ -478,5 +480,236 @@ describe("ChatScreen — atajos de teclado", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox", { name: "Editá tu pregunta" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Escribí tu mensaje")).toHaveFocus());
+  });
+});
+
+describe("ChatScreen — modo automático (ADR-035)", () => {
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+  });
+
+  beforeEach(() => {
+    useActiveModeStore.getState().reset();
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+  });
+
+  afterEach(() => {
+    useAutoModeStore.setState({ enabled: false });
+  });
+
+  /** Un intercambio entero, guardado en la sesión `b-<mode>` del backend. */
+  function exchange(id: string, question: string, mode: "bienestar" | "estudio") {
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(id, question);
+    const a = store.startAssistantStream(id, q);
+    store.appendStreamDelta(id, a, `Respuesta a ${question}`);
+    store.finishAssistantStream(id, a, {
+      finishReason: "stop",
+      mode,
+      backendSessionId: `b-${mode}`,
+    });
+    useBackendSessionStore.getState().setBackendSessionId(id, `b-${mode}`);
+    return q;
+  }
+
+  /** Una conversación en «Automático» con una respuesta que Ynara dio en `mode`. */
+  function seedAuto(mode: "bienestar" | "estudio" = "bienestar") {
+    const id = useChatStore.getState().createSession("vida", { auto: true });
+    const q1 = exchange(id, "hoy no puedo más", mode);
+    return { id, q1 };
+  }
+
+  function threadOf(id: string) {
+    return (useChatStore.getState().messages[id] ?? []).map((m) => m.text);
+  }
+
+  function send(text: string) {
+    const field = screen.getByLabelText("Escribí tu mensaje");
+    fireEvent.change(field, { target: { value: text } });
+    fireEvent.keyDown(field, { key: "Enter" });
+  }
+
+  it("con el flag prendido, un mensaje nuevo sale en auto con la sesión del backend", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto();
+    render(<ChatScreen sessionId={id} />);
+
+    send("¿y mañana?");
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      { text: "¿y mañana?", mode: "auto", session_id: "b-bienestar" },
+      expect.any(String),
+    );
+  });
+
+  it("con el flag apagado sale en el modo de la última respuesta y no muestra el modo", () => {
+    const { id } = seedAuto();
+    render(<ChatScreen sessionId={id} />);
+
+    expect(screen.queryByRole("button", { name: /respondí en/i })).not.toBeInTheDocument();
+    send("¿y mañana?");
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      { text: "¿y mañana?", mode: "bienestar", session_id: "b-bienestar" },
+      expect.any(String),
+    );
+  });
+
+  it("«Repetir» y editar salen en el modo de la respuesta, nunca en auto", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id, q1 } = seedAuto();
+    const { unmount } = render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Repetir" }));
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      {
+        text: "hoy no puedo más",
+        mode: "bienestar",
+        session_id: "b-bienestar",
+        drop_last_turns: 1,
+      },
+      q1,
+    );
+    unmount();
+
+    const second = seedAuto("estudio");
+    render(<ChatScreen sessionId={second.id} />);
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const field = screen.getByRole("textbox", { name: "Editá tu pregunta" });
+    fireEvent.change(field, { target: { value: "explicame derivadas" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      {
+        text: "explicame derivadas",
+        mode: "estudio",
+        session_id: "b-estudio",
+        drop_last_turns: 1,
+      },
+      second.q1,
+    );
+  });
+
+  it("una edición que cruza un cambio de sesión sale como mensaje nuevo, sin olvidar", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto("bienestar");
+    exchange(id, "explicame derivadas", "estudio");
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Editar" })[0] as HTMLElement);
+    const field = screen.getByRole("textbox", { name: "Editá tu pregunta" });
+    fireEvent.change(field, { target: { value: "hoy estoy mejor" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      { text: "hoy estoy mejor", mode: "auto", session_id: "b-estudio" },
+      expect.any(String),
+    );
+    expect(threadOf(id)).toEqual([
+      "hoy no puedo más",
+      "Respuesta a hoy no puedo más",
+      "explicame derivadas",
+      "Respuesta a explicame derivadas",
+      "hoy estoy mejor",
+    ]);
+  });
+
+  it("si la sesión ya cerró (409 session_ended), vuelve el hilo y ofrece mandarla como nueva", async () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto("bienestar");
+    streamMock.send = vi.fn(async (_body, userMessageId: string): Promise<ChatStreamOutcome> => {
+      const store = useChatStore.getState();
+      const assistantId = store.startAssistantStream(id, userMessageId);
+      store.failAssistantStream(id, assistantId, "session_ended");
+      return { started: true, finishReason: null };
+    });
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const field = screen.getByRole("textbox", { name: "Editá tu pregunta" });
+    fireEvent.change(field, { target: { value: "hoy estoy mejor" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    // El hilo de antes vuelve entero y la pregunta editada queda al final, con su texto.
+    await waitFor(() =>
+      expect(threadOf(id)).toEqual([
+        "hoy no puedo más",
+        "Respuesta a hoy no puedo más",
+        "hoy estoy mejor",
+      ]),
+    );
+    expect(
+      screen.getByText("Esta conversación ya cerró. Mandalo como mensaje nuevo."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // «Mandar» la manda como mensaje nuevo: sin olvidar turnos.
+    fireEvent.click(screen.getByRole("button", { name: "Mandar" }));
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      { text: "hoy estoy mejor", mode: "auto", session_id: "b-bienestar" },
+      expect.any(String),
+    );
+  });
+
+  it("la respuesta dice su modo; tocarlo cambia el modo de los próximos mensajes", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto();
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Respondí en Bienestar. Elegir el modo de lo que sigue" }),
+    );
+    fireEvent.click(screen.getByText("Estudio", { exact: true }).closest("button") as HTMLElement);
+
+    // Sigue siendo la misma conversación: no se navega a otra.
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(Object.keys(useChatStore.getState().sessions)).toEqual([sessionId, id]);
+    send("¿qué es una integral?");
+    // Otro modo que el de la sesión del backend: sale sin session_id (sin 409).
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      { text: "¿qué es una integral?", mode: "estudio", session_id: null },
+      expect.any(String),
+    );
+  });
+
+  it("la cabecera dice «Automático» y abre la misma hoja, sin arrancar otra conversación", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto();
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Modo Automático. Cambiar de modo" }));
+    fireEvent.click(screen.getByText("Vida", { exact: true }).closest("button") as HTMLElement);
+
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(useChatStore.getState().sessions[id]?.requestMode).toBe("vida");
+    // Corregir el modo de una conversación no cambia con qué arrancan las nuevas.
+    expect(useActiveModeStore.getState()).toMatchObject({ mode: null, auto: true });
+  });
+
+  it("el modo se ve en la última respuesta y donde cambió; si se repite, espera", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto("bienestar");
+    const store = useChatStore.getState();
+    for (const mode of ["bienestar", "estudio"] as const) {
+      const q = store.appendUserMessage(id, "otra");
+      const a = store.startAssistantStream(id, q);
+      store.appendStreamDelta(id, a, "Dale.");
+      store.finishAssistantStream(id, a, { finishReason: "stop", mode });
+    }
+    render(<ChatScreen sessionId={id} />);
+
+    const chips = screen.getAllByRole("button", { name: /^Respondí en/ });
+    expect(chips.map((c) => c.getAttribute("aria-label")?.split(".")[0])).toEqual([
+      "Respondí en Bienestar",
+      "Respondí en Bienestar",
+      "Respondí en Estudio",
+    ]);
+    expect(chips.map((c) => c.className.includes("opacity-0"))).toEqual([false, true, false]);
   });
 });

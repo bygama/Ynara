@@ -2,6 +2,7 @@
 
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { AutoModeFlag } from "@/features/chat/autoMode";
 import { watchInstall } from "@/features/install/installStore";
 // Side-effect import: corre `configureApi` (instala baseUrl + getToken del cliente
 // HTTP de @ynara/core) en TODA ruta, ANTES de cualquier request. Sin esto, una ruta
@@ -135,7 +136,12 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={client}>
       <A11yApplier />
       <ThemeApplier />
-      {mocksReady ? children : null}
+      {mocksReady ? (
+        <>
+          <AutoModeFlag />
+          {children}
+        </>
+      ) : null}
     </QueryClientProvider>
   );
 }

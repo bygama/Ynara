@@ -1,5 +1,6 @@
 "use client";
 
+import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import { COPY_LABEL, useCopy } from "../useCopy";
 import { QUIET_UNTIL_TURN, SHOWN_ON_TOUCH, TEXT_ACTION } from "./textAction";
@@ -24,6 +25,18 @@ type Props = {
   onContinue?: (() => void) | undefined;
   /** Hay otro envío o una toma de voz en curso: repetir o seguir ahora la pisaría. */
   actionsDisabled?: boolean;
+  /**
+   * El modo que eligió Ynara para esta respuesta (conversación en
+   * «Automático», ADR-035). Va primero en la fila, siempre a la vista.
+   */
+  answeredIn?: ModeId | undefined;
+  /** Abre la hoja para cambiar el modo de los próximos mensajes. */
+  onModeClick?: (() => void) | undefined;
+  /**
+   * El modo es el mismo que el de la respuesta anterior y esta no es la
+   * última: no se dibuja en reposo, como «Copiar» (aparece al pasar o enfocar).
+   */
+  modeQuiet?: boolean;
 };
 
 /**
@@ -35,6 +48,13 @@ type Props = {
  * Mientras el turno llega, la fila ya ocupa su alto, invisible e inerte: al
  * cerrar el stream no empuja nada. En las respuestas viejas los botones no se
  * dibujan en reposo y aparecen al pasar o enfocar el turno; sin hover, siempre.
+ *
+ * En «Automático» la fila arranca con el modo que eligió Ynara: nodo hueco
+ * (lo infirió Ynara, nadie lo confirmó) y nombre, en tinta suave. Se ve en la
+ * última respuesta y donde el modo cambió; en las demás espera, como «Copiar».
+ * Tocarlo abre la hoja de modos. Una respuesta de Bienestar se ve igual que
+ * cualquier otra. Con «Respuesta cortada» o «cancelada» queda solo el nodo, así
+ * la fila entra en una línea a 320 px.
  */
 export function AnswerFooter({
   text,
@@ -45,8 +65,12 @@ export function AnswerFooter({
   onRegenerate,
   onContinue,
   actionsDisabled = false,
+  answeredIn,
+  onModeClick,
+  modeQuiet = false,
 }: Props) {
   const { copy, onCopy } = useCopy(text);
+  const mode = answeredIn ? MODE_BY_ID[answeredIn] : undefined;
 
   return (
     <div
@@ -57,6 +81,22 @@ export function AnswerFooter({
         streaming && "invisible",
       )}
     >
+      {mode && onModeClick ? (
+        <button
+          type="button"
+          onClick={onModeClick}
+          aria-haspopup="dialog"
+          aria-label={`Respondí en ${mode.label}. Elegir el modo de lo que sigue`}
+          className={cn(TEXT_ACTION, "gap-2", modeQuiet && QUIET_UNTIL_TURN)}
+        >
+          <span
+            aria-hidden
+            className="h-2 w-2 shrink-0 rounded-[var(--radius-pill)] border"
+            style={{ borderColor: mode.markVar }}
+          />
+          {canceled || cut ? null : mode.label}
+        </button>
+      ) : null}
       <span className={cn("inline-flex", !latest && cn(QUIET_UNTIL_TURN, SHOWN_ON_TOUCH))}>
         <button
           type="button"

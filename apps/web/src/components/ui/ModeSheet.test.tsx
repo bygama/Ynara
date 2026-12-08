@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAutoModeStore } from "@/features/chat/autoMode";
 import { useActiveModeStore } from "@/stores/mode";
 import { ModeSheet } from "./ModeSheet";
 
@@ -15,6 +16,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   useActiveModeStore.getState().reset();
+  useAutoModeStore.setState({ enabled: false });
 });
 
 const clickMode = (label: string) => {
@@ -59,5 +61,28 @@ describe("ModeSheet", () => {
   it("no renderiza el contenido cuando está cerrado", () => {
     render(<ModeSheet open={false} onClose={() => {}} current="estudio" />);
     expect(screen.queryByText(/elegí cómo te acompaño/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("ModeSheet — «Automático» (ADR-035)", () => {
+  it("con el flag prendido va primero y se marca como actual", () => {
+    useAutoModeStore.setState({ enabled: true });
+    render(<ModeSheet open onClose={() => {}} current="auto" />);
+    const modeButtons = screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-label") !== "Cerrar");
+    expect(modeButtons).toHaveLength(6);
+    expect(modeButtons[0]).toHaveTextContent("Automático");
+    expect(modeButtons[0]).toHaveAttribute("aria-current", "true");
+  });
+
+  it("elegirlo prende «Automático» sin tocar el modo que tiñe la app", () => {
+    useAutoModeStore.setState({ enabled: true });
+    useActiveModeStore.getState().setMode("vida");
+    const onAfterPick = vi.fn();
+    render(<ModeSheet open onClose={() => {}} current="vida" onAfterPick={onAfterPick} />);
+    clickMode("Automático");
+    expect(useActiveModeStore.getState()).toMatchObject({ mode: "vida", auto: true });
+    expect(onAfterPick).toHaveBeenCalledWith("auto");
   });
 });

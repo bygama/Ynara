@@ -58,6 +58,8 @@ type Props = {
   busy: boolean;
   /** Modo de la sesión: elige el placeholder. */
   mode: ModeId;
+  /** La conversación está en «Automático»: el campo no anticipa un modo. */
+  auto?: boolean;
   /** Cancela el stream en curso. Si se pasa, el botón muta a "Detener" con `busy`. */
   onStop?: () => void;
   /** Prefill desde una recomendación de la home (W5). */
@@ -95,12 +97,16 @@ const PLACEHOLDER: Record<ModeId, string> = {
   memoria: "¿Qué querés recordar?",
 };
 
+/** En «Automático» (ADR-035) el campo no anticipa un modo. */
+const AUTO_PLACEHOLDER = "¿Qué tenés en mente?";
+
 export const AI_NOTICE = "Ynara responde con IA y se puede equivocar.";
 
 export function ChatComposer({
   onSend,
   busy,
   mode,
+  auto = false,
   onStop,
   initialText = "",
   showNotice = false,
@@ -212,7 +218,7 @@ export function ChatComposer({
           enterKeyHint="send"
           aria-label="Escribí tu mensaje"
           aria-keyshortcuts="/"
-          placeholder={PLACEHOLDER[mode]}
+          placeholder={auto ? AUTO_PLACEHOLDER : PLACEHOLDER[mode]}
           // El anillo global (`:focus-visible`, fuera de capa) le gana a las
           // utilities; inline se apaga solo acá. El contorno transparente
           // global queda, y en colores forzados se ve.
