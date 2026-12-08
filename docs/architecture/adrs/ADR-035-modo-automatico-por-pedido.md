@@ -2,11 +2,12 @@
 
 ## Estado
 
-Aceptado — enmendado por [ADR-038](./ADR-038-automatico-sigue-el-hilo.md) (D3 y D5) (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, prendida por defecto desde la nota de D7.
+Aceptado — enmendado por [ADR-038](./ADR-038-automatico-sigue-el-hilo.md) en D3 y D5 de ADR-035 (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, prendida por defecto desde la nota de D7.
 
-> Nota: ADR-038 hace que, con `auto`, una conversación que tuvo una crisis siga en
-> Bienestar hasta terminar (D3), y que un cambio de modo lleve los últimos 3 intercambios
-> de la sesión anterior, salvo desde o hacia Bienestar (D5).
+> Nota: ADR-038 cambia D3 y D5 de ADR-035. Con `auto`, una conversación abierta que tuvo
+> una respuesta a una crisis sigue en su modo hasta terminar (D3 de ADR-035), y un cambio
+> de modo lleva los últimos 3 intercambios de la sesión anterior, salvo desde o hacia
+> Bienestar o desde una conversación con una crisis (D5 de ADR-035).
 
 Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4 y D7. D8 sigue
 como está: el clasificador va detrás de una opción (D7 de este ADR), prendida por defecto desde la nota de D7.
