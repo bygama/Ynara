@@ -80,7 +80,8 @@ async def test_load_history_maps_user_and_model_roles() -> None:
         store_instance.list_recent_for_session = AsyncMock(return_value=turns)
         mock_store_cls.return_value = store_instance
 
-        result = await service._load_history(chat_session)
+        result, replaced = await service._load_history(chat_session)
+        assert replaced is None
 
     assert len(result) == 2
     assert result[0] == ChatMessage(role="user", content="pregunta del user")
@@ -104,7 +105,8 @@ async def test_load_history_fallback_on_unknown_role() -> None:
         mock_store_cls.return_value = store_instance
 
         # No debe lanzar KeyError.
-        result = await service._load_history(chat_session)
+        result, replaced = await service._load_history(chat_session)
+        assert replaced is None
 
     assert len(result) == 1
     assert result[0].role == "assistant"
@@ -122,7 +124,8 @@ async def test_load_history_empty_session_returns_empty() -> None:
         store_instance.list_recent_for_session = AsyncMock(return_value=[])
         mock_store_cls.return_value = store_instance
 
-        result = await service._load_history(chat_session)
+        result, replaced = await service._load_history(chat_session)
+        assert replaced is None
 
     assert result == []
 
@@ -168,7 +171,8 @@ async def test_load_history_preserves_chronological_order() -> None:
         store_instance.list_recent_for_session = AsyncMock(return_value=turns)
         mock_store_cls.return_value = store_instance
 
-        result = await service._load_history(chat_session)
+        result, replaced = await service._load_history(chat_session)
+        assert replaced is None
 
     assert [m.content for m in result] == [
         "primera pregunta",
