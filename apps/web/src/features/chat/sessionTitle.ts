@@ -10,3 +10,15 @@ export function sessionTitle(messages: readonly ChatUiMessage[] | undefined): st
   const first = messages?.find((m) => m.role === "user" && m.text.trim());
   return first ? first.text.trim() : null;
 }
+
+/**
+ * Cómo se llama una conversación en las listas: el título que le puso la
+ * persona o, si no le puso ninguno, su primera pregunta (`null` si todavía no
+ * hay ninguna de las dos).
+ */
+export function conversationTitle(
+  session: { title?: string | undefined },
+  messages: readonly ChatUiMessage[] | undefined,
+): string | null {
+  return session.title ?? sessionTitle(messages);
+}

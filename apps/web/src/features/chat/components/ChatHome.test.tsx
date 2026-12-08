@@ -1,11 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "@/features/chat/store";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
 
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }) }));
 
 // jsdom no implementa showModal/close del <dialog> (igual que Sheet.test).
 beforeAll(() => {
@@ -61,5 +62,23 @@ describe("ChatHome", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /cambiar de modo/i }));
     expect(screen.getByRole("heading", { name: /elegí cómo te acompaño/i })).toBeInTheDocument();
+  });
+});
+
+describe("ChatHome — borrar la última conversación", () => {
+  it("el foco va a «Nueva conversación», no se cae a la página", async () => {
+    const user = userEvent.setup();
+    const id = useChatStore.getState().createSession("vida");
+    useChatStore.getState().appendUserMessage(id, "la única");
+    render(<ChatHome />);
+
+    await user.click(screen.getByRole("button", { name: "Opciones de «la única»" }));
+    const sheet = screen.getByRole("dialog");
+    await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+    await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /nueva conversación/i })).toHaveFocus(),
+    );
   });
 });

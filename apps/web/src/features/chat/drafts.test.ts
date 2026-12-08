@@ -5,8 +5,11 @@ import {
   DRAFT_LIMIT,
   DRAFT_TTL_MS,
   DRAFTS_KEY,
+  discardDraft,
+  draftIds,
   readDraft,
   saveDraft,
+  subscribeToDrafts,
 } from "./drafts";
 
 const NOW = 1_800_000_000_000;
@@ -59,5 +62,32 @@ describe("borradores del chat", () => {
     saveDraft("a", "uno", NOW);
     clearAllDrafts();
     expect(localStorage.getItem(DRAFTS_KEY)).toBeNull();
+  });
+});
+
+describe("borradores: aviso y conversaciones borradas", () => {
+  it("lista las conversaciones con borrador y avisa cuando cambia", () => {
+    let calls = 0;
+    const unsubscribe = subscribeToDrafts(() => {
+      calls += 1;
+    });
+    saveDraft("a", "uno", NOW);
+    expect(draftIds(NOW).has("a")).toBe(true);
+    clearDraft("a");
+    expect(draftIds(NOW).has("a")).toBe(false);
+    expect(calls).toBe(2);
+    unsubscribe();
+  });
+
+  it("devuelve la misma lista mientras nada cambie", () => {
+    saveDraft("a", "uno", NOW);
+    expect(draftIds(NOW)).toBe(draftIds(NOW));
+  });
+
+  it("el borrador de una conversación borrada no vuelve aunque se intente guardar", () => {
+    saveDraft("gone", "algo", NOW);
+    discardDraft("gone");
+    saveDraft("gone", "lo pendiente al desmontar", NOW);
+    expect(readDraft("gone", NOW)).toBe("");
   });
 });

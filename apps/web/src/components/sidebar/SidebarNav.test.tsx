@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Task } from "@ynara/shared-schemas";
 import type { AnchorHTMLAttributes } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveDraft } from "@/features/chat/drafts";
 import { useChatStore } from "@/features/chat/store";
 import { qk } from "@/lib/queryKeys";
 import { useActiveModeStore } from "@/stores/mode";
@@ -13,9 +14,10 @@ import { useUserStore } from "@/stores/user";
 
 let mockPathname = "/hoy";
 const push = vi.fn();
+const replace = vi.fn();
 vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
 }));
 // next/link → <a> plano: en jsdom no hace falta el router real.
 vi.mock("next/link", () => ({
@@ -230,6 +232,65 @@ describe("SidebarNav · recientes", () => {
   it("sin conversaciones no hay sección", () => {
     renderSidebar();
     expect(screen.queryByRole("region", { name: "Recientes" })).not.toBeInTheDocument();
+  });
+});
+
+describe("SidebarNav · fijadas, borradores y borrar", () => {
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+  });
+
+  it("las fijadas van arriba, bajo «Fijadas», y no cuentan para las seis", () => {
+    seedSessions([
+      { id: "fija", minutesAgo: 500, text: "Plan anual" },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        id: `s${i}`,
+        minutesAgo: 10 + i,
+        text: `Conversación ${i}`,
+      })),
+    ]);
+    useChatStore.getState().setSessionPinned("fija", true);
+    renderSidebar();
+    const pinned = screen.getByRole("region", { name: "Fijadas" });
+    expect(within(pinned).getByRole("heading", { name: "Fijadas" })).toBeVisible();
+    expect(within(pinned).getByRole("link", { name: "Plan anual, fijada" })).toBeInTheDocument();
+    const recents = screen.getByRole("region", { name: "Recientes" });
+    expect(within(recents).getAllByRole("link")).toHaveLength(6);
+  });
+
+  it("«Borrador» marca otra conversación con algo sin mandar, no la abierta", () => {
+    seedSessions([
+      { id: "a", minutesAgo: 1, text: "Abierta" },
+      { id: "b", minutesAgo: 2, text: "Otra" },
+    ]);
+    saveDraft("a", "escribiendo");
+    saveDraft("b", "a medias");
+    mockPathname = "/chat/a";
+    renderSidebar();
+    expect(screen.getByRole("link", { name: "Otra, con un borrador" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abierta" })).toBeInTheDocument();
+  });
+
+  it("borrar la conversación abierta lleva a /chat y la saca de la lista", async () => {
+    const user = userEvent.setup();
+    seedSessions([
+      { id: "a", minutesAgo: 1, text: "Abierta" },
+      { id: "b", minutesAgo: 2, text: "Otra" },
+    ]);
+    mockPathname = "/chat/a";
+    renderSidebar();
+    await user.click(screen.getByRole("button", { name: "Opciones de «Abierta»" }));
+    const sheet = screen.getByRole("dialog");
+    await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+    await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+    expect(replace).toHaveBeenCalledWith("/chat");
+    expect(useChatStore.getState().sessions.a).toBeUndefined();
+    expect(screen.queryByRole("link", { name: "Abierta" })).toBeNull();
   });
 });
 
