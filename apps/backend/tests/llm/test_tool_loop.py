@@ -30,7 +30,7 @@ from app.llm.schemas import (
 )
 from app.llm.tool_loop import (
     _ACTIONS_DONE_TEXT,
-    MAX_CALLS_PER_TURN,
+    MAX_TOOL_CALLS_PER_TURN,
     MAX_TOOL_ITERATIONS,
     _execute_anywhere,
     run_tool_loop,
@@ -676,7 +676,7 @@ async def test_degraded_termina_inmediatamente() -> None:
 
 @pytest.mark.asyncio
 async def test_cap_tool_calls_por_turno() -> None:
-    """Si el modelo emite mas de MAX_CALLS_PER_TURN, solo se ejecutan cap.
+    """Si el modelo emite mas de MAX_TOOL_CALLS_PER_TURN, solo se ejecutan cap.
 
     ADR-031 D5: el assistant message conserva TODAS las calls (el historial de la vuelta
     es solo agregado) y las que pasan el tope reciben un ``tool_error`` con
@@ -687,7 +687,7 @@ async def test_cap_tool_calls_por_turno() -> None:
     extra = 3
     many = [
         _make_tool_call("calendar.create_event", f"tc-{i}")
-        for i in range(MAX_CALLS_PER_TURN + extra)
+        for i in range(MAX_TOOL_CALLS_PER_TURN + extra)
     ]
     # Turno 1: el modelo emite cap+extra tool_calls. Turno 2: stop.
     fake.queue_result(_make_result(text="", finish_reason="tool_calls", tool_calls=many))
@@ -727,8 +727,8 @@ async def test_cap_tool_calls_por_turno() -> None:
     actions = result.actions
 
     # Solo se ejecutan las primeras cap, en orden; las extra se descartan.
-    assert len(actions) == MAX_CALLS_PER_TURN
-    assert [a["id"] for a in actions] == [f"tc-{i}" for i in range(MAX_CALLS_PER_TURN)]
+    assert len(actions) == MAX_TOOL_CALLS_PER_TURN
+    assert [a["id"] for a in actions] == [f"tc-{i}" for i in range(MAX_TOOL_CALLS_PER_TURN)]
 
     # El assistant message del historial conserva TODAS las calls del modelo.
     assistant_msgs = [m for m in msgs if m.role == "assistant"]
@@ -738,10 +738,102 @@ async def test_cap_tool_calls_por_turno() -> None:
     # resultado y las extra con un tool_error de tope.
     tool_msgs = [m for m in msgs if m.role == "tool"]
     assert [m.tool_call_id for m in tool_msgs] == [c.id for c in many]
-    assert all(not m.is_error for m in tool_msgs[:MAX_CALLS_PER_TURN])
-    for skipped in tool_msgs[MAX_CALLS_PER_TURN:]:
+    assert all(not m.is_error for m in tool_msgs[:MAX_TOOL_CALLS_PER_TURN])
+    for skipped in tool_msgs[MAX_TOOL_CALLS_PER_TURN:]:
         assert skipped.is_error
         assert json.loads(skipped.content or "")["error"]["code"] == "call_limit"
+
+
+def _ok_registry() -> tuple[ToolRegistry, None]:
+    """Registry con ``calendar.create_event`` que siempre responde ok."""
+
+    class FakeTool:
+        name = "calendar.create_event"
+        namespace = "calendar"
+        description = "crea un evento"
+
+        @property
+        def parameters(self) -> dict:
+            return {"type": "object", "properties": {}}
+
+        async def execute(self, arguments: dict) -> dict:
+            return {"status": "ok"}
+
+    reg = ToolRegistry()
+    reg.register(FakeTool())  # type: ignore[arg-type]
+    return (reg, None)
+
+
+_CREATE_SPEC = ToolSpec(
+    name="calendar.create_event",
+    description="crea un evento",
+    parameters={"type": "object", "properties": {}},
+)
+
+
+@pytest.mark.asyncio
+async def test_the_cap_counts_tool_calls_across_the_whole_turn() -> None:
+    """El tope es por turno (ADR-039 D3): 3 + 3 + 2 llamadas y la tercera vuelta corta.
+
+    Agotado el tope, el loop pide la respuesta final con las mismas tools y
+    ``tool_choice="none"``, con la intención de razonamiento del turno.
+    """
+    assert MAX_TOOL_CALLS_PER_TURN == 8
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    for batch in range(3):
+        calls = [_make_tool_call(tc_id=f"tc-{batch}-{i}") for i in range(3)]
+        fake.queue_result(_make_result(text="", finish_reason="tool_calls", tool_calls=calls))
+    fake.queue_result(_make_result(text="Agendé 8 de los 9.", finish_reason="stop"))
+
+    msgs = _messages()
+    result = await run_tool_loop(
+        llm_client=fake,
+        model="agente",
+        messages=msgs,
+        specs=[_CREATE_SPEC],
+        registries=_ok_registry(),
+        thinking=True,
+        fallback_text="fallback",
+    )
+
+    assert len(result.actions) == MAX_TOOL_CALLS_PER_TURN
+    assert result.actions[-1]["id"] == "tc-2-1"
+    skipped = [m for m in msgs if m.role == "tool" and m.is_error]
+    assert [m.tool_call_id for m in skipped] == ["tc-2-2"]
+    assert json.loads(skipped[0].content or "")["error"]["code"] == "call_limit"
+    assert len(fake.complete_calls) == 4
+    final = fake.complete_calls[-1]
+    assert final["tool_choice"] == "none"
+    assert final["tools"] == [_CREATE_SPEC]
+    assert final["thinking"] is True
+    assert result.text == "Agendé 8 de los 9."
+    assert result.finish_reason == "stop"
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_hits_the_cap_without_an_answer_falls_back() -> None:
+    """Sin respuesta final tras el tope: el respaldo honesto, no el acuse de éxito."""
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    calls = [_make_tool_call(tc_id=f"tc-{i}") for i in range(MAX_TOOL_CALLS_PER_TURN)]
+    fake.queue_result(_make_result(text="Dale.", finish_reason="tool_calls", tool_calls=calls))
+    fake.queue_result(_make_result(text="", finish_reason="stop"))
+
+    result = await run_tool_loop(
+        llm_client=fake,
+        model="agente",
+        messages=_messages(),
+        specs=[_CREATE_SPEC],
+        registries=_ok_registry(),
+        thinking=True,
+        fallback_text="fallback",
+    )
+
+    assert len(result.actions) == MAX_TOOL_CALLS_PER_TURN
+    # Una sola llamada final, sin la confirmación forzada encima.
+    assert len(fake.complete_calls) == 2
+    assert fake.complete_calls[-1]["tool_choice"] == "none"
+    assert result.text == "fallback"
+    assert result.finish_reason == "tool_call_limit"
 
 
 @pytest.mark.asyncio

@@ -36,13 +36,16 @@ from app.llm.turn_events import SEGMENT_SEPARATOR, TurnEvents, stream_completion
 
 MAX_TOOL_ITERATIONS: int = 5
 
-# Tope defensivo de tool_calls a ejecutar por turno. Si el modelo emite mas, se
-# ejecutan solo las primeras ``MAX_CALLS_PER_TURN``; las extra no se ejecutan y reciben
-# un ``tool_error`` (ADR-031 D5: el turno del assistant queda con TODAS sus calls, como
-# lo devolvio el proveedor, y cada una necesita su resultado). Acota el fan-out de un
-# turno patologico (modelo en loop emitiendo decenas de calls) sin cambiar el camino
-# feliz, donde un turno trae pocas calls.
-MAX_CALLS_PER_TURN: int = 8
+# Tope de tool_calls a ejecutar en TODO el turno, sumando las vueltas (ADR-039 D3). Las
+# que pasan el tope no se ejecutan y reciben un ``tool_error`` (ADR-031 D5: el turno del
+# assistant queda con TODAS sus calls, como lo devolvio el proveedor, y cada una necesita
+# su resultado). Agotado el tope, el loop pide la respuesta final sin dejar llamar tools.
+# Acota el costo de un turno patologico (modelo en loop emitiendo decenas de calls) sin
+# cambiar el camino feliz, donde un turno trae pocas calls.
+MAX_TOOL_CALLS_PER_TURN: int = 8
+
+# ``finish_reason`` del turno que agoto el tope de tools sin una respuesta final.
+_TOOL_CALL_LIMIT_REASON = "tool_call_limit"
 
 # Tope de bytes del JSON de UN resultado de tool antes de inyectarlo en el historial de
 # mensajes del LLM. Defensa en profundidad sobre el cap por-tool (las list tools ya acotan
@@ -60,6 +63,13 @@ _REFUSAL_REASON = "content_filter"
 
 # finish_reason que indica que el loop debe terminar (con o sin tool_calls).
 _TERMINAL_REASONS = frozenset({"stop", "length", "degraded", _REFUSAL_REASON})
+
+# Motivos tras los que no se fuerza la confirmacion: el rechazo se repetiria, y el tope de
+# tools ya hizo su llamada final sin tools.
+_NO_RESCUE_REASONS = frozenset({_REFUSAL_REASON, _TOOL_CALL_LIMIT_REASON})
+# Motivos con los que un texto vacio no se cubre con el acuse «Listo, hecho.»: el modelo
+# no termino lo que estaba haciendo.
+_NO_ACK_REASONS = frozenset({"max_iterations", _TOOL_CALL_LIMIT_REASON})
 
 # Ack determinista cuando el modelo EJECUTO tools pero no devolvio texto en lenguaje
 # natural (ni siquiera tras la completion forzada): el usuario no debe ver el
@@ -268,6 +278,7 @@ async def run_tool_loop(
     # Streaming: los tramos de texto que se mostraron, en orden (uno por llamada con
     # texto). El texto final del turno es su union.
     shown_segments: list[str] = []
+    remaining_calls = MAX_TOOL_CALLS_PER_TURN
 
     for _ in range(max_iterations):
         result = await _call_model(
@@ -295,12 +306,14 @@ async def run_tool_loop(
         if not result.tool_calls or result.finish_reason in _TERMINAL_REASONS:
             break
 
-        # Cap defensivo: ejecutar a lo sumo MAX_CALLS_PER_TURN por turno. El assistant
-        # message lleva TODAS las calls y la respuesta cruda del proveedor sin tocar
-        # (ADR-031 D5: el historial de la vuelta es solo agregado); las que pasan el tope
-        # no se ejecutan, no entran en ``actions`` y reciben un ``tool_error``.
-        calls_this_turn = list(result.tool_calls[:MAX_CALLS_PER_TURN])
-        skipped_calls = list(result.tool_calls[MAX_CALLS_PER_TURN:])
+        # Tope del turno: se ejecutan a lo sumo las llamadas que quedan de
+        # MAX_TOOL_CALLS_PER_TURN (ADR-039 D3). El assistant message lleva TODAS las calls
+        # y la respuesta cruda del proveedor sin tocar (ADR-031 D5: el historial de la
+        # vuelta es solo agregado); las que pasan el tope no se ejecutan, no entran en
+        # ``actions`` y reciben un ``tool_error``.
+        calls_this_turn = list(result.tool_calls[:remaining_calls])
+        skipped_calls = list(result.tool_calls[remaining_calls:])
+        remaining_calls -= len(calls_this_turn)
 
         messages.append(
             ChatMessage(
@@ -329,6 +342,32 @@ async def run_tool_loop(
         for skipped in skipped_calls:
             not_run = tool_error("call_limit", "no se ejecutó: tope de llamadas por turno")
             messages.append(_tool_message(skipped, not_run))
+
+        if remaining_calls == 0:
+            # Tope agotado: UNA respuesta final con las mismas tools y ``tool_choice="none"``
+            # (sacarlas cambiaria el prefijo) y la intencion de razonamiento del turno
+            # (cambiarla invalidaria la cache). Sin texto, el turno cierra con el respaldo:
+            # el modelo queria seguir, asi que el acuse de exito no corresponde.
+            final = await _call_model(
+                llm_client,
+                events,
+                model=model,
+                messages=messages,
+                tools=tool_specs,
+                thinking=thinking,
+                tool_choice="none",
+            )
+            if final.finish_reason == _REFUSAL_REASON:
+                last_text = ""
+                last_finish_reason = _REFUSAL_REASON
+            else:
+                last_text = final.text
+                if final.text:
+                    shown_segments.append(final.text)
+                if final.reasoning:
+                    reasoning_parts.append(final.reasoning)
+                last_finish_reason = final.finish_reason if final.text else _TOOL_CALL_LIMIT_REASON
+            break
     else:
         # Guard agotado sin converger: el modelo nunca produjo una respuesta final en
         # lenguaje natural (tipicamente loopeo llamando tools, p.ej. el modelo reintentando
@@ -349,8 +388,9 @@ async def run_tool_loop(
     # previo). Cualquier LlmError de esta llamada propaga al caller (route), que degrada.
     # Se gatea en ``actions`` (no en ``not last_text`` a secas) para no forzar una segunda
     # vuelta ante una respuesta conversacional normal que legitimamente vino vacia.
-    # Tras un rechazo no se fuerza: el modelo rechazaria igual (ADR-031 D7).
-    if not last_text and actions and last_finish_reason != _REFUSAL_REASON:
+    # Tras un rechazo o con el tope de tools ya agotado (que ya hizo su llamada final) no se
+    # fuerza otra.
+    if not last_text and actions and last_finish_reason not in _NO_RESCUE_REASONS:
         # thinking=False a proposito: la confirmacion no necesita razonar, y un modelo que
         # razona puede volcar el texto al canal de reasoning y dejar el content VACIO. Es
         # intencion, no un switch: cada cliente la traduce a lo que entiende su proveedor;
@@ -386,7 +426,7 @@ async def run_tool_loop(
     successful_actions = [a for a in actions if "error" not in a["result"]]
     if last_text:
         final_text = last_text
-    elif successful_actions and last_finish_reason != "max_iterations":
+    elif successful_actions and last_finish_reason not in _NO_ACK_REASONS:
         final_text = _ACTIONS_DONE_TEXT
     else:
         final_text = fallback_text
