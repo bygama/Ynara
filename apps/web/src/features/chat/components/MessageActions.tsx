@@ -1,4 +1,12 @@
+"use client";
+
+import { QueryClientContext } from "@tanstack/react-query";
+import { ApiError, api } from "@ynara/core/api";
+import { qk } from "@ynara/core/query-keys";
 import type { Action } from "@ynara/shared-schemas";
+import { useContext, useState } from "react";
+import { cn } from "@/lib/cn";
+import { TEXT_ACTION } from "./textAction";
 
 /**
  * Lo que hizo Ynara en el turno, en una frase llana por acción, debajo de la
@@ -15,6 +23,13 @@ import type { Action } from "@ynara/shared-schemas";
  * eso todavía no se puede, sin verbo de éxito y en tinta suave (no es un
  * error de la persona). Un cambio de memoria que espera confirmación
  * (`confirmation_required`) tampoco hizo nada: no se dice.
+ *
+ * Una fila por acción (skill ynara-interfaz §8): su estado (el nodo lleno si
+ * se hizo, el error si falló) y «Deshacer» solo donde el backend ya sabe
+ * deshacer: un evento (`DELETE /v1/events/{id}`) o un recordatorio
+ * (`DELETE /v1/reminders/{id}`) que la tool creó y devolvió con su `id`. Una
+ * acción fallida no ofrece reintentar: no hay un camino para volver a correr
+ * una tool fuera del turno.
  */
 
 const LOCALE = "es-AR";
@@ -137,31 +152,132 @@ export function describeAction(action: Action): Said | null {
   }
 }
 
-export function MessageActions({ actions }: { actions: Action[] }) {
+/**
+ * Lo que borra lo que hizo una acción, o `null` si no se puede deshacer: solo
+ * lo creado por una tool que respondió con su `id` y hay un `DELETE` para él.
+ */
+export function undoPathOf(action: Action): string | null {
+  const result = action.result;
+  if ("error" in result && result.error != null) return null;
+  const id = typeof result.id === "string" && result.id.length > 0 ? result.id : null;
+  if (id === null || result.status === "not_wired") return null;
+  if (action.name === "calendar.create_event") return `/v1/events/${encodeURIComponent(id)}`;
+  if (action.name === "reminder.set") return `/v1/reminders/${encodeURIComponent(id)}`;
+  return null;
+}
+
+type UndoState = "idle" | "undone" | "failed";
+
+/** Lo que dice el botón de la fila en cada estado de deshacer. */
+const UNDO_LABEL: Record<UndoState, string> = {
+  idle: "Deshacer",
+  undone: "Deshecho.",
+  failed: "Reintentar",
+};
+
+function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) {
+  const [undo, setUndo] = useState<UndoState>("idle");
+  // Sin `useQueryClient`: fuera de un provider (un test de la fila) no hay
+  // caché que refrescar, y eso no es un error.
+  const queryClient = useContext(QueryClientContext);
+  const undone = undo === "undone";
+
+  const onUndo = async () => {
+    if (undoPath === null) return;
+    // Optimista: la fila dice «Deshecho» al tocar, y vuelve si el borrado falla.
+    setUndo("undone");
+    try {
+      await api.delete<void>(undoPath);
+    } catch (error) {
+      // Ya no estaba (otra sesión lo borró): igual quedó deshecho.
+      if (!(error instanceof ApiError && error.status === 404)) {
+        setUndo("failed");
+        return;
+      }
+    }
+    if (undoPath.startsWith("/v1/events/"))
+      void queryClient?.invalidateQueries({ queryKey: qk.agenda.all() });
+  };
+
+  return (
+    <li className="flex min-h-11 min-w-0 items-center gap-2 py-1 [@media(pointer:fine)]:min-h-8">
+      {/* El estado: lleno si se hizo, en el color del error si falló, hueco si se deshizo. */}
+      <span
+        aria-hidden
+        className={cn(
+          "size-2 shrink-0 rounded-[var(--radius-pill)] border transition-colors duration-[var(--duration-fast)]",
+          said.failed
+            ? "border-[var(--color-error)] bg-[var(--color-error)]"
+            : undone
+              ? "border-[var(--color-ink-soft)] bg-transparent"
+              : "border-[var(--color-ink-soft)] bg-[var(--color-ink-soft)]",
+        )}
+      />
+      <span
+        className={cn(
+          "min-w-0 flex-1 break-words text-body-sm text-pretty",
+          said.failed ? "text-[var(--color-error)]" : "text-[var(--color-ink-soft)]",
+        )}
+      >
+        {said.text}
+      </span>
+      {undoPath !== null ? (
+        // La región viva dice el resultado; el botón queda en su lugar, así
+        // nada de la fila se corre.
+        <span aria-live="polite" className="-mr-2 inline-flex shrink-0">
+          {/* Un solo botón que cambia de texto: el foco se queda donde estaba. */}
+          <button
+            type="button"
+            onClick={undone ? undefined : onUndo}
+            aria-disabled={undone || undefined}
+            aria-label={undo === "failed" ? "No se pudo deshacer. Reintentar" : undefined}
+            className={cn(
+              TEXT_ACTION,
+              undone && "cursor-default hover:text-[var(--color-ink-soft)] active:scale-100",
+              undo === "failed" && "text-[var(--color-error)]",
+            )}
+          >
+            {UNDO_LABEL[undo]}
+          </button>
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+type MessageActionsProps = {
+  actions: Action[];
+  /**
+   * El turno sigue revelándose: la lista ya ocupa su lugar pero no se ve ni se
+   * alcanza, así al terminar el pie no se corre (como `AnswerFooter`).
+   */
+  pending?: boolean;
+};
+
+export function MessageActions({ actions, pending = false }: MessageActionsProps) {
   // Dos stubs sin efecto en el mismo turno dirían dos veces lo mismo: una frase
   // repetida se dice una sola vez.
   const seen = new Set<string>();
   const said = actions
-    .map((action) => ({ id: action.id, said: describeAction(action) }))
-    .filter((item): item is { id: string; said: Said } => {
+    .map((action) => ({ action, said: describeAction(action) }))
+    .filter((item): item is { action: Action; said: Said } => {
       if (item.said === null || seen.has(item.said.text)) return false;
       seen.add(item.said.text);
       return true;
     });
   if (said.length === 0) return null;
   return (
-    <ul aria-label="Acciones que hizo Ynara" className="mt-2 flex list-none flex-col gap-1">
-      {said.map(({ id, said: { text, failed } }) => (
-        <li
-          key={id}
-          className={
-            failed
-              ? "min-w-0 break-words text-body-sm text-pretty text-[var(--color-error)]"
-              : "min-w-0 break-words text-body-sm text-pretty text-[var(--color-ink-soft)]"
-          }
-        >
-          {text}
-        </li>
+    <ul
+      aria-label="Acciones que hizo Ynara"
+      aria-hidden={pending || undefined}
+      inert={pending || undefined}
+      className={cn(
+        "mt-2 flex list-none flex-col divide-y divide-[var(--color-border)]",
+        pending && "invisible",
+      )}
+    >
+      {said.map(({ action, said: line }) => (
+        <ActionRow key={action.id} said={line} undoPath={undoPathOf(action)} />
       ))}
     </ul>
   );

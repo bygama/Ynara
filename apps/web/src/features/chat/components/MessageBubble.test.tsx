@@ -249,6 +249,23 @@ describe("MessageBubble", () => {
       );
       expect(screen.getByText("Guardado en tu memoria: «Me gusta Kubrick».")).toBeInTheDocument();
     });
+
+    it("las acciones que llegan mientras el texto se revela ya ocupan su lugar, invisibles", () => {
+      const { container } = render(
+        <MessageBubble
+          message={userMsg({
+            role: "assistant",
+            status: "streaming",
+            text: "Listo.",
+            actions: [{ id: "a", name: "memory.write", arguments: {}, result: { status: "ok" } }],
+          })}
+          mode="memoria"
+        />,
+      );
+      expect(container.querySelector('ul[aria-label="Acciones que hizo Ynara"]')).toHaveClass(
+        "invisible",
+      );
+    });
   });
 
   it("el mensaje de la persona va en un contenedor liviano, sin el color del modo", () => {

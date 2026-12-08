@@ -224,8 +224,11 @@ export function MessageBubble({
             {message.text}
           </Markdown>
         </div>
-        {!running && message.actions && message.actions.length > 0 ? (
-          <MessageActions actions={message.actions} />
+        {/* Llegan con el cierre del stream, a veces antes de que termine de
+            revelarse el texto: ocupan su lugar desde ahí, invisibles, así al
+            terminar el pie no se corre. */}
+        {message.actions && message.actions.length > 0 ? (
+          <MessageActions actions={message.actions} pending={running} />
         ) : null}
         <AnswerFooter
           text={message.text}

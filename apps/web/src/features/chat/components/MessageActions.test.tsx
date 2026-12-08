@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { configureApi } from "@ynara/core/api";
 import type { Action } from "@ynara/shared-schemas";
-import { describe, expect, it } from "vitest";
-import { MessageActions, NOT_WIRED } from "./MessageActions";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MessageActions, NOT_WIRED, undoPathOf } from "./MessageActions";
 
 function action(
   name: string,
@@ -153,5 +155,80 @@ describe("MessageActions", () => {
   it("expone la lista con un nombre accesible", () => {
     render(<MessageActions actions={[action("memory.write")]} />);
     expect(screen.getByRole("list", { name: /acciones que hizo ynara/i })).toBeInTheDocument();
+  });
+
+  it("mientras el turno se revela ocupa su lugar sin verse ni alcanzarse", () => {
+    render(<MessageActions actions={[action("memory.write")]} pending />);
+    const list = screen.getByRole("list", { hidden: true });
+    expect(list).toHaveClass("invisible");
+    expect(list).toHaveAttribute("inert");
+  });
+});
+
+describe("MessageActions — deshacer", () => {
+  function stubFetch(status: number) {
+    const fetchImpl = vi.fn(async () => new Response(null, { status }));
+    configureApi({ baseUrl: "http://api.test", getToken: () => null, fetchImpl });
+    return fetchImpl;
+  }
+
+  afterEach(() => {
+    configureApi({
+      baseUrl: "http://localhost:8080",
+      getToken: () => null,
+      fetchImpl: (input, init) => fetch(input, init),
+    });
+  });
+
+  it("se ofrece solo donde el backend sabe deshacer: un evento o un recordatorio creados", () => {
+    expect(undoPathOf(action("calendar.create_event", {}, { id: "e1" }))).toBe("/v1/events/e1");
+    expect(undoPathOf(action("reminder.set", {}, { id: "r1" }))).toBe("/v1/reminders/r1");
+    // Sin `DELETE` en el backend, sin `id`, fallida o sin efecto: no.
+    expect(undoPathOf(action("task.create_task", {}, { id: "t1" }))).toBeNull();
+    expect(undoPathOf(action("memory.write", {}, { id: "m1" }))).toBeNull();
+    expect(undoPathOf(action("calendar.create_event", {}, {}))).toBeNull();
+    expect(
+      undoPathOf(action("calendar.create_event", {}, { error: { code: "e", message: "m" } })),
+    ).toBeNull();
+    expect(
+      undoPathOf(action("calendar.create_event", {}, { id: "e1", status: "not_wired" })),
+    ).toBeNull();
+  });
+
+  it("«Deshacer» borra lo agendado y la fila dice «Deshecho.»", async () => {
+    const fetchImpl = stubFetch(204);
+    render(
+      <MessageActions
+        actions={[action("calendar.create_event", { title: "Café" }, { id: "e1" })]}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Deshacer" }));
+    const done = await screen.findByRole("button", { name: "Deshecho." });
+    expect(done).toHaveAttribute("aria-disabled", "true");
+    // El foco no se cae: es el mismo botón.
+    expect(done).toHaveFocus();
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.test/v1/events/e1");
+    expect(init.method).toBe("DELETE");
+  });
+
+  it("si el borrado falla, lo dice y deja reintentar", async () => {
+    const fetchImpl = stubFetch(500);
+    const user = userEvent.setup();
+    render(<MessageActions actions={[action("reminder.set", { text: "Llamar" }, { id: "r1" })]} />);
+    await user.click(screen.getByRole("button", { name: "Deshacer" }));
+    const retry = await screen.findByRole("button", { name: "No se pudo deshacer. Reintentar" });
+    fetchImpl.mockImplementation(async () => new Response(null, { status: 204 }));
+    await user.click(retry);
+    expect(await screen.findByText("Deshecho.")).toBeInTheDocument();
+  });
+
+  it("una acción fallida no ofrece deshacer", () => {
+    render(
+      <MessageActions
+        actions={[action("calendar.create_event", {}, { error: { code: "e", message: "m" } })]}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Deshacer" })).toBeNull();
   });
 });
