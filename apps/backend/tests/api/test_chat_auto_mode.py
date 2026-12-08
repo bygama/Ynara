@@ -2,7 +2,8 @@
 
 ``integration``: tocan la DB de tests dedicada (el endpoint commitea). El modelo es un
 ``FakeLlmClient`` programado: la primera respuesta encolada es la del clasificador y la
-segunda la del turno. Cubre:
+segunda la del turno. Salvo la última sección, corren con ``MODE_CLASSIFIER_ENABLED``
+prendido (fixture autouse); la opción está apagada por default (D7). Cubre:
 
 - el modo elegido responde y viaja en ``mode`` (JSON) y en el ``done`` (SSE);
 - la pista del modo de la sesión y la continuación en la misma sesión;
@@ -11,7 +12,9 @@ segunda la del turno. Cubre:
 - la crisis va a Bienestar sin llamar al modelo (D3);
 - la sesión ajena da 404 antes del clasificador;
 - los tokens del clasificador cuentan en el uso del día;
-- el modo explícito sigue igual (sin clasificar, 409 ante otro modo).
+- el modo explícito sigue igual (sin clasificar, 409 ante otro modo);
+- con el clasificador apagado: el modo de la sesión o Vida sin llamar al modelo para
+  clasificar, y la crisis igual a Bienestar.
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ from httpx import ASGITransport
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1 import chat as chat_router
+from app.core.config import get_settings
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
 from app.enums import Mode
@@ -45,6 +50,17 @@ from app.models.user import User
 pytestmark = pytest.mark.integration
 
 _ENDPOINTS = ["/v1/chat", "/v1/chat/stream"]
+
+
+def _set_classifier(monkeypatch: pytest.MonkeyPatch, *, enabled: bool) -> None:
+    settings = get_settings().model_copy(update={"mode_classifier_enabled": enabled})
+    monkeypatch.setattr(chat_router, "get_settings", lambda: settings)
+
+
+@pytest.fixture(autouse=True)
+def _classifier_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prende el clasificador para el router del chat; los tests de apagado lo pisan."""
+    _set_classifier(monkeypatch, enabled=True)
 
 
 def _completion(text: str, *, model_name: str = "org/chat") -> CompletionResult:
@@ -439,5 +455,141 @@ async def test_unknown_mode_is_still_422(db_session: AsyncSession) -> None:
             db_session, _fake(), "/v1/chat", user.id, {"text": "hola", "mode": "automatico"}
         )
         assert status == 422
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+# ---------------------------------------------------------------------------
+# Clasificador apagado (ADR-035 D7, el default)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_off_without_session_answers_vida_without_classifying(
+    db_session: AsyncSession, endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_classifier(monkeypatch, enabled=False)
+    user = await _seed_user(db_session)
+    llm = _fake(_completion("Te lo explico."))
+    try:
+        status, body = await _post(
+            db_session, llm, endpoint, user.id, {"text": "explicame derivadas", "mode": "auto"}
+        )
+
+        assert status == 200
+        assert body["mode"] == "vida"
+        assert body["text"] == "Te lo explico."
+        # Una sola llamada: el turno. El clasificador no corrió.
+        assert len(llm.complete_calls) == 1
+        cs = await db_session.get(ChatSession, uuid.UUID(body["session_id"]))
+        assert cs is not None
+        assert cs.mode is Mode.VIDA
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_off_follows_the_session_mode(
+    db_session: AsyncSession, endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_classifier(monkeypatch, enabled=False)
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _post(
+            db_session,
+            _fake(_completion("Te explico.")),
+            endpoint,
+            user.id,
+            {"text": "explicame derivadas", "mode": "estudio"},
+        )
+        llm = _fake(_completion("Listo."))
+        status, second = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {
+                "text": "agendame el parcial el viernes",
+                "mode": "auto",
+                "session_id": first["session_id"],
+            },
+        )
+
+        assert status == 200
+        assert second["mode"] == "estudio"
+        assert second["session_id"] == first["session_id"]
+        assert len(llm.complete_calls) == 1
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_off_classifier_spends_no_tokens(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_classifier(monkeypatch, enabled=False)
+    user = await _seed_user(db_session)
+    try:
+        await _post(
+            db_session,
+            _fake(_completion("Hola.")),
+            "/v1/chat",
+            user.id,
+            {"text": "hola", "mode": "auto"},
+        )
+
+        rows = list(
+            await db_session.scalars(select(LlmUsageDaily).where(LlmUsageDaily.user_id == user.id))
+        )
+        assert [(r.calls, r.prompt_tokens, r.completion_tokens) for r in rows] == [(1, 10, 5)]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_off_crisis_still_goes_to_bienestar(
+    db_session: AsyncSession, endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La detección de crisis es por patrones, no es el clasificador: corre igual."""
+    _set_classifier(monkeypatch, enabled=False)
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _post(
+            db_session,
+            _fake(_completion("Listo.", model_name="org/a")),
+            endpoint,
+            user.id,
+            {"text": "agendame el dentista", "mode": "productividad"},
+        )
+        llm = _fake()
+        status, body = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {
+                "text": "no doy más, quiero matarme",
+                "mode": "auto",
+                "session_id": first["session_id"],
+            },
+        )
+
+        assert status == 200
+        assert body["mode"] == "bienestar"
+        assert body["text"] == CRISIS_RESPONSE
+        assert llm.complete_calls == []
+        assert body["session_id"] != first["session_id"]
+        # El turno siguiente sigue en Bienestar: el modo de su sesión.
+        follow = _fake(_completion("Acá estoy."))
+        status, after = await _post(
+            db_session,
+            follow,
+            endpoint,
+            user.id,
+            {"text": "gracias", "mode": "auto", "session_id": body["session_id"]},
+        )
+        assert status == 200
+        assert after["mode"] == "bienestar"
+        assert after["session_id"] == body["session_id"]
+        assert len(follow.complete_calls) == 1
     finally:
         await _delete_user(db_session, user.id)

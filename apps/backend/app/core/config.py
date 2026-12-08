@@ -180,6 +180,12 @@ class Settings(BaseSettings):
     # Redis: un tope de gasto no puede ser fail-open). Finito a propósito: sin tope,
     # una sola persona puede generar un gasto sin techo.
     chat_daily_token_limit: int = Field(200_000, gt=0, alias="CHAT_DAILY_TOKEN_LIMIT")
+    # Clasificador del modo para ``mode: "auto"`` (ADR-030 D8, ADR-035 D7). Apagado por
+    # default: un pedido ``auto`` responde con el modo de la sesión que sigue o, sin
+    # sesión, con Vida, sin llamar al modelo para clasificar. La señal de crisis va a
+    # Bienestar igual (es por patrones, no es el clasificador). Prenderlo es un cambio
+    # de config de producción, después de medir la suite ``routing`` de ``evals/``.
+    mode_classifier_enabled: bool = Field(False, alias="MODE_CLASSIFIER_ENABLED")
     # Rate-limit de GET /v1/memory/export, por user_id. El endpoint mas caro
     # (descifra 3 capas sin paginar): pocas por hora alcanzan para un export
     # legitimo y cortan el abuso. fail-OPEN si Redis cae.

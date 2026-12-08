@@ -39,8 +39,9 @@ CLASSIFIER_TIMEOUT_S = 3.0
 # El id más largo («productividad») son pocos tokens; el resto es margen.
 CLASSIFIER_MAX_TOKENS = 16
 
-# Modo sin pista ni respuesta válida (ADR-035 D4): alias barato, sin tools ni escritura
-# de memoria, y lo mínimo de memoria hacia el proveedor.
+# Modo sin pista ni respuesta válida (ADR-035 D4), y el de un pedido ``auto`` sin sesión
+# con el clasificador apagado (D7): alias barato, sin tools ni escritura de memoria, y lo
+# mínimo de memoria hacia el proveedor.
 DEFAULT_AUTO_MODE = Mode.VIDA
 
 # Prompt fijo (va primero y entero: cacheable por el proveedor). Rioplatense, como todo
