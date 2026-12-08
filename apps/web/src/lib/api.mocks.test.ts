@@ -65,3 +65,18 @@ describe("datos de mentira de la cuenta", () => {
     expect(intake.displayName).toBe("Facu");
   });
 });
+
+describe("datos de mentira del chat", () => {
+  it('con mode "auto" responde y dice el modo que respondió', async () => {
+    const request = new Request(`${env.NEXT_PUBLIC_API_URL}/v1/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hola", mode: "auto" }),
+    });
+
+    const response = await getResponse(handlers, request);
+
+    expect(response?.status).toBe(200);
+    expect((await response?.json())?.mode).toBe("vida");
+  });
+});

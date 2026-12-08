@@ -33,6 +33,17 @@ describe("parseSseText", () => {
     }
   });
 
+  it("lee el modo que respondió en el evento done", () => {
+    const data = JSON.stringify({ ...JSON.parse(DONE_DATA), mode: "bienestar" });
+
+    const events = parseSseText(`event: done\ndata: ${data}\n\n`);
+
+    expect(events[0]?.type).toBe("done");
+    if (events[0]?.type === "done") {
+      expect(events[0].data.mode).toBe("bienestar");
+    }
+  });
+
   it("parsea un evento reasoning", () => {
     const text = 'event: reasoning\ndata: {"delta": "Estoy pensando…"}\n\n';
 

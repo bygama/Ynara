@@ -1,9 +1,12 @@
 import {
   type ApiErrorBody,
+  AUTO_MODE,
   type AuthResponse,
+  type ChatRequestMode,
   ChatRequestSchema,
   type ChatResponse,
   LoginRequestSchema,
+  type Mode,
   SignupRequestSchema,
 } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
@@ -14,6 +17,12 @@ import { memoryHandlers } from "@/features/memory/mocks";
 import { profileHandlers } from "@/features/profile/mocks";
 import { todayHandlers } from "@/features/today/mocks";
 import { env } from "./env";
+
+// `mode: "auto"` (ADR-035): el mock no clasifica; responde Vida, el modo por
+// defecto del backend cuando no hay pista ni respuesta del clasificador.
+function answeredMode(mode: ChatRequestMode): Mode {
+  return mode === AUTO_MODE ? "vida" : mode;
+}
 
 /**
  * Handlers MSW para los endpoints del backend.
@@ -218,12 +227,14 @@ export const handlers = [
       );
     }
 
-    const { text, mode, session_id } = parsed.data;
+    const { text, session_id } = parsed.data;
+    const mode = answeredMode(parsed.data.mode);
     const response: ChatResponse = {
       text: cannedReply(mode, text),
       actions: isAgentMode(mode) ? cannedActions(mode) : [],
       session_id: session_id ?? crypto.randomUUID(),
       finish_reason: "stop",
+      mode,
     };
     return HttpResponse.json(response);
   }),
@@ -251,7 +262,8 @@ export const handlers = [
       );
     }
 
-    const { text, mode, session_id } = parsed.data;
+    const { text, session_id } = parsed.data;
+    const mode = answeredMode(parsed.data.mode);
     const reply = cannedReply(mode, text);
     const sessionId = session_id ?? crypto.randomUUID();
     const actions = isAgentMode(mode) ? cannedActions(mode) : [];
@@ -268,7 +280,7 @@ export const handlers = [
             encoder.encode(`event: token\ndata: ${JSON.stringify({ delta })}\n\n`),
           );
         }
-        const done = { session_id: sessionId, actions, finish_reason: "stop" };
+        const done = { session_id: sessionId, actions, finish_reason: "stop", mode };
         controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify(done)}\n\n`));
         controller.close();
       },

@@ -25,6 +25,16 @@ import { ModeSchema } from "./modes";
 export const CHAT_TEXT_MAX_LENGTH = 4000;
 
 /**
+ * `mode` del pedido que deja elegir el modo al backend (ADR-035). Mismo valor
+ * que `AUTO_MODE` de `apps/backend/app/schemas/chat.py`.
+ */
+export const AUTO_MODE = "auto";
+
+/** El `mode` de un pedido de chat: uno de los cinco modos o `"auto"`. */
+export const ChatRequestModeSchema = z.union([ModeSchema, z.literal(AUTO_MODE)]);
+export type ChatRequestMode = z.infer<typeof ChatRequestModeSchema>;
+
+/**
  * Request a `POST /v1/chat` y `POST /v1/chat/stream`.
  *
  * `min(1)` y `max(CHAT_TEXT_MAX_LENGTH)` espejan el Pydantic
@@ -34,7 +44,9 @@ export const CHAT_TEXT_MAX_LENGTH = 4000;
  */
 export const ChatRequestSchema = z.object({
   text: z.string().min(1).max(CHAT_TEXT_MAX_LENGTH),
-  mode: ModeSchema,
+  // Pydantic: `Mode | Literal["auto"]`. Con `"auto"` el backend clasifica el
+  // mensaje y la respuesta dice qué modo respondió (`mode`).
+  mode: ChatRequestModeSchema,
   // Pydantic: `str | None = None`. Aceptamos ausente o null (= sesion nueva).
   session_id: z.string().uuid().nullable().optional(),
 });
@@ -85,6 +97,9 @@ export const ChatResponseSchema = z.object({
   // de `StreamDoneSchema` (el `done` SSE lo coerciona a string no-null), el
   // no-streaming puede venir `null`.
   finish_reason: z.string().nullable(),
+  // El modo que respondió (ADR-035). El Pydantic lo manda siempre; acá es
+  // opcional para leer igual la respuesta de un backend anterior.
+  mode: ModeSchema.optional(),
 });
 export type ChatResponse = z.infer<typeof ChatResponseSchema>;
 
@@ -131,6 +146,8 @@ export const StreamDoneSchema = z.object({
   session_id: z.string(),
   actions: z.array(ActionSchema).default([]),
   finish_reason: z.string(),
+  // El modo que respondió, como en `ChatResponseSchema`.
+  mode: ModeSchema.optional(),
 });
 export type StreamDone = z.infer<typeof StreamDoneSchema>;
 
