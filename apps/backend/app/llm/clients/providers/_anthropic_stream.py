@@ -136,6 +136,8 @@ class AnthropicStreamDecoder:
             prompt_tokens=_input_tokens(merged),
             completion_tokens=token_count(usage.get("output_tokens")),
             model_name=self._model_name,
+            cache_read_tokens=token_count(merged["cache_read_input_tokens"]),
+            cache_creation_tokens=token_count(merged["cache_creation_input_tokens"]),
         )
 
     def _start(self, event: dict[str, Any]) -> None:

@@ -213,7 +213,11 @@ def test_anthropic_stream_usage_from_start_and_delta() -> None:
     final = chunks[-1]
     assert final.finish_reason == "stop"
     assert final.usage == TokenUsage(
-        prompt_tokens=550, completion_tokens=12, model_name="modelo-real"
+        prompt_tokens=550,
+        completion_tokens=12,
+        model_name="modelo-real",
+        cache_read_tokens=400,
+        cache_creation_tokens=50,
     )
     assert [c.usage for c in chunks[:-1]] == [None] * (len(chunks) - 1)
 
@@ -245,7 +249,10 @@ def test_anthropic_stream_null_fields_in_delta_fall_back_to_start() -> None:
         },
     )
     assert chunks[-1].usage == TokenUsage(
-        prompt_tokens=5010, completion_tokens=3, model_name="modelo-real"
+        prompt_tokens=5010,
+        completion_tokens=3,
+        model_name="modelo-real",
+        cache_read_tokens=5000,
     )
     chunks = _anthropic(
         _message_start({"input_tokens": 10, "cache_read_input_tokens": 5000, "output_tokens": 1}),
