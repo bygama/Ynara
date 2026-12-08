@@ -137,6 +137,12 @@ export function useChatAutoScroll(
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
+    // El hilo también se achica (repetir o editar descartan lo que venía
+    // después): si con eso el fondo quedó a la vista, se vuelve a pegar, y el
+    // botón no queda flotando sobre una conversación que ya no scrollea.
+    if (!stuckRef.current && isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight)) {
+      stuckRef.current = true;
+    }
     if (stuckRef.current) {
       el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
       setShowJumpButton(false);
