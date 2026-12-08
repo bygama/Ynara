@@ -355,7 +355,7 @@ async def charge_chat_tool_writes(store: TokenStore, *, user_id: str, writes: in
     """Carga la presión de escrituras de tools de un turno al MISMO bucket del chat.
 
     El freno de ``check_chat_rate_limit`` cuenta 1 por request, pero un turno con tools
-    puede ejecutar hasta ``MAX_TOOL_ITERATIONS * MAX_CALLS_PER_TURN`` (=40) escrituras a DB
+    puede ejecutar hasta ``MAX_TOOL_CALLS_PER_TURN`` (=8, ADR-039 D3) escrituras a DB
     en una sola request (amplificación de escritura). Para que el rate-limit refleje esa
     presión real, DESPUÉS del turno se cargan ``writes`` puntos EXTRA al bucket por usuario
     (cada action ejecutada = 1 punto más, además del +1 que ya contó la request). Así un
