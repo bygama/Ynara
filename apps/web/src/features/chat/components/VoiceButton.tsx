@@ -36,7 +36,7 @@ const LABELS: Record<VoiceState["kind"], string> = {
 };
 
 export function VoiceButton({ state, mode, onPress, chatBusy }: Props) {
-  const { tintVar, fillVar } = MODE_BY_ID[mode];
+  const { markVar, fillVar } = MODE_BY_ID[mode];
   const kind = state.kind;
   const recording = kind === "recording";
   const speaking = kind === "speaking";
@@ -71,7 +71,7 @@ export function VoiceButton({ state, mode, onPress, chatBusy }: Props) {
       >
         <Diamond
           size={13}
-          color={recording ? "var(--color-on-dark)" : tintVar}
+          color={recording ? "var(--color-on-dark)" : markVar}
           variant={recording || speaking ? "solid" : "outline"}
         />
       </span>

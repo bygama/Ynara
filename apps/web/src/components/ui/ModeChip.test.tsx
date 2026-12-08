@@ -13,11 +13,11 @@ describe("ModeChip", () => {
     expect(screen.getByText("Modo: Estudio")).toBeInTheDocument();
   });
 
-  it("pinta el dot con el tint plano del modo (§3.5)", () => {
+  it("pinta el dot con la marca del modo (aclarada en Noche, §2.3)", () => {
     const { container } = render(<ModeChip modeId="memoria" />);
     const dot = container.querySelector<HTMLElement>("[aria-hidden]");
     expect(dot).not.toBeNull();
-    expect(dot?.style.backgroundColor).toBe("var(--mode-memoria)");
+    expect(dot?.style.backgroundColor).toBe("var(--mode-memoria-mark)");
   });
 
   it("variante soft: pill sobre bg-soft, sin borde (header de Hoy)", () => {

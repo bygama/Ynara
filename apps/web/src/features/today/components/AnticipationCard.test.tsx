@@ -17,10 +17,10 @@ const base: Anticipation = {
 function renderCard(anticipation: Anticipation = base) {
   const onAccept = vi.fn();
   const onDismiss = vi.fn();
-  render(
+  const { container } = render(
     <AnticipationCard anticipation={anticipation} onAccept={onAccept} onDismiss={onDismiss} />,
   );
-  return { onAccept, onDismiss };
+  return { onAccept, onDismiss, container };
 }
 
 describe("AnticipationCard", () => {
@@ -30,10 +30,14 @@ describe("AnticipationCard", () => {
     expect(screen.getByText("10:30")).toBeInTheDocument();
   });
 
-  it("muestra el badge del kind y el nombre 'Ynara'", () => {
-    renderCard();
-    expect(screen.getByText("Ynara")).toBeInTheDocument();
+  it("muestra el tipo de aviso como texto, con el nodo del modo y sin botones teñidos", () => {
+    const { container } = renderCard();
     expect(screen.getByText("Anticipación")).toBeInTheDocument();
+    const node = container.querySelector<HTMLElement>("p > span[aria-hidden]");
+    expect(node?.style.backgroundColor).toMatch(/^var\(--mode-[a-z]+-mark\)$/);
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.getAttribute("style") ?? "").not.toMatch(/--mode-/);
+    }
   });
 
   it("renderiza los botones de acción con sus labels", () => {
