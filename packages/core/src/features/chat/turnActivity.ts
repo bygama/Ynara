@@ -47,7 +47,7 @@ const STEP_VERBS: Readonly<Record<string, string>> = {
   "task.list_tasks": "Mirando tus pendientes",
   "reminder.set": "Programando el recordatorio",
   "reminder.list": "Mirando tus recordatorios",
-  "calendar.update_event": "Moviendo",
+  "calendar.update_event": "Cambiando el evento",
   "calendar.delete_event": "Borrando",
   "task.complete_task": "Tachando",
   "reminder.update": "Cambiando el recordatorio",
