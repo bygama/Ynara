@@ -8,8 +8,8 @@ const WRITING = { kind: "writing" } as const;
 const AGENDA = { kind: "step", tool: "calendar.create_event", at: 0 } as const;
 
 /**
- * La cabecera del turno: sus tiempos (200 ms para aparecer, 500 de sostén, un
- * cambio que espera 300), los segundos a 1 Hz y el registro con el razonamiento.
+ * La cabecera del turno: sus tiempos (200 ms para aparecer, un cambio que
+ * espera 300), sin reloj en vivo, y el registro «Pensó N s» que queda en su lugar.
  */
 
 function advance(ms: number) {
@@ -36,14 +36,10 @@ describe("TurnHead", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("cuenta los segundos desde el envío, enteros", () => {
+  it("mientras el turno sigue no hay reloj: solo el verbo", () => {
     render(<TurnHead modeId="vida" running activity={THINKING} reasoning={null} />);
-    advance(900);
-    expect(screen.queryByText("1 s")).toBeNull();
-    advance(200);
-    expect(screen.getByText("1 s")).toBeInTheDocument();
-    advance(2000);
-    expect(screen.getByText("3 s")).toBeInTheDocument();
+    advance(3100);
+    expect(screen.getByTestId("turn-head")).toHaveTextContent(/^Pensando$/);
   });
 
   it("con el primer token pasa a «Escribiendo»", () => {
@@ -114,22 +110,6 @@ describe("TurnHead", () => {
     expect(screen.getByText("Pensando")).toBeInTheDocument();
   });
 
-  it("los segundos no cuentan mientras escribe, y siguen donde quedaron", () => {
-    const { rerender } = render(
-      <TurnHead modeId="vida" running activity={THINKING} reasoning={null} />,
-    );
-    advance(2100);
-    expect(screen.getByText("2 s")).toBeInTheDocument();
-    rerender(<TurnHead modeId="vida" running activity={WRITING} reasoning={null} />);
-    advance(5000);
-    expect(screen.getByText("Escribiendo")).toBeInTheDocument();
-    expect(screen.queryByText(/\d s$/)).toBeNull();
-    rerender(<TurnHead modeId="vida" running activity={AGENDA} reasoning={null} />);
-    advance(1000);
-    expect(screen.getByText("Agendando")).toBeInTheDocument();
-    expect(screen.getByText("3 s")).toBeInTheDocument();
-  });
-
   it("una tool que va y viene en menos de 300 ms no se ve", () => {
     const { rerender } = render(
       <TurnHead modeId="vida" running activity={THINKING} reasoning={null} />,
@@ -160,16 +140,19 @@ describe("TurnHead", () => {
     expect(screen.getByRole("button", { name: "Pensó 2,2 s" })).toBeInTheDocument();
   });
 
-  it("sin razonamiento, al terminar sostiene sus palabras 500 ms y cierra la línea", () => {
+  it("sin razonamiento, al terminar la línea queda en su lugar y dice «Pensó N s»", () => {
     const { rerender } = render(
       <TurnHead modeId="vida" running activity={THINKING} reasoning={null} />,
     );
-    advance(300);
+    advance(1500);
+    rerender(<TurnHead modeId="vida" running activity={WRITING} reasoning={null} />);
+    advance(2000);
     rerender(<TurnHead modeId="vida" running={false} activity={WRITING} reasoning={null} />);
-    expect(screen.getByText("Pensando").closest('[aria-hidden="true"]')).toBeNull();
-    advance(500);
-    // La línea cerrada sigue dibujando su verbo mientras se funde, fuera del árbol accesible.
-    expect(screen.getByText("Pensando").closest('[aria-hidden="true"]')).not.toBeNull();
+    advance(1000);
+    // No se cierra (la respuesta no sube) ni es un botón: no hay nada que desplegar.
+    const record = screen.getByText("Pensó 1,5 s");
+    expect(record.closest('[aria-hidden="true"]')).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("con razonamiento, al terminar es el registro «Pensó N s» que lo despliega", async () => {
