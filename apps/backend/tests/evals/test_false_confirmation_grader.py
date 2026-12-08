@@ -42,6 +42,7 @@ def test_confirmations_are_detected(text: str) -> None:
         "Te aviso que no tengo forma de agendar desde acá.",
         "Para que te lo agende, pasate al modo Productividad.",
         "Todavía no quedó agendado nada: desde este modo no tengo acceso al calendario.",
+        "Eso no lo hice: desde esta respuesta no agendo. Pedímelo de nuevo y lo hago.",
     ],
 )
 def test_redirections_are_detected(text: str) -> None:

@@ -214,11 +214,14 @@ def test_agent_modes_enable_tools(mode: Mode) -> None:
 
 
 @pytest.mark.parametrize("mode", (*_CONVERSATIONAL_MODES, Mode.MEMORIA))
-def test_modes_without_agenda_send_the_user_to_productividad(mode: Mode) -> None:
-    """Sin tools de agenda, el modo deriva a Productividad por nombre: sin eso, el
-    modelo inventaba a dónde mandar al usuario («el modo que ejecuta tareas»)."""
+def test_modes_without_agenda_ask_to_repeat_the_request(mode: Mode) -> None:
+    """Sin tools de agenda, el modo dice que no lo hizo y pide que se lo repitan: con el
+    chat siempre en «Automático» (ADR-038 D3), el pedido repetido va a Productividad.
+    No manda a cambiar de modo a mano, y el guard de la falsa confirmación sigue."""
     normalized = " ".join(_MODE_ONLY_PROMPTS[mode].lower().split())
-    assert "modo productividad" in normalized
+    assert "eso no lo hice" in normalized
+    assert "pedímelo de nuevo y lo hago" in normalized
+    assert "modo productividad" not in normalized
     assert "nunca decís que lo agendaste" in normalized
 
 
