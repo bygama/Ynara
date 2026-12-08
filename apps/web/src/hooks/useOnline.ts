@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { env } from "@/lib/env";
 
 /** Cuánto espera la prueba antes de darla por perdida. */
 export const PROBE_TIMEOUT_MS = 3000;
@@ -9,22 +10,27 @@ export const PROBE_TIMEOUT_MS = 3000;
 export const PROBE_INTERVAL_MS = 5000;
 
 /**
- * Lo que se pide para probar la conexión: un archivo chico del propio origen,
- * sin caché. Nunca un tercero.
+ * Lo que se pide para probar la conexión: el liveness del backend
+ * (`GET /v1/health`, `apps/backend/app/api/v1/health.py`), que no toca la base
+ * ni pide sesión. Es a quien el chat necesita alcanzar: el origen de la web
+ * puede contestar (una caché, el service worker) con el backend fuera de
+ * alcance. Nunca un tercero.
  */
-export const PROBE_PATH = "/manifest.webmanifest";
+export function probeUrl(): string {
+  return `${env.NEXT_PUBLIC_API_URL}/v1/health`;
+}
 
 /**
- * Si la red alcanza al propio origen. `HEAD` sin caché: cualquier respuesta
- * (aun un 404) prueba que hay red; solo un fallo del fetch o el plazo vencido
- * dicen que no.
+ * Si la red alcanza al backend. Sin caché: cualquier respuesta (aun un 5xx)
+ * prueba que hay red; solo un fallo del fetch o el plazo vencido dicen que no.
  */
 async function probe(): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
-    // `fetch` crudo a propósito: es el propio origen, no el backend (`lib/api.ts`).
-    await fetch(PROBE_PATH, { method: "HEAD", cache: "no-store", signal: controller.signal });
+    // `fetch` crudo a propósito: sin token ni refresh (`lib/api.ts`), es una
+    // prueba de red, no un pedido de la persona.
+    await fetch(probeUrl(), { cache: "no-store", signal: controller.signal });
     return true;
   } catch {
     return false;
@@ -37,7 +43,7 @@ async function probe(): Promise<boolean> {
  * Si hay conexión. El navegador solo no alcanza (`navigator.onLine` dice
  * `false` con una red que anda, p. ej. una VPN o una placa virtual): se cree
  * que no hay conexión solo cuando el navegador dice que no **y** una prueba al
- * propio origen falla. Mientras tanto se vuelve a probar cada 5 s; el evento
+ * backend falla. Mientras tanto se vuelve a probar cada 5 s; el evento
  * `online` o una prueba que pasa la devuelven enseguida.
  *
  * En el servidor y al montar, hay conexión: nada se apaga de entrada.

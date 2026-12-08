@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PROBE_INTERVAL_MS, useOnline } from "./useOnline";
+import { PROBE_INTERVAL_MS, probeUrl, useOnline } from "./useOnline";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -44,6 +44,11 @@ describe("useOnline", () => {
     });
     await settle();
     expect(probe).toHaveBeenCalledTimes(2);
+    expect(probe).toHaveBeenLastCalledWith(
+      probeUrl(),
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(probeUrl()).toMatch(/\/v1\/health$/);
     expect(result.current).toBe(true);
   });
 
