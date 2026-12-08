@@ -63,10 +63,12 @@
 > de Postgres la guardaba en el huso del servidor.
 >
 > Las clases reales son `AgentCreateEventTool` / `AgentListEventsTool` /
-> `AgentCreateTaskTool` / `AgentListTasksTool` / `AgentSetReminderTool` /
-> `AgentListRemindersTool` (stateful); los stubs `CreateEventTool` / `ListEventsTool` /
-> `CreateTaskTool` / `ListTasksTool` / `SetReminderTool` / `ListRemindersTool` se conservan
-> para el playground.
+> `AgentUpdateEventTool` / `AgentDeleteEventTool` / `AgentCreateTaskTool` /
+> `AgentListTasksTool` / `AgentCompleteTaskTool` / `AgentSetReminderTool` /
+> `AgentListRemindersTool` / `AgentUpdateReminderTool` / `AgentCancelReminderTool`
+> (stateful); los stubs `CreateEventTool` / `ListEventsTool` / `CreateTaskTool` /
+> `ListTasksTool` / `SetReminderTool` / `ListRemindersTool` se conservan para el
+> playground. Las que editan, borran o completan no tienen stub: el playground no las ve.
 
 ### calendar.create_event
 
@@ -99,7 +101,7 @@
   escritura commitea atómica con el turno. **Idempotente**: deduplica por la tupla
   natural `(user_id, title, start_at, duration_min)` → un reintento (loop o futura
   pasada async) NO agenda el evento dos veces. Devuelve el evento serializado (`id` +
-  campos del wire, sin `user_id`/timestamps).
+  campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
 - **Errores**: `invalid_arguments` (args malformados: título vacío, `duration_min` no
   positivo, fecha no-ISO/epoch, `user_id` u otro extra, `recurrence` sin `time_zone`).
 - **Stub (playground observado)**: la versión del `default_registry()` valida args y
@@ -117,6 +119,32 @@
   `[from_dt, to_dt)`, ordenados por `start_at` ASC. Devuelve `{ "events": [...] }`
   (eventos serializados, sin metadata interna). El stub del `default_registry()` sigue
   devolviendo `not_wired`.
+
+### calendar.update_event
+
+- **Descripción**: mover o editar un evento. Se manda solo lo que cambia.
+- **Parámetros**:
+  - `event_id: UUID` (el `id` que devolvió `calendar.list_events`)
+  - al menos uno de `title` (1–200), `start_at` (ISO 8601), `duration_min` (1–43200),
+    `location` (≤ 500), `time_zone` (IANA). Ausente o `null` = queda como estaba.
+- **Habilitada en modos**: productividad.
+- **Huso**: un `start_at` sin offset toma el huso del evento (el `time_zone` que llega,
+  si no el guardado) y, si el evento no tiene, el del usuario: la misma regla que
+  `calendar.create_event`.
+- **Efecto**: `CalendarEventStore.update_event` (el mismo del `PATCH /v1/events/{id}`).
+  Devuelve el evento serializado y `changed` (`false` si ya estaba así).
+- **Errores**: `invalid_arguments` (id que no es UUID, nada que cambiar, valores fuera
+  de cota, huso no IANA, recurrencia que quedaría sin `time_zone`); `not_found` (el
+  evento no existe o es de otro usuario — mismo error, sin oráculo).
+
+### calendar.delete_event
+
+- **Descripción**: borrar un evento, solo cuando el usuario lo pide.
+- **Parámetros**: `event_id: UUID` (de `calendar.list_events`).
+- **Habilitada en modos**: productividad.
+- **Efecto**: `CalendarEventStore.delete_event` (el del `DELETE /v1/events/{id}`).
+  Devuelve `{ "deleted": <evento serializado> }`, lo borrado, para que el chat lo cuente.
+- **Errores**: `invalid_arguments` (id que no es UUID); `not_found` (inexistente o ajeno).
 
 ### task.create_task
 
@@ -145,7 +173,7 @@
   commitea atómica con el turno. **Idempotente**: deduplica por la tupla natural
   `(user_id, title, scheduled_at, duration_min)` (con `IS NULL` si falta alguno) → un
   reintento (loop o futura pasada async) NO crea el to-do dos veces. Devuelve la tarea
-  serializada (`id` + campos del wire, sin `user_id`/timestamps).
+  serializada (`id` + campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
 - **Errores**: `invalid_arguments` (args malformados: título vacío o > 200,
   `duration_min` no positivo o > 43200, fecha no-ISO/epoch, `user_id` u otro extra).
 - **Stub (playground observado)**: la versión del `default_registry()` valida args y
@@ -160,6 +188,17 @@
 - **Efecto (tool real)**: lee `tasks` del usuario (pending primero, luego por
   `scheduled_at` ASC). Devuelve `{ "tasks": [...] }` (tareas serializadas, sin metadata
   interna). El stub del `default_registry()` sigue devolviendo `not_wired`.
+
+### task.complete_task
+
+- **Descripción**: tachar una tarea (`status: "done"`) o reabrirla (`"pending"`).
+- **Parámetros**: `task_id: UUID` (de `task.list_tasks`), `status: "done" | "pending"`,
+  obligatorio. No es un toggle: el modelo dice cómo tiene que quedar.
+- **Habilitada en modos**: productividad.
+- **Efecto**: `TaskStore.set_status` (el del `PATCH /v1/tasks/{id}`). Devuelve la tarea
+  serializada y `changed` (`false` si ya estaba en ese estado).
+- **Errores**: `invalid_arguments` (id que no es UUID, `status` ausente o desconocido);
+  `not_found` (inexistente o ajena).
 
 ### reminder.set
 
@@ -183,7 +222,7 @@
   el turno. **Idempotente**: deduplica por la tupla natural `(user_id, text, remind_at)` →
   un reintento NO crea el aviso dos veces. El scheduler `dispatch_due_reminders` (beat 1 min)
   despacha los vencidos vía `NotificationDelivery` (hoy noop) y los pasa a `sent`. Devuelve
-  el recordatorio serializado (`id` + campos del wire, sin `user_id`/timestamps).
+  el recordatorio serializado (`id` + campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
 - **Errores**: `invalid_arguments` (texto vacío o > 200, `when` no-ISO/epoch, `user_id` u
   otro extra).
 - **Stub (playground observado)**: la versión del `default_registry()` valida args y
@@ -201,6 +240,27 @@
   `{ "reminders": [...] }` (serializados, sin metadata interna). El stub del
   `default_registry()` sigue devolviendo `not_wired`.
 - **Errores**: `invalid_arguments` (args malformados; `from_dt >= to_dt`).
+
+### reminder.update
+
+- **Descripción**: cambiar la hora o el texto de un recordatorio.
+- **Parámetros**: `reminder_id: UUID` (de `reminder.list`) y al menos uno de `text`
+  (1–200) y `when` (ISO 8601; sin offset, hora local del usuario).
+- **Habilitada en modos**: productividad.
+- **Efecto**: `ReminderStore.update_reminder` (el del `PATCH /v1/reminders/{id}`). Con
+  `when` nuevo el aviso vuelve a `pending`, así uno ya enviado o cancelado se dispara a
+  la hora nueva. Devuelve el recordatorio serializado y `changed`.
+- **Errores**: `invalid_arguments` (id que no es UUID, nada que cambiar, texto vacío,
+  `when` no-ISO/epoch); `not_found` (inexistente o ajeno).
+
+### reminder.cancel
+
+- **Descripción**: cancelar un recordatorio, solo cuando el usuario lo pide. Lo borra.
+- **Parámetros**: `reminder_id: UUID` (de `reminder.list`).
+- **Habilitada en modos**: productividad.
+- **Efecto**: `ReminderStore.delete_reminder` (el del `DELETE /v1/reminders/{id}`).
+  Devuelve `{ "deleted": <recordatorio serializado> }`.
+- **Errores**: `invalid_arguments` (id que no es UUID); `not_found` (inexistente o ajeno).
 
 ### memory.add
 

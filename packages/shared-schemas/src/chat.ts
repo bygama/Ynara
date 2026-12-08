@@ -90,7 +90,11 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
  * Una acción ejecutada por el agente (tool call CON resultado).
  *
  * `result` es el dict que devuelve `ToolRegistry.execute` (hoy stub
- * `{ status: "not_wired" }`) o `{ error: { code, message } }` si falló. Solo
+ * `{ status: "not_wired" }`) o `{ error: { code, message } }` si falló.
+ * Claves que el cliente lee (contrato en `apps/backend/docs/TOOLS.md`):
+ * `created` en las altas idempotentes (`true` solo si el turno insertó la
+ * fila: un «deshacer» con `false` borraría una previa), `changed` en las
+ * ediciones (`false` si ya estaba así) y `deleted` con la fila borrada. Solo
  * los modos del alias `agente` (productividad, memoria) producen acciones; los
  * del alias `conversacional` → `[]`.
  */
