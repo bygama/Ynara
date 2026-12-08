@@ -192,7 +192,7 @@ export function Markdown({ children, shown, settled }: Props) {
           th: ({ children: cell, style }) => (
             <th
               style={style}
-              className="border-b border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-2 font-medium text-[var(--color-ink)]"
+              className="border-b border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-2 font-semibold text-[var(--color-ink)]"
             >
               {cell}
             </th>
