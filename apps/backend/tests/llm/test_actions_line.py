@@ -91,3 +91,25 @@ def test_filter_flushes_a_held_prefix_that_never_completed() -> None:
 
     assert line_filter.feed("Reg") == ""
     assert line_filter.flush() == "Reg"
+
+
+def test_flush_resets_so_the_next_segment_shows() -> None:
+    """Un tramo que era solo el eco, sin salto final, no se come el tramo siguiente."""
+    line_filter = ActionsLineFilter()
+
+    assert line_filter.feed(_ECHO) == ""
+    assert line_filter.flush() == ""
+    assert line_filter.feed("Listo, te agendé el café.") == "Listo, te agendé el café."
+    assert line_filter.flush() == ""
+
+
+def test_flush_resets_for_a_separator_and_a_text_block() -> None:
+    """Después del eco, el separador entre tramos y un bloque entero salen tal cual."""
+    line_filter = ActionsLineFilter()
+    line_filter.feed(_ECHO[:30])
+    line_filter.feed(_ECHO[30:])
+    assert line_filter.flush() == ""
+
+    shown = line_filter.feed("\n\n") + line_filter.feed("Fallback text") + line_filter.flush()
+
+    assert shown == "\n\nFallback text"
