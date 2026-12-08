@@ -116,6 +116,11 @@ export type ChatUiMessage = {
    * detuvo): el backend la termina igual. Va con `status: "canceled"`.
    */
   leftScreen?: true;
+  /**
+   * Cuándo se creó (`Date.now()`): el hilo marca el cambio de día entre dos
+   * mensajes. Los mensajes guardados antes de esto no lo tienen.
+   */
+  at?: number;
 };
 
 /**
@@ -443,6 +448,7 @@ export function createChatStore(storage: StateStorage) {
               status: degraded ? "degraded" : "done",
               actions: !degraded && response.actions.length > 0 ? response.actions : undefined,
               finishReason: response.finish_reason ?? undefined,
+              at: Date.now(),
             };
             const session = s.sessions[sessionId];
             if (response.mode && !degraded) stampMode(assistant, response.mode, isAuto(session));
@@ -483,6 +489,7 @@ export function createChatStore(storage: StateStorage) {
               activity: { kind: "thinking" },
               workMs: 0,
               workFrom: Date.now(),
+              at: Date.now(),
             };
             const session = s.sessions[sessionId];
             return {
@@ -725,6 +732,7 @@ export function createChatStore(storage: StateStorage) {
               role: "user",
               text: kept,
               status: "sending",
+              at: Date.now(),
             };
             const session = s.sessions[sessionId];
             return {
@@ -753,6 +761,7 @@ export function createChatStore(storage: StateStorage) {
               text,
               status: "error",
               errorCode,
+              at: Date.now(),
             };
             return { messages: { ...s.messages, [sessionId]: [...previous, failed] } };
           }),
@@ -914,7 +923,7 @@ function appendMessage(
   const list = state.messages[sessionId] ?? [];
   const session = state.sessions[sessionId];
   return {
-    messages: { ...state.messages, [sessionId]: [...list, message] },
+    messages: { ...state.messages, [sessionId]: [...list, { at: Date.now(), ...message }] },
     sessions: session
       ? { ...state.sessions, [sessionId]: { ...session, updatedAt: Date.now() } }
       : state.sessions,
