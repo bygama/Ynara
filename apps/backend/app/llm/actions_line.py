@@ -82,6 +82,10 @@ class ActionsLineFilter:
     def flush(self) -> str:
         """Al terminar el texto: lo retenido que resultó no ser el registro."""
         held, self._held = self._held, ""
-        if self._dropping or is_actions_line(held):
+        dropping = self._dropping
+        # El tramo siguiente arranca en una línea nueva, sin nada descartándose.
+        self._dropping = False
+        self._at_line_start = True
+        if dropping or is_actions_line(held):
             return ""
         return held
