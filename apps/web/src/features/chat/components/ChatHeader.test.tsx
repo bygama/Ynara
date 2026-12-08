@@ -24,10 +24,9 @@ beforeEach(() => {
 });
 
 describe("ChatHeader", () => {
-  it("vuelve a /hoy con el botón de atrás", () => {
+  it("no repite la navegación: sin flecha de volver (la llevan las barras)", () => {
     render(<ChatHeader mode="estudio" />);
-    fireEvent.click(screen.getByRole("button", { name: /volver al inicio/i }));
-    expect(push).toHaveBeenCalledWith("/hoy");
+    expect(screen.queryByRole("button", { name: /volver al inicio/i })).toBeNull();
   });
 
   it("abre el picker de modo al tocar el chip (arranca cerrado)", () => {
