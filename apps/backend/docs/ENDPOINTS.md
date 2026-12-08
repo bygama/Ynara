@@ -20,8 +20,9 @@
 
 - **GET** `/v1/modes` — catálogo de modos declarados en `ynara.config.json[modes]`.
   - Request: ninguno.
-  - Response 200: `{ "modes": [ { "id": "productividad", "model": "agente", "memory_layers": ["semantic", "episodic"], "tools_enabled": ["calendar", "reminder", "memory", "task"], "tone": "neutro-eficaz" }, … ] }`. Los modos vienen en **orden de declaración** de la config (el orden del Mode Switcher). `id` es uno de `productividad | estudio | bienestar | vida | memoria`. `model` es el alias de modelo del modo (ADR-028 D9): `agente` para productividad y memoria, `conversacional` para estudio, bienestar y vida. Sigue siendo un `string` (mismo tipo que cuando traía el modelo concreto): el contrato no fija la lista de valores, y nunca trae el id de modelo del proveedor.
+  - Response 200: `{ "modes": [ { "id": "productividad", "model": "agente", "memory_layers": ["semantic", "episodic"], "tools_enabled": ["calendar", "reminder", "memory", "task"], "tone": "neutro-eficaz" }, … ], "auto_mode_enabled": false }`. Los modos vienen en **orden de declaración** de la config (el orden del Mode Switcher). `id` es uno de `productividad | estudio | bienestar | vida | memoria`. `model` es el alias de modelo del modo (ADR-028 D9): `agente` para productividad y memoria, `conversacional` para estudio, bienestar y vida. Sigue siendo un `string` (mismo tipo que cuando traía el modelo concreto): el contrato no fija la lista de valores, y nunca trae el id de modelo del proveedor.
   - Permisos: **público** (mismo tier que `/health`). Es metadata de producto, no datos de usuario; los mismos campos ya viajan en el bundle del front. Sin rate-limit.
+  - `auto_mode_enabled`: si el clasificador de `mode: "auto"` del chat está prendido (`MODE_CLASSIFIER_ENABLED`, apagado por default, [ADR-035](../../../docs/architecture/adrs/ADR-035-modo-automatico-por-pedido.md) D7). El cliente ofrece «Automático» solo con `true`. Campo nuevo: Zod lo lee como opcional y un backend sin el campo cuenta como apagado (`isAutoModeEnabled` de `@ynara/core/features/modes`).
   - Uso: pensado como fuente **server-driven** del Mode Switcher del front (cambiar los modos sin rebuild); el front mapea cada `id` a su label/gradiente local. Hoy ningún cliente lo consume: web lee `ynara.config.json` en build (`apps/web/src/lib/modes.ts`, con `model: z.string()`).
 
 ## /v1/auth
@@ -309,7 +310,9 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   - Request: `{ text: string (1..4000 chars), mode: Mode | "auto", session_id?: UUID }`. Un `text` vacío o de más de 4000 caracteres → 422.
   - `mode: "auto"` ([ADR-035](../../../docs/architecture/adrs/ADR-035-modo-automatico-por-pedido.md)):
     el backend elige el modo del mensaje. Primero `detect_crisis`: con señal, Bienestar
-    sin llamar al modelo. Si no, una llamada corta al alias `conversacional`
+    sin llamar al modelo, con el clasificador prendido o apagado. Si no y con
+    `MODE_CLASSIFIER_ENABLED` apagado (el default, D7), no se clasifica: responde el modo
+    de la sesión del `session_id` o, sin sesión, `vida`. Prendido, una llamada corta al alias `conversacional`
     (`app/llm/mode_classifier.py`: sin razonamiento, 16 tokens, tope de 3 s) con el
     mensaje y, si el pedido trae `session_id`, el modo de esa sesión como pista. Si
     falla, se pasa del tope o responde algo que no es un modo, responde el modo de la
