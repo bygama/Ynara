@@ -306,14 +306,29 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
 [`../../../docs/planning/RESPUESTAS-CONTRATO-CHAT.md`](../../../docs/planning/RESPUESTAS-CONTRATO-CHAT.md).
 
 - **POST** `/v1/chat` (no-streaming):
-  - Request: `{ text: string (1..4000 chars), mode: Mode, session_id?: UUID }`. Un `text` vacío o de más de 4000 caracteres → 422.
+  - Request: `{ text: string (1..4000 chars), mode: Mode | "auto", session_id?: UUID }`. Un `text` vacío o de más de 4000 caracteres → 422.
+  - `mode: "auto"` ([ADR-035](../../../docs/architecture/adrs/ADR-035-modo-automatico-por-pedido.md)):
+    el backend elige el modo del mensaje. Primero `detect_crisis`: con señal, Bienestar
+    sin llamar al modelo. Si no, una llamada corta al alias `conversacional`
+    (`app/llm/mode_classifier.py`: sin razonamiento, 16 tokens, tope de 3 s) con el
+    mensaje y, si el pedido trae `session_id`, el modo de esa sesión como pista. Si
+    falla, se pasa del tope o responde algo que no es un modo, responde el modo de la
+    sesión o, sin sesión, `vida`: el turno nunca falla por el clasificador. Sus tokens
+    cuentan en el tope diario. Un modo explícito no se clasifica. Una sesión ajena o
+    inexistente da 404 antes de clasificar.
   - `session_id`: sin él, el turno abre una sesión nueva. Con él, sigue esa sesión,
     salvo que ya haya terminado: si está cerrada o lleva `SESSION_IDLE_CLOSE_MINUTES`
     (30) sin turnos, el turno abre otra en el `mode` pedido. El cliente siempre adopta
     el `session_id` de la respuesta (o del evento `done`), que puede no ser el que
-    mandó. Una sesión ajena o inexistente da 404, y una abierta en otro modo, 409.
+    mandó. Una sesión ajena o inexistente da 404, y una abierta en otro modo, 409. Con
+    `mode: "auto"`, un modo elegido distinto al de la sesión abierta no da 409: abre
+    una sesión nueva en ese modo (cada sesión sigue teniendo un solo modo, ADR-035 D5)
+    y la vieja la cierra el cierre por inactividad.
     - El tope es `CHAT_TEXT_MAX_LENGTH`, con el mismo valor en `app/schemas/chat.py` y en `packages/shared-schemas/src/chat.ts` (ADR-028 D9: no cambia). No sale de un modelo concreto: el presupuesto de contexto es por alias (`context_tokens` de `ynara.config.json[models]`) y el router recorta el historial para que entren el system, el mensaje y la reserva de la respuesta. 4000 caracteres (unos 1.333 tokens con la estimación `len // 3`) entran holgados en el alias más chico (`conversacional`, 8192).
-  - Response: `{ text: string, actions: Action[], session_id: UUID, finish_reason: string | null }`
+  - Response: `{ text: string, actions: Action[], session_id: UUID, finish_reason: string | null, mode: Mode }`
+    - `mode`: el modo que respondió el turno. Con un modo explícito es el pedido (en
+      un turno de crisis sobre una sesión abierta en otro modo, el de la sesión); con
+      `"auto"`, el elegido. Campo nuevo: un cliente que no lo lee no cambia.
     - `actions` **siempre presente** (lista vacía si no hubo acciones; los modos
       del alias `conversacional` nunca ejecutan tools). El Pydantic es
       `actions = []`, no opcional.
@@ -333,7 +348,8 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
       `conversacional` (`tools_enabled=[]`) no exponen ni ejecutan tools.
 - **POST** `/v1/chat/stream` (SSE, `text/event-stream`):
   - Mismo request. Eventos con nombre, en este orden: `reasoning` `{ delta }` (0..N),
-    `token` `{ delta }` (0..N) y `done` `{ session_id, actions, finish_reason }`;
+    `token` `{ delta }` (0..N) y `done` `{ session_id, actions, finish_reason, mode }`
+    (`mode` como en `/v1/chat`);
     `error` `{ code, message }` corta el stream si algo falla al emitirlo.
   - `reasoning` es el canal de razonamiento separado del modelo, troceado igual que
     los `token`. Se emite solo si el proveedor devolvió razonamiento y el turno no

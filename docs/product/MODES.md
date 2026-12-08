@@ -95,6 +95,12 @@ Ejemplos:
 
 ## Cambio de modo
 
+- Modo automático ([ADR-035](../architecture/adrs/ADR-035-modo-automatico-por-pedido.md)):
+  si el cliente manda `mode: "auto"`, el backend elige el modo de cada mensaje con
+  una llamada corta al alias `conversacional`, con el modo anterior como pista. Una
+  señal de crisis va a Bienestar sin pasar por el modelo. Si el clasificador falla,
+  sigue el modo anterior o, si no hay, Vida. La respuesta dice qué modo respondió, y
+  un cambio de modo abre otra conversación.
 - El usuario puede cambiar de modo explícitamente desde la UI.
 - Los modos sin la agenda (Estudio, Bienestar, Vida y Memoria) derivan
   a Productividad por nombre: si el usuario pide agendar o anotar algo,
