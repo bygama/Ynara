@@ -143,6 +143,22 @@ export function Markdown({ children, shown, settled }: Props) {
               {linkChildren}
             </a>
           ),
+          // El reset de Tailwind les saca la viñeta y el número a las listas: se
+          // devuelven acá, con la marca en tinta suave.
+          ul: ({ children: items }) => (
+            <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-[var(--color-ink-soft)]">
+              {items}
+            </ul>
+          ),
+          ol: ({ children: items, start }) => (
+            <ol
+              start={start}
+              className="flex list-decimal flex-col gap-1 pl-5 marker:text-[var(--color-ink-soft)]"
+            >
+              {items}
+            </ol>
+          ),
+          li: ({ children: content }) => <li className="pl-1">{content}</li>,
           code: ({ children: codeChildren, className }) => (
             <code
               className={
