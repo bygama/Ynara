@@ -205,6 +205,11 @@
   /* Columna única de contenido (DESIGN.md §4, `--col`): 560 px. */
   --col: 560px;
 
+  /* Columna del chat: la de siempre en el celular y 768 px desde 1024 px de
+     ancho, donde 560 dejaba la conversación angosta en el medio de la
+     pantalla (la medida de claude.ai y ChatGPT en escritorio). */
+  --col-chat: 560px;
+
   /*
    * ---- Elevación (sombras) ----
    * Tres escalones en capas (contacto + cuerpo + ambiente), teñidos con Noche,
@@ -251,6 +256,12 @@
 /* ============================================================
  * Tailwind v4 @theme — expone tokens como utilities.
  * ============================================================ */
+
+@media (min-width: 1024px) {
+  :root {
+    --col-chat: 768px;
+  }
+}
 
 @theme inline {
   /* Colores */
