@@ -655,6 +655,8 @@ class ChatService:
             for turn in turns[len(kept) :]
         ):
             raise TurnNotReplaceableError
+        # Un hueco de ``seq`` (p. ej. por ``drop_last_turns``) corre la grilla: la ventana
+        # queda más corta o salta un bloque antes. Solo cuesta una escritura de caché.
         start = history_window_start(
             kept[-1].seq + 1 if kept else 0, max_messages=_HISTORY_MAX_MESSAGES
         )
