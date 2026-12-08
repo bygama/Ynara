@@ -1,9 +1,10 @@
 "use client";
 
-import { chatErrorCopy, chatPausedCopy } from "@ynara/shared-schemas";
+import { CHAT_SESSION_ENDED_CODE, chatErrorCopy, chatPausedCopy } from "@ynara/shared-schemas";
 import type { ClipboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import type { ModeId } from "@/components/ui/modes";
+import { cn } from "@/lib/cn";
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import type { ChatUiMessage } from "../store";
 import { useTurnPace } from "../useTurnPace";
@@ -12,6 +13,7 @@ import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
 import { QuestionBubble } from "./QuestionBubble";
 import { TurnHead } from "./TurnHead";
+import { TEXT_ACTION } from "./textAction";
 
 /**
  * Una burbuja de la conversación.
@@ -63,6 +65,13 @@ type Props = {
   blockedReason?: string | undefined;
   /** Cambia cuando se pide editar esta pregunta desde el teclado. */
   editNonce?: number | undefined;
+  /**
+   * La respuesta se dio en «Automático»: su pie dice el modo que eligió Ynara
+   * y tocarlo abre la hoja de modos.
+   */
+  onModeClick?: (() => void) | undefined;
+  /** El modo de esta respuesta es el mismo que el de la anterior (ver `AnswerFooter`). */
+  modeQuiet?: boolean;
 };
 
 /**
@@ -87,6 +96,8 @@ export function MessageBubble({
   onEdit,
   blockedReason,
   editNonce,
+  onModeClick,
+  modeQuiet = false,
 }: Props) {
   // Toggle display-only: SOLO decide si se renderiza el colapsable de
   // razonamiento (no controla el thinking del modelo). Se lee acá arriba, antes
@@ -98,6 +109,40 @@ export function MessageBubble({
     message.text,
     message.status === "canceled" || message.status === "error",
   );
+
+  // 409 `session_ended`: se quiso repetir o editar en una sesión del backend
+  // que ya cerró. No es un fallo: la pregunta sigue a la vista, con su texto, y
+  // una línea calma ofrece mandarla como mensaje nuevo (el reintento sale sin
+  // olvidar turnos, y el backend abre otra sesión).
+  if (
+    message.status === "error" &&
+    message.role === "user" &&
+    message.errorCode === CHAT_SESSION_ENDED_CODE
+  ) {
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <QuestionBubble message={{ ...message, status: "done" }} latest={latest} />
+        <div className="flex min-w-0 items-center gap-1">
+          <p className="min-w-0 text-body-sm text-[var(--color-ink-soft)]">
+            {chatErrorCopy(message.errorCode)}
+          </p>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={retryDisabled}
+              className={cn(
+                TEXT_ACTION,
+                "text-[var(--color-accent-text)] hover:text-[var(--color-accent-text)]",
+              )}
+            >
+              Mandar
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   if (message.status === "error") {
     return (
@@ -155,8 +200,10 @@ export function MessageBubble({
   return (
     <div className="group/turn flex justify-start">
       <div className="w-full min-w-0 text-body text-[var(--color-ink)]">
+        {/* Cada respuesta con el modo en que se dio. En «Automático» el orbe
+            no cambia de color al llegar la respuesta: el modo lo dice el pie. */}
         <TurnHead
-          modeId={mode}
+          modeId={message.auto ? mode : (message.mode ?? mode)}
           running={running}
           writing={message.text.length > 0}
           reasoning={showReasoning && message.reasoning ? message.reasoning : null}
@@ -178,6 +225,9 @@ export function MessageBubble({
           onRegenerate={onRegenerate}
           onContinue={onContinue}
           actionsDisabled={Boolean(blockedReason)}
+          answeredIn={onModeClick ? message.mode : undefined}
+          onModeClick={onModeClick}
+          modeQuiet={modeQuiet}
         />
       </div>
     </div>

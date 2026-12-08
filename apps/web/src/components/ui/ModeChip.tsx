@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { MODE_BY_ID, type ModeId } from "./modes";
+import { AUTO_MODE_LABEL, MODE_BY_ID, type ModeId } from "./modes";
 
 type Size = "sm" | "md";
 type Variant = "outline" | "soft";
@@ -15,6 +15,11 @@ type Props = {
    */
   variant?: Variant;
   className?: string;
+  /**
+   * La conversación está en «Automático» (ADR-035): dice eso, con el nodo
+   * hueco, en vez del modo.
+   */
+  auto?: boolean;
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
@@ -37,7 +42,14 @@ const LABEL_BY_VARIANT: Record<Variant, string> = {
   soft: "text-[var(--color-ink-soft)]",
 };
 
-export function ModeChip({ modeId, label, size = "md", variant = "outline", className }: Props) {
+export function ModeChip({
+  modeId,
+  label,
+  size = "md",
+  variant = "outline",
+  className,
+  auto = false,
+}: Props) {
   const mode = MODE_BY_ID[modeId];
   return (
     <span
@@ -50,10 +62,16 @@ export function ModeChip({ modeId, label, size = "md", variant = "outline", clas
     >
       <span
         aria-hidden
-        className={cn("shrink-0 rounded-[var(--radius-pill)]", SIZE_CLASSES[size])}
-        style={{ backgroundColor: mode.markVar }}
+        className={cn(
+          "shrink-0 rounded-[var(--radius-pill)]",
+          SIZE_CLASSES[size],
+          auto && "border border-[var(--color-ink)]",
+        )}
+        style={auto ? undefined : { backgroundColor: mode.markVar }}
       />
-      <span className={LABEL_BY_VARIANT[variant]}>{label ?? mode.label}</span>
+      <span className={LABEL_BY_VARIANT[variant]}>
+        {label ?? (auto ? AUTO_MODE_LABEL : mode.label)}
+      </span>
     </span>
   );
 }

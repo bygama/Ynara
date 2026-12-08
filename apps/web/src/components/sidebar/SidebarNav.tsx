@@ -7,9 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import { isNavItemActive } from "@/components/nav-items";
 import { YnaraMark } from "@/components/ui/YnaraMark";
 import { YnaraWordmark } from "@/components/ui/YnaraWordmark";
+import { useNewChatMode } from "@/features/chat/autoMode";
 import { NEW_CONVERSATION_ATTRIBUTE } from "@/features/chat/useConversationActions";
 import { useStartChat } from "@/features/chat/useStartChat";
-import { useActiveMode } from "@/hooks/useActiveMode";
 import { cn } from "@/lib/cn";
 import { FEATURES } from "@/lib/features";
 import { useSidebarStore } from "@/stores/sidebar";
@@ -92,7 +92,8 @@ export function SidebarNav() {
   useSidebarShortcuts();
 
   const startChat = useStartChat();
-  const activeMode = useActiveMode();
+  // «Automático» si el backend lo ofrece y la persona no eligió un modo.
+  const newChatMode = useNewChatMode();
   const apple = useIsApple();
 
   // El lockup se elige por fondo (§11.1): a color sobre marfil, mono-light en Noche.
@@ -263,7 +264,7 @@ export function SidebarNav() {
         <div className="flex flex-col mb-4">
           <button
             type="button"
-            onClick={() => startChat(activeMode)}
+            onClick={() => startChat(newChatMode)}
             title={rail ? "Nueva conversación" : undefined}
             {...{ [NEW_CONVERSATION_ATTRIBUTE]: "" }}
             className={cn(SIDEBAR_ROW, "text-[var(--color-ink)]")}

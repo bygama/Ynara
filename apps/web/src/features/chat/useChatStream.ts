@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChatRequest, createSseParser, SseParseError } from "@ynara/shared-schemas";
+import { AUTO_MODE, type ChatRequest, createSseParser, SseParseError } from "@ynara/shared-schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyAuthHeader, notifyUnauthorized, tryRefreshSession } from "@/lib/api";
 import { extractErrorCode } from "@/lib/chat";
@@ -168,9 +168,19 @@ export function useChatStream(sessionId: string): UseChatStream {
               // Pasamos `finish_reason` (antes se descartaba): si es "degraded"
               // (ADR-027, IA no disponible) el store marca el turno degradado y
               // la UI muestra un estado honesto en vez de la respuesta enlatada.
+              //
+              // `mode`: el modo que respondió (ADR-035). Con `"auto"` lo eligió
+              // el backend, y si es otro que el de la sesión, el `session_id` de
+              // arriba ya es el de la sesión nueva: la conversación local sigue
+              // siendo una. Un backend anterior no lo manda: con un modo
+              // explícito, es el pedido.
               finishAssistantStream(sessionId, assistantId, {
                 actions: event.data.actions,
                 finishReason: event.data.finish_reason,
+                mode: event.data.mode ?? (req.mode === AUTO_MODE ? undefined : req.mode),
+                // Dónde quedó guardada: repetir o editar solo olvidan turnos
+                // de la sesión actual (`resendPlan`).
+                backendSessionId: event.data.session_id,
               });
               return true;
             } else {

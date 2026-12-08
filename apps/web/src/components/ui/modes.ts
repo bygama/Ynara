@@ -60,5 +60,8 @@ export const MODE_BY_ID: Record<ModeId, ModeDescriptor> = MODES.reduce(
  * que estos pares estén en sync con la paleta de `globals.css`.
  */
 export { MODE_CLIMATE, type ModeClimate } from "@ynara/core/features/field";
+/** Cómo se llama el modo automático (ADR-035) en la interfaz. */
+export const AUTO_MODE_LABEL = "Automático";
+
 /** Re-export de la fuente única para los consumidores que importan desde acá. */
 export { DEFAULT_MODE };

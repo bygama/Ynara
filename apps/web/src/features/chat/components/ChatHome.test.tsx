@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAutoModeStore } from "@/features/chat/autoMode";
 import { useChatStore } from "@/features/chat/store";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
@@ -25,6 +26,7 @@ beforeEach(() => {
   useChatStore.getState().reset();
   useActiveModeStore.getState().reset();
   useUserStore.getState().setInterestedModes([]);
+  useAutoModeStore.setState({ enabled: false });
 });
 
 describe("ChatHome", () => {
@@ -62,6 +64,41 @@ describe("ChatHome", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /cambiar de modo/i }));
     expect(screen.getByRole("heading", { name: /elegí cómo te acompaño/i })).toBeInTheDocument();
+  });
+});
+
+describe("ChatHome — modo automático (ADR-035)", () => {
+  it("con el flag prendido, la conversación nueva arranca en «Automático»", () => {
+    useAutoModeStore.setState({ enabled: true });
+    render(<ChatHome />);
+    expect(screen.getByRole("button", { name: "Modo Automático. Cambiar de modo" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: /nueva conversación/i }));
+    const sessions = Object.values(useChatStore.getState().sessions);
+    expect(sessions[0]).toMatchObject({ mode: "productividad", requestMode: "auto" });
+  });
+
+  it("elegir un modo en la hoja apaga «Automático» para las nuevas", () => {
+    useAutoModeStore.setState({ enabled: true });
+    render(<ChatHome />);
+    fireEvent.click(screen.getByRole("button", { name: /cambiar de modo/i }));
+    fireEvent.click(screen.getByText("Estudio", { exact: true }).closest("button") as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: /nueva conversación/i }));
+
+    const sessions = Object.values(useChatStore.getState().sessions);
+    expect(sessions[0]?.mode).toBe("estudio");
+    expect(sessions[0]?.requestMode).toBeUndefined();
+  });
+
+  it("con el flag apagado nada cambia: ni «Automático» en la hoja ni sesión automática", () => {
+    render(<ChatHome />);
+    expect(
+      screen.getByRole("button", { name: "Modo Productividad. Cambiar de modo" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /cambiar de modo/i }));
+    expect(screen.queryByText("Automático")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /nueva conversación/i }));
+    expect(Object.values(useChatStore.getState().sessions)[0]?.requestMode).toBeUndefined();
   });
 });
 

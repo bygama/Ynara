@@ -494,3 +494,84 @@ describe("useChatStream", () => {
     expect(assistant?.text).toBe("hola");
   });
 });
+
+describe("useChatStream — modo automático (ADR-035)", () => {
+  it("un turno auto que cambia de sesión del backend sigue siendo una conversación local", async () => {
+    const sessionId = useChatStore.getState().createSession("vida", { auto: true });
+    useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-vida");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        okResponse([
+          'event: token\ndata: {"delta":"Acá estoy."}\n\n',
+          'event: done\ndata: {"session_id":"b-bienestar","actions":[],"finish_reason":"stop","mode":"bienestar"}\n\n',
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const userMessageId = useChatStore.getState().appendUserMessage(sessionId, "hola");
+    const { result } = renderHook(() => useChatStream(sessionId));
+
+    await act(async () => {
+      await result.current.send(
+        { text: "hola", mode: "auto", session_id: "b-vida" },
+        userMessageId,
+      );
+    });
+
+    expect(useBackendSessionStore.getState().getBackendSessionId(sessionId)).toBe("b-bienestar");
+    expect(Object.keys(useChatStore.getState().sessions)).toEqual([sessionId]);
+    expect(useChatStore.getState().sessions[sessionId]).toMatchObject({
+      mode: "bienestar",
+      requestMode: "auto",
+    });
+    expect(assistantOf(sessionId)).toMatchObject({ mode: "bienestar", auto: true });
+  });
+
+  it("sin `mode` en el done (backend anterior) la respuesta guarda el modo pedido", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          okResponse([
+            'event: token\ndata: {"delta":"Hola"}\n\n',
+            'event: done\ndata: {"session_id":"s1","actions":[],"finish_reason":"stop"}\n\n',
+          ]),
+        ),
+    );
+    const { sessionId, userMessageId } = setupSession("vida");
+    const { result } = renderHook(() => useChatStream(sessionId));
+
+    await act(async () => {
+      await result.current.send({ text: "hola", mode: "vida", session_id: null }, userMessageId);
+    });
+
+    expect(assistantOf(sessionId)?.mode).toBe("vida");
+    expect(assistantOf(sessionId)?.auto).toBeUndefined();
+  });
+
+  it("el 409 session_ended deja la pregunta en error con ese código", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          errorResponse(409, { detail: { code: "session_ended", message: "La sesión terminó." } }),
+        ),
+    );
+    const { sessionId, userMessageId } = setupSession("vida");
+    const { result } = renderHook(() => useChatStream(sessionId));
+
+    await act(async () => {
+      await result.current.send(
+        { text: "hola", mode: "vida", session_id: "b-1", drop_last_turns: 1 },
+        userMessageId,
+      );
+    });
+
+    const question = useChatStore
+      .getState()
+      .messages[sessionId]?.find((m) => m.id === userMessageId);
+    expect(question).toMatchObject({ status: "error", errorCode: "session_ended" });
+  });
+});

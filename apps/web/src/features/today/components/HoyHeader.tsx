@@ -3,8 +3,10 @@
 import { Icon } from "@ynara/ui";
 import { useState } from "react";
 import { ModeSheet } from "@/components/ui/ModeSheet";
-import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
+import { AUTO_MODE_LABEL, MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { YnaraOrb } from "@/components/ui/YnaraOrb";
+import { useNewChatMode } from "@/features/chat/autoMode";
+import { cn } from "@/lib/cn";
 import { formatHoyDate, greet } from "../format";
 
 type Props = {
@@ -29,6 +31,11 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
   const initial = name.charAt(0).toUpperCase() || "Y";
   const saludo = name ? `${greet(now)}, ${name}.` : `${greet(now)}.`;
   const mode = MODE_BY_ID[activeMode];
+  // Con «Automático» (ADR-035) el chip dice con qué arranca la próxima
+  // conversación; el orbe sigue teñido por el modo activo.
+  const newChatMode = useNewChatMode();
+  const auto = newChatMode === "auto";
+  const modeLabel = auto ? AUTO_MODE_LABEL : mode.label;
 
   return (
     <header className="flex flex-col gap-5">
@@ -38,16 +45,19 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
           type="button"
           onClick={() => setSheetOpen(true)}
           aria-haspopup="dialog"
-          aria-label={`Modo ${mode.label}. Cambiar de modo`}
+          aria-label={`Modo ${modeLabel}. Cambiar de modo`}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-pill)] bg-[var(--color-bg-soft)] py-1.5 pr-2 pl-3 text-body-sm transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-border)]"
         >
           <span
             aria-hidden
-            className="h-2 w-2 shrink-0 rounded-[var(--radius-pill)]"
-            style={{ backgroundColor: mode.markVar }}
+            className={cn(
+              "h-2 w-2 shrink-0 rounded-[var(--radius-pill)]",
+              auto && "border border-[var(--color-ink)]",
+            )}
+            style={auto ? undefined : { backgroundColor: mode.markVar }}
           />
           <span className="text-[var(--color-ink-soft)]">
-            Modo · <span className="font-semibold text-[var(--color-ink)]">{mode.label}</span>
+            Modo · <span className="font-semibold text-[var(--color-ink)]">{modeLabel}</span>
           </span>
           <Icon name="chevron" size={16} className="text-[var(--color-ink-soft)]" />
         </button>
@@ -68,7 +78,7 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
         </div>
       </div>
 
-      <ModeSheet open={sheetOpen} onClose={() => setSheetOpen(false)} current={activeMode} />
+      <ModeSheet open={sheetOpen} onClose={() => setSheetOpen(false)} current={newChatMode} />
     </header>
   );
 }
