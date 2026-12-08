@@ -304,6 +304,8 @@ describe("ChatScreen — acciones del turno", () => {
 
     expect(texts()).toEqual(["¿qué hago hoy?"]);
     expect(screen.queryByText(/Respondé más corto/)).toBeNull();
+    // El pie de la respuesta se fue con ella: el foco va al campo, no al <body>.
+    await waitFor(() => expect(screen.getByLabelText("Escribí tu mensaje")).toHaveFocus());
     expect(streamMock.send).toHaveBeenCalledWith(
       {
         text: "¿qué hago hoy?\n\nRespondé más corto: lo esencial, en pocas líneas.",
