@@ -34,6 +34,39 @@ type Props = {
 /** El ancho más chico del campo al editar: una burbuja corta crece hasta acá. */
 const FIELD_MIN_WIDTH = 240;
 
+/**
+ * Una pregunta larga se pliega a 6 líneas (`line-clamp-6`) con «Ver todo». Solo si pasa de 8:
+ * plegar una de 7 esconde una línea a cambio de un botón.
+ */
+const FOLD_FROM_LINES = 8;
+
+/** El alto de línea si el estilo no lo dice en px (`normal`): el de `text-body`. */
+const FALLBACK_LINE_PX = 24;
+
+/**
+ * Si el texto pasa de `FOLD_FROM_LINES` líneas. Se mide en el DOM antes de
+ * pintar (el pliegue no se ve aparecer) y otra vez si cambia el ancho.
+ */
+function useFoldable(text: string) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [foldable, setFoldable] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: se vuelve a medir cuando cambia el texto
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const line = Number.parseFloat(getComputedStyle(el).lineHeight) || FALLBACK_LINE_PX;
+      setFoldable(el.scrollHeight > line * FOLD_FROM_LINES);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return { ref, foldable };
+}
+
 /** El campo del texto de la composición, al que vuelve el foco después de mandar. */
 const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
 
@@ -48,6 +81,9 @@ const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
  * fila no ocupa lugar propio: va fuera del flujo, en una franja de 24 px
  * debajo de la burbuja, así nada salta al aparecer y la respuesta queda a
  * 40 px (24 + el aire del hilo).
+ *
+ * Una pregunta de más de 8 líneas se pliega a 6, con «Ver todo» adentro de la
+ * burbuja (y «Ver menos» para volver).
  *
  * «Editar» vuelve la burbuja un campo con el texto: Enter (o «Enviar») manda
  * la pregunta nueva y Escape (o «Cancelar») la deja como estaba, con el foco
@@ -68,6 +104,10 @@ export function QuestionBubble({
   // El ancho de la burbuja al abrir el campo: el campo nace donde estaba ella.
   const [fieldWidth, setFieldWidth] = useState(0);
   const { quote, body } = splitQuote(message.text);
+  const textId = useId();
+  const { ref: textRef, foldable } = useFoldable(body);
+  const [unfolded, setUnfolded] = useState(false);
+  const folded = foldable && !unfolded;
   const { copy, onCopy } = useCopy(body);
   const [draft, setDraft] = useState<string | null>(null);
   const editing = draft !== null;
@@ -149,7 +189,24 @@ export function QuestionBubble({
               message.status === "sending" && "opacity-70",
             )}
           >
-            {body}
+            <p ref={textRef} id={textId} className={cn(folded && "line-clamp-6")}>
+              {body}
+            </p>
+            {foldable ? (
+              <button
+                type="button"
+                onClick={() => setUnfolded((v) => !v)}
+                aria-expanded={unfolded}
+                aria-controls={textId}
+                className={cn(
+                  TEXT_ACTION,
+                  TEXT_ACTION_COMPACT,
+                  "-ml-2 text-[var(--color-accent-text)] hover:text-[var(--color-accent-text)]",
+                )}
+              >
+                {unfolded ? "Ver menos" : "Ver todo"}
+              </button>
+            ) : null}
           </div>
           <div
             className={cn(
