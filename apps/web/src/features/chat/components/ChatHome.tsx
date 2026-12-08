@@ -39,24 +39,19 @@ export function ChatHome() {
           tenía. El landing era el único de la tab sin fondo (quedaba liso). */}
       <LivingField variant="constellation" modeId={activeMode} />
 
-      <div className="mx-auto flex w-full max-w-[calc(var(--col-chat)+3rem)] flex-col gap-8 px-6 py-8">
-        <header className="flex flex-col gap-2">
-          {/* `tabIndex={-1}`: recibe el foco si se borra la última conversación sin otro destino a la vista. */}
-          <h1 tabIndex={-1} className="text-display text-[var(--color-ink-deep)] outline-none">
-            ¿De qué hablamos?
-          </h1>
-          <p className="text-body text-[var(--color-ink-soft)]">
-            Retomá una conversación o empezá una nueva.
-          </p>
-        </header>
+      <div className="mx-auto flex w-full max-w-[calc(var(--col-chat)+3rem)] flex-col gap-10 px-6 py-10">
+        {/* `tabIndex={-1}`: recibe el foco si se borra la última conversación sin
+            otro destino a la vista. `.text-title`, como el chat vacío: un título
+            de pantalla, no un póster. */}
+        <h1 tabIndex={-1} className="text-title text-[var(--color-ink-deep)] outline-none">
+          ¿De qué hablamos?
+        </h1>
 
         <SessionsList />
 
         {/* En escritorio, empezar una conversación y elegir el modo viven en la
             barra lateral (único selector global): acá sobrarían. */}
-        <section className="flex flex-col gap-3 lg:hidden">
-          <h2 className="text-caption text-[var(--color-ink-soft)]">Empezar una nueva</h2>
-
+        <div className="flex flex-col gap-2 lg:hidden">
           {/* Acción primaria: arranca en el modo activo, sin elegir nada. Azul de
             acento: el modo no tiñe botones (DESIGN.md §2.3). */}
           <Button onClick={startNew} fullWidth {...{ [NEW_CONVERSATION_ATTRIBUTE]: "" }}>
@@ -64,13 +59,14 @@ export function ChatHome() {
             Nueva conversación
           </Button>
 
-          {/* Cambiar el modo con el que arranca (abre el picker global). */}
+          {/* Cambiar el modo con el que arranca (abre el picker global). 32 px a
+              la vista y 44 de toque: el pseudo-elemento se mete 6 px arriba y abajo. */}
           <button
             type="button"
             onClick={() => setSheetOpen(true)}
             aria-haspopup="dialog"
             aria-label={`Modo ${modeLabel}. Cambiar de modo`}
-            className="inline-flex items-center justify-center gap-2 self-center rounded-[var(--radius-pill)] px-3 py-1.5 text-body-sm transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-bg-soft)]"
+            className="relative inline-flex h-8 touch-manipulation items-center justify-center gap-2 self-center rounded-[var(--radius-pill)] px-4 text-body-sm before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-bg-soft)]"
           >
             <span
               aria-hidden
@@ -85,7 +81,7 @@ export function ChatHome() {
               cambiar
             </span>
           </button>
-        </section>
+        </div>
       </div>
 
       <ModeSheet open={sheetOpen} onClose={() => setSheetOpen(false)} current={newChatMode} />
