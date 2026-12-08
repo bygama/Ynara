@@ -115,6 +115,7 @@ from app.llm.prompts.datetime_context import APP_TIMEZONE, build_now_preamble, c
 from app.llm.prompts.loader import load_prompt
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
 from app.llm.tool_loop import run_tool_loop
+from app.llm.turn_events import TurnEvents
 
 __all__ = ["ChatRequest", "ChatResponse", "route"]
 
@@ -143,6 +144,19 @@ def _degraded_response(session_id: str) -> ChatResponse:
         finish_reason="degraded",
         reasoning=None,
     )
+
+
+async def _degrade(session_id: str, events: TurnEvents | None) -> ChatResponse:
+    """El turno degradado; en streaming, su fallback sale como un tramo mas.
+
+    Si el modelo ya habia escrito parte de la respuesta antes de fallar, ese parcial ya
+    se mostro: el cliente recibe despues el fallback y el ``done`` con
+    ``finish_reason="degraded"``, que es lo que decide como se ve el turno (la web lo
+    muestra como turno degradado, sin el texto).
+    """
+    if events is not None:
+        await events.text_block(_FALLBACK_TEXT)
+    return _degraded_response(session_id)
 
 
 def _thinking_for_role(role: str) -> bool | None:
@@ -180,6 +194,7 @@ async def route(
     history: list[ChatMessage] | None = None,
     config: LlmRuntimeConfig | None = None,
     tz: str = APP_TIMEZONE,
+    events: TurnEvents | None = None,
 ) -> ChatResponse:
     """Punto de entrada unico al LLM: ensambla contexto + tool loop y responde.
 
@@ -199,6 +214,10 @@ async def route(
         reranker: Cliente de reranking para semantic/episodic.
         config: Config de runtime ya cargada; si es ``None`` usa
             ``load_llm_config()`` (cacheado). Inyectable para tests.
+        events: Canal de eventos en vivo (``/v1/chat/stream``, #598). Con el, el tool
+            loop va por ``stream`` y emite texto, razonamiento y ``step`` a medida que
+            pasan; un turno degradado emite su fallback como un tramo mas. ``None``
+            (``/v1/chat``): sin eventos, como siempre.
 
     Returns:
         ``ChatResponse`` con:
@@ -277,7 +296,7 @@ async def route(
         raise
     except LlmError as exc:
         logger.warning("route degrado al recuperar la memoria: %s", type(exc).__name__)
-        return _degraded_response(session_id)
+        return await _degrade(session_id, events)
 
     # Si el bloque de memoria esta vacio, final_system es solo la base (prompt + preambulo).
     if context_block:
@@ -339,6 +358,7 @@ async def route(
             registries=mem_ctx.registries,
             thinking=thinking,
             fallback_text=_FALLBACK_TEXT,
+            events=events,
         )
     except ModelNotServedError:
         # Config/deploy roto: alertar, NO degradar en silencio.
@@ -346,7 +366,7 @@ async def route(
         raise
     except LlmError as exc:
         logger.warning("route degrado por error LLM: %s", type(exc).__name__)
-        return _degraded_response(session_id)
+        return await _degrade(session_id, events)
 
     # NO se encola consolidacion aca (M10 Ola 0): el enqueue se movio al service
     # (``ChatService.run_turn`` en ``app.services.chat``), DESPUES del ``session.commit()``,

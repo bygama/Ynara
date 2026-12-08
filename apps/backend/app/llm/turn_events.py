@@ -1,0 +1,135 @@
+"""Eventos en vivo de un turno del chat (streaming real de ``POST /v1/chat/stream``).
+
+``TurnEvents`` es el canal por el que el tool loop y el router avisan, mientras el turno
+corre, lo que el cliente puede mostrar: el texto a medida que el modelo lo escribe
+(``token``), el razonamiento (``reasoning``) y cada tool que arranca y termina
+(``step``). No sabe de HTTP ni de SSE: recibe una función ``emit(nombre, payload)`` y
+el endpoint decide cómo serializarla.
+
+Sin ``TurnEvents`` (``/v1/chat`` y los callers de siempre), el turno corre igual que
+antes, con ``complete`` y sin eventos.
+
+Regla #4a: un ``step`` lleva solo el nombre de la tool (un identificador fijo del
+registry, como ``calendar.create_event``) y su estado; nunca sus argumentos ni su
+resultado, que pueden traer contenido del usuario.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
+
+from app.llm.clients.parsers import OpenAIToolCallParser
+from app.llm.schemas import CompletionResult, ProviderBlocks, TokenUsage
+
+StepStatus = Literal["running", "done", "error"]
+
+# Separador entre dos tramos de texto del turno: el que el modelo escribe antes de
+# llamar una tool («Dale, lo agendo») y el que escribe después.
+SEGMENT_SEPARATOR = "\n\n"
+
+Emit = Callable[[str, dict[str, str]], Awaitable[None]]
+
+
+class TurnEvents:
+    """Canal de eventos de un turno. Una instancia por turno, con estado."""
+
+    def __init__(self, emit: Emit) -> None:
+        self._emit = emit
+        self._shown_text = False
+        self._started = False
+
+    @property
+    def started(self) -> bool:
+        """``True`` si ya salió algún evento en este turno (el stream arrancó)."""
+        return self._started
+
+    async def _send(self, name: str, payload: dict[str, str]) -> None:
+        self._started = True
+        await self._emit(name, payload)
+
+    async def begin_text(self) -> None:
+        """Abre un tramo de texto nuevo: si ya salió texto, manda el separador antes."""
+        if self._shown_text:
+            await self.token(SEGMENT_SEPARATOR)
+
+    async def token(self, delta: str) -> None:
+        """Un fragmento del texto de la respuesta (``delta`` vacío no se manda)."""
+        if not delta:
+            return
+        self._shown_text = True
+        await self._send("token", {"delta": delta})
+
+    async def text_block(self, text: str) -> None:
+        """Un tramo entero de una vez (el acuse, el fallback): separador y texto."""
+        if not text:
+            return
+        await self.begin_text()
+        await self.token(text)
+
+    async def reasoning(self, delta: str) -> None:
+        """Un fragmento del razonamiento del modelo (``delta`` vacío no se manda)."""
+        if delta:
+            await self._send("reasoning", {"delta": delta})
+
+    async def step(self, tool: str, status: StepStatus) -> None:
+        """Una tool que arranca (``running``) o termina (``done`` o ``error``)."""
+        await self._send("step", {"tool": tool, "status": status})
+
+
+async def stream_completion(
+    llm_client: Any, events: TurnEvents, **request: Any
+) -> CompletionResult:
+    """Una llamada al modelo por ``stream``, emitiendo el texto y el razonamiento en vivo.
+
+    Devuelve el mismo ``CompletionResult`` que habría dado ``complete`` con ese request:
+    el texto y el razonamiento enteros, las tool calls juntadas de sus fragmentos
+    (``OpenAIToolCallParser.accumulate``, que levanta ``ToolParsingError`` si llegan
+    rotas), el ``finish_reason``, el uso y los bloques crudos del proveedor. Así el tool
+    loop sigue igual después de la llamada.
+
+    El primer fragmento de texto abre un tramo (``begin_text``). Un error del proveedor
+    propaga tal cual: antes del primer chunk, el ``ResilientClient`` ya probó el
+    respaldo; después, el turno degrada en ``route()``. Un stream que cierra sin
+    ``finish_reason`` termina en ``stop`` (o ``tool_calls`` si trajo llamadas).
+    """
+    started = time.perf_counter()
+    text_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    tool_deltas: list[dict[str, Any]] = []
+    finish_reason: str | None = None
+    usage: TokenUsage | None = None
+    blocks: ProviderBlocks | None = None
+    async for chunk in llm_client.stream(**request):
+        if chunk.reasoning_delta:
+            reasoning_parts.append(chunk.reasoning_delta)
+            await events.reasoning(chunk.reasoning_delta)
+        if chunk.delta_text:
+            if not text_parts:
+                await events.begin_text()
+            text_parts.append(chunk.delta_text)
+            await events.token(chunk.delta_text)
+        if chunk.tool_call_delta is not None:
+            tool_deltas.append(chunk.tool_call_delta)
+        if chunk.finish_reason is not None:
+            finish_reason = chunk.finish_reason
+        if chunk.usage is not None:
+            usage = chunk.usage
+        if chunk.provider_blocks is not None:
+            blocks = chunk.provider_blocks
+    tool_calls = OpenAIToolCallParser().accumulate(tool_deltas)
+    if finish_reason is None:
+        finish_reason = "tool_calls" if tool_calls else "stop"
+    return CompletionResult(
+        text="".join(text_parts),
+        tool_calls=tool_calls,
+        finish_reason=finish_reason,
+        prompt_tokens=usage.prompt_tokens if usage is not None else 0,
+        completion_tokens=usage.completion_tokens if usage is not None else 0,
+        model_name=usage.model_name if usage is not None else str(request.get("model", "")),
+        latency_ms=(time.perf_counter() - started) * 1000.0,
+        reasoning="".join(reasoning_parts) or None,
+        provider_blocks=blocks,
+        usage_reported=usage is not None,
+    )

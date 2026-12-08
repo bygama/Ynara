@@ -12,16 +12,27 @@ Notas y limitaciones conocidas:
 - No hay historial multi-turno persistido: cada llamada a ``run_tool_loop``
   parte de los mensajes que recibe (system + user). El historial vivo de la
   sesion sigue siendo trabajo posterior (no lo entrega M9).
+
+Streaming real (#598): con ``events`` (``/v1/chat/stream``), cada llamada al modelo va
+por ``stream`` (``stream_completion``) y el texto sale a medida que llega, en todas las
+vueltas: no se sabe de antemano cual es la que responde con texto. Una vuelta con tools
+corre igual que sin streaming una vez cerrado su stream, y cada tool emite un ``step``
+al arrancar y al terminar. El texto que el modelo escribe antes de llamar una tool
+(«Dale, lo agendo») ya se mostro: el texto final del turno es la union de los tramos
+mostrados (``SEGMENT_SEPARATOR``), asi lo que se guarda es lo que la persona leyo. Sin
+``events`` (``/v1/chat``), nada cambia: el texto final es el de la ultima vuelta.
 """
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import Any
 
-from app.llm.schemas import ChatMessage, ToolCall, ToolSpec
+from app.llm.schemas import ChatMessage, CompletionResult, ToolCall, ToolChoice, ToolSpec
 from app.llm.tools.base import tool_error
 from app.llm.tools.registry import ToolRegistry
+from app.llm.turn_events import SEGMENT_SEPARATOR, TurnEvents, stream_completion
 
 MAX_TOOL_ITERATIONS: int = 5
 
@@ -108,6 +119,55 @@ async def _execute_anywhere(
     return tool_error("unknown_tool", f"tool desconocida: {name}")
 
 
+async def _call_model(
+    llm_client: object,
+    events: TurnEvents | None,
+    *,
+    model: str,
+    messages: list[ChatMessage],
+    tools: list[ToolSpec] | None,
+    thinking: bool | None,
+    tool_choice: ToolChoice | None = None,
+) -> CompletionResult:
+    """Una llamada al modelo: ``complete`` sin ``events``, ``stream`` con ellos.
+
+    ``tool_choice`` viaja solo si se pide (la confirmación forzada): el resto de las
+    llamadas mandan los mismos argumentos que antes del streaming real, que es lo que
+    compara el runner de evaluación (``tests/evals/test_route_drift.py``).
+    """
+    request: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "tools": tools,
+        "thinking": thinking,
+    }
+    if tool_choice is not None:
+        request["tool_choice"] = tool_choice
+    if events is None:
+        return await llm_client.complete(**request)
+    return await stream_completion(llm_client, events, **request)
+
+
+async def _run_call(
+    call: ToolCall,
+    registries: tuple[ToolRegistry, ToolRegistry | None],
+    events: TurnEvents | None,
+) -> dict[str, object]:
+    """Ejecuta una tool call; con ``events``, avisa el ``step`` al arrancar y al terminar.
+
+    El ``step`` sale solo para una tool del registry (regla #4a): el nombre de una que
+    el modelo invento no es un identificador fijo y no viaja al cliente.
+    """
+    known = any(r is not None and r.has(call.name) for r in registries)
+    notify = events if known else None
+    if notify is not None:
+        await notify.step(call.name, "running")
+    result = await _execute_anywhere(call.name, call.arguments, registries)
+    if notify is not None:
+        await notify.step(call.name, "error" if isinstance(result.get("error"), dict) else "done")
+    return result
+
+
 def _tool_message(call: ToolCall, result: dict[str, object]) -> ChatMessage:
     """El ``ChatMessage(role='tool')`` que se inyecta al historial para ``call``.
 
@@ -142,6 +202,7 @@ async def run_tool_loop(
     max_iterations: int = MAX_TOOL_ITERATIONS,
     thinking: bool | None = None,
     fallback_text: str,
+    events: TurnEvents | None = None,
 ) -> ToolLoopResult:
     """Loop principal de inferencia + ejecucion de tools.
 
@@ -182,6 +243,10 @@ async def run_tool_loop(
             ``llm_client.complete``, que la traduce a ``reasoning_effort`` solo si el
             proveedor lo soporta; lo decide el router por rol.
         fallback_text: Texto de fallback si el texto final esta vacio.
+        events: Canal de eventos del turno en vivo (``/v1/chat/stream``). Con el, cada
+            llamada va por ``stream`` y emite el texto y el razonamiento a medida que
+            llegan, y cada tool emite su ``step``; el acuse o el fallback del final
+            salen como un tramo mas. ``None`` (default): ``complete``, sin eventos.
 
     Returns:
         Un ``ToolLoopResult`` (inmutable) con ``text``, ``actions``, ``finish_reason``
@@ -200,9 +265,14 @@ async def run_tool_loop(
     # ``content``; se concatena al final. Hoy el router lo descartaba; ahora se devuelve
     # para que el endpoint pueda re-trocearlo como evento SSE ``reasoning``.
     reasoning_parts: list[str] = []
+    # Streaming: los tramos de texto que se mostraron, en orden (uno por llamada con
+    # texto). El texto final del turno es su union.
+    shown_segments: list[str] = []
 
     for _ in range(max_iterations):
-        result = await llm_client.complete(
+        result = await _call_model(
+            llm_client,
+            events,
             model=model,
             messages=messages,
             tools=tool_specs,
@@ -211,9 +281,13 @@ async def run_tool_loop(
         last_finish_reason = result.finish_reason
         if result.finish_reason == _REFUSAL_REASON:
             # Rechazo: ni el texto parcial ni el razonamiento de esta llamada se usan.
+            # En streaming el parcial ya se mostro (no se puede retirar), pero no entra
+            # en el texto final que se guarda.
             last_text = ""
             break
         last_text = result.text
+        if result.text:
+            shown_segments.append(result.text)
         if result.reasoning:
             reasoning_parts.append(result.reasoning)
 
@@ -240,7 +314,7 @@ async def run_tool_loop(
         # Ejecutar cada tool call y acumular en actions + historial.
         tool_call: ToolCall
         for tool_call in calls_this_turn:
-            tool_result = await _execute_anywhere(tool_call.name, tool_call.arguments, registries)
+            tool_result = await _run_call(tool_call, registries, events)
             actions.append(
                 {
                     "id": tool_call.id,
@@ -283,7 +357,9 @@ async def run_tool_loop(
         # si el modelo razona igual y su texto queda solo en el reasoning, el turno cae al
         # ack o al fallback de abajo. Las tools van IGUALES pero con ``tool_choice="none"``
         # (ADR-031 D5): sacarlas cambiaria el prefijo que el proveedor controla.
-        forced = await llm_client.complete(
+        forced = await _call_model(
+            llm_client,
+            events,
             model=model,
             messages=messages,
             tools=tool_specs,
@@ -294,6 +370,8 @@ async def run_tool_loop(
             last_finish_reason = _REFUSAL_REASON
         else:
             last_text = forced.text
+            if forced.text:
+                shown_segments.append(forced.text)
             if forced.reasoning:
                 reasoning_parts.append(forced.reasoning)
             if last_text:
@@ -312,6 +390,13 @@ async def run_tool_loop(
         final_text = _ACTIONS_DONE_TEXT
     else:
         final_text = fallback_text
+    if events is not None:
+        # Streaming: el acuse o el fallback todavia no se mostraron; salen como un tramo
+        # mas. El texto final es lo que la persona leyo (salvo un parcial rechazado).
+        if not last_text:
+            await events.text_block(final_text)
+            shown_segments.append(final_text)
+        final_text = SEGMENT_SEPARATOR.join(shown_segments)
     reasoning = "".join(reasoning_parts) or None
     return ToolLoopResult(
         text=final_text,
