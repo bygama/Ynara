@@ -666,9 +666,11 @@ async def test_after_a_crisis_in_another_mode_auto_stays_in_that_mode(
 
 
 def _turn_texts(llm: FakeLlmClient) -> list[str]:
-    """Los contenidos de los mensajes no-system de la llamada del turno (la última)."""
+    """Los contenidos de los mensajes no-system de la llamada del turno (la última); del
+    actual, solo el texto de la persona, sin el `<turn_context>` que lo abre (ADR-039 D1)."""
     messages = _model_calls(llm)[-1]["messages"]
-    return [m.content for m in messages if m.role != "system"]  # type: ignore[attr-defined, union-attr]
+    *history, current = [m.content or "" for m in messages if m.role != "system"]  # type: ignore[attr-defined, union-attr]
+    return [*history, current.split("</turn_context>\n\n", 1)[-1]]
 
 
 @pytest.mark.parametrize("endpoint", _ENDPOINTS)
