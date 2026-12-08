@@ -116,6 +116,9 @@ async def test_create_event_is_idempotent(db_session: AsyncSession) -> None:
 
     # Mismo id devuelto (la 2da no insertó: devolvió el existente).
     assert first["id"] == second["id"]
+    # Solo la primera insertó: un «deshacer» de la segunda no borra la fila previa.
+    assert first["created"] is True
+    assert second["created"] is False
     # Una sola fila en la DB.
     assert await _count_events(db_session, user.id) == 1
 

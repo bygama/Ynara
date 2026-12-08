@@ -80,7 +80,9 @@ class CalendarEventStore:
 
         Returns:
             Dict serializable (JSON-safe) del evento: ``id`` + los campos del wire
-            (``CalendarEventOut``), nunca el objeto ORM ni ``user_id`` interno.
+            (``CalendarEventOut``), nunca el objeto ORM ni ``user_id`` interno, más
+            ``created``: ``True`` solo si esta llamada insertó la fila. Con ``False``
+            el evento ya existía y no es de este turno (un «deshacer» no lo borra).
         """
         existing = await self._find_duplicate(
             title=payload.title,
@@ -88,7 +90,7 @@ class CalendarEventStore:
             duration_min=payload.duration_min,
         )
         if existing is not None:
-            return self._to_result(existing)
+            return {**self._to_result(existing), "created": False}
 
         event = CalendarEvent(
             user_id=self._user_id,
@@ -105,7 +107,7 @@ class CalendarEventStore:
         self._session.add(event)
         await self._session.flush()
         await self._session.refresh(event)
-        return self._to_result(event)
+        return {**self._to_result(event), "created": True}
 
     async def list_events(
         self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None

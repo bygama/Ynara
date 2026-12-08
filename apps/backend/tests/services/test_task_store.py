@@ -126,6 +126,9 @@ async def test_create_task_is_idempotent(db_session: AsyncSession) -> None:
 
     assert first["id"] == second["id"]
     assert await _count_tasks(db_session, user.id) == 1
+    # Solo la primera insertó: un «deshacer» de la segunda no borra la fila previa.
+    assert first["created"] is True
+    assert second["created"] is False
 
 
 async def test_create_task_idempotent_with_null_schedule(db_session: AsyncSession) -> None:
