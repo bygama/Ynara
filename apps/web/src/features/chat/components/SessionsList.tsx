@@ -40,20 +40,25 @@ export function SessionsList() {
     <div className="flex flex-col gap-6">
       {groups.map((group, index) => (
         <div key={group.title} className="flex flex-col gap-2">
-          <h2 id={`${baseId}-${index}`} className="text-caption text-[var(--color-ink-soft)]">
+          <h2 id={`${baseId}-${index}`} className="px-2 text-caption text-[var(--color-ink-soft)]">
             {group.title}
           </h2>
-          <ul aria-labelledby={`${baseId}-${index}`} className="flex flex-col gap-2">
+          {/* Filas planas con un filete entre ellas (skill ynara-interfaz §2): una
+              lista, no una pila de tarjetas. */}
+          <ul
+            aria-labelledby={`${baseId}-${index}`}
+            className="flex flex-col divide-y divide-[var(--color-border)]"
+          >
             {group.items.map(({ session, when }) => {
               const title = conversationTitle(session, messages[session.id]) ?? EMPTY_TITLE;
               const draft = actions.drafts.has(session.id);
               return (
                 <li
                   key={session.id}
-                  className="group/row lift relative flex items-center rounded-[var(--radius-lg)] bg-[var(--color-bg)]"
+                  className="group/row relative flex items-center transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-fill-hover)] active:bg-[var(--color-fill-hover)] active:duration-0"
                 >
                   {actions.renamingId === session.id ? (
-                    <div className="flex min-w-0 flex-1 items-center gap-3 p-4 pr-12">
+                    <div className="flex min-w-0 flex-1 items-center gap-4 py-4 pr-10 pl-2">
                       <ModeNode mode={session.mode} />
                       <ConversationTitleField
                         value={conversationTitle(session, messages[session.id]) ?? ""}
@@ -68,7 +73,7 @@ export function SessionsList() {
                       type="button"
                       {...{ [ROW_ATTRIBUTE]: session.id }}
                       onClick={() => router.push(`/chat/${session.id}`)}
-                      className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-lg)] p-4 pr-12 text-left"
+                      className="flex min-w-0 flex-1 touch-manipulation items-center gap-4 py-4 pr-10 pl-2 text-left"
                     >
                       {/* Marca + título + un dato: el nodo lleva el color del modo. */}
                       <ModeNode mode={session.mode} />
@@ -93,7 +98,7 @@ export function SessionsList() {
                     title={title}
                     open={actions.menuId === session.id}
                     onOpen={(byKeyboard) => actions.openMenu(session.id, title, byKeyboard)}
-                    className="absolute right-3"
+                    className="absolute right-2"
                   />
                 </li>
               );
@@ -110,7 +115,7 @@ function ModeNode({ mode }: { mode: keyof typeof MODE_BY_ID }) {
   return (
     <span
       aria-hidden
-      className="size-1.5 shrink-0 rounded-[var(--radius-pill)]"
+      className="size-2 shrink-0 rounded-[var(--radius-pill)]"
       style={{ backgroundColor: MODE_BY_ID[mode].markVar }}
     />
   );
