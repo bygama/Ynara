@@ -430,9 +430,11 @@ body {
   /* Nombres de antes de la escala de elevación (escalón 2 y 3). */
   .shadow-soft {
     box-shadow: var(--elev-2);
+    --focus-elev: var(--elev-2);
   }
   .shadow-lifted {
     box-shadow: var(--elev-3);
+    --focus-elev: var(--elev-3);
   }
 
   /*
@@ -446,6 +448,7 @@ body {
   .lift {
     position: relative;
     box-shadow: var(--elev-2);
+    --focus-elev: var(--elev-2);
     transition: transform var(--duration-fast) var(--ease-out-soft);
   }
   .lift::after {
@@ -489,12 +492,15 @@ body {
    variantes (`lg:elev-1`, `hover:elev-3`). */
 @utility elev-1 {
   box-shadow: var(--elev-1);
+  --focus-elev: var(--elev-1);
 }
 @utility elev-2 {
   box-shadow: var(--elev-2);
+  --focus-elev: var(--elev-2);
 }
 @utility elev-3 {
   box-shadow: var(--elev-3);
+  --focus-elev: var(--elev-3);
 }
 
 /* ============================================================
@@ -709,12 +715,21 @@ html.motion-off .lift::after {
  * cualquier surface.
  * ============================================================ */
 
+/* Sin herencia: un botón dentro de una card no toma la sombra de la card. */
+@property --focus-elev {
+  syntax: "*";
+  inherits: false;
+}
+
 :focus-visible {
   outline: 2px solid transparent;
   outline-offset: 2px;
+  /* La elevación propia del elemento (`--focus-elev`, la declaran `.lift`,
+     `elev-*` y `shadow-*`) va debajo del anillo: el foco no aplana la card. */
   box-shadow:
     0 0 0 2px var(--color-bg),
-    0 0 0 4px var(--color-accent-text);
+    0 0 0 4px var(--color-accent-text),
+    var(--focus-elev, 0 0 #0000);
   /* Sin `border-radius` forzado: el ring por box-shadow ya sigue el radio
      propio del elemento. Forzar --radius-sm cuadraba los pills (chips, switch)
      a 8px al recibir foco de teclado. */
