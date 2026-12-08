@@ -68,6 +68,18 @@ _MESSAGES_PATH = "/messages"
 _MODELS_PATH = "/models"
 
 
+def _caches_tail(
+    messages: list[ChatMessage], tools: list[ToolSpec] | None, tool_choice: ToolChoice
+) -> bool:
+    """Si la llamada marca su final para que la siguiente de la vuelta lo lea de la caché.
+
+    Solo desde la segunda llamada de la vuelta con tools (la que llega con un resultado de
+    tool al final): un turno que responde sin tools no paga una escritura que nadie lee.
+    La confirmación forzada (``none``) cierra la vuelta y no la escribe (ADR-039 D2).
+    """
+    return bool(tools) and tool_choice == "auto" and bool(messages) and messages[-1].role == "tool"
+
+
 class AnthropicAuth(httpx.Auth):
     """Credencial como ``x-api-key`` y versión de la API en ``anthropic-version``.
 
@@ -282,11 +294,8 @@ class AnthropicClient:
         )
         payload: dict[str, Any] = {
             "model": model_id,
-            # Con tools y ``auto`` la llamada es parte de una vuelta que puede seguir: su
-            # final se cachea para la siguiente (ADR-039 D2). La confirmación forzada
-            # (``none``) cierra la vuelta y no lo escribe.
             "messages": encode_messages(
-                messages, provider=self._name, cache_tail=bool(tools) and tool_choice == "auto"
+                messages, provider=self._name, cache_tail=_caches_tail(messages, tools, tool_choice)
             ),
             **fields,
             **encode_tools(tools, tool_choice),

@@ -4,9 +4,10 @@ Helpers puros que comparten ``complete()`` y ``stream()`` de ``AnthropicClient``
 
 - ``encode_system`` y ``encode_messages`` arman el ``system`` y los ``messages`` del
   request: el system en bloques, los cortes de caché donde el llamador marcó
-  ``cache_breakpoint`` y al final de la vuelta con tools (D6, ADR-039), el mensaje
-  ``assistant`` con sus bloques reenviados tal cual o rearmados desde ``tool_calls``
-  (D5) y los resultados de tools agrupados en un solo mensaje ``user`` (D5).
+  ``cache_breakpoint`` y, desde la segunda llamada de la vuelta con tools, al final
+  (D6, ADR-039), el mensaje ``assistant`` con sus bloques reenviados tal cual o
+  rearmados desde ``tool_calls`` (D5) y los resultados de tools agrupados en un solo
+  mensaje ``user`` (D5).
 - ``thinking_fields`` traduce el modo de razonamiento del alias a los campos del
   request (D3) y al ``max_tokens`` con su piso (D4).
 - ``parse_message`` lee la respuesta: texto, razonamiento, tool calls, bloques crudos,
@@ -103,7 +104,8 @@ def encode_messages(
 
     Cortes de caché (ADR-031 D6): un mensaje con ``cache_breakpoint`` lleva
     ``cache_control`` en su último bloque, y con ``cache_tail`` también el último
-    mensaje, para que la llamada siguiente de la vuelta con tools lea todo lo anterior.
+    mensaje, para que la llamada siguiente de la vuelta con tools lea todo lo anterior
+    (el cliente lo pide solo desde la segunda llamada de la vuelta).
     La API acepta a lo sumo ``MAX_CACHE_BREAKPOINTS`` contando los del ``system``: si
     sobran marcas, quedan las más recientes.
     """

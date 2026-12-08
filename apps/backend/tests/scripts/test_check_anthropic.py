@@ -436,7 +436,7 @@ async def test_the_forced_confirmation_goes_with_tool_choice_none_and_thinking_o
     assert forced["tool_choice"] == {"type": "none"}
     assert forced["thinking"] == {"type": "disabled"}
     assert forced["output_config"] == {"effort": "high"}
-    assert "números primos" in payloads[0]["messages"][0]["content"][0]["text"]
+    assert "números primos" in payloads[0]["messages"][0]["content"]
 
 
 async def test_the_effort_probe_reports_that_the_rule_stays_on_a_400() -> None:

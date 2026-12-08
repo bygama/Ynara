@@ -216,12 +216,12 @@ async def test_the_history_prefix_of_turn_2_is_reused_byte_for_byte_by_turn_3(
     per_turn = await _run_conversation(monkeypatch)
     turn2, turn3 = per_turn[1][0], per_turn[2][0]
 
-    # Turno 2: cortes en el system, en el último mensaje del historial (la respuesta del
-    # turno 1) y, por tener tools, en el final de la llamada.
+    # Turno 2: cortes en el system y en el último mensaje del historial (la respuesta del
+    # turno 1). Responde sin tools: el final de la llamada no se escribe en la caché.
     rendered2 = _rendered(turn2)
     system_at = len(turn2["tools"])
     history_at = len(rendered2) - 2
-    assert _breakpoints(turn2) == [system_at, history_at, len(rendered2) - 1]
+    assert _breakpoints(turn2) == [system_at, history_at]
     assert rendered2[history_at] == 'assistant:{"type": "text", "text": "Todo bien, ¿vos?"}'
 
     # Turno 3: lo que el turno 2 mandó hasta su corte del historial llega idéntico, así
@@ -245,12 +245,12 @@ async def test_the_second_call_of_the_tool_loop_reuses_the_first(
     per_turn = await _run_conversation(monkeypatch)
     first, second = per_turn[2]
     rendered1, rendered2 = _rendered(first), _rendered(second)
+    # La primera llamada no marca su final: si respondiera sin tools, nadie lo leería.
+    # Su último corte es el del historial, que la segunda llamada repite tal cual.
     last_mark = _breakpoints(first)[-1]
-    # El último corte de la primera llamada es el final del mensaje actual (con hora y
-    # memoria): la segunda llamada lo repite tal cual y lo lee de la caché.
-    assert last_mark == len(rendered1) - 1
-    assert rendered2[: last_mark + 1] == rendered1[: last_mark + 1]
-    # Y la segunda llamada corta en el resultado de la tool, para la que siga.
+    assert last_mark == len(rendered1) - 2
+    assert rendered2[: len(rendered1)] == rendered1
+    # La segunda llamada corta en el resultado de la tool, para la que siga.
     assert _breakpoints(second)[-1] == len(rendered2) - 1
     assert rendered2[-1].startswith('user:{"type": "tool_result"')
 
@@ -259,7 +259,7 @@ async def test_memory_text_cannot_close_the_turn_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     per_turn = await _run_conversation(monkeypatch)
-    turn_text = per_turn[0][0]["messages"][-1]["content"][-1]["text"]
+    turn_text = per_turn[0][0]["messages"][-1]["content"]
     assert turn_text.count("</turn_context>") == 1
     assert turn_text.endswith("</turn_context>\n\nhola, ¿qué tal?")
 
