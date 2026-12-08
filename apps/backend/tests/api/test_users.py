@@ -11,6 +11,8 @@ Cubre:
 2. PATCH parcial NO toca los campos no enviados.
 3. PATCH sin token → 401.
 4. ``retention_sensitive_days`` fuera de rango (30-365) → 422.
+5. ``time_zone`` IANA se guarda y el "hoy" de ``/v1/recap`` sale en ese huso.
+6. ``time_zone`` inválido → 422 sin devolver el valor mandado (regla #4).
 """
 
 from __future__ import annotations
@@ -133,6 +135,53 @@ async def test_patch_rejects_out_of_range_retention(db_session: AsyncSession) ->
                 json={"retention_sensitive_days": 10},
             )
         assert resp.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_patch_time_zone_is_saved_and_used_for_today(db_session: AsyncSession) -> None:
+    # Arranca en el default de la columna ('UTC'); la web manda el huso del navegador.
+    user = await _seed_user(db_session)
+    assert user.time_zone == "UTC"
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.patch(
+                "/v1/users/me",
+                headers=_bearer(user.id),
+                json={"time_zone": "America/Argentina/Buenos_Aires"},
+            )
+            assert resp.status_code == 200
+            assert resp.json()["time_zone"] == "America/Argentina/Buenos_Aires"
+
+            # El recap expresa su ``date`` en el huso del usuario: offset de Argentina,
+            # no UTC. (Argentina no tiene horario de verano: el offset es fijo.)
+            recap = await client.get("/v1/recap", headers=_bearer(user.id))
+
+        await db_session.refresh(user)
+        assert user.time_zone == "America/Argentina/Buenos_Aires"
+        assert recap.status_code == 200
+        assert recap.json()["date"].endswith("-03:00")
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_patch_rejects_invalid_time_zone_without_echo(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    bogus = "Marte/Monte_Olimpo"
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.patch(
+                "/v1/users/me",
+                headers=_bearer(user.id),
+                json={"time_zone": bogus},
+            )
+        assert resp.status_code == 422
+        # Regla #4: el error no devuelve lo que mandó la persona.
+        assert bogus not in resp.text
+        await db_session.refresh(user)
+        assert user.time_zone == "UTC"
     finally:
         app.dependency_overrides.clear()
 
