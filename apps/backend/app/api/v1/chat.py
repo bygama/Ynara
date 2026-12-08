@@ -33,7 +33,8 @@ Decisiones de diseno M9 (criticadas adversarialmente, NO re-litigar):
     filtra basura al cliente, pero tampoco rompe la respuesta).
 
 Mapeo de errores (decision #7): 422 validacion (Pydantic, automatico), 401 sin token /
-token invalido (``get_current_user``), 404 sesion ajena/inexistente, 409 mode mismatch,
+token invalido (``get_current_user``), 404 sesion ajena/inexistente, 409 mode mismatch
+o ``drop_last_turns`` sobre una sesion terminada (``{"detail": {"code": "session_ended"}}``),
 429 rate-limit o tope diario de tokens (``{"error": "daily_limit_reached"}``, sin señal de
 crisis y antes de llamar al modelo), 200 + fallback ante un error del modelo o de los
 embeddings de la memoria (``route()`` ya lo captura), 500 ante ``ModelNotServedError``
@@ -202,7 +203,9 @@ async def _run_turn(
     El detector corre antes de ``resolve_chat_session`` (ADR-030 D7). Con señal, una
     sesión abierta en otro modo no da 409: con un modo explícito, el turno se escribe
     ahí, en su modo (la crisis queda en el modo vigente); con ``"auto"`` el modo es
-    Bienestar sin llamar al clasificador (ADR-035 D3). Si resolver la sesión falla
+    Bienestar sin llamar al clasificador (ADR-035 D3). Tampoco da el 409 ``session_ended``
+    de un ``drop_last_turns`` sobre una sesión terminada: el protocolo abre otra y sale
+    igual (no hay modelo que pierda el historial). Si resolver la sesión falla
     (base caída, 404 de una sesión que no existe), se revierte y responde
     ``crisis_fallback``, sin log (cualquier rastro delata la crisis). Sin señal, el
     camino de siempre: los errores propagan como HTTP o 500.
@@ -218,8 +221,9 @@ async def _run_turn(
     abierta abre otra (D5) en vez del 409. Con ``MODE_CLASSIFIER_ENABLED`` apagado (el
     default, D7) no se clasifica: responde el modo de esa sesión o, sin sesión, Vida. La
     señal de crisis va a Bienestar con la opción prendida o apagada: el detector es por
-    patrones, no es el clasificador. ``ChatService`` recibe el pedido con el modo ya
-    resuelto.
+    patrones, no es el clasificador. Con ``drop_last_turns > 0`` y ``session_id`` tampoco
+    se clasifica: el turno reemplaza mensajes de esa sesión y sigue en su modo.
+    ``ChatService`` recibe el pedido con el modo ya resuelto.
     """
     auto = body.mode == AUTO_MODE
     if detect_crisis(body.text) is None:
@@ -232,7 +236,11 @@ async def _run_turn(
             previous = await previous_session_mode(
                 session, user_id=user_id, session_id=body.session_id
             )
-            if get_settings().mode_classifier_enabled:
+            if body.drop_last_turns > 0 and previous is not None:
+                # Reescribir (``drop_last_turns``) sigue en el modo de la sesión, sin
+                # clasificar: otro modo abriría otra sesión y el borrado no tocaría nada.
+                mode = previous
+            elif get_settings().mode_classifier_enabled:
                 choice = await service.choose_mode(
                     body.text, previous_mode=previous, now=limit_check.now
                 )
@@ -247,6 +255,7 @@ async def _run_turn(
             session_id=body.session_id,
             mode=mode,
             new_session_on_mode_change=auto,
+            resume_only=body.drop_last_turns > 0,
         )
         turn_body = body.model_copy(update={"mode": mode})
         return await service.run_turn(chat_session, turn_body, now=limit_check.now), mode
