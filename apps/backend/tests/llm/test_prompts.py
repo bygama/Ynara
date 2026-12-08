@@ -256,5 +256,6 @@ def test_productividad_guards_edits_and_deletes() -> None:
     # varias coincidencias, se confirma un borrado no unívoco y no se miente un éxito.
     assert "Nunca inventes un id" in PRODUCTIVIDAD_PROMPT
     assert "más de una coincidencia posible, preguntá cuál" in PRODUCTIVIDAD_PROMPT
-    assert "confirmá con el\n  usuario" in PRODUCTIVIDAD_PROMPT
+    assert "pide confirmed=true" in PRODUCTIVIDAD_PROMPT
+    assert "confirmation_required, no se borró nada" in PRODUCTIVIDAD_PROMPT
     assert "solo si la tool devolvió éxito" in PRODUCTIVIDAD_PROMPT

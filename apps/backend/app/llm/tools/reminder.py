@@ -38,6 +38,7 @@ from app.enums import ReminderStatus
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
+    confirmation_required,
     first_validation_error,
     not_wired_result,
     tool_error,
@@ -298,12 +299,13 @@ class _AgentUpdateReminderArgs(BaseModel):
         return self
 
 
-class _AgentReminderIdArgs(BaseModel):
-    """Argumentos de ``reminder.cancel``: solo el id."""
+class _AgentCancelReminderArgs(BaseModel):
+    """Argumentos de ``reminder.cancel``: el id y si el usuario ya confirmó."""
 
     model_config = ConfigDict(strict=False, extra="forbid")
 
     reminder_id: UUID = Field(description=_REMINDER_ID_DESCRIPTION)
+    confirmed: bool = False
 
 
 def _reminder_not_found() -> dict[str, object]:
@@ -356,28 +358,37 @@ class AgentUpdateReminderTool:
 class AgentCancelReminderTool:
     """Cancela (borra) un recordatorio vía ``ReminderStore.delete_reminder``.
 
-    Devuelve ``{"deleted": <recordatorio>}`` con lo que borró, para que el chat lo cuente.
+    Sin ``confirmed=true`` no borra: devuelve ``confirmation_required`` con la fila (mismo
+    patrón que ``memory.delete``). Confirmado, devuelve ``{"deleted": <recordatorio>}`` con
+    lo que borró, para que el chat lo cuente.
     """
 
     name = "reminder.cancel"
     namespace = _NAMESPACE
-    description = "Cancela un recordatorio: lo borra. Solo cuando el usuario pide cancelarlo."
+    description = (
+        "Cancela un recordatorio: lo borra. Requiere confirmed=true solo después de que el "
+        "usuario haya confirmado, o si en su mensaje nombró exactamente ese recordatorio."
+    )
 
     def __init__(self, store: ReminderStore) -> None:
         self._store = store
 
     @property
     def parameters(self) -> dict[str, object]:
-        return tool_schema(_AgentReminderIdArgs)
+        return tool_schema(_AgentCancelReminderArgs)
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
         try:
-            validated = _AgentReminderIdArgs.model_validate(arguments)
+            validated = _AgentCancelReminderArgs.model_validate(arguments)
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
         current = await self._store.get_reminder(validated.reminder_id)
-        if current is None or not await self._store.delete_reminder(validated.reminder_id):
+        if current is None:
+            return _reminder_not_found()
+        if not validated.confirmed:
+            return confirmation_required(self.name, current)
+        if not await self._store.delete_reminder(validated.reminder_id):
             return _reminder_not_found()
         return {"deleted": current}
 
