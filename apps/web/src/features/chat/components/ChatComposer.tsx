@@ -5,6 +5,7 @@ import { Icon } from "@ynara/ui";
 import {
   type ChangeEvent,
   type KeyboardEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useRef,
@@ -21,8 +22,8 @@ import { VoiceButton, voiceStatusText } from "./VoiceButton";
 
 /**
  * Composer del chat: una sola caja (borde, sin sombra ni vidrio) con el texto
- * arriba y una fila de herramientas abajo: el switch de razonamiento a la
- * izquierda; el contador (cerca del límite), el diamante de la voz y el botón
+ * arriba y una fila de herramientas abajo: el selector de modo (`modeControl`)
+ * y el switch de razonamiento a la izquierda; el contador (cerca del límite), el diamante de la voz y el botón
  * redondo de enviar a la derecha. No hay «+»: Ynara todavía no adjunta nada.
  * Debajo, una línea con su alto reservado: en el chat vacío dice que responde
  * una IA; con voz, su estado; si no, queda en blanco.
@@ -79,6 +80,11 @@ type Props = {
   /** ↑ con el campo vacío: editar la última pregunta. */
   onEditLast?: () => void;
   /**
+   * El selector de modo (`ChatModeButton`): el modo se elige donde se
+   * escribe. Va primero en la fila de herramientas.
+   */
+  modeControl?: ReactNode;
+  /**
    * Un aviso breve para la línea de abajo (p. ej. «Respuesta copiada.»):
    * ocupa el lugar del aviso de IA mientras dura; el estado de la voz le gana.
    */
@@ -115,6 +121,7 @@ export function ChatComposer({
   draftKey,
   onEditLast,
   notice = null,
+  modeControl,
 }: Props) {
   // El prefill de Hoy gana; si no hay, vuelve el borrador de la conversación.
   // Se lee una vez, al montar (el composer monta solo en cliente).
@@ -235,6 +242,7 @@ export function ChatComposer({
           className="block max-h-[calc(1.5rem*6+1rem)] w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-body text-[var(--color-ink)] placeholder:text-[var(--color-ink-soft)] aria-disabled:opacity-60"
         />
         <div className="flex items-center gap-2">
+          {modeControl}
           {showCounter ? (
             <p
               className={cn(

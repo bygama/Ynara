@@ -341,6 +341,20 @@ describe("ChatComposer", () => {
       expect(onSend).not.toHaveBeenCalled();
     });
 
+    it("el selector de modo va primero en la fila de herramientas de la caja", () => {
+      render(
+        <ChatComposer
+          onSend={vi.fn()}
+          busy={false}
+          mode="vida"
+          modeControl={<button type="button">Modo Vida. Cambiar de modo</button>}
+        />,
+      );
+      const picker = screen.getByRole("button", { name: "Modo Vida. Cambiar de modo" });
+      const row = picker.parentElement as HTMLElement;
+      expect(row.firstElementChild).toBe(picker);
+    });
+
     it("la caja no lleva ajustes: «Ver razonamiento» vive en Tú", () => {
       render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" />);
       expect(screen.queryByRole("switch", { name: "Ver razonamiento" })).toBeNull();
