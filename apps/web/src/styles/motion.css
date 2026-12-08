@@ -66,18 +66,19 @@
 /* Orbe de presencia (YnaraOrb, DESIGN.md §2/§8): un único latido lento, el
    del diamante central. La duración viene de la var `--orb-beat` (4.2s calmo,
    1.5s "pensando") para que el modo thinking no necesite un selector
-   descendente que le gane a la cascada de reduced-motion. El diamante
-   mantiene rotate(45deg) en todos los frames: la rotación es identidad de
-   marca, el scale es el latido. Glow y anillos quedaron estáticos a propósito
+   descendente que le gane a la cascada de reduced-motion. El keyframe anima
+   solo la escala (el latido): los 45° del diamante los pone la clase
+   `rotate-45` (propiedad `rotate`, que se suma a `transform`). Si el keyframe
+   también rotara, el diamante quedaría a 90°, o sea cuadrado. Glow y anillos quedaron estáticos a propósito
    (antes latían en paralelo — movimiento ambiental que no mapeaba a ningún
    estado). */
 @keyframes ynara-orb-core {
   0%,
   100% {
-    transform: rotate(45deg) scale(1);
+    transform: scale(1);
   }
   50% {
-    transform: rotate(45deg) scale(1.18);
+    transform: scale(1.18);
   }
 }
 
