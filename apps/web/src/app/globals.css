@@ -207,7 +207,8 @@
 
   /* Columna del chat: la de siempre en el celular y 768 px desde 1024 px de
      ancho, donde 560 dejaba la conversación angosta en el medio de la
-     pantalla (la medida de claude.ai y ChatGPT en escritorio). */
+     pantalla (la medida de claude.ai y ChatGPT en escritorio). Es para tablas
+     y código: la prosa de la respuesta se corta en `--measure-prose`. */
   --col-chat: 560px;
 
   /*

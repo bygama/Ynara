@@ -142,7 +142,9 @@ export function Markdown({ children, shown, settled }: Props) {
     [words, from],
   );
   return (
-    <div className="chat-markdown flex flex-col gap-2">
+    // La columna del chat llega a 768 px (tablas y código la usan entera); la
+    // prosa se corta en la medida de lectura, 45–70 caracteres por línea.
+    <div className="chat-markdown flex flex-col gap-2 [&>:is(p,ul,ol,blockquote,h1,h2,h3,h4)]:max-w-[var(--measure-prose)]">
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={[[rehypeSanitize, CHAT_MARKDOWN_SCHEMA]]}

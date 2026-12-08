@@ -48,6 +48,9 @@ Antes de dar por terminada una pantalla, contar. Si se pasa, sacar, no achicar.
 | Espacios | 4 · 8 · 16 · 24 · 40 · 64, nada intermedio |
 | Zona de toque | 44 px en móvil, 24 px mínimo en escritorio, sin huecos muertos entre filas |
 
+Excepción a la columna: el chat llega a 768 px desde 1024 px (`--col-chat`) para que
+tablas y código tengan lugar; la prosa de la respuesta igual se corta en `--measure-prose`.
+
 Prohibido: índices 01/02, rótulos en mayúsculas espaciadas, relojes y contadores
 decorativos, dos columnas de texto, tarjetas dentro de tarjetas, texto de ayuda
 permanente (va en el vacío o en el primer uso), un mismo dato dos veces en pantalla.
