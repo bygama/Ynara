@@ -27,6 +27,8 @@ este módulo son todos singulares.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
@@ -316,17 +318,26 @@ def _reminder_not_found() -> dict[str, object]:
 class AgentUpdateReminderTool:
     """Cambia la hora o el texto de un recordatorio vía ``ReminderStore.update_reminder``.
 
-    Con hora nueva el aviso vuelve a ``pending``: uno ya enviado o cancelado se dispara a la
-    hora nueva, que es lo que pidió la persona. Devuelve el recordatorio con ``changed``.
+    La hora tiene que ser futura (``now`` inyectable para los tests). Solo si la hora cambia
+    de verdad el aviso vuelve a ``pending``: uno ya enviado o cancelado se dispara a la hora
+    nueva, y reenviar la misma hora no lo vuelve a disparar (el ``PATCH`` REST lo impide con
+    ``ReminderPatch._reject_sent_status``). Devuelve el recordatorio con ``changed``.
     """
 
     name = "reminder.update"
     namespace = _NAMESPACE
     description = "Cambia la hora o el texto de un recordatorio. Mandá solo lo que cambia."
 
-    def __init__(self, store: ReminderStore, *, tz: str = APP_TIMEZONE) -> None:
+    def __init__(
+        self,
+        store: ReminderStore,
+        *,
+        tz: str = APP_TIMEZONE,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self._store = store
         self._tz = tz
+        self._now = now
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -340,19 +351,30 @@ class AgentUpdateReminderTool:
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
+        when = validated.when
+        if when is not None and (when.tzinfo is None or when <= self._now()):
+            # Una hora pasada (o sin huso resoluble) dejaría el aviso vencido: el scheduler
+            # lo dispararía en el próximo minuto.
+            return tool_error("invalid_arguments", "when tiene que ser una hora futura")
+
         current = await self._store.get_reminder(validated.reminder_id)
         if current is None:
             return _reminder_not_found()
         updates: dict[str, object] = {}
-        if validated.text is not None:
+        if validated.text is not None and validated.text != current.get("text"):
             updates["text"] = validated.text
-        if validated.when is not None:
-            updates["remind_at"] = validated.when
+        saved_at = current.get("remind_at")
+        if when is not None and (
+            not isinstance(saved_at, str) or datetime.fromisoformat(saved_at) != when
+        ):
+            updates["remind_at"] = when
             updates["status"] = ReminderStatus.PENDING
+        if not updates:
+            return {**current, "changed": False}
         updated = await self._store.update_reminder(validated.reminder_id, updates)
         if updated is None:
             return _reminder_not_found()
-        return {**updated, "changed": updated != current}
+        return {**updated, "changed": True}
 
 
 class AgentCancelReminderTool:

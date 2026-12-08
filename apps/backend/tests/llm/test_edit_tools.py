@@ -317,13 +317,22 @@ def _reminder(**fields: Any) -> dict[str, object]:
     }
 
 
-class TestUpdateReminder:
-    async def test_new_time_in_user_zone_rearms_the_reminder(self) -> None:
-        # Mover un aviso ya enviado lo vuelve a dejar pendiente para la nueva hora.
-        store = FakeReminderStore({_ID: _reminder(status="sent")})
-        tool = AgentUpdateReminderTool(store, tz=_AR)  # type: ignore[arg-type]
+# «Ahora» fijo de los tests de reminder.update: 8 de diciembre, 09:00 en Argentina.
+_NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
-        result = await tool.execute({"reminder_id": _ID, "when": "2026-12-10T10:00:00"})
+
+def _update_reminder_tool(store: FakeReminderStore) -> AgentUpdateReminderTool:
+    return AgentUpdateReminderTool(store, tz=_AR, now=lambda: _NOW)  # type: ignore[arg-type]
+
+
+class TestUpdateReminder:
+    async def test_new_future_time_rearms_a_sent_reminder(self) -> None:
+        # Mover un aviso ya enviado a otra hora futura lo vuelve a dejar pendiente.
+        store = FakeReminderStore({_ID: _reminder(status="sent")})
+
+        result = await _update_reminder_tool(store).execute(
+            {"reminder_id": _ID, "when": "2026-12-10T10:00:00"}
+        )
 
         assert "error" not in result
         assert result["changed"] is True
@@ -334,14 +343,46 @@ class TestUpdateReminder:
             }
         ]
 
+    async def test_same_time_does_not_rearm_a_sent_reminder(self) -> None:
+        # Reenviar la misma hora no lo vuelve a disparar: ya se mandó.
+        store = FakeReminderStore({_ID: _reminder(status="sent")})
+
+        result = await _update_reminder_tool(store).execute(
+            {"reminder_id": _ID, "when": "2026-12-09T10:00:00"}
+        )
+
+        assert result["changed"] is False
+        assert result["status"] == "sent"
+        assert not store.updates
+
+    @pytest.mark.parametrize("when", ["2026-12-08T08:59:00", "2026-12-08T09:00:00"])
+    async def test_past_or_present_time_is_invalid(self, when: str) -> None:
+        store = FakeReminderStore({_ID: _reminder(status="sent")})
+
+        result = await _update_reminder_tool(store).execute({"reminder_id": _ID, "when": when})
+
+        assert _code(result) == "invalid_arguments"
+        assert not store.updates
+
     async def test_text_only_keeps_the_status(self) -> None:
         store = FakeReminderStore({_ID: _reminder()})
-        tool = AgentUpdateReminderTool(store, tz=_AR)  # type: ignore[arg-type]
 
-        result = await tool.execute({"reminder_id": _ID, "text": "Llamar a papá"})
+        result = await _update_reminder_tool(store).execute(
+            {"reminder_id": _ID, "text": "Llamar a papá"}
+        )
 
         assert store.updates == [{"text": "Llamar a papá"}]
         assert result["changed"] is True
+
+    async def test_same_text_reports_no_change(self) -> None:
+        store = FakeReminderStore({_ID: _reminder()})
+
+        result = await _update_reminder_tool(store).execute(
+            {"reminder_id": _ID, "text": "Llamar a mamá"}
+        )
+
+        assert result["changed"] is False
+        assert not store.updates
 
     @pytest.mark.parametrize(
         "args",
@@ -520,3 +561,24 @@ async def test_integration_own_rows_are_edited_completed_and_deleted(
     assert cancelled["deleted"]["text"] == "Aviso nuevo"  # type: ignore[index]
     left = await db_session.execute(select(CalendarEvent).where(CalendarEvent.id == event.id))
     assert left.scalars().first() is None
+
+
+@pytest.mark.integration
+async def test_integration_sent_reminder_only_rearms_on_a_new_future_time(
+    db_session: AsyncSession,
+) -> None:
+    _mine, owner, _event, _task, reminder = await _seed(db_session)
+    reminder.status = ReminderStatus.SENT
+    await db_session.flush()
+    tool = AgentUpdateReminderTool(ReminderStore(db_session, owner), tz=_AR, now=lambda: _NOW)
+
+    same = await tool.execute({"reminder_id": str(reminder.id), "when": "2026-12-10T10:00:00"})
+    past = await tool.execute({"reminder_id": str(reminder.id), "when": "2026-12-01T10:00:00"})
+    moved = await tool.execute({"reminder_id": str(reminder.id), "when": "2026-12-11T10:00:00"})
+
+    assert same["changed"] is False
+    assert same["status"] == "sent"
+    assert _code(past) == "invalid_arguments"
+    assert moved["changed"] is True
+    assert moved["status"] == "pending"
+    assert moved["remind_at"] == "2026-12-11T13:00:00Z"
