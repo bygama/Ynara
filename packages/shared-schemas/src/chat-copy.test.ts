@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_PAUSED_COPY, chatErrorCopy, chatPausedCopy, chatResendRejected } from "./chat-copy";
+import {
+  CHAT_DAILY_LIMIT_CODE,
+  CHAT_PAUSED_COPY,
+  CHAT_STOPPED_CODE,
+  chatDailyLimitCopy,
+  chatErrorCopy,
+  chatPausedCopy,
+  chatResendRejected,
+} from "./chat-copy";
+
+describe("chatDailyLimitCopy", () => {
+  it("dice desde qué hora se puede seguir, o «mañana» si no se sabe", () => {
+    expect(chatDailyLimitCopy("00:00")).toBe(
+      "Llegaste al límite de hoy. Podés seguir desde las 00:00.",
+    );
+    expect(chatDailyLimitCopy(null)).toBe(chatErrorCopy(CHAT_DAILY_LIMIT_CODE));
+    expect(chatDailyLimitCopy(null)).toContain("mañana");
+  });
+
+  it("la pregunta detenida no es un reemplazo rechazado", () => {
+    expect(chatResendRejected(CHAT_STOPPED_CODE)).toBe(false);
+    expect(chatErrorCopy(CHAT_STOPPED_CODE)).toBe("Detenida");
+  });
+});
 
 describe("chatResendRejected", () => {
   it("reconoce los dos 409 de repetir o editar, y nada más", () => {
