@@ -363,7 +363,9 @@ describe("ChatScreen — acciones del turno", () => {
     fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
 
     const sent = "Seguí desde «y después, con calma, el mail».";
-    expect(texts().at(-1)).toBe(sent);
+    // La burbuja no muestra el pedido como palabras de la persona.
+    expect(texts().at(-1)).toBe("Seguí");
+    expect(screen.queryByText(/Seguí desde/)).toBeNull();
     expect(streamMock.send).toHaveBeenCalledWith(
       expect.objectContaining({ text: sent, mode: "vida" }),
       expect.any(String),
