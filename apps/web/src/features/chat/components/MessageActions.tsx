@@ -75,6 +75,12 @@ function sentence(head: string, ...parts: (string | null)[]): string {
   return rest.length > 0 ? `${head}: ${rest.join(", ")}.` : `${head}.`;
 }
 
+/** La fila que borró una tool (`{ deleted: {...} }`), o un objeto vacío. */
+function deletedRow(result: Action["result"]): Record<string, unknown> {
+  const row = result.deleted;
+  return typeof row === "object" && row !== null ? (row as Record<string, unknown>) : {};
+}
+
 function count(value: unknown): number | null {
   return Array.isArray(value) ? value.length : null;
 }
@@ -109,6 +115,48 @@ export function describeAction(action: Action): Said | null {
       const what = quote(args.text);
       if (failed) return { text: sentence("No se pudo guardar el recordatorio", what), failed };
       return { text: sentence("Recordatorio guardado", what, when(args.when)), failed };
+    }
+    case "calendar.update_event": {
+      if (failed) return { text: "No se pudo cambiar el evento.", failed };
+      const title = quote(result.title);
+      if (result.changed === false) return { text: sentence("Ya estaba así", title), failed };
+      if (args.start_at == null) return { text: sentence("Cambiado", title), failed };
+      return {
+        text: sentence("Movido", title, when(result.start_at, result.all_day === true)),
+        failed,
+      };
+    }
+    case "calendar.delete_event": {
+      if (failed) return { text: "No se pudo borrar el evento.", failed };
+      const row = deletedRow(result);
+      return {
+        text: sentence("Borrado", quote(row.title), when(row.start_at, row.all_day === true)),
+        failed,
+      };
+    }
+    case "task.complete_task": {
+      if (failed) return { text: "No se pudo actualizar la tarea.", failed };
+      const done = result.status === "done";
+      const head =
+        result.changed === false
+          ? done
+            ? "Ya estaba hecha"
+            : "Ya estaba pendiente"
+          : done
+            ? "Hecha"
+            : "Reabierta";
+      return { text: sentence(head, quote(result.title)), failed };
+    }
+    case "reminder.update": {
+      if (failed) return { text: "No se pudo cambiar el recordatorio.", failed };
+      return {
+        text: sentence("Recordatorio cambiado", quote(result.text), when(result.remind_at)),
+        failed,
+      };
+    }
+    case "reminder.cancel": {
+      if (failed) return { text: "No se pudo cancelar el recordatorio.", failed };
+      return { text: sentence("Cancelado", quote(deletedRow(result).text)), failed };
     }
     case "memory.add":
     case "memory.write": {
