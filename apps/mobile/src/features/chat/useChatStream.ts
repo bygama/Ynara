@@ -66,14 +66,16 @@ export function useChatStream(sessionId: string): UseChatStream {
         if (__DEV__ && shouldEnableMocks) {
           // Mock (solo dev): encapsulado en rama condicional de desarrollo.
           const { cannedActions, cannedReply } = await import("@ynara/core/features/chat");
-          const full = cannedReply(req.mode, req.text);
+          // El mock no clasifica: «auto» contesta como Vida, igual que el de web.
+          const mode = req.mode === "auto" ? "vida" : req.mode;
+          const full = cannedReply(mode, req.text);
           const tokens = full.match(/\S+\s*/g) ?? [full];
           for (const token of tokens) {
             await delay(45);
             if (controller.signal.aborted) return;
             appendStreamDelta(sessionId, assistantId, token);
           }
-          finishAssistantStream(sessionId, assistantId, { actions: cannedActions(req.mode) });
+          finishAssistantStream(sessionId, assistantId, { actions: cannedActions(mode) });
           return;
         }
 
