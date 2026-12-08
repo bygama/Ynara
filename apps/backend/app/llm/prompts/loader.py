@@ -19,6 +19,8 @@ from functools import lru_cache
 from app.enums import Mode
 from app.llm.prompts import bienestar, estudio, memoria, productividad, vida
 from app.llm.prompts.shared import (
+    AGENDA_REPLY_AUTO,
+    AGENDA_REPLY_PINNED,
     CRISIS_FRAGMENT,
     IDENTITY_FRAGMENT,
     SAFETY_FRAGMENT,
@@ -34,6 +36,14 @@ _MODE_PROMPTS: dict[Mode, str] = {
     Mode.MEMORIA: memoria.SYSTEM_PROMPT,
 }
 
+# Modos sin agenda cuya respuesta a un pedido de agendar depende de cómo llegó el turno
+# (ADR-038 D3). Bienestar no está: nunca promete hacerlo después.
+_AGENDA_RULES: dict[Mode, str] = {
+    Mode.ESTUDIO: estudio.AGENDA_RULE,
+    Mode.VIDA: vida.AGENDA_RULE,
+    Mode.MEMORIA: memoria.AGENDA_RULE,
+}
+
 # Orden de los fragmentos compartidos que anteceden al prompt de modo.
 _SHARED_FRAGMENTS: tuple[str, ...] = (
     IDENTITY_FRAGMENT,
@@ -43,13 +53,20 @@ _SHARED_FRAGMENTS: tuple[str, ...] = (
 )
 
 
-@lru_cache(maxsize=len(Mode))
-def load_prompt(mode: Mode) -> str:
+@lru_cache(maxsize=2 * len(Mode))
+def load_prompt(mode: Mode, *, auto_routed: bool = False) -> str:
     """Devuelve el system prompt completo y estatico para ``mode``.
 
     Concatena identidad + voz + seguridad + crisis + el prompt especifico del modo,
     separados por linea en blanco. Cacheado: la misma entrada devuelve siempre
     el mismo string.
+
+    ``auto_routed``: el turno vino de «Automático» con el clasificador prendido y sin
+    retención por crisis, así que un pedido repetido se vuelve a clasificar. En Estudio,
+    Vida y Memoria cambia solo qué dicen ante un pedido de agendar (``AGENDA_RULE``):
+    con ``True`` piden que lo repitan; con ``False``, que elijan Productividad en el
+    botón de modo (ADR-038 D3). Hay dos variantes por modo, cada una estable para la
+    cache de prefijos del proveedor.
 
     Raises:
         ValueError: si ``mode`` no tiene un ``SYSTEM_PROMPT`` registrado.
@@ -59,5 +76,9 @@ def load_prompt(mode: Mode) -> str:
     except KeyError as exc:
         raise ValueError(f"no hay system prompt para el modo: {mode!r}") from exc
 
-    sections = (*_SHARED_FRAGMENTS, mode_prompt)
+    sections: tuple[str, ...] = (*_SHARED_FRAGMENTS, mode_prompt)
+    agenda_rule = _AGENDA_RULES.get(mode)
+    if agenda_rule is not None:
+        reply = AGENDA_REPLY_AUTO if auto_routed else AGENDA_REPLY_PINNED
+        sections = (*sections, agenda_rule.format(reply=reply))
     return "\n\n".join(sections)

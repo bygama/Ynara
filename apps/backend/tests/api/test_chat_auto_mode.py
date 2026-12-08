@@ -827,6 +827,86 @@ async def test_a_crisis_reply_blocks_the_carry_over(db_session: AsyncSession) ->
 
 
 # ---------------------------------------------------------------------------
+# Qué dice un modo sin agenda ante un pedido de agendar (ADR-038 D3)
+# ---------------------------------------------------------------------------
+
+_ASK_AGAIN = "Pedímelo de nuevo y lo hago."
+_MODE_BUTTON = "Elegí Productividad en el botón de modo"
+
+
+def _fixed_system(llm: FakeLlmClient) -> str:
+    """El system fijo (prompt del modo) de la llamada del turno (la última)."""
+    return str(_model_calls(llm)[-1]["messages"][0].content)  # type: ignore[index]
+
+
+async def test_auto_with_the_classifier_asks_to_repeat(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    llm = _fake(_completion("vida"), _completion("Eso no lo hice."))
+    try:
+        await _post(
+            db_session, llm, "/v1/chat", user.id, {"text": "agendame el cine", "mode": "auto"}
+        )
+
+        assert _ASK_AGAIN in _fixed_system(llm)
+        assert _MODE_BUTTON not in _fixed_system(llm)
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_an_explicit_mode_points_to_the_mode_button(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    llm = _fake(_completion("Eso no lo hice."))
+    try:
+        await _post(
+            db_session, llm, "/v1/chat", user.id, {"text": "agendame el cine", "mode": "vida"}
+        )
+
+        assert _MODE_BUTTON in _fixed_system(llm)
+        assert _ASK_AGAIN not in _fixed_system(llm)
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_auto_without_the_classifier_points_to_the_mode_button(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_classifier(monkeypatch, enabled=False)
+    user = await _seed_user(db_session)
+    llm = _fake(_completion("Eso no lo hice."))
+    try:
+        await _post(
+            db_session, llm, "/v1/chat", user.id, {"text": "agendame el cine", "mode": "auto"}
+        )
+
+        assert _MODE_BUTTON in _fixed_system(llm)
+        assert _ASK_AGAIN not in _fixed_system(llm)
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_a_conversation_held_after_a_crisis_points_to_the_mode_button(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        session_id = await _pinned_crisis_session(db_session, user.id)
+        llm = _fake(_completion("Eso no lo hice."))
+        _, body = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "agendame el cine", "mode": "auto", "session_id": session_id},
+        )
+
+        assert body["mode"] == "vida"
+        assert _MODE_BUTTON in _fixed_system(llm)
+        assert _ASK_AGAIN not in _fixed_system(llm)
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+# ---------------------------------------------------------------------------
 # Clasificador apagado (ADR-035 D7)
 # ---------------------------------------------------------------------------
 

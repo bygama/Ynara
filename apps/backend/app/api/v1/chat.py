@@ -244,6 +244,9 @@ async def _run_turn(
         # la retención de la crisis, la resolución de la sesión y lo que lleva un cambio
         # de modo (ADR-038).
         previous_open = False
+        # Si el modo lo eligió el clasificador: un pedido repetido se vuelve a clasificar
+        # y los modos sin agenda pueden pedir que lo repitan (ADR-038 D3).
+        auto_routed = False
         if isinstance(body.mode, Mode):
             mode = body.mode
         else:
@@ -254,7 +257,11 @@ async def _run_turn(
             if body.drop_last_turns > 0 and previous is not None:
                 # Reescribir (``drop_last_turns``) sigue en el modo de la sesión, sin
                 # clasificar: otro modo abriría otra sesión y el borrado no tocaría nada.
+                # El mensaje siguiente sí se clasifica, salvo que la crisis retenga.
                 mode = previous.mode
+                auto_routed = get_settings().mode_classifier_enabled and not (
+                    await service.crisis_holds(previous, is_open=previous_open)
+                )
             elif previous is not None and await service.crisis_holds(
                 previous, is_open=previous_open
             ):
@@ -266,6 +273,7 @@ async def _run_turn(
                     body.text, previous_mode=previous_mode, now=limit_check.now
                 )
                 mode = choice.mode
+                auto_routed = True
             else:
                 # Clasificador apagado (ADR-035 D7): sin llamar al modelo, sigue el modo
                 # de la sesión o, sin sesión, el default.
@@ -290,7 +298,12 @@ async def _run_turn(
         )
         try:
             resp = await service.run_turn(
-                chat_session, turn_body, now=limit_check.now, events=events, carry_from=carry_from
+                chat_session,
+                turn_body,
+                now=limit_check.now,
+                events=events,
+                carry_from=carry_from,
+                auto_routed=auto_routed,
             )
         except TurnNotReplaceableError:
             raise HTTPException(
