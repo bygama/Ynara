@@ -9,6 +9,7 @@ argentina.gob.ar para la línea nacional y asistenciaalsuicida.org.ar para el CA
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # La línea nacional va primero: es gratuita, de todo el país y la única que atiende
 # las 24 horas (la de madrugada es la franja de más riesgo).
@@ -47,6 +48,8 @@ HELP_LINE_DIGITS = frozenset(
         "11" + _NATIONAL,
         "011" + _NATIONAL,
         "5411" + _NATIONAL,
+        # Formato internacional del celular: +54 9 11 …
+        "54911" + _NATIONAL,
     }
 )
 # Un número de teléfono escrito con espacios, guiones, puntos o paréntesis. Un
@@ -64,8 +67,19 @@ _FREE_LINE = re.compile(
 )
 
 
+def _plain_separators(text: str) -> str:
+    """Los guiones Unicode (categoría Pd: U+2011, U+2013, U+2014…) pasan a ``-`` y los
+    espacios (Zs, el que no corta incluido) a `` ``: el modelo escribe los números con
+    cualquiera."""
+    return "".join(
+        "-" if unicodedata.category(c) == "Pd" else " " if unicodedata.category(c) == "Zs" else c
+        for c in text
+    )
+
+
 def mentions_crisis_line(text: str) -> bool:
     """``text`` da alguna de las líneas de ayuda del protocolo (sin el 911 ni el 107)."""
+    text = _plain_separators(text)
     if _FREE_LINE.search(text):
         return True
     return any(_digits(number) in HELP_LINE_DIGITS for number in _NUMBER.findall(text))
