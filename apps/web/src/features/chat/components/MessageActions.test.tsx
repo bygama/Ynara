@@ -112,6 +112,81 @@ describe("MessageActions", () => {
     expect(screen.queryByText(/aviso|avisar/i)).toBeNull();
   });
 
+  it.each<[string, Action["arguments"], Action["result"], RegExp]>([
+    [
+      "calendar.update_event",
+      { event_id: "e1", start_at: "2026-05-21T15:00:00Z" },
+      { id: "e1", title: "Dentista", start_at: "2026-05-21T15:00:00Z", changed: true },
+      /^Movido: «Dentista», \S+ \d+ \S+, \d{2}:\d{2}\.$/,
+    ],
+    [
+      "calendar.update_event",
+      { event_id: "e1", title: "Dentista 2" },
+      { id: "e1", title: "Dentista 2", changed: true },
+      /^Cambiado: «Dentista 2»\.$/,
+    ],
+    [
+      "calendar.update_event",
+      { event_id: "e1", title: "Dentista" },
+      { id: "e1", title: "Dentista", changed: false },
+      /^Ya estaba así: «Dentista»\.$/,
+    ],
+    [
+      "calendar.delete_event",
+      { event_id: "e1" },
+      { deleted: { id: "e1", title: "Dentista", start_at: "2026-05-21T15:00:00Z" } },
+      /^Borrado: «Dentista», \S+ \d+ \S+, \d{2}:\d{2}\.$/,
+    ],
+    [
+      "task.complete_task",
+      { task_id: "t1", status: "done" },
+      { id: "t1", title: "Pagar la luz", status: "done", changed: true },
+      /^Hecha: «Pagar la luz»\.$/,
+    ],
+    [
+      "task.complete_task",
+      { task_id: "t1", status: "pending" },
+      { id: "t1", title: "Pagar la luz", status: "pending", changed: true },
+      /^Reabierta: «Pagar la luz»\.$/,
+    ],
+    [
+      "task.complete_task",
+      { task_id: "t1", status: "done" },
+      { id: "t1", title: "Pagar la luz", status: "done", changed: false },
+      /^Ya estaba hecha: «Pagar la luz»\.$/,
+    ],
+    [
+      "reminder.update",
+      { reminder_id: "r1", when: "2026-05-21T15:00:00Z" },
+      { id: "r1", text: "Llamar a mamá", remind_at: "2026-05-21T15:00:00Z", changed: true },
+      /^Recordatorio cambiado: «Llamar a mamá», \S+ \d+ \S+, \d{2}:\d{2}\.$/,
+    ],
+    [
+      "reminder.cancel",
+      { reminder_id: "r1" },
+      { deleted: { id: "r1", text: "Llamar a mamá" } },
+      /^Cancelado: «Llamar a mamá»\.$/,
+    ],
+  ])("dice qué hizo %s con lo que trae el resultado", (name, args, result, expected) => {
+    render(<MessageActions actions={[action(name, args, result)]} />);
+    expect(screen.getByText(expected)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["calendar.update_event", "No se pudo cambiar el evento."],
+    ["calendar.delete_event", "No se pudo borrar el evento."],
+    ["task.complete_task", "No se pudo actualizar la tarea."],
+    ["reminder.update", "No se pudo cambiar el recordatorio."],
+    ["reminder.cancel", "No se pudo cancelar el recordatorio."],
+  ])("un %s que falló lo dice sin afirmar el cambio", (name, expected) => {
+    render(
+      <MessageActions
+        actions={[action(name, {}, { error: { code: "not_found", message: "x" } })]}
+      />,
+    );
+    expect(screen.getByText(expected)).toBeInTheDocument();
+  });
+
   it("cae a una frase genérica para una acción desconocida", () => {
     render(<MessageActions actions={[action("tool.desconocida")]} />);
     expect(screen.getByText("Listo.")).toBeInTheDocument();
