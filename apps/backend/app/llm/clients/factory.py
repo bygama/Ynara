@@ -58,6 +58,7 @@ from app.llm.clients.voice import (
     TextToSpeech,
 )
 from app.llm.config import LlmRuntimeConfig
+from app.llm.context import completion_reserve_tokens
 
 # Politica de resiliencia del LLM por API. Para que un proveedor colgado deje lugar al
 # respaldo, el peor caso del principal (todos sus intentos con timeout, mas el backoff
@@ -126,6 +127,24 @@ def _check_providers_budget(providers: list[LlmProvider]) -> None:
     for index, timeout_s in enumerate(timeouts):
         following = timeouts[index + 1] if index + 1 < len(timeouts) else timeout_s
         check_resilience_budget(timeout_s=timeout_s, backup_timeout_s=following)
+
+
+def _check_max_tokens_floors(providers: list[LlmProvider]) -> None:
+    """Ningún ``max_tokens_floor`` pasa la reserva de la respuesta de su alias.
+
+    El recorte del historial reserva ``completion_reserve_tokens(alias)`` para la
+    respuesta. Un piso más alto haría que historial + respuesta pasen ``context_tokens``
+    en un proveedor cuyo límite es ese.
+    """
+    for provider in providers:
+        for alias, thinking in (provider.thinking or {}).items():
+            floor = thinking.max_tokens_floor
+            reserve = completion_reserve_tokens(alias)
+            if floor is not None and floor > reserve:
+                raise ValueError(
+                    f"el max_tokens_floor de {provider.name}/{alias} ({floor}) pasa la "
+                    f"reserva de la respuesta del historial ({reserve})"
+                )
 
 
 def _quiet_httpx_request_logs() -> None:
@@ -204,6 +223,7 @@ def build_llm_client(
         )
 
     _check_providers_budget(settings.llm_providers)
+    _check_max_tokens_floors(settings.llm_providers)
     _quiet_httpx_request_logs()
     parser = OpenAIToolCallParser()
     clients: list[LLMClient] = [

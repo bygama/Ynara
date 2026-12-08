@@ -109,6 +109,7 @@ from app.llm.config import LlmRuntimeConfig, load_llm_config
 from app.llm.context import (
     _MEMORY_TAG_PATTERN,
     build_memory_context,
+    completion_reserve_tokens,
     context_budget,
     render_context_block,
     trim_history_to_budget,
@@ -363,12 +364,15 @@ async def route(
     # intercambios desde el comienzo, para no correr el prefijo cacheado en cada turno;
     # turnos completos, orden cronológico) para no desbordar ``context_tokens``
     # (``conversacional``, 32768). El recorte reserva el prompt del modo, el
-    # mensaje actual (que ya lleva el preámbulo y el bloque de memoria) y la completion.
+    # mensaje actual (que ya lleva el preámbulo y el bloque de memoria), las specs de las
+    # tools y la reserva de la respuesta del alias (cubre el piso de ``max_tokens``).
     budgeted_history = trim_history_to_budget(
         history or [],
         context_tokens=context_tokens,
         system_prompt=system_prompt,
         current_user=turn_text,
+        tools=specs,
+        completion_reserve=completion_reserve_tokens(model_cfg.alias),
     )
     messages = build_turn_messages(system_prompt, budgeted_history, turn_text)
 
