@@ -162,6 +162,12 @@ describe("MessageActions", () => {
       /^Recordatorio cambiado: «Llamar a mamá», \S+ \d+ \S+, \d{2}:\d{2}\.$/,
     ],
     [
+      "reminder.update",
+      { reminder_id: "r1", when: "2026-05-21T15:00:00Z" },
+      { id: "r1", text: "Llamar a mamá", remind_at: "2026-05-21T15:00:00Z", changed: false },
+      /^Ya estaba así: «Llamar a mamá»\.$/,
+    ],
+    [
       "reminder.cancel",
       { reminder_id: "r1" },
       { deleted: { id: "r1", text: "Llamar a mamá" } },
@@ -185,6 +191,24 @@ describe("MessageActions", () => {
       />,
     );
     expect(screen.getByText(expected)).toBeInTheDocument();
+  });
+
+  it.each([
+    "calendar.delete_event",
+    "reminder.cancel",
+  ])("un %s que espera confirmación no dice que borró nada", (name) => {
+    render(
+      <MessageActions
+        actions={[
+          action(
+            name,
+            {},
+            { status: "confirmation_required", action: name, target: { title: "Dentista" } },
+          ),
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
   it("cae a una frase genérica para una acción desconocida", () => {
