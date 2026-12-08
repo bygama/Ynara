@@ -88,6 +88,20 @@ def test_trace_has_numbers_and_ids_only() -> None:
     assert "evento no encontrado" not in dumped
 
 
+def test_trace_names_an_unknown_tool_unknown() -> None:
+    """El nombre que inventó el modelo no va al log (regla #4a): sale ``unknown``."""
+    invented = {
+        "id": "tc-3",
+        "name": "calendar.cancelar_cafe_con_lucia",
+        "arguments": {},
+        "result": {"error": {"code": "unknown_tool", "message": "tool desconocida"}},
+    }
+    trace = build_turn_trace(**_fields(actions=[invented], timing=TurnTiming(total_ms=5)))  # type: ignore[arg-type]
+
+    assert trace["tools"] == [{"name": "unknown", "status": "error:unknown_tool", "ms": None}]
+    assert "lucia" not in json.dumps(trace)
+
+
 def test_trace_without_timings_leaves_ms_empty() -> None:
     trace = build_turn_trace(**_fields(timing=TurnTiming(total_ms=10), classifier_usage=None))  # type: ignore[arg-type]
 
