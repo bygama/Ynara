@@ -88,11 +88,19 @@ class Action(YnaraBaseModel):
     Alinea con ``ActionSchema`` de ``chat.ts``:
     ``{ id, name, arguments, result }``.
 
-    ``result`` es el dict de la tool (``docs/TOOLS.md``). Claves que el cliente lee:
-    ``created`` en las altas idempotentes (``calendar.create_event``, ``task.create_task``,
-    ``reminder.set``; ``True`` solo si el turno insertó la fila, así un «deshacer» no borra
-    una previa), ``changed`` en las ediciones (``False`` si ya estaba así), ``deleted`` con
-    la fila borrada y ``error`` si la tool falló.
+    ``result`` es el dict de la tool (``docs/TOOLS.md``). Claves que el cliente lee, por
+    tool:
+
+    - ``created`` (bool) en ``calendar.create_event``, ``task.create_task`` y
+      ``reminder.set``: ``True`` solo si el turno insertó la fila (con ``False`` ya
+      existía, y un «deshacer» no la borra).
+    - ``changed`` (bool) en ``calendar.update_event``, ``task.complete_task`` y
+      ``reminder.update``: ``False`` si ya estaba así.
+    - ``deleted``: en ``calendar.delete_event`` y ``reminder.cancel`` es la fila borrada
+      (dict); en ``memory.delete`` es ``True``, con el ``id`` aparte.
+    - ``status == "confirmation_required"`` en ``calendar.delete_event``,
+      ``reminder.cancel``, ``memory.update`` y ``memory.delete``: no se hizo nada.
+    - ``error`` en cualquiera, si la tool falló.
     """
 
     id: str
