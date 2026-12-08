@@ -157,6 +157,32 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("un fallo viejo que queda último no se vuelve a decir", () => {
+    const old = msg({ id: "u0", role: "user", status: "error", text: "antes" });
+    const failed = msg({ id: "u1", role: "user", status: "error", text: "después" });
+    const { rerender } = render(
+      <MessageList messages={[old, failed]} mode="vida" onRetry={noop} />,
+    );
+    // Se reintenta la última: mientras sale, el fallo viejo es el último en error.
+    rerender(
+      <MessageList messages={[old, { ...failed, status: "sending" }]} mode="vida" onRetry={noop} />,
+    );
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("una pregunta detenida por la persona no se anuncia como fallo", () => {
+    const streaming = [user, msg({ id: "a", role: "assistant", status: "streaming", text: "" })];
+    const { rerender } = render(<MessageList messages={streaming} mode="vida" onRetry={noop} />);
+    rerender(
+      <MessageList
+        messages={[{ ...user, status: "error", errorCode: "stopped" }]}
+        mode="vida"
+        onRetry={noop}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).not.toMatch(/falló|Detenida/);
+  });
+
   it("no anuncia el historial ya presente al montar (no relee al abrir la conversación)", () => {
     const history = [
       user,

@@ -1,6 +1,11 @@
 "use client";
 
-import { chatErrorCopy, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
+import {
+  CHAT_STOPPED_CODE,
+  chatErrorCopy,
+  chatPausedCopy,
+  chatResendRejected,
+} from "@ynara/shared-schemas";
 import { useRef, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import type { ChatUiMessage } from "../store";
@@ -196,60 +201,71 @@ export function MessageList({
   const [initial] = useState(() => ({
     settledId: lastSettledAssistant(messages)?.id ?? null,
     thinkingId: thinkingAssistantId(messages),
-    failedId:
-      messages.findLast(
-        (m) => m.role === "user" && m.status === "error" && !chatResendRejected(m.errorCode),
-      )?.id ?? null,
   }));
   const [announced, setAnnounced] = useState<{
     id: string | null;
     thinkingId: string | null;
-    failedId: string | null;
+    watchId: string | null;
     text: string;
     key: number;
   }>({
     id: initial.settledId,
     thinkingId: initial.thinkingId,
-    failedId: initial.failedId,
+    watchId: null,
     text: "",
     key: 0,
   });
+  // Los tres anuncios se juntan en un solo cambio de estado por render: dos
+  // `setAnnounced` desde el mismo `announced` se pisarían.
+  let next = announced;
+  const say = (text: string) => {
+    next = { ...next, text, key: next.key + 1 };
+  };
   const thinkingId = thinkingAssistantId(messages);
-  if (thinkingId !== null && thinkingId !== announced.thinkingId) {
-    setAnnounced({ ...announced, thinkingId, text: THINKING_ANNOUNCEMENT, key: announced.key + 1 });
+  if (thinkingId !== null && thinkingId !== next.thinkingId) {
+    next = { ...next, thinkingId };
+    say(THINKING_ANNOUNCEMENT);
   }
-  // Un turno que falló se dice una vez por la misma región (su línea no es una
-  // alerta): el id de la pregunta en error más reciente.
-  const lastFailed = messages.findLast(
-    (m) => m.role === "user" && m.status === "error" && !chatResendRejected(m.errorCode),
-  );
-  if (lastFailed && lastFailed.id !== announced.failedId) {
-    setAnnounced({
-      ...announced,
-      failedId: lastFailed.id,
-      text: chatErrorCopy(lastFailed.errorCode),
-      key: announced.key + 1,
-    });
-  } else if (!lastFailed && announced.failedId !== null) {
-    // Se reintentó: si vuelve a fallar, se dice otra vez.
-    setAnnounced({ ...announced, failedId: null });
+  // Un turno que falla se dice una vez por la misma región (su línea no es una
+  // alerta), y solo al fallar: se sigue la pregunta del turno en vuelo y se
+  // anuncia si termina en error. Un fallo viejo que queda último (al descartar
+  // lo que vino después) no se vuelve a decir, ni una pregunta detenida (la
+  // detuvo la persona) o un reemplazo rechazado (vuelve el hilo).
+  const inflight =
+    streaming || messages.some((m) => m.status === "sending")
+      ? (messages.findLast((m) => m.role === "user")?.id ?? null)
+      : null;
+  if (inflight !== null && inflight !== next.watchId) {
+    next = { ...next, watchId: inflight };
+  } else if (inflight === null && next.watchId !== null) {
+    const watched = messages.find((m) => m.id === next.watchId);
+    next = { ...next, watchId: null };
+    if (
+      watched?.status === "error" &&
+      watched.errorCode !== CHAT_STOPPED_CODE &&
+      !chatResendRejected(watched.errorCode)
+    ) {
+      say(chatErrorCopy(watched.errorCode));
+    }
   }
   const settled = lastSettledAssistant(messages);
-  if (settled && settled.id !== announced.id) {
+  if (settled && settled.id !== next.id) {
     // Un turno degradado tiene `text` vacío (el enlatado se descartó en el
     // store): anunciamos el copy honesto para que el lector de pantalla sepa que
     // la IA no respondió (honestidad también en a11y). Los "done" anuncian su
     // texto real.
     // Una respuesta cortada por largo lo dice al final: «Seguir» aparece en
     // el pie y el lector tiene que saber por qué.
-    const text =
+    next = { ...next, id: settled.id };
+    say(
       settled.status === "degraded"
         ? chatPausedCopy()
         : settled.finishReason === "length"
           ? `${settled.text} ${CUT_ANNOUNCEMENT}`
-          : settled.text;
-    setAnnounced({ ...announced, id: settled.id, text, key: announced.key + 1 });
+          : settled.text,
+    );
   }
+  if (next !== announced) setAnnounced(next);
 
   if (messages.length === 0) {
     return <EmptyConversation mode={mode} onSend={onSend ?? (() => {})} disabled={sendDisabled} />;
