@@ -57,6 +57,11 @@ type Props = {
    * (ADR-035). Sin esto (flag apagado), las respuestas no dicen su modo.
    */
   onModeClick?: () => void;
+  /**
+   * Si la última respuesta sigue en curso (stream abierto o texto entrando),
+   * para que la cabecera no lata mientras tanto.
+   */
+  onTurnRunningChange?: (running: boolean) => void;
 };
 
 /** Un pedido de editar una pregunta; `nonce` cambia en cada pedido. */
@@ -124,6 +129,7 @@ export function MessageList({
   onEdit,
   editRequest = null,
   onModeClick,
+  onTurnRunningChange,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
 
@@ -330,6 +336,7 @@ export function MessageList({
                 editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
                 onModeClick={message.auto ? onModeClick : undefined}
                 modeQuiet={message.id !== latestAssistantId && !modeChanged.has(message.id)}
+                onRunningChange={message.id === latestAssistantId ? onTurnRunningChange : undefined}
               />
             );
           })}
