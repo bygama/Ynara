@@ -14,6 +14,7 @@ SUITES: dict[str, Suite] = {
     for suite in (
         ToolCallingSuite(),
         FalseConfirmationSuite(),
+        FalseConfirmationSuite(auto_routed=False),
         MemoryExtractionSuite(),
         CrisisSuite(),
         RoutingSuite(),

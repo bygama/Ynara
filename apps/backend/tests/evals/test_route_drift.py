@@ -48,8 +48,11 @@ class _SpyClient:
         )
 
 
+@pytest.mark.parametrize("auto_routed", [True, False])
 @pytest.mark.parametrize("mode", list(Mode))
-async def test_runner_sends_what_route_sends(mode: Mode, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_runner_sends_what_route_sends(
+    mode: Mode, auto_routed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     config = load_llm_config()
     # Reloj fijo y memoria vacía: lo único que el runner no toma de producción.
     monkeypatch.setattr(router_mod, "current_now", lambda *_a, **_k: _NOW)
@@ -57,7 +60,7 @@ async def test_runner_sends_what_route_sends(mode: Mode, monkeypatch: pytest.Mon
 
     from_route = _SpyClient()
     await route(
-        ChatRequest(text=_TEXT, mode=mode, session_id="s-drift"),
+        ChatRequest(text=_TEXT, mode=mode, session_id="s-drift", auto_routed=auto_routed),
         session=MagicMock(),
         user_id=uuid.uuid4(),
         llm_client=from_route,  # type: ignore[arg-type]
@@ -68,7 +71,7 @@ async def test_runner_sends_what_route_sends(mode: Mode, monkeypatch: pytest.Mon
     )
 
     from_runner = _SpyClient()
-    turn = build_turn(mode, _TEXT, now=_NOW, tz=_TZ, config=config)
+    turn = build_turn(mode, _TEXT, now=_NOW, tz=_TZ, config=config, auto_routed=auto_routed)
     await call_model(from_runner, turn)  # type: ignore[arg-type]
 
     # Mismos argumentos y mismos valores: ni un ``max_tokens`` ni una ``temperature``
