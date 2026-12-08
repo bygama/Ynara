@@ -364,7 +364,7 @@ describe("useChatStream", () => {
     expect(user?.retryAt).toBeGreaterThanOrEqual(before + 12_000);
   });
 
-  it("cancel({ returnQuestion }) antes del primer token devuelve la pregunta y la saca del hilo", async () => {
+  it("detenida antes de que el backend conteste, la pregunta queda detenida sin reemplazar nada", async () => {
     // Un fetch que no contesta hasta el abort: la persona detiene antes de todo.
     const fetchMock = vi.fn().mockImplementation(
       (_url: string, init: RequestInit) =>
@@ -385,15 +385,52 @@ describe("useChatStream", () => {
       sendPromise = send({ text: "hola", mode: "vida", session_id: sessionId }, userMessageId);
       await new Promise((r) => setTimeout(r, 0));
     });
-    let back: string | null = null;
     await act(async () => {
-      back = cancel({ returnQuestion: true });
+      cancel();
       await sendPromise;
     });
 
-    expect(back).toBe("hola");
-    expect(useChatStore.getState().messages[sessionId]).toEqual([]);
+    const list = useChatStore.getState().messages[sessionId] ?? [];
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ text: "hola", status: "error", errorCode: "stopped" });
+    expect(list[0]?.replaceOnResend).toBeUndefined();
     expect(result.current.isStreaming).toBe(false);
+  });
+
+  it("detenida con el stream abierto y sin eventos, la pregunta se marca para reemplazar", async () => {
+    // El backend aceptó (200 con body) pero todavía no mandó nada; el abort
+    // corta el body, como en un fetch real.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            init.signal?.addEventListener("abort", () =>
+              controller.error(new DOMException("Aborted", "AbortError")),
+            );
+          },
+        });
+        return { ok: true, body } as unknown as Response;
+      }),
+    );
+
+    const { sessionId, userMessageId } = setupSession();
+    const { result } = renderHook(() => useChatStream(sessionId));
+    let sendPromise: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      sendPromise = result.current.send(
+        { text: "hola", mode: "vida", session_id: sessionId },
+        userMessageId,
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await act(async () => {
+      result.current.cancel();
+      await sendPromise;
+    });
+
+    const user = useChatStore.getState().messages[sessionId]?.[0];
+    expect(user).toMatchObject({ status: "error", errorCode: "stopped", replaceOnResend: true });
   });
 
   it("cancel() aborta un stream colgado y marca canceled", async () => {

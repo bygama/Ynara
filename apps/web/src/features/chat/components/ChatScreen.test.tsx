@@ -328,35 +328,63 @@ describe("ChatScreen — acciones del turno", () => {
 });
 
 describe("ChatScreen — detener y reintentar", () => {
-  it("detener antes de que llegue nada devuelve la pregunta al campo", async () => {
+  it("detener no toca el campo: la pregunta detenida queda en el hilo", async () => {
     const user = userEvent.setup();
     streamMock.isStreaming = true;
-    streamMock.cancel = vi.fn((opts?: { returnQuestion?: boolean }) =>
-      opts?.returnQuestion ? "¿qué tengo mañana?" : null,
-    );
-    render(<ChatScreen sessionId={sessionId} />);
-
-    await user.click(screen.getByRole("button", { name: "Detener" }));
-
-    expect(streamMock.cancel).toHaveBeenCalledWith({ returnQuestion: true });
-    const field = screen.getByLabelText("Escribí tu mensaje");
-    expect(field).toHaveValue("¿qué tengo mañana?");
-    expect(field).toHaveFocus();
-  });
-
-  it("si la persona ya escribió otra cosa, detener no la pisa", async () => {
-    const user = userEvent.setup();
-    streamMock.isStreaming = true;
-    streamMock.cancel = vi.fn((opts?: { returnQuestion?: boolean }) =>
-      opts?.returnQuestion ? "¿qué tengo mañana?" : null,
-    );
     render(<ChatScreen sessionId={sessionId} />);
 
     await user.type(screen.getByLabelText("Escribí tu mensaje"), "y el jueves");
     await user.click(screen.getByRole("button", { name: "Detener" }));
 
-    expect(streamMock.cancel).toHaveBeenCalledWith({ returnQuestion: false });
+    expect(streamMock.cancel).toHaveBeenCalledWith();
     expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("y el jueves");
+  });
+
+  /** Una pregunta detenida antes de la respuesta, en una conversación con sesión del backend. */
+  function seedStopped(saved: boolean) {
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    const store = useChatStore.getState();
+    const q0 = store.appendUserMessage(sessionId, "antes");
+    const a0 = store.startAssistantStream(sessionId, q0);
+    store.appendStreamDelta(sessionId, a0, "Dale.");
+    store.finishAssistantStream(sessionId, a0, { finishReason: "stop", backendSessionId: "b-1" });
+    useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-1");
+    const q = store.appendUserMessage(sessionId, "¿qué tengo mañana?");
+    store.cancelAssistantStream(sessionId, store.startAssistantStream(sessionId, q), { saved });
+    return q;
+  }
+
+  it("mandar de nuevo una pregunta que el backend ya guardó reemplaza ese turno (drop_last_turns: 1)", async () => {
+    const user = userEvent.setup();
+    const q = seedStopped(true);
+    render(<ChatScreen sessionId={sessionId} />);
+
+    expect(screen.getByText("Detenida")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "¿qué tengo mañana?",
+        session_id: "b-1",
+        drop_last_turns: 1,
+      }),
+      q,
+    );
+  });
+
+  it("si el backend no llegó a aceptarla, se manda sin reemplazar nada", async () => {
+    const user = userEvent.setup();
+    const q = seedStopped(false);
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
+
+    const [req] = streamMock.send.mock.lastCall ?? [];
+    expect(req).toMatchObject({ text: "¿qué tengo mañana?", session_id: "b-1" });
+    expect(req).not.toHaveProperty("drop_last_turns");
+    expect(streamMock.send.mock.lastCall?.[1]).toBe(q);
   });
 
   it("no reintenta antes del plazo de un 429", () => {

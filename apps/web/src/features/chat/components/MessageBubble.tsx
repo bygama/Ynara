@@ -1,6 +1,11 @@
 "use client";
 
-import { chatErrorCopy, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
+import {
+  CHAT_STOPPED_CODE,
+  chatErrorCopy,
+  chatPausedCopy,
+  chatResendRejected,
+} from "@ynara/shared-schemas";
 import type { ClipboardEvent } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
@@ -177,6 +182,8 @@ export function MessageBubble({
             retryAt={failure.retryAt}
             onRetry={onRetry}
             retryDisabled={retryDisabled}
+            // Detenida por la persona: no falló, se manda otra vez.
+            {...(failure.errorCode === CHAT_STOPPED_CODE ? { retryLabel: "Mandar de nuevo" } : {})}
           />
         ) : null}
       </div>

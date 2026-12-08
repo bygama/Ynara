@@ -65,11 +65,12 @@ export type UseChatStream = {
    */
   send: (req: ChatRequest, userMessageId: string) => Promise<ChatStreamOutcome>;
   /**
-   * Aborta el stream en curso (path "canceled"). No-op si no hay ninguno.
-   * Con `returnQuestion`, si no había llegado nada, la pregunta sale del hilo y
-   * se devuelve su texto (ver `cancelAssistantStream`); si no, `null`.
+   * Aborta el stream en curso (path "canceled"). No-op si no hay ninguno. Sin
+   * texto, la pregunta queda detenida en el hilo y, si el backend ya había
+   * aceptado el pedido, marcada para reemplazar el turno que él guarda (ver
+   * `cancelAssistantStream`). `left`: se corta porque la persona se fue.
    */
-  cancel: (opts?: { returnQuestion?: boolean }) => string | null;
+  cancel: (opts?: { left?: boolean }) => void;
   /** True mientras hay un stream abierto (para el `busy` del composer). */
   isStreaming: boolean;
 };
@@ -90,7 +91,14 @@ export function useChatStream(sessionId: string): UseChatStream {
   // escaneo de status, que podría tocar un placeholder colgado de otro stream).
   // Vive en un ref para que el cleanup del unmount lo use sin re-render y para
   // servir de guard de "un solo stream a la vez".
-  const inflightRef = useRef<{ controller: AbortController; assistantId: string } | null>(null);
+  //
+  // `accepted`: el backend contestó 200 y abrió el stream. Desde ahí el turno
+  // sigue y se guarda aunque el cliente corte (`_chat_stream.py`, decisión 3).
+  const inflightRef = useRef<{
+    controller: AbortController;
+    assistantId: string;
+    accepted: boolean;
+  } | null>(null);
 
   const send = useCallback(
     async (req: ChatRequest, userMessageId: string): Promise<ChatStreamOutcome> => {
@@ -105,7 +113,8 @@ export function useChatStream(sessionId: string): UseChatStream {
       // este tramo es sincrónico (no hay await hasta el fetch), así que el id
       // queda en el ref antes de cualquier punto de cancel.
       const assistantId = startAssistantStream(sessionId, userMessageId);
-      inflightRef.current = { controller, assistantId };
+      const inflight = { controller, assistantId, accepted: false };
+      inflightRef.current = inflight;
       setIsStreaming(true);
 
       const url = `${env.NEXT_PUBLIC_API_URL}/v1/chat/stream`;
@@ -160,6 +169,7 @@ export function useChatStream(sessionId: string): UseChatStream {
           return outcome();
         }
 
+        inflight.accepted = true;
         reader = response.body.getReader();
         const decoder = new TextDecoder();
         let failed = false;
@@ -311,16 +321,18 @@ export function useChatStream(sessionId: string): UseChatStream {
   );
 
   const cancel = useCallback(
-    (opts?: { returnQuestion?: boolean }): string | null => {
+    (opts?: { left?: boolean }): void => {
       const inflight = inflightRef.current;
-      if (!inflight) return null;
+      if (!inflight) return;
       // Marcamos canceled ANTES de abortar: el abort dispara el catch (AbortError)
       // que lo traga, así el status "canceled" no se pisa. Targeteamos el assistant
       // exacto de ESTE stream por id (no por escaneo de status), para no tocar un
       // placeholder colgado de un stream anterior de la misma sesión.
-      const returned = cancelAssistantStream(sessionId, inflight.assistantId, opts);
+      cancelAssistantStream(sessionId, inflight.assistantId, {
+        saved: inflight.accepted,
+        left: opts?.left ?? false,
+      });
       inflight.controller.abort();
-      return returned;
     },
     [sessionId, cancelAssistantStream],
   );
@@ -341,7 +353,7 @@ export function useChatStream(sessionId: string): UseChatStream {
   // react-doctor-disable-next-line react-doctor/exhaustive-deps
   useEffect(() => {
     return () => {
-      cancelRef.current();
+      cancelRef.current({ left: true });
     };
   }, []);
 

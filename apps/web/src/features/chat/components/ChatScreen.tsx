@@ -1,7 +1,7 @@
 "use client";
 
 import { chatTurnTarget, displayMode } from "@ynara/core/features/chat";
-import { AUTO_MODE, chatResendRejected, type Mode } from "@ynara/shared-schemas";
+import { AUTO_MODE, CHAT_STOPPED_CODE, chatResendRejected, type Mode } from "@ynara/shared-schemas";
 import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
@@ -89,8 +89,6 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [editRequest, setEditRequest] = useState<EditRequest | null>(null);
-  // Una pregunta detenida antes de que llegara nada, de vuelta en el campo.
-  const [refill, setRefill] = useState<{ text: string; key: number } | null>(null);
   const startChat = useStartChat();
   const newChatMode = useNewChatMode();
   const activeMode = useActiveMode();
@@ -187,15 +185,14 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   });
 
   /**
-   * Detener la respuesta. Si no había llegado nada, la pregunta vuelve al
-   * campo y sale del hilo, salvo que la persona ya haya escrito otra cosa (o
-   * citado algo): eso no se pisa, y la pregunta queda en el hilo.
+   * Detener la respuesta. Si no había llegado nada, la pregunta queda en el
+   * hilo como «Detenida», con «Mandar de nuevo». No vuelve al campo: el
+   * backend sigue con el turno y lo guarda (`_chat_stream.py`, decisión 3), en
+   * todos los modos, y una pregunta reescrita desde el campo saldría como
+   * mensaje nuevo y lo duplicaría. Mandarla desde el hilo lo reemplaza.
    */
   function handleStop() {
-    const field = document.querySelector<HTMLTextAreaElement>(COMPOSER_FIELD);
-    const fieldEmpty = (field?.value.trim() ?? "") === "" && quote === null;
-    const back = stream.cancel({ returnQuestion: fieldEmpty });
-    if (back !== null) setRefill((prev) => ({ text: back, key: (prev?.key ?? 0) + 1 }));
+    stream.cancel();
   }
 
   // session puede ser undefined si el guard del dispatcher no corrió todavía;
@@ -350,8 +347,22 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (!msg || (msg.retryAt !== undefined && msg.retryAt > Date.now())) return;
     // Igual que un envío escrito: corta la lectura y cancela el pedido de permiso.
     voice.dismiss();
+    // Detenida con el pedido aceptado: el backend guardó ese turno. Si sale a
+    // la misma sesión, lo reemplaza (`drop_last_turns: 1`); si el backend lo
+    // rechaza (409), el hilo vuelve como estaba y queda como mensaje nuevo.
+    const list = messages ?? [];
+    const backendId = getBackendSessionId(sessionId);
+    const replace =
+      msg.errorCode === CHAT_STOPPED_CODE &&
+      msg.replaceOnResend === true &&
+      backendId !== null &&
+      turnTarget().session_id === backendId;
     setMessageStatus(sessionId, messageId, "sending");
-    sendTurn(msg.text, messageId);
+    sendTurn(
+      msg.text,
+      messageId,
+      replace ? { drop: 1, previous: list.filter((m) => m.id !== messageId) } : {},
+    );
   };
 
   // `h-full`: calza exacto en el área de contenido del shell (que es de
@@ -396,7 +407,6 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
               onSend={handleSend}
               busy={stream.isStreaming}
               onStop={handleStop}
-              refill={refill}
               mode={tint}
               auto={inAuto}
               initialText={initialText}

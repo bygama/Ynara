@@ -323,7 +323,7 @@ describe("useChatStore — streaming (W3)", () => {
     expect(useChatStore.getState().streamStatus).toBe("idle");
   });
 
-  it("cancelAssistantStream SIN texto descarta el placeholder vacío", () => {
+  it("cancelAssistantStream SIN texto descarta el placeholder y deja la pregunta detenida", () => {
     const sid = useChatStore.getState().createSession("vida");
     const userId = useChatStore.getState().appendUserMessage(sid, "hola");
     const aid = useChatStore.getState().startAssistantStream(sid, userId);
@@ -333,56 +333,36 @@ describe("useChatStore — streaming (W3)", () => {
 
     const list = useChatStore.getState().messages[sid] ?? [];
     expect(list.find((m) => m.id === aid)).toBeUndefined();
-    // El user del turno queda como lo dejó startAssistantStream (done), sin
-    // burbuja de assistant vacía detrás.
     expect(list).toHaveLength(1);
-    expect(list[0]?.role).toBe("user");
+    expect(list[0]).toMatchObject({ role: "user", status: "error", errorCode: "stopped" });
+    // El backend no había aceptado el pedido: mandarla de nuevo no reemplaza nada.
+    expect(list[0]?.replaceOnResend).toBeUndefined();
     expect(useChatStore.getState().streamStatus).toBe("idle");
   });
 
-  it("cancelAssistantStream con returnQuestion, sin que llegara nada, saca la pregunta y devuelve su texto", () => {
-    const sid = useChatStore.getState().createSession("vida");
-    const first = useChatStore.getState().appendUserMessage(sid, "antes");
-    useChatStore
-      .getState()
-      .finishAssistantStream(sid, useChatStore.getState().startAssistantStream(sid, first));
-    const userId = useChatStore.getState().appendUserMessage(sid, "¿qué tengo mañana?");
-    const aid = useChatStore.getState().startAssistantStream(sid, userId);
-
-    const back = useChatStore.getState().cancelAssistantStream(sid, aid, { returnQuestion: true });
-
-    expect(back).toBe("¿qué tengo mañana?");
-    const list = useChatStore.getState().messages[sid] ?? [];
-    expect(list.map((m) => m.text)).toEqual(["antes", ""]);
-    expect(list.find((m) => m.id === userId)).toBeUndefined();
-    expect(useChatStore.getState().streamStatus).toBe("idle");
-  });
-
-  it("cancelAssistantStream no devuelve la pregunta si ya llegó razonamiento o corrió una tool", () => {
+  it("detenida con el pedido aceptado, la pregunta se marca para reemplazar el turno guardado", () => {
     const sid = useChatStore.getState().createSession("productividad");
     const store = useChatStore.getState();
-    const u1 = store.appendUserMessage(sid, "pensá");
+    const u1 = store.appendUserMessage(sid, "agendá");
     const a1 = store.startAssistantStream(sid, u1);
-    store.appendReasoningDelta(sid, a1, "Veamos");
-    expect(store.cancelAssistantStream(sid, a1, { returnQuestion: true })).toBeNull();
+    store.setStreamStep(sid, a1, { tool: "calendar.create_event", status: "running" });
+    store.cancelAssistantStream(sid, a1, { saved: true });
 
-    const u2 = store.appendUserMessage(sid, "agendá");
-    const a2 = store.startAssistantStream(sid, u2);
-    store.setStreamStep(sid, a2, { tool: "calendar.create_event", status: "done" });
-    store.setStreamStep(sid, a2, { tool: "calendar.create_event", status: "running" });
-    expect(store.cancelAssistantStream(sid, a2, { returnQuestion: true })).toBeNull();
-
-    const texts = (useChatStore.getState().messages[sid] ?? []).map((m) => m.text);
-    expect(texts).toEqual(["pensá", "agendá"]);
+    const list = useChatStore.getState().messages[sid] ?? [];
+    expect(list.map((m) => m.text)).toEqual(["agendá"]);
+    expect(list[0]).toMatchObject({ status: "error", errorCode: "stopped", replaceOnResend: true });
   });
 
-  it("cancelAssistantStream sin returnQuestion deja la pregunta (hay un borrador en el campo)", () => {
+  it("al irse de la pantalla, el parcial queda cortado por la salida, no detenido", () => {
     const sid = useChatStore.getState().createSession("vida");
-    const userId = useChatStore.getState().appendUserMessage(sid, "hola");
-    const aid = useChatStore.getState().startAssistantStream(sid, userId);
+    const store = useChatStore.getState();
+    const userId = store.appendUserMessage(sid, "contame");
+    const aid = store.startAssistantStream(sid, userId);
+    store.appendStreamDelta(sid, aid, "Había una vez");
+    store.cancelAssistantStream(sid, aid, { left: true });
 
-    expect(useChatStore.getState().cancelAssistantStream(sid, aid)).toBeNull();
-    expect(useChatStore.getState().messages[sid]?.map((m) => m.id)).toEqual([userId]);
+    const assistant = useChatStore.getState().messages[sid]?.at(-1);
+    expect(assistant).toMatchObject({ status: "canceled", leftScreen: true });
   });
 
   it("failAssistantStream con el plazo de un 429 lo deja en la pregunta; sin plazo lo borra", () => {
