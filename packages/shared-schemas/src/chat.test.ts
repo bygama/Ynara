@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AUTO_MODE,
   CHAT_TEXT_MAX_LENGTH,
   ChatMessageSchema,
   ChatRequestSchema,
@@ -44,6 +45,11 @@ describe("ChatRequestSchema", () => {
   it("rechaza un modo invalido", () => {
     expect(ChatRequestSchema.safeParse({ text: "hola", mode: "inexistente" }).success).toBe(false);
   });
+
+  it('acepta mode "auto" (el backend elige el modo, ADR-035)', () => {
+    const parsed = ChatRequestSchema.parse({ text: "hola", mode: AUTO_MODE });
+    expect(parsed.mode).toBe("auto");
+  });
 });
 
 describe("ChatMessageSchema", () => {
@@ -74,6 +80,35 @@ describe("ChatMessageSchema", () => {
 });
 
 describe("ChatResponseSchema", () => {
+  it("lee el modo que respondió", () => {
+    const parsed = ChatResponseSchema.parse({
+      text: "ok",
+      session_id: "sess-1",
+      finish_reason: "stop",
+      mode: "estudio",
+    });
+    expect(parsed.mode).toBe("estudio");
+  });
+
+  it("acepta una respuesta sin mode (backend anterior)", () => {
+    const parsed = ChatResponseSchema.parse({
+      text: "ok",
+      session_id: "sess-1",
+      finish_reason: "stop",
+    });
+    expect(parsed.mode).toBeUndefined();
+  });
+
+  it('rechaza mode "auto" en la respuesta: siempre es el modo que respondió', () => {
+    const result = ChatResponseSchema.safeParse({
+      text: "ok",
+      session_id: "sess-1",
+      finish_reason: "stop",
+      mode: "auto",
+    });
+    expect(result.success).toBe(false);
+  });
+
   it("default de actions a [] cuando falta", () => {
     const parsed = ChatResponseSchema.parse({
       text: "respuesta",
