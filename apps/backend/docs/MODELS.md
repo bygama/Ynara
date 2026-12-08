@@ -273,6 +273,7 @@ columna que ya existía: sin migración.
 | `role` | `turn_role_enum` NOT NULL | `user` o `model` |
 | `content` | BYTEA NOT NULL | Cifrado AES-256-GCM (key derivada por usuario, ADR-007 D3) |
 | `seq` | INTEGER NOT NULL | Orden monotónico por sesión (0 = primer turno user, 1 = primera respuesta model, ...). Nunca se reusa: un `drop_last_turns` del chat deja huecos |
+| `actions` | JSONB NULL | Solo en el turno `model` que llamó tools con efecto: lista de `TurnAction` (`name`, `status` ok/error/confirmation_required/not_wired, `code` del error, `id` opaco de la fila, `effect` created/changed/unchanged/deleted). En claro porque no lleva contenido (ni títulos ni horarios). Vuelve al historial del modelo como una línea al final de su texto (`app/services/turn_actions.py`); nunca sale a un cliente ni al export. Migración `20261208_1200_conversation_turns_actions` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin. En el turno `user`, `updated_at != created_at` marca que ya se consolidó (ver arriba) |
 
 **Constraint**:

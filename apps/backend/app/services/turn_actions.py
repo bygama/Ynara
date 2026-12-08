@@ -1,0 +1,151 @@
+"""Registro de lo que hicieron las tools de un turno, para el historial del modelo.
+
+El turno del modelo se guardaba solo como texto. En el turno siguiente el modelo leía
+su propio «Listo, agendado», listaba la agenda, no encontraba el evento (lo había
+borrado él mismo dos turnos después) y se disculpaba por confirmar algo que «no
+ejecutó». Con este registro, el historial dice qué se ejecutó de verdad.
+
+- ``compact_actions``: de las ``actions`` crudas del tool loop a ``TurnAction``
+  (nombre, estado, id opaco, efecto). Las lecturas (listados, búsquedas) no dejan
+  registro: no cambian nada y su resultado ya no vale en el turno siguiente.
+- ``render_actions_line``: la línea que se agrega al mensaje del modelo en el
+  historial. Determinista (sale solo de lo guardado), para que el historial sea el
+  mismo byte a byte de un turno al otro y el prefijo cacheado siga sirviendo.
+
+Sin contenido del usuario (regla #4a): ni títulos, ni textos, ni horarios. El texto de
+la respuesta, que va al lado en el historial, ya nombra la cosa en palabras.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from uuid import UUID
+
+from app.schemas.conversation_turn import TurnAction
+
+# Acciones de alta: el resto de las tools con ``id`` en el resultado editan una fila.
+_CREATE_VERBS = frozenset({"create_event", "create_task", "set"})
+
+_NAME_MAX = 64
+
+_STATUS_TEXT = {
+    "ok": "ok",
+    "error": "error",
+    "confirmation_required": "pidió confirmación, sin efecto",
+    "not_wired": "no disponible",
+}
+_EFFECT_TEXT = {
+    "created": "creado",
+    "changed": "cambiado",
+    "unchanged": "sin cambios",
+    "deleted": "borrado",
+}
+
+ACTIONS_LINE_PREFIX = "[Registro interno de las tools de este turno, no lo repitas: "
+
+
+def _opaque_id(value: object) -> str | None:
+    """El id si es un UUID; cualquier otra cosa no se guarda (podría ser texto libre)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(UUID(value))
+    except ValueError:
+        return None
+
+
+def _row_id(value: object) -> str | None:
+    """El ``id`` de una fila devuelta por una tool (dict con ``id``)."""
+    return _opaque_id(value.get("id")) if isinstance(value, Mapping) else None
+
+
+def _argument_id(arguments: object) -> str | None:
+    """El id al que apuntaba una llamada fallida (``id``, ``event_id``, ``task_id``…)."""
+    if not isinstance(arguments, Mapping):
+        return None
+    for key, value in arguments.items():
+        if isinstance(key, str) and (key == "id" or key.endswith("_id")):
+            found = _opaque_id(value)
+            if found is not None:
+                return found
+    return None
+
+
+def _compact(name: str, arguments: object, result: Mapping[str, object]) -> TurnAction | None:
+    """Una acción cruda del tool loop a ``TurnAction``; ``None`` si fue una lectura."""
+    error = result.get("error")
+    if isinstance(error, Mapping):
+        code = error.get("code")
+        return TurnAction(
+            name=name,
+            status="error",
+            code=code[:_NAME_MAX] if isinstance(code, str) else None,
+            id=_argument_id(arguments),
+        )
+    status = result.get("status")
+    if status == "confirmation_required":
+        target_id = _row_id(result.get("target")) or _row_id(result)
+        return TurnAction(name=name, status=status, id=target_id)
+    if status == "not_wired":
+        return TurnAction(name=name, status=status)
+    if "deleted" in result:
+        deleted = result["deleted"]
+        row_id = _row_id(deleted) if isinstance(deleted, Mapping) else _row_id(result)
+        return TurnAction(name=name, status="ok", id=row_id, effect="deleted")
+    if isinstance(result.get("changed"), bool):
+        effect = "changed" if result["changed"] else "unchanged"
+        return TurnAction(name=name, status="ok", id=_row_id(result), effect=effect)
+    row_id = _row_id(result)
+    if row_id is not None:
+        verb = name.rsplit(".", 1)[-1]
+        effect = "created" if verb in _CREATE_VERBS else "changed"
+        return TurnAction(name=name, status="ok", id=row_id, effect=effect)
+    if status == "ok":
+        # ``memory.add``: acusa recibo; la escritura la hace la consolidación después.
+        return TurnAction(name=name, status="ok")
+    return None
+
+
+def compact_actions(actions: Sequence[Mapping[str, object]]) -> list[TurnAction] | None:
+    """Las ``actions`` del tool loop (``{id, name, arguments, result}``) como registro.
+
+    Devuelve ``None`` si ninguna dejó registro (sin tools, o solo lecturas): la columna
+    queda en NULL y el historial no suma la línea.
+    """
+    compacted: list[TurnAction] = []
+    for action in actions:
+        name = action.get("name")
+        result = action.get("result")
+        if not isinstance(name, str) or not name or not isinstance(result, Mapping):
+            continue
+        record = _compact(name[:_NAME_MAX], action.get("arguments"), result)
+        if record is not None:
+            compacted.append(record)
+    return compacted or None
+
+
+def _render(action: TurnAction) -> str:
+    parts = [action.name, _STATUS_TEXT[action.status]]
+    if action.code is not None:
+        parts[-1] = f"error {action.code}"
+    if action.effect is not None:
+        parts.append(_EFFECT_TEXT[action.effect])
+    if action.id is not None:
+        parts.append(f"id={action.id}")
+    return ", ".join(parts)
+
+
+def render_actions_line(actions: Sequence[TurnAction]) -> str:
+    """La línea del registro, en el orden en que corrieron las tools.
+
+    Ejemplo: ``[Registro interno de las tools de este turno, no lo repitas:
+    calendar.create_event, ok, creado, id=…; calendar.delete_event, ok, borrado, id=…]``.
+    """
+    return ACTIONS_LINE_PREFIX + "; ".join(_render(action) for action in actions) + "]"
+
+
+def with_actions_line(content: str, actions: Sequence[TurnAction] | None) -> str:
+    """El texto del turno del modelo con la línea del registro al final, si hay."""
+    if not actions:
+        return content
+    return f"{content}\n\n{render_actions_line(actions)}"

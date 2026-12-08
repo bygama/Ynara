@@ -85,6 +85,7 @@ from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
+from app.services.turn_actions import compact_actions, with_actions_line
 from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.consolidation import consolidate_turn
 
@@ -604,13 +605,12 @@ class ChatService:
         mismas filas: ``_persist_turns`` borra exactamente ese rango, y solo si el turno
         nuevo se guarda.
 
-        Limitación conocida: los turnos del modelo se re-inyectan como texto plano
-        (``content``), SIN ``tool_calls`` (que no se persisten en
-        ``conversation_turns``). Para el alias conversacional (sin tools) es
-        irrelevante. Para el alias agente, un turno histórico que llamó una tool se
-        replica como mensaje assistant de texto: el transcript Q→A queda coherente,
-        pero no se replica el estado de tools intermedio (las tool_calls ejecutadas
-        ya tuvieron efecto en su turno original).
+        Los turnos del modelo vuelven como texto, SIN ``tool_calls`` ni resultados (no
+        se persisten). Lo que hicieron sus tools vuelve como una línea de registro al
+        final del texto (``with_actions_line``: nombre, estado, id y efecto, sin
+        contenido), así el turno siguiente sabe qué se ejecutó de verdad y no se
+        disculpa por un «listo» que sí hizo. La línea sale solo de lo guardado: el
+        historial queda igual byte a byte entre turnos. Nunca llega a un cliente.
         """
         turns_store = ConversationTurnStore(self._session, self._user_id)
         # list_recent_for_session hace LIMIT a nivel DB y devuelve en orden cronológico.
@@ -624,7 +624,10 @@ class ChatService:
         ):
             raise TurnNotReplaceableError
         messages = [
-            ChatMessage(role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"), content=turn.content)
+            ChatMessage(
+                role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"),
+                content=with_actions_line(turn.content, turn.actions),
+            )
             for turn in kept[-_HISTORY_MAX_MESSAGES:]
         ]
         return messages, replaced
@@ -660,6 +663,10 @@ class ChatService:
         todos los intentos sigue colisionando (carga concurrente extrema), se degrada
         loguenado SOLO el conteo (regla #4): el turno ya respondió, no devolvemos 500 con
         la respuesta en mano por no poder persistir el transcript.
+
+        El turno del modelo guarda además lo que hicieron sus tools (``compact_actions``:
+        nombre, estado, id y efecto, sin contenido), que ``_load_history`` le devuelve al
+        modelo en los turnos siguientes.
 
         ``replaced`` (``drop_last_turns``): se borra ese rango en el MISMO savepoint que
         el INSERT, así una tentativa que colisiona revierte también el borrado y, si se
@@ -697,6 +704,7 @@ class ChatService:
                             role=TurnRole.MODEL,
                             content=resp.text,
                             seq=base + 1,
+                            actions=compact_actions(resp.actions),
                         )
                     )
                 return base

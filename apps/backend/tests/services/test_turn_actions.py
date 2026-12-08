@@ -1,0 +1,101 @@
+"""Tests del registro de acciones de un turno (``app/services/turn_actions.py``)."""
+
+from __future__ import annotations
+
+import uuid
+
+from app.schemas.conversation_turn import TurnAction
+from app.services.turn_actions import (
+    ACTIONS_LINE_PREFIX,
+    compact_actions,
+    render_actions_line,
+    with_actions_line,
+)
+
+EVENT_ID = str(uuid.UUID(int=1))
+TASK_ID = str(uuid.UUID(int=2))
+
+
+def _action(name: str, result: dict[str, object], arguments: dict[str, object] | None = None):
+    return {"id": "tc-1", "name": name, "arguments": arguments or {}, "result": result}
+
+
+def test_compact_keeps_effects_and_drops_reads_and_content() -> None:
+    event = {"id": EVENT_ID, "title": "Café con Lucía", "start_at": "2026-12-10T10:00:00-03:00"}
+    actions = [
+        _action("calendar.list_events", {"events": [event]}),
+        _action("calendar.create_event", event),
+        _action("calendar.update_event", {**event, "changed": True}),
+        _action("task.complete_task", {"id": TASK_ID, "title": "x", "changed": False}),
+        _action("calendar.delete_event", {"deleted": event}),
+        _action("memory.add", {"status": "ok", "action": "memory.add", "detail": "Anotado."}),
+    ]
+
+    compacted = compact_actions(actions)
+
+    assert compacted == [
+        TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="created"),
+        TurnAction(name="calendar.update_event", status="ok", id=EVENT_ID, effect="changed"),
+        TurnAction(name="task.complete_task", status="ok", id=TASK_ID, effect="unchanged"),
+        TurnAction(name="calendar.delete_event", status="ok", id=EVENT_ID, effect="deleted"),
+        TurnAction(name="memory.add", status="ok"),
+    ]
+    dumped = repr([a.model_dump() for a in compacted or []])
+    assert "Café" not in dumped
+    assert "2026-12-10" not in dumped
+
+
+def test_compact_errors_and_confirmations() -> None:
+    actions = [
+        _action(
+            "calendar.delete_event",
+            {"error": {"code": "not_found", "message": "evento no encontrado"}},
+            {"event_id": EVENT_ID, "confirmed": True},
+        ),
+        _action(
+            "calendar.delete_event",
+            {"status": "confirmation_required", "target": {"id": EVENT_ID, "title": "x"}},
+        ),
+        _action("reminder.set", {"status": "not_wired", "detail": "d"}),
+        # Un id que no es UUID (texto libre del modelo) no se guarda.
+        _action(
+            "task.complete_task",
+            {"error": {"code": "invalid_arguments", "message": "m"}},
+            {"task_id": "la del dentista"},
+        ),
+    ]
+
+    assert compact_actions(actions) == [
+        TurnAction(name="calendar.delete_event", status="error", code="not_found", id=EVENT_ID),
+        TurnAction(name="calendar.delete_event", status="confirmation_required", id=EVENT_ID),
+        TurnAction(name="reminder.set", status="not_wired"),
+        TurnAction(name="task.complete_task", status="error", code="invalid_arguments"),
+    ]
+
+
+def test_compact_returns_none_without_effects() -> None:
+    assert compact_actions([]) is None
+    assert compact_actions([_action("task.list_tasks", {"tasks": []})]) is None
+
+
+def test_render_line_format_is_compact_and_deterministic() -> None:
+    actions = [
+        TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="created"),
+        TurnAction(name="calendar.delete_event", status="error", code="not_found"),
+    ]
+
+    line = render_actions_line(actions)
+
+    assert line == (
+        f"{ACTIONS_LINE_PREFIX}calendar.create_event, ok, creado, id={EVENT_ID}; "
+        "calendar.delete_event, error not_found]"
+    )
+    assert render_actions_line(list(actions)) == line
+
+
+def test_with_actions_line_only_appends_when_there_are_actions() -> None:
+    action = TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="created")
+
+    assert with_actions_line("Listo.", None) == "Listo."
+    assert with_actions_line("Listo.", []) == "Listo."
+    assert with_actions_line("Listo.", [action]) == f"Listo.\n\n{render_actions_line([action])}"

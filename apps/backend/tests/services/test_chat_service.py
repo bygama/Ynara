@@ -14,7 +14,7 @@ import pytest
 
 from app.enums import TurnRole
 from app.llm.schemas import ChatMessage
-from app.schemas.conversation_turn import ConversationTurnOut
+from app.schemas.conversation_turn import ConversationTurnOut, TurnAction
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -27,9 +27,11 @@ def _turn(
     seq: int = 0,
     user_id: uuid.UUID | None = None,
     session_id: uuid.UUID | None = None,
+    actions: list[TurnAction] | None = None,
 ) -> ConversationTurnOut:
     """Construye un ``ConversationTurnOut`` mínimo para los tests."""
     return ConversationTurnOut(
+        actions=actions,
         id=uuid.uuid4(),
         user_id=user_id or uuid.uuid4(),
         session_id=session_id or uuid.uuid4(),
@@ -86,6 +88,39 @@ async def test_load_history_maps_user_and_model_roles() -> None:
     assert len(result) == 2
     assert result[0] == ChatMessage(role="user", content="pregunta del user")
     assert result[1] == ChatMessage(role="assistant", content="respuesta del modelo")
+
+
+async def test_load_history_appends_the_actions_line_to_model_turns() -> None:
+    """Lo que hicieron las tools vuelve al final del turno del modelo, igual en cada carga."""
+    from app.services.turn_actions import render_actions_line
+
+    service, _ = _make_service()
+    event_id = str(uuid.uuid4())
+    actions = [TurnAction(name="calendar.create_event", status="ok", id=event_id, effect="created")]
+    turns = [
+        _turn(TurnRole.USER, "agendame café", seq=0),
+        _turn(TurnRole.MODEL, "Listo, agendado.", seq=1, actions=actions),
+        _turn(TurnRole.USER, "gracias", seq=2),
+        _turn(TurnRole.MODEL, "De nada.", seq=3),
+    ]
+    chat_session = MagicMock()
+    chat_session.id = uuid.uuid4()
+
+    with patch("app.services.chat.ConversationTurnStore") as mock_store_cls:
+        store_instance = MagicMock()
+        store_instance.list_recent_for_session = AsyncMock(return_value=turns)
+        mock_store_cls.return_value = store_instance
+
+        first, _ = await service._load_history(chat_session)
+        second, _ = await service._load_history(chat_session)
+
+    assert first[1] == ChatMessage(
+        role="assistant", content=f"Listo, agendado.\n\n{render_actions_line(actions)}"
+    )
+    assert first[0].content == "agendame café"
+    assert first[3].content == "De nada."
+    # Byte a byte igual entre cargas: el prefijo cacheado del historial sigue sirviendo.
+    assert [m.model_dump_json() for m in first] == [m.model_dump_json() for m in second]
 
 
 async def test_load_history_fallback_on_unknown_role() -> None:
