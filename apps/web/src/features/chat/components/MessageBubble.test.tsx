@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useShowReasoningStore } from "@/stores/showReasoning";
@@ -40,22 +40,44 @@ describe("MessageBubble", () => {
     expect(strong.tagName).toBe("STRONG");
   });
 
-  it("un mensaje de error muestra copy humano + botón reintentar", () => {
+  it("un turno que falló termina en calma: la pregunta queda y debajo, el fallo y «Reintentar»", async () => {
     const onRetry = vi.fn();
-    render(
-      <MessageBubble
-        message={userMsg({ status: "error", errorCode: "LlmTimeoutError" })}
-        mode="vida"
-        onRetry={onRetry}
-      />,
-    );
+    const failed = userMsg({ status: "error", errorCode: "LlmTimeoutError" });
+    render(<MessageBubble message={failed} mode="vida" onRetry={onRetry} failure={failed} />);
+    expect(screen.getByText("hola")).toBeInTheDocument();
     expect(screen.getByText("Me colgué un segundo, ¿lo reintentás?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    // No es una alerta: el anuncio lo hace la región viva de la lista.
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("error sin código conocido cae al copy genérico", () => {
-    render(<MessageBubble message={userMsg({ status: "error" })} mode="vida" />);
+    const failed = userMsg({ status: "error" });
+    render(<MessageBubble message={failed} mode="vida" failure={failed} />);
     expect(screen.getByText("Algo falló de mi lado. Probá de nuevo.")).toBeInTheDocument();
+  });
+
+  it("si el turno siguió en un parcial, la pregunta no dice el fallo (lo dice el parcial)", () => {
+    render(<MessageBubble message={userMsg({ status: "error" })} mode="vida" onRetry={vi.fn()} />);
+    expect(screen.getByText("hola")).toBeInTheDocument();
+    expect(screen.queryByTestId("turn-failure")).toBeNull();
+  });
+
+  it("un parcial que falló se ve entero, con el fallo en lugar del pie", () => {
+    render(
+      <MessageBubble
+        message={userMsg({ id: "a1", role: "assistant", status: "error", text: "Tenés dos" })}
+        mode="vida"
+        onRetry={vi.fn()}
+        failure={{ errorCode: undefined }}
+        latest
+      />,
+    );
+    expect(screen.getByText(/Tenés dos/)).toBeInTheDocument();
+    expect(screen.getByText("Algo falló de mi lado. Probá de nuevo.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Copiar la respuesta" })).toBeNull();
   });
 
   it("con reasoning + toggle ON, la cabecera despliega el razonamiento", async () => {
@@ -276,7 +298,40 @@ describe("MessageBubble", () => {
   });
 
   it("«Reintentar» tiene toque de 44 px en pantallas táctiles", () => {
-    render(<MessageBubble message={userMsg({ status: "error" })} mode="vida" onRetry={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Reintentar" })).toHaveClass("min-h-11");
+    const failed = userMsg({ status: "error" });
+    render(<MessageBubble message={failed} mode="vida" onRetry={vi.fn()} failure={failed} />);
+    expect(screen.getByRole("button", { name: "Reintentar" })).toHaveClass("h-11");
+  });
+
+  describe("429 con Retry-After", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("«Reintentar (12 s)» cuenta hacia atrás apagado y se prende en cero", () => {
+      const failed = userMsg({
+        status: "error",
+        errorCode: "rate_limited",
+        retryAt: Date.now() + 12_000,
+      });
+      render(<MessageBubble message={failed} mode="vida" onRetry={vi.fn()} failure={failed} />);
+      expect(screen.getByText("Necesito un momento antes de seguir.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Reintentar (12 s)" })).toBeDisabled();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByRole("button", { name: "Reintentar (11 s)" })).toBeDisabled();
+      // Un tic por segundo: cada uno re-programa el siguiente al dibujar.
+      for (let i = 0; i < 11; i++) {
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+      }
+      expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
+    });
   });
 });

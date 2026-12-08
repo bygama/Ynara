@@ -129,7 +129,7 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe(chatPausedCopy()));
   });
 
-  it("un mensaje cancelado o con error NO se anuncia en la región viva", async () => {
+  it("un mensaje cancelado NO se anuncia en la región viva", async () => {
     const streaming = [
       user,
       msg({ id: "a", role: "assistant", status: "streaming", text: "parci" }),
@@ -141,6 +141,20 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     // Un frame por si hubiera un re-anuncio pendiente; no debe haberlo.
     await new Promise((r) => requestAnimationFrame(r));
     expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("un turno que falló se dice una vez, en calma, por la misma región", async () => {
+    const streaming = [user, msg({ id: "a", role: "assistant", status: "streaming", text: "" })];
+    const { rerender } = render(<MessageList messages={streaming} mode="vida" onRetry={noop} />);
+    const failed = [msg({ id: "u", role: "user", status: "error", text: "hola" })];
+    rerender(<MessageList messages={failed} mode="vida" onRetry={noop} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Algo falló de mi lado. Probá de nuevo.",
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("no anuncia el historial ya presente al montar (no relee al abrir la conversación)", () => {
@@ -284,6 +298,21 @@ describe("MessageList — acciones del turno", () => {
     const canceled = [user, msg({ id: "a", role: "assistant", status: "canceled", text: "me" })];
     render(<MessageList messages={canceled} mode="vida" onRetry={noop} onRegenerate={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Repetir" })).toBeNull();
+  });
+
+  it("un turno que falló con parcial termina debajo del parcial y reintenta su pregunta", () => {
+    const onRetry = vi.fn();
+    const thread = [
+      msg({ id: "u", role: "user", status: "error", text: "hola" }),
+      msg({ id: "a", role: "assistant", status: "error", text: "Empecé a" }),
+    ];
+    render(<MessageList messages={thread} mode="vida" onRetry={onRetry} />);
+
+    // Una sola línea de fallo, la del final del turno.
+    expect(screen.getAllByTestId("turn-failure")).toHaveLength(1);
+    expect(screen.getByText("hola")).toBeInTheDocument();
+    screen.getByRole("button", { name: "Reintentar" }).click();
+    expect(onRetry).toHaveBeenCalledWith("u");
   });
 
   it("cada pregunta se edita con su id; con una toma de voz en curso, las acciones esperan", () => {

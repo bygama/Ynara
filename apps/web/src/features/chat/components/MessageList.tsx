@@ -1,6 +1,6 @@
 "use client";
 
-import { chatPausedCopy } from "@ynara/shared-schemas";
+import { CHAT_SESSION_ENDED_CODE, chatErrorCopy, chatPausedCopy } from "@ynara/shared-schemas";
 import { useRef, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import type { ChatUiMessage } from "../store";
@@ -74,6 +74,23 @@ function lastSettledAssistant(messages: ChatUiMessage[]): ChatUiMessage | undefi
     if (m?.role === "assistant" && (m.status === "done" || m.status === "degraded")) return m;
   }
   return undefined;
+}
+
+/**
+ * Dónde termina cada turno que falló: la pregunta en error, o el parcial que
+ * alcanzó a llegar después de ella. Devuelve, por id de la burbuja que cierra
+ * el turno, la pregunta (su id, código y plazo de reintento).
+ */
+function failedTurnEnds(messages: ChatUiMessage[]): Map<string, ChatUiMessage> {
+  const ends = new Map<string, ChatUiMessage>();
+  messages.forEach((m, i) => {
+    if (m.role !== "user" || m.status !== "error" || m.errorCode === CHAT_SESSION_ENDED_CODE)
+      return;
+    const next = messages[i + 1];
+    const end = next?.role === "assistant" && next.status === "error" ? next : m;
+    ends.set(end.id, m);
+  });
+  return ends;
 }
 
 /** Lo que suma la región viva al final de una respuesta cortada por largo. */
@@ -154,6 +171,7 @@ export function MessageList({
   const tail = messages.at(-1);
   const tailDone = tail?.role === "assistant" && tail.status === "done";
   const tailCut = tailDone && tail.finishReason === "length";
+  const failures = failedTurnEnds(messages);
 
   // Región viva dedicada: anuncia el texto del assistant UNA vez al cerrar en
   // "done". Al montar, adopta el historial ya presente sin anunciarlo (no
@@ -177,16 +195,43 @@ export function MessageList({
   const [initial] = useState(() => ({
     settledId: lastSettledAssistant(messages)?.id ?? null,
     thinkingId: thinkingAssistantId(messages),
+    failedId:
+      messages.findLast(
+        (m) => m.role === "user" && m.status === "error" && m.errorCode !== CHAT_SESSION_ENDED_CODE,
+      )?.id ?? null,
   }));
   const [announced, setAnnounced] = useState<{
     id: string | null;
     thinkingId: string | null;
+    failedId: string | null;
     text: string;
     key: number;
-  }>({ id: initial.settledId, thinkingId: initial.thinkingId, text: "", key: 0 });
+  }>({
+    id: initial.settledId,
+    thinkingId: initial.thinkingId,
+    failedId: initial.failedId,
+    text: "",
+    key: 0,
+  });
   const thinkingId = thinkingAssistantId(messages);
   if (thinkingId !== null && thinkingId !== announced.thinkingId) {
     setAnnounced({ ...announced, thinkingId, text: THINKING_ANNOUNCEMENT, key: announced.key + 1 });
+  }
+  // Un turno que falló se dice una vez por la misma región (su línea no es una
+  // alerta): el id de la pregunta en error más reciente.
+  const lastFailed = messages.findLast(
+    (m) => m.role === "user" && m.status === "error" && m.errorCode !== CHAT_SESSION_ENDED_CODE,
+  );
+  if (lastFailed && lastFailed.id !== announced.failedId) {
+    setAnnounced({
+      ...announced,
+      failedId: lastFailed.id,
+      text: chatErrorCopy(lastFailed.errorCode),
+      key: announced.key + 1,
+    });
+  } else if (!lastFailed && announced.failedId !== null) {
+    // Se reintentó: si vuelve a fallar, se dice otra vez.
+    setAnnounced({ ...announced, failedId: null });
   }
   const settled = lastSettledAssistant(messages);
   if (settled && settled.id !== announced.id) {
@@ -236,33 +281,40 @@ export function MessageList({
         data-thread=""
       >
         <div className="mx-auto flex w-full max-w-[var(--col-chat)] flex-col gap-4">
-          {messages.map((message) => (
-            <MessageBubble
-              key={message.id}
-              message={message}
-              mode={mode}
-              onRetry={
-                message.status === "error" && message.role === "user"
-                  ? () => onRetry(message.id)
-                  : undefined
-              }
-              retryDisabled={sendDisabled}
-              latest={message.id === latestAssistantId || message.id === latestUserId}
-              onRegenerate={
-                tailDone && !tailCut && message.id === tail.id ? onRegenerate : undefined
-              }
-              onContinue={tailCut && message.id === tail.id ? onContinue : undefined}
-              onEdit={
-                onEdit && message.role === "user" && message.status === "done"
-                  ? (text) => onEdit(message.id, text)
-                  : undefined
-              }
-              blockedReason={blockedReason}
-              editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
-              onModeClick={message.auto ? onModeClick : undefined}
-              modeQuiet={message.id !== latestAssistantId && !modeChanged.has(message.id)}
-            />
-          ))}
+          {messages.map((message) => {
+            const failedQuestion = failures.get(message.id);
+            // El reintento va donde termina el turno; el de «Mandar» (sesión
+            // cerrada), en su pregunta.
+            const retryId =
+              failedQuestion?.id ??
+              (message.role === "user" && message.errorCode === CHAT_SESSION_ENDED_CODE
+                ? message.id
+                : undefined);
+            return (
+              <MessageBubble
+                key={message.id}
+                message={message}
+                mode={mode}
+                failure={failedQuestion}
+                onRetry={retryId === undefined ? undefined : () => onRetry(retryId)}
+                retryDisabled={sendDisabled}
+                latest={message.id === latestAssistantId || message.id === latestUserId}
+                onRegenerate={
+                  tailDone && !tailCut && message.id === tail.id ? onRegenerate : undefined
+                }
+                onContinue={tailCut && message.id === tail.id ? onContinue : undefined}
+                onEdit={
+                  onEdit && message.role === "user" && message.status === "done"
+                    ? (text) => onEdit(message.id, text)
+                    : undefined
+                }
+                blockedReason={blockedReason}
+                editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
+                onModeClick={message.auto ? onModeClick : undefined}
+                modeQuiet={message.id !== latestAssistantId && !modeChanged.has(message.id)}
+              />
+            );
+          })}
         </div>
       </div>
 
