@@ -104,19 +104,22 @@ Ejemplos:
   (`MODE_CLASSIFIER_ENABLED`; el chat está siempre en «Automático»): apagado, `auto` sigue el modo anterior o
   Vida, una crisis igual va a Bienestar, y `GET /v1/modes` dice si la web puede ofrecer
   «Automático».
-- Después de una crisis, la conversación sigue en Bienestar hasta que termina (se cierra
-  o queda inactiva), sin clasificar los mensajes siguientes. Un Bienestar sin crisis
-  puede pasar a otro modo ([ADR-038](../architecture/adrs/ADR-038-automatico-sigue-el-hilo.md) D1).
+- Después de una crisis, la conversación sigue en su modo (Bienestar, si la crisis llegó
+  con «Automático») hasta que termina (se cierra o queda inactiva), sin clasificar los
+  mensajes siguientes. Elegir un modo o empezar otra conversación sale de ahí. Una
+  conversación sin crisis puede pasar a otro modo
+  ([ADR-038](../architecture/adrs/ADR-038-automatico-sigue-el-hilo.md) D1).
 - Un cambio de modo de «Automático» lleva al modo nuevo los últimos 3 intercambios de la
   conversación, recortados, para que «dale, agendalo» o «mejor a las 11» se entiendan. Nunca
-  desde ni hacia Bienestar (ADR-038 D2).
+  desde ni hacia Bienestar ni desde una conversación que tuvo una crisis (ADR-038 D2).
 - El usuario puede cambiar de modo explícitamente desde la UI.
 - Los modos sin la agenda (Estudio, Bienestar, Vida y Memoria) no
   agendan: si el usuario pide agendar o anotar algo, o que le recuerden
-  algo más adelante, dicen que no lo hicieron y piden que se lo repita
-  («Eso no lo hice: desde esta respuesta no agendo. Pedímelo de nuevo y
-  lo hago.»). El pedido repetido lo clasifica «Automático» y va a
-  Productividad (ADR-038 D3). Nunca dicen que lo agendaron.
+  algo más adelante, dicen que no lo hicieron (ADR-038 D3). Si el modo lo
+  eligió «Automático», piden que se lo repita («Pedímelo de nuevo y lo
+  hago.») y el pedido repetido va a Productividad; si no, que elija
+  Productividad en el botón de modo. Bienestar no promete nada («Eso no
+  lo hice: desde acá no agendo.»). Nunca dicen que lo agendaron.
   En Bienestar, si hay señales de crisis, primero va el protocolo.
 - El cambio se logea: el modo es contexto y queda en memoria
   episódica de la sesión.
