@@ -200,6 +200,29 @@ describe("TurnHead", () => {
     expect(region).toHaveTextContent("No pudo programar el recordatorio");
   });
 
+  it("en una respuesta que falló no cuenta lo que hizo, pero lo despliega", async () => {
+    render(
+      <TurnHead
+        modeId="vida"
+        running={false}
+        activity={WRITING}
+        reasoning={null}
+        steps={[
+          { tool: "calendar.create_event", status: "done" },
+          { tool: "calendar.create_event", status: "running" },
+        ]}
+        workMs={2400}
+        failed
+      />,
+    );
+    vi.useRealTimers();
+    const toggle = screen.getByRole("button", { name: "Pensó 2,4 s" });
+    await userEvent.setup().click(toggle);
+    const region = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(region).toHaveTextContent("Agendó un evento");
+    expect(region).toHaveTextContent("Agendó un evento, sin confirmar");
+  });
+
   it("una respuesta del historial sin razonamiento no tiene cabecera", () => {
     const { container } = render(
       <TurnHead modeId="vida" running={false} activity={WRITING} reasoning={null} />,
