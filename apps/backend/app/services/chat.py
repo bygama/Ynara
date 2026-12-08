@@ -64,12 +64,13 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.enums import TurnRole
+from app.enums import Mode, TurnRole
 from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import load_llm_config
 from app.llm.crisis import CRISIS_RESPONSE, detect_crisis
+from app.llm.mode_classifier import ModeChoice, classify_mode
 from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -148,6 +149,23 @@ class ChatService:
         self._llm_client = llm_client
         self._embedder = embedder
         self._reranker = reranker
+
+    async def choose_mode(
+        self, text: str, *, previous_mode: Mode | None, now: datetime | None = None
+    ) -> ModeChoice:
+        """Elige el modo de un pedido ``mode: "auto"`` con el clasificador (ADR-035).
+
+        Nunca falla el turno: ``classify_mode`` cae al modo previo o al default si el
+        modelo falla. Sus tokens se suman al uso del día del ``now`` (el del chequeo del
+        tope diario), en un savepoint propio; el commit único de ``run_turn`` los persiste.
+        """
+        usage = UsageTally()
+        choice = await classify_mode(
+            text, llm_client=MeteredClient(self._llm_client, usage), previous_mode=previous_mode
+        )
+        if usage.by_model():
+            await self._record_usage(usage, day=usage_day(now or datetime.now(UTC)))
+        return choice
 
     async def run_turn(
         self, chat_session: ChatSession, body: ChatHttpRequest, *, now: datetime | None = None

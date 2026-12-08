@@ -9,6 +9,10 @@ Una sesión cerrada (``ended_at``) o inactiva (``SESSION_IDLE_CLOSE_MINUTES`` si
 turnos) no recibe más turnos: el mensaje abre una sesión nueva y su id vuelve al
 cliente en la respuesta (``session_id`` del JSON o del evento ``done``), que el
 cliente adopta. La vieja la cierra el beat ``close_idle_sessions``.
+
+Con ``mode: "auto"`` (ADR-035 D5) cada sesión sigue teniendo un solo modo: si el modo
+elegido no es el de la sesión abierta, el turno abre otra en ese modo (en vez del 409),
+y la vieja la cierra el mismo beat.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ async def resolve_chat_session(
     now: datetime | None = None,
     idle_minutes: int | None = None,
     allow_mode_mismatch: bool = False,
+    new_session_on_mode_change: bool = False,
 ) -> ChatSession:
     """Crea o valida la ChatSession del usuario para el turno de chat.
 
@@ -47,7 +52,8 @@ async def resolve_chat_session(
       además encola la consolidación episódica post-commit.
     - Sesión abierta con otro modo → 409, salvo con ``allow_mode_mismatch``: el turno
       de crisis se escribe en la sesión abierta, en su modo (ADR-030 D7, la crisis
-      queda en el modo vigente).
+      queda en el modo vigente). Con ``new_session_on_mode_change`` (``mode: "auto"``,
+      ADR-035 D5), abre una sesión nueva en ``mode``, sin cerrar la vieja.
 
     ``now`` e ``idle_minutes`` son inyectables para tests (default: reloj real y
     ``SESSION_IDLE_CLOSE_MINUTES``).
@@ -72,6 +78,9 @@ async def resolve_chat_session(
     ):
         return await _new_session(session, user_id=user_id, mode=mode)
 
+    if cs.mode != mode and new_session_on_mode_change:
+        return await _new_session(session, user_id=user_id, mode=mode)
+
     if cs.mode != mode and not allow_mode_mismatch:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -79,6 +88,27 @@ async def resolve_chat_session(
         )
 
     return cs
+
+
+async def previous_session_mode(
+    session: AsyncSession, *, user_id: UUID, session_id: UUID | None
+) -> Mode | None:
+    """El modo de la sesión que el cliente quiere seguir, para el clasificador de ``auto``.
+
+    ``None`` sin ``session_id``. Una sesión ajena o inexistente da 404 antes de llamar
+    al clasificador (mismo 404 que ``resolve_chat_session``, sin oráculo de existencia
+    ajena). Una sesión cerrada o inactiva igual da su modo: es la pista de cómo venía la
+    conversación, aunque el turno vaya a abrir otra.
+    """
+    if session_id is None:
+        return None
+    cs = await session.get(ChatSession, session_id)
+    if cs is None or cs.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="sesion no encontrada",
+        )
+    return cs.mode
 
 
 async def _new_session(session: AsyncSession, *, user_id: UUID, mode: Mode) -> ChatSession:

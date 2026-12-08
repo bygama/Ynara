@@ -63,7 +63,7 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-def _check_stream(raw: str, *, session_id: str) -> None:
+def _check_stream(raw: str, *, session_id: str, mode: Mode) -> None:
     events = _parse_sse(raw)
     names = [name for name, _ in events]
     assert "reasoning" not in names
@@ -71,7 +71,12 @@ def _check_stream(raw: str, *, session_id: str) -> None:
     assert names[-1] == "done"
     assert "".join(_deltas(events)) == CRISIS_RESPONSE
     done = events[-1][1]
-    assert done == {"session_id": session_id, "actions": [], "finish_reason": "stop"}
+    assert done == {
+        "session_id": session_id,
+        "actions": [],
+        "finish_reason": "stop",
+        "mode": mode.value,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -90,6 +95,7 @@ async def test_crisis_gets_the_protocol_in_every_mode_and_endpoint(
     embedder = MagicMock()
     chat_session = MagicMock()
     chat_session.id = uuid.uuid4()
+    chat_session.mode = mode
 
     async def _override_db() -> AsyncIterator[MagicMock]:
         yield session
@@ -124,10 +130,11 @@ async def test_crisis_gets_the_protocol_in_every_mode_and_endpoint(
             "actions": [],
             "session_id": str(chat_session.id),
             "finish_reason": "stop",
+            "mode": mode.value,
         }
     else:
         assert resp.headers["content-type"].startswith("text/event-stream")
-        _check_stream(resp.text, session_id=str(chat_session.id))
+        _check_stream(resp.text, session_id=str(chat_session.id), mode=mode)
 
     assert llm.complete_calls == []
     assert llm.stream_calls == []
@@ -198,7 +205,7 @@ async def test_crisis_answers_even_if_the_db_fails(endpoint: str) -> None:
         assert resp.json()["text"] == CRISIS_RESPONSE
         assert resp.json()["session_id"] == expected_id
     else:
-        _check_stream(resp.text, session_id=expected_id)
+        _check_stream(resp.text, session_id=expected_id, mode=Mode.VIDA)
 
 
 async def _post_with_failing_resolve(
@@ -297,6 +304,7 @@ async def _post_with_daily_limit(
     llm = _fake_llm()
     chat_session = MagicMock()
     chat_session.id = uuid.uuid4()
+    chat_session.mode = Mode.VIDA
     resolve = AsyncMock(return_value=chat_session)
 
     async def _override_db() -> AsyncIterator[MagicMock]:
@@ -423,7 +431,7 @@ async def test_crisis_turns_are_persisted_encrypted(
             session_id = body["session_id"]
         else:
             session_id = _parse_sse(resp.text)[-1][1]["session_id"]
-            _check_stream(resp.text, session_id=session_id)
+            _check_stream(resp.text, session_id=session_id, mode=Mode.PRODUCTIVIDAD)
 
         assert llm.complete_calls == []
         consolidate.delay.assert_not_called()
