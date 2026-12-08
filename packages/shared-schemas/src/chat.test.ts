@@ -6,6 +6,7 @@ import {
   ChatMessageSchema,
   ChatRequestSchema,
   ChatResponseSchema,
+  DROP_LAST_TURNS_MAX,
   SessionSchema,
   StreamReasoningSchema,
 } from "./chat";
@@ -49,6 +50,22 @@ describe("ChatRequestSchema", () => {
   it('acepta mode "auto" (el backend elige el modo, ADR-035)', () => {
     const parsed = ChatRequestSchema.parse({ text: "hola", mode: AUTO_MODE });
     expect(parsed.mode).toBe("auto");
+  });
+
+  it("acepta drop_last_turns entre 0 y el tope", () => {
+    for (const n of [0, 1, DROP_LAST_TURNS_MAX]) {
+      expect(
+        ChatRequestSchema.safeParse({ text: "x", mode: "vida", drop_last_turns: n }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("rechaza drop_last_turns negativo, sobre el tope o no entero", () => {
+    for (const n of [-1, DROP_LAST_TURNS_MAX + 1, 1.5]) {
+      expect(
+        ChatRequestSchema.safeParse({ text: "x", mode: "vida", drop_last_turns: n }).success,
+      ).toBe(false);
+    }
   });
 });
 

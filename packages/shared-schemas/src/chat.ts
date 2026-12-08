@@ -35,6 +35,12 @@ export const ChatRequestModeSchema = z.union([ModeSchema, z.literal(AUTO_MODE)])
 export type ChatRequestMode = z.infer<typeof ChatRequestModeSchema>;
 
 /**
+ * Tope de `drop_last_turns`. Mismo valor que `DROP_LAST_TURNS_MAX` de
+ * `apps/backend/app/schemas/chat.py`.
+ */
+export const DROP_LAST_TURNS_MAX = 50;
+
+/**
  * Request a `POST /v1/chat` y `POST /v1/chat/stream`.
  *
  * `min(1)` y `max(CHAT_TEXT_MAX_LENGTH)` espejan el Pydantic
@@ -49,6 +55,10 @@ export const ChatRequestSchema = z.object({
   mode: ChatRequestModeSchema,
   // Pydantic: `str | None = None`. Aceptamos ausente o null (= sesion nueva).
   session_id: z.string().uuid().nullable().optional(),
+  // Regenerar (1) o editar la k-ésima pregunta desde el final (k): el turno
+  // reemplaza los últimos N intercambios de la sesión. Pydantic:
+  // `int = Field(default=0, ge=0, le=DROP_LAST_TURNS_MAX)`.
+  drop_last_turns: z.number().int().min(0).max(DROP_LAST_TURNS_MAX).optional(),
 });
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 
