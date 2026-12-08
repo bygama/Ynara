@@ -271,6 +271,13 @@ métricas asociada a una persona o a una conversación. Lo que persiste es la
 marca de sensible de D6, que no distingue una crisis de un turno de
 Bienestar.
 
+Por eso un turno de crisis no deja la línea de traza de los demás turnos
+(`app/services/turn_trace.py`). Ese hueco es una señal débil: quien lea los
+logs puede sospechar una crisis donde a una sesión le falta un turno. Se
+acepta porque es indirecto, no lleva contenido ni la etiqueta y lo comparte
+cualquier turno que termina antes de la traza, mientras que loguear la traza
+del turno de crisis sería dejar la marca directa que este punto prohíbe.
+
 ### D8 — Se mide antes de activarlo
 
 - El clasificador entra detrás de una opción de configuración, apagada por
