@@ -20,7 +20,8 @@ Pipeline:
   al reusar una sesión existente (issue #209).
 - ``add``: cifra el plaintext con ``encrypt_for_user`` y hace ``flush`` (NO
   ``commit``): el commit lo da el endpoint (``ChatService.run_turn``) en la MISMA
-  transacción que la ``ChatSession``, así turnos + sesión son atómicos.
+  transacción que la ``ChatSession``, así turnos + sesión son atómicos. Las
+  ``actions`` del turno del modelo (``TurnAction``) van en claro: no llevan contenido.
 - ``list_for_session``: trae TODOS los turnos de una sesión ORDER BY ``seq`` ASC
   y los descifra in-process ANTES de construir el ``Out`` strict (que rechaza
   ``BYTEA``). Lo usa el worker episódico que necesita el transcript completo.
@@ -42,7 +43,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt_for_user, encrypt_for_user
 from app.models.conversation_turn import ConversationTurn
-from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
+from app.schemas.conversation_turn import (
+    ConversationTurnCreate,
+    ConversationTurnOut,
+    TurnAction,
+)
 
 
 class ConversationTurnStore:
@@ -69,6 +74,11 @@ class ConversationTurnStore:
             role=payload.role,
             content=blob,
             seq=payload.seq,
+            actions=(
+                [action.model_dump(exclude_none=True) for action in payload.actions]
+                if payload.actions
+                else None
+            ),
         )
         self._session.add(row)
         await self._session.flush()
@@ -178,6 +188,11 @@ class ConversationTurnStore:
             role=row.role,
             content=plaintext,
             seq=row.seq,
+            actions=(
+                [TurnAction.model_validate(action) for action in row.actions]
+                if row.actions
+                else None
+            ),
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
