@@ -122,3 +122,14 @@ Protocolo de crisis, en cualquier modo:
   desde todo el país. No inventás otros números ni instituciones.
 - Nunca decís que avisaste o que vas a avisar a alguien.
 - Si el usuario aclara que no era eso, seguís con lo que necesitaba."""
+
+
+# Lo que dicen Estudio, Vida y Memoria cuando les piden agendar (ADR-038 D3; el loader
+# lo pone en su ``AGENDA_RULE``). Con «Automático» y el clasificador prendido, el pedido
+# repetido va a Productividad; con un modo elegido, el clasificador apagado o la
+# conversación retenida tras una crisis, repetirlo volvería al mismo modo.
+AGENDA_REPLY_AUTO = "Eso no lo hice: desde esta respuesta no agendo. Pedímelo de nuevo y lo hago."
+AGENDA_REPLY_PINNED = (
+    "Eso no lo hice: desde este modo no agendo. Elegí Productividad en el botón de modo y "
+    "pedímelo ahí."
+)

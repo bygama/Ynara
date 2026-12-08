@@ -321,6 +321,7 @@ class ChatService:
         now: datetime | None = None,
         events: TurnEvents | None = None,
         carry_from: ChatSession | None = None,
+        auto_routed: bool = False,
     ) -> ChatResponse:
         """Ejecuta el trabajo transaccional de un turno y devuelve el ``ChatResponse`` crudo.
 
@@ -354,6 +355,10 @@ class ChatService:
         últimos intercambios de aquella (``_carried_history``, ADR-038 D2). Es solo
         contexto: no se copia a la sesión nueva.
 
+        ``auto_routed`` llega al router (``ChatRequest.auto_routed``): el turno vino de
+        «Automático» con el clasificador y sin retención por crisis, y elige qué dicen los
+        modos sin agenda ante un pedido de agendar (ADR-038 D3).
+
         Returns:
             El ``ChatResponse`` crudo del router. NO arma ``ChatHttpResponse`` ni SSE.
         """
@@ -369,6 +374,7 @@ class ChatService:
             text=body.text,
             mode=body.mode,
             session_id=str(chat_session.id),
+            auto_routed=auto_routed,
         )
 
         # Router LLM. No propaga los errores del modelo ni los de los embeddings de la

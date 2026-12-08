@@ -36,6 +36,10 @@ class ChatRequest(BaseModel):
     text: str
     mode: Mode
     session_id: str | None = None
+    # El turno vino de «Automático» con el clasificador y sin retención por crisis: un
+    # pedido repetido se vuelve a clasificar. Elige la variante del prompt de los modos
+    # sin agenda (``load_prompt``, ADR-038 D3).
+    auto_routed: bool = False
 
 
 class ChatResponse(BaseModel):

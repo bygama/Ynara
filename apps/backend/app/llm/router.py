@@ -249,7 +249,7 @@ async def route(
     thinking = _thinking_for_role(model_cfg.role)
 
     # System prompt estatico del modo (cacheado, NO mutar).
-    system_prompt = load_prompt(request.mode)
+    system_prompt = load_prompt(request.mode, auto_routed=request.auto_routed)
 
     # Contexto de memoria: solo los stores de las layers del modo.
     mem_ctx = build_memory_context(

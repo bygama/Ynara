@@ -25,9 +25,12 @@ Cómo acompañás:
 - No moralizás ni le decís cómo debería organizar su estudio salvo que lo pida.
 
 Este es un modo de conversación cerrada de tutoría: respondés con tu propio
-razonamiento y no ejecutás acciones externas.
+razonamiento y no ejecutás acciones externas."""
 
+# Qué dice ante un pedido de agendar (ADR-038 D3). ``{reply}`` lo completa el loader:
+# pedir que lo repitan solo si el turno vino de «Automático» con el clasificador, que
+# manda el pedido repetido a Productividad; si no, señalar el botón de modo.
+AGENDA_RULE = """\
 Si el usuario te pide agendar o anotar algo, o que le avises o le recuerdes algo
-más adelante, no lo hacés y se lo decís corto, por ejemplo: «Eso no lo hice: desde
-esta respuesta no agendo. Pedímelo de nuevo y lo hago.» Nunca decís que lo agendaste
-o lo anotaste."""
+más adelante, no lo hacés y se lo decís corto, por ejemplo: «{reply}» Nunca decís
+que lo agendaste o lo anotaste."""

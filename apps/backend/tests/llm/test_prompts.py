@@ -213,15 +213,43 @@ def test_agent_modes_enable_tools(mode: Mode) -> None:
     assert "tool" in mode_prompt
 
 
-@pytest.mark.parametrize("mode", (*_CONVERSATIONAL_MODES, Mode.MEMORIA))
-def test_modes_without_agenda_ask_to_repeat_the_request(mode: Mode) -> None:
-    """Sin tools de agenda, el modo dice que no lo hizo y pide que se lo repitan: con el
-    chat siempre en «Automático» (ADR-038 D3), el pedido repetido va a Productividad.
-    No manda a cambiar de modo a mano, y el guard de la falsa confirmación sigue."""
-    normalized = " ".join(_MODE_ONLY_PROMPTS[mode].lower().split())
+_ROUTED_MODES = (Mode.ESTUDIO, Mode.VIDA, Mode.MEMORIA)
+
+
+def _assembled(mode: Mode, *, auto_routed: bool) -> str:
+    return " ".join(load_prompt(mode, auto_routed=auto_routed).lower().split())
+
+
+@pytest.mark.parametrize("mode", _ROUTED_MODES)
+def test_from_auto_the_mode_asks_to_repeat_the_request(mode: Mode) -> None:
+    """Con «Automático» y el clasificador prendido, el pedido repetido va a Productividad
+    (ADR-038 D3): el modo dice que no lo hizo y pide que se lo repitan."""
+    normalized = _assembled(mode, auto_routed=True)
     assert "eso no lo hice" in normalized
     assert "pedímelo de nuevo y lo hago" in normalized
-    assert "modo productividad" not in normalized
+    assert "botón de modo" not in normalized
+    assert "nunca decís que lo agendaste" in normalized
+
+
+@pytest.mark.parametrize("mode", _ROUTED_MODES)
+def test_outside_auto_the_mode_points_to_the_mode_button(mode: Mode) -> None:
+    """Con un modo elegido, el clasificador apagado o la conversación retenida tras una
+    crisis, repetir el pedido vuelve al mismo modo: prometerlo sería falso."""
+    normalized = _assembled(mode, auto_routed=False)
+    assert "eso no lo hice" in normalized
+    assert "elegí productividad en el botón de modo" in normalized
+    assert "pedímelo de nuevo y lo hago" not in normalized
+    assert "nunca decís que lo agendaste" in normalized
+
+
+@pytest.mark.parametrize("auto_routed", [True, False])
+def test_bienestar_never_promises_to_do_it(auto_routed: bool) -> None:
+    """Bienestar no promete nada: después de una crisis la conversación se queda ahí, y
+    pedir de nuevo volvería al mismo lugar."""
+    normalized = _assembled(Mode.BIENESTAR, auto_routed=auto_routed)
+    assert "eso no lo hice: desde acá no agendo." in normalized
+    assert "pedímelo" not in normalized
+    assert "botón de modo" not in normalized
     assert "nunca decís que lo agendaste" in normalized
 
 
