@@ -60,7 +60,7 @@ app/
 │   ├── voice_providers.py  # validación de la config de voz (ADR-029): backends por sentido, URL base, fail-fast de production sin `fake` y con la config del proveedor elegido
 │   ├── voice_quota.py # cuotas DIARIAS de voz por usuario (segundos estimados de STT, caracteres de TTS) reservadas con INCRBY atómico antes de llamar al proveedor, en Redis vía TokenStore, día cortado a la medianoche de Buenos Aires, fail-open
 │   └── urls.py        # validated_base_url(): URL base de un proveedor de IA (https; http solo contra la propia máquina), la usan Settings y los clientes de providers/
-├── api/v1/            # routers, un archivo por dominio (health, auth, chat, sessions, events, tasks, reminders, devices, today, memory, modes, onboarding, users, voice) + subpaquete admin/ (metrics, playground, invites); privados _http.py / _sessions.py / _invites.py (compuerta del registro por invitación)
+├── api/v1/            # routers, un archivo por dominio (health, auth, chat, sessions, events, tasks, reminders, devices, today, memory, modes, onboarding, users, voice) + subpaquete admin/ (metrics, playground, invites); privados _http.py / _sessions.py / _invites.py (compuerta del registro por invitación) / _chat_stream.py (wire SSE y ciclo de vida del streaming real del chat)
 ├── models/            # SQLAlchemy 2 (user, session, conversation_turn, calendar_event, task, reminder, device_token, invite_code, admin_audit, memory 🔴, audit 🔴) — base.py: mixins UUIDPK/Timestamp
 ├── schemas/           # Pydantic v2 mirror de models + payloads de API (*_api.py: envelopes de presentación)
 ├── services/          # lógica de negocio SIN framework, deps por argumento: auth, invites (códigos de invitación del registro, opcional), chat, memory, admin_metrics, notifications (push noop) + stores de dominio operativo (calendar.py: CalendarEventStore; tasks.py: TaskStore; reminders.py: ReminderStore; devices.py: DeviceTokenStore; ≠ Celery). Agenda/Tareas/Recordatorios son dominios ordinarios → layer-split acá (ADR-011 D1), no feature-packages
@@ -98,6 +98,7 @@ llm/
 ├── context.py         # build_memory_context() + render_context_block(): recupera capas, formatea en Markdown, aplica presupuesto de tokens
 ├── memory_engine.py   # AgentMemoryEngine: extrae MemoryOp del turno con el alias agente, aplica contra los stores vía apply_ops(); el módulo más grande de llm/
 ├── tool_loop.py       # run_tool_loop(): itera LLM call + ejecución de tools (guard MAX_TOOL_ITERATIONS=5) hasta finish_reason stop/length/degraded/content_filter; copia los bloques crudos del proveedor al historial de la vuelta, responde con tool_error las llamadas que pasan el tope y confirma con las mismas tools y tool_choice="none" (ADR-031 D5)
+├── turn_events.py     # TurnEvents (token / reasoning / step del turno en vivo, solo el nombre de la tool: regla 4a) + stream_completion(): una llamada por stream que emite y devuelve el CompletionResult de siempre (#598)
 ├── clients/
 │   ├── base.py        # Protocols LLMClient + ToolCallParser
 │   ├── providers/     # clientes de proveedores de IA por API (regla #4b, ADR-028); sin SDKs, httpx inyectado
