@@ -175,6 +175,12 @@ describe("el registro del turno", () => {
     expect(stepsSummary([{ tool: "otra.cosa", status: "done" }])).toEqual([]);
   });
 
+  it("un paso que seguía corriendo no se cuenta ni se da por hecho", () => {
+    const running = { tool: "calendar.create_event", status: "running" } as const;
+    expect(stepsSummary([running, { tool: "reminder.set", status: "error" }])).toEqual(["1 falló"]);
+    expect(stepRow(running)).toBe("Agendó un evento, sin confirmar");
+  });
+
   it("el store guarda los pasos y el tiempo sin escribir, y los dos sobreviven a la recarga", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
     const store = createChatStore(memoryStorage());
