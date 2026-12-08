@@ -2,7 +2,7 @@
 
 ## Estado
 
-Propuesto
+Aceptado (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, apagada por defecto; prenderla en producción es una decisión aparte, después del eval.
 
 Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4 y D7. D8 sigue
 como está: el clasificador va detrás de una opción apagada por defecto (D7 de este ADR).

@@ -51,7 +51,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado — enmendado por ADR-034 (D4, el código llega por mail) |
 | 033 | Backend y web en el VPS con Coolify, y Postgres propio en vez de Supabase | Propuesto |
 | 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Aceptado |
-| 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4 y D7 de ADR-030; el clasificador sigue apagado por defecto) | Propuesto |
+| 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4 y D7 de ADR-030; el clasificador sigue apagado por defecto) | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
