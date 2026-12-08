@@ -37,13 +37,14 @@ from app.llm.context import (
     _format_semantic,
     _truncate_to_budget,
     build_memory_context,
+    completion_reserve_tokens,
     context_budget,
     estimate_tokens,
     history_window_start,
     render_context_block,
     trim_history_to_budget,
 )
-from app.llm.schemas import ChatMessage
+from app.llm.schemas import ChatMessage, ToolSpec
 from app.llm.tools.registry import ToolRegistry, default_registry
 from app.schemas.memory import EpisodicMemoryOut, ProceduralMemoryOut, SemanticMemoryOut
 
@@ -1147,3 +1148,63 @@ def test_history_window_start_is_block_aligned(next_seq: int, expected: int) -> 
     start = history_window_start(next_seq, max_messages=100)
     assert start == expected
     assert next_seq - start <= 100
+
+
+def test_trim_history_fallback_never_starts_on_an_answer() -> None:
+    """Si el recorte greedy deja una respuesta sin su pregunta, la respuesta se descarta.
+
+    [u, a, u(3000 chars), a(300)] con presupuesto 600: el último bloque (todo) no entra,
+    el greedy conserva solo la última respuesta (100 tokens) porque su pregunta (1000) no
+    entra. Un historial que empieza por una respuesta no va: queda vacío.
+    """
+    history = [
+        ChatMessage(role="user", content="x" * 60),
+        ChatMessage(role="assistant", content="x" * 60),
+        ChatMessage(role="user", content="x" * 3000),
+        ChatMessage(role="assistant", content="x" * 300),
+    ]
+    result = trim_history_to_budget(
+        history, context_tokens=_budget_window(600), system_prompt="", current_user=""
+    )
+    assert result == []
+
+
+def test_trim_history_drops_a_leading_answer_without_cutting() -> None:
+    """Sin recorte, un historial que empieza por una respuesta arranca en la pregunta."""
+    history = [ChatMessage(role="assistant", content="hola"), *_hist(4)]
+    result = trim_history_to_budget(
+        history, context_tokens=100_000, system_prompt="", current_user=""
+    )
+    assert result == history[1:]
+
+
+def test_trim_history_reserves_the_tools_and_the_completion_floor() -> None:
+    """El presupuesto descuenta las specs de las tools y la reserva de la respuesta del alias.
+
+    10 mensajes de 20 tokens (200). Con la ventana justa para todo entran los 10; con un
+    token menos ya no entran todos.
+    """
+    history = _hist(10, length=60)
+    tools = [ToolSpec(name="calendar.create", description="d" * 300, parameters={"a": "b"})]
+    reserve = completion_reserve_tokens("agente")
+    tools_cost = estimate_tokens(json.dumps([t.model_dump() for t in tools], ensure_ascii=False))
+    exact = 200 + 2 + tools_cost + reserve
+
+    def _trim(context_tokens: int) -> list[ChatMessage]:
+        return trim_history_to_budget(
+            history,
+            context_tokens=context_tokens,
+            system_prompt="",
+            current_user="",
+            tools=tools,
+            completion_reserve=reserve,
+        )
+
+    assert _trim(exact) == history
+    assert len(_trim(exact - 1)) < len(history)
+
+
+def test_completion_reserve_covers_the_max_tokens_floor_per_alias() -> None:
+    """Lo que se reserva para la respuesta cubre el piso de ``max_tokens`` de cada alias."""
+    assert completion_reserve_tokens("conversacional") == 2048
+    assert completion_reserve_tokens("agente") == 4096

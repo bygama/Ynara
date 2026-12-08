@@ -36,6 +36,7 @@ from app.llm.clients.providers.openai_compat import OpenAICompatClient
 from app.llm.clients.reranker import RERANKER_PASSTHROUGH, FakeReranker
 from app.llm.clients.resilient import ResilientClient
 from app.llm.config import LlmRuntimeConfig, ModeConfig, ModelConfig
+from app.llm.context import completion_reserve_tokens
 from app.llm.errors import LlmAuthError
 from app.llm.schemas import ChatMessage
 
@@ -373,6 +374,21 @@ def test_llm_client_api_rejects_an_entry_timeout_that_starves_the_backup() -> No
         [{**_ANTHROPIC_ENTRY, "timeout_s": 30}], {"claude": "sk-test-claude-0001"}
     )
     with pytest.raises(ValueError, match="no deja lugar al respaldo"):
+        build_llm_client(settings, _config())
+
+
+def test_llm_client_api_rejects_a_floor_above_the_history_reserve() -> None:
+    """El recorte del historial reserva ``completion_reserve_tokens(alias)`` para la
+    respuesta: un piso de ``max_tokens`` más alto podría desbordar la ventana."""
+    thinking = dict(_ANTHROPIC_ENTRY["thinking"])  # type: ignore[call-overload]
+    thinking["conversacional"] = {
+        **thinking["conversacional"],
+        "max_tokens_floor": completion_reserve_tokens("conversacional") + 1,
+    }
+    settings = _settings_with(
+        [{**_ANTHROPIC_ENTRY, "thinking": thinking}], {"claude": "sk-test-claude-0001"}
+    )
+    with pytest.raises(ValueError, match="max_tokens_floor"):
         build_llm_client(settings, _config())
 
 

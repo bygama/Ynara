@@ -20,12 +20,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import APP_TIMEZONE
+from app.core.constants import APP_TIMEZONE, MODEL_ALIAS_AGENT, MODEL_ALIAS_CONVERSATIONAL
 from app.enums import Mode
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
@@ -52,6 +53,16 @@ PROCEDURAL_LIMIT: int = 10
 
 # Tokens reservados para la completion del modelo (no disponibles para contexto).
 COMPLETION_RESERVE_TOKENS: int = 512
+
+# Reserva para la respuesta al recortar el historial, por alias. Cubre el piso de
+# ``max_tokens`` de la Messages API con razonamiento adaptativo (``max_tokens_floor`` de
+# ``LLM_PROVIDERS``, ADR-031 D4): con un proveedor cuyo límite es ``context_tokens``, el
+# pedido entero (historial + respuesta) tiene que entrar. ``build_llm_client`` rechaza un
+# piso más alto que esta reserva.
+_COMPLETION_RESERVE_BY_ALIAS: dict[str, int] = {
+    MODEL_ALIAS_CONVERSATIONAL: 2048,
+    MODEL_ALIAS_AGENT: 4096,
+}
 
 # Tope fijo del bloque de memoria, en tokens (estimados con ``estimate_tokens``). Sin él, el
 # presupuesto crecería con ``context_tokens``: agrandar la ventana del alias no tiene que
@@ -80,6 +91,22 @@ def estimate_tokens(text: str) -> int:
     Sin dependencias de tiktoken ni sentencepiece.
     """
     return max(1, len(text) // 3)
+
+
+def completion_reserve_tokens(alias: str) -> int:
+    """Tokens que el recorte del historial le reserva a la respuesta del alias.
+
+    Un alias desconocido recibe la reserva más grande (conservadora).
+    """
+    return _COMPLETION_RESERVE_BY_ALIAS.get(alias, max(_COMPLETION_RESERVE_BY_ALIAS.values()))
+
+
+def tools_tokens(tools: Sequence[ToolSpec]) -> int:
+    """Estimación de lo que ocupan las specs de las tools en el pedido (0 sin tools)."""
+    if not tools:
+        return 0
+    rendered = json.dumps([tool.model_dump() for tool in tools], ensure_ascii=False)
+    return estimate_tokens(rendered)
 
 
 def context_budget(*, context_tokens: int, system_prompt: str) -> int:
@@ -122,15 +149,19 @@ def trim_history_to_budget(
     context_tokens: int,
     system_prompt: str,
     current_user: str,
+    tools: Sequence[ToolSpec] = (),
+    completion_reserve: int = COMPLETION_RESERVE_TOKENS,
 ) -> list[ChatMessage]:
     """Recorta el historial multi-turno para que entre en la ventana del modelo.
 
-    El router arma ``messages = [system, *history, user_actual]``. El historial reciente
-    es lo que le da continuidad a la conversación (sin esto el modelo trata cada turno
-    como una persona nueva), pero NO puede desbordar ``context_tokens``. Se reserva el
-    espacio del system final (prompt del modo + preámbulo de fecha + bloque de memoria), el
-    mensaje actual del usuario y la ``COMPLETION_RESERVE_TOKENS`` para la generación; lo
-    que queda es el presupuesto del historial.
+    El router arma ``messages = [system, *history, user_actual]`` y manda las tools del
+    modo. El historial reciente es lo que le da continuidad a la conversación (sin esto el
+    modelo trata cada turno como una persona nueva), pero NO puede desbordar
+    ``context_tokens``. Se reserva el espacio del system, el mensaje actual del usuario
+    (que lleva el preámbulo y el bloque de memoria), las specs de las tools y
+    ``completion_reserve`` para la generación (el router pasa la del alias,
+    ``completion_reserve_tokens``, que cubre el piso de ``max_tokens``); lo que queda es el
+    presupuesto del historial.
 
     El recorte es EN BLOQUES desde el comienzo: los cortes posibles son el comienzo del
     historial y el comienzo de cada bloque de ``HISTORY_BLOCK_EXCHANGES`` intercambios
@@ -143,11 +174,14 @@ def trim_history_to_budget(
     corte. El precio es dejar sin usar hasta un bloque del presupuesto.
 
     Si ni la cola desde el último corte entra (los últimos intercambios son enormes), cae al
-    recorte GREEDY desde el más reciente: la ventana CONTIGUA más reciente que entra. Los
-    turnos se descartan completos (nunca a mitad de mensaje) y el resultado se devuelve en
-    orden CRONOLÓGICO (el orden que el modelo espera). Estimación de tokens consistente con
-    el resto del módulo (``estimate_tokens``, ``len // 3``). Si el presupuesto es 0 o el
-    historial está vacío, devuelve ``[]``.
+    recorte GREEDY desde el más reciente: la ventana CONTIGUA más reciente que entra. En
+    los dos caminos, si lo que queda empieza por respuestas (sin su pregunta, o porque el
+    historial cargado ya empezaba así), se descartan hasta el primer mensaje ``user``: el
+    historial siempre empieza por una pregunta. Los turnos se descartan completos (nunca a
+    mitad de mensaje) y el resultado se devuelve en orden CRONOLÓGICO (el orden que el
+    modelo espera). Estimación de tokens consistente con el resto del módulo
+    (``estimate_tokens``, ``len // 3``). Si el presupuesto es 0 o el historial está vacío,
+    devuelve ``[]``.
 
     Si el mensaje MÁS RECIENTE solo ya excede el budget (historial no vacío pero
     ningún turno entra), se loguea a DEBUG el conteo de turnos descartados y se
@@ -159,12 +193,18 @@ def trim_history_to_budget(
         context_tokens: Presupuesto de contexto del modelo del modo, en tokens.
         system_prompt: System final (prompt del modo + preámbulo + bloque de memoria).
         current_user: Texto del mensaje actual del usuario (entra después del historial).
+        tools: Specs de las tools que viajan en el pedido (vacío en los modos sin tools).
+        completion_reserve: Tokens reservados para la respuesta.
 
     Returns:
-        Sublista de ``history`` (orden cronológico) que entra en el presupuesto.
+        Sublista de ``history`` (orden cronológico) que entra en el presupuesto y empieza
+        por un mensaje ``user``.
     """
     reserved = (
-        estimate_tokens(system_prompt) + estimate_tokens(current_user) + COMPLETION_RESERVE_TOKENS
+        estimate_tokens(system_prompt)
+        + estimate_tokens(current_user)
+        + tools_tokens(tools)
+        + completion_reserve
     )
     budget = max(0, context_tokens - reserved)
     if budget == 0 or not history:
@@ -176,7 +216,7 @@ def trim_history_to_budget(
         tail_cost[i] = tail_cost[i + 1] + estimate_tokens(history[i].content or "")
     for cut in _block_cuts(history):
         if tail_cost[cut] <= budget:
-            return history[cut:]
+            return _from_first_question(history[cut:])
 
     kept_reversed: list[ChatMessage] = []
     used = 0
@@ -199,15 +239,24 @@ def trim_history_to_budget(
         return []
 
     kept_reversed.reverse()  # volver a orden cronológico
-    return kept_reversed
+    return _from_first_question(kept_reversed)
+
+
+def _from_first_question(history: list[ChatMessage]) -> list[ChatMessage]:
+    """``history`` desde su primer mensaje ``user`` (``[]`` si no tiene ninguno)."""
+    for i, msg in enumerate(history):
+        if msg.role == "user":
+            return history[i:]
+    return []
 
 
 def _block_cuts(history: list[ChatMessage]) -> list[int]:
     """Índices donde el recorte puede cortar: 0 y el comienzo de cada bloque de intercambios.
 
     Un bloque empieza en el mensaje ``user`` número ``k * HISTORY_BLOCK_EXCHANGES`` (k >= 1),
-    contando desde el comienzo de ``history``. Cortar en un mensaje ``user`` deja el historial
-    empezando por una pregunta y nunca separa una respuesta de la suya.
+    contando desde el comienzo de ``history``: cortar ahí nunca separa una respuesta de su
+    pregunta. El corte 0 puede caer en una respuesta si el historial ya empezaba así;
+    ``_from_first_question`` la descarta.
     """
     cuts = [0]
     users = 0
