@@ -1,0 +1,145 @@
+# ADR-035: El modo automático se pide por mensaje y cada modo sigue en su conversación
+
+## Estado
+
+Propuesto
+
+Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4, D7 y D8. D1, D3,
+D5 y D6 de ADR-030 siguen como están y sin implementar.
+
+## Fecha
+
+2026-12-08
+
+## Contexto
+
+Decisión de producto: la persona ya no elige un modo antes de escribir. El backend elige
+el modo de cada mensaje y la web muestra, debajo de la respuesta, un chip con el modo que
+respondió, que la persona puede cambiar. Elegir a mano tiene que seguir funcionando.
+
+ADR-030 ya decidió que el modo lo propone un clasificador corto con el alias
+`conversacional`, pero con reglas que esta decisión cambia: el clasificador solo sugiere
+cuando duda, nunca entra ni sale de Bienestar solo, una crisis se queda en el modo vigente,
+el modo viaja antes del primer evento del stream y todo va detrás de una opción apagada.
+Además, su D1 (una conversación que mezcla modos) pide migraciones sobre
+`conversation_turns` y la memoria semántica (D6) que no están hechas.
+
+Lo que hay hoy en el código:
+
+- `sessions.mode` es el modo de toda la conversación; un mensaje con otro modo sobre una
+  sesión abierta da 409.
+- `conversation_turns` no guarda el modo de cada turno.
+- La marca de sensible del resumen episódico depende de `sessions.mode == bienestar` o de
+  un turno del protocolo de crisis (ADR-030 D6, ya implementado para la crisis).
+- `app/llm/crisis/` detecta por patrones las señales de crisis y responde el protocolo
+  fijo en los cinco modos, sin modelo.
+
+## Decisión
+
+### D1 — `mode: "auto"` en el pedido
+
+`POST /v1/chat` y `POST /v1/chat/stream` aceptan `mode: "auto"` además de los cinco modos.
+Un modo explícito manda: no se clasifica, igual que hoy. Un cliente que no manda `auto`
+nunca pasa por el clasificador. Así se cumple lo de ADR-030 D1 «el pedido dice de forma
+explícita cuándo el modo lo eligió la persona» sin campos nuevos.
+
+La respuesta de `/v1/chat` y el evento `done` de `/v1/chat/stream` llevan `mode`: el modo
+que respondió, se haya pedido explícito o `auto`. Es un campo nuevo; un cliente que no lo
+lee no cambia.
+
+### D2 — El clasificador
+
+Vive en `app/llm/mode_classifier.py` y llama al modelo por el mismo cliente que el chat
+(sin HTTP nuevo fuera de `clients/providers/`, regla 4b):
+
+- Alias `conversacional`, sin razonamiento (`thinking=False`), `max_tokens=16`,
+  `temperature=0`.
+- Recibe el mensaje y, si la conversación ya tiene modo, ese modo como pista, para que una
+  continuación corta («¿y eso?») no cambie de modo. Sin historial.
+- Responde solo el id del modo. Cualquier otra cosa es inválida.
+- Tope de 3 s sobre toda la llamada, reintentos del cliente incluidos.
+- Si falla, se pasa del tope, degrada o responde algo inválido: el modo de la
+  conversación y, si no hay, Vida (D4). El turno nunca falla por el clasificador.
+- Sus tokens cuentan en el tope diario del usuario, como cualquier llamada del turno.
+
+Lo que propone el clasificador se aplica tal cual, Bienestar incluido: no hay
+sugerencias. Corregirlo es de la persona, con el chip. Reemplaza la tabla de D2 de
+ADR-030.
+
+### D3 — Una crisis va a Bienestar
+
+Antes del clasificador corre `detect_crisis` (`app/llm/crisis/`), determinista y sin
+modelo. Con señal, el modo es Bienestar sin llamar al clasificador, y el turno es el
+protocolo de crisis de siempre. El prompt del clasificador además manda a Bienestar
+cualquier señal de malestar que los patrones no ven.
+
+Reemplaza D7 de ADR-030 para los pedidos `auto` («una crisis no se enruta»): el protocolo
+ya vale en los cinco modos, pero los turnos siguientes de una persona en crisis tienen
+que seguir en Bienestar, que es el modo con el tono y la marca de sensible que
+corresponden. Con un modo explícito la crisis sigue como hoy, en el modo de la sesión. La
+etiqueta de crisis sigue sin viajar ni quedar en logs: el clasificador no loguea nada
+cuando corta por la detección.
+
+### D4 — Vida por defecto
+
+Si no hay modo previo y el clasificador no respondió algo válido, responde Vida:
+
+- Usa el alias `conversacional`: barato y sin tools, así un modo elegido a ciegas no
+  ejecuta acciones ni escribe memoria.
+- Es la charla general: el tono que menos desentona con un mensaje cualquiera.
+- Lee solo la memoria procedural: lo mínimo que va al proveedor (regla 4a).
+
+Se descartó Bienestar, que marcaría como sensible una charla común y la retendría menos,
+y Productividad, que llama tools y consolida memoria sobre una adivinanza.
+
+### D5 — Un cambio de modo abre otra conversación
+
+Sin migración, cada sesión sigue teniendo un solo modo. Con `auto`, si el modo elegido no
+es el de la sesión abierta, el turno abre una sesión nueva en ese modo en vez del 409, y
+el cliente adopta el `session_id` de la respuesta, como ya hace con una sesión vencida. La
+anterior la cierra el cierre por inactividad, que encola su resumen. Con un modo
+explícito distinto al de la sesión abierta, sigue el 409.
+
+Así la marca de sensible y el resumen episódico siguen siendo correctos: lo que se dijo
+en Bienestar queda en una sesión de Bienestar y no lo consolida un modo de acción. El
+costo es el hilo: el modelo no ve los turnos de la conversación anterior. ADR-030 D1 y D5
+(una conversación con varios modos) siguen siendo el camino para no perderlo, con sus
+migraciones y su aprobación.
+
+### D6 — Logs y costo
+
+El clasificador loguea solo el modo elegido, si cayó al respaldo y por qué (enum) y la
+latencia. Nunca el texto (regla 4a).
+
+Cada mensaje `auto` sin señal de crisis suma una llamada corta al alias
+`conversacional`: unos cientos de tokens de entrada (el prompt fijo más el mensaje) y
+menos de 16 de salida, y hasta 3 s antes de empezar a responder.
+
+## Relación con ADR-030
+
+- **D2:** el clasificador propone y se aplica; no hay sugerencias ni regla especial para
+  Bienestar.
+- **D4:** el modo viaja en el `done`, no antes del primer evento de contenido. El stream
+  ya se emite con el turno completo (ADR-024) y el chip va debajo de la respuesta.
+- **D7:** con `auto`, una crisis va a Bienestar (D3 de este ADR).
+- **D8:** no hay opción de configuración: el interruptor es el `auto` del pedido. Rige
+  igual que el set de evaluación del enrutamiento falta y que, hasta cerrar las compuertas
+  de ADR-028, el clasificador solo ve datos sintéticos.
+
+## Consecuencias positivas
+
+- La persona escribe sin elegir modo, y puede corregirlo.
+- Elegir a mano y los clientes que no mandan `auto` no cambian.
+- Sin migraciones: la marca de sensible y el resumen siguen dependiendo del modo de la
+  sesión.
+- Una crisis queda en Bienestar sin depender del modelo.
+
+## Consecuencias negativas
+
+- Una llamada más por mensaje `auto` y hasta 3 s más de espera antes de la respuesta.
+- Un cambio de modo corta el hilo: el modelo no ve los turnos del modo anterior.
+- Un modo mal elegido responde igual; si es Productividad, puede ejecutar una tool que la
+  persona no pidió.
+- Un modelo que razona aunque se le pida que no puede gastar los 16 tokens pensando: cae
+  al respaldo. Hay que medirlo con el proveedor real.
+- Sin set de evaluación del enrutamiento, la calidad del clasificador no está medida.
