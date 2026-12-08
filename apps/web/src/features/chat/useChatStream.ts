@@ -149,7 +149,8 @@ export function useChatStream(sessionId: string): UseChatStream {
             if (event.type === "token") {
               appendStreamDelta(sessionId, assistantId, event.data.delta);
             } else if (event.type === "reasoning") {
-              // Razonamiento post-hoc (Camino A): llega ANTES de los token. Lo
+              // Razonamiento del modelo: con el streaming real (#598) llega a medida
+              // que el modelo razona, intercalado con los token y los step. Lo
               // acumulamos aparte (no toca el texto de la respuesta); la UI lo
               // muestra (o no) según el toggle display-only. No corta el stream.
               appendReasoningDelta(sessionId, assistantId, event.data.delta);
