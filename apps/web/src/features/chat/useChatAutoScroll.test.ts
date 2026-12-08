@@ -1,6 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { isNearBottom, NEAR_BOTTOM_THRESHOLD, useChatAutoScroll } from "./useChatAutoScroll";
+import {
+  isNearBottom,
+  JUMP_BUTTON_THRESHOLD,
+  NEAR_BOTTOM_THRESHOLD,
+  useChatAutoScroll,
+} from "./useChatAutoScroll";
 
 // `useReducedMotion` mockeado para ejercer las dos ramas del salto (smooth/auto)
 // sin depender del matchMedia real. Default: no-reduce (smooth).
@@ -22,6 +27,7 @@ function fakeScroller(over: Partial<Record<string, unknown>> = {}): HTMLElement 
     clientHeight: 100,
     scrollTo: vi.fn(),
     focus: vi.fn(),
+    style: { setProperty: vi.fn() },
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     ...over,
@@ -139,6 +145,49 @@ describe("useChatAutoScroll — cambio de alto del scroller", () => {
     act(() => onScroll());
     act(() => onResize?.());
     expect(el.scrollTop).toBe(100);
+  });
+});
+
+describe("useChatAutoScroll — el botón y el fundido", () => {
+  beforeEach(() => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+  });
+
+  function scrolled(el: HTMLElement, scrollTop: number) {
+    const onScroll = (el.addEventListener as Mock).mock.calls.find(
+      ([type]) => type === "scroll",
+    )?.[1] as () => void;
+    Object.assign(el, { scrollTop });
+    act(() => onScroll());
+  }
+
+  it("un desliz chico no muestra «Ir al final»; subir más de 160 px, sí", () => {
+    expect(JUMP_BUTTON_THRESHOLD).toBe(160);
+    const el = fakeScroller({ scrollHeight: 1000, scrollTop: 900, clientHeight: 100 });
+    const { result } = renderHook(() => useChatAutoScroll({ current: el }, "k5"));
+
+    // 120 px arriba del fondo: ya no está pegado, pero el botón no aparece.
+    scrolled(el, 780);
+    expect(result.current.showJumpButton).toBe(false);
+
+    scrolled(el, 700);
+    expect(result.current.showJumpButton).toBe(true);
+  });
+
+  it("el borde de abajo se funde solo con contenido debajo", () => {
+    const el = fakeScroller({ scrollHeight: 1000, scrollTop: 900, clientHeight: 100 });
+    const setProperty = (el.style as unknown as { setProperty: Mock }).setProperty;
+    renderHook(() => useChatAutoScroll({ current: el }, "k6"));
+    expect(setProperty).toHaveBeenLastCalledWith("--thread-under", "0");
+
+    scrolled(el, 888);
+    expect(setProperty).toHaveBeenLastCalledWith("--thread-under", "0.5");
+
+    scrolled(el, 500);
+    expect(setProperty).toHaveBeenLastCalledWith("--thread-under", "1");
   });
 });
 

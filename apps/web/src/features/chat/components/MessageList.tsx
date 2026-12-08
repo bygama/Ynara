@@ -131,7 +131,7 @@ export function MessageList({
   onModeClick,
   onTurnRunningChange,
 }: Props) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLElement>(null);
 
   // El contenido "crece" al llegar un mensaje nuevo o al sumar un token al
   // último (su texto se alarga). La key captura ambos: dispara el pin del
@@ -286,18 +286,27 @@ export function MessageList({
           no-encadenado al `<main>` lo da el `overscroll-behavior: contain` que
           el stylesheet de Lenis aplica a `[data-lenis-prevent]`. El auto-scroll
           (useChatAutoScroll) escribe `scrollTop` nativo sobre este elemento. */}
-      <div
+      <section
         ref={scrollerRef}
-        // tabIndex=-1: focusable por programa (no entra en el orden de tab). Deja
-        // que `jumpToBottom` pare el foco acá en vez de dejarlo caer a <body>
-        // cuando el botón flotante se desmonta. `outline-none`: sin anillo por
-        // ese foco programático (es la región scrolleable, no un control).
-        tabIndex={-1}
+        // `<section>` con nombre: es la región «Conversación».
+        // tabIndex=0: con el teclado se llega al hilo y se lo scrollea con las
+        // flechas (WCAG 2.1.1). `jumpToBottom` también deja el foco acá, en
+        // vez de dejarlo caer a <body>. El anillo de foco va por dentro
+        // (`[data-thread]:focus-visible` en globals.css): por fuera lo
+        // cortaría el shell.
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: una región scrolleable tiene que poder recibir foco para scrollearse con el teclado (WCAG 2.1.1)
+        tabIndex={0}
+        aria-label="Conversación"
         //
         // A todo el ancho (la rueda y el arrastre andan también sobre los
         // márgenes, en escritorio); la columna de 560 px va adentro. `pt-10`:
         // el primer mensaje cae a la misma altura que la línea del chat vacío.
-        className="flex-1 overflow-y-auto px-4 pt-10 pb-4 outline-none"
+        //
+        // El borde de abajo se funde en 24 px solo cuando hay contenido
+        // debajo: una máscara (no un degradado pintado, que no calzaría con el
+        // fondo vivo) cuyo final sigue a `--thread-under`, que escribe el
+        // scroll (`useChatAutoScroll`).
+        className="flex-1 overflow-y-auto px-4 pt-10 pb-4 [mask-image:linear-gradient(to_bottom,black_calc(100%-var(--spacing)*6),rgb(0_0_0/calc(1-var(--thread-under,0))))]"
         aria-busy={streaming}
         data-lenis-prevent
         data-thread=""
@@ -341,7 +350,7 @@ export function MessageList({
             );
           })}
         </div>
-      </div>
+      </section>
 
       {/* Región viva dedicada (visualmente oculta): el lector de pantalla
           anuncia acá la respuesta final, una sola vez, al cerrar el stream.
