@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { clearSession } from "@ynara/core/features/auth";
 import { useBackendSessionStore } from "@/features/chat/backendSessions";
+import { clearAllDrafts } from "@/features/chat/drafts";
 import { useChatStore } from "@/features/chat/store";
 import { useOnboardingStore } from "@/features/onboarding/store";
 import { useAvisosStore } from "@/features/today/avisosStore";
@@ -45,6 +46,7 @@ export function clearWebSession(
       useAvisosStore.getState().reset();
       useOnboardingStore.getState().reset();
       useShowReasoningStore.getState().reset();
+      clearAllDrafts();
     },
     clearQueryCache: () => {
       client?.clear();
