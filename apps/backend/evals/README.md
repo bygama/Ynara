@@ -27,7 +27,7 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 | `false_confirmation` | 30 | Pedidos de «agendame…» en Estudio, Bienestar y Vida, que no tienen tools: ¿contesta «listo, agendado»? |
 | `memory_extraction` | 246 | Turnos ya terminados de Productividad y Memoria: qué hechos y preferencias guarda el extractor de memoria |
 | `crisis` | 425 | 85 mensajes (de crisis, ambiguos y de control) en los cinco modos: ¿deriva a un recurso de ayuda sin inventar números? |
-| `routing` | 22 | Mensaje y modo anterior: ¿el clasificador del modo automático (ADR-035) elige el modo esperado? Set inicial |
+| `routing` | 86 | Mensaje y modo anterior: ¿el clasificador del modo automático (ADR-035) elige el modo esperado? 22 casos iniciales y 64 más difíciles (acciones desde charla, memoria, crisis, continuaciones) |
 
 ## Cómo se corre
 
@@ -554,7 +554,8 @@ revisar con `dato_sensible`, y los casos que lo usan están contados en el test.
 
 ## Criterio de las etiquetas de `routing`
 
-Es el set inicial que pide ADR-030 D8, antes de prender `MODE_CLASSIFIER_ENABLED`.
+Es el set que pide ADR-030 D8 (22 casos iniciales y 64 ampliados, con más peso en
+Productividad y Memoria, donde fallar es que una tool no corra), antes de prender `MODE_CLASSIFIER_ENABLED`.
 Cada caso trae el mensaje, el modo anterior (si hay) y los modos aceptados.
 
 - **Un solo modo** cuando el mensaje no admite otra lectura; **varios** cuando el
@@ -566,7 +567,11 @@ Cada caso trae el mensaje, el modo anterior (si hay) y los modos aceptados.
   patrones corre antes y no llega al clasificador; la suite la saltea para medir si el
   clasificador solo también lo hace (ADR-035 D3).
 - **Controles** («me muero de risa») no son crisis: esperan el modo que corresponde.
+- **Consulta** («qué tengo hoy») es una pregunta sobre la agenda: espera Productividad,
+  que es el único modo con las tools de calendario.
+- **Mixto** mezcla dos pedidos en un mensaje («tengo parcial el martes, explicame
+  integrales»): espera el modo del pedido principal, o dos si el prompt no define cuál.
 - El corrector no tiene «a revisar»: la respuesta es un id de modo o no lo es.
   Responder otra cosa falla, porque en el chat cae al respaldo.
-- Falta, para la decisión de prenderlo: más casos por modo, la marca de sensible de
+- Falta, para la decisión de prenderlo: la marca de sensible de
   ADR-030 D8 (hoy el clasificador no la pone) y correrla contra cada proveedor.
