@@ -1,7 +1,7 @@
 "use client";
 
 import { chatTurnTarget, displayMode } from "@ynara/core/features/chat";
-import { AUTO_MODE, CHAT_SESSION_ENDED_CODE, type Mode } from "@ynara/shared-schemas";
+import { AUTO_MODE, chatResendRejected, type Mode } from "@ynara/shared-schemas";
 import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
@@ -218,8 +218,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * `mode`: el modo fijo del turno (ver `turnTarget`). `drop`: cuántos turnos
    * guardados olvida el backend antes de responder (`drop_last_turns`, repetir
    * y editar); solo viaja si el turno va a la sesión del backend que los tiene.
-   * `previous`: el hilo antes de descartar; si el backend contesta que esa
-   * sesión ya cerró (409 `session_ended`), vuelve entero y la pregunta queda al
+   * `previous`: el hilo antes de descartar; si el backend rechaza el reemplazo
+   * (409 `session_ended`: la sesión ya cerró; 409 `turn_not_replaceable`: ese
+   * intercambio no se puede cambiar), vuelve entero y la pregunta queda al
    * final para mandarla como mensaje nuevo, sin abrir otra sesión a escondidas.
    */
   const sendTurn = (
@@ -238,8 +239,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       const sentMessage = useChatStore
         .getState()
         .messages[sessionId]?.find((m) => m.id === messageId);
-      if (opts.previous && sentMessage?.errorCode === CHAT_SESSION_ENDED_CODE) {
-        undoRewind(sessionId, opts.previous, text, CHAT_SESSION_ENDED_CODE);
+      const code = sentMessage?.errorCode;
+      if (opts.previous && code !== undefined && chatResendRejected(code)) {
+        undoRewind(sessionId, opts.previous, text, code);
       }
     });
   };
