@@ -10,13 +10,16 @@ todo y no corta):
 - un turno que no emitió nada (crisis) se re-emite entero;
 - un error después del primer evento cierra con ``error``, sin ``done``;
 - si el cliente se va a mitad del stream, el turno termina igual antes de que la
-  respuesta le devuelva el control a FastAPI (las dos formas en que Starlette corta).
+  respuesta le devuelva el control a FastAPI (las dos formas en que Starlette corta);
+- un turno que falla a mitad del stream o después del corte del cliente se loguea una
+  vez, a nivel error (lo ve Sentry) y solo con el nombre de la excepción (regla 4a).
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 
 import pytest
@@ -27,6 +30,7 @@ from app.api.v1._chat_stream import STREAM_ERROR_CODE, stream_turn
 from app.llm.schemas import ChatResponse
 from app.llm.turn_events import TurnEvents
 
+_LOGGER = "app.api.v1._chat_stream"
 _RESP = ChatResponse(text="Hola", actions=[], session_id="sess-1", finish_reason="stop")
 
 
@@ -91,16 +95,43 @@ async def test_turn_without_live_events_is_replayed() -> None:
     assert events[-1][0] == "done"
 
 
-async def test_error_after_the_first_event_closes_with_error() -> None:
+async def test_error_after_the_first_event_closes_with_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     async def run(events: TurnEvents) -> ChatResponse:
         await events.token("Hola")
         raise RuntimeError("commit boom")
 
-    events = await _body(await stream_turn(run, done_payload=_done_payload))
+    with caplog.at_level(logging.ERROR, logger=_LOGGER):
+        events = await _body(await stream_turn(run, done_payload=_done_payload))
 
     assert [name for name, _ in events] == ["token", "error"]
     assert events[-1][1]["code"] == STREAM_ERROR_CODE
     assert "boom" not in json.dumps(events)
+    assert _error_logs(caplog) == ["chat stream: el turno fallo a mitad del stream: RuntimeError"]
+
+
+def _error_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+async def test_mid_stream_error_is_logged_once_through_the_whole_response(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """El body y el cierre de la respuesta ven el mismo fallo: un solo log."""
+
+    async def run(events: TurnEvents) -> ChatResponse:
+        await events.token("Hola")
+        raise RuntimeError("commit boom")
+
+    async def send(message: dict[str, Any]) -> None:
+        return None
+
+    response = await stream_turn(run, done_payload=_done_payload)
+    with caplog.at_level(logging.ERROR, logger=_LOGGER):
+        await response({"type": "http", "asgi": {"spec_version": "2.4"}}, _never_disconnects, send)
+
+    assert _error_logs(caplog) == ["chat stream: el turno fallo a mitad del stream: RuntimeError"]
 
 
 def _slow_turn(state: dict[str, bool]) -> Any:
@@ -154,3 +185,27 @@ async def test_client_gone_disconnect_message_the_turn_still_finishes() -> None:
     assert state["finished"] is True
     # El stream se cortó antes del ``done``.
     assert not any(b"event: done" in m.get("body", b"") for m in sent)
+
+
+async def test_turn_failing_after_the_client_left_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """El cliente se fue y después el turno falla (el commit): el fallo llega al log."""
+
+    async def run(events: TurnEvents) -> ChatResponse:
+        await events.token("Hola")
+        await asyncio.sleep(0.02)
+        raise RuntimeError("commit boom con texto del usuario")
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.body":
+            raise OSError("cliente cortado")
+
+    response = await stream_turn(run, done_payload=_done_payload)
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+    with caplog.at_level(logging.ERROR, logger=_LOGGER), pytest.raises(ClientDisconnect):
+        await response(scope, _never_disconnects, send)
+
+    assert _error_logs(caplog) == [
+        "chat stream: el turno fallo despues del corte del cliente: RuntimeError"
+    ]

@@ -39,7 +39,6 @@ Decisiones (no re-litigar sin leer #598):
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -104,6 +103,34 @@ def _replay(resp: ChatResponse) -> list[str]:
     return events
 
 
+class _TurnFailure:
+    """Loguea UNA vez el fallo de un turno ya streameado, lo vea el body o el cierre.
+
+    El body (``_finish``) lo ve si el turno falla a mitad del stream; el cierre de
+    ``_TurnStreamResponse``, si falla después de que el cliente se fue. Con el cliente
+    todavía conectado los dos lo ven: el log va una sola vez. A nivel error para que
+    llegue a Sentry, solo con ``type(exc).__name__`` (regla #4a).
+    """
+
+    def __init__(self) -> None:
+        self._logged = False
+
+    def log(self, where: str, exc: BaseException) -> None:
+        if self._logged:
+            return
+        self._logged = True
+        logger.error("chat stream: el turno fallo %s: %s", where, type(exc).__name__)
+
+
+async def _finish_shielded(task: asyncio.Task[TurnOutcome], failure: _TurnFailure) -> None:
+    """Espera el turno con la cancelación blindada; un fallo se loguea, no propaga."""
+    with anyio.CancelScope(shield=True):
+        try:
+            await task
+        except Exception as exc:
+            failure.log("despues del corte del cliente", exc)
+
+
 class _TurnStreamResponse(StreamingResponse):
     """``StreamingResponse`` que no termina hasta que termina el turno (decisión (3)).
 
@@ -112,16 +139,22 @@ class _TurnStreamResponse(StreamingResponse):
     tarea acá, con la cancelación blindada, deja que el turno commitee primero.
     """
 
-    def __init__(self, content: AsyncIterator[str], *, turn: asyncio.Task[TurnOutcome]) -> None:
+    def __init__(
+        self,
+        content: AsyncIterator[str],
+        *,
+        turn: asyncio.Task[TurnOutcome],
+        failure: _TurnFailure,
+    ) -> None:
         super().__init__(content, media_type="text/event-stream", headers=_SSE_HEADERS)
         self._turn = turn
+        self._failure = failure
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         finally:
-            with anyio.CancelScope(shield=True), contextlib.suppress(Exception):
-                await self._turn
+            await _finish_shielded(self._turn, self._failure)
 
 
 async def stream_turn(run: RunTurn, *, done_payload: DonePayload) -> Response:
@@ -143,26 +176,26 @@ async def stream_turn(run: RunTurn, *, done_payload: DonePayload) -> Response:
             queue.put_nowait(None)  # fin del turno, bien o mal
 
     task = asyncio.create_task(turn())
+    failure = _TurnFailure()
     try:
         first = await queue.get()
     except BaseException:
         # El request se cancela antes del primer evento: el turno sigue (decisión (3)) y
         # termina antes de que FastAPI cierre la sesión de la base.
-        with anyio.CancelScope(shield=True), contextlib.suppress(Exception):
-            await task
+        await _finish_shielded(task, failure)
         raise
     if first is None:
         # Terminó sin emitir nada: un error propaga como status HTTP (decisión (1)).
         outcome = await task
         if isinstance(outcome, JSONResponse):
             return outcome
-        return _TurnStreamResponse(
-            _finish(task, queue, prefix=_replay(outcome), done_payload=done_payload, live=False),
-            turn=task,
-        )
-    return _TurnStreamResponse(
-        _finish(task, queue, prefix=[first], done_payload=done_payload, live=True), turn=task
+        prefix, live = _replay(outcome), False
+    else:
+        prefix, live = [first], True
+    body = _finish(
+        task, queue, prefix=prefix, done_payload=done_payload, live=live, failure=failure
     )
+    return _TurnStreamResponse(body, turn=task, failure=failure)
 
 
 async def _finish(
@@ -172,6 +205,7 @@ async def _finish(
     prefix: list[str],
     done_payload: DonePayload,
     live: bool,
+    failure: _TurnFailure,
 ) -> AsyncIterator[str]:
     """El body SSE: lo ya recibido, la cola hasta el fin del turno y el ``done``."""
     for event in prefix:
@@ -183,7 +217,7 @@ async def _finish(
         outcome = await task
     except Exception as exc:
         # El commit o un bug a mitad del stream: sin PII en el log (regla #4a).
-        logger.warning("chat stream: el turno fallo a mitad del stream: %s", type(exc).__name__)
+        failure.log("a mitad del stream", exc)
         yield _error_event()
         return
     if isinstance(outcome, JSONResponse):  # el 429 sale antes de cualquier evento
