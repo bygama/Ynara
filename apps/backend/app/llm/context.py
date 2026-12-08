@@ -1,7 +1,7 @@
 """Modulo de inyeccion de contexto de memoria para el router LLM (M8 Ola 1).
 
 ``build_memory_context`` instancia SOLO los stores cuyas layers estan en
-``mode_cfg.memory_layers`` (vida=solo procedural, nunca toca semantic/episodic).
+``mode_cfg.memory_layers`` (vida=semantic+procedural, nunca toca episodic).
 ``render_context_block`` recupera los datos por layer, los formatea en Markdown
 y aplica un presupuesto de tokens para no inflar el context window.
 
@@ -257,10 +257,8 @@ def build_memory_context(
     """Instancia los stores y registries necesarios para el modo activo.
 
     Solo construye los stores cuyas layers estan en mode_cfg.memory_layers:
-    - vida (solo 'procedural') -> solo ProceduralMemoryStore, sin semantic/episodic.
-    - estudio ('episodic', 'procedural') -> Episodic + Procedural, sin Semantic.
-    - productividad ('semantic', 'episodic') -> Semantic + Episodic, sin Procedural.
-    - memoria ('episodic', 'semantic', 'procedural') -> los 3 stores.
+    - vida y bienestar ('semantic', 'procedural') -> Semantic + Procedural, sin Episodic.
+    - productividad, estudio y memoria (las 3 capas) -> los 3 stores.
 
     El memory_registry se construye SOLO si hay un semantic_store (las 4 memory
     tools se ligan al SemanticMemoryStore; sin el, no tiene sentido construirlo).

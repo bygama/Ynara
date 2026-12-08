@@ -1,7 +1,7 @@
 """System prompt del modo Vida.
 
 Alias ``conversacional`` (ADR-028 D3): solo lee memoria, no escribe. Tono
-casual-rioplatense. Capa de memoria: procedural. Ver
+casual-rioplatense. Capas de memoria: semantic + procedural. Ver
 ``ynara.config.json[modes][vida]`` y MODES.md.
 
 Regla #14 de AI-GUIDELINES: modo conversacional, nunca clinico ni moralizante.

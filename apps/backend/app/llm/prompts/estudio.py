@@ -1,7 +1,7 @@
 """System prompt del modo Estudio.
 
 Alias ``conversacional`` (ADR-028 D3): solo lee memoria, no escribe, no llama
-tools. Tono encouragement. Capas de memoria: episodic + procedural. Ver
+tools. Tono encouragement. Capas de memoria: semantic + episodic + procedural. Ver
 ``ynara.config.json[modes][estudio]`` y MODES.md.
 
 Regla #14 de AI-GUIDELINES: modo conversacional, nunca clinico ni moralizante.

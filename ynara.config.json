@@ -6,13 +6,13 @@
   "modes": {
     "productividad": {
       "model": "agente",
-      "memory_layers": ["semantic", "episodic"],
+      "memory_layers": ["semantic", "episodic", "procedural"],
       "tools_enabled": ["calendar", "reminder", "memory", "task"],
       "tone": "neutro-eficaz"
     },
     "estudio": {
       "model": "conversacional",
-      "memory_layers": ["episodic", "procedural"],
+      "memory_layers": ["semantic", "episodic", "procedural"],
       "tools_enabled": [],
       "tone": "encouragement"
     },
@@ -24,7 +24,7 @@
     },
     "vida": {
       "model": "conversacional",
-      "memory_layers": ["procedural"],
+      "memory_layers": ["semantic", "procedural"],
       "tools_enabled": [],
       "tone": "casual-rioplatense"
     },

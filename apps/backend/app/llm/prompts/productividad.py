@@ -1,7 +1,7 @@
 """System prompt del modo Productividad.
 
 Alias ``agente`` (ADR-028 D3): lee y escribe memoria, llama tools. Tono
-neutro-eficaz. Capas de memoria: semantic + episodic. Tools: calendar,
+neutro-eficaz. Capas de memoria: semantic + episodic + procedural. Tools: calendar,
 reminder, memory, task. Ver ``ynara.config.json[modes][productividad]`` y
 MODES.md.
 """
