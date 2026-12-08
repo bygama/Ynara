@@ -18,9 +18,12 @@ const HOLD_MS = 500;
 const DWELL_MS = 400;
 const COALESCE_MS = 300;
 
-/** Lo que hace Ynara en el turno: pensar hasta el primer token, escribir mientras el texto drena. */
+/**
+ * Lo que hace Ynara en el turno: pensar, correr una tool (con su verbo:
+ * «Agendando») o escribir mientras el texto drena.
+ */
 export type TurnState = {
-  key: "thinking" | "writing";
+  key: "thinking" | "step" | "writing";
   verb: string;
   /** Desde cuándo cuentan los segundos (`performance.now()` del envío). */
   since: number;
@@ -104,6 +107,9 @@ export function useLiveSeconds(since: number | null): string | null {
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (since === null) return undefined;
+    // Un `since` nuevo (la cabecera corre el inicio al volver a pensar) se lee ya,
+    // no con la hora del último segundo: si no, el número retrocede un instante.
+    setNow(performance.now());
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onSecond = () => {
       const elapsed = performance.now() - since;

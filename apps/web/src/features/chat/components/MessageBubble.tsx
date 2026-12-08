@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import { useShowReasoningStore } from "@/stores/showReasoning";
-import type { ChatUiMessage } from "../store";
+import type { ChatUiMessage, TurnActivity } from "../store";
 import { useTurnPace } from "../useTurnPace";
 import { AnswerFooter } from "./AnswerFooter";
 import { Markdown } from "./Markdown";
@@ -27,7 +27,7 @@ import { TEXT_ACTION } from "./textAction";
  *   pie, para distinguirlo de una respuesta completa (el cancel sin ningún
  *   token descarta la burbuja en el store, así que acá siempre hay parcial).
  * - Anatomía de la respuesta: la cabecera del turno (`TurnHead`: «Pensando»,
- *   «Escribiendo», y al final el registro con el razonamiento), el texto, lo
+ *   el verbo de la tool que corre, «Escribiendo», y al final el registro con el razonamiento), el texto, lo
  *   que hizo Ynara en una frase por acción (`MessageActions`) y un pie callado
  *   (`AnswerFooter`). La cabecera y el pie ocupan su alto desde el envío: nada
  *   salta cuando llegan las palabras.
@@ -83,6 +83,17 @@ function copyAsPlainText(event: ClipboardEvent<HTMLElement>) {
   if (!selection || selection.isCollapsed) return;
   event.clipboardData.setData("text/plain", selection.toString());
   event.preventDefault();
+}
+
+/**
+ * Lo que hace Ynara en este turno, para la cabecera. Con el stream abierto, lo
+ * que dijo el último evento (`activity`); cerrado, el texto que todavía entra.
+ */
+function activityOf(message: ChatUiMessage): TurnActivity {
+  if (message.status === "streaming" && message.activity) return message.activity;
+  return message.text.length > 0 || message.status !== "streaming"
+    ? { kind: "writing" }
+    : { kind: "thinking" };
 }
 
 export function MessageBubble({
@@ -205,7 +216,7 @@ export function MessageBubble({
         <TurnHead
           modeId={message.auto ? mode : (message.mode ?? mode)}
           running={running}
-          writing={message.text.length > 0}
+          activity={activityOf(message)}
           reasoning={showReasoning && message.reasoning ? message.reasoning : null}
         />
         <div data-answer="" onCopy={copyAsPlainText}>

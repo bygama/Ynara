@@ -189,6 +189,23 @@ describe("MessageBubble", () => {
       expect(copy.closest("[inert]")).not.toBeNull();
     });
 
+    it("con texto ya escrito, una tool que arranca vuelve la cabecera a su verbo", async () => {
+      render(
+        <MessageBubble
+          message={userMsg({
+            role: "assistant",
+            status: "streaming",
+            text: "Dale, lo agendo",
+            activity: { kind: "step", tool: "calendar.create_event", at: Date.now() },
+          })}
+          mode="productividad"
+          latest
+        />,
+      );
+      expect(await screen.findByText("Agendando")).toBeInTheDocument();
+      expect(screen.queryByText("Escribiendo")).toBeNull();
+    });
+
     it("una respuesta del historial se dibuja entera, sin cabecera ni palabras entrando", () => {
       const { container } = render(
         <MessageBubble

@@ -1,12 +1,19 @@
 "use client";
 
+import {
+  STEP_HOLD_MS,
+  stepVerb,
+  THINKING_VERB,
+  type TurnActivity,
+} from "@ynara/core/features/chat";
 import { Icon } from "@ynara/ui";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { TextShimmer } from "@/components/ui/TextShimmer";
 import { YnaraOrb } from "@/components/ui/YnaraOrb";
 import { cn } from "@/lib/cn";
 import {
+  liveSeconds,
   recordSeconds,
   type TurnState,
   useLiveSeconds,
@@ -16,13 +23,18 @@ import {
 /**
  * La cabecera del turno (port de la `CabezaDelTurno` de Orbe): arriba de la
  * respuesta, una línea —el diamante de 20 px, lo que hace Ynara ahora con un
- * brillo que pasa y los segundos desde el envío—. «Pensando» hasta el primer
- * token, «Escribiendo» mientras el texto se revela.
+ * brillo que pasa y los segundos que lleva trabajando—. «Pensando» mientras
+ * piensa, el verbo de la tool mientras corre una («Agendando», `stepVerb`) y
+ * «Escribiendo» mientras llega el texto. Un turno con tools va y viene: después
+ * de escribir «Dale, lo agendo» vuelve a «Agendando» y a «Pensando». Los
+ * segundos son los mismos que dice el registro: no cuentan mientras escribe, y
+ * mientras escribe no se muestran.
  *
  * La línea está en el layout desde el envío, así nada debajo se mueve cuando
  * sus palabras llegan 200 ms después. Al terminar, si hay razonamiento para
  * desplegar, se vuelve el registro en el mismo lugar —el diamante quieto,
- * «Pensó 2,4 s» y un «›» que despliega el razonamiento—; si no hay
+ * «Pensó 2,4 s» (todo lo que no escribió: pensar y correr tools, en todas las
+ * vueltas) y un «›» que despliega el razonamiento—; si no hay
  * nada que desplegar, se cierra después de sostener sus palabras 500 ms.
  *
  * a11y: no es una región viva (la lista tiene una sola, que dice que Ynara
@@ -34,24 +46,24 @@ type Props = {
   modeId: ModeId;
   /** El turno sigue: el stream abierto o el texto todavía revelándose. */
   running: boolean;
-  /** Ya llegó texto de la respuesta: el verbo pasa a «Escribiendo». */
-  writing: boolean;
+  /** Lo que hace Ynara ahora; se lee solo mientras el turno sigue. */
+  activity: TurnActivity;
   /** Razonamiento para desplegar; `null` si no hay o el toggle está apagado. */
   reasoning: string | null;
 };
 
 /** Lo que dice la cabecera: el turno ahora, o —terminado con razonamiento— su registro. */
 type Said =
-  | { kind: "live"; verb: string; seconds: string | null; still: boolean }
+  | { kind: "live"; verb: string; seconds: string | null; still: boolean; writing: boolean }
   | { kind: "record"; text: string };
 
 /**
- * El lugar de 20 px: el diamante, que late solo mientras Ynara piensa (al
- * escribir ya se mueven las palabras) y queda quieto en el registro. Sin reloj:
- * el tiempo ya lo dicen los segundos.
+ * El lugar de 20 px: el diamante, que late solo mientras Ynara piensa o corre
+ * una tool (al escribir ya se mueven las palabras) y queda quieto en el
+ * registro. Sin reloj: el tiempo ya lo dicen los segundos.
  */
 function Mark({ said, modeId }: { said: Said; modeId: ModeId }) {
-  const thinking = said.kind === "live" && !said.still && said.verb === "Pensando";
+  const thinking = said.kind === "live" && !said.still && !said.writing;
   return (
     <span className="relative inline-flex size-5 shrink-0 items-center justify-center">
       <YnaraOrb size={20} modeId={modeId} thinking={thinking} />
@@ -76,23 +88,60 @@ function Words({ said }: { said: Said }) {
   );
 }
 
-export function TurnHead({ modeId, running, writing, reasoning }: Props) {
+/**
+ * El estado crudo de la cabecera según lo que hace Ynara. Una tool que no está
+ * en el catálogo, o una que terminó hace más de `STEP_HOLD_MS` sin que el
+ * modelo siga, es pensar: el mismo estado, no uno nuevo que diga lo mismo.
+ */
+function stateOf(activity: TurnActivity, since: number, held: boolean): TurnState {
+  if (activity.kind === "writing") return { key: "writing", verb: "Escribiendo", since };
+  if (activity.kind === "step" && held) {
+    const verb = stepVerb(activity.tool);
+    if (verb !== null) return { key: "step", verb, since };
+  }
+  return { key: "thinking", verb: THINKING_VERB, since };
+}
+
+/**
+ * Si la tool sigue en la cabecera: mientras corre, y una que terminó hasta
+ * `STEP_HOLD_MS` desde que arrancó. Cuando vence, re-dibuja.
+ */
+function useStepHeld(activity: TurnActivity): boolean {
+  const until = activity.kind === "step" && activity.done ? activity.at + STEP_HOLD_MS : null;
+  const [expired, setExpired] = useState<number | null>(null);
+  useEffect(() => {
+    if (until === null) return undefined;
+    const timer = setTimeout(() => setExpired(until), Math.max(0, until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [until]);
+  return activity.kind === "step" && (until === null || (expired !== until && Date.now() < until));
+}
+
+export function TurnHead({ modeId, running, activity, reasoning }: Props) {
   // El turno se vio empezar: solo esa cabecera dice lo que pasa en vivo. Un
   // turno que se dibuja ya terminado (el historial) solo puede tener registro.
   const [live] = useState(running);
   const [since] = useState(() => (running ? performance.now() : null));
-  // Cuánto pensó: del envío al primer token. Se fija una vez, al llegar texto.
-  const [thoughtMs, setThoughtMs] = useState<number | null>(null);
-  if (since !== null && writing && thoughtMs === null) setThoughtMs(performance.now() - since);
+  // Cuánto pensó: todo el tiempo del turno en que no escribía (pensar y correr
+  // tools, en todas las vueltas del tool loop). `from` es desde cuándo piensa
+  // ahora, o `null` si está escribiendo o ya terminó.
+  const held = useStepHeld(activity);
+  const working = live && running && activity.kind !== "writing";
+  const [work, setWork] = useState<{ ms: number; from: number | null }>(() => ({
+    ms: 0,
+    from: working ? performance.now() : null,
+  }));
+  if (working && work.from === null) setWork({ ms: work.ms, from: performance.now() });
+  else if (!working && work.from !== null)
+    setWork({ ms: work.ms + performance.now() - work.from, from: null });
 
   const raw: TurnState | null =
-    live && running && since !== null
-      ? writing
-        ? { key: "writing", verb: "Escribiendo", since }
-        : { key: "thinking", verb: "Pensando", since }
-      : null;
+    live && running && since !== null ? stateOf(activity, since, held) : null;
   const shown = useShownTurnState(raw);
-  const seconds = useLiveSeconds(shown?.since ?? null);
+  // Los segundos de trabajo: corren desde un envío corrido lo que duró escribir,
+  // así siguen donde quedaron al volver a pensar y terminan en el «Pensó N s».
+  const ticking = useLiveSeconds(work.from === null ? null : work.from - work.ms);
+  const seconds = shown?.key === "writing" ? null : (ticking ?? liveSeconds(work.ms));
   // El último verbo mostrado: la línea que se cierra lo sigue dibujando mientras
   // se funde, en vez de quedar vacía de golpe.
   const [lastVerb, setLastVerb] = useState<string | null>(null);
@@ -105,11 +154,17 @@ export function TurnHead({ modeId, running, writing, reasoning }: Props) {
   let said: Said | null = null;
   // Un turno terminado no se mueve: las palabras que sostiene sus 500 ms quedan quietas.
   if (shown !== null && (running || !hasReasoning))
-    said = { kind: "live", verb: shown.verb, seconds, still: !running };
+    said = {
+      kind: "live",
+      verb: shown.verb,
+      seconds,
+      still: !running,
+      writing: shown.key === "writing",
+    };
   else if (!running && hasReasoning)
     said = {
       kind: "record",
-      text: thoughtMs === null ? "Cómo lo pensé" : `Pensó ${recordSeconds(thoughtMs)}`,
+      text: work.ms > 0 ? `Pensó ${recordSeconds(work.ms)}` : "Cómo lo pensé",
     };
 
   if (!live && !hasReasoning) return null;
@@ -117,7 +172,9 @@ export function TurnHead({ modeId, running, writing, reasoning }: Props) {
   const lineOpen = (live && running) || said !== null;
   const drawn: Said | null =
     said ??
-    (lastVerb === null ? null : { kind: "live", verb: lastVerb, seconds: null, still: true });
+    (lastVerb === null
+      ? null
+      : { kind: "live", verb: lastVerb, seconds: null, still: true, writing: false });
 
   return (
     <div data-testid="turn-head">
