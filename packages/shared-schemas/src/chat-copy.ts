@@ -24,6 +24,13 @@ import { CHAT_SESSION_ENDED_CODE } from "./chat";
  * de usuario vive aca para facilitar i18n futuro.
  */
 
+/**
+ * Codigo que pone el cliente a un 429 del chat sin codigo propio en el cuerpo:
+ * el rate-limit de la ventana o el turno anterior que todavia no termino. No lo
+ * manda el backend.
+ */
+export const CHAT_RATE_LIMITED_CODE = "rate_limited";
+
 /** Copy generico cuando el codigo de error es interno o desconocido. */
 export const CHAT_ERROR_FALLBACK = "Algo falló de mi lado. Probá de nuevo.";
 
@@ -45,6 +52,7 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
   // 409 de repetir o editar en una sesión que ya cerró (`{ detail: { code } }`,
   // este sí llega del backend real): la pregunta queda para mandarla de nuevo.
   [CHAT_SESSION_ENDED_CODE]: "Esta conversación ya cerró. Mandalo como mensaje nuevo.",
+  [CHAT_RATE_LIMITED_CODE]: "Necesito un momento antes de seguir.",
 };
 
 /**
