@@ -58,10 +58,11 @@ from __future__ import annotations
 
 import logging
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -81,24 +82,47 @@ from app.models.conversation_turn import ConversationTurn
 from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
-from app.schemas.conversation_turn import ConversationTurnCreate
+from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
 from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.consolidation import consolidate_turn
 
 
-def without_last_exchanges(messages: list[ChatMessage], count: int) -> list[ChatMessage]:
-    """El historial sin sus últimos ``count`` intercambios (desde el ``count``-ésimo
-    mensaje del usuario contando desde el final). Con menos intercambios, vacío.
+@dataclass(frozen=True)
+class ReplacedTurns:
+    """Los turnos que reemplaza un pedido con ``drop_last_turns``: ``start <= seq < stop``.
+
+    Se calcula una sola vez, con los turnos que se leyeron para el historial, y se borra
+    exactamente eso al guardar el turno nuevo: un turno concurrente que entre en el medio
+    queda en ``seq >= stop`` y no se borra. ``start=None`` es «desde el principio» (había
+    menos intercambios que los pedidos). ``stop`` es además el piso del ``seq`` del turno
+    nuevo: los ``seq`` de una sesión nunca se reusan, así un ``consolidate_turn`` en cola
+    de un turno borrado no puede tomar la fila del que lo reemplaza.
     """
-    if count <= 0:
-        return messages
+
+    start: int | None
+    stop: int
+
+
+def split_last_exchanges(
+    turns: list[ConversationTurnOut], count: int
+) -> tuple[list[ConversationTurnOut], ReplacedTurns | None]:
+    """Separa los últimos ``count`` intercambios de ``turns`` (en orden cronológico).
+
+    Un intercambio es un turno del usuario y lo que vino después: el corte va en el
+    ``count``-ésimo turno del usuario contando desde el final. Devuelve los turnos que
+    quedan y el rango de ``seq`` reemplazado; con menos intercambios, no queda ninguno y
+    el rango arranca desde el principio. Con ``count <= 0`` o sin turnos, no hay rango.
+    """
+    if count <= 0 or not turns:
+        return turns, None
+    stop = turns[-1].seq + 1
     seen = 0
-    for index in range(len(messages) - 1, -1, -1):
-        if messages[index].role == "user":
+    for index in range(len(turns) - 1, -1, -1):
+        if turns[index].role == TurnRole.USER:
             seen += 1
             if seen == count:
-                return messages[:index]
-    return []
+                return turns[:index], ReplacedTurns(start=turns[index].seq, stop=stop)
+    return [], ReplacedTurns(start=None, stop=stop)
 
 
 class _TurnNotPersistedError(Exception):
@@ -247,7 +271,7 @@ class ChatService:
         # desde cero y el modelo trataba cada turno como una persona nueva. Se carga ANTES
         # del savepoint (es solo lectura) y route() lo recorta al presupuesto de la ventana.
         # En el primer turno de la sesión la lista viene vacía.
-        history = await self._load_history(chat_session, drop=body.drop_last_turns)
+        history, replaced = await self._load_history(chat_session, drop=body.drop_last_turns)
 
         # Huso del usuario para el preámbulo de fecha/hora (resuelve "mañana"/"el lunes"
         # contra SU huso, no el de la app). Se lee de ``users.time_zone``; si la fila no
@@ -290,8 +314,9 @@ class ChatService:
             # Regenerar / editar (``drop_last_turns``): los intercambios reemplazados se
             # borran recién acá, junto con el turno nuevo. Un turno degradado no los
             # borra, así reintentar el mismo pedido no se come uno más.
-            await self._drop_last_exchanges(chat_session, body.drop_last_turns)
-            turn_seq = await self._persist_turns(chat_session, body=body, resp=resp)
+            turn_seq = await self._persist_turns(
+                chat_session, body=body, resp=resp, replaced=replaced
+            )
 
         # Commit AL FINAL, después de route(): persiste la ChatSession + los turnos (y lo
         # que hayan escrito los stores en esta sesión). Si saltara un bug inesperado antes
@@ -345,8 +370,11 @@ class ChatService:
             finish_reason="stop",
         )
         try:
-            await self._drop_last_exchanges(chat_session, body.drop_last_turns)
-            if await self._persist_turns(chat_session, body=body, resp=resp, log=False) is None:
+            replaced = await self._replaced_turns(chat_session, body.drop_last_turns)
+            persisted = await self._persist_turns(
+                chat_session, body=body, resp=resp, replaced=replaced, log=False
+            )
+            if persisted is None:
                 raise _TurnNotPersistedError
             await self._session.commit()
         except Exception:
@@ -384,45 +412,41 @@ class ChatService:
         except Exception as exc:
             logger.warning("usage record failed: %s", type(exc).__name__)
 
-    async def _drop_last_exchanges(self, chat_session: ChatSession, count: int) -> None:
-        """Borra de ``conversation_turns`` los últimos ``count`` intercambios de la sesión.
+    async def _replaced_turns(self, chat_session: ChatSession, count: int) -> ReplacedTurns | None:
+        """El rango de turnos que reemplaza ``drop_last_turns`` en un turno sin historial.
 
-        Un intercambio es un turno del usuario y lo que vino después. Se busca el
-        ``count``-ésimo turno del usuario desde el final y se borra todo desde su ``seq``:
-        con menos intercambios que ``count``, se borran todos. ``count=0`` no toca la
-        base. El filtro lleva la sesión y el usuario del JWT: la sesión ya se resolvió
-        para este usuario (404 si es ajena) y el ``user_id`` es la segunda llave.
-
-        No commitea: va en la transacción del turno, junto con los turnos nuevos. Solo
-        toca ``conversation_turns`` (operativa, no sagrada): la memoria que ya se
-        consolidó de esos turnos queda. Un ``consolidate_turn`` todavía en cola de un
-        turno borrado no encuentra la fila y no escribe nada.
+        Lo usa el turno de crisis, que no carga el historial: lee solo los últimos
+        ``2 * count`` turnos (cada intercambio son dos filas) y los corta igual que
+        ``_load_history``.
         """
         if count <= 0:
-            return
-        user_seqs = (
-            await self._session.scalars(
-                select(ConversationTurn.seq)
-                .where(
-                    ConversationTurn.session_id == chat_session.id,
-                    ConversationTurn.user_id == self._user_id,
-                    ConversationTurn.role == TurnRole.USER,
-                )
-                .order_by(ConversationTurn.seq.desc())
-                .limit(count)
-            )
-        ).all()
-        if not user_seqs:
-            return
-        await self._session.execute(
-            delete(ConversationTurn).where(
-                ConversationTurn.session_id == chat_session.id,
-                ConversationTurn.user_id == self._user_id,
-                ConversationTurn.seq >= min(user_seqs),
-            )
-        )
+            return None
+        turns_store = ConversationTurnStore(self._session, self._user_id)
+        turns = await turns_store.list_recent_for_session(chat_session.id, 2 * count)
+        return split_last_exchanges(turns, count)[1]
 
-    async def _load_history(self, chat_session: ChatSession, *, drop: int = 0) -> list[ChatMessage]:
+    async def _delete_replaced(self, chat_session: ChatSession, replaced: ReplacedTurns) -> None:
+        """Borra de ``conversation_turns`` los turnos de la sesión en el rango ``replaced``.
+
+        Filtra por la sesión y por el usuario del JWT (la sesión ya se resolvió para este
+        usuario: una ajena da 404 antes). No commitea: lo llama ``_persist_turns`` dentro
+        del savepoint del INSERT. El ``DELETE`` vive acá y no en ``ConversationTurnStore``
+        porque ``app/memory/`` entero es ruta de la compuerta de tablas sagradas (el
+        doctor la marca), aunque ``conversation_turns`` sea operativa; mismo criterio que
+        ``app/workflows/_turn_marker.py``.
+        """
+        conditions = [
+            ConversationTurn.user_id == self._user_id,
+            ConversationTurn.session_id == chat_session.id,
+            ConversationTurn.seq < replaced.stop,
+        ]
+        if replaced.start is not None:
+            conditions.append(ConversationTurn.seq >= replaced.start)
+        await self._session.execute(delete(ConversationTurn).where(*conditions))
+
+    async def _load_history(
+        self, chat_session: ChatSession, *, drop: int = 0
+    ) -> tuple[list[ChatMessage], ReplacedTurns | None]:
         """Carga los últimos turnos previos de la sesión como historial para el modelo.
 
         Usa ``ConversationTurnStore.list_recent_for_session`` (acotado a nivel DB):
@@ -442,8 +466,10 @@ class ChatService:
 
         ``drop`` (``drop_last_turns``): el modelo no ve los últimos ``drop``
         intercambios, que este turno reemplaza. Se traen ``2 * drop`` mensajes de más
-        para que la ventana siga teniendo hasta ``_HISTORY_MAX_MESSAGES``. Las filas se
-        borran después, solo si el turno nuevo se guarda (``_drop_last_exchanges``).
+        para que la ventana siga teniendo hasta ``_HISTORY_MAX_MESSAGES``. Devuelve
+        también el rango de ``seq`` reemplazado (``ReplacedTurns``), calculado con estas
+        mismas filas: ``_persist_turns`` borra exactamente ese rango, y solo si el turno
+        nuevo se guarda.
 
         Limitación conocida: los turnos del modelo se re-inyectan como texto plano
         (``content``), SIN ``tool_calls`` (que no se persisten en
@@ -458,11 +484,12 @@ class ChatService:
         turns = await turns_store.list_recent_for_session(
             chat_session.id, _HISTORY_MAX_MESSAGES + 2 * drop
         )
+        kept, replaced = split_last_exchanges(turns, drop)
         messages = [
             ChatMessage(role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"), content=turn.content)
-            for turn in turns
+            for turn in kept[-_HISTORY_MAX_MESSAGES:]
         ]
-        return without_last_exchanges(messages, drop)[-_HISTORY_MAX_MESSAGES:]
+        return messages, replaced
 
     async def _persist_turns(
         self,
@@ -470,6 +497,7 @@ class ChatService:
         *,
         body: ChatHttpRequest,
         resp: ChatResponse,
+        replaced: ReplacedTurns | None = None,
         log: bool = True,
     ) -> int | None:
         """Persiste el turno USER + el del MODELO (cifrados per-user) en la sesión actual.
@@ -495,6 +523,12 @@ class ChatService:
         loguenado SOLO el conteo (regla #4): el turno ya respondió, no devolvemos 500 con
         la respuesta en mano por no poder persistir el transcript.
 
+        ``replaced`` (``drop_last_turns``): se borra ese rango en el MISMO savepoint que
+        el INSERT, así una tentativa que colisiona revierte también el borrado y, si se
+        agotan los intentos, no se pierde ningún intercambio. El ``seq`` nuevo arranca en
+        ``replaced.stop`` como mínimo: un ``seq`` borrado nunca se reusa, porque la
+        consolidación encolada de un turno borrado busca su fila por ``seq``.
+
         Returns:
             El ``seq`` del turno del usuario (el del modelo es ``seq + 1``), o ``None`` si
             no se pudo persistir. La consolidación lo usa para marcar el turno como
@@ -508,6 +542,9 @@ class ChatService:
                 # turno (un IntegrityError sin savepoint aborta toda la transacción en PG).
                 async with self._session.begin_nested():
                     base = await turns_store.next_seq(chat_session.id)
+                    if replaced is not None:
+                        await self._delete_replaced(chat_session, replaced)
+                        base = max(base, replaced.stop)
                     await turns_store.add(
                         ConversationTurnCreate(
                             session_id=chat_session.id,
