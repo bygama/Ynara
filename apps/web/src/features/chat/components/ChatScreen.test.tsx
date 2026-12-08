@@ -234,6 +234,31 @@ describe("ChatScreen — voz", () => {
   });
 });
 
+describe("ChatScreen — la cabecera mientras el turno sigue", () => {
+  it("el orbe no vuelve a latir hasta que terminan de entrar las palabras", async () => {
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(sessionId, "contame algo");
+    const a = store.startAssistantStream(sessionId, q);
+    const { container } = render(<ChatScreen sessionId={sessionId} />);
+    const core = () =>
+      container.querySelector("header")?.querySelector<HTMLElement>(".anim-orb-core");
+
+    // El stream cierra (el hook ya no está en curso) con el texto todavía por entrar.
+    act(() => {
+      store.appendStreamDelta(
+        sessionId,
+        a,
+        "Había una vez un faro en la costa que encendía su luz cada noche para los barcos.",
+      );
+      store.finishAssistantStream(sessionId, a, { finishReason: "stop" });
+    });
+    expect(streamMock.isStreaming).toBe(false);
+    expect(core()?.style.animationPlayState).toBe("paused");
+
+    await waitFor(() => expect(core()?.style.animationPlayState).toBe(""), { timeout: 3000 });
+  });
+});
+
 describe("ChatScreen — acciones del turno", () => {
   beforeEach(() => {
     streamMock.send = vi.fn(

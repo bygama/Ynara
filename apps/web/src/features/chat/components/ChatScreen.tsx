@@ -100,6 +100,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [editRequest, setEditRequest] = useState<EditRequest | null>(null);
+  // La última respuesta sigue entrando (stream abierto o palabras que todavía
+  // aparecen): el orbe de la cabecera no late hasta que termina.
+  const [turnRunning, setTurnRunning] = useState(false);
   const startChat = useStartChat();
   const newChatMode = useNewChatMode();
   const activeMode = useActiveMode();
@@ -401,7 +404,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           scroll anda sobre los márgenes) y cada uno centra su contenido en la
           columna del chat (`--col-chat`). */}
       <div className="flex h-full w-full flex-col">
-        <ChatHeader mode={tint} busy={stream.isStreaming} />
+        <ChatHeader mode={tint} busy={stream.isStreaming || turnRunning} />
         <MessageList
           messages={messages ?? []}
           mode={tint}
@@ -414,6 +417,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           onEdit={(messageId, text) => resendFrom(messageId, text)}
           editRequest={editRequest}
           onModeClick={autoEnabled ? () => setModesOpen(true) : undefined}
+          onTurnRunningChange={setTurnRunning}
         />
         <QuoteAction onQuote={handleQuote} />
         {/* `shrink-0`: el composer guarda su alto desde el primer frame; lo que

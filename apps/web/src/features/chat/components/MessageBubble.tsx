@@ -6,7 +6,7 @@ import {
   chatPausedCopy,
   chatResendRejected,
 } from "@ynara/shared-schemas";
-import type { ClipboardEvent } from "react";
+import { type ClipboardEvent, useEffect } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import { useShowReasoningStore } from "@/stores/showReasoning";
@@ -85,6 +85,11 @@ type Props = {
    * reintento son los de la pregunta (`TurnFailure`).
    */
   failure?: Pick<ChatUiMessage, "errorCode" | "retryAt"> | undefined;
+  /**
+   * Avisa si el turno sigue en curso: el stream abierto o el texto todavía
+   * entrando. Lo usa la cabecera de la pantalla, que no late mientras tanto.
+   */
+  onRunningChange?: ((running: boolean) => void) | undefined;
 };
 
 /**
@@ -123,6 +128,7 @@ export function MessageBubble({
   onModeClick,
   modeQuiet = false,
   failure,
+  onRunningChange,
 }: Props) {
   // Toggle display-only: SOLO decide si se renderiza el colapsable de
   // razonamiento (no controla el thinking del modelo). Se lee acá arriba, antes
@@ -134,10 +140,20 @@ export function MessageBubble({
     message.text,
     message.status === "canceled" || message.status === "error",
   );
+  // El turno sigue hasta que termina de entrar su texto, no hasta que cierra
+  // el stream (las palabras siguen apareciendo después del último token).
+  const running =
+    message.role === "assistant" &&
+    (message.status === "streaming" || pace.shown < message.text.length);
+  useEffect(() => {
+    if (!onRunningChange) return undefined;
+    onRunningChange(running);
+    return () => onRunningChange(false);
+  }, [running, onRunningChange]);
 
   // 409 `session_ended` o `turn_not_replaceable`: se quiso repetir o editar
-  // algo que el backend no deja reemplazar. No es un fallo: la pregunta sigue a la vista, con su texto, y
-  // una línea calma ofrece mandarla como mensaje nuevo (el reintento sale sin
+  // algo que el backend no deja reemplazar. No es un fallo: la pregunta sigue
+  // a la vista, con su texto, y una línea calma ofrece mandarla como mensaje nuevo (el reintento sale sin
   // olvidar turnos, y el backend abre otra sesión).
   if (
     message.status === "error" &&
@@ -223,8 +239,6 @@ export function MessageBubble({
   // final del turno que falló)
   const canceled = message.status === "canceled";
   const failed = message.status === "error";
-  const revealing = pace.shown < message.text.length;
-  const running = message.status === "streaming" || revealing;
   return (
     <div className="group/turn flex justify-start">
       <div className="w-full min-w-0 text-body text-[var(--color-ink)]">
