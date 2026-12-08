@@ -354,18 +354,49 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
       sigue siendo stub `not_wired` (sin backend real). Los modos del alias
       `conversacional` (`tools_enabled=[]`) no exponen ni ejecutan tools.
 - **POST** `/v1/chat/stream` (SSE, `text/event-stream`):
-  - Mismo request. Eventos con nombre, en este orden: `reasoning` `{ delta }` (0..N),
-    `token` `{ delta }` (0..N) y `done` `{ session_id, actions, finish_reason, mode }`
-    (`mode` como en `/v1/chat`);
-    `error` `{ code, message }` corta el stream si algo falla al emitirlo.
-  - `reasoning` es el canal de razonamiento separado del modelo, troceado igual que
-    los `token`. Se emite solo si el proveedor devolvió razonamiento y el turno no
-    degradó (ADR-028 D9: sin cambio de schema). Es display-only: el front decide si
-    lo muestra, no viaja en `/v1/chat` (JSON) y no se guarda en el historial. Que el
-    alias del modo pida no razonar (`conversacional`) no garantiza que no llegue:
-    depende del proveedor y del modelo.
-  - Sin fallback mid-stream (M3); la infra caída se sirve como respuesta
-    degradada (texto degradado por `token` + `done`), no como `error`.
+  - Mismo request. **Streaming real (#598)**: el turno corre mientras el stream está
+    abierto y emite, a medida que pasa, `reasoning` `{ delta }`, `token` `{ delta }` y
+    `step` `{ tool, status }` (0..N cada uno, intercalados), y al final `done`
+    `{ session_id, actions, finish_reason, mode }` (`mode` como en `/v1/chat`). `error` `{ code, message }` (neutro,
+    `code="stream_error"`) cierra el stream si el turno falla después del primer evento.
+  - `token`: el texto a medida que el modelo lo escribe, en todas las vueltas del tool
+    loop. El texto que el modelo escribe antes de llamar una tool («Dale, lo agendo»)
+    también sale, separado del de la vuelta siguiente por `\n\n`. `''.join` de los
+    `token` es el texto que se guarda como turno del modelo (salvo el parcial de un
+    rechazo del proveedor, `content_filter`, que ya se mostró pero no se guarda).
+  - `step`: una tool del registry que arranca (`running`) y termina (`done`, o `error` si
+    devolvió `{ error: … }`). Lleva **solo el nombre** (`calendar.create_event`,
+    `task.create_task`…), nunca los argumentos ni el resultado (regla 4a). Una tool que
+    el modelo inventó no emite `step`. Display-only: los clientes que no lo conocen lo
+    ignoran.
+  - `reasoning` es el canal de razonamiento separado del modelo, emitido a medida que
+    llega (antes del texto de cada vuelta). Solo si el proveedor devolvió razonamiento
+    (ADR-028 D9). Es display-only: el front decide si lo muestra, no viaja en `/v1/chat`
+    (JSON) y no se guarda en el historial. Que el alias del modo pida no razonar
+    (`conversacional`) no garantiza que no llegue: depende del proveedor y del modelo.
+  - **Status HTTP antes del stream**: el endpoint espera el primer evento antes de
+    responder, así que 401/422/429/404/409 y el 500 de `ModelNotServedError` siguen
+    saliendo como status HTTP, sin bytes SSE. El turno de crisis no emite nada en vivo:
+    se re-emite entero (`token` troceados + `done`).
+  - **Commit antes del `done`**: el turno (sesión, turnos, escrituras de tools y uso)
+    commitea entero al final, como en `/v1/chat`, y recién después sale el `done`. Si
+    algo falla después del primer evento (el commit, un bug), el stream cierra con
+    `error`, sin `done`, y no se guarda nada del turno.
+  - **Corte del cliente**: si el cliente cierra la conexión o cancela a mitad del
+    stream, el turno **termina igual y se guarda** (los dos turnos y lo que hicieron las
+    tools), como cuando el stream era cosmético. El proveedor termina su respuesta y se
+    cobra.
+  - **Respaldo**: cada llamada al modelo va por `ResilientClient.stream`: pasa al
+    proveedor siguiente si el primero falla antes del primer chunk, pero no reintenta el
+    mismo ni espera un `Retry-After` (a diferencia de `complete`). Un corte a mitad del
+    stream degrada el turno: el fallback sale como un tramo más de `token` y el `done`
+    trae `finish_reason="degraded"` (el cliente descarta el texto).
+  - **Uso de tokens**: el uso de cada llamada sale del stream. Un proveedor compatible
+    con OpenAI sin `stream_usage` en `LLM_PROVIDERS` no lo informa y cada llamada se
+    cobra al tope diario como uso desconocido (ver abajo).
+  - **Interruptor**: `CHAT_STREAM_LIVE=false` vuelve al stream cosmético de ADR-024
+    (corre el turno entero con `complete` y re-trocea el texto, sin `step`). Default
+    `true`.
 - **`finish_reason="degraded"` = IA no disponible (ADR-027).** Cuando el LLM está
   caído/apagado, `ResilientClient` absorbe el `LlmUnavailableError`/`LlmTimeoutError`
   y **ambos** endpoints devuelven **200** (NO 500) con `finish_reason="degraded"` +
