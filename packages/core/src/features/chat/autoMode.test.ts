@@ -48,6 +48,18 @@ describe("modo automático en el store", () => {
     expect(store.getState().sessions[id]).toMatchObject({ mode: "bienestar", requestMode: "auto" });
   });
 
+  it("la marca de automática sale del pedido, no de lo elegido mientras llegaba", () => {
+    const id = store.getState().createSession("vida", { auto: true });
+    const s = store.getState();
+    const userId = s.appendUserMessage(id, "hola");
+    const assistantId = s.startAssistantStream(id, userId);
+    // Mientras llega la respuesta, la persona elige Estudio para lo que sigue.
+    s.setSessionMode(id, "estudio");
+    s.finishAssistantStream(id, assistantId, { finishReason: "stop", mode: "vida", auto: true });
+    const answer = store.getState().messages[id]?.find((m) => m.id === assistantId);
+    expect(answer).toMatchObject({ mode: "vida", auto: true });
+  });
+
   it("en un modo elegido la respuesta guarda su modo, sin marcarse automática", () => {
     const id = store.getState().createSession("estudio");
     const answer = streamTurn(store, id, "estudio");
