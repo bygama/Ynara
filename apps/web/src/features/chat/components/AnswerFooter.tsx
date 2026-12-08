@@ -2,7 +2,9 @@
 
 import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
+import type { RepeatVariant } from "../repeatVariants";
 import { COPY_LABEL, useCopy } from "../useCopy";
+import { RepeatMenu } from "./RepeatMenu";
 import { QUIET_UNTIL_TURN, SHOWN_ON_TOUCH, TEXT_ACTION } from "./textAction";
 
 type Props = {
@@ -22,10 +24,11 @@ type Props = {
   /** Es la última respuesta: sus botones se ven siempre; los de las viejas, al pasar o enfocar. */
   latest: boolean;
   /**
-   * Vuelve a preguntar lo mismo y reemplaza esta respuesta. Solo lo recibe la
-   * última, cerrada entera; sin esto no hay «Repetir».
+   * Vuelve a preguntar lo mismo y reemplaza esta respuesta; con una variante,
+   * «Más corta» o «Más detallada». Solo lo recibe la última, cerrada entera;
+   * sin esto no hay «Repetir».
    */
-  onRegenerate?: (() => void) | undefined;
+  onRegenerate?: ((variant?: RepeatVariant) => void) | undefined;
   /** Pide que siga desde donde cortó. Solo lo recibe la última, cortada por largo o detenida. */
   onContinue?: (() => void) | undefined;
   /** Hay otro envío o una toma de voz en curso: repetir o seguir ahora la pisaría. */
@@ -47,9 +50,9 @@ type Props = {
 /**
  * El pie de una respuesta: una fila callada, siempre de una línea (entra a
  * 320 px). «Copiar» en todas; en la última, «Repetir» (la misma pregunta otra
- * vez, en el mismo modo) o, si el modelo la cortó por largo, «Respuesta
- * cortada» con «Seguir»; si la detuvo la persona, «Respuesta detenida» con
- * «Seguir». Leer en voz alta llega
+ * vez, en el mismo modo; su chevron ofrece «Más corta» y «Más detallada») o,
+ * si el modelo la cortó por largo, «Respuesta cortada» con «Seguir»; si la
+ * detuvo la persona, «Respuesta detenida» con «Seguir». Leer en voz alta llega
  * cuando la voz pueda leer cualquier respuesta, no solo la del turno hablado.
  * Mientras el turno llega, la fila ya ocupa su alto, invisible e inerte: al
  * cerrar el stream no empuja nada. En las respuestas viejas los botones no se
@@ -115,14 +118,17 @@ export function AnswerFooter({
         </button>
       </span>
       {onRegenerate ? (
-        <button
-          type="button"
-          onClick={onRegenerate}
-          disabled={actionsDisabled}
-          className={TEXT_ACTION}
-        >
-          Repetir
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => onRegenerate()}
+            disabled={actionsDisabled}
+            className={TEXT_ACTION}
+          >
+            Repetir
+          </button>
+          <RepeatMenu onPick={onRegenerate} disabled={actionsDisabled} />
+        </>
       ) : null}
       {canceled || cut ? (
         <>

@@ -292,6 +292,51 @@ describe("ChatScreen — acciones del turno", () => {
     );
   });
 
+  it("«Más corta» pregunta lo mismo con una instrucción que no aparece como palabras de la persona", async () => {
+    const user = userEvent.setup();
+    const { q1 } = seed();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Repetir de otra forma" }));
+    const shorter = screen.getByRole("menuitem", { name: "Más corta" });
+    expect(shorter).toHaveFocus();
+    await user.click(shorter);
+
+    expect(texts()).toEqual(["¿qué hago hoy?"]);
+    expect(screen.queryByText(/Respondé más corto/)).toBeNull();
+    expect(streamMock.send).toHaveBeenCalledWith(
+      {
+        text: "¿qué hago hoy?\n\nRespondé más corto: lo esencial, en pocas líneas.",
+        mode: "vida",
+        session_id: null,
+      },
+      q1,
+    );
+
+    // Si falla, reintentar manda la variante, no la pregunta pelada.
+    act(() => useChatStore.getState().setMessageStatus(sessionId, q1, "error"));
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: expect.stringContaining("Respondé más corto") }),
+      q1,
+    );
+  });
+
+  it("el menú de «Repetir» se cierra con Escape y devuelve el foco al chevron", async () => {
+    const user = userEvent.setup();
+    seed();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    const chevron = screen.getByRole("button", { name: "Repetir de otra forma" });
+    await user.click(chevron);
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Más detallada" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(chevron).toHaveFocus();
+    expect(streamMock.send).not.toHaveBeenCalled();
+  });
+
   it("«Seguir» manda un turno nuevo que pide seguir la respuesta cortada", () => {
     seed("length");
     render(<ChatScreen sessionId={sessionId} />);

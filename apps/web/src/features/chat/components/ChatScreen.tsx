@@ -10,6 +10,7 @@ import { VoiceError } from "@/lib/voice";
 import { useAutoModeEnabled, useNewChatMode } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { withQuote } from "../quote";
+import { type RepeatVariant, variantRequest } from "../repeatVariants";
 import { spokenReply } from "../spokenReply";
 import { type ChatUiMessage, useChatStore } from "../store";
 import { resendPlan } from "../turnsToDrop";
@@ -233,11 +234,13 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * (409 `session_ended`: la sesión ya cerró; 409 `turn_not_replaceable`: ese
    * intercambio no se puede cambiar), vuelve entero y la pregunta queda al
    * final para mandarla como mensaje nuevo, sin abrir otra sesión a escondidas.
+   * `shown`: lo que muestra la burbuja, si `text` (lo que va al modelo) suma
+   * una instrucción que no se ve (una variante de «Repetir»).
    */
   const sendTurn = (
     text: string,
     messageId: string,
-    opts: { mode?: Mode; drop?: number; previous?: ChatUiMessage[] } = {},
+    opts: { mode?: Mode; drop?: number; previous?: ChatUiMessage[]; shown?: string } = {},
   ) => {
     const target = turnTarget(opts.mode);
     const drop = opts.drop ?? 0;
@@ -252,7 +255,12 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
         .messages[sessionId]?.find((m) => m.id === messageId);
       const code = sentMessage?.errorCode;
       if (opts.previous && code !== undefined && chatResendRejected(code)) {
-        undoRewind(sessionId, opts.previous, text, code);
+        // Lo que se ve vuelve como mensaje nuevo; lo que se pidió, aparte.
+        if (opts.shown === undefined) {
+          undoRewind(sessionId, opts.previous, text, code);
+        } else {
+          undoRewind(sessionId, opts.previous, opts.shown, code, text);
+        }
       }
     });
   };
@@ -282,8 +290,11 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * turnos quedaron en más de una sesión del backend (una edición que cruza un
    * cambio de modo), olvidar en una sola contaría mal: la pregunta editada sale
    * como mensaje nuevo, al final, y el hilo queda como estaba.
+   *
+   * `variant`: «Más corta» o «Más detallada». La burbuja sigue diciendo la
+   * pregunta; al modelo le llega con una línea de instrucción aparte.
    */
-  const resendFrom = (messageId: string, text?: string) => {
+  const resendFrom = (messageId: string, text?: string, variant?: RepeatVariant) => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
     const list = messages ?? [];
@@ -291,25 +302,39 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     const plan = resendPlan(list, messageId, backendId);
     if (plan.kind === "append") {
       const question = text ?? list.find((m) => m.id === messageId)?.text;
-      if (question) sendTurn(question, appendUserMessage(sessionId, question));
+      if (!question) return;
+      const request = variant ? variantRequest(question, variant) : undefined;
+      sendTurn(request ?? question, appendUserMessage(sessionId, question, request), {
+        ...(request !== undefined ? { shown: question } : {}),
+      });
       return;
     }
     const mode = plan.mode ?? session.mode;
     // Olvidar solo en la sesión que tiene esos turnos: si el turno sale sin
     // `session_id` (otro modo que el de la sesión), no hay nada que olvidar ahí.
     const sameSession = backendId !== null && turnTarget(mode).session_id === backendId;
-    const sent = rewindToUserMessage(sessionId, messageId, text);
+    const shown = text ?? list.find((m) => m.id === messageId)?.text;
+    const request = variant && shown !== undefined ? variantRequest(shown, variant) : undefined;
+    const sent = rewindToUserMessage(sessionId, messageId, text, request);
     if (sent !== null) {
-      sendTurn(sent, messageId, { mode, drop: sameSession ? plan.drop : 0, previous: list });
+      sendTurn(request ?? sent, messageId, {
+        mode,
+        drop: sameSession ? plan.drop : 0,
+        previous: list,
+        ...(request !== undefined ? { shown: sent } : {}),
+      });
     }
   };
 
-  /** «Repetir»: la pregunta de la última respuesta, otra vez, en el mismo modo. */
-  const handleRegenerate = () => {
+  /**
+   * «Repetir»: la pregunta de la última respuesta, otra vez, en el mismo modo;
+   * con una variante, «Más corta» o «Más detallada».
+   */
+  const handleRegenerate = (variant?: RepeatVariant) => {
     const list = messages ?? [];
     if (list.at(-1)?.role !== "assistant") return;
     const question = list.findLast((m) => m.role === "user");
-    if (question) resendFrom(question.id);
+    if (question) resendFrom(question.id, undefined, variant);
   };
 
   /**
@@ -382,11 +407,11 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       backendId !== null &&
       turnTarget().session_id === backendId;
     setMessageStatus(sessionId, messageId, "sending");
-    sendTurn(
-      msg.text,
-      messageId,
-      replace ? { drop: 1, previous: list.filter((m) => m.id !== messageId) } : {},
-    );
+    // Una variante de «Repetir» se reintenta con su instrucción.
+    sendTurn(msg.requestText ?? msg.text, messageId, {
+      ...(replace ? { drop: 1, previous: list.filter((m) => m.id !== messageId) } : {}),
+      ...(msg.requestText !== undefined ? { shown: msg.text } : {}),
+    });
   };
 
   // `h-full`: calza exacto en el área de contenido del shell (que es de
