@@ -56,6 +56,12 @@
 > En las tres superficies el `user_id` nunca viaja como argumento (el store ya lo tiene;
 > `extra='forbid'` lo impide), igual que la memoria.
 >
+> **Huso.** Los registries reales reciben el huso IANA del usuario (`tz`; en el chat,
+> `users.time_zone`, el mismo del preámbulo de fecha/hora; en la pasada async, el de la
+> app). Una fecha de los args sin offset (`2026-12-09T10:00:00`) se toma como hora local de
+> ese huso (`IsoDatetime` + `tz_context`); una con offset no se toca. Sin esto, el driver
+> de Postgres la guardaba en el huso del servidor.
+>
 > Las clases reales son `AgentCreateEventTool` / `AgentListEventsTool` /
 > `AgentCreateTaskTool` / `AgentListTasksTool` / `AgentSetReminderTool` /
 > `AgentListRemindersTool` (stateful); los stubs `CreateEventTool` / `ListEventsTool` /
@@ -258,9 +264,10 @@
 Playbook detallado: `.claude/skills/add-llm-tool/SKILL.md`. En resumen, una
 tool de agente **con efecto real en el chat de producción**:
 
-1. Schema Pydantic de args en `app/llm/tools/<namespace>.py` (fechas con `IsoDatetime`).
+1. Schema Pydantic de args en `app/llm/tools/<namespace>.py` (fechas con `IsoDatetime`,
+   validadas con `model_validate(arguments, context=tz_context(self._tz))`).
 2. Clase `Tool` con `execute` que devuelve el resultado o `tool_error(...)` — nunca `raise`.
-3. Store de dominio + builder `<namespace>_registry(store)`.
+3. Store de dominio + builder `<namespace>_registry(store, *, tz)`.
 4. **Registrar el `namespace → builder` en `_AGENT_TOOL_BUILDERS`** de
    `app/llm/tools/agent_registry.py` (la vía de PRODUCCIÓN, ADR-022: la consume
    `build_chat_tool_registry`). **NO** `default_registry()` (son solo los stubs `not_wired`
