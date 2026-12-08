@@ -4,8 +4,9 @@
 
 Propuesto
 
-Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4, D7 y D8. D1, D3,
-D5 y D6 de ADR-030 siguen como están y sin implementar.
+Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4 y D7. D8 sigue
+como está: el clasificador va detrás de una opción apagada por defecto (D7 de este ADR).
+D1, D3, D5 y D6 de ADR-030 siguen como están y sin implementar.
 
 ## Fecha
 
@@ -19,8 +20,9 @@ respondió, que la persona puede cambiar. Elegir a mano tiene que seguir funcion
 
 ADR-030 ya decidió que el modo lo propone un clasificador corto con el alias
 `conversacional`, pero con reglas que esta decisión cambia: el clasificador solo sugiere
-cuando duda, nunca entra ni sale de Bienestar solo, una crisis se queda en el modo vigente,
-el modo viaja antes del primer evento del stream y todo va detrás de una opción apagada.
+cuando duda, nunca entra ni sale de Bienestar solo, una crisis se queda en el modo vigente
+y el modo viaja antes del primer evento del stream. También pone todo detrás de una opción
+apagada hasta medirlo (D8), y eso se mantiene.
 Además, su D1 (una conversación que mezcla modos) pide migraciones sobre
 `conversation_turns` y la memoria semántica (D6) que no están hechas.
 
@@ -111,9 +113,30 @@ migraciones y su aprobación.
 El clasificador loguea solo el modo elegido, si cayó al respaldo y por qué (enum) y la
 latencia. Nunca el texto (regla 4a).
 
-Cada mensaje `auto` sin señal de crisis suma una llamada corta al alias
-`conversacional`: unos cientos de tokens de entrada (el prompt fijo más el mensaje) y
+Con el clasificador prendido (D7), cada mensaje `auto` sin señal de crisis suma una
+llamada corta al alias `conversacional`: unos cientos de tokens de entrada (el prompt fijo más el mensaje) y
 menos de 16 de salida, y hasta 3 s antes de empezar a responder.
+
+### D7 — El clasificador va detrás de una opción apagada
+
+Como pide ADR-030 D8, el clasificador entra detrás de `MODE_CLASSIFIER_ENABLED`, apagada
+por defecto:
+
+- **Apagada**, no se clasifica nada ni se llama al modelo para elegir: un pedido `auto`
+  responde con el modo de la sesión del `session_id` (aunque esté cerrada o vencida: el
+  turno abre otra en ese modo) o, sin sesión, con Vida (D4). La respuesta dice cuál en
+  `mode`. Un pedido `auto` sigue siendo válido: un cliente que lo manda no se rompe.
+- **La crisis no depende de la opción.** `detect_crisis` es por patrones, determinista y
+  sin costo; no es el clasificador. Con señal, un pedido `auto` va a Bienestar (D3) con la
+  opción prendida o apagada, y los turnos siguientes con ese `session_id` siguen en
+  Bienestar porque es el modo de su sesión. Apagarla no le quita a una persona en crisis
+  el modo que le corresponde.
+- **Prendida**, rige D2: clasifica cada mensaje `auto` sin señal de crisis.
+- `GET /v1/modes` dice si está prendida (`auto_mode_enabled`), para que el cliente
+  ofrezca «Automático» solo entonces.
+- **Activarla** es un cambio de configuración de producción, después de medir la suite
+  de enrutamiento de `apps/backend/evals/` contra cada proveedor (ADR-030 D8), y lo
+  decide quien responde por el producto.
 
 ## Relación con ADR-030
 
@@ -122,13 +145,14 @@ menos de 16 de salida, y hasta 3 s antes de empezar a responder.
 - **D4:** el modo viaja en el `done`, no antes del primer evento de contenido. El stream
   ya se emite con el turno completo (ADR-024) y el chip va debajo de la respuesta.
 - **D7:** con `auto`, una crisis va a Bienestar (D3 de este ADR).
-- **D8:** no hay opción de configuración: el interruptor es el `auto` del pedido. Rige
-  igual que el set de evaluación del enrutamiento falta y que, hasta cerrar las compuertas
-  de ADR-028, el clasificador solo ve datos sintéticos.
+- **D8:** sigue como está. La opción (D7 de este ADR) apaga el clasificador; la
+  detección de crisis por patrones no depende de ella. Hasta cerrar las compuertas de
+  ADR-028, el clasificador solo ve datos sintéticos.
 
 ## Consecuencias positivas
 
-- La persona escribe sin elegir modo, y puede corregirlo.
+- Con la opción prendida, la persona escribe sin elegir modo, y puede corregirlo.
+- El código y el contrato llegan antes que la medición: prenderlo es solo config.
 - Elegir a mano y los clientes que no mandan `auto` no cambian.
 - Sin migraciones: la marca de sensible y el resumen siguen dependiendo del modo de la
   sesión.
@@ -142,4 +166,7 @@ menos de 16 de salida, y hasta 3 s antes de empezar a responder.
   persona no pidió.
 - Un modelo que razona aunque se le pida que no puede gastar los 16 tokens pensando: cae
   al respaldo. Hay que medirlo con el proveedor real.
-- Sin set de evaluación del enrutamiento, la calidad del clasificador no está medida.
+- Hasta correr la suite de enrutamiento contra los proveedores, la calidad del
+  clasificador no está medida, y la opción sigue apagada.
+- Con la opción apagada, `auto` no cambia de modo salvo por una crisis: el cliente
+  no lo ofrece.
