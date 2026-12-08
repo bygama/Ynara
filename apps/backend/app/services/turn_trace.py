@@ -25,6 +25,7 @@ from typing import Any
 from uuid import UUID
 
 from app.llm.usage import UsageTally
+from app.services.turn_actions import known_tool_name
 from app.services.usage import tally_cost_micros
 
 logger = logging.getLogger(__name__)
@@ -60,10 +61,10 @@ def _tools(actions: Sequence[Mapping[str, object]], tool_ms: Sequence[int]) -> l
     timed = len(tool_ms) == len(actions)
     tools: list[dict[str, object]] = []
     for index, action in enumerate(actions):
-        name = action.get("name")
         tools.append(
             {
-                "name": name[:_CODE_MAX] if isinstance(name, str) else None,
+                # Un nombre que ningún registry conoce es texto del modelo (regla #4a).
+                "name": known_tool_name(action.get("name"), action.get("result")),
                 "status": _tool_status(action.get("result")),
                 "ms": tool_ms[index] if timed else None,
             }
