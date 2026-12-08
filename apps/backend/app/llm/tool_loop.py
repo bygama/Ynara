@@ -51,9 +51,9 @@ _TOOL_CALL_LIMIT_REASON = "tool_call_limit"
 # mensajes del LLM. Defensa en profundidad sobre el cap por-tool (las list tools ya acotan
 # filas con ``AGENT_LIST_RESULT_LIMIT``): cualquier resultado anormalmente grande (una tool
 # futura sin cap, o un dict patologico) NO inunda el context window. Si se excede, el
-# resultado real se reemplaza por un ``tool_error`` estructurado (el modelo ve "el resultado
-# era demasiado grande", no el payload). El cap es generoso (32KB) para no truncar listas
-# legitimas dentro del ``AGENT_LIST_RESULT_LIMIT``.
+# resultado recorta sus listas del primer nivel y dice cuanto omitio (ADR-039 D4); solo si no
+# tiene listas o no alcanza se reemplaza por un ``tool_error`` estructurado. El cap es
+# generoso (32KB) para no truncar listas legitimas dentro del ``AGENT_LIST_RESULT_LIMIT``.
 TOOL_RESULT_MAX_BYTES: int = 32_768
 
 # El modelo rechazo responder (``refusal`` de la Messages API, ADR-031 D7). Corta la
@@ -178,19 +178,58 @@ async def _run_call(
     return result
 
 
+def _fits(result: dict[str, object]) -> bool:
+    """``True`` si el JSON de ``result`` entra en ``TOOL_RESULT_MAX_BYTES``."""
+    return len(json.dumps(result, ensure_ascii=False).encode("utf-8")) <= TOOL_RESULT_MAX_BYTES
+
+
+def _trim_lists(result: dict[str, object]) -> dict[str, object] | None:
+    """El resultado con sus listas recortadas hasta entrar en el tope, o ``None``.
+
+    Recorta las listas del primer nivel, de la más larga a la más corta: de cada una deja
+    los primeros elementos que entran y suma ``truncated`` con cuántos mostró y cuántos
+    omitió, para que el modelo sepa que no vio todo (ADR-039 D4). Los demás campos quedan
+    igual. ``None`` si no hay listas o si ni vaciándolas entra.
+    """
+    lists = {k: v for k, v in result.items() if isinstance(v, list) and v}
+    trimmed = dict(result)
+    truncated: dict[str, dict[str, int]] = {}
+    for key in sorted(lists, key=lambda k: len(lists[k]), reverse=True):
+        items = lists[key]
+
+        def with_rows(count: int, key: str = key, items: list[object] = items) -> dict[str, object]:
+            omitted = {key: {"shown": count, "omitted": len(items) - count}}
+            return {**trimmed, key: items[:count], "truncated": {**truncated, **omitted}}
+
+        # Búsqueda binaria de la mayor cantidad de filas que entra (cuantas más, más pesa).
+        low, high, best = 0, len(items) - 1, -1
+        while low <= high:
+            middle = (low + high) // 2
+            if _fits(with_rows(middle)):
+                best, low = middle, middle + 1
+            else:
+                high = middle - 1
+        if best >= 0:
+            return with_rows(best)
+        trimmed[key] = []
+        truncated[key] = {"shown": 0, "omitted": len(items)}
+    return None
+
+
 def _tool_message(call: ToolCall, result: dict[str, object]) -> ChatMessage:
     """El ``ChatMessage(role='tool')`` que se inyecta al historial para ``call``.
 
-    Aplica el tope de bytes (un resultado demasiado grande se reemplaza por un
-    ``tool_error``) y marca ``is_error`` si lo que se inyecta tiene la forma de
-    ``tool_error`` (ADR-031 D5): el cliente de Anthropic lo manda como un
-    ``tool_result`` con ``is_error``.
+    Aplica el tope de bytes: un resultado demasiado grande recorta sus listas
+    (``_trim_lists``) y, si no alcanza, se reemplaza por un ``tool_error`` (ADR-039 D4).
+    Marca ``is_error`` si lo que se inyecta tiene la forma de ``tool_error`` (ADR-031 D5):
+    el cliente de Anthropic lo manda como un ``tool_result`` con ``is_error``.
     """
     injected = result
+    if not _fits(injected):
+        injected = _trim_lists(result) or tool_error(
+            "result_too_large", f"resultado de {call.name} demasiado grande"
+        )
     content = json.dumps(injected, ensure_ascii=False)
-    if len(content.encode("utf-8")) > TOOL_RESULT_MAX_BYTES:
-        injected = tool_error("result_too_large", f"resultado de {call.name} demasiado grande")
-        content = json.dumps(injected, ensure_ascii=False)
     return ChatMessage(
         role="tool",
         tool_call_id=call.id,
