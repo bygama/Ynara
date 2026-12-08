@@ -53,6 +53,13 @@ PROCEDURAL_LIMIT: int = 10
 # Tokens reservados para la completion del modelo (no disponibles para contexto).
 COMPLETION_RESERVE_TOKENS: int = 512
 
+# Tope fijo del bloque de memoria, en tokens (estimados con ``estimate_tokens``). Sin él, el
+# presupuesto crecería con ``context_tokens``: agrandar la ventana del alias no tiene que
+# agrandar lo que va de memoria en cada mensaje. Es lo que le quedaba a ``conversacional``
+# con 8192 (8192 - ~1.750 del prompt - 512). Las cantidades por capa (5 + 3 + 10 entradas)
+# ya lo acotan en la práctica; el tope lo garantiza.
+MEMORY_BLOCK_MAX_TOKENS: int = 6000
+
 # Bloque del historial, en intercambios (pregunta + respuesta). El historial se recorta y
 # se carga de a bloques enteros, nunca de a un mensaje: así su comienzo queda fijo durante
 # varios turnos y el prefijo que el proveedor guarda en la caché (tools + prompt del modo +
@@ -102,10 +109,11 @@ def context_budget(*, context_tokens: int, system_prompt: str) -> int:
         system_prompt: System prompt base del modo (antes de inyectar memoria).
 
     Returns:
-        Presupuesto en tokens (>= 0) para el bloque de contexto de memoria.
+        Presupuesto en tokens (>= 0, <= ``MEMORY_BLOCK_MAX_TOKENS``) para el bloque de
+        contexto de memoria.
     """
     reserved = estimate_tokens(system_prompt) + COMPLETION_RESERVE_TOKENS
-    return max(0, context_tokens - reserved)
+    return min(MEMORY_BLOCK_MAX_TOKENS, max(0, context_tokens - reserved))
 
 
 def trim_history_to_budget(
