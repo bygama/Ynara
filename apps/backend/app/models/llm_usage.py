@@ -11,6 +11,12 @@ editable dejaría correr el corte del tope). ``unknown_calls`` cuenta las llamad
 respondieron sin informar el uso: están en ``calls`` pero no suman tokens (desconocido,
 no cero).
 
+``cache_read_tokens`` / ``cache_write_tokens`` desglosan la parte de ``prompt_tokens`` que
+se leyó o se escribió en la caché del proveedor. ``cost_micros`` es el costo estimado en
+micro-USD con el precio del modelo al momento de sumar (``app/llm/pricing.py``); 0 para un
+modelo sin precio, cuyo uso cuenta en tokens. Además de los turnos de chat, suman acá el
+clasificador del modo, la consolidación de memoria y la pasada del agente.
+
 Privacidad (regla #4): solo contadores y el id del modelo, nunca texto.
 """
 
@@ -40,6 +46,9 @@ class LlmUsageDaily(TimestampMixin, Base):
         CheckConstraint("completion_tokens >= 0", name="completion_tokens_non_negative"),
         CheckConstraint("calls >= 0", name="calls_non_negative"),
         CheckConstraint("unknown_calls >= 0", name="unknown_calls_non_negative"),
+        CheckConstraint("cache_read_tokens >= 0", name="cache_read_tokens_non_negative"),
+        CheckConstraint("cache_write_tokens >= 0", name="cache_write_tokens_non_negative"),
+        CheckConstraint("cost_micros >= 0", name="cost_micros_non_negative"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -58,4 +67,13 @@ class LlmUsageDaily(TimestampMixin, Base):
     calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     unknown_calls: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
+    )
+    cache_read_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    cache_write_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    cost_micros: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
     )
