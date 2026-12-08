@@ -55,18 +55,30 @@ type Props = {
   steps?: readonly TurnStep[] | undefined;
   /** Cuánto trabajó sin escribir, en ms (persistido; se suma al cerrar el stream). */
   workMs?: number | undefined;
+  /**
+   * La respuesta terminó en error: lo que hizo no se cuenta en la línea (no se
+   * sabe si quedó hecho); se despliega igual.
+   */
+  failed?: boolean;
 };
 
 /**
  * La línea del registro, o `null` si el turno no trabajó (una respuesta
- * directa no dice nada): «Pensó 2,4 s · Agendó 1».
+ * directa no dice nada): «Pensó 2,4 s · Agendó 1». En una respuesta que
+ * falló no hay cuentas: solo el tiempo, o «Lo que hizo» para desplegar.
  */
 export function recordText(
   workMs: number,
   steps: readonly TurnStep[],
   hasReasoning: boolean,
+  failed = false,
 ): string | null {
   const parts = workMs >= RECORD_MIN_WORK_MS ? [`Pensó ${recordSeconds(workMs)}`] : [];
+  if (failed) {
+    if (parts.length > 0) return parts.join(" · ");
+    if (steps.length > 0) return "Lo que hizo";
+    return hasReasoning ? "Cómo lo pensé" : null;
+  }
   parts.push(...stepsSummary(steps));
   if (parts.length > 0) return parts.join(" · ");
   // Solo miró (o corrió algo fuera del catálogo): un paso se nombra, varios se cuentan.
@@ -138,7 +150,15 @@ function useStepHeld(activity: TurnActivity): boolean {
   return activity.kind === "step" && (until === null || (expired !== until && Date.now() < until));
 }
 
-export function TurnHead({ modeId, running, activity, reasoning, steps = [], workMs = 0 }: Props) {
+export function TurnHead({
+  modeId,
+  running,
+  activity,
+  reasoning,
+  steps = [],
+  workMs = 0,
+  failed = false,
+}: Props) {
   // El turno se vio empezar: solo esa cabecera dice lo que pasa en vivo. Un
   // turno que se dibuja ya terminado (el historial) solo puede tener registro.
   const [live] = useState(running);
@@ -152,7 +172,7 @@ export function TurnHead({ modeId, running, activity, reasoning, steps = [], wor
   const regionId = useId();
   const [open, setOpen] = useState(false);
   const hasReasoning = reasoning !== null && reasoning.length > 0;
-  const record = running ? null : recordText(workMs, steps, hasReasoning);
+  const record = running ? null : recordText(workMs, steps, hasReasoning, failed);
   const unfolds = !running && (steps.length > 0 || hasReasoning);
 
   let said: Said | null = null;
