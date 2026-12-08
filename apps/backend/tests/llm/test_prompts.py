@@ -249,3 +249,12 @@ def test_load_prompt_is_cached() -> None:
     first = load_prompt(Mode.VIDA)
     second = load_prompt(Mode.VIDA)
     assert first is second
+
+
+def test_productividad_guards_edits_and_deletes() -> None:
+    # Las tools que editan y borran reciben un id: se lista antes, se pregunta entre
+    # varias coincidencias, se confirma un borrado no unívoco y no se miente un éxito.
+    assert "Nunca inventes un id" in PRODUCTIVIDAD_PROMPT
+    assert "más de una coincidencia posible, preguntá cuál" in PRODUCTIVIDAD_PROMPT
+    assert "confirmá con el\n  usuario" in PRODUCTIVIDAD_PROMPT
+    assert "solo si la tool devolvió éxito" in PRODUCTIVIDAD_PROMPT
