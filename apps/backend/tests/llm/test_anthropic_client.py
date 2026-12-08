@@ -296,12 +296,10 @@ async def test_a_flagged_user_message_becomes_a_text_block_with_the_breakpoint()
     }
 
 
-async def test_with_tools_the_tail_is_cached_for_the_next_iteration() -> None:
-    """En la vuelta con tools, la llamada siguiente lee todo lo anterior de la caché."""
+async def test_the_first_call_with_tools_does_not_write_the_tail() -> None:
+    """Un turno que responde sin tools no paga una escritura que nadie lee (ADR-039 D2)."""
     request, _ = await _send(tools=[_SPEC])
-    assert _payload(request)["messages"] == [
-        {"role": "user", "content": [{"type": "text", "text": "hola", "cache_control": _EPHEMERAL}]}
-    ]
+    assert _payload(request)["messages"] == [{"role": "user", "content": "hola"}]
 
 
 async def test_the_tail_breakpoint_goes_on_the_last_tool_result() -> None:
@@ -334,13 +332,17 @@ async def test_never_more_than_four_breakpoints() -> None:
             for role in ("user", "assistant")
         ],
         ChatMessage(role="user", content="nuevo"),
+        _assistant("claude"),
+        ChatMessage(role="tool", content='{"status": "ok"}', tool_call_id="toolu_1"),
     ]
     request, _ = await _send(messages=messages, tools=[_SPEC])
     payload = _payload(request)
     assert _breakpoints(payload) == 4
     assert payload["system"][0]["cache_control"] == _EPHEMERAL
     sent = payload["messages"]
-    assert [m["content"][-1].get("cache_control") for m in sent[-3:]] == [_EPHEMERAL] * 3
+    # Las dos marcas más recientes del llamador y el final de la vuelta.
+    assert [m["content"][-1].get("cache_control") for m in sent[4:6]] == [_EPHEMERAL] * 2
+    assert sent[-1]["content"][-1]["cache_control"] == _EPHEMERAL
     assert sent[0]["content"] == "user 0"
 
 
@@ -719,8 +721,9 @@ async def test_tool_loop_history_is_append_only_between_calls() -> None:
 
     assert result.text == "Listo, quedó agendado."
     one, two = (_payload(request) for request in captured)
-    # Cada llamada corta al final: la siguiente lee de la caché todo lo que repite.
-    assert one["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+    # La primera llamada no escribe su final (puede no haber otra); desde la segunda,
+    # cada una corta en el resultado de la tool para la que siga.
+    assert one["messages"][-1]["content"] == "Fecha y hora actual: ...\n\nagendame el dentista"
     assert two["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
     assert one["system"] == two["system"]
     assert one["tools"] == two["tools"]
