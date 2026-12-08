@@ -123,9 +123,15 @@ def _turn_llm(answer: str) -> FakeLlmClient:
     return llm
 
 
+def _model_calls(llm: FakeLlmClient) -> list[dict[str, object]]:
+    """Las llamadas al modelo: por ``complete`` en ``/chat`` y por ``stream`` en
+    ``/chat/stream`` (streaming real, #598)."""
+    return [*llm.complete_calls, *llm.stream_calls]
+
+
 def _seen_history(llm: FakeLlmClient) -> list[str]:
     """Los mensajes user/assistant que vio el modelo (sin los system)."""
-    messages = llm.complete_calls[0]["messages"]
+    messages = _model_calls(llm)[0]["messages"]
     assert isinstance(messages, list)
     return [m.content for m in messages if m.role in ("user", "assistant")]
 
@@ -326,7 +332,7 @@ async def test_crisis_turn_also_replaces(db_session: AsyncSession) -> None:
 
         assert resp.status_code == 200
         assert resp.json()["text"] == CRISIS_RESPONSE
-        assert llm.complete_calls == []
+        assert _model_calls(llm) == []
         contents = await _contents(db_session, user.id, sid)
         assert contents[:2] == ["q1", "r1"]
         assert contents[2:] == ["no doy más, quiero matarme", CRISIS_RESPONSE]
@@ -352,7 +358,7 @@ async def test_never_touches_someone_elses_session(db_session: AsyncSession, end
         )
 
         assert resp.status_code == 404
-        assert llm.complete_calls == []
+        assert _model_calls(llm) == []
         assert await _contents(db_session, owner.id, sid) == ["q1", "r1", "q2", "r2"]
         turns = await ConversationTurnStore(db_session, owner.id).list_for_session(sid)
         assert [t.role for t in turns] == [TurnRole.USER, TurnRole.MODEL] * 2
@@ -474,7 +480,7 @@ async def test_rewriting_an_ended_session_is_409(
 
         assert resp.status_code == 409
         assert resp.json()["detail"]["code"] == "session_ended"
-        assert llm.complete_calls == []
+        assert _model_calls(llm) == []
         assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2"]
         assert await _session_count(db_session, user.id) == 1
     finally:
@@ -628,7 +634,7 @@ async def test_auto_mode_rewrite_stays_in_the_session_mode(
         assert resp.status_code == 200
         assert resp.json()["mode"] == "vida"
         assert resp.json()["session_id"] == str(sid)
-        assert len(llm.complete_calls) == 1
+        assert len(_model_calls(llm)) == 1
         assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2 nueva"]
     finally:
         await _delete_user(db_session, user.id)

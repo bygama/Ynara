@@ -40,28 +40,26 @@ crisis y antes de llamar al modelo), 200 + fallback ante un error del modelo o d
 embeddings de la memoria (``route()`` ya lo captura), 500 ante ``ModelNotServedError``
 (deploy roto) o un bug no anticipado (Sentry ``before_send`` scrubea).
 
-Streaming (M9 Ola 3): ``POST /v1/chat/stream`` re-emite la MISMA respuesta del turno como
-un stream SSE con eventos con nombre (``token`` / ``done`` / ``error``) que el parser de
-``packages/shared-schemas/src/sse.ts`` consume. El trabajo transaccional (DB + commit, en
-``ChatService.run_turn``) es identico a ``/chat`` y ocurre ENTERO antes de construir el
-``StreamingResponse``; el generator solo serializa primitivos ya snapshoteados. Ver el
-docstring de ``chat_stream`` para el porque de retornar un ``StreamingResponse`` explicito.
+Streaming real (#598): ``POST /v1/chat/stream`` corre el MISMO turno que ``/chat``
+(``ChatService.run_turn``, con el mismo commit al final) y emite, mientras pasa, el texto a
+medida que el modelo lo escribe, el razonamiento y un ``step`` por tool. El wire y el ciclo
+de vida (status HTTP antes del stream, commit antes del ``done``, corte del cliente) viven
+en ``app/api/v1/_chat_stream.py``.
 """
 
 from __future__ import annotations
 
-import json
 import math
-from collections.abc import AsyncIterator
 from contextlib import suppress
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1._chat_stream import stream_turn
 from app.api.v1._http import daily_limit_reached, too_many_requests
 from app.api.v1._sessions import previous_session_mode, resolve_chat_session
 from app.core.config import get_settings
@@ -83,6 +81,7 @@ from app.enums import Mode
 from app.llm.crisis import detect_crisis
 from app.llm.mode_classifier import DEFAULT_AUTO_MODE
 from app.llm.schemas import ChatResponse
+from app.llm.turn_events import TurnEvents
 from app.schemas.chat import AUTO_MODE, Action, ChatHttpRequest, ChatHttpResponse
 from app.services.chat import ChatService, crisis_fallback
 from app.services.usage import (
@@ -94,16 +93,6 @@ from app.services.usage import (
 )
 
 router = APIRouter()
-
-# Tamano de ventana (en code-points) de cada chunk ``token`` del stream SSE. El texto se
-# trocea en ventanas de N code-points; ``''.join(deltas)`` reconstruye ``resp.text``
-# byte-a-byte (invariante dura del wire).
-_TOKEN_CHUNK_SIZE = 6
-
-# Codigo + mensaje del evento ``error`` (red de seguridad del generator). Neutro, sin PII
-# ni detalle tecnico (regla #4): el message viaja al cliente.
-_STREAM_ERROR_CODE = "stream_error"
-_STREAM_ERROR_MESSAGE = "No se pudo completar la respuesta"
 
 LlmClientDep = Annotated[LLMClientProtocol, Depends(get_llm_client)]
 EmbedderDep = Annotated[EmbeddingClientProtocol, Depends(get_embedder)]
@@ -194,7 +183,12 @@ def _to_http_actions(raw: list[dict]) -> list[Action]:
 
 
 async def _run_turn(
-    session: AsyncSession, service: ChatService, *, user_id: UUID, body: ChatHttpRequest
+    session: AsyncSession,
+    service: ChatService,
+    *,
+    user_id: UUID,
+    body: ChatHttpRequest,
+    events: TurnEvents | None = None,
 ) -> tuple[ChatResponse, Mode] | JSONResponse:
     """Resuelve el modo y la sesión y corre el turno, con el protocolo de crisis primero.
 
@@ -224,6 +218,9 @@ async def _run_turn(
     patrones, no es el clasificador. Con ``drop_last_turns > 0`` y ``session_id`` tampoco
     se clasifica: el turno reemplaza mensajes de esa sesión y sigue en su modo.
     ``ChatService`` recibe el pedido con el modo ya resuelto.
+
+    ``events`` (solo ``/chat/stream``) llega a ``run_turn``; el turno de crisis no
+    emite nada en vivo y el endpoint lo re-emite entero.
     """
     auto = body.mode == AUTO_MODE
     if detect_crisis(body.text) is None:
@@ -258,7 +255,8 @@ async def _run_turn(
             resume_only=body.drop_last_turns > 0,
         )
         turn_body = body.model_copy(update={"mode": mode})
-        return await service.run_turn(chat_session, turn_body, now=limit_check.now), mode
+        resp = await service.run_turn(chat_session, turn_body, now=limit_check.now, events=events)
+        return resp, mode
 
     requested = body.mode if isinstance(body.mode, Mode) else Mode.BIENESTAR
     try:
@@ -331,15 +329,20 @@ async def chat(
     )
 
 
-def _sse_event(name: str, payload: dict[str, Any]) -> str:
-    """Serializa un evento SSE con nombre al wire que consume ``sse.ts``.
+def _done_payload(resp: ChatResponse, mode: Mode) -> dict[str, Any]:
+    """El ``data`` del evento ``done``: el análogo SSE de ``ChatHttpResponse``.
 
-    Formato: ``event: <name>\\ndata: <json>\\n\\n``. El ``data`` SIEMPRE pasa por
-    ``json.dumps(ensure_ascii=False)``: un ``'\\n'`` crudo dentro del payload partiria el
-    bloque SSE (el separador de bloques es ``'\\n\\n'``), asi que nunca se interpola texto
-    crudo. El doble ``'\\n\\n'`` final cierra el bloque.
+    Las ``actions`` pasan por la misma conversión defensiva que en ``/chat``. Coerción
+    D4: ``finish_reason`` ``None`` -> ``"stop"``; ``"degraded"`` se preserva tal cual. El
+    ``session_id`` es el de la respuesta, no el del ORM (ver ``/chat``). ``mode`` es el
+    modo que respondió (ADR-035 D1), igual que en ``/chat``.
     """
-    return f"event: {name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+    return {
+        "session_id": resp.session_id,
+        "actions": [a.model_dump(mode="json") for a in _to_http_actions(resp.actions)],
+        "finish_reason": resp.finish_reason or "stop",
+        "mode": mode.value,
+    }
 
 
 @router.post("/chat/stream")
@@ -352,129 +355,73 @@ async def chat_stream(
     embedder: EmbedderDep,
     reranker: RerankerDep,
 ) -> Response:
-    """Re-emite el turno de chat como stream SSE con eventos con nombre.
+    """Corre el turno de chat y lo emite en vivo como stream SSE con eventos con nombre.
 
-    Mismo contrato de turno que ``/chat`` (mismo ``ChatService.run_turn``); la diferencia
+    Mismo turno que ``/chat`` (``_run_turn`` -> ``ChatService.run_turn``); la diferencia
     es el wire: en vez de un JSON ``ChatHttpResponse``, emite el stream SSE que consume
-    ``packages/shared-schemas/src/sse.ts``::
+    ``packages/shared-schemas/src/sse.ts`` (contrato completo en
+    ``app/api/v1/_chat_stream.py``)::
 
-        event: reasoning
-        data: {"delta": "pensando..."}
+        event: reasoning   data: {"delta": "pensando..."}
+        event: token       data: {"delta": "Hola"}
+        event: step        data: {"tool": "calendar.create_event", "status": "running"}
+        event: done        data: {"session_id": "...", "actions": [...],
+                                  "finish_reason": "stop", "mode": "vida"}
 
-        event: token
-        data: {"delta": "Hola"}
+    Los ``token`` y los ``reasoning`` salen a medida que el modelo los escribe, en todas
+    las vueltas del tool loop; los ``step``, cuando una tool arranca y termina (solo el
+    nombre, nunca sus argumentos ni su resultado: regla #4a). ``''.join`` de los
+    ``token`` es el texto del turno, el mismo que se guarda.
 
-        event: done
-        data: {"session_id": "...", "actions": [...], "finish_reason": "stop",
-               "mode": "vida"}
+    Los errores de antes del primer evento (422 / 401 / 429 / 404 / 409, y un 500 por
+    ``ModelNotServedError``) saltan como status HTTP, no como eventos. El ``done`` sale
+    después del commit del turno; si el turno falla después del primer evento, el
+    stream cierra con ``error`` y no se guarda nada. Si el cliente se va a mitad del
+    stream, el turno termina y se guarda igual (``_chat_stream``, decisión (3)).
 
-    ORDEN del wire: primero N eventos ``reasoning`` (el canal de razonamiento separado,
-    re-troceado por ``_TOKEN_CHUNK_SIZE``), DESPUES los ``token``, despues ``done``. Los
-    ``reasoning`` se emiten SOLO si hubo razonamiento no vacio y el turno NO degrado
-    (espeja el evento ``reasoning`` del admin playground). DISPLAY-ONLY: el toggle de
-    mostrar/ocultar el razonamiento es 100% del front; el backend siempre lo emite si
-    existe.
-
-    Diseno (NO re-litigar):
-
-    (1) Orden: TODO el trabajo transaccional (DB + commit, en ``run_turn``) ocurre ANTES
-        de construir el ``StreamingResponse``. Si algo falla aca (incluido el ``commit``),
-        la excepcion propaga ANTES de devolver la response -> ``get_db()`` hace rollback
-        -> 500 limpio con 0 bytes SSE (el stream nunca arranco). Los errores de validacion
-        / auth / sesion (422 / 401 / 404 / 409) saltan aca como HTTP normales, NO como
-        eventos SSE: el cliente los ve como status codes, no como ``event: error``.
-
-    (2) Snapshot de primitivos ANTES del generator. El closure del generator cierra SOLO
-        sobre ``str`` / ``list[dict]`` ya serializados; NUNCA sobre ``chat_session`` ni
-        atributos ORM. Despues del ``commit`` un acceso lazy a un atributo ORM podria
-        disparar I/O sobre una sesion ya cerrada (lazy-load post-commit). Snapshotear los
-        primitivos lo evita de raiz.
-
-    (3) ``StreamingResponse`` EXPLICITO, no un endpoint async-gen ni ``EventSourceResponse``.
-        NO convertir esto a SSE nativo de FastAPI: a partir de 0.136 FastAPI tiene su propio
-        soporte SSE que cambiaria tanto el wire (formato de los eventos) como el lifecycle
-        (cuando corre el generator vs cuando se cierra la sesion DB). Devolver el
-        ``StreamingResponse`` a mano fija el contrato exacto que ``sse.ts`` espera; un
-        refactor futuro NO debe 'modernizarlo'.
-
-    Returns:
-        ``StreamingResponse`` ``text/event-stream`` que emite N eventos ``token`` (ventanas
-        de ``_TOKEN_CHUNK_SIZE`` code-points del texto) seguidos de un evento ``done``. Si
-        el texto es vacio: 0 tokens + 1 done.
+    ``CHAT_STREAM_LIVE=false`` apaga el streaming real: el turno corre entero antes de
+    responder y el texto se re-emite troceado, como antes de #598.
     """
-    # (0) Rate-limit por user_id (S4, P1 seguridad), ANTES de tocar la DB: el 429 salta como
-    #     HTTP normal (no como event: error SSE), igual que 401/404/409. fail-open si Redis
-    #     cae. Mismo bucket que /chat.
+    # Rate-limit por user_id (S4, P1 seguridad), ANTES de tocar la DB: el 429 salta como
+    # HTTP normal, igual que 401/404/409. fail-open si Redis cae. Mismo bucket que /chat.
     if not await check_chat_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().chat_window_seconds)
-
-    # (1) Resolver la sesion + mismo trabajo transaccional que /chat (en run_turn). Si algo
-    #     falla aca (incl. commit) propaga ANTES del StreamingResponse -> get_db rollback ->
-    #     500 limpio, 0 bytes SSE. 422/401/404/409 saltan aca como HTTP normales. Con
-    #     senal de crisis no: el protocolo sale igual (``_run_turn``).
     service = ChatService(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
-    outcome = await _run_turn(session, service, user_id=user_id, body=body)
-    if isinstance(outcome, JSONResponse):
-        return outcome
-    resp, mode = outcome
 
-    # Cargar la presión de escrituras de tools al bucket del chat (misma amplificación que
-    # /chat): cada action ejecutada suma 1 punto extra a la ventana. Post-turno, best-effort.
-    await charge_chat_tool_writes(store, user_id=str(user_id), writes=len(resp.actions))
+    # Interruptor de operación: apagado, el turno no emite nada en vivo y ``stream_turn``
+    # lo re-emite entero al terminar (el stream cosmético de ADR-024).
+    live = get_settings().chat_stream_live
+    # El modo que respondió (ADR-035 D1) para el ``done``; lo fija ``run`` al terminar
+    # el turno, antes de que ``stream_turn`` arme el ``done``.
+    answered: Mode | None = None
 
-    # (2) SNAPSHOT de primitivos puros ANTES del generator. NUNCA se pasa chat_session ni
-    #     atributos ORM al closure (evita lazy-load post-commit).
-    text: str = resp.text
-    # Razonamiento del turno (canal ``reasoning`` separado, acumulado por el tool loop). Se
-    # re-trocea como eventos SSE ``reasoning`` ANTES de los ``token`` (mismo camino post-hoc
-    # que el texto). DISPLAY-ONLY: el toggle de mostrar/ocultar es 100% del front; el backend
-    # siempre emite el reasoning si existe. ``resp.reasoning`` puede ser None -> "".
-    reasoning_text: str = resp.reasoning or ""
-    # El de la respuesta, no el del ORM (ver /chat).
-    session_id_str: str = resp.session_id
-    actions_payload: list[dict[str, Any]] = [
-        a.model_dump(mode="json") for a in _to_http_actions(resp.actions)
-    ]
-    # Coercion D4: finish_reason None -> 'stop'; 'degraded' se preserva tal cual.
-    finish_reason: str = resp.finish_reason or "stop"
-    done_payload: dict[str, Any] = {
-        "session_id": session_id_str,
-        "actions": actions_payload,
-        "finish_reason": finish_reason,
-        # El modo que respondió (ADR-035 D1), igual que en /chat.
-        "mode": mode.value,
-    }
-
-    # (3) Generator: cierra SOLO sobre str / list[dict] ya serializados. El try/except es una
-    #     red de seguridad (regla #4, sin PII); en la practica improbable porque todo el
-    #     payload esta pre-serializado.
-    async def _gen() -> AsyncIterator[str]:
+    async def run(events: TurnEvents) -> ChatResponse | JSONResponse:
+        nonlocal answered
+        turn_events = events if live else None
         try:
-            # Eventos ``reasoning`` PRIMERO (troceados igual que los token, por
-            # _TOKEN_CHUNK_SIZE), solo si hay razonamiento no vacio Y el turno NO degrado
-            # (un turno degradado no surfacea razonamiento; ademas route() ya deja
-            # reasoning=None ahi). Espeja el evento ``reasoning`` del admin playground.
-            if reasoning_text and finish_reason != "degraded":
-                for i in range(0, len(reasoning_text), _TOKEN_CHUNK_SIZE):
-                    yield _sse_event(
-                        "reasoning", {"delta": reasoning_text[i : i + _TOKEN_CHUNK_SIZE]}
-                    )
-            for i in range(0, len(text), _TOKEN_CHUNK_SIZE):
-                yield _sse_event("token", {"delta": text[i : i + _TOKEN_CHUNK_SIZE]})
-            # text vacio -> el for no itera -> 0 tokens (D7). Igual se emite done.
-            yield _sse_event("done", done_payload)
-        except Exception:  # red de seguridad; todo esta pre-serializado.
-            yield _sse_event(
-                "error",
-                {"code": _STREAM_ERROR_CODE, "message": _STREAM_ERROR_MESSAGE},
+            outcome = await _run_turn(
+                session, service, user_id=user_id, body=body, events=turn_events
             )
+        except Exception:
+            # Antes del primer evento, el error sale como status HTTP y ``get_db``
+            # revierte. Después, el error queda en el stream: se revierte acá.
+            if events.started:
+                with suppress(Exception):
+                    await session.rollback()
+            raise
+        if isinstance(outcome, JSONResponse):
+            return outcome
+        resp, answered = outcome
+        # Misma amplificación que /chat: cada action suma 1 punto a la ventana del
+        # usuario. Post-turno, best-effort, antes del ``done``.
+        await charge_chat_tool_writes(store, user_id=str(user_id), writes=len(resp.actions))
+        return resp
 
-    # (4) RETORNAR StreamingResponse explicito (NO async-gen endpoint, NO EventSourceResponse):
-    #     fija el wire + lifecycle que espera sse.ts.
-    return StreamingResponse(
-        _gen(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    def done_payload(resp: ChatResponse) -> dict[str, Any]:
+        if answered is None:  # ``run`` devolvió un ChatResponse: siempre fijó el modo
+            raise RuntimeError("modo del turno sin resolver")
+        return _done_payload(resp, answered)
+
+    return await stream_turn(run, done_payload=done_payload)

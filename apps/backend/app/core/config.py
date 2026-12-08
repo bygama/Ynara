@@ -186,6 +186,11 @@ class Settings(BaseSettings):
     # Bienestar igual (es por patrones, no es el clasificador). Prenderlo es un cambio
     # de config de producción, después de medir la suite ``routing`` de ``evals/``.
     mode_classifier_enabled: bool = Field(False, alias="MODE_CLASSIFIER_ENABLED")
+    # Streaming real de /chat/stream (#598): el texto, el razonamiento y los ``step`` de
+    # las tools salen mientras el turno corre. Con false, el endpoint vuelve al stream
+    # cosmético de ADR-024 (corre el turno entero y re-trocea el texto). Interruptor de
+    # operación, prendido por default.
+    chat_stream_live: bool = Field(True, alias="CHAT_STREAM_LIVE")
     # Rate-limit de GET /v1/memory/export, por user_id. El endpoint mas caro
     # (descifra 3 capas sin paginar): pocas por hora alcanzan para un export
     # legitimo y cortan el abuso. fail-OPEN si Redis cae.
