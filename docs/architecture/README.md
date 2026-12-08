@@ -40,18 +40,19 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 021 | Pasada asíncrona del agente qwen (memoria + tools por detrás de gemma) — refina ADR-019 | Propuesto — parcialmente superseded por ADR-022; enmendado por ADR-028 (alias de modelo) |
 | 022 | Tools de agente síncronas en el chat de producción (calendar/task) — supersede parcial de ADR-021 | Aceptado |
 | 023 | Modelo de evento de calendario (recurrencia, timezone, all-day, multi-día) | Aceptado |
-| 024 | Streaming SSE cosmético — atomicidad transaccional del turno por encima del TTFB real (SCAL-01) | Aceptado |
+| 024 | Streaming SSE cosmético — atomicidad transaccional del turno por encima del TTFB real (SCAL-01) | Aceptado — enmendado por ADR-036 (streaming real de `/v1/chat/stream`) |
 | 025 | Recall de HNSW a escala — índice global con post-filtro user_id y ef_search sin tunear (MEM-SACRED-02) | Propuesto — diferido |
 | 026 | Contrato de intake del onboarding (señales → operativo vs memoria) | Propuesto |
 | 027 | Web en Vercel + backend/GPU en la PC por Tailscale Funnel, con toggle de IA | Reemplazado por ADR-028 |
 | 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno) |
 | 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado — enmendado por ADR-035 (D2, D4 y D7, el modo automático) |
-| 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
+| 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado — enmendado por ADR-036 (D7, el rechazo en el stream) |
 | 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado — enmendado por ADR-034 (D4, el código llega por mail) |
 | 033 | Backend y web en el VPS con Coolify, y Postgres propio en vez de Supabase | Propuesto |
 | 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Aceptado |
 | 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4 y D7 de ADR-030; el clasificador sigue apagado por defecto) | Aceptado |
+| 036 | Streaming real del chat, con un evento por tool y el commit único del turno (enmienda ADR-024) | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file

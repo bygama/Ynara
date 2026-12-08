@@ -1,7 +1,13 @@
 # ADR-024: Streaming SSE cosmético — atomicidad transaccional del turno por encima del TTFB real (SCAL-01)
 
 ## Estado
-Aceptado
+Aceptado — enmendado por [ADR-036](./ADR-036-streaming-real-del-chat.md) (el streaming
+real de `/v1/chat/stream`)
+
+Nota: desde ADR-036, `/v1/chat/stream` emite el texto a medida que el modelo lo escribe y
+un `step` por tool, con el mismo commit único del turno antes del `done`. El stream
+cosmético de este ADR queda para el interruptor `CHAT_STREAM_LIVE=false` y para el turno
+de crisis.
 
 ## Fecha
 2026-06-25

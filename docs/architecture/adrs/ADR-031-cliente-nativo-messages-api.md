@@ -2,7 +2,11 @@
 
 ## Estado
 
-Aceptado
+Aceptado — enmendado por [ADR-036](./ADR-036-streaming-real-del-chat.md) (D7, en el stream)
+
+Nota: con el streaming real de `/v1/chat/stream` (ADR-036 D3), el texto parcial de una
+respuesta rechazada ya se mostró cuando llega el rechazo. Se sigue descartando de lo que
+se guarda.
 
 <!-- Aprobado por `bygama` (CODEOWNER) el 2026-11-26. -->
 
