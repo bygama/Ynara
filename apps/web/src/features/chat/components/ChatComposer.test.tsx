@@ -342,3 +342,38 @@ describe("ChatComposer", () => {
     });
   });
 });
+
+describe("ChatComposer — cita", () => {
+  it("muestra la cita como chip y «Quitar la cita» la saca y devuelve el foco al campo", async () => {
+    const user = userEvent.setup();
+    const onRemoveQuote = vi.fn();
+    render(
+      <ChatComposer
+        onSend={vi.fn()}
+        busy={false}
+        mode="vida"
+        quote="el café con Carla"
+        onRemoveQuote={onRemoveQuote}
+      />,
+    );
+
+    expect(screen.getByText("«el café con Carla»")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Quitar la cita" }));
+    expect(onRemoveQuote).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveFocus();
+  });
+
+  it("la cita cuenta para el límite", () => {
+    const quote = "c".repeat(100);
+    render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" quote={quote} />);
+
+    const textarea = screen.getByLabelText("Escribí tu mensaje");
+    // Entra solo, pero con la cita adelante se pasa.
+    fireEvent.change(textarea, { target: { value: "x".repeat(CHAT_TEXT_MAX_LENGTH - 50) } });
+
+    expect(screen.getByLabelText("Enviar")).toBeDisabled();
+    expect(
+      screen.getByText(`${CHAT_TEXT_MAX_LENGTH + 54} / ${CHAT_TEXT_MAX_LENGTH}`),
+    ).toBeInTheDocument();
+  });
+});

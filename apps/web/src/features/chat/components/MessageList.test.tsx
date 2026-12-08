@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { chatPausedCopy } from "@ynara/shared-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatUiMessage } from "../store";
-import { MessageList, THINKING_ANNOUNCEMENT } from "./MessageList";
+import { CUT_ANNOUNCEMENT, MessageList, THINKING_ANNOUNCEMENT } from "./MessageList";
 
 /**
  * Contrato de a11y de la lista (PR #9). Las dinámicas reales de scroll
@@ -216,5 +216,104 @@ describe("MessageList — con una toma de voz en curso", () => {
 
     rerender(<MessageList messages={[failed]} mode="vida" onRetry={noop} />);
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
+  });
+});
+
+describe("MessageList — acciones del turno", () => {
+  const thread = [
+    user,
+    msg({ id: "a1", role: "assistant", status: "done", text: "vieja" }),
+    msg({ id: "u2", role: "user", status: "done", text: "otra" }),
+    msg({ id: "a2", role: "assistant", status: "done", text: "nueva", finishReason: "length" }),
+  ];
+
+  it("una respuesta cortada por largo ofrece seguir, no repetir, y lo anuncia", () => {
+    const onRegenerate = vi.fn();
+    const onContinue = vi.fn();
+    render(
+      <MessageList
+        messages={thread}
+        mode="vida"
+        onRetry={noop}
+        onRegenerate={onRegenerate}
+        onContinue={onContinue}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Repetir" })).toBeNull();
+    expect(screen.getByText("Respuesta cortada")).toBeInTheDocument();
+    screen.getByRole("button", { name: "Seguir" }).click();
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onRegenerate).not.toHaveBeenCalled();
+  });
+
+  it("solo la última respuesta se repite", () => {
+    const whole = thread.map((m) => (m.id === "a2" ? { ...m, finishReason: "stop" } : m));
+    const onRegenerate = vi.fn();
+    render(<MessageList messages={whole} mode="vida" onRetry={noop} onRegenerate={onRegenerate} />);
+    const repeat = screen.getAllByRole("button", { name: "Repetir" });
+    expect(repeat).toHaveLength(1);
+    repeat[0]?.click();
+    expect(onRegenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("la región viva dice que la respuesta quedó cortada", () => {
+    const { rerender } = render(
+      <MessageList messages={thread.slice(0, 3)} mode="vida" onRetry={noop} />,
+    );
+    rerender(<MessageList messages={thread} mode="vida" onRetry={noop} />);
+    expect(screen.getByRole("status")).toHaveTextContent(`nueva ${CUT_ANNOUNCEMENT}`);
+  });
+
+  it("una respuesta que cerró entera no ofrece seguir", () => {
+    const whole = [user, msg({ id: "a", role: "assistant", status: "done", text: "ok" })];
+    render(
+      <MessageList
+        messages={whole}
+        mode="vida"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Repetir" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Seguir" })).toBeNull();
+  });
+
+  it("una respuesta cancelada no se repite", () => {
+    const canceled = [user, msg({ id: "a", role: "assistant", status: "canceled", text: "me" })];
+    render(<MessageList messages={canceled} mode="vida" onRetry={noop} onRegenerate={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Repetir" })).toBeNull();
+  });
+
+  it("cada pregunta se edita con su id; con una toma de voz en curso, las acciones esperan", () => {
+    const onEdit = vi.fn();
+    const { rerender } = render(
+      <MessageList
+        messages={thread}
+        mode="vida"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+        onEdit={onEdit}
+      />,
+    );
+    expect(screen.getAllByRole("button", { name: "Editar" })).toHaveLength(2);
+
+    rerender(
+      <MessageList
+        messages={thread}
+        mode="vida"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+        onEdit={onEdit}
+        onContinue={vi.fn()}
+        sendDisabled
+      />,
+    );
+    for (const edit of screen.getAllByRole("button", { name: "Editar" })) {
+      expect(edit).toHaveAttribute("aria-disabled", "true");
+      expect(edit).toHaveAccessibleDescription("Esperá a que termine la toma de voz.");
+    }
+    expect(screen.getByRole("button", { name: "Seguir" })).toBeDisabled();
   });
 });
