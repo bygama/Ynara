@@ -34,8 +34,6 @@ El tool loop, además, tiene dos agujeros de costo y de calidad:
   turno puede ejecutar 40 tools.
 - Un resultado de más de 32 KB se reemplaza entero por `tool_error("result_too_large")`: el
   modelo no ve ni un dato.
-- Una respuesta cortada por `max_tokens` (`finish_reason="length"`) se guarda como si
-  estuviera completa.
 
 ## Decisión
 
@@ -52,7 +50,9 @@ agrega Ynara y no lo escribió la persona. Después va el texto de la persona.
 - El historial se sigue guardando como texto plano, sin el contexto del turno. Por eso el
   turno siguiente repite byte a byte todo lo anterior al mensaje actual.
 - El bloque de memoria sigue en `<user_memory_data>`, que el prompt ya trata como datos.
-  Una etiqueta `turn_context` escrita dentro de un recuerdo se neutraliza.
+  Una etiqueta `turn_context` escrita dentro de un recuerdo se neutraliza, y en el texto de
+  la persona se neutralizan las `turn_context` y las `user_memory_data`: no puede armar un
+  bloque que parezca de Ynara.
 - La pasada del agente (`agent_pass`) no cambia de forma: sigue con dos mensajes `system`
   y marca el primero.
 
@@ -67,8 +67,11 @@ El router marca:
 2. el último mensaje del historial.
 
 El cliente agrega un tercer corte al final de cada llamada con tools y `tool_choice`
-`auto`. Así la llamada siguiente de la vuelta lee todo lo anterior. La confirmación forzada
-(`none`) cierra la vuelta y no lo escribe. Si un llamador marca de más, quedan las marcas
+`auto` desde la segunda de la vuelta (la que llega con un resultado de tool al final). Así
+la llamada siguiente lee todo lo anterior. La primera no lo escribe: un turno que responde
+sin tools pagaría una escritura que nadie lee; la segunda llamada igual lee de la caché
+hasta el corte del historial. La confirmación forzada (`none`) cierra la vuelta y no lo
+escribe. Si un llamador marca de más, quedan las marcas
 del system y las más recientes, hasta 4. Un bloque de razonamiento no lleva marca.
 
 La regla anterior («con dos o más `system`, el primero se cachea») se va: ahora cachea solo
@@ -78,25 +81,30 @@ lo marcado.
 
 `MAX_TOOL_CALLS_PER_TURN` (8) cuenta las llamadas de todo el turno. Las que pasan el tope
 reciben `tool_error("call_limit")`, como hoy (D5 de ADR-031). Cuando el tope se agota, el
-loop pide una última respuesta con las mismas tools y `tool_choice="none"`, con la misma
-intención de razonamiento del turno (cambiarla invalidaría la caché). Si esa respuesta
-viene vacía, el turno cierra con el texto de respaldo y `finish_reason="tool_call_limit"`,
-nunca con el acuse «Listo, hecho.». `MAX_TOOL_ITERATIONS` sigue en 5.
+loop pide una última respuesta con `tool_choice="none"` y la intención de razonamiento del
+turno. Pasar de `auto` a `none` invalida la caché de los mensajes: esa llamada reusa solo
+las tools y el system, y por eso manda las mismas tools. Si esa respuesta viene vacía, el
+turno cierra con `finish_reason="tool_call_limit"` y nunca con el acuse «Listo, hecho.»:
+si alguna tool salió bien, con «Hice lo que pude con esto; abajo está el detalle.», que
+manda a las filas de acciones sin afirmar que todo salió bien; si ninguna, con el texto de
+respaldo. `MAX_TOOL_ITERATIONS` sigue en 5.
 
 ### D4 — Un resultado grande se recorta por estructura
 
 Si el JSON de un resultado pasa de 32 KB, el loop recorta las listas del primer nivel,
-empezando por la más larga. Deja los primeros elementos que entran y suma
-`"truncated": {"<lista>": {"shown": N, "omitted": M}}`. Solo si no hay listas o no alcanza
-con vaciarlas, el resultado pasa a `tool_error("result_too_large")`. Lo que guarda
-`actions` sigue siendo el resultado entero.
+de la más pesada en bytes a la más liviana. Recorta la primera que, sola, hace entrar el
+resultado: deja los primeros elementos que entran y suma
+`"truncated": {"<lista>": {"shown": N, "omitted": M}}`. Solo si ninguna alcanza sola vacía
+la más pesada y vuelve a probar con las demás; una lista que entra entera no figura en
+`truncated`. Si no hay listas o no alcanza ni vaciándolas, el resultado pasa a
+`tool_error("result_too_large")`. Lo que guarda `actions` sigue siendo el resultado entero.
 
-### D5 — Una respuesta cortada por `max_tokens` lo dice
+### D5 — Una respuesta cortada por `max_tokens` no suma texto
 
-Si el turno termina en `finish_reason="length"` con texto, el loop le suma un aviso corto
-(«La respuesta quedó cortada por el largo. Si querés, pedime que siga.»). Así lo que se guarda
-y lo que se consolida no pasa por completo. En el stream, el aviso sale como un tramo más
-(ADR-036). El `finish_reason` sigue llegando tal cual al cliente.
+Si el turno termina en `finish_reason="length"`, el texto queda como vino y el
+`finish_reason` llega tal cual al cliente. La web ya muestra «Respuesta cortada · Seguir»
+con ese motivo. Un aviso del backend quedaría guardado en el historial y en la
+consolidación como si lo hubiera dicho Ynara.
 
 ## Consecuencias positivas
 
@@ -116,7 +124,7 @@ y lo que se consolida no pasa por completo. En el stream, el aviso sale como un 
   siguiente.
 - La fecha y la memoria pasan de las instrucciones del operador al mensaje de la persona.
   Por eso el bloque dice de dónde viene. Las evals miden si el modelo lo usa igual.
-- El aviso de D5 es un texto nuevo para la persona.
+- La línea de D3 es un texto nuevo para la persona.
 
 ## Alternativas descartadas
 
@@ -132,8 +140,8 @@ y lo que se consolida no pasa por completo. En el stream, el aviso sale como un 
 ## Relación con otros ADRs
 
 - Enmienda [ADR-031](./ADR-031-cliente-nativo-messages-api.md) D5 y D6.
-- Respeta [ADR-036](./ADR-036-streaming-real-del-chat.md): el aviso y la respuesta final
-  del tope salen por el mismo canal de tramos.
+- Respeta [ADR-036](./ADR-036-streaming-real-del-chat.md): la respuesta final del tope
+  sale por el mismo canal de tramos.
 
 ## Fuentes
 
