@@ -33,10 +33,12 @@ nunca como excepción.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.constants import APP_TIMEZONE
+from app.enums import TaskStatus
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
@@ -276,8 +278,62 @@ class AgentListTasksTool:
         return {"tasks": tasks}
 
 
+class _AgentCompleteTaskArgs(BaseModel):
+    """Argumentos de ``task.complete_task``: el id y el estado que tiene que quedar.
+
+    ``status`` es obligatorio y absoluto (``done`` o ``pending``), no un toggle: el modelo
+    no puede reabrir una tarea hecha creyendo que la tacha.
+    """
+
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    task_id: UUID = Field(description="El id de la tarea, tal como lo devolvió task.list_tasks.")
+    status: TaskStatus = Field(
+        description="Cómo tiene que quedar: «done» para tacharla, «pending» para reabrirla."
+    )
+
+
+class AgentCompleteTaskTool:
+    """Tacha o reabre una tarea vía ``TaskStore.set_status``.
+
+    Devuelve la tarea con ``changed``: ``False`` si ya estaba en ese estado (no hubo nada
+    que hacer). Un id ajeno o inexistente es ``not_found``.
+    """
+
+    name = f"{_NAMESPACE}.complete_task"
+    namespace = _NAMESPACE
+    description = (
+        "Marca una tarea como hecha (status «done») o la reabre (status «pending»). "
+        "Mandá siempre el estado que tiene que quedar."
+    )
+
+    def __init__(self, store: TaskStore) -> None:
+        self._store = store
+
+    @property
+    def parameters(self) -> dict[str, object]:
+        return tool_schema(_AgentCompleteTaskArgs)
+
+    async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        try:
+            validated = _AgentCompleteTaskArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return tool_error("invalid_arguments", first_validation_error(exc))
+
+        current = await self._store.get_task(validated.task_id)
+        updated = (
+            None
+            if current is None
+            else await self._store.set_status(validated.task_id, validated.status)
+        )
+        if current is None or updated is None:
+            # Ajena o inexistente: el mismo error, sin oráculo de existencia ajena.
+            return tool_error("not_found", "tarea no encontrada")
+        return {**updated, "changed": current["status"] != updated["status"]}
+
+
 def task_registry(store: TaskStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
-    """Registry con las 2 task tools REALES ligadas a ``store`` (Fase D1).
+    """Registry con las task tools REALES ligadas a ``store`` (Fase D1).
 
     Espejo de ``calendar_registry(store)`` / ``memory_registry(store)``: NO toca
     ``default_registry()`` (que sigue con los stubs no-op del playground observado). Se
@@ -295,5 +351,6 @@ def task_registry(store: TaskStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
         [
             AgentCreateTaskTool(store, tz=tz),
             AgentListTasksTool(store),
+            AgentCompleteTaskTool(store),
         ]
     )

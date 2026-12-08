@@ -36,6 +36,7 @@ lo que ve el modelo. Los errores de validacion vuelven como dict estructurado
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticCustomError
@@ -47,13 +48,14 @@ from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
     first_validation_error,
+    localize_naive,
     not_wired_result,
     tool_error,
     tool_schema,
     tz_context,
 )
 from app.schemas.calendar_event import EventCreate, _validate_recurrence_needs_time_zone
-from app.services.calendar import CalendarEventStore
+from app.services.calendar import CalendarEventStore, RecurrenceNeedsTimeZoneError
 
 if TYPE_CHECKING:
     # Import perezoso en runtime (ver ``calendar_registry``): ``registry.py`` importa
@@ -157,6 +159,27 @@ class ListEventsTool:
 # agente), no ``default_registry()`` (que sigue con los stubs no-op del playground).
 
 
+def _check_iana_time_zone(v: object) -> object:
+    """``time_zone`` de una tool: un identificador IANA real o ``None``.
+
+    Un string que no es IANA (p.ej. "UTC+3") levanta ``PydanticCustomError``, que el
+    ``execute`` pasa por ``first_validation_error`` (solo ``loc``/``type``, nunca el valor —
+    regla #4).
+    """
+    if v is not None:
+        try:
+            validate_iana_tz(str(v))
+        except ValueError:
+            # ``from None`` (B904): corta el encadenamiento para que el traceback NO
+            # arrastre el valor inválido del usuario (regla #4). El ctx del custom error
+            # solo lleva loc/type, nunca el string original.
+            raise PydanticCustomError(
+                "invalid_time_zone",
+                "time_zone debe ser un identificador IANA válido.",
+            ) from None
+    return v
+
+
 class _AgentCreateEventArgs(BaseModel):
     """Argumentos REALES de ``calendar.create_event`` — espejan ``EventCreate``.
 
@@ -216,25 +239,8 @@ class _AgentCreateEventArgs(BaseModel):
     @field_validator("time_zone", mode="before")
     @classmethod
     def _check_time_zone_iana(cls, v: object) -> object:
-        # Validación IANA vía ``validate_iana_tz`` (sede única en ``app/core/timezones.py``,
-        # DRY con ``app/schemas/user.py``): un string que no es un identificador IANA real
-        # (p.ej. "UTC+3" o cualquier string arbitrario) levanta ``ValueError``.
-        # ``PydanticCustomError`` (no ``ValueError`` pelado): el ``execute`` atrapa el
-        # ``ValidationError`` y lo pasa por ``first_validation_error`` (que solo usa
-        # ``loc``/``type``, nunca el valor — regla #4). Mismo patrón que
-        # ``_check_window_order`` en ``_AgentListEventsArgs``.
-        if v is not None:
-            try:
-                validate_iana_tz(str(v))
-            except ValueError:
-                # ``from None`` (B904): corta el encadenamiento para que el traceback NO
-                # arrastre el valor inválido del usuario (regla #4). El ctx del custom error
-                # solo lleva loc/type, nunca el string original.
-                raise PydanticCustomError(
-                    "invalid_time_zone",
-                    "time_zone debe ser un identificador IANA válido.",
-                ) from None
-        return v
+        # Validación IANA vía ``validate_iana_tz`` (sede única en ``app/core/timezones.py``).
+        return _check_iana_time_zone(v)
 
     @model_validator(mode="after")
     def _fill_default_duration(self) -> _AgentCreateEventArgs:
@@ -372,8 +378,135 @@ class AgentListEventsTool:
         return {"events": events}
 
 
+_EVENT_ID_DESCRIPTION = "El id del evento, tal como lo devolvió calendar.list_events."
+
+
+class _AgentUpdateEventArgs(BaseModel):
+    """Argumentos de ``calendar.update_event``: el id y lo que cambia (al menos un campo).
+
+    Espejan los campos editables de ``EventPatch`` que tienen sentido desde el chat, con
+    las mismas cotas LLM-fed que ``_AgentCreateEventArgs``. Un campo ausente o ``null``
+    queda como estaba. ``start_at`` se valida SIN huso: si llega sin offset, ``execute`` le
+    pone el del evento (el nuevo ``time_zone``, el guardado o el del usuario), que recién se
+    conoce después de leer el evento.
+    """
+
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    event_id: UUID = Field(description=_EVENT_ID_DESCRIPTION)
+    title: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    start_at: IsoDatetime | None = Field(
+        default=None, description="Nuevo inicio, en ISO 8601. Solo si el evento se mueve."
+    )
+    duration_min: Annotated[int, Field(gt=0, le=43200)] | None = None
+    location: Annotated[str, Field(max_length=500)] | None = None
+    time_zone: Annotated[str, Field(max_length=64)] | None = None
+
+    @field_validator("time_zone", mode="before")
+    @classmethod
+    def _check_time_zone_iana(cls, v: object) -> object:
+        return _check_iana_time_zone(v)
+
+    @model_validator(mode="after")
+    def _check_something_changes(self) -> _AgentUpdateEventArgs:
+        if not self.model_dump(exclude={"event_id"}, exclude_none=True):
+            raise PydanticCustomError("nothing_to_update", "no vino ningún campo para cambiar.")
+        return self
+
+
+class _AgentEventIdArgs(BaseModel):
+    """Argumentos de ``calendar.delete_event``: solo el id."""
+
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    event_id: UUID = Field(description=_EVENT_ID_DESCRIPTION)
+
+
+def _event_not_found() -> dict[str, object]:
+    # Ajeno o inexistente: el mismo error, sin oráculo de existencia ajena.
+    return tool_error("not_found", "evento no encontrado")
+
+
+class AgentUpdateEventTool:
+    """Mueve o edita un evento del usuario vía ``CalendarEventStore.update_event``.
+
+    Devuelve el evento actualizado (mismo shape que ``calendar.create_event``) con
+    ``changed``. Un id ajeno o inexistente es ``not_found``: el store filtra por ``user_id``.
+    """
+
+    name = f"{_NAMESPACE}.update_event"
+    namespace = _NAMESPACE
+    description = (
+        "Mueve o edita un evento del calendario (título, inicio, duración, lugar o huso). "
+        "Mandá solo lo que cambia."
+    )
+
+    def __init__(self, store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> None:
+        self._store = store
+        self._tz = tz
+
+    @property
+    def parameters(self) -> dict[str, object]:
+        return tool_schema(_AgentUpdateEventArgs)
+
+    async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        try:
+            validated = _AgentUpdateEventArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return tool_error("invalid_arguments", first_validation_error(exc))
+
+        current = await self._store.get_event(validated.event_id)
+        if current is None:
+            return _event_not_found()
+
+        updates: dict[str, object] = validated.model_dump(exclude={"event_id"}, exclude_none=True)
+        if validated.start_at is not None:
+            # Misma regla que al crear: una hora sin offset es del huso del evento si lo
+            # tiene (el que llega ahora o el guardado); si no, del usuario.
+            saved_tz = current.get("time_zone")
+            zone = validated.time_zone or (saved_tz if isinstance(saved_tz, str) else None)
+            updates["start_at"] = localize_naive(validated.start_at, zone or self._tz)
+        try:
+            updated = await self._store.update_event(validated.event_id, updates)
+        except RecurrenceNeedsTimeZoneError:
+            return tool_error("invalid_arguments", "un evento que se repite necesita time_zone")
+        if updated is None:
+            return _event_not_found()
+        # ``changed``: ``False`` si lo pedido ya era así (no se movió nada).
+        return {**updated, "changed": updated != current}
+
+
+class AgentDeleteEventTool:
+    """Borra un evento del usuario vía ``CalendarEventStore.delete_event``.
+
+    Devuelve ``{"deleted": <evento>}`` con lo que borró, para que el chat lo cuente.
+    """
+
+    name = f"{_NAMESPACE}.delete_event"
+    namespace = _NAMESPACE
+    description = "Borra un evento del calendario. Solo cuando el usuario pide borrarlo."
+
+    def __init__(self, store: CalendarEventStore) -> None:
+        self._store = store
+
+    @property
+    def parameters(self) -> dict[str, object]:
+        return tool_schema(_AgentEventIdArgs)
+
+    async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        try:
+            validated = _AgentEventIdArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return tool_error("invalid_arguments", first_validation_error(exc))
+
+        current = await self._store.get_event(validated.event_id)
+        if current is None or not await self._store.delete_event(validated.event_id):
+            return _event_not_found()
+        return {"deleted": current}
+
+
 def calendar_registry(store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
-    """Registry con las 2 calendar tools REALES ligadas a ``store`` (Fase E, ADR-021).
+    """Registry con las calendar tools REALES ligadas a ``store`` (Fase E, ADR-021).
 
     Espejo de ``memory_registry(store)``: NO toca ``default_registry()`` (que sigue
     con los stubs no-op del playground observado). Se construye aparte y se combina
@@ -391,5 +524,7 @@ def calendar_registry(store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> T
         [
             AgentCreateEventTool(store, tz=tz),
             AgentListEventsTool(store, tz=tz),
+            AgentUpdateEventTool(store, tz=tz),
+            AgentDeleteEventTool(store),
         ]
     )

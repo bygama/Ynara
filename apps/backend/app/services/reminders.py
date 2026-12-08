@@ -131,6 +131,15 @@ class ReminderStore:
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
 
+    async def get_reminder(self, reminder_id: UUID) -> dict[str, object] | None:
+        """Un recordatorio del usuario como dict serializable, o ``None`` si ajeno/inexistente.
+
+        Lo usa ``reminder.cancel`` para contar en el chat qué borró. Filtra por
+        ``self._user_id`` (aislamiento).
+        """
+        reminder = await self._get_owned(reminder_id)
+        return None if reminder is None else self._to_result(reminder)
+
     async def update_reminder(
         self, reminder_id: UUID, updates: dict[str, object]
     ) -> dict[str, object] | None:

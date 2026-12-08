@@ -83,6 +83,19 @@ def _localize_naive(value: datetime, info: ValidationInfo) -> datetime:
     return value
 
 
+def localize_naive(value: datetime, tz: str) -> datetime:
+    """Le pone el huso ``tz`` a una fecha sin offset; una con offset no se toca.
+
+    Para las tools que recién conocen el huso después de validar (``calendar.update_event``
+    usa el huso del evento guardado). Un huso que no es IANA válido deja la fecha como
+    venía, igual que ``tz_context``.
+    """
+    zone = tz_context(tz).get(_TZ_CONTEXT_KEY)
+    if value.tzinfo is None and zone:
+        return value.replace(tzinfo=ZoneInfo(zone))
+    return value
+
+
 # ``IsoDatetime``: datetime de tool call — solo string ISO 8601 (o datetime nativo). Sin
 # offset, toma el huso del contexto de validación (``tz_context``) si lo hay.
 IsoDatetime = Annotated[

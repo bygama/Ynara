@@ -28,11 +28,13 @@ este módulo son todos singulares.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import PydanticCustomError
 
 from app.core.constants import APP_TIMEZONE
+from app.enums import ReminderStatus
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
@@ -273,8 +275,115 @@ class AgentListRemindersTool:
         return {"reminders": reminders}
 
 
+_REMINDER_ID_DESCRIPTION = "El id del recordatorio, tal como lo devolvió reminder.list."
+
+
+class _AgentUpdateReminderArgs(BaseModel):
+    """Argumentos de ``reminder.update``: el id y lo que cambia (al menos uno).
+
+    Mismas cotas LLM-fed que ``_AgentSetReminderArgs``; un campo ausente o ``null`` queda
+    como estaba.
+    """
+
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    reminder_id: UUID = Field(description=_REMINDER_ID_DESCRIPTION)
+    text: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    when: IsoDatetime | None = None
+
+    @model_validator(mode="after")
+    def _check_something_changes(self) -> _AgentUpdateReminderArgs:
+        if self.text is None and self.when is None:
+            raise PydanticCustomError("nothing_to_update", "no vino ningún campo para cambiar.")
+        return self
+
+
+class _AgentReminderIdArgs(BaseModel):
+    """Argumentos de ``reminder.cancel``: solo el id."""
+
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    reminder_id: UUID = Field(description=_REMINDER_ID_DESCRIPTION)
+
+
+def _reminder_not_found() -> dict[str, object]:
+    # Ajeno o inexistente: el mismo error, sin oráculo de existencia ajena.
+    return tool_error("not_found", "recordatorio no encontrado")
+
+
+class AgentUpdateReminderTool:
+    """Cambia la hora o el texto de un recordatorio vía ``ReminderStore.update_reminder``.
+
+    Con hora nueva el aviso vuelve a ``pending``: uno ya enviado o cancelado se dispara a la
+    hora nueva, que es lo que pidió la persona. Devuelve el recordatorio con ``changed``.
+    """
+
+    name = "reminder.update"
+    namespace = _NAMESPACE
+    description = "Cambia la hora o el texto de un recordatorio. Mandá solo lo que cambia."
+
+    def __init__(self, store: ReminderStore, *, tz: str = APP_TIMEZONE) -> None:
+        self._store = store
+        self._tz = tz
+
+    @property
+    def parameters(self) -> dict[str, object]:
+        return tool_schema(_AgentUpdateReminderArgs)
+
+    async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        try:
+            validated = _AgentUpdateReminderArgs.model_validate(
+                arguments, context=tz_context(self._tz)
+            )
+        except ValidationError as exc:
+            return tool_error("invalid_arguments", first_validation_error(exc))
+
+        current = await self._store.get_reminder(validated.reminder_id)
+        if current is None:
+            return _reminder_not_found()
+        updates: dict[str, object] = {}
+        if validated.text is not None:
+            updates["text"] = validated.text
+        if validated.when is not None:
+            updates["remind_at"] = validated.when
+            updates["status"] = ReminderStatus.PENDING
+        updated = await self._store.update_reminder(validated.reminder_id, updates)
+        if updated is None:
+            return _reminder_not_found()
+        return {**updated, "changed": updated != current}
+
+
+class AgentCancelReminderTool:
+    """Cancela (borra) un recordatorio vía ``ReminderStore.delete_reminder``.
+
+    Devuelve ``{"deleted": <recordatorio>}`` con lo que borró, para que el chat lo cuente.
+    """
+
+    name = "reminder.cancel"
+    namespace = _NAMESPACE
+    description = "Cancela un recordatorio: lo borra. Solo cuando el usuario pide cancelarlo."
+
+    def __init__(self, store: ReminderStore) -> None:
+        self._store = store
+
+    @property
+    def parameters(self) -> dict[str, object]:
+        return tool_schema(_AgentReminderIdArgs)
+
+    async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        try:
+            validated = _AgentReminderIdArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return tool_error("invalid_arguments", first_validation_error(exc))
+
+        current = await self._store.get_reminder(validated.reminder_id)
+        if current is None or not await self._store.delete_reminder(validated.reminder_id):
+            return _reminder_not_found()
+        return {"deleted": current}
+
+
 def reminder_registry(store: ReminderStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
-    """Registry con las 2 reminder tools REALES ligadas a ``store``.
+    """Registry con las reminder tools REALES ligadas a ``store``.
 
     Espejo de ``calendar_registry(store)`` / ``task_registry(store)``: NO toca
     ``default_registry()`` (que sigue con los stubs no-op del playground observado). Lo
@@ -291,5 +400,7 @@ def reminder_registry(store: ReminderStore, *, tz: str = APP_TIMEZONE) -> ToolRe
         [
             AgentSetReminderTool(store, tz=tz),
             AgentListRemindersTool(store, tz=tz),
+            AgentUpdateReminderTool(store, tz=tz),
+            AgentCancelReminderTool(store),
         ]
     )

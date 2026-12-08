@@ -195,6 +195,15 @@ class TaskStore:
         )
         return (await self._session.execute(stmt)).scalar_one()
 
+    async def get_task(self, task_id: UUID) -> dict[str, object] | None:
+        """Una tarea del usuario como dict serializable, o ``None`` si es ajena/inexistente.
+
+        Lo usa ``task.complete_task`` para saber si el estado cambia. Filtra por
+        ``self._user_id`` (aislamiento).
+        """
+        task = await self._get_owned(task_id)
+        return None if task is None else self._to_result(task)
+
     async def set_status(self, task_id: UUID, status: TaskStatus) -> dict[str, object] | None:
         """Setea el ``status`` de UNA tarea del usuario; devuelve el dict o ``None``.
 

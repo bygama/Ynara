@@ -238,12 +238,12 @@ class TestAgentListReminders:
 
 
 class TestReminderRegistry:
-    def test_registry_has_two_reminder_tools(self) -> None:
+    def test_registry_has_the_reminder_tools(self) -> None:
         store = FakeReminderStore()
         registry = reminder_registry(store)  # type: ignore[arg-type]
 
         names = {s.name for s in registry.specs_for(["reminder"])}
-        assert names == {"reminder.set", "reminder.list"}
+        assert names == {"reminder.set", "reminder.list", "reminder.update", "reminder.cancel"}
 
     async def test_registry_execute_set_via_registry(self) -> None:
         store = FakeReminderStore(create_result={"id": "r-via-reg"})
