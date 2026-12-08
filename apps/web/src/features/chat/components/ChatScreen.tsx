@@ -334,7 +334,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       <div className="flex h-full w-full flex-col">
         <ChatHeader
           mode={tint}
-          thinking={stream.isStreaming}
+          busy={stream.isStreaming}
           requestMode={autoEnabled ? (session.requestMode ?? session.mode) : session.mode}
           onOpenModes={autoEnabled ? () => setModesOpen(true) : undefined}
         />

@@ -43,6 +43,12 @@ type Props = {
   modeId?: ModeId | null;
   /** Latido acelerado: Ynara procesando. */
   thinking?: boolean;
+  /**
+   * Latido en pausa, donde esté: otra cosa en pantalla ya dice que Ynara
+   * trabaja (la cabecera del turno) y solo una se mueve. Pausar (no quitar la
+   * animación) evita que el diamante salte a su tamaño de reposo.
+   */
+  paused?: boolean;
   /** Intensidad del glow ambiental. Default: `quiet`. */
   glow?: GlowLevel;
   className?: string;
@@ -52,6 +58,7 @@ export function YnaraOrb({
   size = 44,
   modeId = null,
   thinking = false,
+  paused = false,
   glow = "quiet",
   className,
 }: Props) {
@@ -107,6 +114,7 @@ export function YnaraOrb({
             borderRadius: size * 0.06,
             backgroundColor: mix(90),
             boxShadow: `0 0 ${size * 0.28}px ${mix(40)}`,
+            animationPlayState: paused ? "paused" : undefined,
           }}
         />
       </div>
