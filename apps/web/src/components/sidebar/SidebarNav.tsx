@@ -14,8 +14,8 @@ import { FEATURES } from "@/lib/features";
 import { useSidebarStore } from "@/stores/sidebar";
 import { resolveEffectiveTheme, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
-import { SidebarModeMenu } from "./SidebarModeMenu";
 import { SidebarRecents, useRecents } from "./SidebarRecents";
+import { SidebarUseCases } from "./SidebarUseCases";
 import {
   SIDEBAR_ICON_STROKE,
   SIDEBAR_ICON_STROKE_ACTIVE,
@@ -66,6 +66,10 @@ type Peek = { state: "open" | "closing"; at: string };
  * el lienzo, sin filete, con texto de menor contraste, y el contenido es un
  * panel apoyado encima (lo arma `AppShell`).
  *
+ * De arriba abajo: nueva conversación y Buscar, los destinos, los casos de uso
+ * (uno por modo: abren una conversación en ese modo), Recientes y, al pie, el
+ * perfil. No hay selector de modo: el caso de uso lo reemplaza.
+ *
  * Expandida mide 232 px; colapsada es un riel de 56 px con los íconos en el
  * mismo lugar (ni en x ni en y). Colapsar no anima. Colapsada, quedarse en el
  * borde izquierdo abre la barra encima del contenido, en una capa flotante, sin
@@ -101,8 +105,6 @@ export function SidebarNav() {
   // Un solo `aria-current`: si la conversación abierta está en Recientes (y se
   // ven), la marca es esa y Chat no.
   const recentIsCurrent = !rail && recents.some((r) => pathname === `/chat/${r.id}`);
-  // En una conversación, el modo lo maneja su cabecera (una sesión = un modo).
-  const showModeMenu = !pathname.startsWith("/chat/");
 
   const clearTimers = () => {
     if (openTimer.current) clearTimeout(openTimer.current);
@@ -199,7 +201,7 @@ export function SidebarNav() {
               }
             }}
             className={cn(
-              "pointer-events-none absolute inset-y-2 right-0 left-2 -z-10 rounded-[var(--radius-lg)] bg-[var(--color-bg)] shadow-lifted [html.theme-dark_&]:ring-1 [html.theme-dark_&]:ring-[var(--color-border)]",
+              "pointer-events-none absolute inset-y-2 right-0 left-2 -z-10 rounded-[var(--radius-lg)] bg-[var(--color-bg)] elev-3",
               "transition-[opacity,transform] ease-[var(--ease-out-soft)]",
               peek === "open"
                 ? "translate-x-0 opacity-100 duration-[var(--duration-base)]"
@@ -314,11 +316,12 @@ export function SidebarNav() {
             })}
           </ul>
 
+          <SidebarUseCases rail={rail} />
+
           <SidebarRecents recents={recents} pathname={pathname} rail={rail} />
         </div>
 
         <div className="flex flex-col">
-          {showModeMenu ? <SidebarModeMenu rail={rail} /> : null}
           <Link
             href="/tu"
             aria-current={isNavItemActive(pathname, "/tu") ? "page" : undefined}
