@@ -1,10 +1,14 @@
 "use client";
 
 import {
+  RECORD_MIN_WORK_MS,
   STEP_HOLD_MS,
+  stepRow,
+  stepsSummary,
   stepVerb,
   THINKING_VERB,
   type TurnActivity,
+  type TurnStep,
 } from "@ynara/core/features/chat";
 import { Icon } from "@ynara/ui";
 import { useEffect, useId, useState } from "react";
@@ -26,10 +30,13 @@ import { recordSeconds, type TurnState, useShownTurnState } from "../useTurnPres
  * una vez, al terminar.
  *
  * La línea está en el layout desde el envío y no se cierra: al terminar se
- * vuelve el registro en el mismo lugar —el diamante quieto y «Pensó 2,4 s»
- * (todo lo que no escribió: pensar y correr tools, en todas las vueltas)—, así
- * la respuesta no salta mientras se lee. Si hay razonamiento, el registro es un
- * botón con «›» que lo despliega.
+ * vuelve el registro en el mismo lugar —el diamante quieto y «Pensó 2,4 s ·
+ * Agendó 1» (todo lo que no escribió, en todas las vueltas, y lo que hizo)—,
+ * así la respuesta no salta mientras se lee. El registro sale de lo que guarda
+ * la respuesta (`workMs`, `steps`), así dice lo mismo en vivo y al volver a
+ * abrir la conversación, y solo aparece si el turno trabajó de verdad: pasos,
+ * razonamiento o 200 ms sin escribir. Si hay pasos o razonamiento, es un botón
+ * con «›» que los despliega (los pasos, aunque el razonamiento esté apagado).
  *
  * a11y: no es una región viva (la lista tiene una sola, que dice que Ynara
  * piensa y después la respuesta). El registro con razonamiento es un
@@ -44,7 +51,27 @@ type Props = {
   activity: TurnActivity;
   /** Razonamiento para desplegar; `null` si no hay o el toggle está apagado. */
   reasoning: string | null;
+  /** Las tools que corrió el turno, en orden (persistido). */
+  steps?: readonly TurnStep[] | undefined;
+  /** Cuánto trabajó sin escribir, en ms (persistido; se suma al cerrar el stream). */
+  workMs?: number | undefined;
 };
+
+/**
+ * La línea del registro, o `null` si el turno no trabajó (una respuesta
+ * directa no dice nada): «Pensó 2,4 s · Agendó 1».
+ */
+export function recordText(
+  workMs: number,
+  steps: readonly TurnStep[],
+  hasReasoning: boolean,
+): string | null {
+  const parts = workMs >= RECORD_MIN_WORK_MS ? [`Pensó ${recordSeconds(workMs)}`] : [];
+  parts.push(...stepsSummary(steps));
+  if (parts.length > 0) return parts.join(" · ");
+  if (steps.length > 0) return steps.length === 1 ? "Hizo 1 paso" : `Hizo ${steps.length} pasos`;
+  return hasReasoning ? "Cómo lo pensé" : null;
+}
 
 /** Lo que dice la cabecera: el turno ahora, o —terminado— su registro. */
 type Said = { kind: "live"; verb: string; writing: boolean } | { kind: "record"; text: string };
@@ -108,23 +135,12 @@ function useStepHeld(activity: TurnActivity): boolean {
   return activity.kind === "step" && (until === null || (expired !== until && Date.now() < until));
 }
 
-export function TurnHead({ modeId, running, activity, reasoning }: Props) {
+export function TurnHead({ modeId, running, activity, reasoning, steps = [], workMs = 0 }: Props) {
   // El turno se vio empezar: solo esa cabecera dice lo que pasa en vivo. Un
   // turno que se dibuja ya terminado (el historial) solo puede tener registro.
   const [live] = useState(running);
   const [since] = useState(() => (running ? performance.now() : null));
-  // Cuánto pensó: todo el tiempo del turno en que no escribía (pensar y correr
-  // tools, en todas las vueltas del tool loop). `from` es desde cuándo piensa
-  // ahora, o `null` si está escribiendo o ya terminó.
   const held = useStepHeld(activity);
-  const working = live && running && activity.kind !== "writing";
-  const [work, setWork] = useState<{ ms: number; from: number | null }>(() => ({
-    ms: 0,
-    from: working ? performance.now() : null,
-  }));
-  if (working && work.from === null) setWork({ ms: work.ms, from: performance.now() });
-  else if (!working && work.from !== null)
-    setWork({ ms: work.ms + performance.now() - work.from, from: null });
 
   const raw: TurnState | null =
     live && running && since !== null ? stateOf(activity, since, held) : null;
@@ -133,15 +149,16 @@ export function TurnHead({ modeId, running, activity, reasoning }: Props) {
   const regionId = useId();
   const [open, setOpen] = useState(false);
   const hasReasoning = reasoning !== null && reasoning.length > 0;
+  const record = running ? null : recordText(workMs, steps, hasReasoning);
+  const unfolds = !running && (steps.length > 0 || hasReasoning);
 
   let said: Said | null = null;
   if (running) {
     if (live && shown !== null)
       said = { kind: "live", verb: shown.verb, writing: shown.key === "writing" };
-  } else if (work.ms > 0) said = { kind: "record", text: `Pensó ${recordSeconds(work.ms)}` };
-  else if (hasReasoning) said = { kind: "record", text: "Cómo lo pensé" };
+  } else if (record !== null) said = { kind: "record", text: record };
 
-  if (!live && !hasReasoning) return null;
+  if (!live && record === null) return null;
 
   return (
     <div data-testid="turn-head">
@@ -151,7 +168,7 @@ export function TurnHead({ modeId, running, activity, reasoning }: Props) {
         {said !== null ? (
           <>
             <Mark said={said} modeId={modeId} />
-            {hasReasoning && said.kind === "record" ? (
+            {unfolds && said.kind === "record" ? (
               <button
                 type="button"
                 onClick={() => setOpen((v) => !v)}
@@ -177,20 +194,27 @@ export function TurnHead({ modeId, running, activity, reasoning }: Props) {
         ) : null}
       </div>
 
-      {hasReasoning ? (
+      {unfolds ? (
         <div
           className="grid transition-[grid-template-rows] duration-[var(--duration-base)] ease-[var(--ease-out-soft)]"
           style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
         >
-          <div className="min-h-0 overflow-hidden">
+          <div id={regionId} aria-hidden={!open} className="min-h-0 overflow-hidden">
+            {steps.length > 0 ? (
+              <ul className="mb-2 flex flex-col gap-1 pl-7 text-body-sm text-[var(--color-ink-soft)]">
+                {steps.map((step, i) => (
+                  // Los pasos no se reordenan ni se borran: el índice es estable.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: lista fija del turno
+                  <li key={i}>{stepRow(step)}</li>
+                ))}
+              </ul>
+            ) : null}
             {/* Texto plano: el razonamiento no se interpreta como markdown. */}
-            <p
-              id={regionId}
-              aria-hidden={!open}
-              className="mb-2 whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-2 text-body-sm text-[var(--color-ink-soft)]"
-            >
-              {reasoning}
-            </p>
+            {hasReasoning ? (
+              <p className="mb-2 whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-2 text-body-sm text-[var(--color-ink-soft)]">
+                {reasoning}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

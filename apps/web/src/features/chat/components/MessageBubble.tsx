@@ -249,6 +249,8 @@ export function MessageBubble({
           running={running}
           activity={activityOf(message)}
           reasoning={showReasoning && message.reasoning ? message.reasoning : null}
+          steps={message.steps}
+          workMs={message.workMs}
         />
         <div data-answer="" onCopy={copyAsPlainText}>
           <Markdown shown={pace.shown} settled={pace.settled}>
