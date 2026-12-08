@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_PAUSED_COPY, chatErrorCopy, chatPausedCopy } from "./chat-copy";
+import { CHAT_PAUSED_COPY, chatErrorCopy, chatPausedCopy, chatResendRejected } from "./chat-copy";
+
+describe("chatResendRejected", () => {
+  it("reconoce los dos 409 de repetir o editar, y nada más", () => {
+    expect(chatResendRejected("session_ended")).toBe(true);
+    expect(chatResendRejected("turn_not_replaceable")).toBe(true);
+    expect(chatResendRejected("rate_limited")).toBe(false);
+    expect(chatResendRejected(undefined)).toBe(false);
+  });
+
+  it("un intercambio que no se puede reemplazar se manda como mensaje nuevo", () => {
+    expect(chatErrorCopy("turn_not_replaceable")).toBe(
+      "Ese mensaje no se puede cambiar. Mandalo como mensaje nuevo.",
+    );
+  });
+});
 
 describe("chatPausedCopy", () => {
   it("devuelve el copy honesto de 'IA no disponible'", () => {

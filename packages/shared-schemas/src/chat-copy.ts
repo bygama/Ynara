@@ -1,4 +1,4 @@
-import { CHAT_SESSION_ENDED_CODE } from "./chat";
+import { CHAT_SESSION_ENDED_CODE, CHAT_TURN_NOT_REPLACEABLE_CODE } from "./chat";
 
 /**
  * Copy de usuario del chat: compartido web + mobile para no divergir.
@@ -53,7 +53,19 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
   // este sí llega del backend real): la pregunta queda para mandarla de nuevo.
   [CHAT_SESSION_ENDED_CODE]: "Esta conversación ya cerró. Mandalo como mensaje nuevo.",
   [CHAT_RATE_LIMITED_CODE]: "Necesito un momento antes de seguir.",
+  // 409 de repetir o editar un intercambio que no se puede reemplazar: igual
+  // que `session_ended`, la pregunta queda para mandarla como mensaje nuevo.
+  [CHAT_TURN_NOT_REPLACEABLE_CODE]: "Ese mensaje no se puede cambiar. Mandalo como mensaje nuevo.",
 };
+
+/**
+ * Si el backend rechazó repetir o editar (409 con `session_ended` o
+ * `turn_not_replaceable`): el hilo vuelve como estaba y la pregunta queda al
+ * final para mandarla como mensaje nuevo. No es un fallo del turno.
+ */
+export function chatResendRejected(code: string | null | undefined): boolean {
+  return code === CHAT_SESSION_ENDED_CODE || code === CHAT_TURN_NOT_REPLACEABLE_CODE;
+}
 
 /**
  * Devuelve el copy humano para un codigo de error del chat.
