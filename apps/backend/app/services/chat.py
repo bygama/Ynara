@@ -57,6 +57,7 @@ iteración posterior"), eliminando el desajuste DB-tiene-evento / turnos-vacíos
 from __future__ import annotations
 
 import logging
+import time
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -87,6 +88,7 @@ from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
 from app.services.turn_actions import compact_actions, with_actions_line
+from app.services.turn_trace import TurnTiming, log_turn_trace
 from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.consolidation import consolidate_turn
 
@@ -245,6 +247,8 @@ class ChatService:
         self._llm_client = llm_client
         self._embedder = embedder
         self._reranker = reranker
+        # El uso del clasificador de este pedido, para la traza del turno.
+        self._classifier_usage: UsageTally | None = None
 
     async def choose_mode(
         self, text: str, *, previous_mode: Mode | None, now: datetime | None = None
@@ -261,6 +265,7 @@ class ChatService:
         )
         if usage.by_model():
             await self._record_usage(usage, day=usage_day(now or datetime.now(UTC)))
+        self._classifier_usage = usage
         return choice
 
     async def crisis_holds(self, chat_session: ChatSession, *, is_open: bool) -> bool:
@@ -371,6 +376,7 @@ class ChatService:
         # es solo la respuesta fija del protocolo. Ver ``crisis_turn``.
         if detect_crisis(body.text) is not None:
             return await self.crisis_turn(chat_session, body)
+        started = time.monotonic()
 
         # Traducir al contrato de dominio del router. session_id va como str del UUID
         # real de la ChatSession (el router lo trata opaco).
@@ -471,6 +477,22 @@ class ChatService:
         # dispararía al agente DOS veces por turno. La consolidación de memoria SÍ sigue async.
         await self._enqueue_consolidation(chat_session, body=body, resp=resp, turn_seq=turn_seq)
 
+        # Traza del turno (ids y números, regla #4a): una línea de log, ya commiteado.
+        log_turn_trace(
+            user_id=self._user_id,
+            session_id=str(chat_session.id),
+            mode=body.mode.value,
+            finish_reason=resp.finish_reason,
+            usage=usage,
+            classifier_usage=self._classifier_usage,
+            actions=resp.actions,
+            history_loaded=len(history),
+            timing=TurnTiming(
+                total_ms=round((time.monotonic() - started) * 1000),
+                first_token_ms=events.first_token_ms if events else None,
+                tool_ms=events.tool_ms if events else (),
+            ),
+        )
         return resp
 
     async def crisis_turn(self, chat_session: ChatSession, body: ChatHttpRequest) -> ChatResponse:

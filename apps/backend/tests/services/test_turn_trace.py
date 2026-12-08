@@ -1,0 +1,137 @@
+"""La traza del turno (``app/services/turn_trace.py``) y los tiempos de ``TurnEvents``."""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+
+import pytest
+
+from app.llm.schemas import CompletionResult
+from app.llm.turn_events import TurnEvents
+from app.llm.usage import UsageTally
+from app.services.turn_trace import TurnTiming, build_turn_trace, log_turn_trace
+
+_SONNET = "claude-sonnet-5-5"
+
+
+def _tally(model: str, prompt: int, completion: int, read: int = 0) -> UsageTally:
+    tally = UsageTally()
+    tally.add_result(
+        CompletionResult(
+            text="Café con Lucía",
+            finish_reason="stop",
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            model_name=model,
+            latency_ms=1.0,
+            cache_read_tokens=read,
+        )
+    )
+    return tally
+
+
+def _fields(**overrides: object) -> dict[str, object]:
+    usage = _tally(_SONNET, 3000, 200, read=2000)
+    usage.history_sent = 6
+    fields: dict[str, object] = {
+        "user_id": uuid.UUID(int=1),
+        "session_id": str(uuid.UUID(int=2)),
+        "mode": "productividad",
+        "finish_reason": "stop",
+        "usage": usage,
+        "classifier_usage": _tally(_SONNET, 400, 5),
+        "actions": [
+            {
+                "id": "tc-1",
+                "name": "calendar.create_event",
+                "arguments": {"title": "Café con Lucía"},
+                "result": {"id": str(uuid.UUID(int=3)), "title": "Café con Lucía"},
+            },
+            {
+                "id": "tc-2",
+                "name": "calendar.delete_event",
+                "arguments": {"event_id": "x"},
+                "result": {"error": {"code": "not_found", "message": "evento no encontrado"}},
+            },
+        ],
+        "history_loaded": 10,
+        "timing": TurnTiming(total_ms=1500, first_token_ms=420, tool_ms=(12, 7)),
+    }
+    fields.update(overrides)
+    return fields
+
+
+def test_trace_has_numbers_and_ids_only() -> None:
+    trace = build_turn_trace(**_fields())  # type: ignore[arg-type]
+
+    assert trace["prompt_tokens"] == 3400
+    assert trace["completion_tokens"] == 205
+    assert trace["cache_read_tokens"] == 2000
+    assert trace["calls"] == 2
+    assert trace["classifier_calls"] == 1
+    # 1000 sin caché + 2000 leídos + 200 de salida, más el clasificador (400 + 5).
+    assert trace["cost_micros"] == 1000 * 2 + 200 + 200 * 10 + 400 * 2 + 5 * 10
+    assert trace["tools"] == [
+        {"name": "calendar.create_event", "status": "ok", "ms": 12},
+        {"name": "calendar.delete_event", "status": "error:not_found", "ms": 7},
+    ]
+    assert (trace["history_loaded"], trace["history_sent"], trace["history_trimmed"]) == (
+        10,
+        6,
+        4,
+    )
+    assert (trace["total_ms"], trace["first_token_ms"]) == (1500, 420)
+    dumped = json.dumps(trace, ensure_ascii=False)
+    assert "Café" not in dumped
+    assert "evento no encontrado" not in dumped
+
+
+def test_trace_without_timings_leaves_ms_empty() -> None:
+    trace = build_turn_trace(**_fields(timing=TurnTiming(total_ms=10), classifier_usage=None))  # type: ignore[arg-type]
+
+    assert [tool["ms"] for tool in trace["tools"]] == [None, None]  # type: ignore[index]
+    assert trace["first_token_ms"] is None
+    assert trace["classifier_calls"] == 0
+
+
+@pytest.fixture(autouse=True)
+def _enabled_logger(monkeypatch: pytest.MonkeyPatch) -> None:
+    # El ``fileConfig`` de alembic (tests de migraciones) deshabilita los loggers existentes.
+    monkeypatch.setattr(logging.getLogger("app.services.turn_trace"), "disabled", False)
+
+
+def test_log_turn_trace_is_one_json_line(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger="app.services.turn_trace"):
+        log_turn_trace(**_fields())
+
+    [record] = caplog.records
+    prefix, payload = record.getMessage().split(" ", 1)
+    assert prefix == "turn_trace"
+    assert json.loads(payload)["session_id"] == str(uuid.UUID(int=2))
+
+
+def test_log_turn_trace_never_raises(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger="app.services.turn_trace"):
+        log_turn_trace(**_fields(usage=None))
+
+    assert caplog.records[0].getMessage() == "turn_trace failed: AttributeError"
+
+
+async def test_turn_events_time_the_first_token_and_each_tool() -> None:
+    async def emit(name: str, payload: dict[str, str]) -> None:
+        return None
+
+    events = TurnEvents(emit)
+    await events.step("calendar.create_event", "running")
+    await events.step("calendar.create_event", "done")
+    await events.token("")
+    assert events.first_token_ms is None
+    await events.token("Listo")
+    await events.step("task.complete_task", "running")
+    await events.step("task.complete_task", "error")
+
+    assert events.first_token_ms is not None
+    assert len(events.tool_ms) == 2
+    assert all(ms >= 0 for ms in events.tool_ms)
