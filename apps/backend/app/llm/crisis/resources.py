@@ -68,13 +68,18 @@ _FREE_LINE = re.compile(
 
 
 def _plain_separators(text: str) -> str:
-    """Los guiones Unicode (categoría Pd: U+2011, U+2013, U+2014…) pasan a ``-`` y los
+    """Los guiones Unicode (categoría Pd: U+2011, U+2013, U+2014…, y el signo menos U+2212,
+    que es Sm) pasan a ``-`` y los
     espacios (Zs, el que no corta incluido) a `` ``: el modelo escribe los números con
     cualquiera."""
-    return "".join(
-        "-" if unicodedata.category(c) == "Pd" else " " if unicodedata.category(c) == "Zs" else c
-        for c in text
-    )
+    return "".join(_plain_char(c) for c in text)
+
+
+def _plain_char(c: str) -> str:
+    category = unicodedata.category(c)
+    if c == "\u2212" or category == "Pd":
+        return "-"
+    return " " if category == "Zs" else c
 
 
 def mentions_crisis_line(text: str) -> bool:
