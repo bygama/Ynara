@@ -28,24 +28,19 @@ export function OptionCard({
       disabled={disabled}
       aria-pressed={selected}
       /*
-       * La definición de la card viene del BORDE (border-2), no de la diferencia
-       * de fondo: el StepShell de desktop es una card `--color-bg` y en claro
-       * `bg-soft` ≈ blanco, así que un hairline tenue no alcanzaba (la opción
-       * "no se veía"). El ring de Tailwind tampoco renderizaba el estado
-       * seleccionado. Reposo: borde gris medio (`ink-muted`). Seleccionado:
-       * borde de marca theme-aware (`selected-ring`: azul en claro, celeste en
-       * Noche, porque el azul oscuro no contrasta como línea sobre navy).
+       * Una opción es un control dentro de un paso, no una card: va rellena
+       * con la superficie suave, sin borde ni sombra (sombra o borde, nunca los
+       * dos, y nunca una card dentro de la card del paso). Hover: relleno un
+       * escalón más firme. Seleccionada: superficie elevada y un anillo
+       * interior de 2 px del color de selección (`selected-ring`: azul en
+       * claro, celeste en Noche), sin sombra. El anillo es inset: no mueve el
+       * layout. Apretar la encoge apenas (`scale(.97)`).
        */
       className={cn(
-        // Borde de 2px que SIEMPRE renderiza (no dependemos del ring de Tailwind
-        // ni de que bg-soft contraste con el contenedor — en claro bg-soft ≈
-        // blanco). Reposo: gris medio (`ink-muted`). Seleccionado: color de
-        // marca theme-aware (`selected-ring`). `border-2` en ambos estados →
-        // sin layout shift.
-        "relative w-full rounded-[var(--radius-md)] border-2 bg-[var(--color-bg-soft)] p-4 text-left transition-[transform,box-shadow,border-color] duration-[var(--duration-base)] ease-[var(--ease-out-soft)] disabled:cursor-not-allowed disabled:opacity-50",
+        "relative w-full rounded-[var(--radius-md)] p-4 text-left transition-[transform,background-color,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50",
         selected
-          ? "border-[var(--color-selected-ring)] text-[var(--color-ink-deep)] shadow-soft"
-          : "border-[var(--color-ink-muted)] text-[var(--color-ink)] hover:border-[var(--color-ink)] hover:shadow-soft",
+          ? "bg-[var(--color-bg)] text-[var(--color-ink-deep)] shadow-[inset_0_0_0_2px_var(--color-selected-ring)]"
+          : "bg-[var(--color-bg-soft)] text-[var(--color-ink)] hover:bg-[var(--color-fill-selected)]",
         className,
       )}
     >

@@ -104,7 +104,7 @@ export function A11yCard({ children }: { children: React.ReactNode }) {
   return (
     <div
       data-hero-reveal
-      className="flex flex-col gap-6 rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-bg)] p-6"
+      className="flex flex-col gap-6 rounded-[var(--radius-lg)] bg-[var(--color-bg)] p-6 elev-2"
     >
       {children}
     </div>

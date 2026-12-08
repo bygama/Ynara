@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { YnaraOrb } from "./YnaraOrb";
@@ -24,21 +27,41 @@ describe("YnaraOrb", () => {
     expect(orb.style.getPropertyValue("--orb-beat")).toBe("1500ms");
   });
 
-  it("se tiñe con el tint del modo activo; sin modo cae al azul de marca", () => {
+  it("se tiñe con la marca del modo activo (aclarada en Noche); sin modo cae al azul de marca", () => {
     const { container: conModo } = render(<YnaraOrb modeId="bienestar" />);
-    expect(conModo.innerHTML).toContain("var(--mode-bienestar)");
+    expect(conModo.innerHTML).toContain("var(--mode-bienestar-mark)");
 
     const { container: sinModo } = render(<YnaraOrb />);
     expect(sinModo.innerHTML).toContain("var(--color-azul)");
   });
 
-  it("el diamante central lleva la clase rotate-45 además del keyframe", () => {
-    // La rotación vive dos veces a propósito: en los keyframes (mientras
-    // anima) y como clase estática. Este test solo fija la presencia de la
-    // clase — que es la que sostiene el rombo cuando la cascada de
-    // reduced-motion (globals.css) neutraliza la animación. La cascada en
-    // sí es CSS y no se puede ejercitar acá (vitest corre con css:false).
+  it("el diamante central lleva la clase rotate-45 y el latido no rota", () => {
+    // Los 45° viven una sola vez, en la clase (propiedad `rotate`). El
+    // keyframe solo escala: si también rotara, las dos rotaciones se sumarían
+    // (90°) y el diamante se vería cuadrado.
     const { container } = render(<YnaraOrb />);
     expect(container.querySelector(".anim-orb-core")?.className).toContain("rotate-45");
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "../../styles/motion.css"),
+      "utf8",
+    );
+    const keyframe = css.match(/@keyframes ynara-orb-core\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(keyframe).toContain("scale(1.18)");
+    expect(keyframe).not.toMatch(/rotate/);
+  });
+});
+
+describe("YnaraOrb · halo", () => {
+  it("el halo se funde a transparente y va detrás del contenido vecino", () => {
+    const { container } = render(<YnaraOrb modeId="vida" glow="halo" />);
+    const halo = container.querySelector<HTMLElement>(".-z-10");
+    expect(halo?.style.background).toContain("closest-side");
+    expect(halo?.style.background).toContain("var(--mode-vida-mark)");
+    expect(halo?.style.background).not.toContain("var(--color-bg)");
+  });
+
+  it("los otros niveles no se mandan atrás (dentro de una card quedarían tapados)", () => {
+    const { container } = render(<YnaraOrb modeId="vida" />);
+    expect(container.querySelector(".-z-10")).not.toBeInTheDocument();
   });
 });

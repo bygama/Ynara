@@ -9,7 +9,7 @@ export function AgendaSkeleton() {
       {[0, 1, 2].map((i) => (
         <li
           key={i}
-          className="anim-pulse-soft flex gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3.5"
+          className="anim-pulse-soft flex gap-3 rounded-[var(--radius-lg)] bg-[var(--color-bg)] elev-2 p-3.5"
         >
           <span className="w-1 shrink-0 self-stretch rounded-full bg-[var(--color-bg-soft)]" />
           <span className="flex flex-1 flex-col gap-2">

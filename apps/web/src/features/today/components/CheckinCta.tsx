@@ -19,7 +19,7 @@ export function CheckinCta({ onOpen, now }: Props) {
     <button
       type="button"
       onClick={onOpen}
-      className="group flex w-full items-center gap-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-glass)] p-4 text-left shadow-soft backdrop-blur-sm transition-[border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-soft)]"
+      className="lift group flex w-full items-center gap-4 rounded-[var(--radius-lg)] bg-[var(--color-bg)] p-4 text-left"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-caption text-[var(--color-ink-soft)]">{greet(now)}</span>

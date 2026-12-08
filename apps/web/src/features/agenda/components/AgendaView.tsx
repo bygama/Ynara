@@ -121,7 +121,7 @@ export function AgendaView() {
       {/* Fondo calmo, sin cursor — especificado en el mockup para Agenda */}
       <LivingField variant="paper" modeId={activeMode} />
 
-      <HeroReveal className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-6 px-6 pb-24 pt-10 md:px-8">
+      <HeroReveal className="mx-auto flex w-full max-w-[calc(var(--col)+3rem)] flex-1 flex-col gap-6 px-6 pb-24 pt-10">
         <header data-hero-reveal className="flex flex-col gap-4">
           {/* Título grande + período. En el celular el selector de vistas baja a
               su propio renglón: al lado del título no entraba y «Mes» quedaba
@@ -197,22 +197,28 @@ export function AgendaView() {
                 </button>
               }
             />
-          ) : effectiveView === "lista" ? (
-            <ListView events={data} now={now} onEventClick={setEditing} />
-          ) : effectiveView === "dia" ? (
-            <DayView events={data} day={anchor} now={now} onEventClick={setEditing} />
-          ) : effectiveView === "mes" ? (
-            <MonthView
-              events={data}
-              anchor={anchor}
-              now={now}
-              onSelectDay={(day) => {
-                setAnchor(day);
-                setView("dia");
-              }}
-            />
           ) : (
-            <WeekView events={data} anchor={anchor} now={now} onEventClick={setEditing} />
+            // La agenda cargada vive en una card del nivel 2 (superficie y
+            // sombra, sin borde) apoyada sobre el panel.
+            <div className="rounded-[var(--radius-lg)] bg-[var(--color-bg)] px-4 py-4 elev-2">
+              {effectiveView === "lista" ? (
+                <ListView events={data} now={now} onEventClick={setEditing} />
+              ) : effectiveView === "dia" ? (
+                <DayView events={data} day={anchor} now={now} onEventClick={setEditing} />
+              ) : effectiveView === "mes" ? (
+                <MonthView
+                  events={data}
+                  anchor={anchor}
+                  now={now}
+                  onSelectDay={(day) => {
+                    setAnchor(day);
+                    setView("dia");
+                  }}
+                />
+              ) : (
+                <WeekView events={data} anchor={anchor} now={now} onEventClick={setEditing} />
+              )}
+            </div>
           )}
         </div>
       </HeroReveal>

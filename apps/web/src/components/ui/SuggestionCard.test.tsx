@@ -30,13 +30,13 @@ describe("SuggestionCard", () => {
       ).toBeInTheDocument();
     });
 
-    it("pinta el acento con el tint plano del modo (§3.5)", () => {
+    it("pinta el diamante con la marca del modo (§2.3)", () => {
       const { container } = renderDisplay({
         modeId: "productividad",
         title: "Bloque de foco",
         staggerIndex: 0,
       });
-      expect(accentOf(container)?.style.backgroundColor).toBe("var(--mode-productividad)");
+      expect(accentOf(container)?.style.backgroundColor).toBe("var(--mode-productividad-mark)");
     });
 
     it("una sugerencia transversal (mode null) lleva acento neutro", () => {

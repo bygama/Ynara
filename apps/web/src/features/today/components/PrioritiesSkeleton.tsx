@@ -9,7 +9,7 @@ export function PrioritiesSkeleton() {
       {[0, 1, 2].map((i) => (
         <li
           key={i}
-          className="anim-pulse-soft flex items-start gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4"
+          className="anim-pulse-soft flex items-start gap-3 rounded-[var(--radius-lg)] bg-[var(--color-bg)] elev-2 p-4"
         >
           <span className="mt-0.5 h-6 w-6 shrink-0 rounded-full bg-[var(--color-bg-soft)]" />
           <span className="flex flex-1 flex-col gap-2">

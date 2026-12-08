@@ -31,8 +31,9 @@
   /*
    * Texto secundario (captions, labels, metadata, placeholders). Alpha 0.70
    * (PR #11, QA de contraste): a 0.65 caía bajo AA sobre el canvas marfil
-   * (4.45:1) y sobre bg-soft (4.31:1); a 0.70 pasa AA en las tres superficies
-   * (canvas 5.16, bg-soft 4.99, blanco 5.32). bg-soft es la más ajustada.
+   * (4.45:1) y sobre bg-soft (4.31:1); a 0.70 pasa AA en las cuatro
+   * superficies (lienzo 4.86, bg-soft 4.99, panel ~5.1, blanco 5.32). El
+   * lienzo es la más ajustada.
    */
   --color-ink-soft: rgb(36 44 63 / 0.7);
   /*
@@ -43,20 +44,23 @@
   --color-ink-faint: rgb(36 44 63 / 0.18);
   --color-on-dark: #ffffff;
 
-  /* ---- Fondos ---- */
-  /* Blanco puro: cards, inputs, modals. Lo que "flota" sobre el canvas. */
+  /*
+   * ---- Fondos: escala de elevación (tres niveles) ----
+   * La profundidad sale de capas de luz, no de adornos: cada nivel es una
+   * superficie más clara que la de abajo, y su sombra (`--elev-*`, más abajo)
+   * se marca más a medida que sube.
+   *   0 · lienzo  (`--color-bg-canvas`): detrás de todo, la barra lateral.
+   *   1 · panel   (`--color-bg-panel`):  el `<main>` apoyado sobre el lienzo.
+   *   2 · elevada (`--color-bg`):        cards, inputs, hojas y menús.
+   * `--color-bg-soft` no es un nivel: rellena pills y hovers dentro de uno.
+   */
+  /* En marfil los saltos son chicos en valor pero se ven: el lienzo es un
+     marfil tostado (ink-soft 4.86:1, error 4.53:1 encima), el panel un marfil
+     claro y la card, blanca. */
+  --color-bg-canvas: #eeeae2;
+  --color-bg-panel: #f7f5f0;
   --color-bg: #ffffff;
-  /* Ivory tibio: body de la app. Variante clara del poster de marca. */
-  --color-bg-canvas: #faf9f5;
-  /* Crema cálido: pills, chip containers, secciones alternas. */
   --color-bg-soft: #f3f0ea;
-  /* Vidrio (glassmorphism): superficies semi-translúcidas sobre el campo vivo
-     (tarjeta de Anticipación, composer del chat). 88% opaco — alto a propósito
-     para legibilidad sobre un fondo animado/teñido (NN/g + Axess Lab: menos
-     transparencia = más contraste). Bajo `prefers-reduced-transparency` pasa a
-     sólido (ver media query al final). `--color-bg` es theme-aware, así que el
-     vidrio sigue el tema sin re-declararse. */
-  --color-glass: color-mix(in srgb, var(--color-bg) 88%, transparent);
 
   /* ---- Bordes ---- */
   --color-border: rgb(36 44 63 / 0.12);
@@ -123,6 +127,9 @@
   /* Errores (form fields invalid, toasts variant=error). */
   --color-error: #c0392b;
   --color-error-soft: rgb(192 57 43 / 0.12);
+  /* Texto sobre un relleno de error (toast, botón destructivo): blanco sobre
+     el ladrillo da 5.4:1. En Noche el error es coral claro y lleva Noche. */
+  --color-on-error: var(--color-on-dark);
 
   /* Overlay para modales/dialogs (backdrop). */
   --color-overlay: rgb(36 44 63 / 0.4);
@@ -199,20 +206,39 @@
   --col: 560px;
 
   /*
-   * ---- Elevation ----
-   * Calibrado para card blanca sobre canvas ivory: poca densidad de sombra,
-   * lectura como "papel" más que "plástico". Si se mueve a fondo blanco
-   * puro, revisar los alphas.
+   * ---- Elevación (sombras) ----
+   * Tres escalones en capas (contacto + cuerpo + ambiente), teñidos con Noche,
+   * nunca gris ni negro. Una superficie lleva sombra O borde, nunca los dos.
+   *   1 · el panel sobre el lienzo.
+   *   2 · una card en reposo (y el campo de escritura).
+   *   3 · lo que flota: hojas, menús, el peek, y una card en hover.
+   * `--shadow-soft` y `--shadow-lifted` son los nombres de antes (escalón 2 y
+   * 3); quedan como alias para no reescribir cada consumidor.
    */
-  --shadow-soft: 0 1px 2px rgb(36 44 63 / 0.06),
-    0 4px 12px rgb(36 44 63 / 0.04);
-  --shadow-lifted: 0 8px 24px rgb(36 44 63 / 0.08),
-    0 24px 48px rgb(36 44 63 / 0.06);
+  --elev-1: 0 1px 2px rgb(36 44 63 / 0.05), 0 6px 20px -6px rgb(36 44 63 / 0.1);
+  --elev-2: 0 1px 2px rgb(36 44 63 / 0.08), 0 4px 12px -2px rgb(36 44 63 / 0.1),
+    0 18px 36px -12px rgb(36 44 63 / 0.2);
+  --elev-3: 0 2px 4px rgb(36 44 63 / 0.08), 0 12px 24px -6px rgb(36 44 63 / 0.16),
+    0 32px 64px -16px rgb(36 44 63 / 0.26);
+  --shadow-soft: var(--elev-2);
+  --shadow-lifted: var(--elev-3);
+
+  /*
+   * Presencia de la red de memoria (el fondo vivo): sigue siendo atmósfera,
+   * detrás del texto y con fade-mask; solo se nota un poco más que antes.
+   */
+  --field-opacity: 0.62;
+
+  /* Intensidad del halo del diamante (YnaraOrb `glow="halo"`): % del color
+     del modo en el centro. En Noche sube porque la luz se nota menos. */
+  --halo-mix: 12%;
 
   /* ---- Motion ---- */
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-instant: 100ms;
   --duration-fast: 150ms;
+  /* El fundido que reemplaza traslación y escala con movimiento reducido. */
+  --duration-fade: 200ms;
   --duration-base: 250ms;
   --duration-slow: 300ms;
   --duration-screen: 350ms;
@@ -232,6 +258,7 @@
   --color-on-dark: var(--color-on-dark);
   --color-bg: var(--color-bg);
   --color-bg-canvas: var(--color-bg-canvas);
+  --color-bg-panel: var(--color-bg-panel);
   --color-bg-soft: var(--color-bg-soft);
   --color-border: var(--color-border);
   --color-border-strong: var(--color-border-strong);
@@ -320,8 +347,9 @@ body {
        como el mockup (más presentes y editoriales). Peso 600 + line-height
        ajustado para el look display del mock. Ver DESIGN.md §4. */
     font-size: clamp(2rem, 1.6rem + 2vw, 2.5rem);
-    line-height: 1.04;
-    letter-spacing: -0.025em;
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
   }
 
   .text-subtitle {
@@ -385,12 +413,47 @@ body {
     color: transparent;
   }
 
-  /* Elevation */
+  /* Nombres de antes de la escala de elevación (escalón 2 y 3). */
   .shadow-soft {
-    box-shadow: var(--shadow-soft);
+    box-shadow: var(--elev-2);
   }
   .shadow-lifted {
-    box-shadow: var(--shadow-lifted);
+    box-shadow: var(--elev-3);
+  }
+
+  /*
+   * Card o fila que responde al tacto: en reposo, escalón 2; con puntero fino,
+   * el hover la sube 1 px y le suma el escalón 3; al apretar se encoge apenas.
+   * El escalón 3 vive en un `::after` que solo cambia de opacidad (nunca se
+   * transiciona `box-shadow`), así el hover es interrumpible y barato. Pide
+   * `position: relative` y que el elemento no recorte (`overflow: hidden`
+   * cortaría la sombra del `::after`).
+   */
+  .lift {
+    position: relative;
+    box-shadow: var(--elev-2);
+    transition: transform var(--duration-fast) var(--ease-out-soft);
+  }
+  .lift::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--elev-3);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-fast) var(--ease-out-soft);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .lift:hover {
+      transform: translateY(-1px);
+    }
+    .lift:hover::after {
+      opacity: 1;
+    }
+  }
+  .lift:active {
+    transform: scale(0.97);
   }
 
   /*
@@ -406,6 +469,18 @@ body {
     background-size: 170px 170px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   }
+}
+
+/* Elevación: un escalón por clase. `@utility` (no `@layer`) para que acepten
+   variantes (`lg:elev-1`, `hover:elev-3`). */
+@utility elev-1 {
+  box-shadow: var(--elev-1);
+}
+@utility elev-2 {
+  box-shadow: var(--elev-2);
+}
+@utility elev-3 {
+  box-shadow: var(--elev-3);
 }
 
 /* ============================================================
@@ -427,10 +502,13 @@ html.theme-dark {
   --color-ink-faint: rgb(243 240 234 / 0.18);
   --color-on-dark: #ffffff;
 
-  /* Superficies (§3.1): nunca negro puro — Noche es color de la paleta. */
-  --color-bg: #2b3346;
+  /* Superficies (§3.1): nunca negro puro — Noche es color de la paleta. En
+     Noche la sombra casi no se ve, así que los niveles se separan por el salto
+     de superficie (más marcado que en marfil) y un filete. */
   --color-bg-canvas: #242c3f;
-  --color-bg-soft: #313a52;
+  --color-bg-panel: #2a3246;
+  --color-bg: #323b52;
+  --color-bg-soft: #38415a;
 
   /* Bordes (§3.3): en Noche la profundidad viene del borde hairline. */
   --color-border: rgb(243 240 234 / 0.1);
@@ -453,27 +531,32 @@ html.theme-dark {
   --color-selected-ring: var(--color-celeste);
 
   /* Acento de texto y foco (§2.2): el azul plano da 1.7-2.1:1 sobre Noche.
-     Aclarado pasa AA en las tres superficies: 5.80:1 sobre bg-soft, 6.47:1
-     sobre bg y 7.15:1 sobre el lienzo. */
+     Aclarado pasa AA en las cuatro superficies: 5.20:1 sobre bg-soft, 5.72:1
+     sobre bg, 6.55:1 sobre el panel y 7.15:1 sobre el lienzo. */
   --color-accent-text: #a9b9e6;
 
   /* Error (§3.2): el ladrillo #c0392b sobre las superficies de Noche cae a
      ~2.1-2.6:1 (falla AA como texto, y el error SÍ se usa como texto en
-     form fields/toasts). Se sube a un coral claro que cumple AA en las tres
-     superficies oscuras: 4.82:1 sobre bg-soft, 5.37:1 sobre bg, 5.94:1 sobre
-     canvas. El soft acompaña con alpha apenas mayor para que el tint del
-     fondo de error siga visible sobre el navy. */
-  --color-error: #ff8585;
-  --color-error-soft: rgb(255 133 133 / 0.15);
+     form fields/toasts). Se sube a un coral claro que cumple AA en las cuatro
+     superficies oscuras: 4.62:1 sobre bg-soft, 5.09:1 sobre bg, 5.83:1 sobre
+     el panel y 6.36:1 sobre el lienzo. Como relleno (toast, botón
+     destructivo) lleva texto Noche encima (`--color-on-error`, 6.36:1): el
+     blanco sobre coral no llega. El soft acompaña con alpha apenas mayor para
+     que el tint del fondo de error siga visible sobre el navy. */
+  --color-error: #ff8f8f;
+  --color-error-soft: rgb(255 143 143 / 0.15);
+  --color-on-error: #242c3f;
 
-  /* Elevation (§7): card y canvas se separan por superficie + borde;
-     las sombras quedan sutiles, con alphas recalibrados sobre Noche. */
-  --shadow-soft:
-    0 1px 2px rgb(0 0 0 / 0.2),
-    0 4px 12px rgb(0 0 0 / 0.16);
-  --shadow-lifted:
-    0 8px 24px rgb(0 0 0 / 0.28),
-    0 24px 48px rgb(0 0 0 / 0.2);
+  /* Elevación: el filete (anillo de 1 px en la sombra, no un borde) sube de
+     intensidad por escalón. Solo lo que flota suma una caída oscura, teñida
+     de Noche profunda, para despegarse del contenido que tapa. */
+  --elev-1: 0 0 0 1px rgb(243 240 234 / 0.06);
+  --elev-2: 0 0 0 1px rgb(243 240 234 / 0.08);
+  --elev-3: 0 0 0 1px rgb(243 240 234 / 0.14), 0 16px 32px -12px rgb(15 19 30 / 0.5);
+  --shadow-soft: var(--elev-2);
+  --shadow-lifted: var(--elev-3);
+  --field-opacity: 0.64;
+  --halo-mix: 18%;
 }
 
 /* ============================================================
@@ -512,14 +595,11 @@ html.theme-dark.theme-high-contrast {
 
 /*
  * Reduced-transparency (preferencia de a11y del SO): el usuario pidió menos
- * transparencia. El vidrio (`--color-glass`) pasa a SÓLIDO (el campo vivo deja
- * de colarse por detrás del texto) y la atmósfera del campo se atenúa fuerte.
- * `!important` para ganarle al `opacity` inline del LivingField.
+ * transparencia. La atmósfera del campo se atenúa fuerte (no hay vidrio: toda
+ * superficie es sólida). `!important` para ganarle al `opacity` inline del
+ * LivingField.
  */
 @media (prefers-reduced-transparency: reduce) {
-  :root {
-    --color-glass: var(--color-bg);
-  }
   .field-atmosphere {
     opacity: 0.08 !important;
   }
@@ -543,6 +623,29 @@ html.motion-off *::after {
   animation-iteration-count: 1;
   transition-duration: 0.001ms;
   scroll-behavior: auto;
+}
+
+/*
+ * Con movimiento reducido, la card que responde al tacto no se mueve ni se
+ * encoge: solo funde su escalón de sombra (200 ms, DESIGN.md §6.2).
+ */
+@media (prefers-reduced-motion: reduce) {
+  html:not(.motion-on) .lift {
+    transform: none;
+    transition-duration: var(--duration-fade);
+  }
+  html:not(.motion-on) .lift::after {
+    transition-duration: var(--duration-fade);
+  }
+}
+
+html.motion-off .lift {
+  transform: none;
+  transition-duration: var(--duration-fade);
+}
+
+html.motion-off .lift::after {
+  transition-duration: var(--duration-fade);
 }
 
 /* ============================================================

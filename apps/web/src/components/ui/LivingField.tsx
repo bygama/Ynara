@@ -410,11 +410,12 @@ export function LivingField({
         className,
       )}
     >
-      {/* Capa canvas con fade-mask: baja opacidad por diseño — es atmósfera. */}
+      {/* Capa canvas con fade-mask: baja opacidad por diseño — es atmósfera.
+          La opacidad es un token por tema (`--field-opacity`). */}
       <div
         className="field-atmosphere absolute inset-0"
         style={{
-          opacity: dark ? 0.52 : 0.5,
+          opacity: "var(--field-opacity)",
           maskImage: mask,
           WebkitMaskImage: mask,
         }}

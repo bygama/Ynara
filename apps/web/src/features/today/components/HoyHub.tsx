@@ -44,7 +44,7 @@ export function HoyHub() {
             key={item.href}
             href={item.href}
             aria-label={showBadge ? `${item.label} — ${avisosPending} pendientes` : undefined}
-            className="relative flex min-h-[44px] flex-col items-center justify-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-glass)] px-2 py-3 text-center backdrop-blur-md transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-bg-soft)]"
+            className="lift flex min-h-[44px] flex-col items-center justify-center gap-1.5 rounded-[var(--radius-lg)] bg-[var(--color-bg)] px-2 py-3 text-center"
           >
             <Icon name={item.icon} size={20} className="text-[var(--color-ink-soft)]" />
             <span className="text-caption text-[var(--color-ink)]">{item.label}</span>

@@ -45,9 +45,11 @@ export const GREETING_HOURS = [12, 20] as const;
 export function greet(now: Date): string {
   const h = now.getHours();
   const [afternoon, night] = GREETING_HOURS;
-  if (h < afternoon) return "Buen día";
-  if (h < night) return "Buenas tardes";
-  return "Buenas noches";
+  // Espacio duro dentro del saludo: en el celular el título corta antes del
+  // nombre («Buenas noches, / Mateo.»), nunca entre «Buenas» y «noches».
+  if (h < afternoon) return "Buen\u00a0día";
+  if (h < night) return "Buenas\u00a0tardes";
+  return "Buenas\u00a0noches";
 }
 
 /** Reloj corto "15:30" (variante Hoy vacío, wireframe 07). */

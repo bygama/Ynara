@@ -2,6 +2,7 @@
 
 import { Icon } from "@ynara/ui";
 import { useState } from "react";
+import { Button } from "@/components/ui/Button";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
 import { MODE_BY_ID } from "@/components/ui/modes";
@@ -31,7 +32,7 @@ export function ChatHome() {
           tenía. El landing era el único de la tab sin fondo (quedaba liso). */}
       <LivingField variant="constellation" modeId={activeMode} />
 
-      <div className="mx-auto flex w-full max-w-[640px] flex-col gap-8 px-6 py-8">
+      <div className="mx-auto flex w-full max-w-[calc(var(--col)+3rem)] flex-col gap-8 px-6 py-8">
         <header className="flex flex-col gap-2">
           <h1 className="text-display text-[var(--color-ink-deep)]">¿De qué hablamos?</h1>
           <p className="text-body text-[var(--color-ink-soft)]">
@@ -46,17 +47,12 @@ export function ChatHome() {
         <section className="flex flex-col gap-3 lg:hidden">
           <h2 className="text-caption text-[var(--color-ink-soft)]">Empezar una nueva</h2>
 
-          {/* Acción primaria: arranca en el modo activo, sin elegir nada. El fill
-            del modo es AA-safe con texto blanco (regla fill-vs-tint). */}
-          <button
-            type="button"
-            onClick={startNew}
-            className="flex items-center justify-center gap-2 rounded-[var(--radius-lg)] px-4 py-3.5 text-button font-semibold text-[var(--color-on-dark)] transition-opacity duration-[var(--duration-fast)] hover:opacity-90"
-            style={{ backgroundColor: mode.fillVar }}
-          >
+          {/* Acción primaria: arranca en el modo activo, sin elegir nada. Azul de
+            acento: el modo no tiñe botones (DESIGN.md §2.3). */}
+          <Button onClick={startNew} fullWidth>
             <Icon name="dialogo" size={20} />
             Nueva conversación
-          </button>
+          </Button>
 
           {/* Cambiar el modo con el que arranca (abre el picker global). */}
           <button
@@ -69,7 +65,7 @@ export function ChatHome() {
             <span
               aria-hidden
               className="h-2 w-2 shrink-0 rounded-[var(--radius-pill)]"
-              style={{ backgroundColor: mode.tintVar }}
+              style={{ backgroundColor: mode.markVar }}
             />
             <span className="text-[var(--color-ink-soft)]">
               Modo · <span className="font-semibold text-[var(--color-ink)]">{mode.label}</span> ·

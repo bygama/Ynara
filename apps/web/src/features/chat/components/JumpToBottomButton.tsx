@@ -33,7 +33,7 @@ export function JumpToBottomButton({ visible, onClick }: Props) {
       className={cn(
         "anim-fade-up absolute bottom-4 left-1/2 z-10 -translate-x-1/2",
         "flex h-11 w-11 items-center justify-center rounded-[var(--radius-pill)]",
-        "border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-ink-soft)] shadow-lifted",
+        "bg-[var(--color-bg)] text-[var(--color-ink-soft)] elev-3",
         "transition-[background-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]",
         "hover:bg-[var(--color-bg-soft)] hover:text-[var(--color-ink)]",
       )}

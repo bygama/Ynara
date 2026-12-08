@@ -137,6 +137,7 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
     const esperados = [
       "color-bg",
       "color-bg-canvas",
+      "color-bg-panel",
       "color-bg-soft",
       "color-ink",
       "color-ink-deep",
@@ -147,17 +148,20 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
       "color-border",
       "color-border-strong",
       "color-memory",
-      "shadow-soft",
-      "shadow-lifted",
+      "elev-1",
+      "elev-2",
+      "elev-3",
+      "field-opacity",
     ];
     const faltantes = esperados.filter((t) => !darkDefs.has(t));
     expect(faltantes).toEqual([]);
   });
 
-  it("usa las superficies oficiales de Noche (nunca negro puro)", () => {
+  it("usa las superficies de Noche de la escala de elevación (nunca negro puro)", () => {
     expect(darkBlock).toMatch(/--color-bg-canvas\s*:\s*#242c3f/);
-    expect(darkBlock).toMatch(/--color-bg\s*:\s*#2b3346/);
-    expect(darkBlock).toMatch(/--color-bg-soft\s*:\s*#313a52/);
+    expect(darkBlock).toMatch(/--color-bg-panel\s*:\s*#2a3246/);
+    expect(darkBlock).toMatch(/--color-bg\s*:\s*#323b52/);
+    expect(darkBlock).toMatch(/--color-bg-soft\s*:\s*#38415a/);
     expect(darkBlock).not.toMatch(/#000\b|#000000/);
   });
 
@@ -201,7 +205,7 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
 
 describe("acento de texto y foco (DESIGN.md §2.2)", () => {
   const darkBlock = block(/html\.theme-dark\s*\{/);
-  const SURFACES = ["color-bg", "color-bg-canvas", "color-bg-soft"];
+  const SURFACES = ["color-bg", "color-bg-canvas", "color-bg-panel", "color-bg-soft"];
 
   /** Hex de un token declarado con un literal dentro de `source`. */
   function hexOf(source: string, token: string): string {
@@ -232,7 +236,7 @@ describe("acento de texto y foco (DESIGN.md §2.2)", () => {
     expect(darkBlock).toMatch(/--color-accent-text\s*:\s*#a9b9e6/i);
   });
 
-  it("pasa 4,5:1 sobre las tres superficies de cada tema", () => {
+  it("pasa 4,5:1 sobre las superficies de cada tema", () => {
     const lightAccent = hexOf(rootBlock, "color-blue-flat");
     const darkAccent = hexOf(darkBlock, "color-accent-text");
     for (const surface of SURFACES) {

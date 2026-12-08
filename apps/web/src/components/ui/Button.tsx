@@ -13,16 +13,16 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {
 /*
  * Base común a todas las variants. La altura efectiva sale de `py-3` +
  * `leading` del text-button → ~44px, dentro del rango Apple/WCAG para
- * targets táctiles. `active:scale-[0.98]` es un feedback de press; respeta
- * prefers-reduced-motion vía la transición global de globals.css.
+ * targets táctiles. `active:scale-[0.97]` es el estado apretado (inmediato al
+ * bajar el dedo); respeta prefers-reduced-motion vía la transición global de
+ * globals.css. Transición de 150 ms (hover y color, DESIGN.md §6.1).
  */
 const BASE =
-  "text-button inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] transition-[background-color,color,transform,opacity,box-shadow] duration-[var(--duration-base)] ease-[var(--ease-out-soft)] disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]";
+  "text-button inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] transition-[background-color,color,transform,opacity,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.97]";
 
 /*
- * - primary: azul plano de marca (no gradient). El gradient saturado
- *   quedaba "genérico de SaaS"; el plano + shadow-soft se lee más sobrio
- *   y deja el gradiente para acentos puntuales (ProgressDots, hairline).
+ * - primary: azul plano de marca, sin gradiente ni sombra: un botón no es
+ *   una superficie elevada (la sombra queda para cards, hojas y menús).
  * - secondary: outline en ink, fondo transparent. CTA secundario en
  *   pantallas con primary.
  * - ghost: sin fondo en reposo. Para "Atrás", "Cancelar".
@@ -31,7 +31,7 @@ const BASE =
  */
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "px-6 py-3 text-[var(--color-on-dark)] bg-[var(--color-blue-flat)] shadow-soft hover:bg-[var(--color-blue-flat-hover)] active:bg-[var(--color-blue-flat-active)] disabled:hover:bg-[var(--color-blue-flat)]",
+    "px-6 py-3 text-[var(--color-on-dark)] bg-[var(--color-blue-flat)] hover:bg-[var(--color-blue-flat-hover)] active:bg-[var(--color-blue-flat-active)] disabled:hover:bg-[var(--color-blue-flat)]",
   secondary:
     "px-6 py-3 text-[var(--color-ink)] bg-transparent border border-[var(--color-border-strong)] hover:bg-[var(--color-bg-soft)] hover:border-[var(--color-ink)]",
   ghost:
