@@ -94,10 +94,14 @@ export function useChatStream(sessionId: string): UseChatStream {
   //
   // `accepted`: el backend contestó 200 y abrió el stream. Desde ahí el turno
   // sigue y se guarda aunque el cliente corte (`_chat_stream.py`, decisión 3).
+  // `fixedMode`: el pedido no salió en «Automático». Solo así se sabe en qué
+  // sesión del backend quedó el turno: en «Automático» el clasificador puede
+  // abrir otra, y el `done` que lo diría se perdió con el corte.
   const inflightRef = useRef<{
     controller: AbortController;
     assistantId: string;
     accepted: boolean;
+    fixedMode: boolean;
   } | null>(null);
 
   const send = useCallback(
@@ -113,7 +117,12 @@ export function useChatStream(sessionId: string): UseChatStream {
       // este tramo es sincrónico (no hay await hasta el fetch), así que el id
       // queda en el ref antes de cualquier punto de cancel.
       const assistantId = startAssistantStream(sessionId, userMessageId);
-      const inflight = { controller, assistantId, accepted: false };
+      const inflight = {
+        controller,
+        assistantId,
+        accepted: false,
+        fixedMode: req.mode !== AUTO_MODE,
+      };
       inflightRef.current = inflight;
       setIsStreaming(true);
 
@@ -329,7 +338,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       // exacto de ESTE stream por id (no por escaneo de status), para no tocar un
       // placeholder colgado de un stream anterior de la misma sesión.
       cancelAssistantStream(sessionId, inflight.assistantId, {
-        saved: inflight.accepted,
+        saved: inflight.accepted && inflight.fixedMode,
         left: opts?.left ?? false,
       });
       inflight.controller.abort();

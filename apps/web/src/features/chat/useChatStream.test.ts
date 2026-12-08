@@ -397,7 +397,10 @@ describe("useChatStream", () => {
     expect(result.current.isStreaming).toBe(false);
   });
 
-  it("detenida con el stream abierto y sin eventos, la pregunta se marca para reemplazar", async () => {
+  it.each([
+    ["en un modo fijo, se marca para reemplazar", "vida", true],
+    ["en «Automático», no (el turno pudo quedar en otra sesión)", "auto", undefined],
+  ] as const)("detenida con el stream abierto y sin eventos: %s", async (_name, mode, replace) => {
     // El backend aceptó (200 con body) pero todavía no mandó nada; el abort
     // corta el body, como en un fetch real.
     vi.stubGlobal(
@@ -419,7 +422,7 @@ describe("useChatStream", () => {
     let sendPromise: Promise<unknown> = Promise.resolve();
     await act(async () => {
       sendPromise = result.current.send(
-        { text: "hola", mode: "vida", session_id: sessionId },
+        { text: "hola", mode, session_id: sessionId },
         userMessageId,
       );
       await new Promise((r) => setTimeout(r, 0));
@@ -430,7 +433,8 @@ describe("useChatStream", () => {
     });
 
     const user = useChatStore.getState().messages[sessionId]?.[0];
-    expect(user).toMatchObject({ status: "error", errorCode: "stopped", replaceOnResend: true });
+    expect(user).toMatchObject({ status: "error", errorCode: "stopped" });
+    expect(user?.replaceOnResend).toBe(replace);
   });
 
   it("cancel() aborta un stream colgado y marca canceled", async () => {
