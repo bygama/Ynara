@@ -415,11 +415,12 @@ async def run_tool_loop(
             messages.append(_tool_message(skipped, not_run))
 
         if remaining_calls == 0:
-            # Tope agotado: UNA respuesta final con las mismas tools y ``tool_choice="none"``
-            # (sacarlas cambiaria el prefijo) y la intencion de razonamiento del turno
-            # (cambiarla invalidaria la cache). Sin texto, el acuse de exito no corresponde
-            # (el modelo queria seguir): si alguna tool salio bien, una linea neutra que
-            # manda a las filas de acciones; si no, el respaldo.
+            # Tope agotado: UNA respuesta final con ``tool_choice="none"``. Pasar de ``auto``
+            # a ``none`` invalida la cache de los mensajes, asi que esta llamada reusa solo
+            # tools y system; se mandan las mismas tools para no perder tambien esa parte,
+            # con la intencion de razonamiento del turno. Sin texto, el acuse de exito no
+            # corresponde (el modelo queria seguir): si alguna tool salio bien, una linea
+            # neutra que manda a las filas de acciones; si no, el respaldo.
             final = await _call_model(
                 llm_client,
                 events,
