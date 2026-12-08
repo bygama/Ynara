@@ -65,17 +65,17 @@ describe("useToday", () => {
   it("refresca el saludo a las 12 y a las 20 sin esperar a la medianoche", () => {
     vi.setSystemTime(at(7, 11, 59, 30));
     const { result } = renderHook(() => useToday());
-    expect(greet(result.current)).toBe("Buen día");
+    expect(greet(result.current)).toBe("Buen\u00a0día");
 
     act(() => {
       vi.advanceTimersByTime(30_000);
     });
-    expect(greet(result.current)).toBe("Buenas tardes");
+    expect(greet(result.current)).toBe("Buenas\u00a0tardes");
 
     act(() => {
       vi.advanceTimersByTime(8 * 60 * 60 * 1000);
     });
-    expect(greet(result.current)).toBe("Buenas noches");
+    expect(greet(result.current)).toBe("Buenas\u00a0noches");
   });
 
   it("al volver la pestaña visible toma el día nuevo aunque el timer no haya corrido", () => {

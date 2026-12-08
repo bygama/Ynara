@@ -52,22 +52,23 @@ _SUGGESTION_NS = uuid5(NAMESPACE_URL, "ynara:today:suggestion")
 
 # Nudges de arranque por modo (G5, ADR-026): copy fiel a los descriptores canónicos
 # (``@ynara/core/features/modes``). ``why`` honesto — referencia que el usuario lo
-# eligió en el onboarding (no es una orden arbitraria).
+# eligió en el onboarding (no es una orden arbitraria). El título no nombra el modo
+# (Hoy ya lo marca con el diamante) ni repite los casos de uso de la barra lateral.
 _MODE_NUDGE: dict[Mode, tuple[str, str]] = {
     Mode.PRODUCTIVIDAD: (
-        "Organizá tu día con Productividad",
+        "Armá la lista de hoy",
         "Lo elegiste para agendar, recordar y ejecutar.",
     ),
     Mode.ESTUDIO: (
-        "Arrancá una sesión de Estudio",
+        "Repasá lo que estás estudiando",
         "Lo elegiste para que te explique y te acompañe a estudiar.",
     ),
     Mode.BIENESTAR: (
-        "Date un momento en Bienestar",
+        "Tomate un momento para vos",
         "Lo elegiste para descargar y que te acompañe.",
     ),
     Mode.VIDA: (
-        "Charlá un rato en Vida",
+        "Pedí una recomendación",
         "Lo elegiste para charlas casuales y recomendaciones.",
     ),
     Mode.MEMORIA: (
