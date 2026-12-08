@@ -197,6 +197,15 @@ class CalendarEventStore:
         await self._session.refresh(event)
         return self._to_result(event)
 
+    async def get_event(self, event_id: UUID) -> dict[str, object] | None:
+        """Un evento del usuario como dict serializable, o ``None`` si es ajeno/inexistente.
+
+        Lo usan las tools del agente que editan o borran: el huso guardado del evento y lo
+        borrado para contarlo en el chat. Filtra por ``self._user_id`` (aislamiento).
+        """
+        event = await self._get_owned(event_id)
+        return None if event is None else self._to_result(event)
+
     async def update_event(
         self, event_id: UUID, updates: dict[str, object]
     ) -> dict[str, object] | None:

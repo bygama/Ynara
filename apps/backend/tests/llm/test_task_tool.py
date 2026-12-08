@@ -272,14 +272,14 @@ class TestAgentListTasks:
 
 
 class TestTaskRegistry:
-    def test_registry_has_two_task_tools(self) -> None:
+    def test_registry_has_the_task_tools(self) -> None:
         store = FakeTaskStore()
         registry = task_registry(store)  # type: ignore[arg-type]
 
         specs = registry.specs_for(["task"])
         names = {s.name for s in specs}
 
-        assert names == {"task.create_task", "task.list_tasks"}
+        assert names == {"task.create_task", "task.list_tasks", "task.complete_task"}
 
     def test_registry_no_specs_without_task_namespace(self) -> None:
         store = FakeTaskStore()

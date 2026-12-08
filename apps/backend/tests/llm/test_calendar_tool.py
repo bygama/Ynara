@@ -612,14 +612,19 @@ class TestAgentListEvents:
 
 
 class TestCalendarRegistry:
-    def test_registry_has_two_calendar_tools(self) -> None:
+    def test_registry_has_the_calendar_tools(self) -> None:
         store = FakeCalendarStore()
         registry = calendar_registry(store)  # type: ignore[arg-type]
 
         specs = registry.specs_for(["calendar"])
         names = {s.name for s in specs}
 
-        assert names == {"calendar.create_event", "calendar.list_events"}
+        assert names == {
+            "calendar.create_event",
+            "calendar.list_events",
+            "calendar.update_event",
+            "calendar.delete_event",
+        }
 
     def test_registry_no_specs_without_calendar_namespace(self) -> None:
         store = FakeCalendarStore()
