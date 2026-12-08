@@ -311,7 +311,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // Tampoco durante una toma de voz: el reintento la haría perder.
     if (stream.isStreaming || voiceBusy) return;
     const msg = (messages ?? []).find((m) => m.id === messageId);
-    if (!msg) return;
+    // Un 429 dijo cuánto esperar: antes de eso volvería a fallar.
+    if (!msg || (msg.retryAt !== undefined && msg.retryAt > Date.now())) return;
     // Igual que un envío escrito: corta la lectura y cancela el pedido de permiso.
     voice.dismiss();
     setMessageStatus(sessionId, messageId, "sending");

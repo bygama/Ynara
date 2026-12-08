@@ -1,7 +1,14 @@
 "use client";
 
+import { parseRetryAfter } from "@ynara/core/api";
 import { savedTextAfterRefusal } from "@ynara/core/features/chat";
-import { AUTO_MODE, type ChatRequest, createSseParser, SseParseError } from "@ynara/shared-schemas";
+import {
+  AUTO_MODE,
+  CHAT_RATE_LIMITED_CODE,
+  type ChatRequest,
+  createSseParser,
+  SseParseError,
+} from "@ynara/shared-schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyAuthHeader, notifyUnauthorized, tryRefreshSession } from "@/lib/api";
 import { extractErrorCode } from "@/lib/chat";
@@ -136,8 +143,16 @@ export function useChatStream(sessionId: string): UseChatStream {
         if (!response.ok || !response.body) {
           // Error del transporte: leemos el body (json si lo hay) y mapeamos
           // su `error` a un code igual que el path no-streaming.
+          // Un 429 sin código propio es el rate-limit (o el turno anterior que
+          // todavía no soltó el lock): con `Retry-After`, el reintento espera.
           const body = await response.json().catch(() => null);
-          failAssistantStream(sessionId, assistantId, extractErrorCode(body));
+          const limited = response.status === 429;
+          const code = extractErrorCode(body) ?? (limited ? CHAT_RATE_LIMITED_CODE : undefined);
+          failAssistantStream(sessionId, assistantId, code, {
+            retryAfterSeconds: limited
+              ? parseRetryAfter(response.headers.get("Retry-After"))
+              : null,
+          });
           return outcome();
         }
 

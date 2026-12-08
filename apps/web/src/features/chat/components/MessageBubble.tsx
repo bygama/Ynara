@@ -2,7 +2,6 @@
 
 import { CHAT_SESSION_ENDED_CODE, chatErrorCopy, chatPausedCopy } from "@ynara/shared-schemas";
 import type { ClipboardEvent } from "react";
-import { Button } from "@/components/ui/Button";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import { useShowReasoningStore } from "@/stores/showReasoning";
@@ -12,6 +11,7 @@ import { AnswerFooter } from "./AnswerFooter";
 import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
 import { QuestionBubble } from "./QuestionBubble";
+import { TurnFailure } from "./TurnFailure";
 import { TurnHead } from "./TurnHead";
 import { TEXT_ACTION } from "./textAction";
 
@@ -21,8 +21,11 @@ import { TEXT_ACTION } from "./textAction";
  * - Usuario: derecha, en un contenedor liviano (superficie suave, sin borde
  *   ni color del modo: el modo solo tiñe el diamante y los nodos), texto plano.
  * - Assistant: izquierda, sin burbuja ni filete, markdown sanitizado.
- * - Error: burbuja de sistema con copy humano (mapeado de `errorCode`) +
- *   botón reintentar (el handler lo pasa el padre).
+ * - Error: el turno termina en calma, en el lugar de la respuesta: la pregunta
+ *   sigue a la vista y debajo una línea con lo que pasó y «Reintentar»
+ *   (`TurnFailure`). Si alcanzó a llegar un parcial, se ve y la línea va
+ *   debajo de él. `failure` dice qué burbuja cierra el turno (lo decide la
+ *   lista) y `onRetry`, el reintento.
  * - Canceled: el parcial que alcanzó a llegar + "Respuesta cancelada" en el
  *   pie, para distinguirlo de una respuesta completa (el cancel sin ningún
  *   token descarta la burbuja en el store, así que acá siempre hay parcial).
@@ -72,6 +75,11 @@ type Props = {
   onModeClick?: (() => void) | undefined;
   /** El modo de esta respuesta es el mismo que el de la anterior (ver `AnswerFooter`). */
   modeQuiet?: boolean;
+  /**
+   * Esta burbuja cierra un turno que falló: el código y el plazo del
+   * reintento son los de la pregunta (`TurnFailure`).
+   */
+  failure?: Pick<ChatUiMessage, "errorCode" | "retryAt"> | undefined;
 };
 
 /**
@@ -109,6 +117,7 @@ export function MessageBubble({
   editNonce,
   onModeClick,
   modeQuiet = false,
+  failure,
 }: Props) {
   // Toggle display-only: SOLO decide si se renderiza el colapsable de
   // razonamiento (no controla el thinking del modelo). Se lee acá arriba, antes
@@ -155,21 +164,20 @@ export function MessageBubble({
     );
   }
 
-  if (message.status === "error") {
+  // La pregunta de un turno que falló: se ve como cualquier pregunta y, si no
+  // llegó ningún parcial, el final del turno va justo debajo, del lado de la
+  // respuesta.
+  if (message.status === "error" && message.role === "user") {
     return (
-      <div role="alert" className="flex flex-col items-start gap-2">
-        <div className="max-w-[85%] rounded-[var(--radius-md)] border border-[var(--color-error)] bg-[var(--color-error-soft)] px-4 py-2">
-          <p className="text-body text-[var(--color-ink)]">{chatErrorCopy(message.errorCode)}</p>
-        </div>
-        {onRetry ? (
-          <Button
-            variant="ghost"
-            onClick={onRetry}
-            disabled={retryDisabled}
-            className="min-h-11 px-2 py-0 text-body-sm [@media(pointer:fine)]:min-h-8"
-          >
-            Reintentar
-          </Button>
+      <div className="flex flex-col gap-4">
+        <QuestionBubble message={{ ...message, status: "done" }} latest={latest} />
+        {failure ? (
+          <TurnFailure
+            errorCode={failure.errorCode}
+            retryAt={failure.retryAt}
+            onRetry={onRetry}
+            retryDisabled={retryDisabled}
+          />
         ) : null}
       </div>
     );
@@ -204,8 +212,10 @@ export function MessageBubble({
     );
   }
 
-  // assistant (incluye "canceled": parcial + pie)
+  // assistant (incluye "canceled": parcial + pie, y "error": parcial + el
+  // final del turno que falló)
   const canceled = message.status === "canceled";
+  const failed = message.status === "error";
   const revealing = pace.shown < message.text.length;
   const running = message.status === "streaming" || revealing;
   return (
@@ -230,19 +240,28 @@ export function MessageBubble({
         {message.actions && message.actions.length > 0 ? (
           <MessageActions actions={message.actions} pending={running} />
         ) : null}
-        <AnswerFooter
-          text={message.text}
-          streaming={running}
-          canceled={canceled}
-          cut={message.finishReason === "length"}
-          latest={latest}
-          onRegenerate={onRegenerate}
-          onContinue={onContinue}
-          actionsDisabled={Boolean(blockedReason)}
-          answeredIn={onModeClick ? message.mode : undefined}
-          onModeClick={onModeClick}
-          modeQuiet={modeQuiet}
-        />
+        {failed ? (
+          <TurnFailure
+            errorCode={failure?.errorCode ?? message.errorCode}
+            retryAt={failure?.retryAt}
+            onRetry={onRetry}
+            retryDisabled={retryDisabled}
+          />
+        ) : (
+          <AnswerFooter
+            text={message.text}
+            streaming={running}
+            canceled={canceled}
+            cut={message.finishReason === "length"}
+            latest={latest}
+            onRegenerate={onRegenerate}
+            onContinue={onContinue}
+            actionsDisabled={Boolean(blockedReason)}
+            answeredIn={onModeClick ? message.mode : undefined}
+            onModeClick={onModeClick}
+            modeQuiet={modeQuiet}
+          />
+        )}
       </div>
     </div>
   );
