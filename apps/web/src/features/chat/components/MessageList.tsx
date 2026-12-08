@@ -1,8 +1,10 @@
 "use client";
 
 import { CHAT_STOPPED_CODE, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
+import { useLocalDay } from "@/hooks/useLocalDay";
+import { dayBreaks, dayLabel } from "../dayDivider";
 import type { ChatUiMessage } from "../store";
 import { useChatAutoScroll } from "../useChatAutoScroll";
 import { LONG_WAIT_SECONDS } from "../useRetryCountdown";
@@ -150,6 +152,9 @@ export function MessageList({
   // La última respuesta de Ynara: su pie se ve siempre; el de las viejas, callado.
   const latestAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
   // La última pregunta: en táctil, sus acciones se ven sin toque largo.
+  // Separadores de día: donde cambia el día entre dos mensajes.
+  const today = useLocalDay();
+  const breaks = dayBreaks(messages, today);
   const latestUserId = messages.findLast((m) => m.role === "user")?.id;
   // Las respuestas en «Automático» donde el modo cambió respecto de la
   // anterior: ahí el modo se ve siempre; en las demás, espera como «Copiar».
@@ -322,31 +327,39 @@ export function MessageList({
                 ? message.id
                 : undefined);
             return (
-              <MessageBubble
-                key={message.id}
-                message={message}
-                mode={mode}
-                failure={failedQuestion}
-                onRetry={retryId === undefined ? undefined : () => onRetry(retryId)}
-                retryDisabled={sendDisabled}
-                latest={message.id === latestAssistantId || message.id === latestUserId}
-                onRegenerate={
-                  tailDone && !tailCut && message.id === tail.id ? onRegenerate : undefined
-                }
-                onContinue={
-                  (tailCut || tailStopped) && message.id === tail.id ? onContinue : undefined
-                }
-                onEdit={
-                  onEdit && message.role === "user" && message.status === "done"
-                    ? (text) => onEdit(message.id, text)
-                    : undefined
-                }
-                blockedReason={blockedReason}
-                editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
-                onModeClick={message.auto ? onModeClick : undefined}
-                modeQuiet={message.id !== latestAssistantId && !modeChanged.has(message.id)}
-                onRunningChange={message.id === latestAssistantId ? onTurnRunningChange : undefined}
-              />
+              <Fragment key={message.id}>
+                {breaks.has(message.id) ? (
+                  <p className="py-2 text-center text-body-sm text-[var(--color-ink-soft)]">
+                    {dayLabel(breaks.get(message.id) ?? 0, today)}
+                  </p>
+                ) : null}
+                <MessageBubble
+                  message={message}
+                  mode={mode}
+                  failure={failedQuestion}
+                  onRetry={retryId === undefined ? undefined : () => onRetry(retryId)}
+                  retryDisabled={sendDisabled}
+                  latest={message.id === latestAssistantId || message.id === latestUserId}
+                  onRegenerate={
+                    tailDone && !tailCut && message.id === tail.id ? onRegenerate : undefined
+                  }
+                  onContinue={
+                    (tailCut || tailStopped) && message.id === tail.id ? onContinue : undefined
+                  }
+                  onEdit={
+                    onEdit && message.role === "user" && message.status === "done"
+                      ? (text) => onEdit(message.id, text)
+                      : undefined
+                  }
+                  blockedReason={blockedReason}
+                  editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
+                  onModeClick={message.auto ? onModeClick : undefined}
+                  modeQuiet={message.id !== latestAssistantId && !modeChanged.has(message.id)}
+                  onRunningChange={
+                    message.id === latestAssistantId ? onTurnRunningChange : undefined
+                  }
+                />
+              </Fragment>
             );
           })}
         </div>
