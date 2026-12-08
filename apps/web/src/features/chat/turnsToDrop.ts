@@ -14,15 +14,17 @@ function answerAt(messages: ChatUiMessage[], index: number): ChatUiMessage | und
 }
 
 /**
- * Si el backend guardó el intercambio de una pregunta. No guarda nada si el
- * turno falló (la pregunta queda en `error`) ni si la IA no respondió
- * (`degraded`, ADR-027): contarlos haría olvidar un intercambio de más.
+ * Si el backend seguro guardó el intercambio de una pregunta: solo cuando su
+ * respuesta terminó (`done`). Una respuesta cortada puede haberse guardado o
+ * no (y quizás en otra sesión, si en «Automático» cambió el modo), y un turno
+ * fallido o degradado (ADR-027) no se guardó. Contar de menos deja un turno
+ * viejo en el historial del modelo; contar de más borra uno que la persona
+ * sigue viendo.
  */
 function wasSaved(messages: ChatUiMessage[], index: number): boolean {
   const question = messages[index];
   if (question?.role !== "user" || question.status !== "done") return false;
-  const answer = answerAt(messages, index);
-  return answer?.status !== "degraded" && answer?.status !== "error";
+  return answerAt(messages, index)?.status === "done";
 }
 
 /**

@@ -59,6 +59,23 @@ describe("turnsToDrop — lo que el backend no guardó", () => {
     ];
     expect(turnsToDrop(failed, "q1")).toBe(1);
   });
+
+  it("una respuesta cortada no cuenta: pudo no guardarse, o guardarse en otra sesión", () => {
+    const stopped = [
+      m("q1", "user"),
+      m("a1", "assistant"),
+      m("q2", "user"),
+      m("a2", "assistant", "canceled"),
+    ];
+    // Editar q2 no tiene que borrar q1/a1, que la persona sigue viendo.
+    expect(turnsToDrop(stopped, "q2")).toBe(0);
+    expect(resendPlan(stopped, "q2", "s1")).toEqual({ kind: "replace", drop: 0, mode: undefined });
+  });
+
+  it("una pregunta cortada antes de que llegara texto (sin respuesta) tampoco", () => {
+    const noAnswer = [m("q1", "user"), m("a1", "assistant"), m("q2", "user")];
+    expect(turnsToDrop(noAnswer, "q2")).toBe(0);
+  });
 });
 
 describe("resendPlan", () => {
