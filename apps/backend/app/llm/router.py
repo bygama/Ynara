@@ -107,6 +107,7 @@ from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import LlmRuntimeConfig, load_llm_config
 from app.llm.context import (
+    _MEMORY_TAG_PATTERN,
     build_memory_context,
     context_budget,
     render_context_block,
@@ -177,13 +178,21 @@ def build_turn_text(now_preamble: str, context_block: str, user_text: str) -> st
     el prompt del modo y el historial forman un prefijo que no cambia entre turnos y el
     proveedor lo lee de la caché. El bloque va delimitado y dice de dónde viene, para que
     el modelo no lo tome como algo que escribió la persona. Una etiqueta escrita dentro
-    de un recuerdo se neutraliza: no puede cerrar el bloque antes de tiempo.
+    de un recuerdo se neutraliza: no puede cerrar el bloque antes de tiempo. En el texto
+    de la persona se neutralizan también las de la memoria: no puede armar un segundo
+    bloque de contexto ni uno de memoria que parezcan de Ynara.
     """
     parts = [_TURN_CONTEXT_NOTE, now_preamble]
     if context_block:
         parts.append(_TURN_CONTEXT_TAG.sub("[turn_context]", context_block))
     body = "\n\n".join(parts)
-    return f"{_TURN_CONTEXT_OPEN}\n{body}\n{_TURN_CONTEXT_CLOSE}\n\n{user_text}"
+    return f"{_TURN_CONTEXT_OPEN}\n{body}\n{_TURN_CONTEXT_CLOSE}\n\n{_neutralise_tags(user_text)}"
+
+
+def _neutralise_tags(text: str) -> str:
+    """El texto de la persona sin etiquetas ``turn_context`` ni ``user_memory_data``."""
+    text = _TURN_CONTEXT_TAG.sub("[turn_context]", text)
+    return _MEMORY_TAG_PATTERN.sub("[user_memory_data]", text)
 
 
 def build_turn_messages(
