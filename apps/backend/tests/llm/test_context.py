@@ -27,6 +27,7 @@ from app.llm.context import (
     COMPLETION_RESERVE_TOKENS,
     EPISODIC_LIMIT,
     HISTORY_BLOCK_EXCHANGES,
+    MEMORY_BLOCK_MAX_TOKENS,
     PROCEDURAL_LIMIT,
     SEMANTIC_LIMIT,
     MemoryContext,
@@ -169,6 +170,13 @@ def test_context_budget_subtracts_system_and_reserve() -> None:
     prompt = "x" * 300
     budget = context_budget(context_tokens=4096, system_prompt=prompt)
     assert budget == 4096 - estimate_tokens(prompt) - COMPLETION_RESERVE_TOKENS
+
+
+@pytest.mark.parametrize("context_tokens", [32_768, 65_536, 1_000_000])
+def test_context_budget_is_capped_regardless_of_window(context_tokens: int) -> None:
+    """Una ventana más grande no agranda el bloque de memoria: el tope es fijo."""
+    budget = context_budget(context_tokens=context_tokens, system_prompt="x" * 6000)
+    assert budget == MEMORY_BLOCK_MAX_TOKENS
 
 
 def test_context_budget_floor_zero() -> None:
