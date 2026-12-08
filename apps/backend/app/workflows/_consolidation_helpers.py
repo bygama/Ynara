@@ -29,6 +29,7 @@ from app.llm.clients.reranker import Reranker
 from app.llm.crisis import is_crisis_reply
 from app.llm.errors import LlmTransientError
 from app.llm.memory_engine import AgentMemoryEngine
+from app.llm.usage import MeteredClient, UsageTally
 from app.memory.audit import AuditStore
 from app.memory.config import RetentionConfig
 from app.memory.conversation_turns import ConversationTurnStore
@@ -36,6 +37,7 @@ from app.memory.episodic import EpisodicMemoryStore
 from app.memory.hashing import compute_record_hash
 from app.models.memory import EpisodicMemory
 from app.schemas.memory import EpisodicMemoryCreate
+from app.services.usage import record_usage, usage_day
 from app.workflows._wipe_guard import was_wiped_after
 
 logger = logging.getLogger("app.workflows.consolidation")
@@ -193,10 +195,13 @@ async def _consolidate_session_in_db(
         return 0
 
     transcript = _build_transcript(turns)
+    usage = UsageTally()
     mem_engine = AgentMemoryEngine(
-        llm_client, model=MODEL_ALIAS_AGENT, reraise=_WORKER_CONTROL_ERRORS
+        MeteredClient(llm_client, usage), model=MODEL_ALIAS_AGENT, reraise=_WORKER_CONTROL_ERRORS
     )
     summary = await mem_engine.summarize(transcript=transcript, mode=mode)
+    # El resumen suma al uso del día del usuario, se guarde o no el episodio.
+    await record_usage(session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC)))
     if not summary.summary:
         logger.info("consolidate_session: resumen vacio session=%s, no-op", source_session_id)
         return 0

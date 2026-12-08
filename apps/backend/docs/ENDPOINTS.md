@@ -438,9 +438,13 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   patrones no ven.
 - Permisos: usuario autenticado.
 - Rate limit: por `user_id` (del JWT), `CHAT_MAX_REQUESTS` (60) por `CHAT_WINDOW_SECONDS` (60s); 429 con `Retry-After` al cruzar el techo. fail-open si Redis cae. Aplica a `/chat` y `/chat/stream`.
-- **Tope diario de tokens**: por `user_id`, `CHAT_DAILY_TOKEN_LIMIT` (200000) tokens del
-  modelo por día (entrada + salida de todas las llamadas de sus turnos, los degradados
-  incluidos), con el día cortado en `America/Argentina/Buenos_Aires`. Se chequea en
+- **Tope diario**: por `user_id`, en plata: `CHAT_DAILY_COST_LIMIT_USD` (2) USD estimados
+  por día con los precios de `app/llm/pricing.py` (entrada, salida, caché leída y escrita
+  a su precio), de todas las llamadas de sus turnos (los degradados incluidos), el
+  clasificador, la consolidación de memoria y la pasada del agente. El uso de un modelo
+  sin precio cuenta en tokens contra `CHAT_DAILY_TOKEN_LIMIT` (200000); alcanza
+  cualquiera de los dos. Con `CHAT_DAILY_COST_LIMIT_USD` vacío, el tope es solo de tokens,
+  de todos los modelos. El día se corta en `America/Argentina/Buenos_Aires`. Se chequea en
   `/chat` y `/chat/stream` después del rate limit y del detector de crisis, y **antes** de
   resolver la sesión y de llamar al modelo. Con señal de crisis **no** se consulta: el
   turno de crisis no llama al modelo, y una persona en crisis que llegó al tope (o con la
@@ -450,7 +454,8 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   con los segundos hasta la medianoche. En el stream es un 429 HTTP, no un evento
   `error`. Lee Postgres (`llm_usage_daily`), no Redis: **no** es fail-open. Cada llamada
   que respondió sin informar el uso se cobra el contexto más grande de los alias de
-  `ynara.config.json` (hoy 32768, `unknown_call_tokens()`), para que un proveedor sin
+  `ynara.config.json` (hoy 32768, `unknown_call_tokens()`; en plata, a precio de entrada
+  sin caché), para que un proveedor sin
   `usage` no deje el tope abierto. Antes de leer el uso toma un lock consultivo de
   transacción por usuario (`pg_try_advisory_xact_lock`, con reintentos) que dura hasta
   el commit del turno: los turnos del mismo usuario corren en serie y cada uno ve el uso
@@ -458,8 +463,8 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   rate limit (`{ detail }`, `Retry-After: 5`) en vez de esperar con una conexión
   tomada. El último turno antes del tope puede superarlo en lo que gaste ese turno. El uso se suma al final del turno en un savepoint
   propio: si esa escritura falla, el turno responde igual (con un log que lleva solo el
-  tipo de la excepción) y ese uso se pierde. No cuentan la consolidación del worker, los
-  embeddings ni el playground.
+  tipo de la excepción) y ese uso se pierde. La consolidación y la pasada del agente suman
+  igual desde el worker. No cuentan los embeddings ni el playground.
 - Modos: todos.
 
 ## /v1/memory

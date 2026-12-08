@@ -483,13 +483,16 @@ solo. El CHECK `uses <= max_uses` es el respaldo.
 
 ### llm_usage_daily
 
-**OPERATIVA**, no sagrada (sin 🔴): tokens del modelo por usuario, día y modelo, para el
-tope diario del chat (`CHAT_DAILY_TOKEN_LIMIT`) y `GET /v1/admin/usage`. Modelo en
+**OPERATIVA**, no sagrada (sin 🔴): tokens y costo estimado del modelo por usuario, día y
+modelo, para el tope diario del chat (`CHAT_DAILY_COST_LIMIT_USD`, y
+`CHAT_DAILY_TOKEN_LIMIT` para los modelos sin precio) y `GET /v1/admin/usage`. Modelo en
 `app/models/llm_usage.py` (`TimestampMixin`, sin `UUIDPKMixin`: PK compuesta). Agregada en
 la migración `20261130_1300_llm_usage_daily_table`. La escribe `ChatService.run_turn` al
 final de cada turno (también los degradados) con un `INSERT … ON CONFLICT DO UPDATE` que
 suma (`LlmUsageStore.record`, `app/services/usage.py`), en la transacción del turno y en
-un savepoint propio (si falla, el turno sigue sin ese uso). El chequeo del tope toma antes
+un savepoint propio (si falla, el turno sigue sin ese uso). También suman, con
+`record_usage`, el clasificador del modo, la consolidación de memoria (turno y sesión) y
+la pasada del agente, desde el worker. El chequeo del tope toma antes
 un lock consultivo de transacción por usuario (espera acotada a 5 s), así los turnos del
 mismo usuario van en serie.
 
@@ -506,6 +509,9 @@ solo contadores y el id del modelo, nunca texto.
 | `completion_tokens` | BIGINT NOT NULL DEFAULT 0 | Salida |
 | `calls` | INTEGER NOT NULL DEFAULT 0 | Llamadas que respondieron (las degradadas no cuentan) |
 | `unknown_calls` | INTEGER NOT NULL DEFAULT 0 | De esas, las que no informaron el uso: no suman tokens (desconocido, no cero) |
+| `cache_read_tokens` | BIGINT NOT NULL DEFAULT 0 | Parte de `prompt_tokens` leída de la caché del proveedor |
+| `cache_write_tokens` | BIGINT NOT NULL DEFAULT 0 | Parte de `prompt_tokens` escrita en la caché |
+| `cost_micros` | BIGINT NOT NULL DEFAULT 0 | Costo estimado en micro-USD con el precio del modelo al sumar (`app/llm/pricing.py`); 0 si el modelo no tiene precio. Migración `20261208_1300_llm_usage_daily_cache_cost` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin; el upsert pone `updated_at = now()` a mano (`onupdate` no corre en un ON CONFLICT) |
 
 **Índices**:
@@ -513,7 +519,8 @@ solo contadores y el id del modelo, nunca texto.
 - `ix_llm_usage_daily_day` (btree, por `day`) — el rango de días del admin, cross-user.
 
 **Constraints**: `ck_llm_usage_daily_<contador>_non_negative` (`>= 0`) sobre
-`prompt_tokens`, `completion_tokens`, `calls` y `unknown_calls`.
+`prompt_tokens`, `completion_tokens`, `calls`, `unknown_calls`, `cache_read_tokens`,
+`cache_write_tokens` y `cost_micros`.
 
 ## Migración inicial
 

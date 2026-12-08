@@ -44,7 +44,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import AsyncExitStack
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -60,11 +60,13 @@ from app.llm.clients.reranker import Reranker
 from app.llm.config import load_llm_config
 from app.llm.errors import LlmTransientError
 from app.llm.memory_engine import AgentMemoryEngine, apply_ops
+from app.llm.usage import MeteredClient, UsageTally
 from app.memory.audit import AuditStore
 from app.memory.config import MemoryConfigError, RetentionConfig, load_retention_config
 from app.memory.episodic import EpisodicMemoryStore  # noqa: F401 -- target de patch en tests
 from app.memory.procedural import ProceduralMemoryStore
 from app.memory.semantic import SemanticMemoryStore
+from app.services.usage import record_usage, usage_day
 from app.workers.celery_app import celery_app
 from app.workflows._consolidation_helpers import (
     _CONSOLIDATION_TASK_OPTIONS,
@@ -161,8 +163,9 @@ async def _consolidate_turn_in_db(
         )
         return 0
     user_msg, model_response = pair
+    usage = UsageTally()
     mem_engine = AgentMemoryEngine(
-        llm_client, model=MODEL_ALIAS_AGENT, reraise=_WORKER_CONTROL_ERRORS
+        MeteredClient(llm_client, usage), model=MODEL_ALIAS_AGENT, reraise=_WORKER_CONTROL_ERRORS
     )
     # Una falla transitoria del LLM (LlmTransientError) o el soft limit salen de aca,
     # antes de tocar la DB.
@@ -171,6 +174,9 @@ async def _consolidate_turn_in_db(
         model_response=model_response,
         mode=mode,
     )
+    # La extracción suma al uso del día del usuario (y a su tope), aunque después el
+    # turno resulte ya consolidado: la llamada se pagó igual.
+    await record_usage(session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC)))
     async with session.begin_nested():
         if enqueued_at is not None and await was_wiped_after(
             session, user_id=user_id, since=enqueued_at
