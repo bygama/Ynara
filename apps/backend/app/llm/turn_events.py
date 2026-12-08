@@ -12,6 +12,9 @@ antes, con ``complete`` y sin eventos.
 Regla #4a: un ``step`` lleva solo el nombre de la tool (un identificador fijo del
 registry, como ``calendar.create_event``) y su estado; nunca sus argumentos ni su
 resultado, que pueden traer contenido del usuario.
+
+El texto pasa por ``ActionsLineFilter``: si el modelo imita la línea del registro de
+acciones de su historial, esa línea no sale (ni a medias).
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
+from app.llm.actions_line import ActionsLineFilter
 from app.llm.clients.parsers import OpenAIToolCallParser
 from app.llm.schemas import CompletionResult, ProviderBlocks, TokenUsage
 
@@ -39,6 +43,7 @@ class TurnEvents:
         self._emit = emit
         self._shown_text = False
         self._started = False
+        self._filter = ActionsLineFilter()
 
     @property
     def started(self) -> bool:
@@ -55,11 +60,22 @@ class TurnEvents:
             await self.token(SEGMENT_SEPARATOR)
 
     async def token(self, delta: str) -> None:
-        """Un fragmento del texto de la respuesta (``delta`` vacío no se manda)."""
-        if not delta:
+        """Un fragmento del texto de la respuesta (``delta`` vacío no se manda).
+
+        Lo que puede ser el comienzo de la línea del registro queda retenido hasta
+        saberlo; ``end_text`` larga lo retenido al cerrar el tramo.
+        """
+        await self._send_text(self._filter.feed(delta))
+
+    async def end_text(self) -> None:
+        """Cierra el tramo de texto: manda lo retenido que no era la línea del registro."""
+        await self._send_text(self._filter.flush())
+
+    async def _send_text(self, visible: str) -> None:
+        if not visible:
             return
         self._shown_text = True
-        await self._send("token", {"delta": delta})
+        await self._send("token", {"delta": visible})
 
     async def text_block(self, text: str) -> None:
         """Un tramo entero de una vez (el acuse, el fallback): separador y texto."""
@@ -67,6 +83,7 @@ class TurnEvents:
             return
         await self.begin_text()
         await self.token(text)
+        await self.end_text()
 
     async def reasoning(self, delta: str) -> None:
         """Un fragmento del razonamiento del modelo (``delta`` vacío no se manda)."""
@@ -118,6 +135,7 @@ async def stream_completion(
             usage = chunk.usage
         if chunk.provider_blocks is not None:
             blocks = chunk.provider_blocks
+    await events.end_text()
     tool_calls = OpenAIToolCallParser().accumulate(tool_deltas)
     if finish_reason is None:
         finish_reason = "tool_calls" if tool_calls else "stop"
