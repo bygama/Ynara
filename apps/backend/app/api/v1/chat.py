@@ -212,8 +212,8 @@ async def _run_turn(
 
     Con ``"auto"`` (ADR-035), el modo lo elige ``ChatService.choose_mode`` con la pista
     del modo de la sesión que sigue el pedido, y un modo distinto al de la sesión
-    abierta abre otra (D5) en vez del 409. Con ``MODE_CLASSIFIER_ENABLED`` apagado (el
-    default, D7) no se clasifica: responde el modo de esa sesión o, sin sesión, Vida. La
+    abierta abre otra (D5) en vez del 409. Con ``MODE_CLASSIFIER_ENABLED`` apagado (D7;
+    el default es prendido) no se clasifica: responde el modo de esa sesión o, sin sesión, Vida. La
     señal de crisis va a Bienestar con la opción prendida o apagada: el detector es por
     patrones, no es el clasificador. Con ``drop_last_turns > 0`` y ``session_id`` tampoco
     se clasifica: el turno reemplaza mensajes de esa sesión y sigue en su modo.

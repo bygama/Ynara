@@ -5,7 +5,7 @@
 Aceptado (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, prendida por defecto desde la nota de D7.
 
 Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4 y D7. D8 sigue
-como está: el clasificador va detrás de una opción apagada por defecto (D7 de este ADR).
+como está: el clasificador va detrás de una opción (D7 de este ADR), prendida por defecto desde la nota de D7.
 D1, D3, D5 y D6 de ADR-030 siguen como están y sin implementar.
 
 ## Fecha
