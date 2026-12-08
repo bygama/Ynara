@@ -63,7 +63,7 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
         </button>
         <span
           aria-hidden
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-soft)] text-body-sm font-medium text-[var(--color-ink-soft)]"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-soft)] text-body-sm font-semibold text-[var(--color-ink-soft)]"
         >
           {initial}
         </span>

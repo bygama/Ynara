@@ -19,7 +19,7 @@ export function RecapCta({ onOpen }: Props) {
       // de la marca, no a una superficie nocturna.
       className="group flex w-full items-center gap-4 rounded-[var(--radius-lg)] bg-[var(--color-blue-flat)] p-4 text-left shadow-soft transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-blue-flat-hover)]"
     >
-      <span className="text-body min-w-0 flex-1 font-medium text-[var(--color-on-dark)]">
+      <span className="text-body min-w-0 flex-1 font-semibold text-[var(--color-on-dark)]">
         Cerrá el día con Ynara
       </span>
       <span

@@ -78,7 +78,7 @@ function ColEvent({ event, minH, placement, onEventClick }: ColEventProps) {
     >
       <span
         className={cn(
-          "truncate text-[12px] font-medium leading-tight text-[var(--color-ink)]",
+          "truncate text-[12px] font-semibold leading-tight text-[var(--color-ink)]",
           cancelled && "line-through",
         )}
       >

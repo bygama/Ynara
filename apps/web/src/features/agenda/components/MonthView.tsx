@@ -90,9 +90,7 @@ function DayCell({ day, events, inMonth, isToday, onSelect }: DayCellProps) {
           );
         })}
         {extra > 0 ? (
-          <span className="px-1 text-[10px] font-medium text-[var(--color-ink-soft)]">
-            +{extra} más
-          </span>
+          <span className="px-1 text-[10px] text-[var(--color-ink-soft)]">+{extra} más</span>
         ) : null}
       </span>
     </button>
