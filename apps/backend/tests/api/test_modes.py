@@ -8,6 +8,8 @@ depender del loader del LLM. Cubre:
 2. ``GET /v1/modes`` → 200 con el catálogo, en orden, sin requerir token.
 3. id desconocido en la config → ``ValueError`` (fail-fast; ``Mode(id)`` levanta).
 4. Con la config real, ``model`` es el alias de cada modo (ADR-028 D9).
+5. ``auto_mode_enabled`` sigue a ``MODE_CLASSIFIER_ENABLED``, apagado por default
+   (ADR-035 D7).
 """
 
 from __future__ import annotations
@@ -18,7 +20,9 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
+from app.api.v1 import modes as modes_router
 from app.api.v1.modes import ModesResponse, build_modes_response, get_available_modes
+from app.core.config import Settings, get_settings
 from app.enums import Mode
 from app.llm.config import ModeConfig
 from app.main import app
@@ -137,3 +141,34 @@ async def test_get_modes_needs_no_auth() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         resp = await client.get("/v1/modes")
     assert resp.status_code == 200
+
+
+# ---------- modo automático (ADR-035 D7) ----------
+
+
+@pytest.mark.usefixtures("_override_modes")
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_get_modes_says_whether_auto_mode_is_enabled(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    settings = get_settings().model_copy(update={"mode_classifier_enabled": enabled})
+    monkeypatch.setattr(modes_router, "get_settings", lambda: settings)
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/v1/modes")
+
+    assert resp.status_code == 200
+    assert resp.json()["auto_mode_enabled"] is enabled
+
+
+def test_mode_classifier_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sin la variable (ni un ``.env`` que la traiga), el clasificador está apagado."""
+    monkeypatch.delenv("MODE_CLASSIFIER_ENABLED", raising=False)
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        DATABASE_URL="postgresql://test:test@localhost/test",
+        REDIS_URL="redis://localhost:6379/0",
+        JWT_SECRET="test-secret-no-usar-en-prod-min-32b",
+    )
+    assert settings.mode_classifier_enabled is False
+    assert build_modes_response(_FAKE_MODES).auto_mode_enabled is False

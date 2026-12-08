@@ -17,6 +17,9 @@ Decisiones:
   label/gradiente local (``apps/web/src/components/ui/modes.ts``).
 - **Orden de declaración**: el dict de modos preserva el orden del JSON, que es el
   orden en que el switcher los muestra.
+- **``auto_mode_enabled``** (ADR-035 D7): si el clasificador de ``mode: "auto"`` está
+  prendido (``MODE_CLASSIFIER_ENABLED``). El front ofrece «Automático» solo si es
+  ``true``. Es un booleano de config, no un dato de usuario: no cambia el tier público.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 
+from app.core.config import get_settings
 from app.enums import Mode
 from app.llm.config import ModeConfig, load_llm_config
 
@@ -54,17 +58,26 @@ class ModeOut(BaseModel):
 
 
 class ModesResponse(BaseModel):
-    """Catálogo de modos en orden de declaración de la config."""
+    """Catálogo de modos en orden de declaración de la config.
+
+    ``auto_mode_enabled``: si un pedido ``mode: "auto"`` pasa por el clasificador
+    (ADR-035 D7). Apagado, ``auto`` igual se acepta y responde el modo de la sesión o
+    Vida, así que el front no tiene motivo para ofrecerlo.
+    """
 
     modes: list[ModeOut]
+    auto_mode_enabled: bool
 
 
-def build_modes_response(modes: dict[str, ModeConfig]) -> ModesResponse:
+def build_modes_response(
+    modes: dict[str, ModeConfig], *, auto_mode_enabled: bool = False
+) -> ModesResponse:
     """Convierte el dict ``{id: ModeConfig}`` en la respuesta, preservando el orden.
 
     Pura y testeable sin tocar la config real ni el loader del LLM.
     """
     return ModesResponse(
+        auto_mode_enabled=auto_mode_enabled,
         modes=[
             ModeOut(
                 id=Mode(mode_id),
@@ -74,7 +87,7 @@ def build_modes_response(modes: dict[str, ModeConfig]) -> ModesResponse:
                 tone=cfg.tone,
             )
             for mode_id, cfg in modes.items()
-        ]
+        ],
     )
 
 
@@ -93,6 +106,7 @@ async def list_modes(
 ) -> ModesResponse:
     """Lista los modos disponibles (id + metadata semántica de la config).
 
-    Solo lectura, sin auth, sin DB: espeja ``ynara.config.json[modes]``.
+    Solo lectura, sin auth, sin DB: espeja ``ynara.config.json[modes]`` y dice si el
+    modo automático está prendido.
     """
-    return build_modes_response(modes)
+    return build_modes_response(modes, auto_mode_enabled=get_settings().mode_classifier_enabled)
