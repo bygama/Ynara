@@ -6,7 +6,8 @@ mano; NO toca DB.
 
 PARTE INTEGRATION (@pytest.mark.integration): siembra un user + memorias
 reales via los stores y verifica build_memory_context + render_context_block
-end-to-end por modo (vida=solo procedural, productividad=semantic+episodic).
+end-to-end por combinación de capas (solo procedural; semantic+episodic). Las capas de cada
+modo real las fija ynara.config.json (test_config.py).
 Usa FakeEmbeddingClient + FakeReranker.
 """
 
@@ -473,7 +474,7 @@ async def test_render_none_stores_returns_empty_string() -> None:
 
 
 async def test_render_only_procedural() -> None:
-    """Modo 'vida': solo procedural, sin semantic ni episodic."""
+    """Solo la capa procedural activa: sin semantic ni episodic."""
     procs = [_proc("pref.idioma", {"idioma": "es"})]
     ctx = _fake_ctx(procedural=procs)  # semantic=None, episodic=None
     result = await render_context_block(ctx, query="test", budget_tokens=10_000)
@@ -555,7 +556,7 @@ def test_registries_no_memory_second_is_none() -> None:
 
 
 def test_build_memory_context_vida_only_procedural() -> None:
-    """Modo 'vida': solo procedural layer -> solo ProceduralMemoryStore."""
+    """Config con solo la capa procedural -> solo ProceduralMemoryStore."""
     mode_cfg = ModeConfig(
         name="vida",
         model="conversacional",
@@ -585,7 +586,7 @@ def test_build_memory_context_vida_only_procedural() -> None:
 
 
 def test_build_memory_context_productividad_semantic_episodic() -> None:
-    """Modo 'productividad': semantic + episodic (sin procedural en config real)."""
+    """Config con semantic + episodic, sin procedural -> sin ProceduralMemoryStore."""
     mode_cfg = ModeConfig(
         name="productividad",
         model="agente",
@@ -765,7 +766,7 @@ async def _seed_session(session: Any, user: Any) -> Any:
 
 @pytest.mark.integration
 async def test_integration_vida_only_procedural(db_session: Any) -> None:
-    """Modo 'vida': build_memory_context solo crea ProceduralMemoryStore.
+    """Solo procedural: build_memory_context solo crea ProceduralMemoryStore.
 
     render_context_block devuelve 'Tus preferencias' y nada de semantic/episodic.
     """
@@ -814,7 +815,7 @@ async def test_integration_vida_only_procedural(db_session: Any) -> None:
 
 @pytest.mark.integration
 async def test_integration_productividad_semantic_episodic(db_session: Any) -> None:
-    """Modo 'productividad': semantic + episodic, sin procedural.
+    """Config con semantic + episodic, sin procedural.
 
     Siembra hechos semanticos y episodios; verifica que render devuelve ambas
     subsecciones con los datos sembrados.
