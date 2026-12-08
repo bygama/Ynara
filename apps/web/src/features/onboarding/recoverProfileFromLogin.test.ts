@@ -9,6 +9,14 @@ vi.mock("@/stores/a11y", async (importOriginal) => {
   return { ...actual, applyA11yClasses: vi.fn() };
 });
 
+// El huso se sincroniza con un PATCH aparte (`syncTimeZone` de core, con sus propios
+// tests): acá solo se verifica que el login lo dispare con el `me` y el token.
+const { syncTimeZone } = vi.hoisted(() => ({ syncTimeZone: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@ynara/core/features/profile", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ynara/core/features/profile")>();
+  return { ...actual, syncTimeZone };
+});
+
 import { useA11yStore } from "@/stores/a11y";
 import { useUserStore } from "@/stores/user";
 import { recoverProfileFromLogin } from "./recoverProfileFromLogin";
@@ -39,6 +47,7 @@ function makeSession(overrides: Partial<LoginResult["user"]> = {}): LoginResult 
 }
 
 beforeEach(() => {
+  syncTimeZone.mockClear();
   useUserStore.getState().reset();
   useA11yStore.getState().reset();
 });
@@ -72,5 +81,14 @@ describe("recoverProfileFromLogin", () => {
   it("no falsea onboardedAt (queda null, no la fecha del login)", () => {
     recoverProfileFromLogin(makeSession());
     expect(useUserStore.getState().onboardedAt).toBeNull();
+  });
+
+  it("dispara la sincronización del huso con el me y el token del login", () => {
+    const session = makeSession({ time_zone: "UTC" });
+
+    recoverProfileFromLogin(session);
+
+    expect(syncTimeZone).toHaveBeenCalledTimes(1);
+    expect(syncTimeZone).toHaveBeenCalledWith(session.user, "t1");
   });
 });
