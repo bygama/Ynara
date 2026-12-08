@@ -30,14 +30,21 @@ sirve el patrón real de queries del store —todas filtran por ``user_id`` +
 ``session_id`` (next_seq, list_for_session, purge_session) y ordenan por
 ``seq``— y su prefijo ``(user_id)`` cubre el cascade-delete por usuario; el
 índice implícito del UNIQUE cubre el de sesión.
+
+``actions`` (JSONB, nullable): en el turno del modelo, lo que hicieron sus tools
+(``TurnAction``: nombre, estado, id opaco, efecto). Va en claro porque no lleva contenido
+del usuario: ni títulos ni horarios. Vuelve al historial del modelo para que el turno
+siguiente sepa qué se ejecutó (``ChatService._load_history``); nunca sale a un cliente.
+NULL en los turnos del usuario y en los del modelo sin tools con efecto.
 """
 
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from sqlalchemy import Enum, ForeignKey, Index, Integer, LargeBinary, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.enums import TurnRole, enum_values
@@ -80,3 +87,4 @@ class ConversationTurn(UUIDPKMixin, TimestampMixin, Base):
     )
     content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    actions: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
