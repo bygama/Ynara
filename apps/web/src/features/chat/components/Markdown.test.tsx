@@ -61,4 +61,31 @@ describe("Markdown", () => {
     );
     expect(container.querySelector("span")).toBeNull();
   });
+
+  it("dibuja una tabla con sus encabezados y celdas", () => {
+    render(
+      <Markdown>
+        {"| Mes | Inflación |\n|---|---:|\n| Enero | 2,2 % |\n| Febrero | 2,4 % |"}
+      </Markdown>,
+    );
+    const table = screen.getByRole("table");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Mes",
+      "Inflación",
+    ]);
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByRole("cell", { name: "2,4 %" })).toBeInTheDocument();
+    // La tabla ancha scrollea en su propia caja, no ensancha la respuesta.
+    expect(table.parentElement).toHaveClass("overflow-x-auto");
+  });
+
+  it("tacha el texto entre ~~ y dibuja las casillas de una lista de tareas deshabilitadas", () => {
+    render(<Markdown>{"Plan ~~viejo~~ nuevo\n\n- [x] Comprar pan\n- [ ] Llamar a Ana"}</Markdown>);
+    expect(screen.getByText("viejo").tagName).toBe("DEL");
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toBeChecked();
+    expect(boxes[1]).not.toBeChecked();
+    for (const box of boxes) expect(box).toBeDisabled();
+  });
 });
