@@ -1,18 +1,15 @@
 "use client";
 
-import {
-  CHAT_STOPPED_CODE,
-  chatErrorCopy,
-  chatPausedCopy,
-  chatResendRejected,
-} from "@ynara/shared-schemas";
+import { CHAT_STOPPED_CODE, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
 import { useRef, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import type { ChatUiMessage } from "../store";
 import { useChatAutoScroll } from "../useChatAutoScroll";
+import { LONG_WAIT_SECONDS } from "../useRetryCountdown";
 import { EmptyConversation } from "./EmptyConversation";
 import { JumpToBottomButton } from "./JumpToBottomButton";
 import { MessageBubble } from "./MessageBubble";
+import { failureText } from "./TurnFailure";
 
 /**
  * Lista de mensajes de la conversación (a11y + auto-scroll inteligente, §10 / PR #9).
@@ -245,7 +242,9 @@ export function MessageList({
       watched.errorCode !== CHAT_STOPPED_CODE &&
       !chatResendRejected(watched.errorCode)
     ) {
-      say(chatErrorCopy(watched.errorCode));
+      const { retryAt } = watched;
+      const long = retryAt !== undefined && retryAt - Date.now() > LONG_WAIT_SECONDS * 1000;
+      say(failureText(watched.errorCode, retryAt, long));
     }
   }
   const settled = lastSettledAssistant(messages);

@@ -157,6 +157,27 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("el límite del día se anuncia con la hora, igual que la línea", async () => {
+    const streaming = [user, msg({ id: "a", role: "assistant", status: "streaming", text: "" })];
+    const { rerender } = render(<MessageList messages={streaming} mode="vida" onRetry={noop} />);
+    const reopensAt = new Date(2026, 11, 9, 0, 0).getTime();
+    const limited = msg({
+      id: "u",
+      role: "user",
+      status: "error",
+      text: "hola",
+      errorCode: "daily_limit_reached",
+      retryAt: reopensAt,
+    });
+    rerender(<MessageList messages={[limited]} mode="vida" onRetry={noop} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Llegaste al límite de hoy. Podés seguir desde las 00:00.",
+      ),
+    );
+  });
+
   it("un fallo viejo que queda último no se vuelve a decir", () => {
     const old = msg({ id: "u0", role: "user", status: "error", text: "antes" });
     const failed = msg({ id: "u1", role: "user", status: "error", text: "después" });
