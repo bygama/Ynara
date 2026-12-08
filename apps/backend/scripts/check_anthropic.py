@@ -384,7 +384,7 @@ async def case_streaming(make: ClientFactory) -> CaseResult:
 async def case_cache(make: ClientFactory) -> CaseResult:
     name = "cache"
     messages = [
-        ChatMessage(role="system", content=_FIXED_SYSTEM),
+        ChatMessage(role="system", content=_FIXED_SYSTEM, cache_breakpoint=True),
         ChatMessage(role="system", content=_VARIABLE_SYSTEM),
         ChatMessage(role="user", content=_REPLY_PROMPT),
     ]

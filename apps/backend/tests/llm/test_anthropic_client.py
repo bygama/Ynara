@@ -104,6 +104,21 @@ def _capturing(
     return handler
 
 
+def _rendered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Los mensajes como los lee la API para la caché: sin marcas y en bloques.
+
+    ``cache_control`` no forma parte del prefijo, y un ``content`` string es un bloque de
+    texto: así se compara si una llamada repite el prefijo de la anterior.
+    """
+
+    def blocks(content: Any) -> list[dict[str, Any]]:
+        if isinstance(content, str):
+            return [{"type": "text", "text": content}]
+        return [{k: v for k, v in b.items() if k != "cache_control"} for b in content]
+
+    return [{"role": m["role"], "content": blocks(m["content"])} for m in messages]
+
+
 def _payload(request: httpx.Request) -> dict[str, Any]:
     return json.loads(request.content)
 
@@ -215,19 +230,118 @@ async def test_between_tools_without_effort_sends_no_output_config() -> None:
 # ---------- request: system y caché ----------
 
 
-async def test_two_system_messages_cache_the_fixed_one() -> None:
+_EPHEMERAL = {"type": "ephemeral"}
+
+
+def _breakpoints(payload: dict[str, Any]) -> int:
+    """Cuántos ``cache_control`` lleva el request (la API acepta hasta 4)."""
+    return json.dumps(payload).count('"cache_control"')
+
+
+async def test_a_flagged_system_message_is_cached() -> None:
+    """El router marca el prompt del modo como prefijo estable: ahí va un corte."""
+    messages = [
+        ChatMessage(role="system", content="prompt del modo", cache_breakpoint=True),
+        ChatMessage(role="user", content="hola"),
+    ]
+    request, _ = await _send(messages=messages)
+    payload = _payload(request)
+    assert payload["system"] == [
+        {"type": "text", "text": "prompt del modo", "cache_control": _EPHEMERAL},
+    ]
+    assert payload["messages"] == [{"role": "user", "content": "hola"}]
+
+
+async def test_two_unflagged_system_messages_are_not_cached() -> None:
+    """Sin la marca el cliente no sabe qué parte es estable: no escribe caché."""
     messages = [
         ChatMessage(role="system", content="prompt del modo"),
         ChatMessage(role="system", content="Fecha y hora actual: ..."),
         ChatMessage(role="user", content="hola"),
     ]
     request, _ = await _send(messages=messages)
-    payload = _payload(request)
-    assert payload["system"] == [
-        {"type": "text", "text": "prompt del modo", "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": "Fecha y hora actual: ..."},
+    assert _breakpoints(_payload(request)) == 0
+
+
+async def test_a_flagged_history_message_gets_the_breakpoint_on_its_block() -> None:
+    """El último mensaje del historial cierra el prefijo que se reusa entre turnos."""
+    messages = [
+        ChatMessage(role="system", content="prompt del modo", cache_breakpoint=True),
+        ChatMessage(role="user", content="primer pedido"),
+        ChatMessage(role="assistant", content="primera respuesta", cache_breakpoint=True),
+        ChatMessage(role="user", content="<turn_context>...</turn_context>\n\nsegundo"),
     ]
-    assert payload["messages"] == [{"role": "user", "content": "hola"}]
+    request, _ = await _send(messages=messages)
+    payload = _payload(request)
+    sent = payload["messages"]
+    assert sent[1] == {
+        "role": "assistant",
+        "content": [{"type": "text", "text": "primera respuesta", "cache_control": _EPHEMERAL}],
+    }
+    # Sin tools no hay vuelta: lo último (cambia en cada turno) no se cachea.
+    assert sent[2] == {"role": "user", "content": "<turn_context>...</turn_context>\n\nsegundo"}
+    assert _breakpoints(payload) == 2
+
+
+async def test_a_flagged_user_message_becomes_a_text_block_with_the_breakpoint() -> None:
+    messages = [
+        ChatMessage(role="user", content="pedido viejo", cache_breakpoint=True),
+        ChatMessage(role="assistant", content="respuesta"),
+        ChatMessage(role="user", content="nuevo"),
+    ]
+    request, _ = await _send(messages=messages)
+    assert _payload(request)["messages"][0] == {
+        "role": "user",
+        "content": [{"type": "text", "text": "pedido viejo", "cache_control": _EPHEMERAL}],
+    }
+
+
+async def test_with_tools_the_tail_is_cached_for_the_next_iteration() -> None:
+    """En la vuelta con tools, la llamada siguiente lee todo lo anterior de la caché."""
+    request, _ = await _send(tools=[_SPEC])
+    assert _payload(request)["messages"] == [
+        {"role": "user", "content": [{"type": "text", "text": "hola", "cache_control": _EPHEMERAL}]}
+    ]
+
+
+async def test_the_tail_breakpoint_goes_on_the_last_tool_result() -> None:
+    messages = [
+        ChatMessage(role="user", content="agendame el dentista"),
+        _assistant("claude"),
+        ChatMessage(role="tool", content='{"status": "ok"}', tool_call_id="toolu_1"),
+    ]
+    request, _ = await _send(messages=messages, tools=[_SPEC])
+    sent = _payload(request)["messages"]
+    # Los bloques del proveedor se reenvían intactos (D5): el corte va en el resultado.
+    assert sent[1] == {"role": "assistant", "content": _OWN_BLOCKS}
+    assert sent[2]["content"][-1]["cache_control"] == _EPHEMERAL
+    assert "cache_control" not in _OWN_BLOCKS[-1]
+
+
+async def test_the_forced_confirmation_does_not_write_the_tail() -> None:
+    """Con ``tool_choice="none"`` no hay vuelta siguiente que lea ese final."""
+    request, _ = await _send(tools=[_SPEC], tool_choice="none")
+    assert _payload(request)["messages"] == [{"role": "user", "content": "hola"}]
+
+
+async def test_never_more_than_four_breakpoints() -> None:
+    """Si un llamador marca de más, quedan el system y los cortes más recientes."""
+    messages = [
+        ChatMessage(role="system", content="prompt del modo", cache_breakpoint=True),
+        *[
+            ChatMessage(role=role, content=f"{role} {i}", cache_breakpoint=True)
+            for i in range(3)
+            for role in ("user", "assistant")
+        ],
+        ChatMessage(role="user", content="nuevo"),
+    ]
+    request, _ = await _send(messages=messages, tools=[_SPEC])
+    payload = _payload(request)
+    assert _breakpoints(payload) == 4
+    assert payload["system"][0]["cache_control"] == _EPHEMERAL
+    sent = payload["messages"]
+    assert [m["content"][-1].get("cache_control") for m in sent[-3:]] == [_EPHEMERAL] * 3
+    assert sent[0]["content"] == "user 0"
 
 
 async def test_a_single_system_message_is_not_cached() -> None:
@@ -594,9 +708,8 @@ async def test_tool_loop_history_is_append_only_between_calls() -> None:
         llm_client=client,
         model="agente",
         messages=[
-            ChatMessage(role="system", content="prompt del modo"),
-            ChatMessage(role="system", content="Fecha y hora actual: ..."),
-            ChatMessage(role="user", content="agendame el dentista"),
+            ChatMessage(role="system", content="prompt del modo", cache_breakpoint=True),
+            ChatMessage(role="user", content="Fecha y hora actual: ...\n\nagendame el dentista"),
         ],
         specs=[_SPEC],
         registries=(registry, None),
@@ -606,10 +719,13 @@ async def test_tool_loop_history_is_append_only_between_calls() -> None:
 
     assert result.text == "Listo, quedó agendado."
     one, two = (_payload(request) for request in captured)
+    # Cada llamada corta al final: la siguiente lee de la caché todo lo que repite.
+    assert one["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert two["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
     assert one["system"] == two["system"]
     assert one["tools"] == two["tools"]
     assert one["thinking"] == two["thinking"]
-    assert two["messages"][: len(one["messages"])] == one["messages"]
+    assert _rendered(two["messages"])[: len(one["messages"])] == _rendered(one["messages"])
     # Lo agregado: el assistant con sus bloques tal cual y el resultado de la tool.
     assert two["messages"][len(one["messages"])] == {
         "role": "assistant",
@@ -647,9 +763,8 @@ async def test_forced_confirmation_keeps_the_prefix_with_tool_choice_none() -> N
         llm_client=client,
         model="agente",
         messages=[
-            ChatMessage(role="system", content="prompt del modo"),
-            ChatMessage(role="system", content="Fecha y hora actual: ..."),
-            ChatMessage(role="user", content="agendame el dentista"),
+            ChatMessage(role="system", content="prompt del modo", cache_breakpoint=True),
+            ChatMessage(role="user", content="Fecha y hora actual: ...\n\nagendame el dentista"),
         ],
         specs=[_SPEC],
         registries=(registry, None),
@@ -665,4 +780,4 @@ async def test_forced_confirmation_keeps_the_prefix_with_tool_choice_none() -> N
     assert three["system"] == two["system"]
     assert three["thinking"] == {"type": "disabled"}
     assert "anthropic-beta" not in captured[2].headers
-    assert three["messages"][: len(two["messages"])] == two["messages"]
+    assert _rendered(three["messages"])[: len(two["messages"])] == _rendered(two["messages"])

@@ -282,7 +282,12 @@ class AnthropicClient:
         )
         payload: dict[str, Any] = {
             "model": model_id,
-            "messages": encode_messages(messages, provider=self._name),
+            # Con tools y ``auto`` la llamada es parte de una vuelta que puede seguir: su
+            # final se cachea para la siguiente (ADR-039 D2). La confirmación forzada
+            # (``none``) cierra la vuelta y no lo escribe.
+            "messages": encode_messages(
+                messages, provider=self._name, cache_tail=bool(tools) and tool_choice == "auto"
+            ),
             **fields,
             **encode_tools(tools, tool_choice),
             "stream": stream,

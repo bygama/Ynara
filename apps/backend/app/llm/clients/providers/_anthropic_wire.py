@@ -3,9 +3,10 @@
 Helpers puros que comparten ``complete()`` y ``stream()`` de ``AnthropicClient``:
 
 - ``encode_system`` y ``encode_messages`` arman el ``system`` y los ``messages`` del
-  request: el system en bloques con la caché en el fijo (D6), el mensaje ``assistant``
-  con sus bloques reenviados tal cual o rearmados desde ``tool_calls`` (D5) y los
-  resultados de tools agrupados en un solo mensaje ``user`` (D5).
+  request: el system en bloques, los cortes de caché donde el llamador marcó
+  ``cache_breakpoint`` y al final de la vuelta con tools (D6, ADR-039), el mensaje
+  ``assistant`` con sus bloques reenviados tal cual o rearmados desde ``tool_calls``
+  (D5) y los resultados de tools agrupados en un solo mensaje ``user`` (D5).
 - ``thinking_fields`` traduce el modo de razonamiento del alias a los campos del
   request (D3) y al ``max_tokens`` con su piso (D4).
 - ``parse_message`` lee la respuesta: texto, razonamiento, tool calls, bloques crudos,
@@ -53,6 +54,12 @@ _STOP_REASONS: dict[str, str] = {
     "refusal": "content_filter",
 }
 
+# Caché de prompts (ADR-031 D6): la API acepta hasta 4 cortes por request; el TTL es
+# el de 5 minutos por defecto. Los bloques de razonamiento no admiten la marca.
+MAX_CACHE_BREAKPOINTS = 4
+_EPHEMERAL: dict[str, str] = {"type": "ephemeral"}
+_UNCACHEABLE_BLOCKS = frozenset({"thinking", "redacted_thinking"})
+
 # Forma de un ``stop_reason`` que se puede loguear tal cual: es un valor de un enum de
 # la API, nunca texto del modelo, pero se verifica antes de escribirlo en un log.
 _LOGGABLE_REASON = re.compile(r"[a-z_]{1,40}")
@@ -61,20 +68,25 @@ _LOGGABLE_REASON = re.compile(r"[a-z_]{1,40}")
 def encode_system(messages: list[ChatMessage]) -> list[dict[str, Any]]:
     """Los mensajes ``system`` como bloques de texto del ``system`` del request.
 
-    Con dos o más (el fijo y el variable del router, ADR-031 D6) el primero lleva
-    ``cache_control``: tools y system fijo quedan en el prefijo cacheado. Con uno solo
-    no se marca caché: el cliente no sabe si ese texto es estable, y escribir caché que
-    nadie lee cuesta más que no cachear. Un system vacío no se manda.
+    Lleva ``cache_control`` el que el llamador marcó con ``cache_breakpoint`` (el prompt
+    del modo, ADR-031 D6): como las tools se renderizan antes, quedan en el mismo prefijo
+    cacheado. Sin marca no se cachea: el cliente no sabe si ese texto es estable, y
+    escribir caché que nadie lee cuesta más que no cachear. Un system vacío no se manda.
     """
-    blocks: list[dict[str, Any]] = [
-        {"type": "text", "text": m.content} for m in messages if m.role == "system" and m.content
-    ]
-    if len(blocks) >= 2:
-        blocks[0]["cache_control"] = {"type": "ephemeral"}
+    blocks: list[dict[str, Any]] = []
+    for message in messages:
+        if message.role != "system" or not message.content:
+            continue
+        block: dict[str, Any] = {"type": "text", "text": message.content}
+        if message.cache_breakpoint:
+            block["cache_control"] = dict(_EPHEMERAL)
+        blocks.append(block)
     return blocks
 
 
-def encode_messages(messages: list[ChatMessage], *, provider: str) -> list[dict[str, Any]]:
+def encode_messages(
+    messages: list[ChatMessage], *, provider: str, cache_tail: bool = False
+) -> list[dict[str, Any]]:
     """Los mensajes que no son ``system``, en el formato de la Messages API.
 
     - ``user``: su texto.
@@ -88,27 +100,37 @@ def encode_messages(messages: list[ChatMessage], *, provider: str) -> list[dict[
     Un historial recortado por presupuesto puede empezar con un ``assistant`` cuyo
     pedido quedó afuera; esos ``assistant`` iniciales no se mandan. El recorte es el
     mismo en cada llamada de la vuelta, así que el prefijo no cambia entre llamadas.
+
+    Cortes de caché (ADR-031 D6): un mensaje con ``cache_breakpoint`` lleva
+    ``cache_control`` en su último bloque, y con ``cache_tail`` también el último
+    mensaje, para que la llamada siguiente de la vuelta con tools lea todo lo anterior.
+    La API acepta a lo sumo ``MAX_CACHE_BREAKPOINTS`` contando los del ``system``: si
+    sobran marcas, quedan las más recientes.
     """
+    marked = _kept_marks(messages, cache_tail=cache_tail)
     encoded: list[dict[str, Any]] = []
-    for message in messages:
+    for index, message in enumerate(messages):
         if message.role == "system":
             continue
+        count = len(encoded)
         if message.role == "tool":
             result = _tool_result(message)
             previous = encoded[-1] if encoded else None
             if previous is not None and _is_tool_results(previous):
                 previous["content"].append(result)
+                count -= 1
             else:
                 encoded.append({"role": "user", "content": [result]})
-            continue
-        if message.role == "assistant":
-            if not encoded:
-                continue
-            content = _assistant_content(message, provider=provider)
+        elif message.role == "assistant":
+            content = _assistant_content(message, provider=provider) if encoded else []
             if content:
                 encoded.append({"role": "assistant", "content": content})
-            continue
-        encoded.append({"role": "user", "content": message.content or ""})
+        else:
+            encoded.append({"role": "user", "content": message.content or ""})
+        if index in marked and len(encoded) > count:
+            _mark_last_block(encoded[-1])
+    if cache_tail and encoded:
+        _mark_last_block(encoded[-1])
     return encoded
 
 
@@ -249,6 +271,34 @@ def parse_message(
 
 
 # ---------- helpers internos ----------
+
+
+def _kept_marks(messages: list[ChatMessage], *, cache_tail: bool) -> set[int]:
+    """Índices de los mensajes (no ``system``) cuyo corte entra en el tope de la API."""
+    in_system = sum(1 for m in messages if m.role == "system" and m.content and m.cache_breakpoint)
+    room = MAX_CACHE_BREAKPOINTS - in_system - (1 if cache_tail else 0)
+    flagged = [i for i, m in enumerate(messages) if m.role != "system" and m.cache_breakpoint]
+    return set(flagged[-room:]) if room > 0 else set()
+
+
+def _mark_last_block(message: dict[str, Any]) -> None:
+    """Pone ``cache_control`` en el último bloque de ``message`` que lo admite.
+
+    Un texto plano pasa a un bloque de texto (la API lo lee igual, así que el prefijo no
+    cambia). Los bloques de razonamiento no admiten la marca y se saltean. Los bloques
+    ya son copias (``_assistant_content``): los ``provider_blocks`` no se tocan.
+    """
+    content = message["content"]
+    if isinstance(content, str):
+        if content:
+            message["content"] = [
+                {"type": "text", "text": content, "cache_control": dict(_EPHEMERAL)}
+            ]
+        return
+    for block in reversed(content):
+        if block.get("type") not in _UNCACHEABLE_BLOCKS:
+            block["cache_control"] = dict(_EPHEMERAL)
+            return
 
 
 def _assistant_content(message: ChatMessage, *, provider: str) -> list[dict[str, Any]]:

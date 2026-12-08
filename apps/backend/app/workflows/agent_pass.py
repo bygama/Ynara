@@ -147,12 +147,13 @@ def _build_agent_pass_system() -> list[ChatMessage]:
     (gap E2E). El huso es el de la app (Argentina), el mismo que usa el router. Mismo
     orden que el router: el cuerpo fijo primero y el preámbulo (cambia cada minuto) al
     final, para que la cache de prefijos del proveedor reuse el cuerpo. Van en dos
-    mensajes ``system`` (ADR-031 D6): el cliente de Anthropic cachea el primero y el de
-    Chat Completions los vuelve a unir con una línea en blanco.
+    mensajes ``system`` (ADR-031 D6): el primero lleva ``cache_breakpoint`` y el cliente
+    de Anthropic lo cachea; el de Chat Completions los vuelve a unir con una línea en
+    blanco.
     """
     now_preamble = build_now_preamble(current_now())
     return [
-        ChatMessage(role="system", content=_AGENT_PASS_SYSTEM_BODY),
+        ChatMessage(role="system", content=_AGENT_PASS_SYSTEM_BODY, cache_breakpoint=True),
         ChatMessage(role="system", content=now_preamble),
     ]
 
