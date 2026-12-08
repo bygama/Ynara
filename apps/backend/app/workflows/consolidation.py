@@ -66,7 +66,7 @@ from app.memory.config import MemoryConfigError, RetentionConfig, load_retention
 from app.memory.episodic import EpisodicMemoryStore  # noqa: F401 -- target de patch en tests
 from app.memory.procedural import ProceduralMemoryStore
 from app.memory.semantic import SemanticMemoryStore
-from app.services.usage import record_usage, usage_day
+from app.services.usage import usage_day
 from app.workers.celery_app import celery_app
 from app.workflows._consolidation_helpers import (
     _CONSOLIDATION_TASK_OPTIONS,
@@ -81,7 +81,7 @@ from app.workflows._consolidation_helpers import (
     _parse_source_session_id,
     _retry_or_give_up,
 )
-from app.workflows._engine import worker_session
+from app.workflows._engine import record_usage_apart, worker_session
 from app.workflows._turn_marker import TurnClaim, claim_turn, load_turn_pair
 from app.workflows._wipe_guard import was_wiped_after
 
@@ -176,7 +176,9 @@ async def _consolidate_turn_in_db(
     )
     # La extracción suma al uso del día del usuario (y a su tope), aunque después el
     # turno resulte ya consolidado: la llamada se pagó igual.
-    await record_usage(session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC)))
+    await record_usage_apart(
+        session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC))
+    )
     async with session.begin_nested():
         if enqueued_at is not None and await was_wiped_after(
             session, user_id=user_id, since=enqueued_at

@@ -170,13 +170,11 @@ async def test_a_transient_failure_leaves_through_the_attempt_savepoint() -> Non
             session=session,
         )
 
-    # Cuatro SAVEPOINT: el del uso de la extraccion (se cierra antes), el del intento y
-    # uno por op. El ultimo en cerrarse es el del intento, y lo cerro la excepcion: se
-    # revierte la op uno tambien.
-    assert session.begin_nested.call_count == 4
+    # Tres SAVEPOINT: el del intento (el primero en abrirse) y uno por op. El ultimo en
+    # cerrarse es el del intento, y lo cerro la excepcion: se revierte la op uno tambien.
+    assert session.begin_nested.call_count == 3
     exit_calls = session.begin_nested.return_value.__aexit__.await_args_list
     assert [call.args[0] for call in exit_calls] == [
-        None,
         None,
         LlmRateLimitError,
         LlmRateLimitError,

@@ -85,9 +85,9 @@ from app.llm.tool_loop import run_tool_loop
 # comportamiento que cuando se definían localmente.
 from app.llm.tools.agent_registry import _AGENT_TOOL_BUILDERS, _build_agent_registry
 from app.llm.usage import MeteredClient, UsageTally
-from app.services.usage import record_usage, usage_day
+from app.services.usage import usage_day
 from app.workers.celery_app import celery_app
-from app.workflows._engine import worker_session
+from app.workflows._engine import record_usage_apart, worker_session
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +202,9 @@ async def _run_agent_pass_in_db(
         fallback_text=_FALLBACK_TEXT,
     )
     # La pasada suma al uso del día del usuario (y a su tope), como el turno.
-    await record_usage(session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC)))
+    await record_usage_apart(
+        session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC))
+    )
     return len(result.actions)
 
 

@@ -14,20 +14,32 @@ de pooling de los workers ahora toca un solo lugar.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, select
 from sqlalchemy import delete as sa_delete
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
+from app.llm.usage import UsageTally
+from app.services.usage import record_usage
 
 if TYPE_CHECKING:
     from app.models.base import Base
 
+
+logger = logging.getLogger(__name__)
 
 # Filas por lote en los DELETE de retention (WW-01). Acota cada transacción: un
 # backlog grande se purga en N lotes commiteados, no en una única transacción que el
@@ -121,3 +133,29 @@ async def worker_session(settings: Settings) -> AsyncIterator[AsyncSession]:
             await session.commit()
     finally:
         await engine.dispose()
+
+
+async def record_usage_apart(
+    session: AsyncSession, *, user_id: UUID, tally: UsageTally, day: date
+) -> None:
+    """Suma ``tally`` al día en una transacción propia, corta, que commitea en el momento.
+
+    El worker trabaja en una transacción larga (lee, llama al modelo, escribe). Si el uso
+    se sumara ahí, la fila de ``llm_usage_daily`` del usuario quedaría bloqueada hasta el
+    commit final, con llamadas de red en el medio: el turno del chat que suma a la misma
+    fila esperaría (y respondería 429 por el lock del tope) y podría haber un deadlock.
+    Por eso va en otra sesión sobre el mismo engine, con su propia conexión.
+
+    Best effort, como ``record_usage``: si la base falla, el worker sigue. El log lleva
+    solo el tipo de la excepción (regla #4).
+    """
+    if not tally.by_model():
+        return
+    bind = session.bind
+    engine = bind.engine if isinstance(bind, AsyncConnection) else bind
+    try:
+        async with AsyncSession(engine, expire_on_commit=False) as usage_session:
+            await record_usage(usage_session, user_id=user_id, tally=tally, day=day)
+            await usage_session.commit()
+    except Exception as exc:
+        logger.warning("usage record failed: %s", type(exc).__name__)
