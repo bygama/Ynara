@@ -45,7 +45,7 @@ from app.llm.schemas import (
     ToolCall,
     ToolSpec,
 )
-from app.llm.tool_loop import _ACTIONS_DONE_TEXT, CUT_NOTICE, run_tool_loop
+from app.llm.tool_loop import _ACTIONS_DONE_TEXT, run_tool_loop
 from app.llm.tools.base import tool_error
 from app.llm.tools.registry import ToolRegistry, default_registry
 from app.llm.turn_events import SEGMENT_SEPARATOR, TurnEvents
@@ -259,15 +259,15 @@ async def test_text_before_the_tool_stays_in_the_final_text() -> None:
     assert result.text == expected == recorder.text()
 
 
-async def test_the_cut_notice_comes_out_as_one_more_segment() -> None:
-    """Una respuesta cortada por ``max_tokens`` suma el aviso como un tramo (ADR-039 D5)."""
+async def test_a_cut_answer_streams_as_is_and_keeps_length() -> None:
+    """Cortada por ``max_tokens``: sin aviso del backend; la web lo marca (ADR-039 D5)."""
     fake = FakeLlmClient(models=frozenset({"agente"}))
     fake.queue_result(_result(text="Primero, lo que tenés", finish_reason="length"))
     recorder = _Recorder()
 
     result = await _loop(fake, recorder)
 
-    expected = f"Primero, lo que tenés{SEGMENT_SEPARATOR}{CUT_NOTICE}"
+    expected = "Primero, lo que tenés"
     assert result.text == expected == recorder.text()
     assert result.finish_reason == "length"
 
