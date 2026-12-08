@@ -9,11 +9,11 @@ anota lo que emite. Cubre:
 - una vuelta con tools emite ``step`` (``running`` y ``done`` / ``error``) con el nombre de
   la tool y nada más, y el texto previo a la tool queda en el texto final;
 - el acuse sin texto sale como un tramo más;
-- el respaldo antes del primer chunk (``ResilientClient``);
+- el respaldo y el reintento antes del primer chunk (``ResilientClient``);
 - un rechazo a mitad del stream no entra en el texto final;
 - los bloques crudos del proveedor viajan a la vuelta siguiente;
-- ``route()`` degradado (error del proveedor a mitad del stream o en la memoria) emite
-  su fallback;
+- ``route()`` degradado (error del proveedor a mitad del stream o en la memoria, o todos
+  los breakers abiertos) emite su fallback;
 - sin ``events``, el loop no toca ``stream`` (``/v1/chat`` sin cambios).
 """
 
@@ -34,7 +34,7 @@ from app.llm.clients.pool import ClientPool, FirstHealthy
 from app.llm.clients.reranker import FakeReranker
 from app.llm.clients.resilient import ResilientClient
 from app.llm.context import MemoryContext
-from app.llm.errors import LlmTimeoutError, LlmUnavailableError
+from app.llm.errors import LlmRateLimitError, LlmTimeoutError, LlmUnavailableError
 from app.llm.router import _FALLBACK_TEXT, route
 from app.llm.schemas import (
     ChatMessage,
@@ -347,15 +347,30 @@ async def test_without_events_the_loop_does_not_stream() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_fallback_before_the_first_chunk_streams_from_the_backup() -> None:
-    primary = FakeLlmClient(models=frozenset({"agente"}))
-    primary.queue_stream_error(LlmUnavailableError("caido"))
-    backup = FakeLlmClient(models=frozenset({"agente"}))
-    backup.queue_result(_result(text="Hola desde el respaldo."))
-    client = ResilientClient(
-        ClientPool([primary, backup], FirstHealthy()),  # type: ignore[list-item]
+class _FakeSleep:
+    """``sleep`` async fake del ``ResilientClient``: anota cada espera, no duerme."""
+
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    async def __call__(self, delay: float) -> None:
+        self.delays.append(delay)
+
+
+def _resilient(*clients: FakeLlmClient, sleep: _FakeSleep | None = None) -> ResilientClient:
+    return ResilientClient(
+        ClientPool(list(clients), FirstHealthy()),  # type: ignore[arg-type]
+        sleep=sleep or _FakeSleep(),
         breaker_factory=lambda: CircuitBreaker(failure_threshold=1, recovery_timeout_s=30.0),
     )
+
+
+async def test_fallback_before_the_first_chunk_streams_from_the_backup() -> None:
+    primary = FakeLlmClient(models=frozenset({"agente"}))
+    primary.queue_stream_error(LlmRateLimitError("429"))  # sin Retry-After: al respaldo
+    backup = FakeLlmClient(models=frozenset({"agente"}))
+    backup.queue_result(_result(text="Hola desde el respaldo."))
+    client = _resilient(primary, backup)
     recorder = _Recorder()
 
     result = await _loop(client, recorder)
@@ -438,3 +453,39 @@ async def test_route_streams_the_answer(monkeypatch: pytest.MonkeyPatch) -> None
     # Conversacional: sin tools ni steps.
     assert recorder.steps() == []
     assert fake.stream_calls[0]["tools"] is None
+
+
+async def test_route_waits_a_short_retry_after_and_does_not_degrade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Un solo proveedor con un 429 pasajero: se espera y el turno sale entero."""
+    monkeypatch.setattr(router_mod, "build_memory_context", lambda **_kw: _empty_ctx())
+    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    fake.queue_stream_error(LlmRateLimitError("429", retry_after_s=1.0))
+    fake.queue_result(_result(text="Hola, ¿cómo va?"))
+    sleep = _FakeSleep()
+    recorder = _Recorder()
+
+    resp = await _route(_resilient(fake, sleep=sleep), recorder)
+
+    assert resp.finish_reason == "stop"
+    assert resp.text == "Hola, ¿cómo va?" == recorder.text()
+    assert sleep.delays == [1.0]
+    assert len(fake.stream_calls) == 2
+
+
+async def test_route_degrades_at_once_when_every_breaker_is_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin un proveedor disponible no se llama a nadie: el fallback sale enseguida."""
+    monkeypatch.setattr(router_mod, "build_memory_context", lambda **_kw: _empty_ctx())
+    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    client = _resilient(fake)
+    client._breakers[id(fake)].record_failure()  # umbral 1: abre
+    recorder = _Recorder()
+
+    resp = await _route(client, recorder)
+
+    assert resp.finish_reason == "degraded"
+    assert recorder.text() == _FALLBACK_TEXT
+    assert fake.stream_calls == []

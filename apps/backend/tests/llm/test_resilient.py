@@ -23,6 +23,7 @@ from app.llm.errors import (
     LlmContextOverflowError,
     LlmError,
     LlmTimeoutError,
+    LlmTransientError,
     LlmUnavailableError,
 )
 from app.llm.schemas import ChatMessage, CompletionResult, ModelHealth
@@ -575,23 +576,19 @@ async def test_stream_skips_open_breaker() -> None:
     assert primary.stream_calls == []
 
 
-async def test_stream_all_breakers_open_best_effort() -> None:
-    from app.llm.schemas import CompletionChunk
-
+async def test_stream_all_breakers_open_raises_transient_without_calling() -> None:
     client = _fake()
     factory = lambda: CircuitBreaker(failure_threshold=1, recovery_timeout_s=999.0)  # noqa: E731
     client.queue_error(LlmTimeoutError())
     resilient = _resilient([client], max_attempts=1, breaker_factory=factory)
     await resilient.complete(model=_MODEL, messages=_messages())  # abre el unico breaker
 
-    # con el unico breaker OPEN, el stream igual intenta (best-effort).
-    client.queue_chunks([CompletionChunk(delta_text="x")])
-    chunks = [c async for c in resilient.stream(model=_MODEL, messages=_messages())]
-    assert "".join(c.delta_text for c in chunks) == "x"
-    assert client.stream_calls
-    # CORR-02 (contrato): un stream best-effort EXITOSO cierra el breaker
-    # (``record_success``): el stream exitoso ES evidencia de salud de la instancia.
-    assert resilient._breakers[id(client)].state is CircuitState.CLOSED
+    # Con el unico breaker OPEN, el stream no llama a un proveedor caido: levanta
+    # ``LlmTransientError`` y el caller degrada al instante, como ``complete``.
+    with pytest.raises(LlmTransientError):
+        [c async for c in resilient.stream(model=_MODEL, messages=_messages())]
+    assert client.stream_calls == []
+    assert resilient._breakers[id(client)].state is CircuitState.OPEN
 
 
 async def test_stream_resolves_half_open_probe_so_complete_recovers() -> None:
