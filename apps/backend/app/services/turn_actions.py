@@ -18,6 +18,7 @@ la respuesta, que va al lado en el historial, ya nombra la cosa en palabras.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
@@ -28,6 +29,12 @@ from app.schemas.conversation_turn import TurnAction
 _CREATE_VERBS = frozenset({"create_event", "create_task", "set"})
 
 _NAME_MAX = 64
+
+# Nombre de una tool que ningún registry conoce: el que inventó el modelo es texto libre
+# y puede arrastrar contenido del usuario (regla #4a), así que no se guarda ni se loguea.
+UNKNOWN_TOOL = "unknown"
+# Forma de los nombres del registry (``calendar.create_event``, ``memory.add``).
+_REGISTRY_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 
 _STATUS_TEXT = {
     "ok": "ok",
@@ -68,6 +75,24 @@ def _argument_id(arguments: object) -> str | None:
             if found is not None:
                 return found
     return None
+
+
+def known_tool_name(name: object, result: object) -> str:
+    """``name`` si es una tool del registry; si no, ``UNKNOWN_TOOL``.
+
+    El veredicto es el del tool loop: una llamada a una tool que ningún registry tiene
+    vuelve con el error ``unknown_tool`` (``_execute_anywhere``). Además el nombre tiene
+    que tener la forma de los del registry, por si un resultado llega sin ese error.
+    """
+    if not isinstance(name, str) or not _REGISTRY_NAME.fullmatch(name):
+        return UNKNOWN_TOOL
+    if len(name) > _NAME_MAX:
+        return UNKNOWN_TOOL
+    if isinstance(result, Mapping):
+        error = result.get("error")
+        if isinstance(error, Mapping) and error.get("code") == "unknown_tool":
+            return UNKNOWN_TOOL
+    return name
 
 
 def _compact(name: str, arguments: object, result: Mapping[str, object]) -> TurnAction | None:
@@ -113,11 +138,11 @@ def compact_actions(actions: Sequence[Mapping[str, object]]) -> list[TurnAction]
     """
     compacted: list[TurnAction] = []
     for action in actions:
-        name = action.get("name")
         result = action.get("result")
-        if not isinstance(name, str) or not name or not isinstance(result, Mapping):
+        if not isinstance(result, Mapping):
             continue
-        record = _compact(name[:_NAME_MAX], action.get("arguments"), result)
+        name = known_tool_name(action.get("name"), result)
+        record = _compact(name, action.get("arguments"), result)
         if record is not None:
             compacted.append(record)
     return compacted or None

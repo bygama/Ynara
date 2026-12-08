@@ -7,7 +7,9 @@ import uuid
 from app.schemas.conversation_turn import TurnAction
 from app.services.turn_actions import (
     ACTIONS_LINE_PREFIX,
+    UNKNOWN_TOOL,
     compact_actions,
+    known_tool_name,
     render_actions_line,
     with_actions_line,
 )
@@ -71,6 +73,27 @@ def test_compact_errors_and_confirmations() -> None:
         TurnAction(name="reminder.set", status="not_wired"),
         TurnAction(name="task.complete_task", status="error", code="invalid_arguments"),
     ]
+
+
+def test_unknown_tool_names_are_not_stored() -> None:
+    """Un nombre que ningún registry conoce es texto del modelo: se guarda ``unknown``."""
+    unknown = {"error": {"code": "unknown_tool", "message": "tool desconocida: x"}}
+    actions = [
+        _action("calendar.cancelar_cafe_con_lucia", unknown),
+        _action("Café con Lucía", {"error": {"code": "invalid_arguments", "message": "m"}}),
+    ]
+
+    assert compact_actions(actions) == [
+        TurnAction(name=UNKNOWN_TOOL, status="error", code="unknown_tool"),
+        TurnAction(name=UNKNOWN_TOOL, status="error", code="invalid_arguments"),
+    ]
+
+
+def test_known_tool_name_keeps_registry_names() -> None:
+    assert known_tool_name("calendar.create_event", {"id": EVENT_ID}) == "calendar.create_event"
+    assert known_tool_name("memory.add", {"status": "ok"}) == "memory.add"
+    assert known_tool_name(None, {}) == UNKNOWN_TOOL
+    assert known_tool_name("a." + "b" * 80, {}) == UNKNOWN_TOOL
 
 
 def test_compact_returns_none_without_effects() -> None:
