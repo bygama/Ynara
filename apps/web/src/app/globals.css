@@ -619,13 +619,24 @@ html.theme-dark.theme-high-contrast {
   }
 }
 
+/*
+ * Movimiento reducido (skill ynara-interfaz §3, §6.9): se quita la traslación y
+ * la escala, pero quedan los fundidos. Las transiciones se limitan a opacidad y
+ * color, a `--duration-fade` (200 ms): lo que se movía (`transform`, `scale`,
+ * `translate`, `rotate`, un alto en grilla) salta al final, y lo que fundía
+ * sigue fundiendo. Las animaciones por keyframes no distinguen propiedad: se
+ * apagan todas.
+ */
 @media (prefers-reduced-motion: reduce) {
   html:not(.motion-on) *,
   html:not(.motion-on) *::before,
   html:not(.motion-on) *::after {
     animation-duration: 0.001ms;
     animation-iteration-count: 1;
-    transition-duration: 0.001ms;
+    transition-property:
+      opacity, color, background-color, border-color, outline-color, box-shadow, fill, stroke,
+      text-decoration-color;
+    transition-duration: var(--duration-fade);
     scroll-behavior: auto;
   }
 }
@@ -635,7 +646,10 @@ html.motion-off *::before,
 html.motion-off *::after {
   animation-duration: 0.001ms;
   animation-iteration-count: 1;
-  transition-duration: 0.001ms;
+  transition-property:
+    opacity, color, background-color, border-color, outline-color, box-shadow, fill, stroke,
+    text-decoration-color;
+  transition-duration: var(--duration-fade);
   scroll-behavior: auto;
 }
 
