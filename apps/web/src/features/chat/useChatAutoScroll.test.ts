@@ -141,3 +141,30 @@ describe("useChatAutoScroll — cambio de alto del scroller", () => {
     expect(el.scrollTop).toBe(100);
   });
 });
+
+describe("useChatAutoScroll — el hilo se achica", () => {
+  it("si al descartar mensajes el fondo queda a la vista, se vuelve a pegar y no hay botón", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+    const el = fakeScroller({ scrollHeight: 800, scrollTop: 700, clientHeight: 100 });
+    const { result, rerender } = renderHook(({ key }) => useChatAutoScroll({ current: el }, key), {
+      initialProps: { key: "largo" },
+    });
+    const onScroll = (el.addEventListener as Mock).mock.calls.find(
+      ([type]) => type === "scroll",
+    )?.[1] as () => void;
+
+    // La persona sube: aparece el botón.
+    Object.assign(el, { scrollTop: 100 });
+    act(() => onScroll());
+    rerender({ key: "otro" });
+    expect(result.current.showJumpButton).toBe(true);
+
+    // Repetir o editar descartan lo de abajo: el hilo ya no scrollea.
+    Object.assign(el, { scrollHeight: 100, scrollTop: 0 });
+    rerender({ key: "corto" });
+    expect(result.current.showJumpButton).toBe(false);
+  });
+});
