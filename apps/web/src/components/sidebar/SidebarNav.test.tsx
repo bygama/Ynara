@@ -101,7 +101,9 @@ describe("SidebarNav · navegación", () => {
     mockPathname = "/agenda";
     renderSidebar();
     expect(screen.getAllByRole("navigation")).toHaveLength(1);
-    const list = within(nav()).getAllByRole("list")[0] as HTMLElement;
+    const list = within(nav())
+      .getAllByRole("list")
+      .find((ul) => within(ul).queryByRole("link", { name: "Hoy" })) as HTMLElement;
     const names = within(list)
       .getAllByRole("link")
       .map((a) => a.textContent);
@@ -122,11 +124,10 @@ describe("SidebarNav · navegación", () => {
     expect(screen.getByRole("link", { name: "Avisos" })).toHaveAttribute("href", "/avisos");
   });
 
-  it("el selector de modo no está dentro de una conversación (lo maneja su cabecera)", () => {
-    seedSessions([{ id: "a", minutesAgo: 1, text: "Primera" }]);
-    mockPathname = "/chat/a";
+  it("no tiene selector de modo: el pie es solo el perfil", () => {
     renderSidebar();
     expect(screen.queryByRole("button", { name: /^Modo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("el perfil del pie lleva a /tu y se marca ahí", () => {
@@ -359,38 +360,63 @@ describe("SidebarNav · atajos", () => {
   });
 });
 
-describe("SidebarNav · modo", () => {
-  it("el renglón abre los cinco modos y elegir uno lo fija", async () => {
+describe("SidebarNav · casos de uso", () => {
+  const useCases = () => within(nav()).getByRole("list", { name: "Empezar una conversación" });
+
+  it("muestra cinco casos de uso, uno por modo, entre los destinos y Recientes", () => {
+    seedSessions([{ id: "a", minutesAgo: 1, text: "Primera" }]);
     renderSidebar();
-    const trigger = screen.getByRole("button", { name: /^Modo Productividad/ });
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-
-    await userEvent.click(trigger);
-    const menu = screen.getByRole("menu", { name: "Modo" });
-    expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(5);
-    expect(within(menu).getByRole("menuitemradio", { name: "Productividad" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-
-    // Alineado con el renglón: en la barra expandida ocupa su mismo ancho.
-    expect(menu).toHaveClass("right-0");
-    await userEvent.click(within(menu).getByRole("menuitemradio", { name: "Bienestar" }));
-    expect(useActiveModeStore.getState().mode).toBe("bienestar");
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Modo Bienestar/ })).toHaveFocus();
+    const names = within(useCases())
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(names).toEqual([
+      "Organizar mi día",
+      "Entender un tema",
+      "Contar cómo vengo",
+      "Charlar un rato",
+      "Retomar una charla",
+    ]);
+    const memoria = screen.getByRole("link", { name: "Memoria" });
+    const recent = screen.getByRole("link", { name: "Primera" });
+    expect(
+      memoria.compareDocumentPosition(useCases()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      useCases().compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
-  it("con teclado: flechas recorren y Escape vuelve al renglón", async () => {
+  it("cada caso lleva un nodo con la marca de su modo", () => {
     renderSidebar();
-    const trigger = screen.getByRole("button", { name: /^Modo Productividad/ });
-    trigger.focus();
-    await userEvent.keyboard("{Enter}");
-    expect(screen.getByRole("menuitemradio", { name: "Productividad" })).toHaveFocus();
-    await userEvent.keyboard("{ArrowDown}");
-    expect(screen.getByRole("menuitemradio", { name: "Estudio" })).toHaveFocus();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
+    const button = within(useCases()).getByRole("button", { name: "Contar cómo vengo" });
+    const node = button.querySelector<HTMLElement>("[aria-hidden] > span");
+    expect(node?.style.backgroundColor).toBe("var(--mode-bienestar-mark)");
+  });
+
+  it("un clic abre una conversación nueva en ese modo sin tocar el modo activo", async () => {
+    useActiveModeStore.getState().setMode("productividad");
+    renderSidebar();
+    await userEvent.click(screen.getByRole("button", { name: "Entender un tema" }));
+    const [session] = Object.values(useChatStore.getState().sessions);
+    expect(session?.mode).toBe("estudio");
+    expect(push).toHaveBeenCalledWith(`/chat/${session?.id}`);
+    expect(useActiveModeStore.getState().mode).toBe("productividad");
+  });
+
+  it("dentro de una conversación siguen a mano", () => {
+    seedSessions([{ id: "a", minutesAgo: 1, text: "Primera" }]);
+    mockPathname = "/chat/a";
+    renderSidebar();
+    expect(within(useCases()).getAllByRole("button")).toHaveLength(5);
+  });
+
+  it("en el riel se ocultan como Recientes: fuera del foco y del árbol accesible", () => {
+    useSidebarStore.setState({ collapsed: true });
+    const { container } = renderSidebar();
+    expect(
+      screen.queryByRole("list", { name: "Empezar una conversación" }),
+    ).not.toBeInTheDocument();
+    const list = container.querySelector('ul[aria-label="Empezar una conversación"]');
+    expect(list).toHaveAttribute("inert");
   });
 });
