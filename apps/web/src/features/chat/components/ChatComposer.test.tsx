@@ -174,7 +174,11 @@ describe("ChatComposer", () => {
           voice={{ state: { kind: "recording" }, supported: true, onPress: vi.fn() }}
         />,
       );
-      expect(screen.getByLabelText("Escribí tu mensaje")).toBeDisabled();
+      const field = screen.getByLabelText("Escribí tu mensaje");
+      // Solo lectura y no `disabled`: el foco se queda en el campo.
+      expect(field).toHaveAttribute("readonly");
+      expect(field).toHaveAttribute("aria-disabled", "true");
+      expect(field).toBeEnabled();
       expect(screen.getByLabelText("Enviar")).toBeDisabled();
     });
 
