@@ -307,7 +307,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
 [`../../../docs/planning/RESPUESTAS-CONTRATO-CHAT.md`](../../../docs/planning/RESPUESTAS-CONTRATO-CHAT.md).
 
 - **POST** `/v1/chat` (no-streaming):
-  - Request: `{ text: string (1..4000 chars), mode: Mode | "auto", session_id?: UUID }`. Un `text` vacío o de más de 4000 caracteres → 422.
+  - Request: `{ text: string (1..4000 chars), mode: Mode | "auto", session_id?: UUID, drop_last_turns?: int (0..50, default 0) }`. Un `text` vacío o de más de 4000 caracteres → 422.
   - `mode: "auto"` ([ADR-035](../../../docs/architecture/adrs/ADR-035-modo-automatico-por-pedido.md)):
     el backend elige el modo del mensaje. Primero `detect_crisis`: con señal, Bienestar
     sin llamar al modelo, con el clasificador prendido o apagado. Si no y con
@@ -319,6 +319,8 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     sesión o, sin sesión, `vida`: el turno nunca falla por el clasificador. Sus tokens
     cuentan en el tope diario. Un modo explícito no se clasifica. Una sesión ajena o
     inexistente da 404 antes de clasificar.
+  - `drop_last_turns` (regenerar y editar y reenviar): el turno reemplaza los últimos N intercambios de la sesión. El modelo no los ve en el historial y, si el turno nuevo se guarda, se borran de `conversation_turns` en la misma transacción (desde el N-ésimo turno del usuario contando desde el final; con menos, todos). Regenerar manda 1; editar la k-ésima pregunta desde el final manda k. `0` o ausente no borra nada. Un turno degradado no borra (reintentar no se come otro intercambio). Solo toca la sesión del pedido, ya validada para el usuario del JWT (una ajena da 404 sin borrar). La memoria ya consolidada de los turnos borrados queda; un `consolidate_turn` en cola de un turno borrado no encuentra la fila y no escribe. Fuera de 0..50 o no entero → 422.
+  - Qué queda en `conversation_turns`: un turno respondido guarda el turno del usuario y la respuesta, también si el cliente cortó el stream (el turno se commitea entero antes del primer byte SSE) y también el del protocolo de crisis. No guarda nada un turno degradado (`finish_reason="degraded"`), uno con la respuesta vacía ni uno que terminó en error HTTP (4xx, 429, 500).
   - `session_id`: sin él, el turno abre una sesión nueva. Con él, sigue esa sesión,
     salvo que ya haya terminado: si está cerrada o lleva `SESSION_IDLE_CLOSE_MINUTES`
     (30) sin turnos, el turno abre otra en el `mode` pedido. El cliente siempre adopta
