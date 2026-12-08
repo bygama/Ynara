@@ -70,6 +70,11 @@ class TestChatHttpRequest:
         req = ChatHttpRequest(text="x", mode=mode)
         assert req.mode == mode
 
+    def test_auto_mode_accepted(self) -> None:
+        req = ChatHttpRequest.model_validate_json('{"text": "hola", "mode": "auto"}')
+        assert req.mode == "auto"
+        assert not isinstance(req.mode, Mode)
+
     def test_extra_field_rejected(self) -> None:
         """YnaraBaseModel.extra=forbid debe rechazar campos no declarados."""
         with pytest.raises(ValidationError):
@@ -194,7 +199,7 @@ class TestAction:
 
 class TestChatHttpResponse:
     def test_valid_minimal(self) -> None:
-        resp = ChatHttpResponse(text="hola", session_id=uuid4())
+        resp = ChatHttpResponse(text="hola", session_id=uuid4(), mode=Mode.VIDA)
         assert resp.actions == []
         assert resp.finish_reason is None
 
@@ -206,10 +211,19 @@ class TestChatHttpResponse:
             actions=actions,
             session_id=sid,
             finish_reason="stop",
+            mode=Mode.MEMORIA,
         )
         assert len(resp.actions) == 1
         assert resp.actions[0].name == "memory.search"
         assert resp.finish_reason == "stop"
+
+    def test_mode_required_and_never_auto(self) -> None:
+        with pytest.raises(ValidationError):
+            ChatHttpResponse(text="x", session_id=uuid4())  # type: ignore[call-arg]
+        with pytest.raises(ValidationError):
+            ChatHttpResponse.model_validate_json(
+                json.dumps({"text": "x", "session_id": str(uuid4()), "mode": "auto"})
+            )
 
     def test_session_id_required(self) -> None:
         with pytest.raises(ValidationError):
@@ -220,17 +234,19 @@ class TestChatHttpResponse:
             ChatHttpResponse(session_id=uuid4())  # type: ignore[call-arg]
 
     def test_finish_reason_none_accepted(self) -> None:
-        resp = ChatHttpResponse(text="x", session_id=uuid4(), finish_reason=None)
+        resp = ChatHttpResponse(text="x", session_id=uuid4(), finish_reason=None, mode=Mode.VIDA)
         assert resp.finish_reason is None
 
     def test_finish_reason_degraded_accepted(self) -> None:
-        resp = ChatHttpResponse(text="x", session_id=uuid4(), finish_reason="degraded")
+        resp = ChatHttpResponse(
+            text="x", session_id=uuid4(), finish_reason="degraded", mode=Mode.VIDA
+        )
         assert resp.finish_reason == "degraded"
 
     def test_json_roundtrip_session_id_serializes_as_string(self) -> None:
         """UUID se serializa como string en JSON (compatible con chat.ts)."""
         sid = uuid4()
-        resp = ChatHttpResponse(text="x", session_id=sid)
+        resp = ChatHttpResponse(text="x", session_id=sid, mode=Mode.VIDA)
         data = resp.model_dump(mode="json")
         assert isinstance(data["session_id"], str)
         assert data["session_id"] == str(sid)
@@ -238,7 +254,7 @@ class TestChatHttpResponse:
     def test_json_mode_str_session_id_accepted(self) -> None:
         """Via JSON el front puede mandar session_id como string UUID."""
         sid = uuid4()
-        payload = json.dumps({"text": "x", "session_id": str(sid), "actions": []})
+        payload = json.dumps({"text": "x", "session_id": str(sid), "actions": [], "mode": "vida"})
         resp = ChatHttpResponse.model_validate_json(payload)
         assert resp.session_id == sid
 

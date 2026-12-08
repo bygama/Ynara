@@ -164,6 +164,7 @@ async def test_chat_degrades_when_the_embeddings_fail(turn: _Turn) -> None:
         "actions": [],
         "session_id": str(turn.session_id),
         "finish_reason": "degraded",
+        "mode": "memoria",
     }
     _assert_degraded_without_side_effects(turn)
 
@@ -183,6 +184,7 @@ async def test_chat_stream_degrades_when_the_embeddings_fail(turn: _Turn) -> Non
         "session_id": str(turn.session_id),
         "actions": [],
         "finish_reason": "degraded",
+        "mode": "memoria",
     }
     # Es una respuesta degradada válida, no un fallo: sin error ni razonamiento.
     assert "error" not in names

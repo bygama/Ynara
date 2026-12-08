@@ -24,7 +24,8 @@ Decisiones de diseno M9 (criticadas adversarialmente, NO re-litigar):
 
 (3) Aislamiento por usuario. El ``user_id`` sale del JWT (``CurrentUser``); una
     ``ChatSession`` de otro usuario o inexistente da 404 (sin oraculo de existencia ajena)
-    y un ``mode`` distinto al de la sesion abierta da 409. Esa logica vive en
+    y un ``mode`` distinto al de la sesion abierta da 409 (con ``mode: "auto"``, en
+    cambio, abre otra sesion en el modo elegido, ADR-035 D5). Esa logica vive en
     ``resolve_chat_session`` (borde HTTP: levanta ``HTTPException``).
 
 (4) ``actions`` defensivas. ``route()`` devuelve ``list[dict]`` crudo del tool loop;
@@ -61,7 +62,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._http import daily_limit_reached, too_many_requests
-from app.api.v1._sessions import resolve_chat_session
+from app.api.v1._sessions import previous_session_mode, resolve_chat_session
 from app.core.config import get_settings
 from app.core.deps import (
     CurrentUser,
@@ -77,9 +78,10 @@ from app.core.llm_protocol import (
     RerankerProtocol,
 )
 from app.core.ratelimit import charge_chat_tool_writes, check_chat_rate_limit
+from app.enums import Mode
 from app.llm.crisis import detect_crisis
 from app.llm.schemas import ChatResponse
-from app.schemas.chat import Action, ChatHttpRequest, ChatHttpResponse
+from app.schemas.chat import AUTO_MODE, Action, ChatHttpRequest, ChatHttpResponse
 from app.services.chat import ChatService, crisis_fallback
 from app.services.usage import (
     LOCK_WAIT_SECONDS,
@@ -191,42 +193,73 @@ def _to_http_actions(raw: list[dict]) -> list[Action]:
 
 async def _run_turn(
     session: AsyncSession, service: ChatService, *, user_id: UUID, body: ChatHttpRequest
-) -> ChatResponse | JSONResponse:
-    """Resuelve la sesión y corre el turno, con el protocolo de crisis primero.
+) -> tuple[ChatResponse, Mode] | JSONResponse:
+    """Resuelve el modo y la sesión y corre el turno, con el protocolo de crisis primero.
+
+    Devuelve la respuesta del turno y el modo que respondió (``mode`` del wire).
 
     El detector corre antes de ``resolve_chat_session`` (ADR-030 D7). Con señal, una
-    sesión abierta en otro modo no da 409: el turno se escribe ahí, en su modo (la
-    crisis queda en el modo vigente). Si resolver la sesión falla (base caída, 404 de
-    una sesión que no existe), se revierte y responde ``crisis_fallback``, sin log
-    (cualquier rastro delata la crisis). Sin señal, el camino de siempre: los errores
-    propagan como HTTP o 500.
+    sesión abierta en otro modo no da 409: con un modo explícito, el turno se escribe
+    ahí, en su modo (la crisis queda en el modo vigente); con ``"auto"`` el modo es
+    Bienestar sin llamar al clasificador (ADR-035 D3). Si resolver la sesión falla
+    (base caída, 404 de una sesión que no existe), se revierte y responde
+    ``crisis_fallback``, sin log (cualquier rastro delata la crisis). Sin señal, el
+    camino de siempre: los errores propagan como HTTP o 500.
 
-    El tope diario de tokens va solo en la rama sin señal, antes de tocar la sesión:
-    devuelve el 429 (``JSONResponse``) que el endpoint retorna tal cual. Con señal no se
-    consulta: el turno de crisis no llama al modelo, y una persona en crisis que llegó al
-    tope (o con la base caída) tiene que recibir igual el protocolo.
+    El tope diario de tokens va solo en la rama sin señal, antes de tocar la sesión y
+    antes del clasificador (que también llama al modelo): devuelve el 429
+    (``JSONResponse``) que el endpoint retorna tal cual. Con señal no se consulta: el
+    turno de crisis no llama al modelo, y una persona en crisis que llegó al tope (o
+    con la base caída) tiene que recibir igual el protocolo.
+
+    Con ``"auto"`` (ADR-035), el modo lo elige ``ChatService.choose_mode`` con la pista
+    del modo de la sesión que sigue el pedido, y un modo distinto al de la sesión
+    abierta abre otra (D5) en vez del 409. ``ChatService`` recibe el pedido con el modo
+    ya resuelto.
     """
+    auto = body.mode == AUTO_MODE
     if detect_crisis(body.text) is None:
         limit_check = await _check_daily_limit(session, user_id)
         if limit_check.reached:
             return daily_limit_reached(seconds_until_next_day(limit_check.now))
+        if isinstance(body.mode, Mode):
+            mode = body.mode
+        else:
+            previous = await previous_session_mode(
+                session, user_id=user_id, session_id=body.session_id
+            )
+            choice = await service.choose_mode(
+                body.text, previous_mode=previous, now=limit_check.now
+            )
+            mode = choice.mode
         chat_session = await resolve_chat_session(
-            session, user_id=user_id, session_id=body.session_id, mode=body.mode
+            session,
+            user_id=user_id,
+            session_id=body.session_id,
+            mode=mode,
+            new_session_on_mode_change=auto,
         )
-        return await service.run_turn(chat_session, body, now=limit_check.now)
+        turn_body = body.model_copy(update={"mode": mode})
+        return await service.run_turn(chat_session, turn_body, now=limit_check.now), mode
+
+    requested = body.mode if isinstance(body.mode, Mode) else Mode.BIENESTAR
     try:
         chat_session = await resolve_chat_session(
             session,
             user_id=user_id,
             session_id=body.session_id,
-            mode=body.mode,
-            allow_mode_mismatch=True,
+            mode=requested,
+            allow_mode_mismatch=not auto,
+            new_session_on_mode_change=auto,
         )
+        # Antes del turno: si la base falla al guardarlo, el ORM queda expirado.
+        answered = chat_session.mode
     except Exception:
         with suppress(Exception):
             await session.rollback()
-        return crisis_fallback(body.session_id)
-    return await service.crisis_turn(chat_session, body)
+        return crisis_fallback(body.session_id), requested
+    turn_body = body.model_copy(update={"mode": answered})
+    return await service.crisis_turn(chat_session, turn_body), answered
 
 
 @router.post("/chat", response_model=ChatHttpResponse, status_code=200)
@@ -252,16 +285,18 @@ async def chat(
 
     Returns:
         ``ChatHttpResponse`` con el texto final, las ``actions`` ejecutadas (validadas),
-        el ``session_id`` (UUID de la ``ChatSession``) y el ``finish_reason`` del router.
+        el ``session_id`` (UUID de la ``ChatSession``), el ``finish_reason`` del router y
+        el ``mode`` que respondió.
     """
     if not await check_chat_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().chat_window_seconds)
     service = ChatService(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
-    resp = await _run_turn(session, service, user_id=user_id, body=body)
-    if isinstance(resp, JSONResponse):
-        return resp
+    outcome = await _run_turn(session, service, user_id=user_id, body=body)
+    if isinstance(outcome, JSONResponse):
+        return outcome
+    resp, mode = outcome
     # Cargar la presión de escrituras de tools al bucket del chat (amplificación de
     # escritura): cada action ejecutada suma 1 punto extra a la ventana del usuario, así un
     # turno que dispara muchas tools agota la ventana antes. Post-turno y best-effort: NO
@@ -274,6 +309,7 @@ async def chat(
         # base haya fallado, y ahí el objeto quedó expirado.
         session_id=UUID(resp.session_id),
         finish_reason=resp.finish_reason,
+        mode=mode,
     )
 
 
@@ -311,7 +347,8 @@ async def chat_stream(
         data: {"delta": "Hola"}
 
         event: done
-        data: {"session_id": "...", "actions": [...], "finish_reason": "stop"}
+        data: {"session_id": "...", "actions": [...], "finish_reason": "stop",
+               "mode": "vida"}
 
     ORDEN del wire: primero N eventos ``reasoning`` (el canal de razonamiento separado,
     re-troceado por ``_TOKEN_CHUNK_SIZE``), DESPUES los ``token``, despues ``done``. Los
@@ -360,9 +397,10 @@ async def chat_stream(
     service = ChatService(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
-    resp = await _run_turn(session, service, user_id=user_id, body=body)
-    if isinstance(resp, JSONResponse):
-        return resp
+    outcome = await _run_turn(session, service, user_id=user_id, body=body)
+    if isinstance(outcome, JSONResponse):
+        return outcome
+    resp, mode = outcome
 
     # Cargar la presión de escrituras de tools al bucket del chat (misma amplificación que
     # /chat): cada action ejecutada suma 1 punto extra a la ventana. Post-turno, best-effort.
@@ -387,6 +425,8 @@ async def chat_stream(
         "session_id": session_id_str,
         "actions": actions_payload,
         "finish_reason": finish_reason,
+        # El modo que respondió (ADR-035 D1), igual que en /chat.
+        "mode": mode.value,
     }
 
     # (3) Generator: cierra SOLO sobre str / list[dict] ya serializados. El try/except es una

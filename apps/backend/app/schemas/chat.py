@@ -23,7 +23,7 @@ Nota de strict mode + el body de FastAPI (M9):
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field
@@ -39,6 +39,10 @@ from app.schemas.base import YnaraBaseModel
 # 4000 caracteres (~1333 tokens con ``estimate_tokens``) entran holgados en el alias
 # mas chico (``conversacional``, 8192).
 CHAT_TEXT_MAX_LENGTH = 4000
+
+# ``mode`` del pedido que deja elegir el modo al backend (ADR-035 D1). Espejo de
+# ``AUTO_MODE`` en ``packages/shared-schemas/src/chat.ts``.
+AUTO_MODE: Final = "auto"
 
 
 class ChatHttpRequest(YnaraBaseModel):
@@ -62,7 +66,10 @@ class ChatHttpRequest(YnaraBaseModel):
     )
 
     text: str = Field(min_length=1, max_length=CHAT_TEXT_MAX_LENGTH)
-    mode: Mode
+    # Uno de los cinco modos (lo eligió la persona: no se clasifica) o ``"auto"`` (lo
+    # elige el backend con el clasificador, ADR-035). ``ChatService`` recibe siempre el
+    # pedido con el modo ya resuelto: el endpoint reemplaza ``"auto"`` antes de llamarlo.
+    mode: Mode | Literal["auto"]
     session_id: UUID | None = None
 
 
@@ -84,9 +91,14 @@ class ChatHttpResponse(YnaraBaseModel):
 
     ``finish_reason`` es ``None`` hasta que el tool loop lo surfacee
     (prerequisito duro para el evento ``done`` SSE).
+
+    ``mode`` es el modo que respondió el turno: el pedido si fue explícito, el que eligió
+    el clasificador si fue ``"auto"`` (ADR-035 D1). Campo nuevo; el evento ``done`` del
+    stream lo lleva igual.
     """
 
     text: str
     actions: list[Action] = Field(default_factory=list)
     session_id: UUID
     finish_reason: str | None = None
+    mode: Mode
