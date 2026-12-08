@@ -60,7 +60,23 @@ export type ChatSessionMeta = {
   mode: Mode;
   createdAt: number;
   updatedAt: number;
+  /** El título que le puso la persona; sin él, la conversación se llama por su primera pregunta. */
+  title?: string;
+  /** La persona la fijó: va arriba de todo y la poda del historial no la toca. */
+  pinned?: boolean;
 };
+
+/** Cuántas conversaciones se pueden fijar a la vez. */
+export const MAX_PINNED_SESSIONS = 5;
+
+/** El largo máximo del título que pone la persona. */
+export const SESSION_TITLE_MAX_LENGTH = 80;
+
+/**
+ * Qué pasó al renombrar: `done` lo guardó, `none` no cambió nada (en blanco o
+ * igual al de antes) y `tooLong` lo rechazó por largo.
+ */
+export type RenameOutcome = "done" | "none" | "tooLong";
 
 export type ChatStreamStatus = "idle" | "streaming" | "error";
 
@@ -150,6 +166,18 @@ type ChatActions = {
    * que queda, o `null` si el mensaje no existe o no es del usuario.
    */
   rewindToUserMessage: (sessionId: string, messageId: string, text?: string) => string | null;
+  /**
+   * Le pone a la conversación el título que escribió la persona (sin espacios
+   * de más). No toca `updatedAt`: renombrar no la vuelve reciente.
+   */
+  renameSession: (sessionId: string, title: string) => RenameOutcome;
+  /**
+   * Fija o desfija una conversación. Devuelve `false` si no se pudo fijar
+   * porque ya hay `MAX_PINNED_SESSIONS` fijadas (o la sesión no existe).
+   */
+  setSessionPinned: (sessionId: string, pinned: boolean) => boolean;
+  /** Borra la conversación y sus mensajes de este dispositivo. */
+  deleteSession: (sessionId: string) => void;
   reset: () => void;
 };
 
@@ -202,7 +230,7 @@ export function createChatStore(storage: StateStorage) {
   );
   const store = create<ChatState & ChatActions>()(
     persist(
-      (set) => ({
+      (set, get) => ({
         ...initialState,
 
         createSession: (mode) => {
@@ -476,6 +504,34 @@ export function createChatStore(storage: StateStorage) {
           });
           return kept;
         },
+
+        renameSession: (sessionId, title) => {
+          const session = get().sessions[sessionId];
+          const next = title.trim();
+          if (!session || next === "" || next === session.title) return "none";
+          if (next.length > SESSION_TITLE_MAX_LENGTH) return "tooLong";
+          set((s) => ({ sessions: { ...s.sessions, [sessionId]: { ...session, title: next } } }));
+          return "done";
+        },
+
+        setSessionPinned: (sessionId, pinned) => {
+          const { sessions } = get();
+          const session = sessions[sessionId];
+          if (!session) return false;
+          if (Boolean(session.pinned) === pinned) return true;
+          const count = Object.values(sessions).filter((x) => x.pinned).length;
+          if (pinned && count >= MAX_PINNED_SESSIONS) return false;
+          set((s) => ({ sessions: { ...s.sessions, [sessionId]: { ...session, pinned } } }));
+          return true;
+        },
+
+        deleteSession: (sessionId) =>
+          set((s) => {
+            if (!s.sessions[sessionId]) return s;
+            const { [sessionId]: _gone, ...sessions } = s.sessions;
+            const { [sessionId]: _list, ...messages } = s.messages;
+            return { sessions, messages };
+          }),
 
         reset: () => set(initialState),
       }),
