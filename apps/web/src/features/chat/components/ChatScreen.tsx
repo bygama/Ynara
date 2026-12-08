@@ -72,6 +72,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [editRequest, setEditRequest] = useState<EditRequest | null>(null);
+  // Una pregunta detenida antes de que llegara nada, de vuelta en el campo.
+  const [refill, setRefill] = useState<{ text: string; key: number } | null>(null);
   const startChat = useStartChat();
   const newChatMode = useNewChatMode();
   const activeMode = useActiveMode();
@@ -162,10 +164,22 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     },
     stop: () => {
       if (!stream.isStreaming) return false;
-      stream.cancel();
+      handleStop();
       return true;
     },
   });
+
+  /**
+   * Detener la respuesta. Si no había llegado nada, la pregunta vuelve al
+   * campo y sale del hilo, salvo que la persona ya haya escrito otra cosa (o
+   * citado algo): eso no se pisa, y la pregunta queda en el hilo.
+   */
+  function handleStop() {
+    const field = document.querySelector<HTMLTextAreaElement>(COMPOSER_FIELD);
+    const fieldEmpty = (field?.value.trim() ?? "") === "" && quote === null;
+    const back = stream.cancel({ returnQuestion: fieldEmpty });
+    if (back !== null) setRefill((prev) => ({ text: back, key: (prev?.key ?? 0) + 1 }));
+  }
 
   // session puede ser undefined si el guard del dispatcher no corrió todavía;
   // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
@@ -360,7 +374,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
               notice={notice}
               onSend={handleSend}
               busy={stream.isStreaming}
-              onStop={stream.cancel}
+              onStop={handleStop}
+              refill={refill}
               mode={tint}
               auto={inAuto}
               initialText={initialText}

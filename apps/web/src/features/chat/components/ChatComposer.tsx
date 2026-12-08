@@ -56,6 +56,8 @@ import { VoiceButton, voiceStatusText } from "./VoiceButton";
  * - ↑ con el campo vacío edita la última pregunta (`onEditLast`).
  * - Sin conexión (`useOnline`), enviar se apaga y la línea de abajo dice por
  *   qué; lo escrito queda en el campo (y en el borrador).
+ * - `refill` vuelve a poner un texto en el campo (una pregunta detenida antes
+ *   de que llegara nada): el padre la manda solo si el campo está vacío.
  */
 type Props = {
   onSend: (text: string) => void;
@@ -93,6 +95,11 @@ type Props = {
    * ocupa el lugar del aviso de IA mientras dura; el estado de la voz le gana.
    */
   notice?: string | null;
+  /**
+   * Un texto para volver a poner en el campo; `key` cambia en cada pedido.
+   * Reemplaza lo que hay: el padre lo manda solo con el campo vacío.
+   */
+  refill?: { text: string; key: number } | null;
 };
 
 /** A cuántos chars del límite empezamos a mostrar el contador. */
@@ -129,6 +136,7 @@ export function ChatComposer({
   onEditLast,
   notice = null,
   modeControl,
+  refill = null,
 }: Props) {
   // El prefill de Hoy gana; si no hay, vuelve el borrador de la conversación.
   // Se lee una vez, al montar (el composer monta solo en cliente).
@@ -147,6 +155,23 @@ export function ChatComposer({
   useEffect(() => {
     if (ref.current) resize(ref.current);
   }, [resize]);
+
+  // Una pregunta que vuelve al campo: se escribe, se guarda como borrador y el
+  // foco va al final del texto, listo para corregirla o mandarla.
+  const refillKey = refill?.key;
+  const refillText = refill?.text;
+  const { remember } = draft;
+  useEffect(() => {
+    if (refillKey === undefined || refillText === undefined) return;
+    setText(refillText);
+    remember(refillText);
+    const el = ref.current;
+    if (!el) return;
+    el.value = refillText;
+    resize(el);
+    el.focus();
+    el.setSelectionRange(refillText.length, refillText.length);
+  }, [refillKey, refillText, remember, resize]);
 
   const online = useOnline();
   const noticeId = useId();

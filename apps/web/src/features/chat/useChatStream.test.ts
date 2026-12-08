@@ -338,6 +338,64 @@ describe("useChatStream", () => {
     expect(user?.errorCode).toBe("LlmUnavailable");
   });
 
+  it("un 429 con Retry-After deja la pregunta en error con el plazo del reintento", async () => {
+    const response = {
+      ok: false,
+      status: 429,
+      body: null,
+      headers: new Headers({ "Retry-After": "12" }),
+      json: async () => ({ detail: "Too Many Requests" }),
+    } as unknown as Response;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+
+    const { sessionId, userMessageId } = setupSession();
+    const { result } = renderHook(() => useChatStream(sessionId));
+    const before = Date.now();
+    await act(async () => {
+      await result.current.send(
+        { text: "hola", mode: "vida", session_id: sessionId },
+        userMessageId,
+      );
+    });
+
+    const user = useChatStore.getState().messages[sessionId]?.find((m) => m.role === "user");
+    expect(user?.status).toBe("error");
+    expect(user?.errorCode).toBe("rate_limited");
+    expect(user?.retryAt).toBeGreaterThanOrEqual(before + 12_000);
+  });
+
+  it("cancel({ returnQuestion }) antes del primer token devuelve la pregunta y la saca del hilo", async () => {
+    // Un fetch que no contesta hasta el abort: la persona detiene antes de todo.
+    const fetchMock = vi.fn().mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession();
+    const { result } = renderHook(() => useChatStream(sessionId));
+    const { send, cancel } = result.current;
+
+    let sendPromise: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      sendPromise = send({ text: "hola", mode: "vida", session_id: sessionId }, userMessageId);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    let back: string | null = null;
+    await act(async () => {
+      back = cancel({ returnQuestion: true });
+      await sendPromise;
+    });
+
+    expect(back).toBe("hola");
+    expect(useChatStore.getState().messages[sessionId]).toEqual([]);
+    expect(result.current.isStreaming).toBe(false);
+  });
+
   it("cancel() aborta un stream colgado y marca canceled", async () => {
     // Stream que emite un token y después queda colgado: el siguiente
     // `reader.read()` queda pendiente hasta que el abort del signal lo rechaza
