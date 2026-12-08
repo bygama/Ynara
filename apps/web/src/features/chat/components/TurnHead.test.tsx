@@ -191,7 +191,7 @@ describe("TurnHead", () => {
     );
     vi.useRealTimers();
     const toggle = screen.getByRole("button", {
-      name: "Pensó 2,4 s · Miró tu agenda · Agendó 1 · 1 falló",
+      name: "Pensó 2,4 s · Agendó 1 · 1 falló",
     });
     await userEvent.setup().click(toggle);
     const region = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
