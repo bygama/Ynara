@@ -23,7 +23,7 @@ type Props = {
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
-  sm: "h-1.5 w-1.5",
+  sm: "h-2 w-2",
   md: "h-2 w-2",
 };
 
@@ -33,8 +33,8 @@ const TEXT_BY_SIZE: Record<Size, string> = {
 };
 
 const VARIANT_CLASSES: Record<Variant, string> = {
-  outline: "border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-1",
-  soft: "bg-[var(--color-bg-soft)] px-3 py-1.5",
+  outline: "border border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-1",
+  soft: "bg-[var(--color-bg-soft)] px-4 py-2",
 };
 
 const LABEL_BY_VARIANT: Record<Variant, string> = {
