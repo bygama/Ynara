@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,6 +84,8 @@ from app.llm.tool_loop import run_tool_loop
 # Celery↔router). Acá se IMPORTAN: la pasada async los sigue usando con el mismo
 # comportamiento que cuando se definían localmente.
 from app.llm.tools.agent_registry import _AGENT_TOOL_BUILDERS, _build_agent_registry
+from app.llm.usage import MeteredClient, UsageTally
+from app.services.usage import record_usage, usage_day
 from app.workers.celery_app import celery_app
 from app.workflows._engine import worker_session
 
@@ -188,8 +191,9 @@ async def _run_agent_pass_in_db(
 
     # registries = (agent_reg, None): el registry combinado tiene TODAS las tools de
     # agente habilitadas. El loop ejecuta cada tool call vía ese registry real.
+    usage = UsageTally()
     result = await run_tool_loop(
-        llm_client=llm_client,
+        llm_client=MeteredClient(llm_client, usage),
         model=model,
         messages=messages,
         specs=specs,
@@ -197,6 +201,8 @@ async def _run_agent_pass_in_db(
         thinking=thinking,
         fallback_text=_FALLBACK_TEXT,
     )
+    # La pasada suma al uso del día del usuario (y a su tope), como el turno.
+    await record_usage(session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC)))
     return len(result.actions)
 
 
