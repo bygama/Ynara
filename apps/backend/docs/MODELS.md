@@ -492,7 +492,9 @@ final de cada turno (también los degradados) con un `INSERT … ON CONFLICT DO 
 suma (`LlmUsageStore.record`, `app/services/usage.py`), en la transacción del turno y en
 un savepoint propio (si falla, el turno sigue sin ese uso). También suman, con
 `record_usage`, el clasificador del modo, la consolidación de memoria (turno y sesión) y
-la pasada del agente, desde el worker. El chequeo del tope toma antes
+la pasada del agente, desde el worker: en una transacción propia que commitea en el
+momento (`record_usage_apart`, `app/workflows/_engine.py`), no en la transacción larga del
+worker, que bloquearía la fila del usuario con llamadas de red en el medio. El chequeo del tope toma antes
 un lock consultivo de transacción por usuario (espera acotada a 5 s), así los turnos del
 mismo usuario van en serie.
 

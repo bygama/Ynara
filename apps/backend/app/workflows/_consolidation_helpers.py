@@ -37,7 +37,8 @@ from app.memory.episodic import EpisodicMemoryStore
 from app.memory.hashing import compute_record_hash
 from app.models.memory import EpisodicMemory
 from app.schemas.memory import EpisodicMemoryCreate
-from app.services.usage import record_usage, usage_day
+from app.services.usage import usage_day
+from app.workflows._engine import record_usage_apart
 from app.workflows._wipe_guard import was_wiped_after
 
 logger = logging.getLogger("app.workflows.consolidation")
@@ -201,7 +202,9 @@ async def _consolidate_session_in_db(
     )
     summary = await mem_engine.summarize(transcript=transcript, mode=mode)
     # El resumen suma al uso del día del usuario, se guarde o no el episodio.
-    await record_usage(session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC)))
+    await record_usage_apart(
+        session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC))
+    )
     if not summary.summary:
         logger.info("consolidate_session: resumen vacio session=%s, no-op", source_session_id)
         return 0

@@ -464,7 +464,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   tomada. El último turno antes del tope puede superarlo en lo que gaste ese turno. El uso se suma al final del turno en un savepoint
   propio: si esa escritura falla, el turno responde igual (con un log que lleva solo el
   tipo de la excepción) y ese uso se pierde. La consolidación y la pasada del agente suman
-  igual desde el worker. No cuentan los embeddings ni el playground.
+  desde el worker, en una transacción corta aparte: no le bloquean la fila al turno. No cuentan los embeddings ni el playground.
 - Modos: todos.
 
 ## /v1/memory
