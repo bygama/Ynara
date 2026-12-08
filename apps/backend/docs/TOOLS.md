@@ -140,10 +140,15 @@
 ### calendar.delete_event
 
 - **Descripción**: borrar un evento, solo cuando el usuario lo pide.
-- **Parámetros**: `event_id: UUID` (de `calendar.list_events`).
+- **Parámetros**: `event_id: UUID` (de `calendar.list_events`), `confirmed: bool = False`.
 - **Habilitada en modos**: productividad.
+- **Confirmación**: sin `confirmed=true` no borra y devuelve
+  `{ "status": "confirmation_required", "action", "target": <la fila>, "detail" }`, el
+  mismo patrón que `memory.delete`. El modelo manda `confirmed=true` solo si el usuario
+  ya confirmó o nombró exactamente esa fila en su mensaje.
 - **Efecto**: `CalendarEventStore.delete_event` (el del `DELETE /v1/events/{id}`).
-  Devuelve `{ "deleted": <evento serializado> }`, lo borrado, para que el chat lo cuente.
+  Devuelve `{ "deleted": <evento serializado> }`, lo borrado, para que el chat lo cuente
+  (no el `{ "deleted": true, "id" }` de `memory.delete`).
 - **Errores**: `invalid_arguments` (id que no es UUID); `not_found` (inexistente o ajeno).
 
 ### task.create_task
@@ -245,19 +250,25 @@
 
 - **Descripción**: cambiar la hora o el texto de un recordatorio.
 - **Parámetros**: `reminder_id: UUID` (de `reminder.list`) y al menos uno de `text`
-  (1–200) y `when` (ISO 8601; sin offset, hora local del usuario).
+  (1–200) y `when` (ISO 8601; sin offset, hora local del usuario; tiene que ser futura).
 - **Habilitada en modos**: productividad.
-- **Efecto**: `ReminderStore.update_reminder` (el del `PATCH /v1/reminders/{id}`). Con
-  `when` nuevo el aviso vuelve a `pending`, así uno ya enviado o cancelado se dispara a
-  la hora nueva. Devuelve el recordatorio serializado y `changed`.
+- **Efecto**: `ReminderStore.update_reminder` (el del `PATCH /v1/reminders/{id}`). Solo
+  escribe lo que cambia de verdad. Si `when` mueve la hora, el aviso vuelve a `pending`
+  y uno ya enviado o cancelado se dispara a la hora nueva; la misma hora no lo re-arma
+  (el `PATCH` REST tampoco deja volver un `sent` a `pending`). Devuelve el recordatorio
+  serializado y `changed` (`false` si nada cambió).
 - **Errores**: `invalid_arguments` (id que no es UUID, nada que cambiar, texto vacío,
-  `when` no-ISO/epoch); `not_found` (inexistente o ajeno).
+  `when` no-ISO/epoch, pasado o ahora); `not_found` (inexistente o ajeno).
 
 ### reminder.cancel
 
 - **Descripción**: cancelar un recordatorio, solo cuando el usuario lo pide. Lo borra.
-- **Parámetros**: `reminder_id: UUID` (de `reminder.list`).
+- **Parámetros**: `reminder_id: UUID` (de `reminder.list`), `confirmed: bool = False`.
 - **Habilitada en modos**: productividad.
+- **Confirmación**: sin `confirmed=true` no borra y devuelve
+  `{ "status": "confirmation_required", "action", "target": <la fila>, "detail" }`, el
+  mismo patrón que `memory.delete`. El modelo manda `confirmed=true` solo si el usuario
+  ya confirmó o nombró exactamente esa fila en su mensaje.
 - **Efecto**: `ReminderStore.delete_reminder` (el del `DELETE /v1/reminders/{id}`).
   Devuelve `{ "deleted": <recordatorio serializado> }`.
 - **Errores**: `invalid_arguments` (id que no es UUID); `not_found` (inexistente o ajeno).
