@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { ChatScreen } from "@/features/chat/components/ChatScreen";
+import { wasDeleted } from "@/features/chat/conversations";
 import { useChatStore } from "@/features/chat/store";
 
 /**
@@ -23,13 +24,14 @@ export function ChatRoute({ sessionId }: { sessionId: string }) {
   const sessionExists = useChatStore((s) => Boolean(s.sessions[sessionId]));
 
   useEffect(() => {
-    if (!sessionExists) {
+    // Si la borró la persona, quien la borró ya la lleva a `/chat`.
+    if (!sessionExists && !wasDeleted(sessionId)) {
       // Guard client-only: el store de sesiones vive en localStorage (zustand);
       // el server no sabe qué sesiones existen, un redirect SSR no aplica.
       // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
       router.replace("/hoy?notfound=chat");
     }
-  }, [sessionExists, router]);
+  }, [sessionExists, sessionId, router]);
 
   // El "checked" derivado de `sessionExists` reemplaza el antiguo estado +
   // effect (que adjustaba estado tras cambiar el prop, forzando un render

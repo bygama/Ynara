@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
 import { MODE_BY_ID } from "@/components/ui/modes";
+import { NEW_CONVERSATION_ATTRIBUTE } from "@/features/chat/useConversationActions";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { SessionsList } from "./SessionsList";
@@ -34,7 +35,10 @@ export function ChatHome() {
 
       <div className="mx-auto flex w-full max-w-[calc(var(--col-chat)+3rem)] flex-col gap-8 px-6 py-8">
         <header className="flex flex-col gap-2">
-          <h1 className="text-display text-[var(--color-ink-deep)]">¿De qué hablamos?</h1>
+          {/* `tabIndex={-1}`: recibe el foco si se borra la última conversación sin otro destino a la vista. */}
+          <h1 tabIndex={-1} className="text-display text-[var(--color-ink-deep)] outline-none">
+            ¿De qué hablamos?
+          </h1>
           <p className="text-body text-[var(--color-ink-soft)]">
             Retomá una conversación o empezá una nueva.
           </p>
@@ -49,7 +53,7 @@ export function ChatHome() {
 
           {/* Acción primaria: arranca en el modo activo, sin elegir nada. Azul de
             acento: el modo no tiñe botones (DESIGN.md §2.3). */}
-          <Button onClick={startNew} fullWidth>
+          <Button onClick={startNew} fullWidth {...{ [NEW_CONVERSATION_ATTRIBUTE]: "" }}>
             <Icon name="dialogo" size={20} />
             Nueva conversación
           </Button>

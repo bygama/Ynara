@@ -53,7 +53,50 @@ function readAll(now: number): Drafts {
 function writeAll(drafts: Drafts): void {
   if (Object.keys(drafts).length === 0) clientStorage.removeItem(DRAFTS_KEY);
   else clientStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+  notify();
 }
+
+/**
+ * Aviso de que un borrador se escribió o se borró, para las listas que marcan
+ * «Borrador» (`useDraftIds`): al cambiar de conversación el campo guarda lo
+ * pendiente cuando ya se desmontó, y la lista tiene que enterarse sin esperar
+ * otro render.
+ */
+const listeners = new Set<() => void>();
+let version = 0;
+let cached: { version: number; ids: ReadonlySet<string> } | null = null;
+const NONE: ReadonlySet<string> = new Set();
+
+function notify(): void {
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+/** Para `useSyncExternalStore`: se suscribe al aviso. */
+export function subscribeToDrafts(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Las conversaciones con un borrador vigente; la misma referencia mientras nada cambie. */
+export function draftIds(now = Date.now()): ReadonlySet<string> {
+  if (cached?.version !== version) cached = { version, ids: new Set(Object.keys(readAll(now))) };
+  return cached.ids;
+}
+
+/** Lo que se ve en el server: ningún borrador (viven en el navegador). */
+export function noDraftIds(): ReadonlySet<string> {
+  return NONE;
+}
+
+/**
+ * Conversaciones borradas en esta pestaña: su borrador ya no se vuelve a
+ * escribir, aunque el campo, al desmontarse después del borrado, intente
+ * guardar lo pendiente. Los ids no se reusan, así que alcanza con recordarlos.
+ */
+const discarded = new Set<string>();
 
 /** El borrador de la conversación, o `""` si no hay (o venció). */
 export function readDraft(sessionId: string, now = Date.now()): string {
@@ -62,6 +105,7 @@ export function readDraft(sessionId: string, now = Date.now()): string {
 
 /** Guarda lo escrito; un texto en blanco borra el borrador. */
 export function saveDraft(sessionId: string, text: string, now = Date.now()): void {
+  if (discarded.has(sessionId) && text.trim() !== "") return;
   const drafts = readAll(now);
   if (text.trim() === "") delete drafts[sessionId];
   else drafts[sessionId] = { text, savedAt: now };
@@ -73,7 +117,14 @@ export function clearDraft(sessionId: string): void {
   saveDraft(sessionId, "");
 }
 
+/** Borra el borrador de una conversación borrada, y no lo deja volver. */
+export function discardDraft(sessionId: string): void {
+  discarded.add(sessionId);
+  clearDraft(sessionId);
+}
+
 /** Borra todos los borradores (al cerrar la sesión). */
 export function clearAllDrafts(): void {
   clientStorage.removeItem(DRAFTS_KEY);
+  notify();
 }

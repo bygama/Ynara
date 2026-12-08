@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { isNavItemActive } from "@/components/nav-items";
 import { YnaraMark } from "@/components/ui/YnaraMark";
 import { YnaraWordmark } from "@/components/ui/YnaraWordmark";
+import { NEW_CONVERSATION_ATTRIBUTE } from "@/features/chat/useConversationActions";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { cn } from "@/lib/cn";
@@ -264,6 +265,7 @@ export function SidebarNav() {
             type="button"
             onClick={() => startChat(activeMode)}
             title={rail ? "Nueva conversación" : undefined}
+            {...{ [NEW_CONVERSATION_ATTRIBUTE]: "" }}
             className={cn(SIDEBAR_ROW, "text-[var(--color-ink)]")}
           >
             <SidebarIcon name="nuevo" />
