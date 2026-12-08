@@ -2,7 +2,7 @@
 ``POST /v1/users/me/delete-challenge``.
 
 Escritura parcial del propio perfil (``display_name``, ``onboarding_completed``,
-``retention_sensitive_days``). Es la identidad **PROPIA** (``CurrentUser`` del
+``time_zone``, ``retention_sensitive_days``). Es la identidad **PROPIA** (``CurrentUser`` del
 JWT), no un recurso ajeno: el ``GET`` de la identidad vive en ``/v1/auth/me``;
 acá va la edición. Sin migración (las columnas ya existen) y sobre la tabla
 ``users`` (operativa, **no** sagrada — regla #3 no aplica).
@@ -165,7 +165,7 @@ async def update_me(
       un PATCH sin campos es un no-op idempotente y NO se puede pisar con ``null``
       un campo NOT NULL (``onboarding_completed`` / ``retention_sensitive_days``).
       Los rangos los valida ``UserUpdate`` (``display_name`` ≤40,
-      ``retention_sensitive_days`` 30-365 → 422 fuera de rango).
+      ``retention_sensitive_days`` 30-365, ``time_zone`` IANA → 422 si no).
     - 401 (no 404) si el ``sub`` válido ya no tiene fila: es la identidad PROPIA
       caduca, mismo criterio que ``/v1/auth/me`` (re-autenticarse).
     - **Sin rate-limit** (a diferencia de sessions/memory, que sí lo tienen): es un

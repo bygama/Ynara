@@ -261,10 +261,11 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
 ## /v1/users
 
 - **PATCH** `/v1/users/me` — update parcial del perfil propio.
-  - Request: `UserUpdate = { display_name?: string (<=40), onboarding_completed?: bool, retention_sensitive_days?: int (30..365) }`. Solo se aplican los campos **enviados con valor no nulo** (`exclude_none`); un PATCH sin campos es un no-op idempotente, y no se puede pisar con `null` un campo NOT NULL.
-  - Response 200: `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed` / `retention_sensitive_days` / timestamps; **nunca** `password_hash`).
+  - Request: `UserUpdate = { display_name?: string (<=40), onboarding_completed?: bool, time_zone?: string (huso IANA, p.ej. `America/Argentina/Buenos_Aires`), retention_sensitive_days?: int (30..365) }`. Solo se aplican los campos **enviados con valor no nulo** (`exclude_none`); un PATCH sin campos es un no-op idempotente, y no se puede pisar con `null` un campo NOT NULL.
+  - Response 200: `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed` / `time_zone` / `retention_sensitive_days` / timestamps; **nunca** `password_hash`).
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
-  - Response 422: `retention_sensitive_days` fuera de `30..365`, o `display_name` > 40.
+  - Response 422: `retention_sensitive_days` fuera de `30..365`, `display_name` > 40, o `time_zone` que no es un huso IANA (`ZoneInfo` no lo conoce; el error no devuelve el valor mandado).
+  - `time_zone` es el huso con el que el chat resuelve «mañana a las 10» y `/v1/suggestions` / `/v1/recap` arman el «hoy». La columna arranca en `UTC`; la web manda el huso del navegador al cerrar el onboarding y en cada inicio de sesión si difiere del guardado.
   - Permisos: **usuario autenticado** (su propio perfil). Tabla `users` (operativa, **no** sagrada); sin migración (columnas existentes).
 - **GET** `/v1/users/me/export` — export JSON versionado de **todo** lo que el backend guarda de la persona.
   - Request: ninguno.
