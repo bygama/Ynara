@@ -53,6 +53,13 @@ PROCEDURAL_LIMIT: int = 10
 # Tokens reservados para la completion del modelo (no disponibles para contexto).
 COMPLETION_RESERVE_TOKENS: int = 512
 
+# Bloque del historial, en intercambios (pregunta + respuesta). El historial se recorta y
+# se carga de a bloques enteros, nunca de a un mensaje: así su comienzo queda fijo durante
+# varios turnos y el prefijo que el proveedor guarda en la caché (tools + prompt del modo +
+# historial, ADR-039) sigue sirviendo. Correrlo un mensaje por turno lo invalidaría entero
+# en cada mensaje de una conversación larga.
+HISTORY_BLOCK_EXCHANGES: int = 10
+
 
 # ---------------------------------------------------------------------------
 # Helpers de estimacion de tokens
@@ -117,16 +124,22 @@ def trim_history_to_budget(
     mensaje actual del usuario y la ``COMPLETION_RESERVE_TOKENS`` para la generación; lo
     que queda es el presupuesto del historial.
 
-    El recorte es GREEDY desde el más reciente: se itera de atrás hacia adelante
-    acumulando el costo estimado de cada turno y se corta al exceder el presupuesto.
-    Esto conserva la ventana CONTIGUA más reciente que entra en el budget. Si un turno
-    antiguo es enorme, el algoritmo corta ahí y NO sigue agregando turnos más viejos:
-    es intencional — para el chat se quieren los turnos recientes contiguos, no un
-    conjunto fragmentado con huecos temporales. Los turnos se descartan completos
-    (nunca a mitad de mensaje) y el resultado se devuelve en orden CRONOLÓGICO (el
-    orden que el modelo espera). Estimación de tokens consistente con el resto del
-    módulo (``estimate_tokens``, ``len // 3``). Si el presupuesto es 0 o el historial
-    está vacío, devuelve ``[]``.
+    El recorte es EN BLOQUES desde el comienzo: los cortes posibles son el comienzo del
+    historial y el comienzo de cada bloque de ``HISTORY_BLOCK_EXCHANGES`` intercambios
+    (contados por los mensajes ``user`` desde el primero). Se devuelve la cola desde el
+    PRIMER corte cuya cola entra en el presupuesto. Como el historial solo crece por el
+    final, ese corte no cambia turno a turno hasta que la cola deja de entrar, y entonces
+    salta un bloque entero: el comienzo del historial (y el prefijo cacheado, ADR-039)
+    queda fijo durante ~``HISTORY_BLOCK_EXCHANGES`` turnos. Un recorte de a un mensaje lo
+    correría en cada turno. Es determinista y sin estado: el mismo historial da el mismo
+    corte. El precio es dejar sin usar hasta un bloque del presupuesto.
+
+    Si ni la cola desde el último corte entra (los últimos intercambios son enormes), cae al
+    recorte GREEDY desde el más reciente: la ventana CONTIGUA más reciente que entra. Los
+    turnos se descartan completos (nunca a mitad de mensaje) y el resultado se devuelve en
+    orden CRONOLÓGICO (el orden que el modelo espera). Estimación de tokens consistente con
+    el resto del módulo (``estimate_tokens``, ``len // 3``). Si el presupuesto es 0 o el
+    historial está vacío, devuelve ``[]``.
 
     Si el mensaje MÁS RECIENTE solo ya excede el budget (historial no vacío pero
     ningún turno entra), se loguea a DEBUG el conteo de turnos descartados y se
@@ -148,6 +161,14 @@ def trim_history_to_budget(
     budget = max(0, context_tokens - reserved)
     if budget == 0 or not history:
         return []
+
+    # Costo de la cola desde cada índice: tail_cost[i] = costo de history[i:].
+    tail_cost = [0] * (len(history) + 1)
+    for i in range(len(history) - 1, -1, -1):
+        tail_cost[i] = tail_cost[i + 1] + estimate_tokens(history[i].content or "")
+    for cut in _block_cuts(history):
+        if tail_cost[cut] <= budget:
+            return history[cut:]
 
     kept_reversed: list[ChatMessage] = []
     used = 0
@@ -171,6 +192,48 @@ def trim_history_to_budget(
 
     kept_reversed.reverse()  # volver a orden cronológico
     return kept_reversed
+
+
+def _block_cuts(history: list[ChatMessage]) -> list[int]:
+    """Índices donde el recorte puede cortar: 0 y el comienzo de cada bloque de intercambios.
+
+    Un bloque empieza en el mensaje ``user`` número ``k * HISTORY_BLOCK_EXCHANGES`` (k >= 1),
+    contando desde el comienzo de ``history``. Cortar en un mensaje ``user`` deja el historial
+    empezando por una pregunta y nunca separa una respuesta de la suya.
+    """
+    cuts = [0]
+    users = 0
+    for i, msg in enumerate(history):
+        if msg.role != "user":
+            continue
+        if users and users % HISTORY_BLOCK_EXCHANGES == 0:
+            cuts.append(i)
+        users += 1
+    return cuts
+
+
+def history_window_start(next_seq: int, *, max_messages: int) -> int:
+    """Primer ``seq`` de la ventana de turnos que se carga como historial.
+
+    La carga (``ChatService._load_history``) trae como mucho ``max_messages`` turnos. Cortar
+    en los últimos ``max_messages`` correría el comienzo un intercambio por turno; en cambio
+    el comienzo es el menor múltiplo del bloque (``2 * HISTORY_BLOCK_EXCHANGES`` turnos) que
+    deja la ventana dentro del tope. Así queda fijo durante un bloque de intercambios y la
+    ventana tiene entre ``max_messages - bloque + 1`` y ``max_messages`` turnos. Un múltiplo
+    par empieza en un turno ``user`` (el intercambio ``n`` ocupa ``seq`` ``2n`` y ``2n+1``).
+
+    Args:
+        next_seq: ``seq`` del próximo turno (el último cargado + 1; 0 sin turnos).
+        max_messages: Tope de turnos de la ventana.
+
+    Returns:
+        El ``seq`` desde el que se cargan los turnos (0 si la sesión entra entera).
+    """
+    block = 2 * HISTORY_BLOCK_EXCHANGES
+    over = next_seq - max_messages
+    if over <= 0:
+        return 0
+    return -(-over // block) * block
 
 
 # ---------------------------------------------------------------------------

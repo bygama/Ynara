@@ -12,6 +12,7 @@ Usa FakeEmbeddingClient + FakeReranker.
 
 from __future__ import annotations
 
+import itertools
 import json
 import uuid
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from app.llm.config import ModeConfig
 from app.llm.context import (
     COMPLETION_RESERVE_TOKENS,
     EPISODIC_LIMIT,
+    HISTORY_BLOCK_EXCHANGES,
     PROCEDURAL_LIMIT,
     SEMANTIC_LIMIT,
     MemoryContext,
@@ -36,6 +38,7 @@ from app.llm.context import (
     build_memory_context,
     context_budget,
     estimate_tokens,
+    history_window_start,
     render_context_block,
     trim_history_to_budget,
 )
@@ -1059,3 +1062,80 @@ def test_trim_history_no_log_when_some_fit(caplog: pytest.LogCaptureFixture) -> 
         r for r in caplog.records if r.levelname == "DEBUG" and "descartado" in r.message
     ]
     assert debug_discard == []
+
+
+# ---------------------------------------------------------------------------
+# UNIT: recorte del historial en bloques (el prefijo cacheado sobrevive, ADR-039)
+# ---------------------------------------------------------------------------
+
+
+def _budget_window(budget: int) -> int:
+    """``context_tokens`` que deja exactamente ``budget`` tokens de historial.
+
+    Con system y mensaje actual vacíos, la reserva es 1 + 1 + COMPLETION_RESERVE_TOKENS.
+    """
+    return budget + 2 + COMPLETION_RESERVE_TOKENS
+
+
+def test_trim_history_drops_whole_blocks_of_exchanges() -> None:
+    """Al pasarse del presupuesto se descarta un bloque entero de intercambios del comienzo.
+
+    30 mensajes de 20 tokens (600) con presupuesto 500: el recorte greedy dejaría los
+    últimos 25; el recorte en bloques corta en el primer comienzo de bloque que entra
+    (``HISTORY_BLOCK_EXCHANGES`` intercambios = 20 mensajes) y deja los últimos 10.
+    """
+    history = _hist(30, length=60)
+    result = trim_history_to_budget(
+        history, context_tokens=_budget_window(500), system_prompt="", current_user=""
+    )
+    assert HISTORY_BLOCK_EXCHANGES == 10
+    assert result == history[20:]
+    assert result[0].role == "user"
+
+
+def test_trim_history_start_stays_fixed_until_a_block_drop() -> None:
+    """Turno a turno, el primer mensaje del historial no cambia hasta que cae un bloque.
+
+    Cada turno suma un intercambio (2 mensajes de 20 tokens) y el presupuesto es de 40
+    mensajes. El comienzo del historial es siempre un múltiplo del bloque (20 mensajes),
+    nunca retrocede, y cuando cambia salta un bloque entero: entre dos saltos pasan 10
+    turnos con el mismo primer mensaje (el prefijo que el proveedor lee de la caché).
+    """
+    block = 2 * HISTORY_BLOCK_EXCHANGES
+    conversation = _hist(160, length=60)
+    starts: list[int] = []
+    for turn in range(1, 81):
+        history = conversation[: 2 * turn]
+        kept = trim_history_to_budget(
+            history, context_tokens=_budget_window(800), system_prompt="", current_user=""
+        )
+        start = len(history) - len(kept)
+        assert history[start:] == kept
+        starts.append(start)
+
+    assert all(start % block == 0 for start in starts)
+    changes = [i for i in range(1, len(starts)) if starts[i] != starts[i - 1]]
+    assert all(starts[i] - starts[i - 1] == block for i in changes)
+    # Los saltos llegan cada 10 turnos (un bloque de intercambios), no en cada turno.
+    assert all(b - a == HISTORY_BLOCK_EXCHANGES for a, b in itertools.pairwise(changes))
+    assert len(changes) == 6
+
+
+def test_trim_history_falls_back_to_recent_when_last_block_does_not_fit() -> None:
+    """Si ni el último bloque entra, se conserva la cola más reciente que entra."""
+    history = _hist(6, length=60)
+    result = trim_history_to_budget(
+        history, context_tokens=_budget_window(50), system_prompt="", current_user=""
+    )
+    assert result == history[4:]
+
+
+@pytest.mark.parametrize(
+    ("next_seq", "expected"),
+    [(0, 0), (40, 0), (100, 0), (101, 20), (120, 20), (121, 40), (200, 100)],
+)
+def test_history_window_start_is_block_aligned(next_seq: int, expected: int) -> None:
+    """El primer ``seq`` de la ventana de carga es múltiplo del bloque y deja <= el tope."""
+    start = history_window_start(next_seq, max_messages=100)
+    assert start == expected
+    assert next_seq - start <= 100
