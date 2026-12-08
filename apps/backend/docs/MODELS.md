@@ -272,7 +272,7 @@ columna que ya existía: sin migración.
 | `session_id` | UUID FK → sessions.id, ON DELETE CASCADE | (cubierto por el UNIQUE y el índice compuesto) |
 | `role` | `turn_role_enum` NOT NULL | `user` o `model` |
 | `content` | BYTEA NOT NULL | Cifrado AES-256-GCM (key derivada por usuario, ADR-007 D3) |
-| `seq` | INTEGER NOT NULL | Orden monotónico por sesión (0 = primer turno user, 1 = primera respuesta model, ...) |
+| `seq` | INTEGER NOT NULL | Orden monotónico por sesión (0 = primer turno user, 1 = primera respuesta model, ...). Nunca se reusa: un `drop_last_turns` del chat deja huecos |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin. En el turno `user`, `updated_at != created_at` marca que ya se consolidó (ver arriba) |
 
 **Constraint**:
