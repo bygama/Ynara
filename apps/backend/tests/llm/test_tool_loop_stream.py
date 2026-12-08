@@ -186,8 +186,52 @@ async def test_an_echoed_actions_line_never_reaches_the_stream() -> None:
 
     assert recorder.text() == "Listo.\n\n"
     assert not any("[" in p["delta"] for n, p in recorder.events if n == "token")
-    # El texto entero vuelve tal cual: lo limpia el turno antes de devolverlo y guardarlo.
-    assert result.text == text
+    # El texto del turno sale ya sin la línea (el tool loop la saca de cada llamada).
+    assert result.text == "Listo."
+
+
+async def test_an_echo_only_first_segment_does_not_swallow_the_next_ones() -> None:
+    """El primer tramo es solo el eco (sin salto final): los tramos siguientes salen igual."""
+    echo = f"{ACTIONS_LINE_PREFIX}calendar.create_event, ok, creado, id=x]"
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(text=echo, finish_reason="tool_calls", tool_calls=[_call()]))
+    fake.queue_result(_result(text="Listo, te agendé el café."))
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert recorder.text() == "Listo, te agendé el café."
+    assert result.text == "Listo, te agendé el café."
+    assert [n for n in recorder.names() if n == "step"] == ["step", "step"]
+
+
+async def test_an_echo_only_final_text_falls_through_to_the_rescue_call() -> None:
+    """Tras una tool, un texto final que es solo el eco cuenta como vacío: va al rescate."""
+    echo = f"{ACTIONS_LINE_PREFIX}calendar.create_event, ok, creado, id=x]"
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(finish_reason="tool_calls", tool_calls=[_call()]))
+    fake.queue_result(_result(text=echo))
+    fake.queue_result(_result(text="Te agendé el dentista."))
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert len(fake.stream_calls) == 3
+    assert fake.stream_calls[-1]["tool_choice"] == "none"
+    assert result.text == "Te agendé el dentista." == recorder.text()
+
+
+async def test_an_echo_only_final_text_gets_the_acknowledgement() -> None:
+    """Si el rescate también vuelve solo con el eco, sale el acuse determinista."""
+    echo = f"{ACTIONS_LINE_PREFIX}calendar.create_event, ok, creado, id=x]"
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(finish_reason="tool_calls", tool_calls=[_call()]))
+    fake.queue_result(_result(text=echo))
+    fake.queue_result(_result(text=f"- {echo}"))
+
+    result = await _loop(fake, None)
+
+    assert result.text == _ACTIONS_DONE_TEXT
 
 
 async def test_reasoning_deltas_come_out_as_they_arrive() -> None:

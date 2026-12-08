@@ -29,6 +29,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from app.llm.actions_line import strip_actions_lines
 from app.llm.schemas import ChatMessage, CompletionResult, ToolCall, ToolChoice, ToolSpec
 from app.llm.tools.base import tool_error
 from app.llm.tools.registry import ToolRegistry
@@ -159,8 +160,13 @@ async def _call_model(
     if tool_choice is not None:
         request["tool_choice"] = tool_choice
     if events is None:
-        return await llm_client.complete(**request)
-    return await stream_completion(llm_client, events, **request)
+        result = await llm_client.complete(**request)
+    else:
+        result = await stream_completion(llm_client, events, **request)
+    # Si el modelo imitó la línea del registro de acciones, se saca acá: un texto que era
+    # solo esa línea queda vacío y cae al rescate o al acuse, como cualquier texto vacío.
+    text = strip_actions_lines(result.text)
+    return result if text == result.text else result.model_copy(update={"text": text})
 
 
 async def _run_call(

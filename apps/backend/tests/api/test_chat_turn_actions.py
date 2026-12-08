@@ -32,6 +32,7 @@ from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
 from app.llm.schemas import CompletionResult, ToolCall
+from app.llm.tool_loop import _ACTIONS_DONE_TEXT
 from app.main import app
 from app.models.conversation_turn import ConversationTurn
 from app.models.user import User
@@ -269,6 +270,65 @@ async def test_an_echoed_actions_line_is_not_shown_nor_saved(db_session: AsyncSe
         assistant = [m.content for m in history if m.role == "assistant"]
         assert assistant[1] == "Sí, quedó agendado."
         assert sum(ACTIONS_LINE_PREFIX in content for content in assistant) == 1
+    finally:
+        app.dependency_overrides.clear()
+        await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await db_session.commit()
+
+
+@pytest.mark.parametrize("path", ["/v1/chat", "/v1/chat/stream"])
+async def test_an_echo_only_reply_after_a_tool_still_saves_the_turn(
+    db_session: AsyncSession, path: str
+) -> None:
+    """Tras una tool, el modelo responde solo con el eco del registro.
+
+    Ese texto cuenta como vacío dentro del tool loop: va al rescate y, si el rescate
+    también es solo el eco, al acuse. El turno se guarda con su acción (el evento ya se
+    escribió) y la persona ve una respuesta, no un texto vacío.
+    """
+    user = User()
+    db_session.add(user)
+    await db_session.flush()
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    create = ToolCall(
+        id="tc-1",
+        name="calendar.create_event",
+        arguments={"title": "Dentista", "start_at": "2026-12-11T09:00:00-03:00"},
+    )
+    echo = f"{ACTIONS_LINE_PREFIX}calendar.create_event, ok, creado, id=x]"
+    fake.queue_result(_completion("", tool_calls=[create]))
+    fake.queue_result(_completion(echo))
+    fake.queue_result(_completion(f"> {echo}"))
+
+    client = _client(db_session, fake)
+    try:
+        with patch("app.services.chat.consolidate_turn") as mock_cons:
+            mock_cons.delay = MagicMock()
+            async with client:
+                response = await client.post(
+                    path,
+                    json={"text": "agendame el dentista", "mode": "productividad"},
+                    headers=_bearer(user.id),
+                )
+        assert response.status_code == 200
+        if path == "/v1/chat":
+            body = response.json()
+            shown = body["text"]
+        else:
+            body = _sse_done(response.text)
+            shown = _sse_text(response.text)
+        assert shown == _ACTIONS_DONE_TEXT
+        assert "Registro interno" not in response.text
+
+        rows = (
+            await db_session.execute(
+                select(ConversationTurn.role, ConversationTurn.actions)
+                .where(ConversationTurn.session_id == uuid.UUID(body["session_id"]))
+                .order_by(ConversationTurn.seq)
+            )
+        ).all()
+        assert [r.role for r in rows] == [TurnRole.USER, TurnRole.MODEL]
+        assert rows[1].actions[0]["name"] == "calendar.create_event"
     finally:
         app.dependency_overrides.clear()
         await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})

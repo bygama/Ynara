@@ -427,6 +427,7 @@ class ChatService:
             events=events,
         )
         # Si el modelo imitó la línea del registro de su historial, no se muestra ni se guarda.
+        # El tool loop ya la saca de cada llamada; esto es el respaldo.
         resp = resp.model_copy(update={"text": strip_actions_lines(resp.text)})
         if resp.finish_reason == "degraded":
             # Turno degradado: descartar las escrituras de tools flusheadas dentro del
