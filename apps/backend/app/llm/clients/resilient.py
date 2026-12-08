@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 
 from app.llm.clients._resilience import (
     BREAKER_ERRORS,
@@ -354,21 +354,26 @@ class ResilientClient:
     ) -> AsyncIterator[CompletionChunk]:
         """Streamea desde el primer candidato que responda.
 
-        Recorre los candidatos como ``complete`` (principal -> respaldo), pero sin
-        reintentar el mismo ni esperar un ``Retry-After``: si uno falla ANTES del
-        primer chunk (caida, credencial rechazada, 4xx propio, 429), pasa al
-        siguiente; si fallan todos, propaga el error del ultimo (el caller decide
-        como degradar el streaming). Un error del request se propaga sin probar
-        el respaldo, que fallaria igual. Una vez emitido el primer chunk no hay
-        respaldo ni retry: un corte a mitad del stream se propaga. Si ningun
-        candidato tiene el breaker en condiciones, prueba igual el primero
-        (best-effort: el streaming no degrada).
+        Antes del primer chunk recorre los candidatos como ``complete`` (principal ->
+        respaldo): reintenta el mismo con la misma ``RetryPolicy`` (backoff, o el
+        ``Retry-After`` de un 429 si conviene esperarlo) y, si se agota o el error no se
+        reintenta (credencial rechazada, 4xx propio), pasa al siguiente. El presupuesto
+        global (``total_budget_s``) solo decide si se espera un ``Retry-After``: no corta
+        el stream, que puede durar lo que tarde el modelo en escribir. Si fallan todos,
+        propaga el error del ultimo (el caller decide como degradar el streaming). Un
+        error del request se propaga sin probar el respaldo, que fallaria igual. Una vez
+        emitido el primer chunk no hay respaldo ni retry: un corte a mitad del stream se
+        propaga. Si ningun candidato tiene el breaker en condiciones, levanta
+        ``LlmTransientError`` sin llamar a ninguno, como ``complete`` degrada sin
+        llamar: el caller degrada al instante en vez de esperar el timeout de un
+        proveedor caido.
 
-        Cada candidato que se prueba alimenta su breaker con el mismo criterio
-        que ``complete`` (solo una caida lo abre; cualquier otra respuesta cuenta
-        como exito), asi se cierra la prueba HALF_OPEN que ``allow()`` pudo haber
-        abierto. ``allow()`` se pide recien al llegar a cada candidato, para no
-        consumir la prueba de uno que no se usa.
+        Cada candidato que se prueba resuelve su breaker UNA vez, con el criterio de
+        ``complete`` (``BreakerTally``): exito si dio el stream, aunque un intento
+        anterior haya sido una caida; si no, falla si alguno de sus intentos fue una
+        caida y exito si el proveedor contesto (un 429, un rechazo). Asi se cierra la
+        prueba HALF_OPEN que ``allow()`` pudo haber abierto. ``allow()`` se pide recien
+        al llegar a cada candidato, para no consumir la prueba de uno que no se usa.
 
         ``thinking`` es passthrough puro hacia el cliente elegido (ADR-012 D4).
         """
@@ -398,70 +403,77 @@ class ResilientClient:
         candidates = self._pool.candidates(model)
         if not candidates:
             raise ModelNotServedError(model)
+        deadline = self._clock() + self._total_budget_s
         last_error: LlmError | None = None
-        # El breaker de cada candidato que se prueba SIEMPRE se resuelve una vez:
-        # ``allow()`` puede haber abierto una prueba HALF_OPEN, y sin cerrarla el
-        # candidato quedaria salteado en ``complete()`` hasta reiniciar el proceso.
-        # Una caida (``BREAKER_ERRORS``) o un error que no es ``LlmError`` lo
-        # (re)abre; cualquier otro ``LlmError`` es una respuesta del proveedor y
-        # cuenta como exito. Cancelacion / corte del consumidor (``CancelledError``
-        # / ``GeneratorExit``, ambos ``BaseException``) NO marcan exito ni fallo,
-        # pero liberan una prueba ``HALF_OPEN`` con ``cancel_probe()`` antes de propagar.
-        for client in self._stream_candidates(candidates):
+        for index, client in enumerate(candidates):
             breaker = self._breakers[id(client)]
+            if not breaker.allow():
+                continue
+            # Una caida (``BREAKER_ERRORS``) en algun intento abre el breaker al
+            # resolver, salvo que el candidato termine dando el stream. Un error que no
+            # es ``LlmError`` lo abre siempre. Cancelacion / corte del consumidor
+            # (``CancelledError`` / ``GeneratorExit``, ambos ``BaseException``) no marcan
+            # exito ni fallo, pero liberan una prueba HALF_OPEN con ``cancel_probe()``.
+            crashed = False
             emitted = False
             try:
-                async for chunk in client.stream(
-                    model=model,
-                    messages=messages,
-                    tools=tools,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    thinking=thinking,
-                    tool_choice=tool_choice,
-                    timeout_s=timeout_s,
-                ):
-                    emitted = True
-                    yield chunk
-            except LlmError as exc:
-                if isinstance(exc, BREAKER_ERRORS):
-                    breaker.record_failure()
-                else:
-                    breaker.record_success()
-                if emitted or isinstance(exc, REQUEST_ERRORS):
-                    raise
-                last_error = exc
-                logger.warning(
-                    "llm: candidato %s descartado (%s)",
-                    client_label(client),
-                    type(exc).__name__,
-                )
+                for attempt in range(self._policy.max_attempts):
+                    try:
+                        async for chunk in client.stream(
+                            model=model,
+                            messages=messages,
+                            tools=tools,
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                            thinking=thinking,
+                            tool_choice=tool_choice,
+                            timeout_s=timeout_s,
+                        ):
+                            emitted = True
+                            yield chunk
+                    except LlmError as exc:
+                        crashed = crashed or isinstance(exc, BREAKER_ERRORS)
+                        if emitted or isinstance(exc, REQUEST_ERRORS):
+                            raise
+                        last_error = exc
+                        delay = self._policy.delay(
+                            exc,
+                            attempt,
+                            deadline - self._clock(),
+                            has_fallback=self._any_available(candidates[index + 1 :]),
+                        )
+                        if delay is None:
+                            break
+                        await self._sleep(delay)
+                    else:
+                        breaker.record_success()
+                        return
+            except LlmError:
+                _resolve_stream_breaker(breaker, crashed=crashed)
+                raise
             except Exception:
                 breaker.record_failure()
                 raise
             except BaseException:
-                # CancelledError / GeneratorExit: no es fallo del proveedor, pero
-                # libera la prueba HALF_OPEN para que no quede colgada.
                 breaker.cancel_probe()
                 raise
-            else:
-                breaker.record_success()
-                return
+            _resolve_stream_breaker(breaker, crashed=crashed)
+            logger.warning(
+                "llm: candidato %s descartado (%s)",
+                client_label(client),
+                type(last_error).__name__,
+            )
         if last_error is not None:
             raise last_error
+        # Ningun breaker dejo pasar: no se llama a un proveedor caido (el request
+        # esperaria su timeout entero con la conexion a la base tomada).
+        logger.warning("llm: sin candidatos disponibles para el stream")
+        raise LlmTransientError("sin candidatos disponibles")
 
-    def _stream_candidates(self, candidates: list[LLMClient]) -> Iterator[LLMClient]:
-        """Candidatos de ``stream`` en orden, pidiendo ``allow()`` al llegar a cada uno.
 
-        Si ninguno lo permite, da el primero igual (best-effort): el streaming no
-        degrada, asi que es preferible intentar antes que no devolver nada.
-        Mientras haya alguno disponible, se prefiere ese para no martillar una
-        instancia caida.
-        """
-        allowed_any = False
-        for client in candidates:
-            if self._breakers[id(client)].allow():
-                allowed_any = True
-                yield client
-        if not allowed_any:
-            yield candidates[0]
+def _resolve_stream_breaker(breaker: CircuitBreaker, *, crashed: bool) -> None:
+    """Resuelve el breaker de un candidato del stream que no termino bien."""
+    if crashed:
+        breaker.record_failure()
+    else:
+        breaker.record_success()
