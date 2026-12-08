@@ -172,7 +172,7 @@ export function WipeMemoryDialog({ open, onClose, onSuccess }: Props) {
             disabled={!canConfirm}
             onClick={handleConfirm}
             aria-label="Confirmar borrado permanente de toda la memoria"
-            className="bg-[var(--color-error)] hover:opacity-90 disabled:hover:opacity-50"
+            className="bg-[var(--color-error)] text-[var(--color-on-error)] hover:bg-[var(--color-error)] hover:opacity-90 active:bg-[var(--color-error)] disabled:hover:opacity-50"
           >
             {wipeExecute.isPending ? "Borrando…" : "Borrar para siempre"}
           </Button>

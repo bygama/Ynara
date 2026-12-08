@@ -243,7 +243,7 @@ function PasswordConfirm({
           variant="primary"
           fullWidth
           disabled={!canConfirm}
-          className="bg-[var(--color-error)] hover:opacity-90 disabled:hover:opacity-50"
+          className="bg-[var(--color-error)] text-[var(--color-on-error)] hover:bg-[var(--color-error)] hover:opacity-90 active:bg-[var(--color-error)] disabled:hover:opacity-50"
         >
           {pending ? "Borrando…" : "Borrar mi cuenta"}
         </Button>

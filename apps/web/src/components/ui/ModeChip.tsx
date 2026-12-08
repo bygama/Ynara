@@ -51,7 +51,7 @@ export function ModeChip({ modeId, label, size = "md", variant = "outline", clas
       <span
         aria-hidden
         className={cn("shrink-0 rounded-[var(--radius-pill)]", SIZE_CLASSES[size])}
-        style={{ backgroundColor: mode.tintVar }}
+        style={{ backgroundColor: mode.markVar }}
       />
       <span className={LABEL_BY_VARIANT[variant]}>{label ?? mode.label}</span>
     </span>
