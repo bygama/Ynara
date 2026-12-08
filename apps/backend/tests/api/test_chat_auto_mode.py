@@ -13,10 +13,11 @@ prendido (fixture autouse); la opción está prendida por default (nota de D7). 
 - la sesión ajena da 404 antes del clasificador;
 - los tokens del clasificador cuentan en el uso del día;
 - el modo explícito sigue igual (sin clasificar, 409 ante otro modo);
-- después de una crisis, ``auto`` sigue en Bienestar sin clasificar hasta que la
-  conversación termina; un Bienestar sin crisis puede pasar a otro modo (ADR-038 D1);
-- un cambio de modo lleva los últimos 3 intercambios, nunca desde ni hacia Bienestar ni
-  desde una conversación terminada (ADR-038 D2);
+- después de una crisis (la respuesta fija o una del modelo con una línea de ayuda),
+  ``auto`` sigue en el modo de la sesión sin clasificar hasta que la conversación
+  termina o queda inactiva; un Bienestar sin crisis puede pasar a otro modo (ADR-038 D1);
+- un cambio de modo lleva los últimos 3 intercambios, nunca desde ni hacia Bienestar,
+  desde una conversación terminada o inactiva ni desde una que tuvo una crisis (ADR-038 D2);
 - con el clasificador apagado: el modo de la sesión o Vida sin llamar al modelo para
   clasificar, y la crisis igual a Bienestar.
 """
@@ -26,8 +27,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -51,6 +51,7 @@ from app.main import app
 from app.models.llm_usage import LlmUsageDaily
 from app.models.session import ChatSession
 from app.models.user import User
+from app.services.chat import ChatService
 
 pytestmark = pytest.mark.integration
 
@@ -479,6 +480,19 @@ async def test_unknown_mode_is_still_422(db_session: AsyncSession) -> None:
 # ---------------------------------------------------------------------------
 
 
+async def _end_session(db_session: AsyncSession, session_id: str, how: str) -> None:
+    """Cierra la sesión (``ended_at``) o la deja inactiva (último turno de hace 2 horas)."""
+    if how == "closed":
+        stmt = text("UPDATE sessions SET ended_at = now() WHERE id = :sid")
+    else:
+        stmt = text(
+            "UPDATE conversation_turns SET created_at = now() - interval '2 hours' "
+            "WHERE session_id = :sid"
+        )
+    await db_session.execute(stmt, {"sid": session_id})
+    await db_session.commit()
+
+
 async def _crisis_session(db_session: AsyncSession, user_id: uuid.UUID, endpoint: str) -> str:
     """Una conversación ``auto`` que entró a Bienestar por una crisis; devuelve su id."""
     _, body = await _post(
@@ -545,14 +559,14 @@ async def test_bienestar_without_a_crisis_can_move_on(db_session: AsyncSession) 
         await _delete_user(db_session, user.id)
 
 
-async def test_crisis_stickiness_ends_with_the_conversation(db_session: AsyncSession) -> None:
+@pytest.mark.parametrize("how", ["closed", "idle"])
+async def test_crisis_stickiness_ends_with_the_conversation(
+    db_session: AsyncSession, how: str
+) -> None:
     user = await _seed_user(db_session)
     try:
         crisis_id = await _crisis_session(db_session, user.id, "/v1/chat")
-        cs = await db_session.get(ChatSession, uuid.UUID(crisis_id))
-        assert cs is not None
-        cs.ended_at = datetime.now(UTC)
-        await db_session.commit()
+        await _end_session(db_session, crisis_id, how)
 
         llm = _fake(_completion("vida"), _completion("Mirá esta."))
         status, body = await _post(
@@ -566,6 +580,82 @@ async def test_crisis_stickiness_ends_with_the_conversation(db_session: AsyncSes
         assert status == 200
         assert body["mode"] == "vida"
         assert len(_model_calls(llm)) == 2
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_a_crisis_reply_written_by_the_model_also_holds(db_session: AsyncSession) -> None:
+    """La marca es cualquier respuesta con una línea de ayuda, no solo la fija."""
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _post(
+            db_session,
+            _fake(_completion("bienestar"), _completion("Podés llamar al 0800-999-0091.")),
+            "/v1/chat",
+            user.id,
+            {"text": "estoy re mal", "mode": "auto"},
+        )
+        llm = _fake(_completion("Acá estoy."))
+        status, body = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "recomendame una peli", "mode": "auto", "session_id": first["session_id"]},
+        )
+
+        assert status == 200
+        assert body["mode"] == "bienestar"
+        assert body["session_id"] == first["session_id"]
+        assert len(_model_calls(llm)) == 1
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def _pinned_crisis_session(db_session: AsyncSession, user_id: uuid.UUID) -> str:
+    """Una conversación en Vida elegida a mano, con una crisis y un intercambio después."""
+    _, first = await _post(
+        db_session,
+        _fake(_completion("Hola.")),
+        "/v1/chat",
+        user_id,
+        {"text": "hola", "mode": "vida"},
+    )
+    session_id = str(first["session_id"])
+    for payload, llm in (
+        ({"text": "no doy más, quiero matarme"}, _fake()),
+        ({"text": "gracias"}, _fake(_completion("Acá estoy."))),
+    ):
+        _, body = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user_id,
+            {**payload, "mode": "vida", "session_id": session_id},
+        )
+        assert body["session_id"] == session_id
+    return session_id
+
+
+async def test_after_a_crisis_in_another_mode_auto_stays_in_that_mode(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        session_id = await _pinned_crisis_session(db_session, user.id)
+        llm = _fake(_completion("Te leo."))
+        status, body = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "agendame el dentista", "mode": "auto", "session_id": session_id},
+        )
+
+        assert status == 200
+        assert body["mode"] == "vida"
+        assert body["session_id"] == session_id
+        assert len(_model_calls(llm)) == 1
     finally:
         await _delete_user(db_session, user.id)
 
@@ -682,7 +772,10 @@ async def test_nothing_is_carried_into_bienestar(db_session: AsyncSession) -> No
         await _delete_user(db_session, user.id)
 
 
-async def test_nothing_is_carried_from_an_ended_conversation(db_session: AsyncSession) -> None:
+@pytest.mark.parametrize("how", ["closed", "idle"])
+async def test_nothing_is_carried_from_an_ended_conversation(
+    db_session: AsyncSession, how: str
+) -> None:
     user = await _seed_user(db_session)
     try:
         _, first = await _post(
@@ -692,10 +785,7 @@ async def test_nothing_is_carried_from_an_ended_conversation(db_session: AsyncSe
             user.id,
             {"text": "fui al cine con Fede", "mode": "vida"},
         )
-        cs = await db_session.get(ChatSession, uuid.UUID(first["session_id"]))
-        assert cs is not None
-        cs.ended_at = datetime.now(UTC)
-        await db_session.commit()
+        await _end_session(db_session, str(first["session_id"]), how)
 
         llm = _fake(_completion("productividad"), _completion("Listo.", model_name="org/a"))
         await _post(
@@ -706,6 +796,31 @@ async def test_nothing_is_carried_from_an_ended_conversation(db_session: AsyncSe
             {"text": "agendame el dentista", "mode": "auto", "session_id": first["session_id"]},
         )
 
+        assert _turn_texts(llm) == ["agendame el dentista"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_a_crisis_reply_blocks_the_carry_over(db_session: AsyncSession) -> None:
+    """Defensa en profundidad: aunque la sesión no retuviera el modo, lo de una
+    conversación con una crisis no pasa a otra. Se apaga la retención para llegar al
+    cambio de modo, que con ella no ocurre."""
+    user = await _seed_user(db_session)
+    try:
+        session_id = await _pinned_crisis_session(db_session, user.id)
+        llm = _fake(_completion("productividad"), _completion("Listo.", model_name="org/a"))
+        with patch.object(ChatService, "crisis_holds", AsyncMock(return_value=False)):
+            status, body = await _post(
+                db_session,
+                llm,
+                "/v1/chat",
+                user.id,
+                {"text": "agendame el dentista", "mode": "auto", "session_id": session_id},
+            )
+
+        assert status == 200
+        assert body["mode"] == "productividad"
+        assert body["session_id"] != session_id
         assert _turn_texts(llm) == ["agendame el dentista"]
     finally:
         await _delete_user(db_session, user.id)
