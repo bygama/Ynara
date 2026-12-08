@@ -21,7 +21,8 @@ export function stripReasoning(message: ChatUiMessage): ChatUiMessage {
 /**
  * Acota el historial persistido a las últimas `maxSessions` sesiones (por
  * `updatedAt` descendente) y los últimos `maxMessages` mensajes por sesión,
- * descartando `reasoning` y listas huérfanas.
+ * descartando `reasoning` y listas huérfanas. Las fijadas se guardan siempre
+ * (son pocas: `MAX_PINNED_SESSIONS`) y el resto llena el lugar que queda.
  */
 export function pruneChatHistory(
   sessions: Record<string, ChatSessionMeta>,
@@ -29,9 +30,10 @@ export function pruneChatHistory(
   maxSessions: number = MAX_PERSISTED_SESSIONS,
   maxMessages: number = MAX_PERSISTED_MESSAGES_PER_SESSION,
 ): { sessions: Record<string, ChatSessionMeta>; messages: Record<string, ChatUiMessage[]> } {
-  const keptEntries = Object.entries(sessions)
-    .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
-    .slice(0, maxSessions);
+  const byRecency = Object.entries(sessions).sort(([, a], [, b]) => b.updatedAt - a.updatedAt);
+  const pinned = byRecency.filter(([, s]) => s.pinned);
+  const rest = byRecency.filter(([, s]) => !s.pinned);
+  const keptEntries = [...pinned, ...rest.slice(0, Math.max(0, maxSessions - pinned.length))];
 
   const nextSessions: Record<string, ChatSessionMeta> = {};
   const nextMessages: Record<string, ChatUiMessage[]> = {};

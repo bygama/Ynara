@@ -32,6 +32,8 @@ type BackendSessionActions = {
   setBackendSessionId: (localSessionId: string, backendSessionId: string) => void;
   /** id real del backend para una sesión local, o null si aún no se confirmó. */
   getBackendSessionId: (localSessionId: string) => string | null;
+  /** Olvida el mapeo de una sesión local (al borrarla del dispositivo). */
+  forgetBackendSessionId: (localSessionId: string) => void;
   reset: () => void;
 };
 
@@ -56,6 +58,13 @@ export function createBackendSessionStore(storage: StateStorage) {
           }),
 
         getBackendSessionId: (localSessionId) => get().byLocalId[localSessionId] ?? null,
+
+        forgetBackendSessionId: (localSessionId) =>
+          set((s) => {
+            if (!(localSessionId in s.byLocalId)) return s;
+            const { [localSessionId]: _gone, ...byLocalId } = s.byLocalId;
+            return { byLocalId };
+          }),
 
         reset: () => set(initialState),
       }),
