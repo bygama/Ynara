@@ -123,31 +123,14 @@ describe("TurnHead", () => {
     expect(screen.getByText("Pensando")).toBeInTheDocument();
   });
 
-  it("«Pensó N s» suma lo que pensó y corrió tools en todo el turno, sin lo que escribió", () => {
-    const { rerender } = render(
-      <TurnHead modeId="vida" running activity={THINKING} reasoning="miro" />,
-    );
-    advance(1000);
-    rerender(<TurnHead modeId="vida" running activity={WRITING} reasoning="miro" />);
-    advance(3000);
-    rerender(<TurnHead modeId="vida" running activity={AGENDA} reasoning="miro" />);
-    advance(500);
-    rerender(<TurnHead modeId="vida" running activity={THINKING} reasoning="miro" />);
-    advance(700);
-    rerender(<TurnHead modeId="vida" running activity={WRITING} reasoning="miro" />);
-    advance(2000);
-    rerender(<TurnHead modeId="vida" running={false} activity={WRITING} reasoning="miro" />);
-    expect(screen.getByRole("button", { name: "Pensó 2,2 s" })).toBeInTheDocument();
-  });
-
-  it("sin razonamiento, al terminar la línea queda en su lugar y dice «Pensó N s»", () => {
+  it("sin razonamiento ni pasos, al terminar la línea queda en su lugar y dice «Pensó N s»", () => {
     const { rerender } = render(
       <TurnHead modeId="vida" running activity={THINKING} reasoning={null} />,
     );
     advance(1500);
-    rerender(<TurnHead modeId="vida" running activity={WRITING} reasoning={null} />);
-    advance(2000);
-    rerender(<TurnHead modeId="vida" running={false} activity={WRITING} reasoning={null} />);
+    rerender(
+      <TurnHead modeId="vida" running={false} activity={WRITING} reasoning={null} workMs={1500} />,
+    );
     advance(1000);
     // No se cierra (la respuesta no sube) ni es un botón: no hay nada que desplegar.
     const record = screen.getByText("Pensó 1,5 s");
@@ -155,14 +138,28 @@ describe("TurnHead", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("una respuesta directa (menos de 200 ms, sin pasos) no deja registro", () => {
+    const { rerender } = render(
+      <TurnHead modeId="vida" running activity={WRITING} reasoning={null} />,
+    );
+    rerender(
+      <TurnHead modeId="vida" running={false} activity={WRITING} reasoning={null} workMs={120} />,
+    );
+    expect(screen.getByTestId("turn-head")).toHaveTextContent(/^$/);
+  });
+
   it("con razonamiento, al terminar es el registro «Pensó N s» que lo despliega", async () => {
     const { rerender } = render(
       <TurnHead modeId="vida" running activity={THINKING} reasoning="miro la agenda" />,
     );
-    advance(2400);
-    rerender(<TurnHead modeId="vida" running activity={WRITING} reasoning="miro la agenda" />);
     rerender(
-      <TurnHead modeId="vida" running={false} activity={WRITING} reasoning="miro la agenda" />,
+      <TurnHead
+        modeId="vida"
+        running={false}
+        activity={WRITING}
+        reasoning="miro la agenda"
+        workMs={2400}
+      />,
     );
     vi.useRealTimers();
     const toggle = screen.getByRole("button", { name: "Pensó 2,4 s" });
@@ -173,6 +170,34 @@ describe("TurnHead", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(region).toHaveAttribute("aria-hidden", "false");
     expect(region).toHaveTextContent("miro la agenda");
+  });
+
+  it("con pasos, el registro dice lo que hizo y los despliega aunque el razonamiento esté apagado", async () => {
+    const steps = [
+      { tool: "calendar.list_events", status: "done" },
+      { tool: "calendar.create_event", status: "done" },
+      { tool: "reminder.set", status: "error" },
+    ] as const;
+    // Del historial (sin vivo): sale de lo guardado, igual que al terminar en vivo.
+    render(
+      <TurnHead
+        modeId="vida"
+        running={false}
+        activity={WRITING}
+        reasoning={null}
+        steps={[...steps]}
+        workMs={2400}
+      />,
+    );
+    vi.useRealTimers();
+    const toggle = screen.getByRole("button", {
+      name: "Pensó 2,4 s · Miró tu agenda · Agendó 1 · 1 falló",
+    });
+    await userEvent.setup().click(toggle);
+    const region = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(region).toHaveTextContent("Miró tu agenda");
+    expect(region).toHaveTextContent("Agendó un evento");
+    expect(region).toHaveTextContent("No pudo programar el recordatorio");
   });
 
   it("una respuesta del historial sin razonamiento no tiene cabecera", () => {
