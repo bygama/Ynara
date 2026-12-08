@@ -5,9 +5,9 @@
 el historial, N=0, que el modelo no ve lo reemplazado, que un turno degradado no borra
 nada, la crisis, los dos endpoints, la validación y que nunca toca una sesión ajena.
 También lo que encontró la review de #603: que un ``seq`` borrado no se reusa (la
-consolidación en cola del turno viejo no toma la fila nueva), que agotar los reintentos
-del INSERT no borra nada y que un turno concurrente que entra durante la llamada al
-modelo no se borra.
+consolidación en cola del turno viejo no toma la fila nueva), el 409 ``session_ended``
+sobre una sesión terminada, que agotar los reintentos del INSERT no borra nada y que un
+turno concurrente que entra durante la llamada al modelo no se borra.
 """
 
 from __future__ import annotations
@@ -20,10 +20,12 @@ from unittest.mock import patch
 import httpx
 import pytest
 from httpx import ASGITransport
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1 import chat as chat_router
+from app.core.config import get_settings
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
 from app.enums import TurnRole
@@ -36,6 +38,7 @@ from app.llm.router import route as real_route
 from app.llm.schemas import CompletionResult
 from app.main import app
 from app.memory.conversation_turns import ConversationTurnStore
+from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
 from app.services.chat import ReplacedTurns, split_last_exchanges
@@ -430,6 +433,95 @@ async def test_a_dropped_seq_is_never_reused(db_session: AsyncSession) -> None:
         await _delete_user(db_session, uid)
 
 
+async def _end_session(db_session: AsyncSession, sid: uuid.UUID, how: str) -> None:
+    """Cierra la sesión (``ended_at``) o la deja inactiva (último turno de hace 2 horas)."""
+    if how == "closed":
+        stmt = text("UPDATE sessions SET ended_at = now() WHERE id = :sid")
+    else:
+        stmt = text(
+            "UPDATE conversation_turns SET created_at = now() - interval '2 hours' "
+            "WHERE session_id = :sid"
+        )
+    await db_session.execute(stmt, {"sid": str(sid)})
+    await db_session.commit()
+
+
+async def _session_count(db_session: AsyncSession, user_id: uuid.UUID) -> int | None:
+    return await db_session.scalar(
+        select(func.count()).select_from(ChatSession).where(ChatSession.user_id == user_id)
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+@pytest.mark.parametrize("how", ["closed", "idle"])
+async def test_rewriting_an_ended_session_is_409(
+    db_session: AsyncSession, endpoint: str, how: str
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        await _end_session(db_session, sid, how)
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": "q2", "mode": "vida", "session_id": str(sid), "drop_last_turns": 1},
+        )
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["code"] == "session_ended"
+        assert llm.complete_calls == []
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2"]
+        assert await _session_count(db_session, user.id) == 1
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("how", ["closed", "idle"])
+async def test_a_plain_or_crisis_turn_on_an_ended_session_opens_another(
+    db_session: AsyncSession, how: str
+) -> None:
+    """Sin ``drop_last_turns``, o con señal de crisis, se abre otra sesión como siempre."""
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        await _end_session(db_session, sid, how)
+
+        plain = await _post(
+            db_session,
+            _turn_llm("r3"),
+            "/v1/chat",
+            user.id,
+            {"text": "q3", "mode": "vida", "session_id": str(sid)},
+        )
+        crisis = await _post(
+            db_session,
+            FakeLlmClient(models=frozenset({"conversacional"})),
+            "/v1/chat",
+            user.id,
+            {
+                "text": "no doy más, quiero matarme",
+                "mode": "vida",
+                "session_id": str(sid),
+                "drop_last_turns": 1,
+            },
+        )
+
+        assert plain.status_code == 200
+        assert plain.json()["session_id"] != str(sid)
+        assert crisis.status_code == 200
+        assert crisis.json()["text"] == CRISIS_RESPONSE
+        assert crisis.json()["session_id"] != str(sid)
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
 @pytest.mark.integration
 async def test_exhausted_persist_retries_keep_the_replaced_exchange(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
@@ -505,5 +597,38 @@ async def test_a_concurrent_turn_during_the_model_call_is_not_dropped(
             "q2",
             "r2 nueva",
         ]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_auto_mode_rewrite_stays_in_the_session_mode(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Con ``mode: "auto"`` y ``drop_last_turns``, no se clasifica: sigue el modo de la sesión.
+
+    Si el clasificador eligiera otro modo, el turno abriría otra sesión y el borrado no
+    tocaría la conversación que el usuario quería reescribir.
+    """
+    settings = get_settings().model_copy(update={"mode_classifier_enabled": True})
+    monkeypatch.setattr(chat_router, "get_settings", lambda: settings)
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        llm = _turn_llm("r2 nueva")
+
+        resp = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "q2", "mode": "auto", "session_id": str(sid), "drop_last_turns": 1},
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["mode"] == "vida"
+        assert resp.json()["session_id"] == str(sid)
+        assert len(llm.complete_calls) == 1
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2 nueva"]
     finally:
         await _delete_user(db_session, user.id)

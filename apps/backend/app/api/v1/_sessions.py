@@ -8,7 +8,8 @@ bug de commit-temprano documentado en las decisiones de diseño M9).
 Una sesión cerrada (``ended_at``) o inactiva (``SESSION_IDLE_CLOSE_MINUTES`` sin
 turnos) no recibe más turnos: el mensaje abre una sesión nueva y su id vuelve al
 cliente en la respuesta (``session_id`` del JSON o del evento ``done``), que el
-cliente adopta. La vieja la cierra el beat ``close_idle_sessions``.
+cliente adopta. La vieja la cierra el beat ``close_idle_sessions``. La excepción es un
+turno que reescribe la sesión (``drop_last_turns``): ese da 409 ``session_ended``.
 
 Con ``mode: "auto"`` (ADR-035 D5) cada sesión sigue teniendo un solo modo: si el modo
 elegido no es el de la sesión abierta, el turno abre otra en ese modo (en vez del 409),
@@ -27,6 +28,11 @@ from app.enums import Mode
 from app.models.session import ChatSession
 from app.services.session_idle import is_idle
 
+# Código del 409 de un turno que reescribe (``drop_last_turns``) una sesión terminada.
+# Espejo de ``CHAT_SESSION_ENDED_CODE`` en ``packages/shared-schemas/src/chat.ts``.
+SESSION_ENDED_CODE = "session_ended"
+SESSION_ENDED_MESSAGE = "la sesion ya termino: no se pueden reemplazar sus mensajes"
+
 
 async def resolve_chat_session(
     session: AsyncSession,
@@ -38,6 +44,7 @@ async def resolve_chat_session(
     idle_minutes: int | None = None,
     allow_mode_mismatch: bool = False,
     new_session_on_mode_change: bool = False,
+    resume_only: bool = False,
 ) -> ChatSession:
     """Crea o valida la ChatSession del usuario para el turno de chat.
 
@@ -50,6 +57,11 @@ async def resolve_chat_session(
       ``SESSION_IDLE_CLOSE_MINUTES``) → crea una nueva en el ``mode`` pedido, igual
       que con ``session_id`` ``None``. No la cierra acá: lo hace el beat, que
       además encola la consolidación episódica post-commit.
+    - Con ``resume_only`` (un turno con ``drop_last_turns``), una sesión terminada da
+      409 ``{"detail": {"code": "session_ended", "message"}}`` en vez de abrir otra: el
+      turno reemplaza mensajes de ESA conversación, y en una nueva el borrado no tocaría
+      nada y el modelo respondería sin el historial. No se reabre: el beat ya pudo
+      cerrarla, consolidarla y purgar sus turnos.
     - Sesión abierta con otro modo → 409, salvo con ``allow_mode_mismatch``: el turno
       de crisis se escribe en la sesión abierta, en su modo (ADR-030 D7, la crisis
       queda en el modo vigente). Con ``new_session_on_mode_change`` (``mode: "auto"``,
@@ -76,6 +88,11 @@ async def resolve_chat_session(
     if cs.ended_at is not None or await is_idle(
         session, cs, now=current, idle_minutes=idle_minutes
     ):
+        if resume_only:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": SESSION_ENDED_CODE, "message": SESSION_ENDED_MESSAGE},
+            )
         return await _new_session(session, user_id=user_id, mode=mode)
 
     if cs.mode != mode and new_session_on_mode_change:
