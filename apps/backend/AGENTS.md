@@ -119,7 +119,7 @@ llm/
 │   ├── fakes.py       # FakeLlmClient (tests, sin red)
 │   ├── circuit.py     # CircuitBreaker (stdlib, sin libs); would_allow() consulta sin consumir la prueba HALF_OPEN
 │   ├── pool.py        # ClientPool + RoutingStrategy + build_provider_pool (proveedores en orden de prioridad)
-│   ├── resilient.py   # ResilientClient: retry+backoff → respaldo → respuesta degradada; rechazo del proveedor (credencial, 4xx propio) sin reintento, 429 largo o sin Retry-After al respaldo, breaker solo por caídas; stream con respaldo antes del primer chunk; con degrade=False (workers) levanta en vez de degradar: el rechazo si todos los candidatos rechazaron, LlmTransientError si no
+│   ├── resilient.py   # ResilientClient: retry+backoff → respaldo → respuesta degradada; rechazo del proveedor (credencial, 4xx propio) sin reintento, 429 largo o sin Retry-After al respaldo, breaker solo por caídas; stream con los mismos reintentos y respaldo antes del primer chunk y LlmTransientError sin llamar a nadie si ningún breaker deja pasar; con degrade=False (workers) levanta en vez de degradar: el rechazo si todos los candidatos rechazaron, LlmTransientError si no
 │   ├── _resilience.py # política del ResilientClient: qué se reintenta o pasa al respaldo, la espera de un 429 con margen en el presupuesto (RetryPolicy) y el breaker de cada candidato (BreakerTally)
 │   ├── embedding.py   # Protocol EmbeddingClient + FakeEmbeddingClient determinista (dev y CI); el cliente real es providers/embeddings.py
 │   ├── voice.py       # Protocols SpeechToText / TextToSpeech, Transcription, SpeechStream (cierre idempotente), allowlist de tipos de audio y los fakes deterministas (ADR-029)
