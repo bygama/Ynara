@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pruneChatHistory } from "./persistence";
 import { createChatStore } from "./store";
-import { savedTextAfterRefusal, stepVerb } from "./turnActivity";
+import { savedTextAfterRefusal, stepRow, stepsSummary, stepVerb } from "./turnActivity";
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -157,5 +157,52 @@ describe("lo que hace Ynara en el turno (store)", () => {
   it("no se persiste", () => {
     const { messages } = pruneChatHistory(store.getState().sessions, store.getState().messages);
     expect(messages[sessionId]?.find((m) => m.id === assistantId)?.activity).toBeUndefined();
+  });
+});
+
+describe("el registro del turno", () => {
+  it("suma en pasado lo que hizo y cuenta lo que falló al final", () => {
+    expect(
+      stepsSummary([
+        { tool: "calendar.list_events", status: "done" },
+        { tool: "calendar.create_event", status: "done" },
+        { tool: "calendar.create_event", status: "done" },
+        { tool: "memory.add", status: "error" },
+      ]),
+    ).toEqual(["Miró tu agenda", "Agendó 2", "1 falló"]);
+    expect(stepRow({ tool: "memory.add", status: "error" })).toBe("No pudo guardar el recuerdo");
+    expect(stepRow({ tool: "otra.cosa", status: "done" })).toBe("Hizo un paso");
+    expect(stepsSummary([{ tool: "otra.cosa", status: "done" }])).toEqual([]);
+  });
+
+  it("el store guarda los pasos y el tiempo sin escribir, y los dos sobreviven a la recarga", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const store = createChatStore(memoryStorage());
+    const sessionId = store.getState().createSession("productividad");
+    const userId = store.getState().appendUserMessage(sessionId, "agendame tomar agua");
+    const assistantId = store.getState().startAssistantStream(sessionId, userId);
+    const s = store.getState();
+
+    now.mockReturnValue(1_800); // pensó 800 ms
+    s.appendStreamDelta(sessionId, assistantId, "Dale, lo agendo.");
+    now.mockReturnValue(3_000); // escribió 1,2 s: no cuenta
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
+    now.mockReturnValue(3_400);
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "done" });
+    now.mockReturnValue(3_600); // tool y pensar: 600 ms
+    s.appendStreamDelta(sessionId, assistantId, " Listo.");
+    now.mockReturnValue(5_000);
+    s.finishAssistantStream(sessionId, assistantId, { finishReason: "stop" });
+
+    const live = store.getState().messages[sessionId]?.find((m) => m.id === assistantId);
+    expect(live?.steps).toEqual([{ tool: "calendar.create_event", status: "done" }]);
+    expect(live?.workMs).toBe(1_400);
+    expect(live?.workFrom).toBeUndefined();
+
+    const { messages } = pruneChatHistory(store.getState().sessions, store.getState().messages);
+    const saved = messages[sessionId]?.find((m) => m.id === assistantId);
+    expect(saved?.steps).toEqual(live?.steps);
+    expect(saved?.workMs).toBe(1_400);
+    vi.restoreAllMocks();
   });
 });

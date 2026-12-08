@@ -59,6 +59,168 @@ const STEP_VERBS: Readonly<Record<string, string>> = {
   "mode.switch": "Cambiando de modo",
 };
 
+/**
+ * Un paso del turno: una tool que corrió (solo su nombre, regla #4a) y cómo
+ * terminó. Se guarda en la respuesta para su registro («Agendó 1»).
+ */
+export type TurnStep = { tool: string; status: "running" | "done" | "error" };
+
+/**
+ * Cómo se cuenta cada tool en el registro del turno, en pasado:
+ * - `row`: la fila que la despliega («Agendó un evento»);
+ * - `failed`: la fila si falló («No pudo agendar»);
+ * - `sum` y `counted`: cómo suma en la línea («Agendó 2»; «Miró tu agenda» no
+ *   se cuenta). Dos tools con la misma `sum` se suman juntas.
+ */
+type StepRecord = { row: string; failed: string; sum: string; counted: boolean };
+
+const STEP_RECORDS: Readonly<Record<string, StepRecord>> = {
+  "calendar.create_event": {
+    row: "Agendó un evento",
+    failed: "No pudo agendar",
+    sum: "Agendó",
+    counted: true,
+  },
+  "calendar.list_events": {
+    row: "Miró tu agenda",
+    failed: "No pudo mirar tu agenda",
+    sum: "Miró tu agenda",
+    counted: false,
+  },
+  "calendar.update_event": {
+    row: "Cambió un evento",
+    failed: "No pudo cambiar el evento",
+    sum: "Cambió",
+    counted: true,
+  },
+  "calendar.delete_event": {
+    row: "Borró un evento",
+    failed: "No pudo borrar el evento",
+    sum: "Borró",
+    counted: true,
+  },
+  "task.create_task": {
+    row: "Anotó una tarea",
+    failed: "No pudo anotar",
+    sum: "Anotó",
+    counted: true,
+  },
+  "task.list_tasks": {
+    row: "Miró tus pendientes",
+    failed: "No pudo mirar tus pendientes",
+    sum: "Miró tus pendientes",
+    counted: false,
+  },
+  "task.complete_task": {
+    row: "Tachó una tarea",
+    failed: "No pudo tachar la tarea",
+    sum: "Tachó",
+    counted: true,
+  },
+  "reminder.set": {
+    row: "Programó un recordatorio",
+    failed: "No pudo programar el recordatorio",
+    sum: "Programó",
+    counted: true,
+  },
+  "reminder.list": {
+    row: "Miró tus recordatorios",
+    failed: "No pudo mirar tus recordatorios",
+    sum: "Miró tus recordatorios",
+    counted: false,
+  },
+  "reminder.update": {
+    row: "Cambió un recordatorio",
+    failed: "No pudo cambiar el recordatorio",
+    sum: "Cambió",
+    counted: true,
+  },
+  "reminder.cancel": {
+    row: "Canceló un recordatorio",
+    failed: "No pudo cancelar el recordatorio",
+    sum: "Canceló",
+    counted: true,
+  },
+  "memory.add": {
+    row: "Guardó un recuerdo",
+    failed: "No pudo guardar el recuerdo",
+    sum: "Guardó",
+    counted: true,
+  },
+  "memory.update": {
+    row: "Actualizó un recuerdo",
+    failed: "No pudo actualizar el recuerdo",
+    sum: "Guardó",
+    counted: true,
+  },
+  "memory.search": {
+    row: "Buscó en tu memoria",
+    failed: "No pudo buscar en tu memoria",
+    sum: "Recordó",
+    counted: false,
+  },
+  "memory.delete": {
+    row: "Olvidó un recuerdo",
+    failed: "No pudo olvidar el recuerdo",
+    sum: "Olvidó",
+    counted: true,
+  },
+  "mode.switch": {
+    row: "Cambió de modo",
+    failed: "No pudo cambiar de modo",
+    sum: "Cambió de modo",
+    counted: false,
+  },
+};
+
+/** Una tool que no está en el catálogo: cuenta como un paso, sin sumar a la línea. */
+const UNKNOWN_STEP: StepRecord = {
+  row: "Hizo un paso",
+  failed: "No pudo hacer un paso",
+  sum: "",
+  counted: false,
+};
+
+function recordOf(tool: string): StepRecord {
+  return Object.hasOwn(STEP_RECORDS, tool) ? (STEP_RECORDS[tool] ?? UNKNOWN_STEP) : UNKNOWN_STEP;
+}
+
+/** La fila de un paso en el registro desplegado. */
+export function stepRow(step: TurnStep): string {
+  const record = recordOf(step.tool);
+  return step.status === "error" ? record.failed : record.row;
+}
+
+/**
+ * Lo que hizo el turno, para la línea del registro: «Agendó 2», «Miró tu
+ * agenda», «1 falló». Los pasos que terminaron bien suman por su `sum`, en el
+ * orden en que corrieron; los que fallaron se cuentan al final.
+ */
+export function stepsSummary(steps: readonly TurnStep[]): string[] {
+  const counts = new Map<string, { n: number; counted: boolean }>();
+  let failed = 0;
+  for (const step of steps) {
+    if (step.status === "error") {
+      failed += 1;
+      continue;
+    }
+    const record = recordOf(step.tool);
+    if (record.sum === "") continue;
+    const entry = counts.get(record.sum) ?? { n: 0, counted: record.counted };
+    entry.n += 1;
+    counts.set(record.sum, entry);
+  }
+  const parts = [...counts].map(([sum, { n, counted }]) => (counted ? `${sum} ${n}` : sum));
+  if (failed > 0) parts.push(failed === 1 ? "1 falló" : `${failed} fallaron`);
+  return parts;
+}
+
+/**
+ * Cuánto trabajo tiene que haber para que el turno lleve registro: menos que
+ * esto, sin pasos ni razonamiento, es una respuesta directa y no dice nada.
+ */
+export const RECORD_MIN_WORK_MS = 200;
+
 /** El verbo de una tool, o `null` si no está en el catálogo (la cabecera dice «Pensando»). */
 export function stepVerb(tool: string): string | null {
   return Object.hasOwn(STEP_VERBS, tool) ? (STEP_VERBS[tool] ?? null) : null;

@@ -9,12 +9,18 @@ export const MAX_PERSISTED_MESSAGES_PER_SESSION = 100;
 
 /**
  * Devuelve una copia del mensaje sin lo efímero, que no se persiste:
- * `reasoning` y `activity` (lo que hacía Ynara con el stream abierto). Si el
- * mensaje no tiene ninguno, lo devuelve tal cual sin copiar.
+ * `reasoning`, `activity` (lo que hacía Ynara con el stream abierto) y
+ * `workFrom` (el tramo de trabajo en curso). Si el mensaje no tiene ninguno,
+ * lo devuelve tal cual sin copiar.
  */
 export function stripEphemeral(message: ChatUiMessage): ChatUiMessage {
-  if (message.reasoning === undefined && message.activity === undefined) return message;
-  const { activity: _activity, ...copy } = message;
+  if (
+    message.reasoning === undefined &&
+    message.activity === undefined &&
+    message.workFrom === undefined
+  )
+    return message;
+  const { activity: _activity, workFrom: _workFrom, ...copy } = message;
   copy.reasoning = undefined;
   return copy;
 }
