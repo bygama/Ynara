@@ -6,6 +6,7 @@ inesperados. Usa ``ConversationTurnStore`` mockeado para no tocar DB.
 
 from __future__ import annotations
 
+import itertools
 import uuid
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -185,6 +186,47 @@ async def test_load_history_calls_list_recent_with_correct_limit() -> None:
     store_instance.list_recent_for_session.assert_called_once_with(
         session_id, _HISTORY_MAX_MESSAGES
     )
+
+
+async def test_load_history_window_start_moves_in_blocks() -> None:
+    """La ventana cargada empieza en el mismo turno hasta que salta un bloque entero.
+
+    Simula una sesión que crece un intercambio por turno. El store devuelve los últimos
+    ``limit`` turnos, como el real. El primer mensaje cargado cambia solo cada
+    ``HISTORY_BLOCK_EXCHANGES`` turnos (no en cada turno, como con los últimos N), siempre
+    es una pregunta y la ventana nunca pasa el tope.
+    """
+    from app.llm.context import HISTORY_BLOCK_EXCHANGES
+    from app.services.chat import _HISTORY_MAX_MESSAGES
+
+    service, _ = _make_service()
+    chat_session = MagicMock()
+    chat_session.id = uuid.uuid4()
+    conversation = [
+        _turn(TurnRole.USER if seq % 2 == 0 else TurnRole.MODEL, f"turno {seq}", seq=seq)
+        for seq in range(2 * _HISTORY_MAX_MESSAGES + 40)
+    ]
+
+    firsts: list[str] = []
+    with patch("app.services.chat.ConversationTurnStore") as mock_store_cls:
+        store_instance = MagicMock()
+        mock_store_cls.return_value = store_instance
+        for exchanges in range(1, len(conversation) // 2 + 1):
+            session_turns = conversation[: 2 * exchanges]
+
+            async def _recent(_sid: object, limit: int, turns=session_turns) -> list:
+                return turns[-limit:]
+
+            store_instance.list_recent_for_session = _recent
+            history, _ = await service._load_history(chat_session)
+            assert len(history) <= _HISTORY_MAX_MESSAGES
+            assert history[0].role == "user"
+            assert history[-1].content == session_turns[-1].content
+            firsts.append(history[0].content)
+
+    changes = [i for i in range(1, len(firsts)) if firsts[i] != firsts[i - 1]]
+    assert changes
+    assert all(b - a == HISTORY_BLOCK_EXCHANGES for a, b in itertools.pairwise(changes))
 
 
 async def test_load_history_preserves_chronological_order() -> None:

@@ -74,6 +74,7 @@ from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import load_llm_config
+from app.llm.context import history_window_start
 from app.llm.crisis import CRISIS_RESPONSE, detect_crisis, is_crisis_reply
 from app.llm.mode_classifier import ModeChoice, classify_mode
 from app.llm.prompts.datetime_context import APP_TIMEZONE
@@ -206,7 +207,9 @@ logger = logging.getLogger(__name__)
 # Tope defensivo de cuántos turnos previos se cargan como historial. ``route()`` además
 # recorta por presupuesto de tokens (``trim_history_to_budget``): este cap solo acota
 # cuánto se trae de la DB y se descifra por turno (una sesión muy larga no descifra cientos
-# de filas para que el router descarte casi todas). 40 mensajes = ~20 intercambios.
+# de filas para que el router descarte casi todas). 40 mensajes = ~20 intercambios. La
+# ventana empieza en un múltiplo del bloque (``history_window_start``), no en los últimos
+# 40: así su comienzo no se corre en cada turno y el historial sigue en la caché (ADR-039).
 _HISTORY_MAX_MESSAGES = 40
 
 # Mapeo de rol de turno persistido -> rol del ``ChatMessage`` que espera el modelo.
@@ -651,12 +654,16 @@ class ChatService:
             for turn in turns[len(kept) :]
         ):
             raise TurnNotReplaceableError
+        start = history_window_start(
+            kept[-1].seq + 1 if kept else 0, max_messages=_HISTORY_MAX_MESSAGES
+        )
         messages = [
             ChatMessage(
                 role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"),
                 content=with_actions_line(turn.content, turn.actions),
             )
             for turn in kept[-_HISTORY_MAX_MESSAGES:]
+            if turn.seq >= start
         ]
         return messages, replaced
 
