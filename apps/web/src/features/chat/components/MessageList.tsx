@@ -178,7 +178,7 @@ export function MessageList({
         aria-busy={streaming}
         data-lenis-prevent
       >
-        <div className="mx-auto flex w-full max-w-[var(--col)] flex-col gap-4">
+        <div className="mx-auto flex w-full max-w-[var(--col-chat)] flex-col gap-4">
           {messages.map((message) => (
             <MessageBubble
               key={message.id}

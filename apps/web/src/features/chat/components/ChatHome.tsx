@@ -32,7 +32,7 @@ export function ChatHome() {
           tenía. El landing era el único de la tab sin fondo (quedaba liso). */}
       <LivingField variant="constellation" modeId={activeMode} />
 
-      <div className="mx-auto flex w-full max-w-[calc(var(--col)+3rem)] flex-col gap-8 px-6 py-8">
+      <div className="mx-auto flex w-full max-w-[calc(var(--col-chat)+3rem)] flex-col gap-8 px-6 py-8">
         <header className="flex flex-col gap-2">
           <h1 className="text-display text-[var(--color-ink-deep)]">¿De qué hablamos?</h1>
           <p className="text-body text-[var(--color-ink-soft)]">

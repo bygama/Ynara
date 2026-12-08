@@ -120,7 +120,7 @@ export function MessageBubble({
   const running = message.status === "streaming" || revealing;
   return (
     <div className="group/turn flex justify-start">
-      <div className="min-w-0 max-w-[85%] text-body text-[var(--color-ink)]">
+      <div className="w-full min-w-0 text-body text-[var(--color-ink)]">
         <TurnHead
           modeId={mode}
           running={running}

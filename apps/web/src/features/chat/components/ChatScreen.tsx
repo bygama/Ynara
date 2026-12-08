@@ -141,7 +141,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       <LivingField variant="constellation" modeId={session.mode} />
       {/* A todo el ancho: cabecera, hilo y composer ocupan el área entera (el
           scroll anda sobre los márgenes) y cada uno centra su contenido en la
-          columna de 560 px (`--col`). */}
+          columna del chat (`--col-chat`). */}
       <div className="flex h-full w-full flex-col">
         <ChatHeader mode={session.mode} thinking={stream.isStreaming} />
         <MessageList
@@ -155,7 +155,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
         {/* `shrink-0`: el composer guarda su alto desde el primer frame; lo que
             cede espacio cuando crece (hasta su tope) es el hilo, no la página. */}
         <div className="shrink-0 px-4 pb-2">
-          <div className="mx-auto w-full max-w-[var(--col)]">
+          <div className="mx-auto w-full max-w-[var(--col-chat)]">
             <ChatComposer
               onSend={handleSend}
               busy={stream.isStreaming}

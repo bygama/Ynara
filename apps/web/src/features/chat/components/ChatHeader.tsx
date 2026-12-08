@@ -32,9 +32,9 @@ export function ChatHeader({ mode, thinking = false }: { mode: ModeId; thinking?
 
   return (
     // Sin filete: la cabecera se separa del hilo con aire. A todo el ancho, con
-    // el contenido en la columna (`--col`).
+    // el contenido en la columna del chat (`--col-chat`).
     <header className="shrink-0 px-4 py-2">
-      <div className="mx-auto flex w-full max-w-[var(--col)] items-center gap-2">
+      <div className="mx-auto flex w-full max-w-[var(--col-chat)] items-center gap-2">
         <button
           type="button"
           onClick={() => router.push("/hoy")}

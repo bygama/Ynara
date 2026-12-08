@@ -26,7 +26,7 @@ export function EmptyConversation({ mode, onSend, disabled = false }: Props) {
 
   return (
     <div className="min-h-0 flex-1 px-4 pt-10">
-      <div className="mx-auto flex w-full max-w-[var(--col)] flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[var(--col-chat)] flex-col gap-6">
         <h2 className="text-title text-balance text-[var(--color-ink-deep)]">{line}</h2>
         <ul aria-label="Para arrancar" className="flex list-none flex-col items-start gap-2">
           {starters.map((starter) => (
