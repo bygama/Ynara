@@ -8,12 +8,13 @@ export const MAX_PERSISTED_SESSIONS = 30;
 export const MAX_PERSISTED_MESSAGES_PER_SESSION = 100;
 
 /**
- * Devuelve una copia del mensaje sin `reasoning` (efímero, no se persiste).
- * Si el mensaje no tiene `reasoning`, lo devuelve tal cual sin copiar.
+ * Devuelve una copia del mensaje sin lo efímero, que no se persiste:
+ * `reasoning` y `activity` (lo que hacía Ynara con el stream abierto). Si el
+ * mensaje no tiene ninguno, lo devuelve tal cual sin copiar.
  */
-export function stripReasoning(message: ChatUiMessage): ChatUiMessage {
-  if (message.reasoning === undefined) return message;
-  const copy = { ...message };
+export function stripEphemeral(message: ChatUiMessage): ChatUiMessage {
+  if (message.reasoning === undefined && message.activity === undefined) return message;
+  const { activity: _activity, ...copy } = message;
   copy.reasoning = undefined;
   return copy;
 }
@@ -21,7 +22,7 @@ export function stripReasoning(message: ChatUiMessage): ChatUiMessage {
 /**
  * Acota el historial persistido a las últimas `maxSessions` sesiones (por
  * `updatedAt` descendente) y los últimos `maxMessages` mensajes por sesión,
- * descartando `reasoning` y listas huérfanas. Las fijadas se guardan siempre
+ * descartando lo efímero (`reasoning`, `activity`) y listas huérfanas. Las fijadas se guardan siempre
  * (son pocas: `MAX_PINNED_SESSIONS`) y el resto llena el lugar que queda.
  */
 export function pruneChatHistory(
@@ -43,7 +44,7 @@ export function pruneChatHistory(
     const list = messages[sid];
     if (list) {
       const sliced = list.length > maxMessages ? list.slice(-maxMessages) : list;
-      nextMessages[sid] = sliced.map(stripReasoning);
+      nextMessages[sid] = sliced.map(stripEphemeral);
     }
   }
 
