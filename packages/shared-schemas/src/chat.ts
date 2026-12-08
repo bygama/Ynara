@@ -91,10 +91,18 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
  *
  * `result` es el dict que devuelve `ToolRegistry.execute` (hoy stub
  * `{ status: "not_wired" }`) o `{ error: { code, message } }` si falló.
- * Claves que el cliente lee (contrato en `apps/backend/docs/TOOLS.md`):
- * `created` en las altas idempotentes (`true` solo si el turno insertó la
- * fila: un «deshacer» con `false` borraría una previa), `changed` en las
- * ediciones (`false` si ya estaba así) y `deleted` con la fila borrada. Solo
+ * Claves que el cliente lee, por tool (contrato en `apps/backend/docs/TOOLS.md`):
+ * - `created` (boolean) en `calendar.create_event`, `task.create_task` y
+ *   `reminder.set`: `true` solo si el turno insertó la fila; con `false` ya
+ *   existía y un «deshacer» no la borra.
+ * - `changed` (boolean) en `calendar.update_event`, `task.complete_task` y
+ *   `reminder.update`: `false` si ya estaba así.
+ * - `deleted`: en `calendar.delete_event` y `reminder.cancel` es la fila
+ *   borrada (objeto); en `memory.delete` es `true`, con el `id` aparte.
+ * - `status: "confirmation_required"` en `calendar.delete_event`,
+ *   `reminder.cancel`, `memory.update` y `memory.delete`: no se hizo nada.
+ *
+ * Solo
  * los modos del alias `agente` (productividad, memoria) producen acciones; los
  * del alias `conversacional` → `[]`.
  */
