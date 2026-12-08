@@ -26,4 +26,10 @@ describe("extractErrorCode", () => {
       "validation",
     );
   });
+
+  it("lee `detail.code` del 409 session_ended", () => {
+    expect(
+      extractErrorCode({ detail: { code: "session_ended", message: "La sesión terminó." } }),
+    ).toBe("session_ended");
+  });
 });

@@ -1,3 +1,5 @@
+import { CHAT_SESSION_ENDED_CODE } from "./chat";
+
 /**
  * Copy de usuario del chat: compartido web + mobile para no divergir.
  *
@@ -40,6 +42,9 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
   LlmOverloadedError: "Estoy saturado, dame un momento y reintentá.",
   LlmBadRequestError: "No pude procesar eso. ¿Lo reformulás?",
   LlmContextOverflowError: "Esta charla se hizo muy larga. Arrancá una nueva.",
+  // 409 de repetir o editar en una sesión que ya cerró (`{ detail: { code } }`,
+  // este sí llega del backend real): la pregunta queda para mandarla de nuevo.
+  [CHAT_SESSION_ENDED_CODE]: "Esta conversación ya cerró. Mandalo como mensaje nuevo.",
 };
 
 /**

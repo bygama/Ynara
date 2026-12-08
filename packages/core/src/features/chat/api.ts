@@ -17,9 +17,9 @@ export async function sendChatMessage(req: ChatRequest): Promise<ChatResponse> {
 }
 
 /**
- * Extrae el código de error de un cuerpo `{ error: string, ... }` para mapearlo
- * a copy humano con `chatErrorCopy`; sin string ahí devuelve `undefined` (cae
- * al genérico).
+ * Extrae el código de error de un cuerpo `{ error: string, ... }` o
+ * `{ detail: { code: string } }` para mapearlo a copy humano con
+ * `chatErrorCopy`; sin string ahí devuelve `undefined` (cae al genérico).
  *
  * Hoy el backend real nunca manda la clave `error` en el chat: los 4xx llegan
  * como `{ detail }` de FastAPI y el 500 es texto plano, así que con una
@@ -31,6 +31,15 @@ export function extractErrorCode(source: ApiError | unknown): string | undefined
   if (body && typeof body === "object" && "error" in body) {
     const code = (body as { error: unknown }).error;
     if (typeof code === "string") return code;
+  }
+  // `{ detail: { code } }`: el 409 `session_ended` de repetir o editar en una
+  // sesión que ya cerró (`CHAT_SESSION_ENDED_CODE`).
+  if (body && typeof body === "object" && "detail" in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (detail && typeof detail === "object" && "code" in detail) {
+      const code = (detail as { code: unknown }).code;
+      if (typeof code === "string") return code;
+    }
   }
   return undefined;
 }
