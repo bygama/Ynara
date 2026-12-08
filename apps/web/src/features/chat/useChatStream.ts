@@ -1,5 +1,6 @@
 "use client";
 
+import { savedTextAfterRefusal } from "@ynara/core/features/chat";
 import { AUTO_MODE, type ChatRequest, createSseParser, SseParseError } from "@ynara/shared-schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyAuthHeader, notifyUnauthorized, tryRefreshSession } from "@/lib/api";
@@ -66,6 +67,7 @@ export function useChatStream(sessionId: string): UseChatStream {
   const startAssistantStream = useChatStore((s) => s.startAssistantStream);
   const appendStreamDelta = useChatStore((s) => s.appendStreamDelta);
   const appendReasoningDelta = useChatStore((s) => s.appendReasoningDelta);
+  const setStreamStep = useChatStore((s) => s.setStreamStep);
   const finishAssistantStream = useChatStore((s) => s.finishAssistantStream);
   const failAssistantStream = useChatStore((s) => s.failAssistantStream);
   const cancelAssistantStream = useChatStore((s) => s.cancelAssistantStream);
@@ -142,12 +144,21 @@ export function useChatStream(sessionId: string): UseChatStream {
         reader = response.body.getReader();
         const decoder = new TextDecoder();
         let failed = false;
+        // Para un turno rechazado (`content_filter`): cuánto texto había al
+        // llegar el último `step` (la llamada rechazada viene después de la
+        // última tool) y el último `token` (el acuse o el respaldo, que sale
+        // entero). Ver `savedTextAfterRefusal`.
+        let textLength = 0;
+        let lastCallStart = 0;
+        let lastDelta = "";
 
         const handle = (events: ReturnType<typeof parser.push>): boolean => {
           // Devuelve true si hay que cortar (error o done).
           for (const event of events) {
             if (event.type === "token") {
               appendStreamDelta(sessionId, assistantId, event.data.delta);
+              textLength += event.data.delta.length;
+              if (event.data.delta !== "") lastDelta = event.data.delta;
             } else if (event.type === "reasoning") {
               // Razonamiento del modelo: con el streaming real (#598) llega a medida
               // que el modelo razona, intercalado con los token y los step. Lo
@@ -155,8 +166,10 @@ export function useChatStream(sessionId: string): UseChatStream {
               // muestra (o no) según el toggle display-only. No corta el stream.
               appendReasoningDelta(sessionId, assistantId, event.data.delta);
             } else if (event.type === "step") {
-              // Una tool del turno arranca o termina (#598, solo el nombre). Todavía
-              // sin UI: no toca el mensaje ni corta el stream.
+              // Una tool del turno arranca o termina (#598, solo el nombre): la
+              // cabecera dice su verbo hasta que el modelo sigue. No corta el stream.
+              setStreamStep(sessionId, assistantId, event.data);
+              lastCallStart = textLength;
             } else if (event.type === "done") {
               // Adoptamos el `session_id` REAL que el backend resolvió/creó: en el
               // primer turno mandamos `null` y el backend devuelve acá el id de la
@@ -165,6 +178,17 @@ export function useChatStream(sessionId: string): UseChatStream {
               // turno volvería a crear sesión (memoria/historial fragmentados).
               setBackendSessionId(sessionId, event.data.session_id);
               finishReason = event.data.finish_reason ?? "stop";
+              // Un rechazo del proveedor (ADR-031 D7): el parcial que se mostró no
+              // se guardó. Queda lo que guardó el backend, así la conversación es
+              // la misma al volver a abrirla y la que ve el modelo en el turno
+              // siguiente.
+              const shown = useChatStore
+                .getState()
+                .messages[sessionId]?.find((m) => m.id === assistantId)?.text;
+              const saved =
+                finishReason === "content_filter" && shown !== undefined
+                  ? savedTextAfterRefusal(shown, lastCallStart, lastDelta)
+                  : undefined;
               // Pasamos `finish_reason` (antes se descartaba): si es "degraded"
               // (ADR-027, IA no disponible) el store marca el turno degradado y
               // la UI muestra un estado honesto en vez de la respuesta enlatada.
@@ -184,6 +208,7 @@ export function useChatStream(sessionId: string): UseChatStream {
                 // Dónde quedó guardada: repetir o editar solo olvidan turnos
                 // de la sesión actual (`resendPlan`).
                 backendSessionId: event.data.session_id,
+                text: saved,
               });
               return true;
             } else {
@@ -259,6 +284,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       startAssistantStream,
       appendStreamDelta,
       appendReasoningDelta,
+      setStreamStep,
       finishAssistantStream,
       failAssistantStream,
       setBackendSessionId,

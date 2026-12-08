@@ -97,7 +97,8 @@ describe("useChatStream", () => {
     expect(result.current.isStreaming).toBe(false);
   });
 
-  it("un step de tool no toca el texto ni corta el stream (#598)", async () => {
+  it("un step de tool queda en el mensaje mientras corre, sin tocar el texto (#598)", async () => {
+    let seen: unknown;
     const fetchMock = vi
       .fn()
       .mockResolvedValue(
@@ -112,7 +113,49 @@ describe("useChatStream", () => {
 
     const { sessionId, userMessageId } = setupSession("productividad");
     const { result } = renderHook(() => useChatStream(sessionId));
+    // Lo que dice el mensaje justo después del `running` (el primer cambio de
+    // `activity` que no es el «pensando» del arranque).
+    const unsubscribe = useChatStore.subscribe((state) => {
+      const activity = state.messages[sessionId]?.find((m) => m.role === "assistant")?.activity;
+      if (seen === undefined && activity?.kind === "step") seen = activity;
+    });
 
+    await act(async () => {
+      await result.current.send(
+        { text: "agendame el dentista", mode: "productividad", session_id: sessionId },
+        userMessageId,
+      );
+    });
+    unsubscribe();
+
+    const assistant = assistantOf(sessionId);
+    expect(assistant?.text).toBe("Listo");
+    expect(assistant?.status).toBe("done");
+    expect(seen).toMatchObject({ kind: "step", tool: "calendar.create_event" });
+  });
+
+  it("un turno rechazado (content_filter) deja lo que guardó el backend, sin el parcial", async () => {
+    // ADR-031 D7: el parcial de la llamada rechazada ya se mostró pero no se
+    // guarda; el backend manda después el acuse como un tramo entero.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        okResponse([
+          'event: token\ndata: {"delta":"Dale, lo agendo"}\n\n',
+          'event: step\ndata: {"tool":"calendar.create_event","status":"running"}\n\n',
+          'event: step\ndata: {"tool":"calendar.create_event","status":"done"}\n\n',
+          'event: token\ndata: {"delta":"\\n\\n"}\n\n',
+          'event: token\ndata: {"delta":"No puedo"}\n\n',
+          'event: token\ndata: {"delta":" seguir"}\n\n',
+          'event: token\ndata: {"delta":"\\n\\n"}\n\n',
+          'event: token\ndata: {"delta":"Listo, ya quedó hecho."}\n\n',
+          'event: done\ndata: {"session_id":"s1","actions":[],"finish_reason":"content_filter"}\n\n',
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession("productividad");
+    const { result } = renderHook(() => useChatStream(sessionId));
     await act(async () => {
       await result.current.send(
         { text: "agendame el dentista", mode: "productividad", session_id: sessionId },
@@ -121,8 +164,9 @@ describe("useChatStream", () => {
     });
 
     const assistant = assistantOf(sessionId);
-    expect(assistant?.text).toBe("Listo");
+    expect(assistant?.text).toBe("Dale, lo agendo\n\nListo, ya quedó hecho.");
     expect(assistant?.status).toBe("done");
+    expect(assistant?.activity).toBeUndefined();
   });
 
   it("un done con finish_reason='degraded' marca el turno degradado y descarta el texto enlatado", async () => {

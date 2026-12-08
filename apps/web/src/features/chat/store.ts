@@ -11,4 +11,5 @@ export type {
   ChatSessionMeta,
   ChatStreamStatus,
   ChatUiMessage,
+  TurnActivity,
 } from "@ynara/core/features/chat";
