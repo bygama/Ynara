@@ -7,6 +7,7 @@ import {
   GOOGLE_ACCOUNT_LINKED_COPY,
   type GoogleLoginResult,
   googleSignInErrorMessage,
+  inviteErrorMessage,
   type LoginResult,
   logIn,
   logInWithGoogle,
@@ -53,7 +54,7 @@ type LoginNotice = "created" | "reset";
 type LoginStart = { email: string; notice: LoginNotice | null };
 
 /** Lo que viaja en el alta: la contraseña repetida se queda en el form. */
-type SignupCredentials = Pick<SignupFormValues, "email" | "password">;
+type SignupCredentials = Pick<SignupFormValues, "email" | "password" | "inviteCode">;
 type LoginValues = z.infer<typeof LoginRequestSchema>;
 
 export function AuthStep() {
@@ -132,10 +133,12 @@ function SignupForm({
   const { next } = useOnboardingNav("auth");
   const queryClient = useQueryClient();
   const setAuth = useOnboardingStore((s) => s.setAuth);
+  // El campo del código se abre a pedido o cuando el backend lo exige (beta cerrada).
+  const [showInvite, setShowInvite] = useState(false);
 
   const form = useForm<SignupFormValues>({
     resolver: zodResolver(SignupFormSchema),
-    defaultValues: { email: "", password: "", passwordConfirm: "" },
+    defaultValues: { email: "", password: "", passwordConfirm: "", inviteCode: "" },
     mode: "onSubmit",
   });
 
@@ -170,14 +173,29 @@ function SignupForm({
         onAccountCreated(credentials.email);
         return;
       }
+      // Rechazo por invitación (403): el aviso va al campo del código, que se abre si
+      // estaba cerrado.
+      const inviteMessage = inviteErrorMessage(error);
+      if (inviteMessage) {
+        setShowInvite(true);
+        form.setError("inviteCode", { message: inviteMessage });
+        return;
+      }
       bindServerError(error, form.setError);
     },
   });
 
-  // La contraseña repetida ya se comparó en el form: al backend van solo el mail y la
-  // contraseña.
-  const onSubmit: SubmitHandler<SignupFormValues> = ({ email, password }) => {
-    mutation.mutate({ email, password });
+  // El campo recién abierto todavía no estaba montado cuando llegó el error: el foco se
+  // lleva cuando aparece el aviso.
+  const inviteError = form.formState.errors.inviteCode?.message;
+  useEffect(() => {
+    if (inviteError) form.setFocus("inviteCode");
+  }, [inviteError, form]);
+
+  // La contraseña repetida ya se comparó en el form: al backend van el mail, la
+  // contraseña y, si se escribió, el código de invitación.
+  const onSubmit: SubmitHandler<SignupFormValues> = ({ email, password, inviteCode }) => {
+    mutation.mutate(inviteCode ? { email, password, inviteCode } : { email, password });
   };
 
   // Memoizado: StepFooter es un hijo que recibe JSX por prop; sin memo recibiría
@@ -236,7 +254,25 @@ function SignupForm({
           error={form.formState.errors.passwordConfirm?.message}
           {...form.register("passwordConfirm")}
         />
+        {showInvite ? (
+          <TextField
+            label="Código de invitación"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="El que te pasaron"
+            error={inviteError}
+            {...form.register("inviteCode")}
+          />
+        ) : null}
       </form>
+      {showInvite ? null : (
+        <div>
+          <Button variant="subtle" onClick={() => setShowInvite(true)} className="text-body-sm">
+            Tengo un código de invitación
+          </Button>
+        </div>
+      )}
 
       <GoogleSignIn mode="signup" onLinked={onLinked} />
 

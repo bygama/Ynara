@@ -34,7 +34,8 @@ export const PASSWORD_MISMATCH_COPY = "Las contraseñas no coinciden";
  * repetida. La repetida es solo de la pantalla: se compara acá y no se manda.
  */
 export const SignupFormSchema = SignupRequestSchema.pick({ email: true, password: true })
-  .extend({ passwordConfirm: z.string() })
+  // Código de invitación de la beta cerrada: opcional, solo viaja si trae algo.
+  .extend({ passwordConfirm: z.string(), inviteCode: z.string().trim().max(64).optional() })
   .refine((values) => values.password === values.passwordConfirm, {
     path: ["passwordConfirm"],
     message: PASSWORD_MISMATCH_COPY,
