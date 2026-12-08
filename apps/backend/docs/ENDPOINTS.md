@@ -386,10 +386,11 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     stream, el turno **termina igual y se guarda** (los dos turnos y lo que hicieron las
     tools), como cuando el stream era cosmético. El proveedor termina su respuesta y se
     cobra.
-  - **Respaldo**: cada llamada al modelo va por `ResilientClient.stream`: pasa al
-    proveedor siguiente si el primero falla antes del primer chunk, pero no reintenta el
-    mismo ni espera un `Retry-After` (a diferencia de `complete`). Un corte a mitad del
-    stream degrada el turno: el fallback sale como un tramo más de `token` y el `done`
+  - **Respaldo**: cada llamada al modelo va por `ResilientClient.stream`: antes del
+    primer chunk reintenta el mismo proveedor y pasa al siguiente como `complete`
+    (backoff, el `Retry-After` corto de un 429). Con todos los breakers abiertos no
+    llama a nadie y el turno degrada enseguida. Un corte a mitad del stream degrada el
+    turno: el fallback sale como un tramo más de `token` y el `done`
     trae `finish_reason="degraded"` (el cliente descarta el texto).
   - **Uso de tokens**: el uso de cada llamada sale del stream. Un proveedor compatible
     con OpenAI sin `stream_usage` en `LLM_PROVIDERS` no lo informa y cada llamada se
