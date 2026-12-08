@@ -24,6 +24,11 @@ describe("stepVerb", () => {
     expect(stepVerb("task.list_tasks")).toBe("Mirando tus pendientes");
     expect(stepVerb("reminder.set")).toBe("Programando el recordatorio");
     expect(stepVerb("reminder.list")).toBe("Mirando tus recordatorios");
+    expect(stepVerb("calendar.update_event")).toBe("Moviendo");
+    expect(stepVerb("calendar.delete_event")).toBe("Borrando");
+    expect(stepVerb("task.complete_task")).toBe("Tachando");
+    expect(stepVerb("reminder.update")).toBe("Cambiando el recordatorio");
+    expect(stepVerb("reminder.cancel")).toBe("Cancelando");
     expect(stepVerb("memory.add")).toBe("Guardando");
     expect(stepVerb("memory.update")).toBe("Guardando");
     expect(stepVerb("memory.search")).toBe("Recordando");
