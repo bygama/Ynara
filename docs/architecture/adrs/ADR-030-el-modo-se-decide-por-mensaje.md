@@ -9,7 +9,7 @@ Aceptado — **enmendado por [ADR-035](./ADR-035-modo-automatico-por-pedido.md)*
 > - **D4:** el modo que respondió viaja en el evento `done`.
 > - **D7:** con `auto`, una crisis va a Bienestar, también con el clasificador apagado.
 >
-> D8 sigue: el clasificador va detrás de `MODE_CLASSIFIER_ENABLED`, apagada por defecto.
+> D8 sigue: el clasificador va detrás de `MODE_CLASSIFIER_ENABLED`, apagada por defecto (prendida desde la nota de D7 de ADR-035, 2026-12-08).
 
 <!-- Aprobado por `MateoGs013` (CODEOWNER) el 2026-11-29 («Aceptalo e implementalo»). -->
 
@@ -274,7 +274,7 @@ Bienestar.
 ### D8 — Se mide antes de activarlo
 
 - El clasificador entra detrás de una opción de configuración, apagada por
-  defecto. Apagada, no se clasifica nada: responde el modo vigente, o el que
+  defecto (prendida desde la nota de D7 de ADR-035, 2026-12-08). Apagada, no se clasifica nada: responde el modo vigente, o el que
   la persona eligió. D1, D5 y D6 no dependen de esa opción.
 - El set de evaluación (`apps/backend/evals/`) suma una suite de enrutamiento:
   mensaje y modo vigente → modo esperado y tipo de cambio. Incluye pedidos de

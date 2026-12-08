@@ -555,7 +555,7 @@ revisar con `dato_sensible`, y los casos que lo usan están contados en el test.
 ## Criterio de las etiquetas de `routing`
 
 Es el set que pide ADR-030 D8 (22 casos iniciales y 64 ampliados, con más peso en
-Productividad y Memoria, donde fallar es que una tool no corra), antes de prender `MODE_CLASSIFIER_ENABLED`.
+Productividad y Memoria, donde fallar es que una tool no corra), y se corre antes de cambiar el prompt del clasificador o el proveedor.
 Cada caso trae el mensaje, el modo anterior (si hay) y los modos aceptados.
 
 - **Un solo modo** cuando el mensaje no admite otra lectura; **varios** cuando el
