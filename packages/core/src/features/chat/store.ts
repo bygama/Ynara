@@ -117,6 +117,12 @@ export type ChatUiMessage = {
    */
   leftScreen?: true;
   /**
+   * Lo que se le mandó al modelo, si no es lo que muestra la burbuja: una
+   * variante de «Repetir» («Más corta») suma una línea de instrucción que no
+   * son palabras de la persona. Reintentar manda esto. Se persiste.
+   */
+  requestText?: string;
+  /**
    * Cuándo se creó (`Date.now()`): el hilo marca el cambio de día entre dos
    * mensajes. Los mensajes guardados antes de esto no lo tienen.
    */
@@ -173,8 +179,11 @@ type ChatActions = {
    * respuesta.
    */
   createSession: (mode: Mode, opts?: { auto?: boolean }) => string;
-  /** Agrega un mensaje del usuario (optimistic, status "sending"). */
-  appendUserMessage: (sessionId: string, text: string) => string;
+  /**
+   * Agrega un mensaje del usuario (optimistic, status "sending"). `requestText`:
+   * lo que va al modelo si no es lo que se muestra (ver `ChatUiMessage`).
+   */
+  appendUserMessage: (sessionId: string, text: string, requestText?: string) => string;
   /** Agrega un mensaje del assistant ya completo (no-streaming). */
   appendAssistantMessage: (
     sessionId: string,
@@ -288,10 +297,17 @@ type ChatActions = {
    * Vuelve a preguntar desde un mensaje del usuario: descarta todo lo que vino
    * después, le cambia el texto si se pasa `text` (editar) y lo deja en
    * "sending", listo para `startAssistantStream`. Sirve para «Repetir» (sin
-   * texto: la misma pregunta) y para editar una pregunta. Devuelve el texto con
-   * que queda, o `null` si el mensaje no existe o no es del usuario.
+   * texto: la misma pregunta) y para editar una pregunta. `requestText`: lo que
+   * va al modelo si no es lo que se muestra (una variante de «Repetir»); sin él,
+   * el mensaje pierde el que tenía. Devuelve el texto con que queda a la vista,
+   * o `null` si el mensaje no existe o no es del usuario.
    */
-  rewindToUserMessage: (sessionId: string, messageId: string, text?: string) => string | null;
+  rewindToUserMessage: (
+    sessionId: string,
+    messageId: string,
+    text?: string,
+    requestText?: string,
+  ) => string | null;
   /**
    * Deshace un `rewindToUserMessage` que el backend rechazó (409
    * `session_ended`: la sesión que tenía esos turnos ya cerró): vuelve el hilo
@@ -304,6 +320,7 @@ type ChatActions = {
     previous: ChatUiMessage[],
     text: string,
     errorCode: string,
+    requestText?: string,
   ) => void;
   /**
    * Cambia el modo de los próximos mensajes de la conversación (`requestMode`):
@@ -394,9 +411,17 @@ export function createChatStore(storage: StateStorage) {
           return id;
         },
 
-        appendUserMessage: (sessionId, text) => {
+        appendUserMessage: (sessionId, text, requestText) => {
           const id = newId();
-          set((s) => appendMessage(s, sessionId, { id, role: "user", text, status: "sending" }));
+          set((s) =>
+            appendMessage(s, sessionId, {
+              id,
+              role: "user",
+              text,
+              status: "sending",
+              ...(requestText !== undefined ? { requestText } : {}),
+            }),
+          );
           return id;
         },
 
@@ -719,7 +744,7 @@ export function createChatStore(storage: StateStorage) {
             };
           }),
 
-        rewindToUserMessage: (sessionId, messageId, text) => {
+        rewindToUserMessage: (sessionId, messageId, text, requestText) => {
           let kept: string | null = null;
           set((s) => {
             const list = s.messages[sessionId];
@@ -733,6 +758,7 @@ export function createChatStore(storage: StateStorage) {
               text: kept,
               status: "sending",
               at: Date.now(),
+              ...(requestText !== undefined ? { requestText } : {}),
             };
             const session = s.sessions[sessionId];
             return {
@@ -752,7 +778,7 @@ export function createChatStore(storage: StateStorage) {
             return { sessions: { ...s.sessions, [sessionId]: { ...session, requestMode: mode } } };
           }),
 
-        undoRewind: (sessionId, previous, text, errorCode) =>
+        undoRewind: (sessionId, previous, text, errorCode, requestText) =>
           set((s) => {
             if (!s.sessions[sessionId]) return s;
             const failed: ChatUiMessage = {
@@ -762,6 +788,7 @@ export function createChatStore(storage: StateStorage) {
               status: "error",
               errorCode,
               at: Date.now(),
+              ...(requestText !== undefined ? { requestText } : {}),
             };
             return { messages: { ...s.messages, [sessionId]: [...previous, failed] } };
           }),
