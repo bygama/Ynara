@@ -33,6 +33,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # El ALTER toma un lock exclusivo de la tabla: si espera a una transacción larga, los
+    # turnos del chat se encolan detrás. Mejor que el deploy falle a los 5 s y se reintente.
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.add_column(
         "conversation_turns",
         sa.Column("actions", postgresql.JSONB(astext_type=sa.Text()), nullable=True),

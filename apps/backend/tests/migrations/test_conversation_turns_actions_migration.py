@@ -73,6 +73,15 @@ def test_upgrade_adds_actions() -> None:
         assert (_TABLE, column) in added
 
 
+def test_upgrade_sets_a_lock_timeout_before_the_alter() -> None:
+    """El ``upgrade`` arranca con ``SET LOCAL lock_timeout``: el deploy no encola turnos."""
+    tree = ast.parse(_MIGRATION.read_text(encoding="utf-8"))
+    upgrade = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "upgrade")
+    first = upgrade.body[0]
+    assert isinstance(first, ast.Expr) and isinstance(first.value, ast.Call)
+    assert ast.unparse(first.value) == "op.execute(\"SET LOCAL lock_timeout = '5s'\")"
+
+
 # ---------------------------------------------------------------------------
 # Integración (DB efímera dedicada)
 # ---------------------------------------------------------------------------
