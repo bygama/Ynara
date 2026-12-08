@@ -155,12 +155,14 @@ export function describeAction(action: Action): Said | null {
 /**
  * Lo que borra lo que hizo una acción, o `null` si no se puede deshacer: solo
  * lo creado por una tool que respondió con su `id` y hay un `DELETE` para él.
+ * Exige `created: true`: `create_event` y `reminder.set` son idempotentes y, si
+ * ya existía uno igual, devuelven ese; borrarlo sería borrar el de la persona.
  */
 export function undoPathOf(action: Action): string | null {
   const result = action.result;
   if ("error" in result && result.error != null) return null;
   const id = typeof result.id === "string" && result.id.length > 0 ? result.id : null;
-  if (id === null || result.status === "not_wired") return null;
+  if (id === null || result.status === "not_wired" || result.created !== true) return null;
   if (action.name === "calendar.create_event") return `/v1/events/${encodeURIComponent(id)}`;
   if (action.name === "reminder.set") return `/v1/reminders/${encodeURIComponent(id)}`;
   return null;

@@ -103,7 +103,9 @@ describe("MessageActions", () => {
   it("un recordatorio no promete avisar", () => {
     render(
       <MessageActions
-        actions={[action("reminder.set", { text: "Llamar al dentista" }, { id: "r1" })]}
+        actions={[
+          action("reminder.set", { text: "Llamar al dentista" }, { id: "r1", created: true }),
+        ]}
       />,
     );
     expect(screen.getByText("Recordatorio guardado: «Llamar al dentista».")).toBeInTheDocument();
@@ -181,17 +183,28 @@ describe("MessageActions — deshacer", () => {
   });
 
   it("se ofrece solo donde el backend sabe deshacer: un evento o un recordatorio creados", () => {
-    expect(undoPathOf(action("calendar.create_event", {}, { id: "e1" }))).toBe("/v1/events/e1");
-    expect(undoPathOf(action("reminder.set", {}, { id: "r1" }))).toBe("/v1/reminders/r1");
+    expect(undoPathOf(action("calendar.create_event", {}, { id: "e1", created: true }))).toBe(
+      "/v1/events/e1",
+    );
+    expect(undoPathOf(action("reminder.set", {}, { id: "r1", created: true }))).toBe(
+      "/v1/reminders/r1",
+    );
     // Sin `DELETE` en el backend, sin `id`, fallida o sin efecto: no.
     expect(undoPathOf(action("task.create_task", {}, { id: "t1" }))).toBeNull();
     expect(undoPathOf(action("memory.write", {}, { id: "m1" }))).toBeNull();
     expect(undoPathOf(action("calendar.create_event", {}, {}))).toBeNull();
+    // Ya existía uno igual (la tool es idempotente) o el backend no dice si lo creó.
+    expect(
+      undoPathOf(action("calendar.create_event", {}, { id: "e1", created: false })),
+    ).toBeNull();
+    expect(undoPathOf(action("reminder.set", {}, { id: "r1" }))).toBeNull();
     expect(
       undoPathOf(action("calendar.create_event", {}, { error: { code: "e", message: "m" } })),
     ).toBeNull();
     expect(
-      undoPathOf(action("calendar.create_event", {}, { id: "e1", status: "not_wired" })),
+      undoPathOf(
+        action("calendar.create_event", {}, { id: "e1", created: true, status: "not_wired" }),
+      ),
     ).toBeNull();
   });
 
@@ -199,7 +212,7 @@ describe("MessageActions — deshacer", () => {
     const fetchImpl = stubFetch(204);
     render(
       <MessageActions
-        actions={[action("calendar.create_event", { title: "Café" }, { id: "e1" })]}
+        actions={[action("calendar.create_event", { title: "Café" }, { id: "e1", created: true })]}
       />,
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "Deshacer" }));
@@ -215,7 +228,11 @@ describe("MessageActions — deshacer", () => {
   it("si el borrado falla, lo dice y deja reintentar", async () => {
     const fetchImpl = stubFetch(500);
     const user = userEvent.setup();
-    render(<MessageActions actions={[action("reminder.set", { text: "Llamar" }, { id: "r1" })]} />);
+    render(
+      <MessageActions
+        actions={[action("reminder.set", { text: "Llamar" }, { id: "r1", created: true })]}
+      />,
+    );
     await user.click(screen.getByRole("button", { name: "Deshacer" }));
     const retry = await screen.findByRole("button", { name: "No se pudo deshacer. Reintentar" });
     fetchImpl.mockImplementation(async () => new Response(null, { status: 204 }));
