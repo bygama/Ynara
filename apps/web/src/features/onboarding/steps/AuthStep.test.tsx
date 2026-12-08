@@ -6,6 +6,7 @@ import {
   GOOGLE_ACCOUNT_LINKED_COPY,
   GOOGLE_SIGN_IN_CONFLICT_COPY,
   GoogleSignInIncompleteError,
+  INVITE_ERROR_COPY,
   SIGNUP_LOGIN_FAILED_COPY,
   SignupLoginError,
 } from "@ynara/core/features/auth";
@@ -80,8 +81,7 @@ function expectLoginScreen() {
   expect(screen.getByRole("button", { name: "Iniciar sesión" })).toHaveAttribute("type", "submit");
 }
 
-async function fillAndSubmit() {
-  const user = userEvent.setup();
+async function fillAndSubmit(user = userEvent.setup()) {
   await user.type(screen.getByLabelText("Email"), "nueva@example.com");
   await user.type(screen.getByLabelText("Contraseña"), "supersecreta1");
   await user.type(screen.getByLabelText("Repetir contraseña"), "supersecreta1");
@@ -173,7 +173,7 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
   it("un 403 con detail en objeto muestra su mensaje sin romper el form", async () => {
     signUp.mockRejectedValue(
       new ApiError(403, {
-        detail: { code: "invite_required", message: "El registro pide un código." },
+        detail: { code: "otro_motivo", message: "El registro está cerrado." },
       }),
     );
     renderStep();
@@ -182,9 +182,44 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
 
     await waitFor(() =>
       expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(
-        "El registro pide un código.",
+        "El registro está cerrado.",
       ),
     );
+  });
+
+  it("si el registro pide invitación, abre el campo del código con el aviso y el foco", async () => {
+    signUp.mockRejectedValue(
+      new ApiError(403, {
+        detail: { code: "invite_required", message: "El registro pide un código." },
+      }),
+    );
+    renderStep();
+    expect(screen.queryByLabelText("Código de invitación")).not.toBeInTheDocument();
+
+    await fillAndSubmit();
+
+    const code = await screen.findByLabelText("Código de invitación");
+    await waitFor(() =>
+      expect(code).toHaveAccessibleDescription(INVITE_ERROR_COPY.invite_required),
+    );
+    expect(code).toHaveFocus();
+  });
+
+  it("manda el código de invitación cuando se escribe", async () => {
+    signUp.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderStep();
+
+    await user.click(screen.getByRole("button", { name: "Tengo un código de invitación" }));
+    await user.type(screen.getByLabelText("Código de invitación"), "  YNARA-BETA ");
+    await fillAndSubmit(user);
+
+    await waitFor(() => expect(signUp).toHaveBeenCalledTimes(1));
+    expect(signUp.mock.calls[0]?.[0]).toEqual({
+      email: "nueva@example.com",
+      password: "supersecreta1",
+      inviteCode: "YNARA-BETA",
+    });
   });
 
   it("el 409 de email duplicado va a la contraseña", async () => {
