@@ -47,7 +47,7 @@ export function SettingsRow({
         </div>
       )}
       <div className="min-w-0 flex-1">
-        <p className="text-body font-medium text-[var(--color-ink)]">{title}</p>
+        <p className="text-body text-[var(--color-ink)]">{title}</p>
         {sub && <p className="text-body-sm mt-0.5 text-[var(--color-ink-soft)]">{sub}</p>}
       </div>
       {action && <div className="flex-shrink-0">{action}</div>}

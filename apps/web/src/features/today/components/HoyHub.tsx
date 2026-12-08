@@ -51,7 +51,7 @@ export function HoyHub() {
             {showBadge ? (
               <span
                 aria-hidden
-                className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-[var(--color-on-dark)]"
+                className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold text-[var(--color-on-dark)]"
                 style={{ backgroundColor: "var(--mode-memoria-fill)" }}
               >
                 {avisosPending}

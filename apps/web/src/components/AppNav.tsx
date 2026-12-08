@@ -42,10 +42,10 @@ export function MobileTabBar() {
                 )}
               >
                 <Icon name={item.icon} size={24} strokeWidth={active ? 2.6 : 2.2} />
-                {/* Queda el tamaño y el peso que tenía (12 px, 500), ya sin mayúsculas.
-                    DESIGN.md §3 pide 11 px y solo pesos 400 y 600 para las pestañas:
-                    eso acá no se tocó. */}
-                <span className="text-xs font-medium">{item.label}</span>
+                {/* 12 px en 400, ya sin mayúsculas: la marca usa solo 400 y 600, y
+                    la pestaña activa no cambia de peso (no corre el ancho).
+                    DESIGN.md §3 pide 11 px: el tamaño acá no se tocó. */}
+                <span className="text-xs">{item.label}</span>
               </Link>
             </li>
           );

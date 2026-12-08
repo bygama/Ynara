@@ -330,6 +330,16 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* La marca usa dos pesos, 400 y 600: lo destacado (el «**negrita**» de una
+   respuesta) va en 600, no en el `bolder` del navegador (700), que no se
+   descarga y se sintetizaría. En la capa base: una utility le sigue ganando. */
+@layer base {
+  b,
+  strong {
+    font-weight: 600;
+  }
+}
+
 /* ============================================================
  * Tipografía utilities (Tailwind no genera estas escalas custom).
  * ============================================================ */
