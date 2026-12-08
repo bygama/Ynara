@@ -5,6 +5,7 @@ import { Fragment, useRef, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { useLocalDay } from "@/hooks/useLocalDay";
 import { dayBreaks, dayLabel } from "../dayDivider";
+import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage } from "../store";
 import { useChatAutoScroll } from "../useChatAutoScroll";
 import { LONG_WAIT_SECONDS } from "../useRetryCountdown";
@@ -46,8 +47,11 @@ type Props = {
    * deshabilitan, porque un envío en el medio haría perder la toma.
    */
   sendDisabled?: boolean;
-  /** Repetir la última respuesta: la misma pregunta otra vez, en el mismo modo. */
-  onRegenerate?: () => void;
+  /**
+   * Repetir la última respuesta: la misma pregunta otra vez, en el mismo modo;
+   * con una variante, «Más corta» o «Más detallada».
+   */
+  onRegenerate?: (variant?: RepeatVariant) => void;
   /** Pedirle a Ynara que siga la última respuesta, cortada por largo o detenida. */
   onContinue?: () => void;
   /** Mandar de nuevo una pregunta editada, descartando lo que vino después. */

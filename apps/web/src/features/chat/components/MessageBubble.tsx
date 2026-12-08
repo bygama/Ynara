@@ -10,6 +10,7 @@ import { type ClipboardEvent, useEffect } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import { useShowReasoningStore } from "@/stores/showReasoning";
+import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage, TurnActivity } from "../store";
 import { useTurnPace } from "../useTurnPace";
 import { AnswerFooter } from "./AnswerFooter";
@@ -60,8 +61,8 @@ type Props = {
    * pregunta (en táctil, sus acciones se ven siempre).
    */
   latest?: boolean;
-  /** Repetir esta respuesta (solo la última, cerrada entera). */
-  onRegenerate?: (() => void) | undefined;
+  /** Repetir esta respuesta (solo la última, cerrada entera), tal cual o con una variante. */
+  onRegenerate?: ((variant?: RepeatVariant) => void) | undefined;
   /** Seguir esta respuesta, cortada por largo (solo la última). */
   onContinue?: (() => void) | undefined;
   /** Editar y volver a mandar esta pregunta. */
