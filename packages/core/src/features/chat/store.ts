@@ -1,6 +1,7 @@
 import {
   type Action,
   AUTO_MODE,
+  CHAT_STOPPED_CODE,
   type ChatRequestMode,
   type ChatResponse,
   type Mode,
@@ -87,6 +88,18 @@ export type ChatUiMessage = {
    * al llegar a cero. Ausente si el fallo no trajo plazo.
    */
   retryAt?: number;
+  /**
+   * Una pregunta detenida antes de que llegara la respuesta, con el pedido ya
+   * aceptado por el backend: el turno sigue allá y se guarda (`_chat_stream.py`,
+   * decisión 3). Mandarla de nuevo tiene que reemplazarlo (`drop_last_turns: 1`)
+   * en vez de duplicarlo.
+   */
+  replaceOnResend?: true;
+  /**
+   * Una respuesta que se cortó porque la persona se fue de la pantalla (no la
+   * detuvo): el backend la termina igual. Va con `status: "canceled"`.
+   */
+  leftScreen?: true;
 };
 
 /**
@@ -236,15 +249,17 @@ type ChatActions = {
    * `failAssistantStream`, para no dejar una burbuja vacía y muda).
    * `streamStatus:"idle"`.
    *
-   * Con `returnQuestion`, una pregunta detenida antes de que llegara nada (ni
-   * texto, ni razonamiento, ni una tool) también sale del hilo y se devuelve su
-   * texto, para que vuelva al campo de escritura. Si no, devuelve `null`.
+   * Sin texto, la pregunta del turno queda en el hilo como detenida (error
+   * `stopped`, para mandarla de nuevo), no huérfana. `saved`: el backend ya
+   * aceptó el pedido, así que guarda el turno igual; la pregunta queda con
+   * `replaceOnResend`. `left`: se cortó porque la persona se fue de la
+   * pantalla; el parcial queda con `leftScreen`.
    */
   cancelAssistantStream: (
     sessionId: string,
     assistantId: string,
-    opts?: { returnQuestion?: boolean },
-  ) => string | null;
+    opts?: { saved?: boolean; left?: boolean },
+  ) => void;
   /**
    * Vuelve a preguntar desde un mensaje del usuario: descarta todo lo que vino
    * después, le cambia el texto si se pasa `text` (editar) y lo deja en
@@ -621,8 +636,7 @@ export function createChatStore(storage: StateStorage) {
             };
           }),
 
-        cancelAssistantStream: (sessionId, assistantId, opts) => {
-          let returned: string | null = null;
+        cancelAssistantStream: (sessionId, assistantId, opts) =>
           set((s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
@@ -632,24 +646,32 @@ export function createChatStore(storage: StateStorage) {
             // Con parcial: lo conservamos marcado "canceled". Sin ningún token:
             // descartamos el placeholder vacío (si no, queda una burbuja vacía y
             // muda en la conversación). Mismo criterio que failAssistantStream.
-            let next = hasPartial
+            // Sin parcial, la pregunta del turno (justo antes del placeholder)
+            // queda detenida, para mandarla de nuevo.
+            const questionId = hasPartial ? undefined : list[assistantIdx - 1]?.id;
+            const next = hasPartial
               ? list.map((m) =>
-                  m.id === assistantId ? { ...withoutActivity(m), status: "canceled" as const } : m,
+                  m.id === assistantId
+                    ? {
+                        ...withoutActivity(m),
+                        status: "canceled" as const,
+                        ...(opts?.left ? { leftScreen: true as const } : {}),
+                      }
+                    : m,
                 )
-              : list.filter((m) => m.id !== assistantId);
-            // Detenida antes de que llegara nada: la pregunta del turno (la que
-            // está justo antes del placeholder) vuelve al campo en vez de quedar
-            // huérfana en el hilo.
-            const question = assistantIdx > 0 ? list[assistantIdx - 1] : undefined;
-            if (
-              opts?.returnQuestion &&
-              assistant &&
-              nothingArrived(assistant) &&
-              question?.role === "user"
-            ) {
-              next = next.filter((m) => m.id !== question.id);
-              returned = question.text;
-            }
+              : list
+                  .filter((m) => m.id !== assistantId)
+                  .map((m) =>
+                    m.id === questionId && m.role === "user"
+                      ? {
+                          ...m,
+                          status: "error" as const,
+                          errorCode: CHAT_STOPPED_CODE,
+                          retryAt: undefined,
+                          ...(opts?.saved ? { replaceOnResend: true as const } : {}),
+                        }
+                      : m,
+                  );
             const session = s.sessions[sessionId];
             return {
               messages: { ...s.messages, [sessionId]: next },
@@ -658,9 +680,7 @@ export function createChatStore(storage: StateStorage) {
                 : s.sessions,
               streamStatus: "idle",
             };
-          });
-          return returned;
-        },
+          }),
 
         rewindToUserMessage: (sessionId, messageId, text) => {
           let kept: string | null = null;
@@ -781,19 +801,6 @@ function afterStep(current: TurnActivity | undefined, step: StreamStep): TurnAct
   if (step.status === "running") return { kind: "step", tool: step.tool, at: Date.now() };
   if (current?.kind !== "step" || current.tool !== step.tool) return current;
   return step.status === "done" ? { ...current, done: true } : { kind: "thinking" };
-}
-
-/**
- * No llegó nada del turno: ni texto, ni razonamiento, ni una tool (una que
- * corrió deja la cabecera en `step`, y una que falló no hizo nada).
- */
-function nothingArrived(assistant: ChatUiMessage): boolean {
-  return (
-    assistant.status === "streaming" &&
-    assistant.text === "" &&
-    (assistant.reasoning ?? "") === "" &&
-    (assistant.activity === undefined || assistant.activity.kind === "thinking")
-  );
 }
 
 /** El mensaje sin lo que hacía Ynara: el stream ya cerró. */
