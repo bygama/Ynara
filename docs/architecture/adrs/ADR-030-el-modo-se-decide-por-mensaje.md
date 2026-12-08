@@ -2,13 +2,14 @@
 
 ## Estado
 
-Aceptado — **enmendado por [ADR-035](./ADR-035-modo-automatico-por-pedido.md)** (D2, D4, D7 y D8)
+Aceptado — **enmendado por [ADR-035](./ADR-035-modo-automatico-por-pedido.md)** (D2, D4 y D7)
 
 > - **D2:** con `mode: "auto"`, lo que propone el clasificador se aplica tal cual,
 >   Bienestar incluido; no hay sugerencias.
 > - **D4:** el modo que respondió viaja en el evento `done`.
-> - **D7:** con `auto`, una crisis va a Bienestar.
-> - **D8:** el interruptor es el `auto` del pedido, no una opción de configuración.
+> - **D7:** con `auto`, una crisis va a Bienestar, también con el clasificador apagado.
+>
+> D8 sigue: el clasificador va detrás de `MODE_CLASSIFIER_ENABLED`, apagada por defecto.
 
 <!-- Aprobado por `MateoGs013` (CODEOWNER) el 2026-11-29 («Aceptalo e implementalo»). -->
 

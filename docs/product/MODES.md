@@ -100,7 +100,10 @@ Ejemplos:
   una llamada corta al alias `conversacional`, con el modo anterior como pista. Una
   señal de crisis va a Bienestar sin pasar por el modelo. Si el clasificador falla,
   sigue el modo anterior o, si no hay, Vida. La respuesta dice qué modo respondió, y
-  un cambio de modo abre otra conversación.
+  un cambio de modo abre otra conversación. El clasificador está apagado por defecto
+  (`MODE_CLASSIFIER_ENABLED`) hasta medirlo: apagado, `auto` sigue el modo anterior o
+  Vida, una crisis igual va a Bienestar, y `GET /v1/modes` dice si la web puede ofrecer
+  «Automático».
 - El usuario puede cambiar de modo explícitamente desde la UI.
 - Los modos sin la agenda (Estudio, Bienestar, Vida y Memoria) derivan
   a Productividad por nombre: si el usuario pide agendar o anotar algo,

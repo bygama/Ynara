@@ -46,12 +46,12 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 027 | Web en Vercel + backend/GPU en la PC por Tailscale Funnel, con toggle de IA | Reemplazado por ADR-028 |
 | 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno) |
 | 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
-| 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado — enmendado por ADR-035 (D2, D4, D7 y D8, el modo automático) |
+| 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado — enmendado por ADR-035 (D2, D4 y D7, el modo automático) |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado |
 | 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado — enmendado por ADR-034 (D4, el código llega por mail) |
 | 033 | Backend y web en el VPS con Coolify, y Postgres propio en vez de Supabase | Propuesto |
 | 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Aceptado |
-| 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4, D7 y D8 de ADR-030) | Propuesto |
+| 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4 y D7 de ADR-030; el clasificador sigue apagado por defecto) | Propuesto |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
