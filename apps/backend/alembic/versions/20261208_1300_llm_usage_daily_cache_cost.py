@@ -55,6 +55,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
     for column in reversed(_COLUMNS):
         op.drop_constraint(op.f(f"ck_{_TABLE}_{column}_non_negative"), _TABLE, type_="check")
         op.drop_column(_TABLE, column)
