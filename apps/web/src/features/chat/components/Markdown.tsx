@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import remarkGfm from "remark-gfm";
 import { closeOpenMarkdown } from "../closeOpenMarkdown";
 
 /** La clase de una palabra que está entrando (`motion.css`). */
@@ -20,12 +21,19 @@ const ALLOWED_TAGS = [
   "h3",
   "h4",
   "hr",
+  "input",
   "li",
   "ol",
   "p",
   "pre",
   "span",
   "strong",
+  "table",
+  "tbody",
+  "td",
+  "th",
+  "thead",
+  "tr",
   "ul",
 ];
 
@@ -34,7 +42,8 @@ const ALLOWED_TAGS = [
  * enriquecido y enlaces HTTP(S)/mailto que emite el asistente, excluyendo
  * elementos embebidos o multimedia (`img`, `iframe`, `svg`, etc.). El `span`
  * solo pasa con la clase de la palabra que entra (`ynara-word`), la única que
- * agrega el revelado.
+ * agrega el revelado. De GFM pasan las tablas (con su alineación), el tachado y
+ * las casillas de las listas de tareas, siempre deshabilitadas.
  */
 export const CHAT_MARKDOWN_SCHEMA = {
   ...defaultSchema,
@@ -43,6 +52,9 @@ export const CHAT_MARKDOWN_SCHEMA = {
     a: ["href"],
     code: ["className"],
     span: [["className", WORD_CLASS]],
+    th: ["align"],
+    td: ["align"],
+    input: [["type", "checkbox"], ["disabled", true], "checked"],
   },
   protocols: {
     href: ["http", "https", "mailto"],
@@ -125,7 +137,10 @@ export function Markdown({ children, shown, settled }: Props) {
   // Las palabras guardan sus spans mientras el texto sigue llegando, así una
   // pausa no las vuelve a envolver; se desenvuelven una vez, al estar entero.
   const words = from < visible.length || (shown !== undefined && shown < children.length);
-  const remarkPlugins = useMemo(() => (words ? [withWords(from)] : []), [words, from]);
+  const remarkPlugins = useMemo(
+    () => (words ? [remarkGfm, withWords(from)] : [remarkGfm]),
+    [words, from],
+  );
   return (
     <div className="chat-markdown flex flex-col gap-2">
       <ReactMarkdown
@@ -158,7 +173,36 @@ export function Markdown({ children, shown, settled }: Props) {
               {items}
             </ol>
           ),
-          li: ({ children: content }) => <li className="pl-1">{content}</li>,
+          // Un ítem de una lista de tareas lleva su casilla en lugar de la viñeta.
+          li: ({ children: content }) => (
+            <li className="pl-1 [&:has(>input)]:-ml-5 [&:has(>input)]:list-none [&>input]:mr-2 [&>input]:accent-[var(--color-accent)]">
+              {content}
+            </li>
+          ),
+          // Una tabla ancha scrollea sola, sin ensanchar la respuesta.
+          table: ({ children: rows }) => (
+            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--color-border)]">
+              <table className="w-full border-collapse text-left text-body-sm tabular-nums">
+                {rows}
+              </table>
+            </div>
+          ),
+          th: ({ children: cell, style }) => (
+            <th
+              style={style}
+              className="border-b border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-2 font-medium text-[var(--color-ink)]"
+            >
+              {cell}
+            </th>
+          ),
+          td: ({ children: cell, style }) => (
+            <td
+              style={style}
+              className="border-b border-[var(--color-border)] px-3 py-2 align-top [tr:last-child>&]:border-b-0"
+            >
+              {cell}
+            </td>
+          ),
           code: ({ children: codeChildren, className }) => (
             <code
               className={
