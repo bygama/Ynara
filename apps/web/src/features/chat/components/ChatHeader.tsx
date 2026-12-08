@@ -11,9 +11,11 @@ import { YnaraOrb } from "@/components/ui/YnaraOrb";
 import { useChatStore } from "../store";
 
 /**
- * Header de la conversación (mockup): volver + **presencia de Ynara** (orbe
- * teñido por el modo + "Ynara") y, a la derecha, el `ModeChip` que abre el
- * `ModeSheet` compartido. Elegir un modo fija el modo activo global; como una
+ * Header de la conversación: la **presencia de Ynara** (orbe teñido por el
+ * modo, y «Ynara» en el celular) y, a la derecha, el `ModeChip` que abre el
+ * `ModeSheet` compartido. Sin flecha de volver: en escritorio la barra lateral
+ * y en el celular la barra inferior (Chat, Hoy) ya llevan a donde volvería.
+ * Elegir un modo fija el modo activo global; como una
  * sesión = un modo, si el modo elegido difiere del de esta conversación se
  * arranca una conversación nueva en él (la actual queda guardada).
  *
@@ -50,18 +52,11 @@ export function ChatHeader({
     // Sin filete: la cabecera se separa del hilo con aire. A todo el ancho, con
     // el contenido en la columna del chat (`--col-chat`).
     <header className="shrink-0 px-4 py-2">
-      <div className="mx-auto flex w-full max-w-[var(--col-chat)] items-center gap-2">
-        <button
-          type="button"
-          onClick={() => router.push("/hoy")}
-          aria-label="Volver al inicio"
-          className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-pill)] text-[var(--color-ink-soft)] hover:bg-[var(--color-bg-soft)] hover:text-[var(--color-ink)]"
-        >
-          <Icon name="atras" size={20} />
-        </button>
+      <div className="mx-auto flex min-h-11 w-full max-w-[var(--col-chat)] items-center gap-2">
         <YnaraOrb size={34} modeId={mode} paused={busy} glow="halo" />
+        {/* En escritorio el nombre ya está en la barra lateral. */}
         <span
-          className="text-body font-semibold text-[var(--color-ink)]"
+          className="text-body font-semibold text-[var(--color-ink)] lg:hidden"
           style={{ fontFamily: "var(--font-display), 'Space Grotesk', system-ui, sans-serif" }}
         >
           Ynara
