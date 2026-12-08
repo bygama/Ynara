@@ -19,7 +19,7 @@ Verifican:
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from app.enums import Mode
@@ -477,6 +477,50 @@ class TestAgentCreateEvent:
 
         assert result["error"]["code"] == "invalid_arguments"  # type: ignore[index]
         assert "secreto-del-usuario" not in result["error"]["message"]  # type: ignore[index]
+
+
+class TestNaiveDatetimeInUserZone:
+    """Una fecha sin offset es hora local del usuario (``tz``), no UTC ni la del servidor."""
+
+    async def test_naive_start_at_takes_the_user_zone(self) -> None:
+        store = FakeCalendarStore()
+        tool = AgentCreateEventTool(store, tz="America/Argentina/Buenos_Aires")  # type: ignore[arg-type]
+
+        result = await tool.execute({"title": "Tomar agua", "start_at": "2026-12-09T10:00:00"})
+
+        assert "error" not in result
+        start_at = store.create_calls[0].start_at
+        assert start_at.utcoffset() is not None
+        # 10:00 en Argentina son las 13:00 UTC.
+        assert start_at == datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
+
+    async def test_start_at_with_offset_is_kept(self) -> None:
+        store = FakeCalendarStore()
+        tool = AgentCreateEventTool(store, tz="Europe/Madrid")  # type: ignore[arg-type]
+
+        await tool.execute({"title": "Reunión", "start_at": _VALID_START})
+
+        assert store.create_calls[0].start_at == datetime.fromisoformat(_VALID_START)
+
+    async def test_naive_window_takes_the_user_zone(self) -> None:
+        store = FakeCalendarStore()
+        tool = AgentListEventsTool(store, tz="America/Argentina/Buenos_Aires")  # type: ignore[arg-type]
+
+        await tool.execute({"from_dt": "2026-12-09T00:00:00", "to_dt": "2026-12-10T00:00:00"})
+
+        call = store.list_calls[0]
+        assert call["from_dt"] == datetime(2026, 12, 9, 3, 0, tzinfo=UTC)
+        assert call["to_dt"] == datetime(2026, 12, 10, 3, 0, tzinfo=UTC)
+
+    async def test_registry_passes_the_zone_to_its_tools(self) -> None:
+        store = FakeCalendarStore()
+        reg = calendar_registry(store, tz="America/Argentina/Buenos_Aires")  # type: ignore[arg-type]
+
+        await reg.execute(
+            "calendar.create_event", {"title": "Tomar agua", "start_at": "2026-12-09T10:00:00"}
+        )
+
+        assert store.create_calls[0].start_at == datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
 
 
 # ---------------------------------------------------------------------------

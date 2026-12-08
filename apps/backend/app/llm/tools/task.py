@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.constants import APP_TIMEZONE
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
@@ -43,6 +44,7 @@ from app.llm.tools.base import (
     not_wired_result,
     tool_error,
     tool_schema,
+    tz_context,
 )
 from app.schemas.task import TaskCreate
 from app.services.tasks import TaskStore
@@ -218,8 +220,10 @@ class AgentCreateTaskTool:
         "scheduled_at, no en el título."
     )
 
-    def __init__(self, store: TaskStore) -> None:
+    def __init__(self, store: TaskStore, *, tz: str = APP_TIMEZONE) -> None:
         self._store = store
+        # Huso del usuario: una fecha sin offset de los args es hora local suya.
+        self._tz = tz
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -227,7 +231,7 @@ class AgentCreateTaskTool:
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
         try:
-            validated = _AgentCreateTaskArgs.model_validate(arguments)
+            validated = _AgentCreateTaskArgs.model_validate(arguments, context=tz_context(self._tz))
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
@@ -272,7 +276,7 @@ class AgentListTasksTool:
         return {"tasks": tasks}
 
 
-def task_registry(store: TaskStore) -> ToolRegistry:
+def task_registry(store: TaskStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
     """Registry con las 2 task tools REALES ligadas a ``store`` (Fase D1).
 
     Espejo de ``calendar_registry(store)`` / ``memory_registry(store)``: NO toca
@@ -289,7 +293,7 @@ def task_registry(store: TaskStore) -> ToolRegistry:
 
     return ToolRegistry(
         [
-            AgentCreateTaskTool(store),
+            AgentCreateTaskTool(store, tz=tz),
             AgentListTasksTool(store),
         ]
     )

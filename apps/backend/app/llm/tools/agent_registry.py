@@ -43,6 +43,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import APP_TIMEZONE
+
 # Imports perezosos en runtime (ver los wrappers de abajo). Todos los símbolos del layer de
 # dominio (``CalendarEventStore`` / ``TaskStore``) y del propio ``llm.tools``
 # (``ToolRegistry``) se importan DENTRO de las funciones, no a nivel de módulo:
@@ -61,7 +63,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 if TYPE_CHECKING:
     from app.llm.tools.registry import ToolRegistry
 
-# Mapping ``namespace -> builder(session, user_id) -> ToolRegistry`` de las tools de
+# Mapping ``namespace -> builder(session, user_id, tz) -> ToolRegistry`` de las tools de
 # agente accionables (con efecto real). Las dos funciones de abajo construyen SOLO los
 # registries de los namespaces que el modo habilita (la intersección con
 # ``mode_cfg.tools_enabled``) y los combinan en uno. Diseño escalable: agregar una tool
@@ -74,14 +76,15 @@ if TYPE_CHECKING:
 # los stubs del ``default_registry()``, así que un import top-level de ``ToolRegistry``
 # acá arriesga un ciclo. Las builders del mapping devuelven ``ToolRegistry`` (lo
 # construyen ``calendar_registry`` / ``task_registry`` con su propio import diferido).
-_AGENT_TOOL_BUILDERS: dict[str, Callable[[AsyncSession, UUID], ToolRegistry]] = {
-    "calendar": lambda session, user_id: _calendar_registry(session, user_id),
-    "task": lambda session, user_id: _task_registry(session, user_id),
-    "reminder": lambda session, user_id: _reminder_registry(session, user_id),
+# ``tz`` es el huso IANA del usuario: una fecha sin offset en los args es hora local suya.
+_AGENT_TOOL_BUILDERS: dict[str, Callable[[AsyncSession, UUID, str], ToolRegistry]] = {
+    "calendar": lambda session, user_id, tz: _calendar_registry(session, user_id, tz),
+    "task": lambda session, user_id, tz: _task_registry(session, user_id, tz),
+    "reminder": lambda session, user_id, tz: _reminder_registry(session, user_id, tz),
 }
 
 
-def _calendar_registry(session: AsyncSession, user_id: UUID) -> ToolRegistry:
+def _calendar_registry(session: AsyncSession, user_id: UUID, tz: str) -> ToolRegistry:
     """Construye el calendar registry difiriendo los imports del store + registry (evita ciclo).
 
     ``CalendarEventStore`` y ``calendar_registry`` se importan acá adentro (no a nivel de
@@ -91,10 +94,10 @@ def _calendar_registry(session: AsyncSession, user_id: UUID) -> ToolRegistry:
     from app.llm.tools.calendar import calendar_registry
     from app.services.calendar import CalendarEventStore
 
-    return calendar_registry(CalendarEventStore(session, user_id))
+    return calendar_registry(CalendarEventStore(session, user_id), tz=tz)
 
 
-def _task_registry(session: AsyncSession, user_id: UUID) -> ToolRegistry:
+def _task_registry(session: AsyncSession, user_id: UUID, tz: str) -> ToolRegistry:
     """Construye el task registry difiriendo los imports del store + registry (evita ciclo).
 
     ``TaskStore`` y ``task_registry`` se importan acá adentro (no a nivel de módulo): así el
@@ -104,10 +107,10 @@ def _task_registry(session: AsyncSession, user_id: UUID) -> ToolRegistry:
     from app.llm.tools.task import task_registry
     from app.services.tasks import TaskStore
 
-    return task_registry(TaskStore(session, user_id))
+    return task_registry(TaskStore(session, user_id), tz=tz)
 
 
-def _reminder_registry(session: AsyncSession, user_id: UUID) -> ToolRegistry:
+def _reminder_registry(session: AsyncSession, user_id: UUID, tz: str) -> ToolRegistry:
     """Construye el reminder registry difiriendo los imports del store + registry (evita ciclo).
 
     ``ReminderStore`` y ``reminder_registry`` se importan acá adentro (no a nivel de módulo):
@@ -116,11 +119,15 @@ def _reminder_registry(session: AsyncSession, user_id: UUID) -> ToolRegistry:
     from app.llm.tools.reminder import reminder_registry
     from app.services.reminders import ReminderStore
 
-    return reminder_registry(ReminderStore(session, user_id))
+    return reminder_registry(ReminderStore(session, user_id), tz=tz)
 
 
 def _build_agent_registry(
-    session: AsyncSession, user_id: UUID, enabled_namespaces: list[str]
+    session: AsyncSession,
+    user_id: UUID,
+    enabled_namespaces: list[str],
+    *,
+    tz: str = APP_TIMEZONE,
 ) -> ToolRegistry:
     """Combina las tools de agente de los namespaces habilitados en UN ``ToolRegistry``.
 
@@ -140,13 +147,17 @@ def _build_agent_registry(
     enabled = set(enabled_namespaces)
     for namespace, builder in _AGENT_TOOL_BUILDERS.items():
         if namespace in enabled:
-            for tool in builder(session, user_id).tools():
+            for tool in builder(session, user_id, tz).tools():
                 combined.register(tool)
     return combined
 
 
 def build_chat_tool_registry(
-    session: AsyncSession, user_id: UUID, tools_enabled: list[str]
+    session: AsyncSession,
+    user_id: UUID,
+    tools_enabled: list[str],
+    *,
+    tz: str = APP_TIMEZONE,
 ) -> ToolRegistry:
     """Registry para el tool-loop SÍNCRONO del chat de producción (ADR-022).
 
@@ -171,4 +182,4 @@ def build_chat_tool_registry(
     """
     # Las tools de agente REALES de los namespaces habilitados (calendar/task/reminder).
     # ``_build_agent_registry`` ya devuelve un ``ToolRegistry`` (con su import diferido).
-    return _build_agent_registry(session, user_id, tools_enabled)
+    return _build_agent_registry(session, user_id, tools_enabled, tz=tz)

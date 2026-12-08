@@ -25,6 +25,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import APP_TIMEZONE
 from app.enums import Mode
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
@@ -251,6 +252,7 @@ def build_memory_context(
     embedder: EmbeddingClient,
     reranker: Reranker,
     mode_cfg: ModeConfig,
+    tz: str = APP_TIMEZONE,
 ) -> MemoryContext:
     """Instancia los stores y registries necesarios para el modo activo.
 
@@ -277,6 +279,7 @@ def build_memory_context(
         embedder: Cliente de embeddings para semantic/episodic.
         reranker: Cliente de reranking para semantic/episodic.
         mode_cfg: Config del modo activo (determina que layers y tools estan activos).
+        tz: Huso IANA del usuario; las tools de agente lo usan para una fecha sin offset.
 
     Returns:
         MemoryContext frozen con los stores y registries listos.
@@ -305,7 +308,7 @@ def build_memory_context(
         semantic_store=semantic_store,
         episodic_store=episodic_store,
         procedural_store=procedural_store,
-        _default_reg=build_chat_tool_registry(session, user_id, mode_cfg.tools_enabled),
+        _default_reg=build_chat_tool_registry(session, user_id, mode_cfg.tools_enabled, tz=tz),
         _memory_reg=mem_reg,
     )
 

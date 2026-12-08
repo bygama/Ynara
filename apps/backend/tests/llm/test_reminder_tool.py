@@ -17,7 +17,7 @@ Verifican:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from app.llm.tools.reminder import (
     AgentListRemindersTool,
@@ -146,6 +146,18 @@ class TestAgentSetReminder:
 # ---------------------------------------------------------------------------
 # reminder.list (real)
 # ---------------------------------------------------------------------------
+
+
+class TestNaiveWhenInUserZone:
+    async def test_naive_when_takes_the_user_zone(self) -> None:
+        store = FakeReminderStore()
+        tool = AgentSetReminderTool(store, tz="America/Argentina/Buenos_Aires")  # type: ignore[arg-type]
+
+        result = await tool.execute({"text": "Tomar agua", "when": "2026-12-09T10:00:00"})
+
+        assert "error" not in result
+        # 10:00 en Argentina son las 13:00 UTC.
+        assert store.create_calls[0].remind_at == datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
 
 
 class TestAgentListReminders:
