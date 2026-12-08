@@ -25,6 +25,7 @@ import { FEATURES } from "@/lib/features";
 import { qk } from "@/lib/queryKeys";
 import { clearWebSession } from "@/lib/session";
 import { applyA11yClasses, type TextSize, useA11yStore } from "@/stores/a11y";
+import { useShowReasoningStore } from "@/stores/showReasoning";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
 import { DeleteAccountRow } from "./DeleteAccountDialog";
@@ -85,6 +86,10 @@ export function TuView() {
   // Store de tema
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
+
+  // Ver el razonamiento de las respuestas del chat (solo display, no cambia el modelo).
+  const showReasoning = useShowReasoningStore((s) => s.enabled);
+  const setShowReasoning = useShowReasoningStore((s) => s.setEnabled);
 
   // Store de a11y
   const textSize = useA11yStore((s) => s.textSize);
@@ -397,12 +402,18 @@ export function TuView() {
 
         {/* ── Sección: Apariencia ── */}
         <SettingsGroup label="Apariencia">
-          <div data-hero-reveal className="pt-2">
+          <div data-hero-reveal className="flex flex-col gap-6 pt-2">
             <ChipGroup
               label="Tema"
               options={THEME_OPTIONS}
               value={theme}
               onChange={handleThemeChange}
+            />
+            <Toggle
+              label="Ver razonamiento"
+              hint="Cómo pensó cada respuesta del chat, plegado arriba de ella."
+              checked={showReasoning}
+              onChange={setShowReasoning}
             />
           </div>
         </SettingsGroup>
