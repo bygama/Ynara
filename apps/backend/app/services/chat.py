@@ -207,10 +207,11 @@ logger = logging.getLogger(__name__)
 # Tope defensivo de cuántos turnos previos se cargan como historial. ``route()`` además
 # recorta por presupuesto de tokens (``trim_history_to_budget``): este cap solo acota
 # cuánto se trae de la DB y se descifra por turno (una sesión muy larga no descifra cientos
-# de filas para que el router descarte casi todas). 40 mensajes = ~20 intercambios. La
-# ventana empieza en un múltiplo del bloque (``history_window_start``), no en los últimos
-# 40: así su comienzo no se corre en cada turno y el historial sigue en la caché (ADR-039).
-_HISTORY_MAX_MESSAGES = 40
+# de filas para que el router descarte casi todas). 100 mensajes = 50 intercambios, unos
+# 15.000 tokens con respuestas típicas: entra en la ventana de ``conversacional`` (32768).
+# La ventana empieza en un múltiplo del bloque (``history_window_start``), no en los últimos
+# 100: así su comienzo no se corre en cada turno y el historial sigue en la caché (ADR-039).
+_HISTORY_MAX_MESSAGES = 100
 
 # Mapeo de rol de turno persistido -> rol del ``ChatMessage`` que espera el modelo.
 _TURN_ROLE_TO_CHAT = {TurnRole.USER: "user", TurnRole.MODEL: "assistant"}

@@ -343,7 +343,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     y la vieja la cierra el cierre por inactividad. Con
     `drop_last_turns > 0`, una terminada da 409 `session_ended` en vez de abrir otra, y
     `mode: "auto"` con `session_id` no clasifica: sigue el modo de esa sesión.
-    - El tope es `CHAT_TEXT_MAX_LENGTH`, con el mismo valor en `app/schemas/chat.py` y en `packages/shared-schemas/src/chat.ts` (ADR-028 D9: no cambia). No sale de un modelo concreto: el presupuesto de contexto es por alias (`context_tokens` de `ynara.config.json[models]`) y el router recorta el historial para que entren el system, el mensaje y la reserva de la respuesta. 4000 caracteres (unos 1.333 tokens con la estimación `len // 3`) entran holgados en el alias más chico (`conversacional`, 8192).
+    - El tope es `CHAT_TEXT_MAX_LENGTH`, con el mismo valor en `app/schemas/chat.py` y en `packages/shared-schemas/src/chat.ts` (ADR-028 D9: no cambia). No sale de un modelo concreto: el presupuesto de contexto es por alias (`context_tokens` de `ynara.config.json[models]`) y el router recorta el historial para que entren el system, el mensaje y la reserva de la respuesta. 4000 caracteres (unos 1.333 tokens con la estimación `len // 3`) entran holgados en el alias más chico (`conversacional`, 32768).
   - Response: `{ text: string, actions: Action[], session_id: UUID, finish_reason: string | null, mode: Mode }`
     - `mode`: el modo que respondió el turno. Con un modo explícito es el pedido (en
       un turno de crisis sobre una sesión abierta en otro modo, el de la sesión); con
@@ -454,7 +454,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   con los segundos hasta la medianoche. En el stream es un 429 HTTP, no un evento
   `error`. Lee Postgres (`llm_usage_daily`), no Redis: **no** es fail-open. Cada llamada
   que respondió sin informar el uso se cobra el contexto más grande de los alias de
-  `ynara.config.json` (hoy 32768, `unknown_call_tokens()`; en plata, a precio de entrada
+  `ynara.config.json` (hoy 65536, `unknown_call_tokens()`; en plata, a precio de entrada
   sin caché), para que un proveedor sin
   `usage` no deje el tope abierto. Antes de leer el uso toma un lock consultivo de
   transacción por usuario (`pg_try_advisory_xact_lock`, con reintentos) que dura hasta

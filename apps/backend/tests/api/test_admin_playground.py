@@ -176,11 +176,11 @@ async def test_serving_real_backend_inventory(db_session: AsyncSession) -> None:
         assert by_alias["conversacional"]["role"] == "conversational"
         assert by_alias["conversacional"]["default_thinking"] is False
         assert by_alias["conversacional"]["writes_memory"] is False
-        assert by_alias["conversacional"]["context_tokens"] == 8192
+        assert by_alias["conversacional"]["context_tokens"] == 32768
         assert by_alias["agente"]["role"] == "agent"
         assert by_alias["agente"]["default_thinking"] is True
         assert by_alias["agente"]["writes_memory"] is True
-        assert by_alias["agente"]["context_tokens"] == 32768
+        assert by_alias["agente"]["context_tokens"] == 65536
         # Todos sanos: el Fake reporta healthy y sirve los dos alias.
         assert all(m["healthy"] for m in body["models"])
         # El inventario no lleva datos del serving local ni del proveedor.
