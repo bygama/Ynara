@@ -417,3 +417,23 @@ describe("MessageList — acciones del turno", () => {
     expect(screen.getByRole("button", { name: "Seguir" })).toBeDisabled();
   });
 });
+
+describe("MessageList — separadores de día", () => {
+  it("dice «Ayer» arriba de una charla de ayer y «Hoy» donde sigue hoy", () => {
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12);
+    const messages = [
+      msg({ id: "u1", role: "user", status: "done", text: "ayer", at: yesterday.getTime() }),
+      msg({ id: "a1", role: "assistant", status: "done", text: "dale", at: yesterday.getTime() }),
+      msg({ id: "u2", role: "user", status: "done", text: "hoy", at: now.getTime() }),
+    ];
+    render(<MessageList messages={messages} mode="vida" onRetry={noop} />);
+
+    const precedes = (label: string, text: string) =>
+      screen.getByText(label).compareDocumentPosition(screen.getByText(text)) &
+      Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(precedes("Ayer", "ayer")).toBeTruthy();
+    expect(precedes("Hoy", "hoy")).toBeTruthy();
+    expect(screen.getAllByText(/^(Ayer|Hoy)$/)).toHaveLength(2);
+  });
+});
