@@ -12,10 +12,10 @@ proveedor de IA lo traduce a su modelo concreto
 
 | Modo | Alias de modelo | Capas de memoria | Tools | Tono |
 |------|-----------------|------------------|-------|------|
-| Productividad | `agente` | semantic, episodic | calendar, reminder, memory | neutro-eficaz |
-| Estudio | `conversacional` | episodic, procedural | — | encouragement |
+| Productividad | `agente` | semantic, episodic, procedural | calendar, reminder, memory, task | neutro-eficaz |
+| Estudio | `conversacional` | semantic, episodic, procedural | — | encouragement |
 | Bienestar | `conversacional` | procedural, semantic | — | casual-empatico |
-| Vida | `conversacional` | procedural | — | casual-rioplatense |
+| Vida | `conversacional` | semantic, procedural | — | casual-rioplatense |
 | Memoria | `agente` | episodic, semantic, procedural | memory | neutro-eficaz |
 
 ## Productividad
@@ -24,7 +24,7 @@ proveedor de IA lo traduce a su modelo concreto
 
 - Alias de modelo: `agente`.
 - Lee y escribe memoria.
-- Tools: `calendar.*`, `reminder.*`, `memory.*`.
+- Tools: `calendar.*`, `reminder.*`, `memory.*`, `task.*`.
 - Tono: directo, eficaz, sin chamuyo. Confirma acciones tomadas.
 
 Ejemplos:
@@ -37,7 +37,7 @@ Ejemplos:
 > Para entender, no para hacer la tarea.
 
 - Alias de modelo: `conversacional`.
-- Lee memoria episódica + procedural. No escribe.
+- Lee memoria semántica + episódica + procedural. No escribe.
 - Sin tools — sesión cerrada de tutoría.
 - Tono: aliento + claridad. Explicaciones desde lo que el usuario ya
   sabe.
@@ -69,7 +69,7 @@ Reglas duras:
 > Charla cotidiana, recomendaciones livianas.
 
 - Alias de modelo: `conversacional`.
-- Lee memoria procedural. No escribe.
+- Lee memoria procedural + semántica. No escribe.
 - Sin tools: el alias `conversacional` solo lee memoria; las acciones
   (calendar incluido) las maneja el alias `agente` en Productividad
   ([ADR-028](../architecture/adrs/ADR-028-inferencia-por-api.md),
