@@ -341,9 +341,9 @@ describe("ChatComposer", () => {
       expect(onSend).not.toHaveBeenCalled();
     });
 
-    it("el switch de razonamiento vive dentro de la caja", () => {
+    it("la caja no lleva ajustes: «Ver razonamiento» vive en Tú", () => {
       render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" />);
-      expect(screen.getByRole("switch", { name: "Ver razonamiento" })).toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "Ver razonamiento" })).toBeNull();
     });
   });
 });

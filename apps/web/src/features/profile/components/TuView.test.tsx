@@ -119,6 +119,7 @@ vi.mock("@/lib/features", () => ({ FEATURES: flags }));
 import { ApiError } from "@ynara/core/api";
 // biome-ignore lint/style/useImportType: se usa en JSX
 import React from "react";
+import { useShowReasoningStore } from "@/stores/showReasoning";
 import { TuView } from "./TuView";
 
 // jsdom no implementa showModal/close: stubs mínimos para Sheet.
@@ -214,6 +215,17 @@ describe("TuView — smoke", () => {
     // ChipGroup de tema renderiza opciones como radio/button
     expect(screen.getByText(/claro/i)).toBeInTheDocument();
     expect(screen.getByText(/oscuro/i)).toBeInTheDocument();
+  });
+
+  it("«Ver razonamiento» vive en Apariencia y prende el del chat", () => {
+    useShowReasoningStore.getState().reset();
+    renderTuView();
+    const toggle = screen.getByRole("switch", { name: "Ver razonamiento" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(useShowReasoningStore.getState().enabled).toBe(true);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    useShowReasoningStore.getState().reset();
   });
 
   it("muestra el footer con el año y el tagline", () => {

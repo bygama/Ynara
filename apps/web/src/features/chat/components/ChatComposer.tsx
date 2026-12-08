@@ -17,7 +17,6 @@ import { quoteSummary, withQuote } from "../quote";
 import { useComposerDraft } from "../useComposerDraft";
 import { isVoiceTakeBusy, type VoiceState } from "../useVoice";
 import { DISC_BUTTON } from "./disc";
-import { ReasoningToggle } from "./ReasoningToggle";
 import { VoiceButton, voiceStatusText } from "./VoiceButton";
 
 /**
@@ -236,7 +235,6 @@ export function ChatComposer({
           className="block max-h-[calc(1.5rem*6+1rem)] w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-body text-[var(--color-ink)] placeholder:text-[var(--color-ink-soft)] aria-disabled:opacity-60"
         />
         <div className="flex items-center gap-2">
-          <ReasoningToggle />
           {showCounter ? (
             <p
               className={cn(
