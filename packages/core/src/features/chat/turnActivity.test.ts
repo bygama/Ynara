@@ -189,9 +189,11 @@ describe("el registro del turno", () => {
     const assistantId = store.getState().startAssistantStream(sessionId, userId);
     const s = store.getState();
 
-    now.mockReturnValue(1_800); // pensó 800 ms
+    now.mockReturnValue(1_500); // la espera hasta el primer evento no cuenta
+    s.appendReasoningDelta(sessionId, assistantId, "Veamos la agenda");
+    now.mockReturnValue(2_300); // razonó 800 ms
     s.appendStreamDelta(sessionId, assistantId, "Dale, lo agendo.");
-    now.mockReturnValue(3_000); // escribió 1,2 s: no cuenta
+    now.mockReturnValue(3_000); // escribió 700 ms: no cuenta
     s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
     now.mockReturnValue(3_400);
     s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "done" });
@@ -209,6 +211,21 @@ describe("el registro del turno", () => {
     const saved = messages[sessionId]?.find((m) => m.id === assistantId);
     expect(saved?.steps).toEqual(live?.steps);
     expect(saved?.workMs).toBe(1_400);
+    vi.restoreAllMocks();
+  });
+
+  it("una respuesta directa, por lenta que llegue, no suma trabajo", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const store = createChatStore(memoryStorage());
+    const sessionId = store.getState().createSession("vida");
+    const userId = store.getState().appendUserMessage(sessionId, "hola");
+    const assistantId = store.getState().startAssistantStream(sessionId, userId);
+    now.mockReturnValue(4_000); // tres segundos hasta el primer token
+    store.getState().appendStreamDelta(sessionId, assistantId, "¡Hola!");
+    store.getState().finishAssistantStream(sessionId, assistantId, { finishReason: "stop" });
+
+    const message = store.getState().messages[sessionId]?.find((m) => m.id === assistantId);
+    expect(message?.workMs).toBe(0);
     vi.restoreAllMocks();
   });
 });

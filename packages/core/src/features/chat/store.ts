@@ -512,8 +512,10 @@ export function createChatStore(storage: StateStorage) {
               reasoning: "",
               status: "streaming",
               activity: { kind: "thinking" },
+              // El trabajo se cuenta desde el primer razonamiento o la primera
+              // tool, no desde el envío: la espera de la red y del primer token
+              // no es pensar.
               workMs: 0,
-              workFrom: Date.now(),
               at: Date.now(),
             };
             const session = s.sessions[sessionId];
