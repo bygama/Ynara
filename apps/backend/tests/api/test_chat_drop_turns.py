@@ -1,0 +1,348 @@
+"""Tests de ``drop_last_turns``: regenerar y editar y reenviar en el chat.
+
+``integration``: tocan la DB de tests dedicada (el endpoint commitea). El modelo es un
+``FakeLlmClient``. Cubre regenerar (1), editar la k-ésima pregunta (k), un N mayor que
+el historial, N=0, que el modelo no ve lo reemplazado, que un turno degradado no borra
+nada, la crisis, los dos endpoints, la validación y que nunca toca una sesión ajena.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from unittest.mock import patch
+
+import httpx
+import pytest
+from httpx import ASGITransport
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
+from app.core.security import create_access_token
+from app.enums import TurnRole
+from app.llm.clients.embedding import FakeEmbeddingClient
+from app.llm.clients.fakes import FakeLlmClient
+from app.llm.clients.reranker import FakeReranker
+from app.llm.crisis import CRISIS_RESPONSE
+from app.llm.errors import degraded_response
+from app.llm.schemas import ChatMessage, CompletionResult
+from app.main import app
+from app.memory.conversation_turns import ConversationTurnStore
+from app.models.user import User
+from app.services.chat import without_last_exchanges
+
+_ENDPOINTS = ["/v1/chat", "/v1/chat/stream"]
+
+
+def _completion(answer: str) -> CompletionResult:
+    return CompletionResult(
+        text=answer,
+        finish_reason="stop",
+        prompt_tokens=10,
+        completion_tokens=5,
+        model_name="org/chat",
+        latency_ms=1.0,
+    )
+
+
+async def _seed_user(session: AsyncSession) -> User:
+    user = User()
+    session.add(user)
+    await session.flush()
+    await session.refresh(user)
+    return user
+
+
+async def _delete_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    await session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user_id)})
+    await session.commit()
+
+
+async def _post(
+    db_session: AsyncSession,
+    llm: FakeLlmClient,
+    endpoint: str,
+    user_id: uuid.UUID,
+    payload: dict[str, object],
+) -> httpx.Response:
+    async def _override_db() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_llm_client] = lambda: llm
+    app.dependency_overrides[get_embedder] = FakeEmbeddingClient
+    app.dependency_overrides[get_reranker] = FakeReranker
+    headers = {"Authorization": f"Bearer {create_access_token(str(user_id))}"}
+    try:
+        with patch("app.services.chat.consolidate_turn"):
+            async with httpx.AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                return await client.post(endpoint, json=payload, headers=headers)
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def _conversation(db_session: AsyncSession, user_id: uuid.UUID, exchanges: int) -> uuid.UUID:
+    """Una sesión de Vida con ``exchanges`` intercambios ``q1/r1``, ``q2/r2``, …"""
+    session_id: str | None = None
+    for i in range(1, exchanges + 1):
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+        llm.queue_result(_completion(f"r{i}"))
+        payload: dict[str, object] = {"text": f"q{i}", "mode": "vida"}
+        if session_id is not None:
+            payload["session_id"] = session_id
+        resp = await _post(db_session, llm, "/v1/chat", user_id, payload)
+        assert resp.status_code == 200
+        session_id = resp.json()["session_id"]
+    assert session_id is not None
+    return uuid.UUID(session_id)
+
+
+async def _contents(db_session: AsyncSession, user_id: uuid.UUID, sid: uuid.UUID) -> list[str]:
+    turns = await ConversationTurnStore(db_session, user_id).list_for_session(sid)
+    return [turn.content for turn in turns]
+
+
+def _turn_llm(answer: str) -> FakeLlmClient:
+    llm = FakeLlmClient(models=frozenset({"conversacional"}))
+    llm.queue_result(_completion(answer))
+    return llm
+
+
+def _seen_history(llm: FakeLlmClient) -> list[str]:
+    """Los mensajes user/assistant que vio el modelo (sin los system)."""
+    messages = llm.complete_calls[0]["messages"]
+    assert isinstance(messages, list)
+    return [m.content for m in messages if m.role in ("user", "assistant")]
+
+
+# ---------------------------------------------------------------------------
+# Unit: el recorte del historial en memoria
+# ---------------------------------------------------------------------------
+
+
+def _msgs(*pairs: str) -> list[ChatMessage]:
+    return [
+        ChatMessage(role="user" if i % 2 == 0 else "assistant", content=c)
+        for i, c in enumerate(pairs)
+    ]
+
+
+def test_without_last_exchanges() -> None:
+    history = _msgs("q1", "r1", "q2", "r2", "q3", "r3")
+
+    assert without_last_exchanges(history, 0) == history
+    assert [m.content for m in without_last_exchanges(history, 1)] == ["q1", "r1", "q2", "r2"]
+    assert [m.content for m in without_last_exchanges(history, 2)] == ["q1", "r1"]
+    assert without_last_exchanges(history, 3) == []
+    assert without_last_exchanges(history, 50) == []
+
+
+# ---------------------------------------------------------------------------
+# Integración
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_regenerate_replaces_the_last_exchange(
+    db_session: AsyncSession, endpoint: str
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 3)
+        llm = _turn_llm("r3 nueva")
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": "q3", "mode": "vida", "session_id": str(sid), "drop_last_turns": 1},
+        )
+
+        assert resp.status_code == 200
+        assert _seen_history(llm) == ["q1", "r1", "q2", "r2", "q3"]
+        assert await _contents(db_session, user.id, sid) == [
+            "q1",
+            "r1",
+            "q2",
+            "r2",
+            "q3",
+            "r3 nueva",
+        ]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_edit_kth_question_from_the_end_drops_k_exchanges(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 3)
+        llm = _turn_llm("r2 nueva")
+
+        resp = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "q2 editada", "mode": "vida", "session_id": str(sid), "drop_last_turns": 2},
+        )
+
+        assert resp.status_code == 200
+        assert _seen_history(llm) == ["q1", "r1", "q2 editada"]
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2 editada", "r2 nueva"]
+        seqs = [
+            t.seq for t in await ConversationTurnStore(db_session, user.id).list_for_session(sid)
+        ]
+        assert seqs == sorted(set(seqs))
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_more_than_the_history_drops_everything(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        llm = _turn_llm("de cero")
+
+        resp = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "otra cosa", "mode": "vida", "session_id": str(sid), "drop_last_turns": 50},
+        )
+
+        assert resp.status_code == 200
+        assert _seen_history(llm) == ["otra cosa"]
+        assert await _contents(db_session, user.id, sid) == ["otra cosa", "de cero"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("payload_extra", [{}, {"drop_last_turns": 0}])
+async def test_zero_or_absent_is_a_no_op(
+    db_session: AsyncSession, payload_extra: dict[str, object]
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+
+        resp = await _post(
+            db_session,
+            _turn_llm("r3"),
+            "/v1/chat",
+            user.id,
+            {"text": "q3", "mode": "vida", "session_id": str(sid), **payload_extra},
+        )
+
+        assert resp.status_code == 200
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2", "q3", "r3"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_a_degraded_turn_drops_nothing(db_session: AsyncSession) -> None:
+    """Reintentar un regenerar que degradó no se come otro intercambio."""
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+        llm.queue_result(degraded_response(text="pausada", model_name="conversacional"))
+
+        resp = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "q2", "mode": "vida", "session_id": str(sid), "drop_last_turns": 1},
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["finish_reason"] == "degraded"
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_crisis_turn_also_replaces(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+
+        resp = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {
+                "text": "no doy más, quiero matarme",
+                "mode": "vida",
+                "session_id": str(sid),
+                "drop_last_turns": 1,
+            },
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["text"] == CRISIS_RESPONSE
+        assert llm.complete_calls == []
+        contents = await _contents(db_session, user.id, sid)
+        assert contents[:2] == ["q1", "r1"]
+        assert contents[2:] == ["no doy más, quiero matarme", CRISIS_RESPONSE]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_never_touches_someone_elses_session(db_session: AsyncSession, endpoint: str) -> None:
+    owner = await _seed_user(db_session)
+    other = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, owner.id, 2)
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            other.id,
+            {"text": "hola", "mode": "vida", "session_id": str(sid), "drop_last_turns": 50},
+        )
+
+        assert resp.status_code == 404
+        assert llm.complete_calls == []
+        assert await _contents(db_session, owner.id, sid) == ["q1", "r1", "q2", "r2"]
+        turns = await ConversationTurnStore(db_session, owner.id).list_for_session(sid)
+        assert [t.role for t in turns] == [TurnRole.USER, TurnRole.MODEL] * 2
+    finally:
+        await _delete_user(db_session, owner.id)
+        await _delete_user(db_session, other.id)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("value", [-1, 51, "uno", 1.5])
+async def test_out_of_range_is_422(db_session: AsyncSession, value: object) -> None:
+    user = await _seed_user(db_session)
+    try:
+        resp = await _post(
+            db_session,
+            FakeLlmClient(models=frozenset({"conversacional"})),
+            "/v1/chat",
+            user.id,
+            {"text": "hola", "mode": "vida", "drop_last_turns": value},
+        )
+        assert resp.status_code == 422
+    finally:
+        await _delete_user(db_session, user.id)

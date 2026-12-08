@@ -44,6 +44,11 @@ CHAT_TEXT_MAX_LENGTH = 4000
 # ``AUTO_MODE`` en ``packages/shared-schemas/src/chat.ts``.
 AUTO_MODE: Final = "auto"
 
+# Tope de ``drop_last_turns``: cuántos intercambios del final de la sesión se pueden
+# reescribir en un pedido. Espejo de ``DROP_LAST_TURNS_MAX`` en
+# ``packages/shared-schemas/src/chat.ts``.
+DROP_LAST_TURNS_MAX = 50
+
 
 class ChatHttpRequest(YnaraBaseModel):
     """Payload de ``POST /v1/chat`` (y ``POST /v1/chat/stream``).
@@ -71,6 +76,10 @@ class ChatHttpRequest(YnaraBaseModel):
     # pedido con el modo ya resuelto: el endpoint reemplaza ``"auto"`` antes de llamarlo.
     mode: Mode | Literal["auto"]
     session_id: UUID | None = None
+    # Regenerar o editar y reenviar: antes de guardar este turno se borran de la
+    # sesión los últimos N intercambios (turno del usuario + respuesta). Regenerar
+    # manda 1; editar la k-ésima pregunta desde el final manda k. 0 no borra nada.
+    drop_last_turns: int = Field(default=0, ge=0, le=DROP_LAST_TURNS_MAX)
 
 
 class Action(YnaraBaseModel):
