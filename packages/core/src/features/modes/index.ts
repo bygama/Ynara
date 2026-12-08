@@ -1,4 +1,4 @@
-import type { Mode } from "@ynara/shared-schemas";
+import type { Mode, ModesResponse } from "@ynara/shared-schemas";
 
 /**
  * `@ynara/core/features/modes` — **fuente única** de la tabla de descriptores
@@ -35,3 +35,12 @@ export const MODE_BY_ID: Record<Mode, ModeDescriptor> = MODE_DESCRIPTORS.reduce(
 
 /** Modo pre-marcado por default en el step de modos del onboarding. */
 export const DEFAULT_MODE: Mode = "productividad";
+
+/**
+ * Si el cliente ofrece «Automático»: lo dice `auto_mode_enabled` de
+ * `GET /v1/modes` (ADR-035 D7). Un backend anterior, sin el campo, cuenta como
+ * apagado: ahí `mode: "auto"` no existe.
+ */
+export function isAutoModeEnabled(catalog: ModesResponse): boolean {
+  return catalog.auto_mode_enabled ?? false;
+}
