@@ -47,6 +47,7 @@ from app.enums import Mode
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
+    confirmation_required,
     first_validation_error,
     localize_naive,
     not_wired_result,
@@ -414,12 +415,13 @@ class _AgentUpdateEventArgs(BaseModel):
         return self
 
 
-class _AgentEventIdArgs(BaseModel):
-    """Argumentos de ``calendar.delete_event``: solo el id."""
+class _AgentDeleteEventArgs(BaseModel):
+    """Argumentos de ``calendar.delete_event``: el id y si el usuario ya confirmó."""
 
     model_config = ConfigDict(strict=False, extra="forbid")
 
     event_id: UUID = Field(description=_EVENT_ID_DESCRIPTION)
+    confirmed: bool = False
 
 
 def _event_not_found() -> dict[str, object]:
@@ -479,28 +481,37 @@ class AgentUpdateEventTool:
 class AgentDeleteEventTool:
     """Borra un evento del usuario vía ``CalendarEventStore.delete_event``.
 
-    Devuelve ``{"deleted": <evento>}`` con lo que borró, para que el chat lo cuente.
+    Sin ``confirmed=true`` no borra: devuelve ``confirmation_required`` con la fila (mismo
+    patrón que ``memory.delete``). Confirmado, devuelve ``{"deleted": <evento>}`` con lo que
+    borró, para que el chat lo cuente.
     """
 
     name = f"{_NAMESPACE}.delete_event"
     namespace = _NAMESPACE
-    description = "Borra un evento del calendario. Solo cuando el usuario pide borrarlo."
+    description = (
+        "Borra un evento del calendario. Requiere confirmed=true solo después de que el "
+        "usuario haya confirmado, o si en su mensaje nombró exactamente ese evento."
+    )
 
     def __init__(self, store: CalendarEventStore) -> None:
         self._store = store
 
     @property
     def parameters(self) -> dict[str, object]:
-        return tool_schema(_AgentEventIdArgs)
+        return tool_schema(_AgentDeleteEventArgs)
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
         try:
-            validated = _AgentEventIdArgs.model_validate(arguments)
+            validated = _AgentDeleteEventArgs.model_validate(arguments)
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
         current = await self._store.get_event(validated.event_id)
-        if current is None or not await self._store.delete_event(validated.event_id):
+        if current is None:
+            return _event_not_found()
+        if not validated.confirmed:
+            return confirmation_required(self.name, current)
+        if not await self._store.delete_event(validated.event_id):
             return _event_not_found()
         return {"deleted": current}
 

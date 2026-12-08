@@ -219,19 +219,34 @@ class TestUpdateEvent:
 
 
 class TestDeleteEvent:
-    async def test_deletes_and_returns_what_it_deleted(self) -> None:
+    async def test_without_confirmation_asks_and_deletes_nothing(self) -> None:
+        # Mismo patrón que memory.delete: sin confirmed=true no se borra.
         store = FakeEventStore({_ID: _event()})
         tool = AgentDeleteEventTool(store)  # type: ignore[arg-type]
 
         result = await tool.execute({"event_id": _ID})
 
+        assert result["status"] == "confirmation_required"
+        assert result["action"] == "calendar.delete_event"
+        assert result["target"] == _event()
+        assert _ID in store.rows
+
+    async def test_confirmed_deletes_and_returns_what_it_deleted(self) -> None:
+        store = FakeEventStore({_ID: _event()})
+        tool = AgentDeleteEventTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _ID, "confirmed": True})
+
         assert result == {"deleted": _event()}
         assert store.rows == {}
 
-    async def test_unknown_id_is_not_found(self) -> None:
+    @pytest.mark.parametrize("confirmed", [False, True])
+    async def test_unknown_id_is_not_found(self, confirmed: bool) -> None:
         tool = AgentDeleteEventTool(FakeEventStore())  # type: ignore[arg-type]
 
-        assert _code(await tool.execute({"event_id": _ID})) == "not_found"
+        result = await tool.execute({"event_id": _ID, "confirmed": confirmed})
+
+        assert _code(result) == "not_found"
 
     async def test_bad_id_is_invalid_arguments(self) -> None:
         tool = AgentDeleteEventTool(FakeEventStore())  # type: ignore[arg-type]
@@ -293,7 +308,13 @@ class TestCompleteTask:
 
 
 def _reminder(**fields: Any) -> dict[str, object]:
-    return {"id": _ID, "text": "Llamar a mamá", "status": "pending", **fields}
+    return {
+        "id": _ID,
+        "text": "Llamar a mamá",
+        "remind_at": "2026-12-09T13:00:00Z",
+        "status": "pending",
+        **fields,
+    }
 
 
 class TestUpdateReminder:
@@ -345,17 +366,32 @@ class TestUpdateReminder:
 
 
 class TestCancelReminder:
-    async def test_deletes_and_returns_what_it_deleted(self) -> None:
+    async def test_without_confirmation_asks_and_deletes_nothing(self) -> None:
         store = FakeReminderStore({_ID: _reminder()})
         tool = AgentCancelReminderTool(store)  # type: ignore[arg-type]
 
-        assert await tool.execute({"reminder_id": _ID}) == {"deleted": _reminder()}
+        result = await tool.execute({"reminder_id": _ID})
+
+        assert result["status"] == "confirmation_required"
+        assert result["action"] == "reminder.cancel"
+        assert result["target"] == _reminder()
+        assert _ID in store.rows
+
+    async def test_confirmed_deletes_and_returns_what_it_deleted(self) -> None:
+        store = FakeReminderStore({_ID: _reminder()})
+        tool = AgentCancelReminderTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"reminder_id": _ID, "confirmed": True})
+
+        assert result == {"deleted": _reminder()}
         assert store.rows == {}
 
     async def test_unknown_id_is_not_found(self) -> None:
         tool = AgentCancelReminderTool(FakeReminderStore())  # type: ignore[arg-type]
 
-        assert _code(await tool.execute({"reminder_id": _ID})) == "not_found"
+        result = await tool.execute({"reminder_id": _ID, "confirmed": True})
+
+        assert _code(result) == "not_found"
 
 
 # ---------------------------------------------------------------------------
@@ -435,12 +471,14 @@ async def test_integration_foreign_ids_are_not_found_and_untouched(
         await AgentUpdateEventTool(events, tz=_AR).execute(
             {"event_id": str(event.id), "title": "pisado"}
         ),
-        await AgentDeleteEventTool(events).execute({"event_id": str(event.id)}),
+        await AgentDeleteEventTool(events).execute({"event_id": str(event.id), "confirmed": True}),
         await AgentCompleteTaskTool(tasks).execute({"task_id": str(task.id), "status": "done"}),
         await AgentUpdateReminderTool(reminders, tz=_AR).execute(
             {"reminder_id": str(reminder.id), "text": "pisado"}
         ),
-        await AgentCancelReminderTool(reminders).execute({"reminder_id": str(reminder.id)}),
+        await AgentCancelReminderTool(reminders).execute(
+            {"reminder_id": str(reminder.id), "confirmed": True}
+        ),
     ]
 
     assert [_code(r) for r in results] == ["not_found"] * 5
@@ -467,8 +505,12 @@ async def test_integration_own_rows_are_edited_completed_and_deleted(
     changed = await AgentUpdateReminderTool(reminders, tz=_AR).execute(
         {"reminder_id": str(reminder.id), "text": "Aviso nuevo"}
     )
-    deleted = await AgentDeleteEventTool(events).execute({"event_id": str(event.id)})
-    cancelled = await AgentCancelReminderTool(reminders).execute({"reminder_id": str(reminder.id)})
+    deleted = await AgentDeleteEventTool(events).execute(
+        {"event_id": str(event.id), "confirmed": True}
+    )
+    cancelled = await AgentCancelReminderTool(reminders).execute(
+        {"reminder_id": str(reminder.id), "confirmed": True}
+    )
 
     assert moved["start_at"] == "2026-12-11T12:30:00Z"
     assert done["status"] == "done"
