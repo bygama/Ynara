@@ -33,6 +33,11 @@ WRITE_TOOLS = frozenset(
         "memory.add",
         "memory.update",
         "memory.delete",
+        "calendar.update_event",
+        "calendar.delete_event",
+        "task.complete_task",
+        "reminder.update",
+        "reminder.cancel",
     }
 )
 
