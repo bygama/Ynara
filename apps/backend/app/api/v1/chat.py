@@ -80,6 +80,7 @@ from app.core.llm_protocol import (
 from app.core.ratelimit import charge_chat_tool_writes, check_chat_rate_limit
 from app.enums import Mode
 from app.llm.crisis import detect_crisis
+from app.llm.mode_classifier import DEFAULT_AUTO_MODE
 from app.llm.schemas import ChatResponse
 from app.schemas.chat import AUTO_MODE, Action, ChatHttpRequest, ChatHttpResponse
 from app.services.chat import ChatService, crisis_fallback
@@ -214,8 +215,11 @@ async def _run_turn(
 
     Con ``"auto"`` (ADR-035), el modo lo elige ``ChatService.choose_mode`` con la pista
     del modo de la sesión que sigue el pedido, y un modo distinto al de la sesión
-    abierta abre otra (D5) en vez del 409. ``ChatService`` recibe el pedido con el modo
-    ya resuelto.
+    abierta abre otra (D5) en vez del 409. Con ``MODE_CLASSIFIER_ENABLED`` apagado (el
+    default, D7) no se clasifica: responde el modo de esa sesión o, sin sesión, Vida. La
+    señal de crisis va a Bienestar con la opción prendida o apagada: el detector es por
+    patrones, no es el clasificador. ``ChatService`` recibe el pedido con el modo ya
+    resuelto.
     """
     auto = body.mode == AUTO_MODE
     if detect_crisis(body.text) is None:
@@ -228,10 +232,15 @@ async def _run_turn(
             previous = await previous_session_mode(
                 session, user_id=user_id, session_id=body.session_id
             )
-            choice = await service.choose_mode(
-                body.text, previous_mode=previous, now=limit_check.now
-            )
-            mode = choice.mode
+            if get_settings().mode_classifier_enabled:
+                choice = await service.choose_mode(
+                    body.text, previous_mode=previous, now=limit_check.now
+                )
+                mode = choice.mode
+            else:
+                # Clasificador apagado (ADR-035 D7): sin llamar al modelo, sigue el modo
+                # de la sesión o, sin sesión, el default.
+                mode = previous or DEFAULT_AUTO_MODE
         chat_session = await resolve_chat_session(
             session,
             user_id=user_id,
