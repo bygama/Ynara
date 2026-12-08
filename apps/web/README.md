@@ -75,6 +75,19 @@ NEXT_PUBLIC_DEV_SKIP_AUTH=true
 Arma una sesión de mentira al cargar (`src/stores/user.ts`). Para volver a ver el
 login hay que sacar el flag y reiniciar `pnpm dev`. En `production` no corre.
 
+Contra el backend real (mocks apagados), la sesión de mentira no sirve: el backend
+la rechaza. Para entrar solo con una cuenta de desarrollo de verdad:
+
+```sh
+# apps/web/.env.local
+NEXT_PUBLIC_DEV_LOGIN_EMAIL=vos@example.com
+NEXT_PUBLIC_DEV_LOGIN_PASSWORD=la-contraseña-de-esa-cuenta-local
+```
+
+El paso de login la usa al cargar y sigue a la app (o al onboarding, si la cuenta no
+lo terminó); si falla, muestra el login de siempre. Va al bundle de desarrollo: usar
+solo una cuenta de prueba local. En `production` no corre.
+
 ### Ingreso con Google
 
 `NEXT_PUBLIC_GOOGLE_CLIENT_ID` es el Client ID web de Google (público: no hay client

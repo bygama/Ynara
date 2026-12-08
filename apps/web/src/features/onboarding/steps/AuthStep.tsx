@@ -69,6 +69,7 @@ export function AuthStep() {
   // muestra solo el aviso, sin el form con contraseña, que ya no sirve para esa cuenta.
   const [linked, setLinked] = useState<GoogleLoginResult | null>(null);
   if (linked) return <AccountLinkedNotice session={linked} />;
+  if (DEV_LOGIN) return <DevAutoLogin credentials={DEV_LOGIN} />;
   if (mode === "recover") {
     return (
       <PasswordRecovery
@@ -114,6 +115,52 @@ export function AuthStep() {
         setMode("signup");
       }}
     />
+  );
+}
+
+// ============================================================
+// Entrada automática (solo desarrollo)
+// ============================================================
+
+/**
+ * Cuenta con la que la web entra sola en desarrollo, contra el backend real:
+ * `NEXT_PUBLIC_DEV_LOGIN_EMAIL` y `NEXT_PUBLIC_DEV_LOGIN_PASSWORD` en
+ * `.env.local`. Nunca en producción: ahí vale `null` aunque estén cargadas.
+ */
+const DEV_LOGIN: { email: string; password: string } | null =
+  process.env.NODE_ENV !== "production" &&
+  process.env.NEXT_PUBLIC_DEV_LOGIN_EMAIL &&
+  process.env.NEXT_PUBLIC_DEV_LOGIN_PASSWORD
+    ? {
+        email: process.env.NEXT_PUBLIC_DEV_LOGIN_EMAIL,
+        password: process.env.NEXT_PUBLIC_DEV_LOGIN_PASSWORD,
+      }
+    : null;
+
+/** Inicia sesión sola con la cuenta de desarrollo; si falla, muestra el login de siempre. */
+function DevAutoLogin({ credentials }: { credentials: { email: string; password: string } }) {
+  const completeLogin = useCompleteLogin();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    logIn(credentials).then(
+      (session) => {
+        if (active) completeLogin(session);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [credentials, completeLogin]);
+  if (failed)
+    return <LoginForm onSwitch={() => {}} onForgot={() => {}} start={null} onLinked={() => {}} />;
+  return (
+    <StepShell hero title="Entrando…">
+      {null}
+    </StepShell>
   );
 }
 
