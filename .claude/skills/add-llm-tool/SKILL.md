@@ -11,15 +11,16 @@ capa fina sobre un service: la lógica vive en `apps/backend/app/services/`.
 1. **Service primero.** Si la acción no existe en `app/services/`, va ahí, con sus tests.
 2. **Tool** en `app/llm/tools/<namespace>.py` (un archivo por namespace): el schema Pydantic de
    argumentos y la clase que implementa el Protocol `Tool` de `tools/base.py`. Usá `IsoDatetime`
-   para fechas y `tool_error` para errores. Copiá la forma de `AgentCreateEventTool`
+   para fechas (validadas con `context=tz_context(self._tz)`, así una fecha sin offset es hora
+   local del usuario) y `tool_error` para errores. Copiá la forma de `AgentCreateEventTool`
    (`tools/calendar.py`).
 3. **Registro.**
    - Namespace existente: sumá la tool a `<namespace>_registry(store)` en el mismo
      `tools/<namespace>.py` (ej. `calendar_registry` en `tools/calendar.py`).
    - Namespace nuevo: en `tools/<namespace>.py`, un `<Namespace>Store(session, user_id)` y
-     `<namespace>_registry(store)`; en `tools/agent_registry.py`, el wrapper
-     `_<namespace>_registry(session, user_id)` y su entrada en `_AGENT_TOOL_BUILDERS`.
-   - Si la tool necesita algo más que `session` y `user_id`, mirá cómo entra `memory`
+     `<namespace>_registry(store, *, tz)`; en `tools/agent_registry.py`, el wrapper
+     `_<namespace>_registry(session, user_id, tz)` y su entrada en `_AGENT_TOOL_BUILDERS`.
+   - Si la tool necesita algo más que `session`, `user_id` y `tz`, mirá cómo entra `memory`
      (`MemoryContext` / `memory_registry`), que no pasa por ese mapa.
 4. **Habilitarla por modo** en `tools_enabled` de `ynara.config.json` (cambiarlo pide confirmación
    humana, regla #1).
