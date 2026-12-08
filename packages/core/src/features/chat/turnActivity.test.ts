@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pruneChatHistory } from "./persistence";
+import { createChatStore } from "./store";
+import { savedTextAfterRefusal, stepVerb } from "./turnActivity";
+
+function memoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+  };
+}
+
+describe("stepVerb", () => {
+  it("dice qué hace Ynara con cada tool del catálogo", () => {
+    expect(stepVerb("calendar.create_event")).toBe("Agendando");
+    expect(stepVerb("calendar.list_events")).toBe("Mirando tu agenda");
+    expect(stepVerb("task.create_task")).toBe("Anotando");
+    expect(stepVerb("task.list_tasks")).toBe("Mirando tus pendientes");
+    expect(stepVerb("reminder.set")).toBe("Programando el recordatorio");
+    expect(stepVerb("reminder.list")).toBe("Mirando tus recordatorios");
+    expect(stepVerb("memory.add")).toBe("Guardando");
+    expect(stepVerb("memory.update")).toBe("Guardando");
+    expect(stepVerb("memory.search")).toBe("Recordando");
+    expect(stepVerb("memory.delete")).toBe("Olvidando");
+    expect(stepVerb("mode.switch")).toBe("Cambiando de modo");
+  });
+
+  it("una tool que no conoce, o un nombre del prototipo, no tiene verbo", () => {
+    expect(stepVerb("weather.get")).toBeNull();
+    expect(stepVerb("toString")).toBeNull();
+  });
+});
+
+describe("savedTextAfterRefusal", () => {
+  it("saca el parcial rechazado y deja el texto de antes de la tool y el final", () => {
+    const shown = "Dale, lo agendo\n\nNo puedo segu\n\nListo, ya quedó.";
+    expect(savedTextAfterRefusal(shown, "Dale, lo agendo".length, "Listo, ya quedó.")).toBe(
+      "Dale, lo agendo\n\nListo, ya quedó.",
+    );
+  });
+
+  it("sin tools ni texto previo queda solo el final", () => {
+    expect(savedTextAfterRefusal("No puedo\n\nNo pude responder.", 0, "No pude responder.")).toBe(
+      "No pude responder.",
+    );
+    expect(savedTextAfterRefusal("No pude responder.", 0, "No pude responder.")).toBe(
+      "No pude responder.",
+    );
+  });
+
+  it("si lo mostrado no tiene la forma del stream en vivo, lo deja como está", () => {
+    expect(savedTextAfterRefusal("Hola, ¿cómo andás?", 0, "andás?")).toBe("Hola, ¿cómo andás?");
+    expect(savedTextAfterRefusal("Hola", 0, "")).toBe("Hola");
+  });
+});
+
+describe("lo que hace Ynara en el turno (store)", () => {
+  let store: ReturnType<typeof createChatStore>;
+  let sessionId: string;
+  let assistantId: string;
+  const activity = () =>
+    store.getState().messages[sessionId]?.find((m) => m.id === assistantId)?.activity;
+  const message = () => store.getState().messages[sessionId]?.find((m) => m.id === assistantId);
+
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    store = createChatStore(memoryStorage());
+    sessionId = store.getState().createSession("productividad");
+    const userId = store.getState().appendUserMessage(sessionId, "agendame tomar agua");
+    assistantId = store.getState().startAssistantStream(sessionId, userId);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("piensa al arrancar, corre la tool, vuelve a razonar y escribe", () => {
+    const s = store.getState();
+    expect(activity()).toEqual({ kind: "thinking" });
+    s.appendStreamDelta(sessionId, assistantId, "Dale");
+    expect(activity()).toEqual({ kind: "writing" });
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
+    expect(activity()).toEqual({ kind: "step", tool: "calendar.create_event", at: 1_000 });
+    // Terminada, queda marcada: la cabecera sostiene su verbo un momento.
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "done" });
+    expect(activity()).toEqual({
+      kind: "step",
+      tool: "calendar.create_event",
+      at: 1_000,
+      done: true,
+    });
+    s.appendReasoningDelta(sessionId, assistantId, "listo");
+    expect(activity()).toEqual({ kind: "reasoning" });
+    s.appendStreamDelta(sessionId, assistantId, "\n\nListo.");
+    expect(activity()).toEqual({ kind: "writing" });
+    s.finishAssistantStream(sessionId, assistantId, { finishReason: "stop" });
+    expect(activity()).toBeUndefined();
+  });
+
+  it("una tool que falla vuelve a pensar, sin sostener su verbo", () => {
+    const s = store.getState();
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "error" });
+    expect(activity()).toEqual({ kind: "thinking" });
+  });
+
+  it("el separador de un tramo, solo espacio, todavía no es escribir", () => {
+    const s = store.getState();
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
+    s.appendStreamDelta(sessionId, assistantId, "\n\n");
+    expect(activity()?.kind).toBe("step");
+    expect(message()?.text).toBe("\n\n");
+    s.appendStreamDelta(sessionId, assistantId, "Listo.");
+    expect(activity()).toEqual({ kind: "writing" });
+  });
+
+  it("separa el razonamiento de cada vuelta con una línea en blanco", () => {
+    const s = store.getState();
+    s.appendReasoningDelta(sessionId, assistantId, "Hay que ");
+    s.appendReasoningDelta(sessionId, assistantId, "agendar.");
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "done" });
+    s.appendReasoningDelta(sessionId, assistantId, "Quedó.");
+    expect(message()?.reasoning).toBe("Hay que agendar.\n\nQuedó.");
+  });
+
+  it("un rechazo deja el texto que guardó el backend", () => {
+    const s = store.getState();
+    s.appendStreamDelta(sessionId, assistantId, "parcial\n\nNo pude.");
+    s.finishAssistantStream(sessionId, assistantId, {
+      finishReason: "content_filter",
+      text: "No pude.",
+    });
+    expect(message()?.text).toBe("No pude.");
+    expect(message()?.status).toBe("done");
+  });
+
+  it("un step que llega con el stream cerrado no revive la cabecera", () => {
+    const s = store.getState();
+    s.appendStreamDelta(sessionId, assistantId, "Hola");
+    s.cancelAssistantStream(sessionId, assistantId);
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
+    expect(activity()).toBeUndefined();
+  });
+
+  it("no se persiste", () => {
+    const { messages } = pruneChatHistory(store.getState().sessions, store.getState().messages);
+    expect(messages[sessionId]?.find((m) => m.id === assistantId)?.activity).toBeUndefined();
+  });
+});

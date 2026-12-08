@@ -4,10 +4,12 @@ import {
   type ChatRequestMode,
   type ChatResponse,
   type Mode,
+  type StreamStep,
 } from "@ynara/shared-schemas";
 import { create } from "zustand";
 import { persist, type StateStorage } from "zustand/middleware";
 import { createChatPersistStorage, pruneChatHistory } from "./persistence";
+import { TURN_SEGMENT_SEPARATOR, type TurnActivity } from "./turnActivity";
 
 /**
  * Store de conversación del chat, compartido web + mobile (ADR-012).
@@ -52,6 +54,12 @@ export type ChatUiMessage = {
    * muestra (colapsable "Pensando…") solo si el toggle web está ON.
    */
   reasoning?: string;
+  /**
+   * Lo que hace Ynara ahora, mientras el stream está abierto (la cabecera del
+   * turno lo dice: «Pensando», «Agendando», «Escribiendo»). EFÍMERO como
+   * `reasoning`: se borra al cerrar el stream y no se persiste.
+   */
+  activity?: TurnActivity;
   /**
    * Por qué cerró el turno del assistant (`finish_reason` del `done`). Se
    * guarda para ofrecer «Seguir» cuando el modelo cortó por largo
@@ -161,8 +169,18 @@ type ChatActions = {
    * Concatena un delta al RAZONAMIENTO del assistant en curso (espejo de
    * `appendStreamDelta`, corre por cada evento `reasoning`). Acumula en
    * `m.reasoning` sin tocar `m.text`. Efímero: no se persiste (ver partialize).
+   * El razonamiento de una vuelta nueva del tool loop (después de una tool o de
+   * texto) se separa del anterior con una línea en blanco.
    */
   appendReasoningDelta: (sessionId: string, assistantId: string, delta: string) => void;
+  /**
+   * Una tool del turno arranca (`running`: la cabecera dice su verbo) o termina
+   * (`done`: queda marcada terminada; `error`: vuelve a pensar). Solo el nombre
+   * (regla #4a). Una tool real tarda milisegundos: la cabecera sostiene el
+   * verbo de una terminada `STEP_HOLD_MS` desde que arrancó, si antes no llega
+   * razonamiento o texto.
+   */
+  setStreamStep: (sessionId: string, assistantId: string, step: StreamStep) => void;
   /**
    * Cierra el stream: assistant "streaming" → "done", adjunta `actions` si hay,
    * `streamStatus:"idle"` y toca `updatedAt`.
@@ -170,6 +188,9 @@ type ChatActions = {
    * `finishReason` viene del evento `done` del SSE. Si es `"degraded"` (ADR-027,
    * IA no disponible), el mensaje queda `status:"degraded"` con el texto enlatado
    * DESCARTADO (la UI muestra un estado honesto), no `"done"`.
+   *
+   * `text` reemplaza lo que se mostró por lo que guardó el backend (un turno
+   * rechazado, `content_filter`: el parcial ya se vio pero no se guarda).
    */
   finishAssistantStream: (
     sessionId: string,
@@ -181,6 +202,7 @@ type ChatActions = {
       /** Si el pedido salió en «Automático»: el modo lo eligió Ynara. */
       auto?: boolean;
       backendSessionId?: string;
+      text?: string;
     },
   ) => void;
   /**
@@ -402,6 +424,7 @@ export function createChatStore(storage: StateStorage) {
               // `reasoning` lo van llenando vía appendReasoningDelta (efímero).
               reasoning: "",
               status: "streaming",
+              activity: { kind: "thinking" },
             };
             const session = s.sessions[sessionId];
             return {
@@ -423,7 +446,14 @@ export function createChatStore(storage: StateStorage) {
               messages: {
                 ...s.messages,
                 [sessionId]: list.map((m) =>
-                  m.id === assistantId ? { ...m, text: m.text + delta } : m,
+                  m.id === assistantId && delta !== ""
+                    ? {
+                        ...m,
+                        text: m.text + delta,
+                        // Solo espacio (el separador de un tramo) todavía no es escribir.
+                        activity: delta.trim() === "" ? m.activity : { kind: "writing" },
+                      }
+                    : m,
                 ),
               },
             };
@@ -436,8 +466,32 @@ export function createChatStore(storage: StateStorage) {
             return {
               messages: {
                 ...s.messages,
+                [sessionId]: list.map((m) => {
+                  if (m.id !== assistantId || delta === "") return m;
+                  const before = m.reasoning ?? "";
+                  // Vuelve a razonar después de una tool o de escribir: otra vuelta.
+                  const opens = before !== "" && m.activity?.kind !== "reasoning";
+                  return {
+                    ...m,
+                    reasoning: before + (opens ? TURN_SEGMENT_SEPARATOR : "") + delta,
+                    activity: { kind: "reasoning" },
+                  };
+                }),
+              },
+            };
+          }),
+
+        setStreamStep: (sessionId, assistantId, step) =>
+          set((s) => {
+            const list = s.messages[sessionId];
+            if (!list) return s;
+            return {
+              messages: {
+                ...s.messages,
                 [sessionId]: list.map((m) =>
-                  m.id === assistantId ? { ...m, reasoning: (m.reasoning ?? "") + delta } : m,
+                  m.id === assistantId && m.status === "streaming"
+                    ? { ...m, activity: afterStep(m.activity, step) }
+                    : m,
                 ),
               },
             };
@@ -461,11 +515,13 @@ export function createChatStore(storage: StateStorage) {
             const degraded = opts?.finishReason === "degraded";
             const closed = list.map((m) => {
               if (m.id !== assistantId) return m;
+              const rest = withoutActivity(m);
               if (degraded) {
-                return { ...m, status: "degraded" as const, text: "", actions: undefined };
+                return { ...rest, status: "degraded" as const, text: "", actions: undefined };
               }
               const done: ChatUiMessage = {
-                ...m,
+                ...rest,
+                text: opts?.text ?? m.text,
                 status: "done" as const,
                 actions: actions && actions.length > 0 ? actions : m.actions,
                 finishReason: opts?.finishReason ?? undefined,
@@ -511,7 +567,9 @@ export function createChatStore(storage: StateStorage) {
             // marcado "error" (no se pierde lo que el usuario alcanzó a leer).
             const trimmed = hasPartial
               ? list.map((m) =>
-                  m.id === assistantId ? { ...m, status: "error" as const, errorCode } : m,
+                  m.id === assistantId
+                    ? { ...withoutActivity(m), status: "error" as const, errorCode }
+                    : m,
                 )
               : list.filter((m) => m.id !== assistantId);
             // Marcamos el user del turno "error" (startAssistantStream lo había
@@ -543,7 +601,9 @@ export function createChatStore(storage: StateStorage) {
             // descartamos el placeholder vacío (si no, queda una burbuja vacía y
             // muda en la conversación). Mismo criterio que failAssistantStream.
             const next = hasPartial
-              ? list.map((m) => (m.id === assistantId ? { ...m, status: "canceled" as const } : m))
+              ? list.map((m) =>
+                  m.id === assistantId ? { ...withoutActivity(m), status: "canceled" as const } : m,
+                )
               : list.filter((m) => m.id !== assistantId);
             const session = s.sessions[sessionId];
             return {
@@ -662,6 +722,24 @@ export function createChatStore(storage: StateStorage) {
   );
   storeRef = store;
   return store;
+}
+
+/**
+ * Lo que hace Ynara después de un `step`: `running` arranca la tool; `done` la
+ * marca terminada (la cabecera sostiene su verbo un momento, `STEP_HOLD_MS`) y
+ * `error` vuelve a pensar, sin sostener el verbo de algo que no se hizo. Un
+ * `done` o `error` de otra tool que la que corre no cambia nada.
+ */
+function afterStep(current: TurnActivity | undefined, step: StreamStep): TurnActivity | undefined {
+  if (step.status === "running") return { kind: "step", tool: step.tool, at: Date.now() };
+  if (current?.kind !== "step" || current.tool !== step.tool) return current;
+  return step.status === "done" ? { ...current, done: true } : { kind: "thinking" };
+}
+
+/** El mensaje sin lo que hacía Ynara: el stream ya cerró. */
+function withoutActivity(message: ChatUiMessage): ChatUiMessage {
+  const { activity: _gone, ...rest } = message;
+  return rest;
 }
 
 /**
