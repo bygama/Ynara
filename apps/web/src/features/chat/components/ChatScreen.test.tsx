@@ -406,6 +406,12 @@ describe("continueAfterStopText", () => {
       "Seguí desde «dos tres cuatro cinco seis siete».",
     );
   });
+
+  it("cita las palabras sin el markdown", () => {
+    expect(
+      continueAfterStopText("## Plan\n- Llamá a **Carla** y mirá [la agenda](https://x.y) `hoy`."),
+    ).toBe("Seguí desde «Carla y mirá la agenda hoy».");
+  });
 });
 
 describe("ChatScreen — cita", () => {

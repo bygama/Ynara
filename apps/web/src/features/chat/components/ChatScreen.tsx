@@ -43,7 +43,18 @@ const STOP_ANCHOR_WORDS = 6;
  * últimas palabras.
  */
 export function continueAfterStopText(partial: string): string {
-  const words = partial.trim().split(/\s+/).slice(-STOP_ANCHOR_WORDS);
+  // Las palabras como se leen: sin la sintaxis del markdown (un enlace queda
+  // en su texto, una viñeta o un título no cuentan como palabra) ni comillas
+  // que se anidarían con las de la cita.
+  const plain = partial
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`~«»"]/g, "")
+    .replace(/[#>|]/g, " ");
+  const words = plain
+    .trim()
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word))
+    .slice(-STOP_ANCHOR_WORDS);
   // Sin el signo final: «… café.».» se lee mal.
   const anchor = words.join(" ").replace(/[.,;:…]+$/, "");
   return `Seguí desde «${anchor}».`;
