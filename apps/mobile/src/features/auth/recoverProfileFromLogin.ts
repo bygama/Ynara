@@ -1,5 +1,5 @@
 import type { LoginResult } from "@ynara/core/features/auth";
-import { deriveProfileHydration } from "@ynara/core/features/profile";
+import { deriveProfileHydration, syncTimeZone } from "@ynara/core/features/profile";
 import { useA11yStore } from "@/stores/a11y";
 import { useUserStore } from "@/stores/user";
 
@@ -15,6 +15,10 @@ import { useUserStore } from "@/stores/user";
  * que mobile NO aplica la a11y al DOM (no hay `applyA11yClasses`): el a11y store de
  * mobile es memory-only y su aplicación app-wide es un follow-up, así que acá solo
  * se setean los valores. La lógica pura de QUÉ hidratar vive en core (no se duplica).
+ *
+ * También alinea el huso del perfil con el del teléfono (`syncTimeZone`), una vez
+ * por inicio de sesión: sin esto, una cuenta que quedó en `UTC` agenda «a las 10»
+ * tres horas corrido. Sin esperarlo y sin UI: si falla, la persona no se entera.
  */
 export function recoverProfileFromLogin(session: LoginResult): void {
   const userStore = useUserStore.getState();
@@ -23,6 +27,8 @@ export function recoverProfileFromLogin(session: LoginResult): void {
     token: session.token,
     refreshToken: session.refreshToken,
   });
+
+  void syncTimeZone(session.user, session.token);
 
   // Se calcula ANTES de aplicar: `local` refleja el estado del dispositivo
   // (vacío/default en uno nuevo → se adopta todo del backend).
