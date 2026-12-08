@@ -167,6 +167,15 @@ def carry_over_messages(turns: list[ConversationTurnOut]) -> list[ChatMessage]:
     ]
 
 
+class TurnNotReplaceableError(Exception):
+    """``drop_last_turns`` alcanza un intercambio cuya respuesta es de una crisis.
+
+    Esa respuesta es la marca que retiene el modo de la conversación (ADR-038 D1) y hace
+    sensible su resumen (ADR-030 D6): borrarla las perdería. El endpoint la traduce a un
+    409 con un código neutro. Sin mensaje propio: no delata la crisis.
+    """
+
+
 class _TurnNotPersistedError(Exception):
     """Los turnos de crisis no se guardaron (colisión de ``seq``): se revierte todo."""
 
@@ -580,7 +589,10 @@ class ChatService:
         sesión devuelve ``[]`` (no hay turnos previos).
 
         ``drop`` (``drop_last_turns``): el modelo no ve los últimos ``drop``
-        intercambios, que este turno reemplaza. Se traen ``2 * drop`` mensajes de más
+        intercambios, que este turno reemplaza. Si alguno de esos tiene una respuesta a
+        una crisis, levanta ``TurnNotReplaceableError`` antes de llamar al modelo: esa
+        respuesta no se borra (ADR-038 D1). El turno de crisis no pasa por acá: reemplaza
+        con otra respuesta del protocolo, así la marca queda. Se traen ``2 * drop`` mensajes de más
         para que la ventana siga teniendo hasta ``_HISTORY_MAX_MESSAGES``. Devuelve
         también el rango de ``seq`` reemplazado (``ReplacedTurns``), calculado con estas
         mismas filas: ``_persist_turns`` borra exactamente ese rango, y solo si el turno
@@ -600,6 +612,11 @@ class ChatService:
             chat_session.id, _HISTORY_MAX_MESSAGES + 2 * drop
         )
         kept, replaced = split_last_exchanges(turns, drop)
+        if any(
+            turn.role == TurnRole.MODEL and is_crisis_reply(turn.content)
+            for turn in turns[len(kept) :]
+        ):
+            raise TurnNotReplaceableError
         messages = [
             ChatMessage(role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"), content=turn.content)
             for turn in kept[-_HISTORY_MAX_MESSAGES:]
