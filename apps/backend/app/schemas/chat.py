@@ -37,7 +37,7 @@ from app.schemas.base import YnaraBaseModel
 # (``context_tokens`` de ``ynara.config.json[models]``) y el router recorta el
 # historial para que entren el system, este mensaje y la reserva de la respuesta.
 # 4000 caracteres (~1333 tokens con ``estimate_tokens``) entran holgados en el alias
-# mas chico (``conversacional``, 8192).
+# mas chico (``conversacional``, 32768).
 CHAT_TEXT_MAX_LENGTH = 4000
 
 # ``mode`` del pedido que deja elegir el modo al backend (ADR-035 D1). Espejo de

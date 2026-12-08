@@ -39,12 +39,12 @@
     "conversacional": {
       "role": "conversational",
       "writes_memory": false,
-      "context_tokens": 8192
+      "context_tokens": 32768
     },
     "agente": {
       "role": "agent",
       "writes_memory": true,
-      "context_tokens": 32768
+      "context_tokens": 65536
     }
   },
   "memory": {

@@ -74,9 +74,9 @@ def test_load_real_repo_config() -> None:
     assert isinstance(cfg, LlmRuntimeConfig)
     assert set(cfg.models) == set(MODEL_ALIASES)
     agent = cfg.models["agente"]
-    assert (agent.role, agent.writes_memory, agent.context_tokens) == ("agent", True, 32768)
+    assert (agent.role, agent.writes_memory, agent.context_tokens) == ("agent", True, 65536)
     chat = cfg.models["conversacional"]
-    assert (chat.role, chat.writes_memory, chat.context_tokens) == ("conversational", False, 8192)
+    assert (chat.role, chat.writes_memory, chat.context_tokens) == ("conversational", False, 32768)
     assert {name: mode.model for name, mode in cfg.modes.items()} == {
         "productividad": "agente",
         "estudio": "conversacional",

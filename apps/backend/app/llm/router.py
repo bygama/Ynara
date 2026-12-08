@@ -361,8 +361,8 @@ async def route(
     # El caller (``ChatService.run_turn``) carga los turnos descifrados desde
     # ``conversation_turns``; acá se recortan al presupuesto de la ventana (de a bloques de
     # intercambios desde el comienzo, para no correr el prefijo cacheado en cada turno;
-    # turnos completos, orden cronológico) para no desbordar ``context_tokens`` —
-    # crítico en ``conversacional`` (8192). El recorte reserva el prompt del modo, el
+    # turnos completos, orden cronológico) para no desbordar ``context_tokens``
+    # (``conversacional``, 32768). El recorte reserva el prompt del modo, el
     # mensaje actual (que ya lleva el preámbulo y el bloque de memoria) y la completion.
     budgeted_history = trim_history_to_budget(
         history or [],
