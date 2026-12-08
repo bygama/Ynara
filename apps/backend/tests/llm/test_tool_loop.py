@@ -30,6 +30,7 @@ from app.llm.schemas import (
 )
 from app.llm.tool_loop import (
     _ACTIONS_DONE_TEXT,
+    CUT_NOTICE,
     MAX_TOOL_CALLS_PER_TURN,
     MAX_TOOL_ITERATIONS,
     TOOL_RESULT_MAX_BYTES,
@@ -917,6 +918,43 @@ async def test_a_big_result_without_lists_is_still_replaced_by_an_error() -> Non
 
 
 @pytest.mark.asyncio
+async def test_an_answer_cut_by_max_tokens_says_so() -> None:
+    """Lo que se guarda no pasa por completo: lleva el aviso (ADR-039 D5)."""
+    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    fake.queue_result(_make_result(text="Te cuento en tres partes. Uno:", finish_reason="length"))
+
+    result = await run_tool_loop(
+        llm_client=fake,
+        model="conversacional",
+        messages=_messages(),
+        specs=[],
+        registries=_empty_registries(),
+        fallback_text="fallback",
+    )
+
+    assert result.text == f"Te cuento en tres partes. Uno:\n\n{CUT_NOTICE}"
+    assert result.finish_reason == "length"
+
+
+@pytest.mark.asyncio
+async def test_a_cut_without_text_still_uses_the_fallback() -> None:
+    """Si se cortó razonando y no llegó texto, no hay respuesta que avisar: respaldo."""
+    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    fake.queue_result(_make_result(text="", finish_reason="length"))
+
+    result = await run_tool_loop(
+        llm_client=fake,
+        model="conversacional",
+        messages=_messages(),
+        specs=[],
+        registries=_empty_registries(),
+        fallback_text="fallback",
+    )
+
+    assert result.text == "fallback"
+
+
+@pytest.mark.asyncio
 async def test_result_text_vacio_final_usa_fallback() -> None:
     """Si result.text esta vacio al terminar, se usa fallback_text."""
     fake = FakeLlmClient(models=frozenset({"conversacional"}))
@@ -1192,7 +1230,8 @@ async def test_guard_forzada_con_texto_usa_finish_reason_real() -> None:
     )
     text, actions, finish_reason = result.text, result.actions, result.finish_reason
 
-    assert text == "Respuesta truncada."
+    # Cortada por max_tokens: lleva el aviso (ADR-039 D5).
+    assert text == f"Respuesta truncada.\n\n{CUT_NOTICE}"
     # finish_reason de la forzada, no el sentinel (FIX 3).
     assert finish_reason == "length"
     assert len(actions) == MAX_TOOL_ITERATIONS
