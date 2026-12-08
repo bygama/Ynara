@@ -53,7 +53,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Aceptado |
 | 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4 y D7 de ADR-030; el clasificador sigue apagado por defecto) | Aceptado — enmendado por ADR-038 (D3 y D5, la crisis y el hilo) |
 | 036 | Streaming real del chat, con un evento por tool y el commit único del turno (enmienda ADR-024) | Aceptado |
-| 038 | El modo automático sigue el hilo: la crisis se queda en Bienestar y un cambio de modo lleva los últimos 3 intercambios (enmienda D3 y D5 de ADR-035) | Aceptado |
+| 038 | El modo automático sigue el hilo: tras una crisis la conversación se queda en su modo y un cambio de modo lleva los últimos 3 intercambios (enmienda D3 y D5 de ADR-035) | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
