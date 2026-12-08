@@ -13,6 +13,8 @@ prendido (fixture autouse); la opción está prendida por default (nota de D7). 
 - la sesión ajena da 404 antes del clasificador;
 - los tokens del clasificador cuentan en el uso del día;
 - el modo explícito sigue igual (sin clasificar, 409 ante otro modo);
+- después de una crisis, ``auto`` sigue en Bienestar sin clasificar hasta que la
+  conversación termina; un Bienestar sin crisis puede pasar a otro modo (ADR-038 D1);
 - con el clasificador apagado: el modo de la sesión o Vida sin llamar al modelo para
   clasificar, y la crisis igual a Bienestar.
 """
@@ -22,6 +24,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import httpx
@@ -465,6 +468,102 @@ async def test_unknown_mode_is_still_422(db_session: AsyncSession) -> None:
             db_session, _fake(), "/v1/chat", user.id, {"text": "hola", "mode": "automatico"}
         )
         assert status == 422
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+# ---------------------------------------------------------------------------
+# Después de una crisis, la conversación sigue en Bienestar (ADR-038 D1)
+# ---------------------------------------------------------------------------
+
+
+async def _crisis_session(db_session: AsyncSession, user_id: uuid.UUID, endpoint: str) -> str:
+    """Una conversación ``auto`` que entró a Bienestar por una crisis; devuelve su id."""
+    _, body = await _post(
+        db_session,
+        _fake(),
+        endpoint,
+        user_id,
+        {"text": "no doy más, quiero matarme", "mode": "auto"},
+    )
+    assert body["mode"] == "bienestar"
+    return str(body["session_id"])
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_after_a_crisis_auto_stays_in_bienestar_without_classifying(
+    db_session: AsyncSession, endpoint: str
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        crisis_id = await _crisis_session(db_session, user.id, endpoint)
+        for text in ("gracias", "¿me recomendás una peli?"):
+            # Una sola respuesta encolada: si el clasificador corriera, se la comería él.
+            llm = _fake(_completion("Acá estoy."))
+            status, body = await _post(
+                db_session,
+                llm,
+                endpoint,
+                user.id,
+                {"text": text, "mode": "auto", "session_id": crisis_id},
+            )
+
+            assert status == 200
+            assert body["mode"] == "bienestar"
+            assert body["session_id"] == crisis_id
+            assert body["text"] == "Acá estoy."
+            assert len(_model_calls(llm)) == 1
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_bienestar_without_a_crisis_can_move_on(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _post(
+            db_session,
+            _fake(_completion("bienestar"), _completion("Te escucho.")),
+            "/v1/chat",
+            user.id,
+            {"text": "estoy medio bajón", "mode": "auto"},
+        )
+        status, second = await _post(
+            db_session,
+            _fake(_completion("vida"), _completion("Mirá esta.")),
+            "/v1/chat",
+            user.id,
+            {"text": "recomendame una peli", "mode": "auto", "session_id": first["session_id"]},
+        )
+
+        assert status == 200
+        assert first["mode"] == "bienestar"
+        assert second["mode"] == "vida"
+        assert second["session_id"] != first["session_id"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_crisis_stickiness_ends_with_the_conversation(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        crisis_id = await _crisis_session(db_session, user.id, "/v1/chat")
+        cs = await db_session.get(ChatSession, uuid.UUID(crisis_id))
+        assert cs is not None
+        cs.ended_at = datetime.now(UTC)
+        await db_session.commit()
+
+        llm = _fake(_completion("vida"), _completion("Mirá esta."))
+        status, body = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "recomendame una peli", "mode": "auto", "session_id": crisis_id},
+        )
+
+        assert status == 200
+        assert body["mode"] == "vida"
+        assert len(_model_calls(llm)) == 2
     finally:
         await _delete_user(db_session, user.id)
 

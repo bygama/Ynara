@@ -71,7 +71,7 @@ from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import load_llm_config
-from app.llm.crisis import CRISIS_RESPONSE, detect_crisis
+from app.llm.crisis import CRISIS_RESPONSE, detect_crisis, is_crisis_reply
 from app.llm.mode_classifier import ModeChoice, classify_mode
 from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.router import route
@@ -84,6 +84,7 @@ from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
+from app.services.session_idle import is_idle
 from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.consolidation import consolidate_turn
 
@@ -208,6 +209,27 @@ class ChatService:
         if usage.by_model():
             await self._record_usage(usage, day=usage_day(now or datetime.now(UTC)))
         return choice
+
+    async def crisis_holds(self, chat_session: ChatSession, *, now: datetime) -> bool:
+        """``True`` si un pedido ``auto`` sobre ``chat_session`` sigue en Bienestar (ADR-038 D1).
+
+        Vale para una sesión de Bienestar abierta (sin ``ended_at`` ni inactiva) que tuvo
+        una respuesta a una crisis (``is_crisis_reply``: la del protocolo o la del modelo
+        que siguió su regla). Esa respuesta guardada es la marca: no hay una columna
+        aparte, y es la misma que usa la marca de sensible del resumen (ADR-030 D6). Se
+        mira la sesión entera: la marca dura hasta que la conversación termina. Un
+        Bienestar sin crisis da ``False`` y el clasificador puede sacarlo.
+
+        Sin log a propósito (ADR-030 D7): cualquier rastro desde acá delata la crisis.
+        """
+        if chat_session.mode != Mode.BIENESTAR or chat_session.ended_at is not None:
+            return False
+        if await is_idle(self._session, chat_session, now=now):
+            return False
+        turns = await ConversationTurnStore(self._session, self._user_id).list_for_session(
+            chat_session.id
+        )
+        return any(turn.role == TurnRole.MODEL and is_crisis_reply(turn.content) for turn in turns)
 
     async def run_turn(
         self,

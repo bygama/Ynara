@@ -107,15 +107,16 @@ async def resolve_chat_session(
     return cs
 
 
-async def previous_session_mode(
+async def previous_session(
     session: AsyncSession, *, user_id: UUID, session_id: UUID | None
-) -> Mode | None:
-    """El modo de la sesión que el cliente quiere seguir, para el clasificador de ``auto``.
+) -> ChatSession | None:
+    """La sesión que el cliente quiere seguir, para elegir el modo de un pedido ``auto``.
 
     ``None`` sin ``session_id``. Una sesión ajena o inexistente da 404 antes de llamar
     al clasificador (mismo 404 que ``resolve_chat_session``, sin oráculo de existencia
-    ajena). Una sesión cerrada o inactiva igual da su modo: es la pista de cómo venía la
-    conversación, aunque el turno vaya a abrir otra.
+    ajena). Una sesión cerrada o inactiva igual se devuelve: su modo es la pista de cómo
+    venía la conversación, aunque el turno vaya a abrir otra. Con ella se decide además
+    si la crisis sigue en Bienestar (ADR-038 D1).
     """
     if session_id is None:
         return None
@@ -125,7 +126,7 @@ async def previous_session_mode(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="sesion no encontrada",
         )
-    return cs.mode
+    return cs
 
 
 async def _new_session(session: AsyncSession, *, user_id: UUID, mode: Mode) -> ChatSession:
