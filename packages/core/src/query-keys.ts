@@ -19,6 +19,10 @@ export const qk = {
     /** Desafío del borrado con Google (`POST /v1/users/me/delete-challenge`). */
     deleteChallenge: () => ["profile", "delete-challenge"] as const,
   },
+  modes: {
+    /** Catálogo de modos (`GET /v1/modes`), con `auto_mode_enabled`. */
+    catalog: () => ["modes", "catalog"] as const,
+  },
   sessions: {
     all: () => ["sessions"] as const,
     detail: (id: string) => ["sessions", id] as const,

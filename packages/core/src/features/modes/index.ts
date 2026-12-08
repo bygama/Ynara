@@ -9,7 +9,8 @@ import type { Mode, ModesResponse } from "@ynara/shared-schemas";
  * - web/admin: `tintVar`/`fillVar` (CSS vars del tint plano, DESIGN.md §3.5).
  * - mobile: `MODE_DOT_CLASS` (className NativeWind del dot).
  *
- * No exporta nada de DOM/React: es data pura + tipos.
+ * No exporta nada de DOM/React: data pura + tipos, y el cliente de
+ * `GET /v1/modes` (`api.ts`).
  */
 export type ModeDescriptor = {
   id: Mode;
@@ -44,3 +45,5 @@ export const DEFAULT_MODE: Mode = "productividad";
 export function isAutoModeEnabled(catalog: ModesResponse): boolean {
   return catalog.auto_mode_enabled ?? false;
 }
+
+export { getModes } from "./api";

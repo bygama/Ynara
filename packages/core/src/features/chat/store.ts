@@ -1,4 +1,10 @@
-import type { Action, ChatResponse, Mode } from "@ynara/shared-schemas";
+import {
+  type Action,
+  AUTO_MODE,
+  type ChatRequestMode,
+  type ChatResponse,
+  type Mode,
+} from "@ynara/shared-schemas";
 import { create } from "zustand";
 import { persist, type StateStorage } from "zustand/middleware";
 import { createChatPersistStorage, pruneChatHistory } from "./persistence";
@@ -52,12 +58,38 @@ export type ChatUiMessage = {
    * (`"length"`); ausente en los turnos que no llegaron a un `done`.
    */
   finishReason?: string;
+  /**
+   * El modo en que se dio la respuesta (`mode` del `done` o de la respuesta,
+   * ADR-035). Se persiste: con el modo automático cada respuesta puede venir de
+   * un modo distinto, y «Repetir» o editar la vuelven a pedir en ese modo.
+   */
+  mode?: Mode;
+  /** La respuesta llegó en una conversación en «Automático»: el modo lo eligió Ynara. */
+  auto?: boolean;
+  /**
+   * La sesión del backend donde quedó guardada la respuesta (`session_id` del
+   * `done`). Con «Automático» una conversación local puede abarcar varias:
+   * repetir o editar solo pide olvidar turnos (`drop_last_turns`) si todos los
+   * que reemplaza están en la sesión actual.
+   */
+  backendSessionId?: string;
 };
 
-/** Metadata de una sesión (una sesión = un modo). */
+/**
+ * Metadata de una sesión. `mode` es el modo de la sesión del backend que la
+ * sigue (el de la última respuesta): con «Automático» cambia cuando el backend
+ * elige otro modo, sin dejar de ser una sola conversación local.
+ */
 export type ChatSessionMeta = {
   id: string;
   mode: Mode;
+  /**
+   * Con qué modo salen los próximos mensajes, si la persona eligió uno distinto
+   * de `mode` o «Automático» (`"auto"`, ADR-035). Sin él, salen en `mode`. Va
+   * aparte de `mode` para que una respuesta que llega después de elegir no
+   * pise la elección.
+   */
+  requestMode?: ChatRequestMode;
   createdAt: number;
   updatedAt: number;
   /** El título que le puso la persona; sin él, la conversación se llama por su primera pregunta. */
@@ -87,8 +119,12 @@ type ChatState = {
 };
 
 type ChatActions = {
-  /** Crea una sesión nueva en el modo dado y devuelve su id. */
-  createSession: (mode: Mode) => string;
+  /**
+   * Crea una sesión nueva en el modo dado y devuelve su id. Con `auto`, la
+   * conversación arranca en «Automático» y `mode` solo la tiñe hasta la primera
+   * respuesta.
+   */
+  createSession: (mode: Mode, opts?: { auto?: boolean }) => string;
   /** Agrega un mensaje del usuario (optimistic, status "sending"). */
   appendUserMessage: (sessionId: string, text: string) => string;
   /** Agrega un mensaje del assistant ya completo (no-streaming). */
@@ -138,7 +174,12 @@ type ChatActions = {
   finishAssistantStream: (
     sessionId: string,
     assistantId: string,
-    opts?: { actions?: Action[]; finishReason?: string | null },
+    opts?: {
+      actions?: Action[];
+      finishReason?: string | null;
+      mode?: Mode;
+      backendSessionId?: string;
+    },
   ) => void;
   /**
    * Cierra el stream con error. `streamStatus:"error"`. Para que el retry
@@ -166,6 +207,26 @@ type ChatActions = {
    * que queda, o `null` si el mensaje no existe o no es del usuario.
    */
   rewindToUserMessage: (sessionId: string, messageId: string, text?: string) => string | null;
+  /**
+   * Deshace un `rewindToUserMessage` que el backend rechazó (409
+   * `session_ended`: la sesión que tenía esos turnos ya cerró): vuelve el hilo
+   * de antes, entero, y deja la pregunta (con su texto, editado o no) al final
+   * como un mensaje fallido con `errorCode`, para que la persona la mande como
+   * mensaje nuevo si quiere.
+   */
+  undoRewind: (
+    sessionId: string,
+    previous: ChatUiMessage[],
+    text: string,
+    errorCode: string,
+  ) => void;
+  /**
+   * Cambia el modo de los próximos mensajes de la conversación (`requestMode`):
+   * `"auto"` la pasa a «Automático»; un modo la fija en él. No abre otra
+   * conversación: si el modo no es el de la sesión del backend, el próximo
+   * turno sale sin `session_id` y el backend abre una (`chatTurnTarget`).
+   */
+  setSessionMode: (sessionId: string, mode: ChatRequestMode) => void;
   /**
    * Le pone a la conversación el título que escribió la persona (sin espacios
    * de más). No toca `updatedAt`: renombrar no la vuelve reciente.
@@ -233,11 +294,13 @@ export function createChatStore(storage: StateStorage) {
       (set, get) => ({
         ...initialState,
 
-        createSession: (mode) => {
+        createSession: (mode, opts) => {
           const id = newId();
           const now = Date.now();
+          const meta: ChatSessionMeta = { id, mode, createdAt: now, updatedAt: now };
+          if (opts?.auto) meta.requestMode = AUTO_MODE;
           set((s) => ({
-            sessions: { ...s.sessions, [id]: { id, mode, createdAt: now, updatedAt: now } },
+            sessions: { ...s.sessions, [id]: meta },
             messages: { ...s.messages, [id]: [] },
             // Sesión nueva arranca sin stream en curso (relevante en streaming,
             // cuando un stream anterior podría quedar "streaming").
@@ -302,10 +365,15 @@ export function createChatStore(storage: StateStorage) {
               finishReason: response.finish_reason ?? undefined,
             };
             const session = s.sessions[sessionId];
+            if (response.mode && !degraded) stampMode(assistant, response.mode, session);
+            if (!degraded) assistant.backendSessionId = response.session_id;
             return {
               messages: { ...s.messages, [sessionId]: [...userClosed, assistant] },
               sessions: session
-                ? { ...s.sessions, [sessionId]: { ...session, updatedAt: Date.now() } }
+                ? {
+                    ...s.sessions,
+                    [sessionId]: followMode(session, response.mode),
+                  }
                 : s.sessions,
             };
           }),
@@ -394,18 +462,21 @@ export function createChatStore(storage: StateStorage) {
               if (degraded) {
                 return { ...m, status: "degraded" as const, text: "", actions: undefined };
               }
-              return {
+              const done: ChatUiMessage = {
                 ...m,
                 status: "done" as const,
                 actions: actions && actions.length > 0 ? actions : m.actions,
                 finishReason: opts?.finishReason ?? undefined,
               };
+              if (opts?.mode) stampMode(done, opts.mode, s.sessions[sessionId]);
+              if (opts?.backendSessionId) done.backendSessionId = opts.backendSessionId;
+              return done;
             });
             const session = s.sessions[sessionId];
             return {
               messages: { ...s.messages, [sessionId]: closed },
               sessions: session
-                ? { ...s.sessions, [sessionId]: { ...session, updatedAt: Date.now() } }
+                ? { ...s.sessions, [sessionId]: followMode(session, opts?.mode) }
                 : s.sessions,
               streamStatus: "idle",
             };
@@ -505,6 +576,26 @@ export function createChatStore(storage: StateStorage) {
           return kept;
         },
 
+        setSessionMode: (sessionId, mode) =>
+          set((s) => {
+            const session = s.sessions[sessionId];
+            if (!session || (session.requestMode ?? session.mode) === mode) return s;
+            return { sessions: { ...s.sessions, [sessionId]: { ...session, requestMode: mode } } };
+          }),
+
+        undoRewind: (sessionId, previous, text, errorCode) =>
+          set((s) => {
+            if (!s.sessions[sessionId]) return s;
+            const failed: ChatUiMessage = {
+              id: newId(),
+              role: "user",
+              text,
+              status: "error",
+              errorCode,
+            };
+            return { messages: { ...s.messages, [sessionId]: [...previous, failed] } };
+          }),
+
         renameSession: (sessionId, title) => {
           const session = get().sessions[sessionId];
           const next = title.trim();
@@ -567,6 +658,39 @@ export function createChatStore(storage: StateStorage) {
   );
   storeRef = store;
   return store;
+}
+
+/**
+ * Anota en la respuesta el modo en que se dio y si lo eligió Ynara (la
+ * conversación está en «Automático»). Muta `message`, que es una copia nueva.
+ */
+function stampMode(message: ChatUiMessage, mode: Mode, session: ChatSessionMeta | undefined) {
+  message.mode = mode;
+  if (session?.requestMode === AUTO_MODE) message.auto = true;
+}
+
+/**
+ * La sesión después de una respuesta: toca `updatedAt` y sigue al modo que
+ * respondió, que es el de la sesión del backend a la que apunta ahora. Si la
+ * persona había elegido justo ese modo, la elección ya está cumplida.
+ */
+function followMode(session: ChatSessionMeta, mode: Mode | undefined): ChatSessionMeta {
+  const next = { ...session, updatedAt: Date.now() };
+  if (!mode) return next;
+  next.mode = mode;
+  if (next.requestMode === mode) delete next.requestMode;
+  return next;
+}
+
+/**
+ * El modo con que se ve la conversación (fondo, orbe, campo): el que eligió la
+ * persona para los próximos mensajes o, en «Automático», el de la última
+ * respuesta.
+ */
+export function displayMode(session: Pick<ChatSessionMeta, "mode" | "requestMode">): Mode {
+  return session.requestMode && session.requestMode !== AUTO_MODE
+    ? session.requestMode
+    : session.mode;
 }
 
 /** Agrega un mensaje a una sesión y toca su `updatedAt` (usa `Date.now()`). */
