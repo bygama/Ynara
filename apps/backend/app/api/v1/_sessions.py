@@ -34,6 +34,12 @@ from app.services.session_idle import is_idle
 SESSION_ENDED_CODE = "session_ended"
 SESSION_ENDED_MESSAGE = "la sesion ya termino: no se pueden reemplazar sus mensajes"
 
+# Código del 409 de un turno que reescribe (``drop_last_turns``) un intercambio que no
+# se puede borrar (ADR-038 D1). Neutro a propósito: no dice por qué (ADR-030 D7).
+# Espejo de ``CHAT_TURN_NOT_REPLACEABLE_CODE`` en ``packages/shared-schemas/src/chat.ts``.
+TURN_NOT_REPLACEABLE_CODE = "turn_not_replaceable"
+TURN_NOT_REPLACEABLE_MESSAGE = "ese mensaje no se puede reemplazar: mandalo como mensaje nuevo"
+
 
 async def resolve_chat_session(
     session: AsyncSession,

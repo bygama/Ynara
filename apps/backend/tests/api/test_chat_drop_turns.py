@@ -488,6 +488,55 @@ async def test_rewriting_an_ended_session_is_409(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+@pytest.mark.parametrize("drop", [1, 2])
+async def test_rewriting_a_crisis_exchange_is_409(
+    db_session: AsyncSession, endpoint: str, drop: int
+) -> None:
+    """Regenerar o editar no borra la respuesta de una crisis: es la marca que retiene el
+    modo de la conversación y que hace sensible su resumen (ADR-038 D1)."""
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 1)
+        crisis = await _post(
+            db_session,
+            FakeLlmClient(models=frozenset({"conversacional"})),
+            "/v1/chat",
+            user.id,
+            {"text": "no doy más, quiero matarme", "mode": "vida", "session_id": str(sid)},
+        )
+        assert crisis.json()["text"] == CRISIS_RESPONSE
+        if drop == 2:
+            assert (
+                await _post(
+                    db_session,
+                    _turn_llm("r3"),
+                    "/v1/chat",
+                    user.id,
+                    {"text": "q3", "mode": "vida", "session_id": str(sid)},
+                )
+            ).status_code == 200
+        before = await _contents(db_session, user.id, sid)
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": "otra cosa", "mode": "vida", "session_id": str(sid), "drop_last_turns": drop},
+        )
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["code"] == "turn_not_replaceable"
+        assert "crisis" not in resp.text.lower()
+        assert _model_calls(llm) == []
+        assert await _contents(db_session, user.id, sid) == before
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize("how", ["closed", "idle"])
 async def test_a_plain_or_crisis_turn_on_an_ended_session_opens_another(
     db_session: AsyncSession, how: str

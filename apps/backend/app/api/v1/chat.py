@@ -34,7 +34,8 @@ Decisiones de diseno M9 (criticadas adversarialmente, NO re-litigar):
 
 Mapeo de errores (decision #7): 422 validacion (Pydantic, automatico), 401 sin token /
 token invalido (``get_current_user``), 404 sesion ajena/inexistente, 409 mode mismatch
-o ``drop_last_turns`` sobre una sesion terminada (``{"detail": {"code": "session_ended"}}``),
+o ``drop_last_turns`` sobre una sesion terminada (``{"detail": {"code": "session_ended"}}``)
+o sobre un intercambio que no se puede reemplazar (``turn_not_replaceable``, ADR-038 D1),
 429 rate-limit o tope diario de tokens (``{"error": "daily_limit_reached"}``, sin señal de
 crisis y antes de llamar al modelo), 200 + fallback ante un error del modelo o de los
 embeddings de la memoria (``route()`` ya lo captura), 500 ante ``ModelNotServedError``
@@ -54,14 +55,20 @@ from contextlib import suppress
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._chat_stream import stream_turn
 from app.api.v1._http import daily_limit_reached, too_many_requests
-from app.api.v1._sessions import has_ended, previous_session, resolve_chat_session
+from app.api.v1._sessions import (
+    TURN_NOT_REPLACEABLE_CODE,
+    TURN_NOT_REPLACEABLE_MESSAGE,
+    has_ended,
+    previous_session,
+    resolve_chat_session,
+)
 from app.core.config import get_settings
 from app.core.deps import (
     CurrentUser,
@@ -84,7 +91,7 @@ from app.llm.schemas import ChatResponse
 from app.llm.turn_events import TurnEvents
 from app.models.session import ChatSession
 from app.schemas.chat import AUTO_MODE, Action, ChatHttpRequest, ChatHttpResponse
-from app.services.chat import ChatService, crisis_fallback
+from app.services.chat import ChatService, TurnNotReplaceableError, crisis_fallback
 from app.services.usage import (
     LOCK_WAIT_SECONDS,
     DailyLimitCheck,
@@ -281,9 +288,18 @@ async def _run_turn(
             if previous is not None and previous_open and previous.id != chat_session.id
             else None
         )
-        resp = await service.run_turn(
-            chat_session, turn_body, now=limit_check.now, events=events, carry_from=carry_from
-        )
+        try:
+            resp = await service.run_turn(
+                chat_session, turn_body, now=limit_check.now, events=events, carry_from=carry_from
+            )
+        except TurnNotReplaceableError:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": TURN_NOT_REPLACEABLE_CODE,
+                    "message": TURN_NOT_REPLACEABLE_MESSAGE,
+                },
+            ) from None
         return resp, mode
 
     requested = body.mode if isinstance(body.mode, Mode) else Mode.BIENESTAR
