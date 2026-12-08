@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CHAT_TEXT_MAX_LENGTH } from "@ynara/shared-schemas";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readDraft, saveDraft } from "../drafts";
 import { AI_NOTICE, ChatComposer } from "./ChatComposer";
 
 describe("ChatComposer", () => {
@@ -375,5 +376,136 @@ describe("ChatComposer — cita", () => {
     expect(
       screen.getByText(`${CHAT_TEXT_MAX_LENGTH + 54} / ${CHAT_TEXT_MAX_LENGTH}`),
     ).toBeInTheDocument();
+  });
+});
+
+describe("ChatComposer — borrador por conversación", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("lo escrito y no mandado vuelve al volver a la conversación", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ChatComposer onSend={vi.fn()} busy={false} mode="vida" draftKey="a" />,
+    );
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), "una idea a medias");
+    // Cambiar de conversación desmonta el campo: lo pendiente se guarda ya.
+    unmount();
+
+    render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" draftKey="b" />);
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("");
+    expect(readDraft("a")).toBe("una idea a medias");
+  });
+
+  it("al montar trae el borrador de su conversación", () => {
+    saveDraft("a", "lo que quedó");
+    render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" draftKey="a" />);
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("lo que quedó");
+  });
+
+  it("al recargar, el borrador está en el campo", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ChatComposer onSend={vi.fn()} busy={false} mode="vida" draftKey="a" />,
+    );
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), "para después");
+    window.dispatchEvent(new Event("pagehide"));
+    unmount();
+
+    render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" draftKey="a" />);
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("para después");
+  });
+
+  it("mandar borra el borrador", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ChatComposer onSend={vi.fn()} busy={false} mode="vida" draftKey="a" />,
+    );
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), "listo{Enter}");
+    unmount();
+    expect(readDraft("a")).toBe("");
+  });
+
+  it("vaciar el campo borra el borrador", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ChatComposer onSend={vi.fn()} busy={false} mode="vida" draftKey="a" />,
+    );
+    const field = screen.getByLabelText("Escribí tu mensaje");
+    await user.type(field, "no");
+    await user.clear(field);
+    unmount();
+    expect(readDraft("a")).toBe("");
+  });
+
+  it("el prefill de Hoy gana sobre el borrador", () => {
+    render(
+      <ChatComposer
+        onSend={vi.fn()}
+        busy={false}
+        mode="vida"
+        draftKey="a"
+        initialText="Prepará la reunión"
+      />,
+    );
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("Prepará la reunión");
+  });
+});
+
+describe("ChatComposer — ↑ edita la última pregunta", () => {
+  it("con el campo vacío, ↑ pide editar la última pregunta", async () => {
+    const user = userEvent.setup();
+    const onEditLast = vi.fn();
+    render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" onEditLast={onEditLast} />);
+    await user.click(screen.getByLabelText("Escribí tu mensaje"));
+    await user.keyboard("{ArrowUp}");
+    expect(onEditLast).toHaveBeenCalledTimes(1);
+  });
+
+  it("con texto, ↑ mueve el cursor y no edita nada", async () => {
+    const user = userEvent.setup();
+    const onEditLast = vi.fn();
+    render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" onEditLast={onEditLast} />);
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), "hola");
+    await user.keyboard("{ArrowUp}");
+    expect(onEditLast).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatComposer — detener", () => {
+  it("detener devuelve el foco al campo", async () => {
+    const user = userEvent.setup();
+    const onStop = vi.fn();
+    render(<ChatComposer onSend={vi.fn()} busy mode="vida" onStop={onStop} />);
+    await user.click(screen.getByRole("button", { name: "Detener" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveFocus();
+  });
+
+  it("el segundo clic de un doble clic no detiene la respuesta recién pedida", () => {
+    const onStop = vi.fn();
+    render(<ChatComposer onSend={vi.fn()} busy mode="vida" onStop={onStop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Detener" }), { detail: 2 });
+    expect(onStop).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatComposer — aviso breve", () => {
+  it("un aviso se ve en la línea de abajo aunque la voz tenga un estado", () => {
+    render(
+      <ChatComposer
+        onSend={vi.fn()}
+        busy={false}
+        mode="vida"
+        notice="Respuesta copiada."
+        voice={{
+          state: { kind: "error", message: "Sin micrófono." },
+          supported: true,
+          onPress: vi.fn(),
+        }}
+      />,
+    );
+    expect(screen.getByText("Respuesta copiada.")).toBeVisible();
   });
 });

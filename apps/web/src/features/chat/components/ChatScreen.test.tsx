@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
 import type { UseVoice, VoiceState } from "../useVoice";
-import { ChatScreen, CONTINUE_TEXT } from "./ChatScreen";
+import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE } from "./ChatScreen";
 
 /**
  * El cableado de la voz en la pantalla de chat: qué pasa con una toma cuando
@@ -12,7 +13,8 @@ import { ChatScreen, CONTINUE_TEXT } from "./ChatScreen";
  * máquina de la voz y el stream se mockean (tienen sus propios tests).
  */
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const routerMock = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => routerMock }));
 vi.mock("@/components/ui/LivingField", () => ({ LivingField: () => null }));
 
 // La lista real, pero guardando su `onRetry`: así se puede probar el guard de
@@ -52,12 +54,13 @@ vi.mock("../useVoice", async (importOriginal) => ({
 const streamMock = vi.hoisted(() => ({
   isStreaming: false,
   send: vi.fn(),
+  cancel: vi.fn(),
 }));
 vi.mock("../useChatStream", () => ({
   useChatStream: () => ({
     isStreaming: streamMock.isStreaming,
     send: streamMock.send,
-    cancel: vi.fn(),
+    cancel: streamMock.cancel,
   }),
 }));
 
@@ -83,6 +86,8 @@ beforeEach(() => {
   voiceMock.dismiss = vi.fn();
   streamMock.isStreaming = false;
   streamMock.send = vi.fn();
+  streamMock.cancel = vi.fn();
+  routerMock.push = vi.fn();
   sessionId = useChatStore.getState().createSession("vida");
 });
 
@@ -351,5 +356,127 @@ describe("ChatScreen — cita", () => {
       expect.any(String),
     );
     expect(screen.queryByRole("button", { name: "Quitar la cita" })).toBeNull();
+  });
+});
+
+describe("ChatScreen — atajos de teclado", () => {
+  // jsdom no implementa showModal/close del <dialog> (la hoja de atajos).
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+  });
+
+  function seed() {
+    const store = useChatStore.getState();
+    const q1 = store.appendUserMessage(sessionId, "¿qué hago hoy?");
+    const a1 = store.startAssistantStream(sessionId, q1);
+    store.appendStreamDelta(sessionId, a1, "Primero el café.");
+    store.finishAssistantStream(sessionId, a1, { finishReason: "stop" });
+  }
+
+  it("«?» fuera de un campo abre la hoja de atajos; Escape la cierra", async () => {
+    const user = userEvent.setup();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    // Fuera de un campo (un rAF de otro test puede haber dejado el foco ahí).
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await user.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Atajos de teclado" });
+    expect(within(sheet).getByText("Copiar la última respuesta")).toBeInTheDocument();
+
+    fireEvent(sheet, new Event("cancel", { cancelable: true }));
+    await waitFor(() =>
+      expect(screen.queryByText("Copiar la última respuesta")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("«?» dentro del campo se escribe; Ctrl+/ abre la hoja igual", async () => {
+    const user = userEvent.setup();
+    render(<ChatScreen sessionId={sessionId} />);
+    const field = screen.getByLabelText("Escribí tu mensaje");
+
+    await user.type(field, "¿y?");
+    expect(field).toHaveValue("¿y?");
+    expect(screen.queryByText("Copiar la última respuesta")).not.toBeInTheDocument();
+
+    await user.keyboard("{Control>}/{/Control}");
+    expect(screen.getByRole("dialog", { name: "Atajos de teclado" })).toBeInTheDocument();
+  });
+
+  it("«/» lleva el foco al campo de escritura", async () => {
+    const user = userEvent.setup();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.keyboard("/");
+    const field = screen.getByLabelText("Escribí tu mensaje");
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("");
+  });
+
+  it("Ctrl+Shift+X abre una conversación nueva", async () => {
+    const user = userEvent.setup();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.keyboard("{Control>}{Shift>}X{/Shift}{/Control}");
+    expect(routerMock.push).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/chat\/(?!${sessionId})/),
+    );
+  });
+
+  it("Escape con una respuesta en curso la detiene, esté donde esté el foco", async () => {
+    const user = userEvent.setup();
+    seed();
+    streamMock.isStreaming = true;
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.keyboard("{Escape}");
+    expect(streamMock.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape sin respuesta en curso no detiene nada", async () => {
+    const user = userEvent.setup();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.keyboard("{Escape}");
+    expect(streamMock.cancel).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+Shift+F copia la última respuesta y lo dice", async () => {
+    const user = userEvent.setup();
+    seed();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.keyboard("{Control>}{Shift>}F{/Shift}{/Control}");
+    expect(await screen.findByText(COPY_NOTICE.copied)).toBeInTheDocument();
+    await expect(navigator.clipboard.readText()).resolves.toBe("Primero el café.");
+  });
+
+  it("Ctrl+Shift+F sin respuesta dice que no hay nada para copiar", async () => {
+    const user = userEvent.setup();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.keyboard("{Control>}{Shift>}F{/Shift}{/Control}");
+    expect(await screen.findByText(COPY_NOTICE.empty)).toBeInTheDocument();
+  });
+
+  it("↑ con el campo vacío edita la última pregunta; Escape vuelve al campo", async () => {
+    const user = userEvent.setup();
+    seed();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByLabelText("Escribí tu mensaje"));
+    await user.keyboard("{ArrowUp}");
+    const edit = await screen.findByRole("textbox", { name: "Editá tu pregunta" });
+    expect(edit).toHaveValue("¿qué hago hoy?");
+    await waitFor(() => expect(edit).toHaveFocus());
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "Editá tu pregunta" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Escribí tu mensaje")).toHaveFocus());
   });
 });

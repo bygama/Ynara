@@ -48,7 +48,12 @@ type Props = {
   onContinue?: () => void;
   /** Mandar de nuevo una pregunta editada, descartando lo que vino después. */
   onEdit?: (messageId: string, text: string) => void;
+  /** Abrir la edición de una pregunta desde el teclado (↑ en el campo vacío). */
+  editRequest?: EditRequest | null;
 };
+
+/** Un pedido de editar una pregunta; `nonce` cambia en cada pedido. */
+export type EditRequest = { messageId: string; nonce: number };
 
 /**
  * El último mensaje de assistant "asentado" (terminal anunciable): cerró en
@@ -94,6 +99,7 @@ export function MessageList({
   onRegenerate,
   onContinue,
   onEdit,
+  editRequest = null,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
 
@@ -237,6 +243,7 @@ export function MessageList({
                   : undefined
               }
               blockedReason={blockedReason}
+              editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
             />
           ))}
         </div>
