@@ -10,7 +10,7 @@ import {
 import { create } from "zustand";
 import { persist, type StateStorage } from "zustand/middleware";
 import { createChatPersistStorage, pruneChatHistory } from "./persistence";
-import { TURN_SEGMENT_SEPARATOR, type TurnActivity } from "./turnActivity";
+import { TURN_SEGMENT_SEPARATOR, type TurnActivity, type TurnStep } from "./turnActivity";
 
 /**
  * Store de conversación del chat, compartido web + mobile (ADR-012).
@@ -61,6 +61,22 @@ export type ChatUiMessage = {
    * `reasoning`: se borra al cerrar el stream y no se persiste.
    */
   activity?: TurnActivity;
+  /**
+   * Las tools que corrió el turno, en orden (solo el nombre y cómo terminó,
+   * regla #4a). Se persiste: es el registro del turno («Agendó 1»), igual en
+   * vivo y al volver a abrir la conversación.
+   */
+  steps?: TurnStep[];
+  /**
+   * Cuánto trabajó el turno sin escribir (pensar y correr tools, en todas las
+   * vueltas), en ms: el «Pensó 2,4 s» del registro. Se persiste.
+   */
+  workMs?: number;
+  /**
+   * Desde cuándo (`Date.now()`) trabaja ahora sin escribir, o nada si está
+   * escribiendo. EFÍMERO: se suma a `workMs` al cerrar y no se persiste.
+   */
+  workFrom?: number;
   /**
    * Por qué cerró el turno del assistant (`finish_reason` del `done`). Se
    * guarda para ofrecer «Seguir» cuando el modelo cortó por largo
@@ -465,6 +481,8 @@ export function createChatStore(storage: StateStorage) {
               reasoning: "",
               status: "streaming",
               activity: { kind: "thinking" },
+              workMs: 0,
+              workFrom: Date.now(),
             };
             const session = s.sessions[sessionId];
             return {
@@ -487,12 +505,14 @@ export function createChatStore(storage: StateStorage) {
                 ...s.messages,
                 [sessionId]: list.map((m) =>
                   m.id === assistantId && delta !== ""
-                    ? {
-                        ...m,
-                        text: m.text + delta,
-                        // Solo espacio (el separador de un tramo) todavía no es escribir.
-                        activity: delta.trim() === "" ? m.activity : { kind: "writing" },
-                      }
+                    ? // Solo espacio (el separador de un tramo) todavía no es escribir.
+                      delta.trim() === ""
+                      ? { ...m, text: m.text + delta }
+                      : {
+                          ...settleWork(m),
+                          text: m.text + delta,
+                          activity: { kind: "writing" as const },
+                        }
                     : m,
                 ),
               },
@@ -514,7 +534,8 @@ export function createChatStore(storage: StateStorage) {
                   return {
                     ...m,
                     reasoning: before + (opens ? TURN_SEGMENT_SEPARATOR : "") + delta,
-                    activity: { kind: "reasoning" },
+                    activity: { kind: "reasoning" as const },
+                    workFrom: m.workFrom ?? Date.now(),
                   };
                 }),
               },
@@ -530,7 +551,12 @@ export function createChatStore(storage: StateStorage) {
                 ...s.messages,
                 [sessionId]: list.map((m) =>
                   m.id === assistantId && m.status === "streaming"
-                    ? { ...m, activity: afterStep(m.activity, step) }
+                    ? {
+                        ...m,
+                        activity: afterStep(m.activity, step),
+                        steps: withStep(m.steps, step),
+                        workFrom: m.workFrom ?? Date.now(),
+                      }
                     : m,
                 ),
               },
@@ -807,9 +833,37 @@ function afterStep(current: TurnActivity | undefined, step: StreamStep): TurnAct
   return step.status === "done" ? { ...current, done: true } : { kind: "thinking" };
 }
 
-/** El mensaje sin lo que hacía Ynara: el stream ya cerró. */
+/**
+ * Los pasos después de un `step`: `running` agrega uno; `done` o `error`
+ * cierran el último de esa tool que seguía corriendo.
+ */
+function withStep(steps: TurnStep[] | undefined, step: StreamStep): TurnStep[] {
+  const list = steps ?? [];
+  if (step.status === "running") return [...list, { tool: step.tool, status: "running" }];
+  let at = -1;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i]?.tool === step.tool && list[i]?.status === "running") {
+      at = i;
+      break;
+    }
+  }
+  if (at === -1) return list;
+  return list.map((s, i) => (i === at ? { ...s, status: step.status } : s));
+}
+
+/**
+ * Suma a `workMs` el tramo que estaba trabajando sin escribir (si había uno)
+ * y lo cierra: empieza a escribir, o el stream cerró.
+ */
+function settleWork(message: ChatUiMessage): ChatUiMessage {
+  if (message.workFrom === undefined) return message;
+  const { workFrom, ...rest } = message;
+  return { ...rest, workMs: (message.workMs ?? 0) + Math.max(0, Date.now() - workFrom) };
+}
+
+/** El mensaje sin lo que hacía Ynara: el stream ya cerró (y el trabajo queda sumado). */
 function withoutActivity(message: ChatUiMessage): ChatUiMessage {
-  const { activity: _gone, ...rest } = message;
+  const { activity: _gone, ...rest } = settleWork(message);
   return rest;
 }
 
