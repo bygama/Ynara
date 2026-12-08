@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptado (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, apagada por defecto; prenderla en producción es una decisión aparte, después del eval.
+Aceptado (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, prendida por defecto desde la nota de D7.
 
 Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4 y D7. D8 sigue
 como está: el clasificador va detrás de una opción apagada por defecto (D7 de este ADR).
@@ -137,6 +137,13 @@ por defecto:
 - **Activarla** es un cambio de configuración de producción, después de medir la suite
   de enrutamiento de `apps/backend/evals/` contra cada proveedor (ADR-030 D8), y lo
   decide quien responde por el producto.
+
+> **Nota post-aprobación (2026-12-08, dueño del producto):** el chat está siempre en
+> «Automático», así que la opción pasa a estar **prendida por defecto**. Medición previa:
+> la suite `routing` (86 casos × 3 corridas, `claude-sonnet-5-5`) aprobó 254 de 258
+> (98,5 %), con latencia p50 673 ms y p95 1110 ms. Dos llamadas razonaron y pasaron el
+> tope de 3 s, y cayeron al modo previo (issue #618). Apagarla sigue siendo un cambio de
+> configuración.
 
 ## Relación con ADR-030
 
