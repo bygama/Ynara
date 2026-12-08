@@ -76,7 +76,8 @@ class TaskStore:
 
         Returns:
             Dict serializable (JSON-safe) de la tarea: ``id`` + los campos del wire
-            (``TaskOut``), nunca el objeto ORM ni ``user_id`` interno.
+            (``TaskOut``), nunca el objeto ORM ni ``user_id`` interno, más ``created``:
+            ``True`` solo si esta llamada insertó la fila.
         """
         existing = await self._find_duplicate(
             title=payload.title,
@@ -84,7 +85,7 @@ class TaskStore:
             duration_min=payload.duration_min,
         )
         if existing is not None:
-            return self._to_result(existing)
+            return {**self._to_result(existing), "created": False}
 
         task = Task(
             user_id=self._user_id,
@@ -96,7 +97,7 @@ class TaskStore:
         self._session.add(task)
         await self._session.flush()
         await self._session.refresh(task)
-        return self._to_result(task)
+        return {**self._to_result(task), "created": True}
 
     async def list_tasks(
         self, *, limit: int | None = None, offset: int = 0

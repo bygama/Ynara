@@ -50,12 +50,13 @@ class ReminderStore:
         Si ya existe un recordatorio del usuario con la misma tupla
         ``(text, remind_at)``, se devuelve ESE (sin INSERTAR otro): así un reintento de la
         pasada async del agente no crea el mismo aviso dos veces (ADR-021). ``status``
-        arranca ``pending``. Solo ``flush``; el commit lo da el caller.
+        arranca ``pending``. Solo ``flush``; el commit lo da el caller. El dict lleva
+        ``created``: ``True`` solo si esta llamada insertó la fila.
         """
         existing = await self._find_duplicate(text=payload.text, remind_at=payload.remind_at)
         if existing is not None:
-            return self._to_result(existing)
-        return await self._insert(payload)
+            return {**self._to_result(existing), "created": False}
+        return {**await self._insert(payload), "created": True}
 
     async def add_reminder(self, payload: ReminderCreate) -> dict[str, object]:
         """Alta NO idempotente (POST REST): INSERTA siempre, ``status`` ``pending``.
