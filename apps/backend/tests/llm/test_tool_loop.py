@@ -32,6 +32,7 @@ from app.llm.tool_loop import (
     _ACTIONS_DONE_TEXT,
     MAX_TOOL_CALLS_PER_TURN,
     MAX_TOOL_ITERATIONS,
+    TOOL_RESULT_MAX_BYTES,
     _execute_anywhere,
     run_tool_loop,
 )
@@ -834,6 +835,85 @@ async def test_a_turn_that_hits_the_cap_without_an_answer_falls_back() -> None:
     assert fake.complete_calls[-1]["tool_choice"] == "none"
     assert result.text == "fallback"
     assert result.finish_reason == "tool_call_limit"
+
+
+async def _inject_one_result(result: dict) -> tuple[ChatMessage, list[dict]]:
+    """Corre una vuelta con una tool que devuelve ``result``; da lo inyectado y actions."""
+
+    class BigTool:
+        name = "calendar.list_events"
+        namespace = "calendar"
+        description = "lista eventos"
+
+        @property
+        def parameters(self) -> dict:
+            return {"type": "object", "properties": {}}
+
+        async def execute(self, arguments: dict) -> dict:
+            return result
+
+    reg = ToolRegistry()
+    reg.register(BigTool())  # type: ignore[arg-type]
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    call = _make_tool_call("calendar.list_events", "tc-big")
+    fake.queue_result(_make_result(text="", finish_reason="tool_calls", tool_calls=[call]))
+    fake.queue_result(_make_result(text="Tenés muchos eventos.", finish_reason="stop"))
+    msgs = _messages()
+    loop = await run_tool_loop(
+        llm_client=fake,
+        model="agente",
+        messages=msgs,
+        specs=[_CREATE_SPEC],
+        registries=(reg, None),
+        fallback_text="fallback",
+    )
+    injected = next(m for m in msgs if m.role == "tool")
+    return injected, loop.actions
+
+
+def _events(count: int) -> list[dict]:
+    return [
+        {"id": f"ev-{i}", "title": f"Evento sintético número {i}", "notes": "x" * 120}
+        for i in range(count)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_big_list_result_is_trimmed_by_rows_not_replaced() -> None:
+    """Un resultado de más de 32 KB recorta su lista y dice cuánto omitió (ADR-039 D4)."""
+    full = {"events": _events(400), "range": "semana"}
+    assert len(json.dumps(full, ensure_ascii=False).encode()) > TOOL_RESULT_MAX_BYTES
+
+    injected, actions = await _inject_one_result(full)
+
+    content = injected.content or ""
+    assert len(content.encode()) <= TOOL_RESULT_MAX_BYTES
+    trimmed = json.loads(content)
+    assert not injected.is_error
+    shown = len(trimmed["events"])
+    assert 0 < shown < 400
+    assert trimmed["events"] == full["events"][:shown]
+    assert trimmed["range"] == "semana"
+    assert trimmed["truncated"] == {"events": {"shown": shown, "omitted": 400 - shown}}
+    # Lo que guarda ``actions`` es el resultado entero.
+    assert actions[0]["result"] == full
+
+
+@pytest.mark.asyncio
+async def test_the_longest_list_is_trimmed_first() -> None:
+    full = {"events": _events(300), "tasks": _events(5)}
+    injected, _ = await _inject_one_result(full)
+    trimmed = json.loads(injected.content or "")
+    assert trimmed["tasks"] == full["tasks"]
+    assert set(trimmed["truncated"]) == {"events"}
+
+
+@pytest.mark.asyncio
+async def test_a_big_result_without_lists_is_still_replaced_by_an_error() -> None:
+    injected, actions = await _inject_one_result({"blob": "x" * (TOOL_RESULT_MAX_BYTES + 10)})
+    assert injected.is_error
+    assert json.loads(injected.content or "")["error"]["code"] == "result_too_large"
+    assert actions[0]["result"]["blob"]
 
 
 @pytest.mark.asyncio
