@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Annotated
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import PydanticCustomError
 
+from app.core.constants import APP_TIMEZONE
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
@@ -39,6 +40,7 @@ from app.llm.tools.base import (
     not_wired_result,
     tool_error,
     tool_schema,
+    tz_context,
 )
 from app.schemas.reminder import ReminderCreate
 
@@ -202,8 +204,10 @@ class AgentSetReminderTool:
     namespace = _NAMESPACE
     description = "Crea un recordatorio para una fecha y hora."
 
-    def __init__(self, store: ReminderStore) -> None:
+    def __init__(self, store: ReminderStore, *, tz: str = APP_TIMEZONE) -> None:
         self._store = store
+        # Huso del usuario: una fecha sin offset de los args es hora local suya.
+        self._tz = tz
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -211,7 +215,9 @@ class AgentSetReminderTool:
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
         try:
-            validated = _AgentSetReminderArgs.model_validate(arguments)
+            validated = _AgentSetReminderArgs.model_validate(
+                arguments, context=tz_context(self._tz)
+            )
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
@@ -238,8 +244,10 @@ class AgentListRemindersTool:
         "que vencen en ese rango."
     )
 
-    def __init__(self, store: ReminderStore) -> None:
+    def __init__(self, store: ReminderStore, *, tz: str = APP_TIMEZONE) -> None:
         self._store = store
+        # Huso del usuario: una fecha sin offset de los args es hora local suya.
+        self._tz = tz
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -247,7 +255,9 @@ class AgentListRemindersTool:
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
         try:
-            validated = _AgentListRemindersArgs.model_validate(arguments)
+            validated = _AgentListRemindersArgs.model_validate(
+                arguments, context=tz_context(self._tz)
+            )
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
@@ -263,7 +273,7 @@ class AgentListRemindersTool:
         return {"reminders": reminders}
 
 
-def reminder_registry(store: ReminderStore) -> ToolRegistry:
+def reminder_registry(store: ReminderStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
     """Registry con las 2 reminder tools REALES ligadas a ``store``.
 
     Espejo de ``calendar_registry(store)`` / ``task_registry(store)``: NO toca
@@ -279,7 +289,7 @@ def reminder_registry(store: ReminderStore) -> ToolRegistry:
 
     return ToolRegistry(
         [
-            AgentSetReminderTool(store),
-            AgentListRemindersTool(store),
+            AgentSetReminderTool(store, tz=tz),
+            AgentListRemindersTool(store, tz=tz),
         ]
     )

@@ -258,6 +258,7 @@ async def route(
         embedder=embedder,
         reranker=reranker,
         mode_cfg=mode_cfg,
+        tz=tz,
     )
     # Preambulo de fecha/hora actual (timezone-aware, huso de la app). Cierra el gap
     # E2E: sin esto el modelo NO podia resolver fechas relativas ("mañana", "el lunes")

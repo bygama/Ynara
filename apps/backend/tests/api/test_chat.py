@@ -433,6 +433,61 @@ async def test_chat_executes_calendar_tool_synchronously_and_persists(
         await _delete_user(db_session, user.id)
 
 
+async def test_chat_books_naive_time_in_the_user_zone(db_session: AsyncSession) -> None:
+    """«Mañana a las 10» se agenda a las 10 del huso del usuario, no a las 10 UTC.
+
+    El preámbulo lleva el offset del usuario (``users.time_zone``) y, si el modelo igual
+    manda la hora sin offset, la tool la toma en ese huso. Tokio y no Buenos Aires: el
+    driver guarda una fecha sin offset en el huso de la máquina, y en una máquina en
+    Argentina el test pasaría sin el arreglo.
+    """
+    from datetime import UTC, datetime
+
+    from app.models.calendar_event import CalendarEvent
+
+    user = await _seed_user(db_session)
+    user.time_zone = "Asia/Tokyo"
+    await db_session.flush()
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    tc = ToolCall(
+        id="tc-cal-tz",
+        name="calendar.create_event",
+        arguments={"title": "Tomar agua", "start_at": "2026-06-23T10:00:00"},
+    )
+    fake.queue_result(
+        _completion(text="", finish_reason="tool_calls", tool_calls=[tc], model_name="org/agent")
+    )
+    fake.queue_result(
+        _completion(text="Listo, agendado.", finish_reason="stop", model_name="org/agent")
+    )
+
+    client = await _client(db_session, llm_client=fake)
+    try:
+        with patch("app.services.chat.consolidate_turn") as mock_cons:
+            mock_cons.delay = MagicMock()
+            async with client:
+                resp = await client.post(
+                    "/v1/chat",
+                    json={"text": "agendame tomar agua mañana a las 10", "mode": "productividad"},
+                    headers=_bearer(user.id),
+                )
+
+        assert resp.status_code == 200
+        system = " ".join(
+            str(m.content) for m in fake.complete_calls[0]["messages"] if m.role == "system"
+        )
+        assert "offset UTC+09:00" in system
+
+        row = (
+            await db_session.execute(select(CalendarEvent).where(CalendarEvent.user_id == user.id))
+        ).scalar_one()
+        # 10:00 en Tokio son la 01:00 UTC.
+        assert row.start_at == datetime(2026, 6, 23, 1, 0, tzinfo=UTC)
+    finally:
+        app.dependency_overrides.clear()
+        await _delete_user(db_session, user.id)
+
+
 async def test_chat_degraded_after_tool_flush_rolls_back_event(
     db_session: AsyncSession,
 ) -> None:

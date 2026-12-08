@@ -19,6 +19,7 @@ Verifican:
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from app.llm.tools.task import (
@@ -226,6 +227,18 @@ class TestAgentCreateTask:
 # ---------------------------------------------------------------------------
 # task.list_tasks (real)
 # ---------------------------------------------------------------------------
+
+
+class TestNaiveScheduledAtInUserZone:
+    async def test_naive_scheduled_at_takes_the_user_zone(self) -> None:
+        store = FakeTaskStore()
+        tool = AgentCreateTaskTool(store, tz="America/Argentina/Buenos_Aires")  # type: ignore[arg-type]
+
+        result = await tool.execute({"title": "Pagar luz", "scheduled_at": "2026-12-09T10:00:00"})
+
+        assert "error" not in result
+        # 10:00 en Argentina son las 13:00 UTC.
+        assert store.create_calls[0].scheduled_at == datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
 
 
 class TestAgentListTasks:

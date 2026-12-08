@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Annotated
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
+from app.core.constants import APP_TIMEZONE
 from app.core.timezones import validate_iana_tz
 from app.enums import Mode
 from app.llm.tools.base import (
@@ -49,6 +50,7 @@ from app.llm.tools.base import (
     not_wired_result,
     tool_error,
     tool_schema,
+    tz_context,
 )
 from app.schemas.calendar_event import EventCreate, _validate_recurrence_needs_time_zone
 from app.services.calendar import CalendarEventStore
@@ -300,8 +302,10 @@ class AgentCreateEventTool:
         "no hace falta preguntarlo."
     )
 
-    def __init__(self, store: CalendarEventStore) -> None:
+    def __init__(self, store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> None:
         self._store = store
+        # Huso del usuario: una fecha sin offset de los args es hora local suya.
+        self._tz = tz
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -309,7 +313,9 @@ class AgentCreateEventTool:
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
         try:
-            validated = _AgentCreateEventArgs.model_validate(arguments)
+            validated = _AgentCreateEventArgs.model_validate(
+                arguments, context=tz_context(self._tz)
+            )
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
@@ -341,8 +347,10 @@ class AgentListEventsTool:
     namespace = _NAMESPACE
     description = "Lista eventos del calendario en una ventana de tiempo."
 
-    def __init__(self, store: CalendarEventStore) -> None:
+    def __init__(self, store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> None:
         self._store = store
+        # Huso del usuario: una fecha sin offset de los args es hora local suya.
+        self._tz = tz
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -350,7 +358,7 @@ class AgentListEventsTool:
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
         try:
-            validated = _AgentListEventsArgs.model_validate(arguments)
+            validated = _AgentListEventsArgs.model_validate(arguments, context=tz_context(self._tz))
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
@@ -362,7 +370,7 @@ class AgentListEventsTool:
         return {"events": events}
 
 
-def calendar_registry(store: CalendarEventStore) -> ToolRegistry:
+def calendar_registry(store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
     """Registry con las 2 calendar tools REALES ligadas a ``store`` (Fase E, ADR-021).
 
     Espejo de ``memory_registry(store)``: NO toca ``default_registry()`` (que sigue
@@ -379,7 +387,7 @@ def calendar_registry(store: CalendarEventStore) -> ToolRegistry:
 
     return ToolRegistry(
         [
-            AgentCreateEventTool(store),
-            AgentListEventsTool(store),
+            AgentCreateEventTool(store, tz=tz),
+            AgentListEventsTool(store, tz=tz),
         ]
     )

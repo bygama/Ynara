@@ -22,8 +22,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Protocol, runtime_checkable
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, BeforeValidator, ValidationError
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ValidationError, ValidationInfo
 
 from app.llm.schemas import ToolSpec
 
@@ -49,8 +50,35 @@ def _coerce_iso_datetime(value: object) -> object:
     raise ValueError("se espera un string ISO 8601, no un timestamp numerico")
 
 
-# ``IsoDatetime``: datetime de tool call — solo string ISO 8601 (o datetime nativo).
-IsoDatetime = Annotated[datetime, BeforeValidator(_coerce_iso_datetime)]
+# Clave del contexto de validación con el huso IANA del usuario. Las tools reales validan
+# sus args con ``model_validate(arguments, context=tz_context(tz))``.
+_TZ_CONTEXT_KEY = "tz"
+
+
+def tz_context(tz: str) -> dict[str, str]:
+    """Contexto de validación que lleva el huso del usuario hasta ``IsoDatetime``."""
+    return {_TZ_CONTEXT_KEY: tz}
+
+
+def _localize_naive(value: datetime, info: ValidationInfo) -> datetime:
+    """Una fecha sin offset es hora local del usuario, no UTC ni la hora del servidor.
+
+    El preámbulo pide el offset, pero un modelo a veces manda ``2026-12-09T10:00:00``
+    pelado. Sin esto, el driver de Postgres guarda esa fecha en el huso del proceso
+    (UTC en el contenedor) y «mañana a las 10» queda a las 07:00 en Argentina. Con el
+    huso en el contexto, se le pone el del usuario; una fecha con offset no se toca.
+    """
+    tz = info.context.get(_TZ_CONTEXT_KEY) if isinstance(info.context, dict) else None
+    if value.tzinfo is None and tz:
+        return value.replace(tzinfo=ZoneInfo(tz))
+    return value
+
+
+# ``IsoDatetime``: datetime de tool call — solo string ISO 8601 (o datetime nativo). Sin
+# offset, toma el huso del contexto de validación (``tz_context``) si lo hay.
+IsoDatetime = Annotated[
+    datetime, BeforeValidator(_coerce_iso_datetime), AfterValidator(_localize_naive)
+]
 
 # Tope de filas que una tool de listado del agente (``calendar.list_events`` /
 # ``task.list_tasks``) devuelve al tool-loop. Defensa en profundidad (lección de la review
