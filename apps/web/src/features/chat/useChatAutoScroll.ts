@@ -44,10 +44,13 @@ export type UseChatAutoScroll = {
  * se reserva para el salto deliberado del botón.
  *
  * `growthKey` cambia cuando el contenido crece; dispara la re-evaluación del pin.
+ * `mounted` dice si el scroller está en el DOM: una conversación que arranca
+ * vacía lo monta con el primer mensaje, y los listeners se enganchan recién ahí.
  */
 export function useChatAutoScroll(
   scrollerRef: RefObject<HTMLElement | null>,
   growthKey: unknown,
+  mounted = true,
 ): UseChatAutoScroll {
   const reduced = useReducedMotion();
   // ¿El usuario sigue "pegado al fondo"? Arranca en true a propósito: una
@@ -76,7 +79,7 @@ export function useChatAutoScroll(
   // botón sí se debouncea con rAF para no spamear setState por cada evento.
   useEffect(() => {
     const el = scrollerRef.current;
-    if (!el) return;
+    if (!mounted || !el) return;
     let raf = 0;
     const onScroll = () => {
       stuckRef.current = isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
@@ -91,21 +94,25 @@ export function useChatAutoScroll(
       el.removeEventListener("scroll", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [scrollerRef]);
+  }, [scrollerRef, mounted]);
 
   // Cuando el scroller cambia de alto (el composer crece o se achica al
   // escribir, el teclado del celular, la ventana), el contenido no crece pero
   // el fondo se mueve: si seguías pegado, se re-pinea para que el hilo no se
-  // corra. Sin `ResizeObserver` (jsdom, navegadores viejos) no hace nada.
+  // corra. También se observa la columna de adentro: la respuesta sigue
+  // creciendo mientras sus palabras entran, después del último token, y ese
+  // crecimiento no cambia `growthKey`. Sin `ResizeObserver` (jsdom, navegadores
+  // viejos) no hace nada.
   useEffect(() => {
     const el = scrollerRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (!mounted || !el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (stuckRef.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
-  }, [scrollerRef]);
+  }, [scrollerRef, mounted]);
 
   // Al crecer el contenido: si seguís pegado al fondo, mantenelo pegado (pin
   // instantáneo); si te despegaste, ofrecé el botón en vez de arrastrarte.
