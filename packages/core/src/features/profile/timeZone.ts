@@ -24,6 +24,11 @@ export function deviceTimeZone(): string | null {
   }
 }
 
+/** Los husos que reporta un navegador que oculta el real. */
+function isHiddenZone(timeZone: string): boolean {
+  return timeZone === "UTC" || timeZone.startsWith("Etc/");
+}
+
 /**
  * Manda `PATCH /v1/users/me` con el huso del dispositivo si difiere del de `me`.
  * Nunca rechaza: el caller la dispara sin esperarla.
@@ -31,6 +36,9 @@ export function deviceTimeZone(): string | null {
 export async function syncTimeZone(me: Pick<UserOut, "time_zone">, token: string): Promise<void> {
   const timeZone = deviceTimeZone();
   if (!timeZone || timeZone === me.time_zone) return;
+  // Un navegador que esconde el huso (Firefox con resistFingerprinting, Tor) dice
+  // UTC: no pisa un huso real que el perfil ya tiene.
+  if (isHiddenZone(timeZone) && me.time_zone && !isHiddenZone(me.time_zone)) return;
   try {
     await api.patch<unknown>(
       "/v1/users/me",

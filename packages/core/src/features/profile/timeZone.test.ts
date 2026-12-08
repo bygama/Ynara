@@ -46,6 +46,15 @@ describe("syncTimeZone", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it("un navegador que esconde el huso (UTC) no pisa uno real", async () => {
+    stubDeviceTimeZone("UTC");
+    await syncTimeZone({ time_zone: AR }, "t1");
+    stubDeviceTimeZone("Etc/UTC");
+    await syncTimeZone({ time_zone: AR }, "t1");
+
+    expect(patch).not.toHaveBeenCalled();
+  });
+
   it("no manda nada si el runtime no resuelve un huso", async () => {
     stubDeviceTimeZone(undefined);
 
