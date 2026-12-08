@@ -1,12 +1,14 @@
-"""Preámbulo de fecha/hora actual para inyectar en el system prompt del LLM.
+"""Preámbulo de fecha/hora actual que se le da al LLM en cada turno.
 
 GAP que cierra (verificación E2E): el modelo NO tenía la fecha/hora actual en su
 contexto, así que NO podía resolver fechas relativas ("mañana", "el lunes", "en 2
 horas") al agendar. En la prueba en vivo, "agendame gym mañana 18hs" hizo que el
 modelo del agente pidiera la fecha en vez de agendar. Este módulo arma una línea en
-español que el router (chat) y la pasada del agente agregan al system prompt,
-después de la parte fija (lo variable va al final para la cache de prefijos del
-proveedor), para que el modelo ancle las fechas relativas contra el "ahora" real.
+español para que el modelo ancle las fechas relativas contra el "ahora" real. El
+router (chat) la pone al principio del mensaje actual, en el bloque
+``<turn_context>`` después del historial, y no en el system, así el prompt y el
+historial quedan como un prefijo que el proveedor lee de la caché (ADR-039 D1). La
+pasada del agente la agrega en un segundo mensaje ``system``, después del fijo.
 
 DISEÑO (puro y testeable):
 - ``build_now_preamble(now)`` recibe el ``datetime`` por parámetro: es DETERMINISTA
