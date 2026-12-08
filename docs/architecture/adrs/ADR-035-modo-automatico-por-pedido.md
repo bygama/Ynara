@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptado — enmendado por [ADR-038](./ADR-038-automatico-sigue-el-hilo.md) en D3 y D5 de ADR-035 (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, prendida por defecto desde la nota de D7.
+Aceptado — enmendado por [ADR-038](./ADR-038-automatico-sigue-el-hilo.md) en D3 y D5 de ADR-035 (2026-12-08, dueño del producto). Va detrás de `MODE_CLASSIFIER_ENABLED`, prendida por defecto desde la nota de D7. D4 tiene una nota del 2026-12-08 sobre la memoria que lee Vida.
 
 > Nota: ADR-038 cambia D3 y D5 de ADR-035. Con `auto`, una conversación abierta que tuvo
 > una respuesta a una crisis sigue en su modo hasta terminar (D3 de ADR-035), y un cambio
@@ -98,6 +98,12 @@ Si no hay modo previo y el clasificador no respondió algo válido, responde Vid
 
 Se descartó Bienestar, que marcaría como sensible una charla común y la retendría menos,
 y Productividad, que llama tools y consolida memoria sobre una adivinanza.
+
+> **Nota post-aprobación — Aceptado (2026-12-08, dueño del producto):** Vida lee la memoria
+> procedural y la semántica. Una recomendación necesita hechos («vive en Palermo», «es
+> vegetariana»), no solo preferencias. La semántica la escriben solo los modos del alias
+> `agente`, así que no trae turnos de Bienestar. El tercer punto de arriba deja de valer;
+> los otros dos siguen y alcanzan para que Vida sea el modo por defecto.
 
 ### D5 — Un cambio de modo abre otra conversación
 
