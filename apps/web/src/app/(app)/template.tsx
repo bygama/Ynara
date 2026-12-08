@@ -25,5 +25,5 @@ import type { ReactNode } from "react";
  * entrada de pantalla, robusta y sin flags experimentales.
  */
 export default function AppTemplate({ children }: { children: ReactNode }) {
-  return <div className="flex flex-1 flex-col anim-screen-in">{children}</div>;
+  return <div className="flex min-h-0 flex-1 flex-col anim-screen-in">{children}</div>;
 }
