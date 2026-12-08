@@ -1,7 +1,7 @@
 "use client";
 
 import { chatTurnTarget, displayMode } from "@ynara/core/features/chat";
-import { AUTO_MODE, CHAT_STOPPED_CODE, chatResendRejected, type Mode } from "@ynara/shared-schemas";
+import { AUTO_MODE, chatResendRejected, type Mode } from "@ynara/shared-schemas";
 import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
@@ -358,14 +358,24 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (!msg || (msg.retryAt !== undefined && msg.retryAt > Date.now())) return;
     // Igual que un envío escrito: corta la lectura y cancela el pedido de permiso.
     voice.dismiss();
-    // Detenida con el pedido aceptado: el backend guardó ese turno. Si sale a
-    // la misma sesión, lo reemplaza (`drop_last_turns: 1`); si el backend lo
-    // rechaza (409), el hilo vuelve como estaba y queda como mensaje nuevo.
+    // Detenida con el pedido aceptado en un modo fijo (`replaceOnResend`): el
+    // backend guardó ese turno en esta sesión. Mandarla de nuevo lo reemplaza
+    // (`drop_last_turns: 1`) solo si nada vino después: si la persona mandó
+    // otra cosa, olvidar el último turno borraría ese. Se mira la marca y no
+    // el `errorCode`: un reintento que chocó con el 429 del lock cambia el
+    // código, pero el turno guardado sigue ahí. Si el backend rechaza el
+    // reemplazo (409), el hilo vuelve como estaba y queda como mensaje nuevo.
+    //
+    // Límites aceptados: una pregunta detenida que nunca se manda de nuevo
+    // queda guardada en el backend; reemplazar no deshace lo que hicieron sus
+    // tools (agenda, tareas); irse de la pantalla antes del primer evento la
+    // deja «Detenida» igual. Una detenida en «Automático» sale como mensaje
+    // nuevo: no se sabe en qué sesión quedó (#634).
     const list = messages ?? [];
     const backendId = getBackendSessionId(sessionId);
     const replace =
-      msg.errorCode === CHAT_STOPPED_CODE &&
       msg.replaceOnResend === true &&
+      list.at(-1)?.id === messageId &&
       backendId !== null &&
       turnTarget().session_id === backendId;
     setMessageStatus(sessionId, messageId, "sending");

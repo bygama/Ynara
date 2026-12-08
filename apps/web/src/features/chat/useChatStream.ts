@@ -250,7 +250,7 @@ export function useChatStream(sessionId: string): UseChatStream {
               });
               return true;
             } else {
-              failAssistantStream(sessionId, assistantId, event.data.code);
+              failAssistantStream(sessionId, assistantId, event.data.code, { accepted: true });
               failed = true;
               return true;
             }
@@ -299,7 +299,7 @@ export function useChatStream(sessionId: string): UseChatStream {
         }
         // SseParseError u otro fallo del transporte: cerramos en error.
         const code = error instanceof SseParseError ? "stream_parse_error" : undefined;
-        failAssistantStream(sessionId, assistantId, code);
+        failAssistantStream(sessionId, assistantId, code, { accepted: inflight.accepted });
       } finally {
         // Teardown en TODOS los paths de salida (incluido el happy path tras el
         // `done`): cancelamos el reader para liberar el body y devolver la
