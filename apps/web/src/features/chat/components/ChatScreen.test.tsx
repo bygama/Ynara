@@ -387,6 +387,57 @@ describe("ChatScreen — detener y reintentar", () => {
     expect(streamMock.send.mock.lastCall?.[1]).toBe(q);
   });
 
+  it("si después se mandó otra pregunta, mandarla de nuevo no borra ese intercambio", async () => {
+    const user = userEvent.setup();
+    const q = seedStopped(true);
+    const store = useChatStore.getState();
+    const b = store.appendUserMessage(sessionId, "otra cosa");
+    const ab = store.startAssistantStream(sessionId, b);
+    store.appendStreamDelta(sessionId, ab, "Hecho.");
+    store.finishAssistantStream(sessionId, ab, { finishReason: "stop", backendSessionId: "b-1" });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
+
+    const [req, id] = streamMock.send.mock.lastCall ?? [];
+    expect(id).toBe(q);
+    expect(req).not.toHaveProperty("drop_last_turns");
+  });
+
+  it("detenida y después un reintento que chocó con el 429: el siguiente reintento sigue reemplazando", async () => {
+    const user = userEvent.setup();
+    const q = seedStopped(true);
+    // El reenvío rápido choca con el lock del turno anterior (429, antes del 200).
+    const store = useChatStore.getState();
+    store.failAssistantStream(sessionId, store.startAssistantStream(sessionId, q), "rate_limited");
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "¿qué tengo mañana?",
+        session_id: "b-1",
+        drop_last_turns: 1,
+      }),
+      q,
+    );
+  });
+
+  it("un reemplazo que el backend aceptó y después falló no vuelve a borrar", async () => {
+    const user = userEvent.setup();
+    const q = seedStopped(true);
+    const store = useChatStore.getState();
+    store.failAssistantStream(sessionId, store.startAssistantStream(sessionId, q), undefined, {
+      accepted: true,
+    });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(streamMock.send.mock.lastCall?.[0]).not.toHaveProperty("drop_last_turns");
+  });
+
   it("no reintenta antes del plazo de un 429", () => {
     const store = useChatStore.getState();
     const q = store.appendUserMessage(sessionId, "hola");
