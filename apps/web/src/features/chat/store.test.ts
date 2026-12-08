@@ -340,6 +340,67 @@ describe("useChatStore — streaming (W3)", () => {
     expect(useChatStore.getState().streamStatus).toBe("idle");
   });
 
+  it("cancelAssistantStream con returnQuestion, sin que llegara nada, saca la pregunta y devuelve su texto", () => {
+    const sid = useChatStore.getState().createSession("vida");
+    const first = useChatStore.getState().appendUserMessage(sid, "antes");
+    useChatStore
+      .getState()
+      .finishAssistantStream(sid, useChatStore.getState().startAssistantStream(sid, first));
+    const userId = useChatStore.getState().appendUserMessage(sid, "¿qué tengo mañana?");
+    const aid = useChatStore.getState().startAssistantStream(sid, userId);
+
+    const back = useChatStore.getState().cancelAssistantStream(sid, aid, { returnQuestion: true });
+
+    expect(back).toBe("¿qué tengo mañana?");
+    const list = useChatStore.getState().messages[sid] ?? [];
+    expect(list.map((m) => m.text)).toEqual(["antes", ""]);
+    expect(list.find((m) => m.id === userId)).toBeUndefined();
+    expect(useChatStore.getState().streamStatus).toBe("idle");
+  });
+
+  it("cancelAssistantStream no devuelve la pregunta si ya llegó razonamiento o corrió una tool", () => {
+    const sid = useChatStore.getState().createSession("productividad");
+    const store = useChatStore.getState();
+    const u1 = store.appendUserMessage(sid, "pensá");
+    const a1 = store.startAssistantStream(sid, u1);
+    store.appendReasoningDelta(sid, a1, "Veamos");
+    expect(store.cancelAssistantStream(sid, a1, { returnQuestion: true })).toBeNull();
+
+    const u2 = store.appendUserMessage(sid, "agendá");
+    const a2 = store.startAssistantStream(sid, u2);
+    store.setStreamStep(sid, a2, { tool: "calendar.create_event", status: "done" });
+    store.setStreamStep(sid, a2, { tool: "calendar.create_event", status: "running" });
+    expect(store.cancelAssistantStream(sid, a2, { returnQuestion: true })).toBeNull();
+
+    const texts = (useChatStore.getState().messages[sid] ?? []).map((m) => m.text);
+    expect(texts).toEqual(["pensá", "agendá"]);
+  });
+
+  it("cancelAssistantStream sin returnQuestion deja la pregunta (hay un borrador en el campo)", () => {
+    const sid = useChatStore.getState().createSession("vida");
+    const userId = useChatStore.getState().appendUserMessage(sid, "hola");
+    const aid = useChatStore.getState().startAssistantStream(sid, userId);
+
+    expect(useChatStore.getState().cancelAssistantStream(sid, aid)).toBeNull();
+    expect(useChatStore.getState().messages[sid]?.map((m) => m.id)).toEqual([userId]);
+  });
+
+  it("failAssistantStream con el plazo de un 429 lo deja en la pregunta; sin plazo lo borra", () => {
+    const sid = useChatStore.getState().createSession("vida");
+    const userId = useChatStore.getState().appendUserMessage(sid, "hola");
+    const before = Date.now();
+    const a1 = useChatStore.getState().startAssistantStream(sid, userId);
+    useChatStore.getState().failAssistantStream(sid, a1, "rate_limited", { retryAfterSeconds: 12 });
+
+    const user = () => useChatStore.getState().messages[sid]?.find((m) => m.id === userId);
+    expect(user()?.retryAt).toBeGreaterThanOrEqual(before + 12_000);
+
+    useChatStore.getState().setMessageStatus(sid, userId, "sending");
+    const a2 = useChatStore.getState().startAssistantStream(sid, userId);
+    useChatStore.getState().failAssistantStream(sid, a2, undefined);
+    expect(user()?.retryAt).toBeUndefined();
+  });
+
   it("streamStatus no se persiste (no aparece en el storage)", () => {
     const sid = useChatStore.getState().createSession("vida");
     const userId = useChatStore.getState().appendUserMessage(sid, "hola");

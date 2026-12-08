@@ -81,6 +81,12 @@ export type ChatUiMessage = {
    * que reemplaza están en la sesión actual.
    */
   backendSessionId?: string;
+  /**
+   * Hasta cuándo (`Date.now()`) espera el reintento de una pregunta que falló
+   * con un 429 y `Retry-After`: «Reintentar» cuenta los segundos y se habilita
+   * al llegar a cero. Ausente si el fallo no trajo plazo.
+   */
+  retryAt?: number;
 };
 
 /**
@@ -213,16 +219,32 @@ type ChatActions = {
    * assistant: si NO llegó ningún token (texto vacío) se descarta el
    * placeholder colgado; si ya llegó texto parcial se conserva ese parcial
    * marcado "error" (no se pierde lo que el usuario alcanzó a leer).
+   *
+   * `retryAfterSeconds`: el plazo del `Retry-After` de un 429. Queda en la
+   * pregunta como `retryAt`; sin plazo, se borra el de un fallo anterior.
    */
-  failAssistantStream: (sessionId: string, assistantId: string, errorCode?: string) => void;
+  failAssistantStream: (
+    sessionId: string,
+    assistantId: string,
+    errorCode?: string,
+    opts?: { retryAfterSeconds?: number | null },
+  ) => void;
   /**
    * Cancela el stream (path del AbortController): si llegó texto parcial, el
    * mensaje del assistant queda "canceled" conservándolo; si NO llegó ningún
    * token, se descarta el placeholder vacío (mismo criterio que
    * `failAssistantStream`, para no dejar una burbuja vacía y muda).
    * `streamStatus:"idle"`.
+   *
+   * Con `returnQuestion`, una pregunta detenida antes de que llegara nada (ni
+   * texto, ni razonamiento, ni una tool) también sale del hilo y se devuelve su
+   * texto, para que vuelva al campo de escritura. Si no, devuelve `null`.
    */
-  cancelAssistantStream: (sessionId: string, assistantId: string) => void;
+  cancelAssistantStream: (
+    sessionId: string,
+    assistantId: string,
+    opts?: { returnQuestion?: boolean },
+  ) => string | null;
   /**
    * Vuelve a preguntar desde un mensaje del usuario: descarta todo lo que vino
    * después, le cambia el texto si se pasa `text` (editar) y lo deja en
@@ -542,7 +564,7 @@ export function createChatStore(storage: StateStorage) {
             };
           }),
 
-        failAssistantStream: (sessionId, assistantId, errorCode) =>
+        failAssistantStream: (sessionId, assistantId, errorCode, opts) =>
           set((s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
@@ -578,9 +600,17 @@ export function createChatStore(storage: StateStorage) {
             const withUserError =
               turnUserId === undefined
                 ? trimmed
-                : trimmed.map((m) =>
-                    m.id === turnUserId ? { ...m, status: "error" as const, errorCode } : m,
-                  );
+                : trimmed.map((m) => {
+                    if (m.id !== turnUserId) return m;
+                    const { retryAt: _old, ...failed } = m;
+                    const seconds = opts?.retryAfterSeconds;
+                    return {
+                      ...failed,
+                      status: "error" as const,
+                      errorCode,
+                      ...(seconds ? { retryAt: Date.now() + seconds * 1000 } : {}),
+                    };
+                  });
             const session = s.sessions[sessionId];
             return {
               messages: { ...s.messages, [sessionId]: withUserError },
@@ -591,20 +621,35 @@ export function createChatStore(storage: StateStorage) {
             };
           }),
 
-        cancelAssistantStream: (sessionId, assistantId) =>
+        cancelAssistantStream: (sessionId, assistantId, opts) => {
+          let returned: string | null = null;
           set((s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
-            const assistant = list.find((m) => m.id === assistantId);
+            const assistantIdx = list.findIndex((m) => m.id === assistantId);
+            const assistant = assistantIdx === -1 ? undefined : list[assistantIdx];
             const hasPartial = (assistant?.text.length ?? 0) > 0;
             // Con parcial: lo conservamos marcado "canceled". Sin ningún token:
             // descartamos el placeholder vacío (si no, queda una burbuja vacía y
             // muda en la conversación). Mismo criterio que failAssistantStream.
-            const next = hasPartial
+            let next = hasPartial
               ? list.map((m) =>
                   m.id === assistantId ? { ...withoutActivity(m), status: "canceled" as const } : m,
                 )
               : list.filter((m) => m.id !== assistantId);
+            // Detenida antes de que llegara nada: la pregunta del turno (la que
+            // está justo antes del placeholder) vuelve al campo en vez de quedar
+            // huérfana en el hilo.
+            const question = assistantIdx > 0 ? list[assistantIdx - 1] : undefined;
+            if (
+              opts?.returnQuestion &&
+              assistant &&
+              nothingArrived(assistant) &&
+              question?.role === "user"
+            ) {
+              next = next.filter((m) => m.id !== question.id);
+              returned = question.text;
+            }
             const session = s.sessions[sessionId];
             return {
               messages: { ...s.messages, [sessionId]: next },
@@ -613,7 +658,9 @@ export function createChatStore(storage: StateStorage) {
                 : s.sessions,
               streamStatus: "idle",
             };
-          }),
+          });
+          return returned;
+        },
 
         rewindToUserMessage: (sessionId, messageId, text) => {
           let kept: string | null = null;
@@ -734,6 +781,19 @@ function afterStep(current: TurnActivity | undefined, step: StreamStep): TurnAct
   if (step.status === "running") return { kind: "step", tool: step.tool, at: Date.now() };
   if (current?.kind !== "step" || current.tool !== step.tool) return current;
   return step.status === "done" ? { ...current, done: true } : { kind: "thinking" };
+}
+
+/**
+ * No llegó nada del turno: ni texto, ni razonamiento, ni una tool (una que
+ * corrió deja la cabecera en `step`, y una que falló no hizo nada).
+ */
+function nothingArrived(assistant: ChatUiMessage): boolean {
+  return (
+    assistant.status === "streaming" &&
+    assistant.text === "" &&
+    (assistant.reasoning ?? "") === "" &&
+    (assistant.activity === undefined || assistant.activity.kind === "thinking")
+  );
 }
 
 /** El mensaje sin lo que hacía Ynara: el stream ya cerró. */
