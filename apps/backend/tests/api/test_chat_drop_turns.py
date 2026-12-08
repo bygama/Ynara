@@ -130,10 +130,13 @@ def _model_calls(llm: FakeLlmClient) -> list[dict[str, object]]:
 
 
 def _seen_history(llm: FakeLlmClient) -> list[str]:
-    """Los mensajes user/assistant que vio el modelo (sin los system)."""
+    """Los mensajes user/assistant que vio el modelo (sin los system), y del actual solo
+    el texto de la persona, sin el bloque `<turn_context>` que lo abre (ADR-039 D1)."""
     messages = _model_calls(llm)[0]["messages"]
     assert isinstance(messages, list)
-    return [m.content for m in messages if m.role in ("user", "assistant")]
+    seen = [m.content or "" for m in messages if m.role in ("user", "assistant")]
+    *history, current = seen
+    return [*history, current.split("</turn_context>\n\n", 1)[-1]]
 
 
 # ---------------------------------------------------------------------------
