@@ -178,6 +178,9 @@ export function useChatStream(sessionId: string): UseChatStream {
                 actions: event.data.actions,
                 finishReason: event.data.finish_reason,
                 mode: event.data.mode ?? (req.mode === AUTO_MODE ? undefined : req.mode),
+                // Del pedido, no de la sesión: la persona pudo cambiar el modo
+                // mientras llegaba la respuesta.
+                auto: req.mode === AUTO_MODE,
                 // Dónde quedó guardada: repetir o editar solo olvidan turnos
                 // de la sesión actual (`resendPlan`).
                 backendSessionId: event.data.session_id,

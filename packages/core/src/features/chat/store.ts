@@ -178,6 +178,8 @@ type ChatActions = {
       actions?: Action[];
       finishReason?: string | null;
       mode?: Mode;
+      /** Si el pedido salió en «Automático»: el modo lo eligió Ynara. */
+      auto?: boolean;
       backendSessionId?: string;
     },
   ) => void;
@@ -365,7 +367,7 @@ export function createChatStore(storage: StateStorage) {
               finishReason: response.finish_reason ?? undefined,
             };
             const session = s.sessions[sessionId];
-            if (response.mode && !degraded) stampMode(assistant, response.mode, session);
+            if (response.mode && !degraded) stampMode(assistant, response.mode, isAuto(session));
             if (!degraded) assistant.backendSessionId = response.session_id;
             return {
               messages: { ...s.messages, [sessionId]: [...userClosed, assistant] },
@@ -468,7 +470,9 @@ export function createChatStore(storage: StateStorage) {
                 actions: actions && actions.length > 0 ? actions : m.actions,
                 finishReason: opts?.finishReason ?? undefined,
               };
-              if (opts?.mode) stampMode(done, opts.mode, s.sessions[sessionId]);
+              if (opts?.mode) {
+                stampMode(done, opts.mode, opts.auto ?? isAuto(s.sessions[sessionId]));
+              }
               if (opts?.backendSessionId) done.backendSessionId = opts.backendSessionId;
               return done;
             });
@@ -661,12 +665,17 @@ export function createChatStore(storage: StateStorage) {
 }
 
 /**
- * Anota en la respuesta el modo en que se dio y si lo eligió Ynara (la
- * conversación está en «Automático»). Muta `message`, que es una copia nueva.
+ * Anota en la respuesta el modo en que se dio y si lo eligió Ynara (el pedido
+ * salió en «Automático»). Muta `message`, que es una copia nueva.
  */
-function stampMode(message: ChatUiMessage, mode: Mode, session: ChatSessionMeta | undefined) {
+function stampMode(message: ChatUiMessage, mode: Mode, auto: boolean) {
   message.mode = mode;
-  if (session?.requestMode === AUTO_MODE) message.auto = true;
+  if (auto) message.auto = true;
+}
+
+/** Si la conversación pide en «Automático» (cuando no se sabe cómo salió el pedido). */
+function isAuto(session: ChatSessionMeta | undefined): boolean {
+  return session?.requestMode === AUTO_MODE;
 }
 
 /**
