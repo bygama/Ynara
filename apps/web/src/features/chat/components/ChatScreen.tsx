@@ -19,6 +19,7 @@ import { useStartChat } from "../useStartChat";
 import { isVoiceTakeBusy, useVoice } from "../useVoice";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
+import { ChatModeButton } from "./ChatModeButton";
 import { type EditRequest, MessageList } from "./MessageList";
 import { QuoteAction } from "./QuoteAction";
 import { ShortcutsSheet } from "./ShortcutsSheet";
@@ -332,12 +333,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           scroll anda sobre los márgenes) y cada uno centra su contenido en la
           columna del chat (`--col-chat`). */}
       <div className="flex h-full w-full flex-col">
-        <ChatHeader
-          mode={tint}
-          busy={stream.isStreaming}
-          requestMode={autoEnabled ? (session.requestMode ?? session.mode) : session.mode}
-          onOpenModes={autoEnabled ? () => setModesOpen(true) : undefined}
-        />
+        <ChatHeader mode={tint} busy={stream.isStreaming} />
         <MessageList
           messages={messages ?? []}
           mode={tint}
@@ -371,6 +367,13 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
               voice={{ state: voice.state, supported: voice.supported, onPress: voice.press }}
               quote={quote}
               onRemoveQuote={() => setQuote(null)}
+              modeControl={
+                <ChatModeButton
+                  mode={tint}
+                  requestMode={autoEnabled ? (session.requestMode ?? session.mode) : session.mode}
+                  onOpenModes={autoEnabled ? () => setModesOpen(true) : undefined}
+                />
+              }
             />
           </div>
         </div>
