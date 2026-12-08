@@ -185,6 +185,10 @@ class CompletionChunk(BaseModel):
     # informa. Un stream que termina sin ningún chunk con ``usage`` tiene uso
     # desconocido (no cero).
     usage: TokenUsage | None = None
+    # Respuesta cruda del proveedor (ADR-031 D5), como en ``CompletionResult``: la trae a
+    # lo sumo un chunk, al cerrar el stream, para que el tool loop la reenvíe dentro de la
+    # vuelta. ``None`` en los clientes que no la usan.
+    provider_blocks: ProviderBlocks | None = Field(default=None, repr=False)
 
 
 class ModelHealth(BaseModel):

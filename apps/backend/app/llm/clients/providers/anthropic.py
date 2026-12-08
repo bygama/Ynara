@@ -56,6 +56,7 @@ from app.llm.schemas import (
     CompletionChunk,
     CompletionResult,
     ModelHealth,
+    ProviderBlocks,
     ToolChoice,
     ToolSpec,
 )
@@ -230,6 +231,13 @@ class AnthropicClient:
                         yield chunk
                     if decoder.done:
                         break
+        # Los bloques crudos del mensaje, para reenviarlos dentro de la vuelta (D5): sin
+        # ellos, la vuelta siguiente de un turno con razonamiento y tools se rechaza.
+        blocks = decoder.blocks
+        if blocks:
+            yield CompletionChunk(
+                delta_text="", provider_blocks=ProviderBlocks(provider=self._name, blocks=blocks)
+            )
 
     async def health(self) -> ModelHealth:
         """``GET {base_url}/models`` con la credencial: sano si responde 200.
