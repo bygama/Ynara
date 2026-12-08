@@ -41,6 +41,14 @@ export type ChatRequestMode = z.infer<typeof ChatRequestModeSchema>;
 export const DROP_LAST_TURNS_MAX = 50;
 
 /**
+ * `code` del 409 de un pedido con `drop_last_turns > 0` cuya sesión ya terminó
+ * (cerrada o inactiva): `{ detail: { code, message } }`. El backend no abre otra
+ * sesión porque el turno reemplaza mensajes de esa conversación. Mismo valor que
+ * `SESSION_ENDED_CODE` de `apps/backend/app/api/v1/_sessions.py`.
+ */
+export const CHAT_SESSION_ENDED_CODE = "session_ended";
+
+/**
  * Request a `POST /v1/chat` y `POST /v1/chat/stream`.
  *
  * `min(1)` y `max(CHAT_TEXT_MAX_LENGTH)` espejan el Pydantic
