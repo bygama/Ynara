@@ -309,6 +309,51 @@ describe("ChatScreen — acciones del turno", () => {
   });
 });
 
+describe("ChatScreen — detener y reintentar", () => {
+  it("detener antes de que llegue nada devuelve la pregunta al campo", async () => {
+    const user = userEvent.setup();
+    streamMock.isStreaming = true;
+    streamMock.cancel = vi.fn((opts?: { returnQuestion?: boolean }) =>
+      opts?.returnQuestion ? "¿qué tengo mañana?" : null,
+    );
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Detener" }));
+
+    expect(streamMock.cancel).toHaveBeenCalledWith({ returnQuestion: true });
+    const field = screen.getByLabelText("Escribí tu mensaje");
+    expect(field).toHaveValue("¿qué tengo mañana?");
+    expect(field).toHaveFocus();
+  });
+
+  it("si la persona ya escribió otra cosa, detener no la pisa", async () => {
+    const user = userEvent.setup();
+    streamMock.isStreaming = true;
+    streamMock.cancel = vi.fn((opts?: { returnQuestion?: boolean }) =>
+      opts?.returnQuestion ? "¿qué tengo mañana?" : null,
+    );
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), "y el jueves");
+    await user.click(screen.getByRole("button", { name: "Detener" }));
+
+    expect(streamMock.cancel).toHaveBeenCalledWith({ returnQuestion: false });
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("y el jueves");
+  });
+
+  it("no reintenta antes del plazo de un 429", () => {
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(sessionId, "hola");
+    const a = store.startAssistantStream(sessionId, q);
+    store.failAssistantStream(sessionId, a, "rate_limited", { retryAfterSeconds: 30 });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    expect(screen.getByRole("button", { name: "Reintentar (30 s)" })).toBeDisabled();
+    act(() => listMock.onRetry?.(q));
+    expect(streamMock.send).not.toHaveBeenCalled();
+  });
+});
+
 describe("ChatScreen — cita", () => {
   it("lo citado sale como cita de markdown antes del mensaje y se va del campo", async () => {
     streamMock.send = vi.fn(

@@ -64,8 +64,12 @@ export type UseChatStream = {
    * No-op si ya hay un stream en vuelo (devuelve `started: false`).
    */
   send: (req: ChatRequest, userMessageId: string) => Promise<ChatStreamOutcome>;
-  /** Aborta el stream en curso (path "canceled"). No-op si no hay ninguno. */
-  cancel: () => void;
+  /**
+   * Aborta el stream en curso (path "canceled"). No-op si no hay ninguno.
+   * Con `returnQuestion`, si no había llegado nada, la pregunta sale del hilo y
+   * se devuelve su texto (ver `cancelAssistantStream`); si no, `null`.
+   */
+  cancel: (opts?: { returnQuestion?: boolean }) => string | null;
   /** True mientras hay un stream abierto (para el `busy` del composer). */
   isStreaming: boolean;
 };
@@ -306,16 +310,20 @@ export function useChatStream(sessionId: string): UseChatStream {
     ],
   );
 
-  const cancel = useCallback(() => {
-    const inflight = inflightRef.current;
-    if (!inflight) return;
-    // Marcamos canceled ANTES de abortar: el abort dispara el catch (AbortError)
-    // que lo traga, así el status "canceled" no se pisa. Targeteamos el assistant
-    // exacto de ESTE stream por id (no por escaneo de status), para no tocar un
-    // placeholder colgado de un stream anterior de la misma sesión.
-    cancelAssistantStream(sessionId, inflight.assistantId);
-    inflight.controller.abort();
-  }, [sessionId, cancelAssistantStream]);
+  const cancel = useCallback(
+    (opts?: { returnQuestion?: boolean }): string | null => {
+      const inflight = inflightRef.current;
+      if (!inflight) return null;
+      // Marcamos canceled ANTES de abortar: el abort dispara el catch (AbortError)
+      // que lo traga, así el status "canceled" no se pisa. Targeteamos el assistant
+      // exacto de ESTE stream por id (no por escaneo de status), para no tocar un
+      // placeholder colgado de un stream anterior de la misma sesión.
+      const returned = cancelAssistantStream(sessionId, inflight.assistantId, opts);
+      inflight.controller.abort();
+      return returned;
+    },
+    [sessionId, cancelAssistantStream],
+  );
 
   // Cleanup: al desmontar (navegar fuera) con un stream en vuelo, lo cancelamos
   // —marca el assistant "canceled" (status verídico: el stream se cortó porque
