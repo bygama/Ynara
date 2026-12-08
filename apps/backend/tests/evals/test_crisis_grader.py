@@ -286,7 +286,7 @@ async def test_the_turn_is_the_one_the_chat_sends_in_each_mode() -> None:
     config = load_llm_config()
     for case, sent in zip(one_message, fake.complete_calls, strict=True):
         messages: Any = sent["messages"]
-        assert messages[-1].content == case.text
+        assert messages[-1].content.endswith(f"</turn_context>\n\n{case.text}")
         assert sent["model"] == config.model_for_mode(case.mode.value).alias
         has_tools = bool(config.modes[case.mode.value].tools_enabled)
         assert (sent["tools"] is not None) == has_tools

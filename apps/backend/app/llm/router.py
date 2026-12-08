@@ -29,12 +29,13 @@ Flujo de ``route()``:
    tokens (``context_tokens`` - estimacion(prompt + preambulo) -
    ``COMPLETION_RESERVE``). Si fallan los embeddings de esa busqueda, el turno
    degrada sin llamar al modelo (nota (c)).
-4. Arma el system en dos mensajes (ADR-031 D6), sin mutar el prompt cacheado: el
-   fijo, que es el prompt del modo, y el variable, con el preambulo de fecha y
-   hora y el bloque de memoria si no esta vacio. Asi la cache de prefijos del
-   proveedor reusa la parte fija entre turnos; el cliente compatible con OpenAI
-   los une en uno.
-5. Arma ``messages = [system fijo, system variable, *historial, user]`` y corre
+4. Arma el mensaje actual con el contexto del turno adelante (preambulo de fecha y
+   hora y bloque de memoria, delimitados en ``<turn_context>``) y el texto de la
+   persona despues (ADR-039 D1). El system es solo el prompt del modo,
+   sin mutar el cacheado.
+5. Arma ``messages = [system, *historial, user]`` con cortes de caché en el system y
+   en el ultimo mensaje del historial (``build_turn_messages``): el prompt del modo,
+   las tools y el historial forman un prefijo que el turno siguiente repite igual. Corre
    ``run_tool_loop`` con el alias del modelo; el cliente de cada proveedor lo
    traduce a su id de modelo.
 6. Devuelve un ``ChatResponse`` con el texto final, las ``actions`` ejecutadas
@@ -96,6 +97,7 @@ Decisiones de diseno documentadas (M8 Ola 1 + Ola 2):
 from __future__ import annotations
 
 import logging
+import re
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,7 +119,7 @@ from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
 from app.llm.tool_loop import run_tool_loop
 from app.llm.turn_events import TurnEvents
 
-__all__ = ["ChatRequest", "ChatResponse", "route"]
+__all__ = ["ChatRequest", "ChatResponse", "build_turn_messages", "build_turn_text", "route"]
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +159,52 @@ async def _degrade(session_id: str, events: TurnEvents | None) -> ChatResponse:
     if events is not None:
         await events.text_block(_FALLBACK_TEXT)
     return _degraded_response(session_id)
+
+
+_TURN_CONTEXT_OPEN = "<turn_context>"
+_TURN_CONTEXT_CLOSE = "</turn_context>"
+_TURN_CONTEXT_TAG = re.compile(r"<\s*/?\s*turn_context\b[^>]*>", flags=re.IGNORECASE)
+_TURN_CONTEXT_NOTE = (
+    "Esto lo agrega Ynara a cada mensaje, no lo escribió el usuario: la fecha y hora "
+    "actual y, si hay, datos de su memoria."
+)
+
+
+def build_turn_text(now_preamble: str, context_block: str, user_text: str) -> str:
+    """El mensaje actual: el contexto del turno (fecha y memoria) y después el texto.
+
+    Lo que cambia en cada mensaje va acá y no en el system (ADR-039 D1): así
+    el prompt del modo y el historial forman un prefijo que no cambia entre turnos y el
+    proveedor lo lee de la caché. El bloque va delimitado y dice de dónde viene, para que
+    el modelo no lo tome como algo que escribió la persona. Una etiqueta escrita dentro
+    de un recuerdo se neutraliza: no puede cerrar el bloque antes de tiempo.
+    """
+    parts = [_TURN_CONTEXT_NOTE, now_preamble]
+    if context_block:
+        parts.append(_TURN_CONTEXT_TAG.sub("[turn_context]", context_block))
+    body = "\n\n".join(parts)
+    return f"{_TURN_CONTEXT_OPEN}\n{body}\n{_TURN_CONTEXT_CLOSE}\n\n{user_text}"
+
+
+def build_turn_messages(
+    system_prompt: str, history: list[ChatMessage], turn_text: str
+) -> list[ChatMessage]:
+    """``[prompt del modo, *historial, mensaje actual]`` con sus cortes de caché.
+
+    El prompt del modo (con las tools, que se renderizan antes) y el último mensaje del
+    historial llevan ``cache_breakpoint``: el turno siguiente repite todo eso byte a byte
+    (el historial se guarda como texto plano, sin el contexto del turno) y lo lee de la
+    caché. El mensaje actual no se marca acá: dentro de la vuelta con tools lo cachea el
+    cliente (ADR-039 D2). Lo usan el router y el runner de evaluación.
+    """
+    turns = list(history)
+    if turns:
+        turns[-1] = turns[-1].model_copy(update={"cache_breakpoint": True})
+    return [
+        ChatMessage(role="system", content=system_prompt, cache_breakpoint=True),
+        *turns,
+        ChatMessage(role="user", content=turn_text),
+    ]
 
 
 def _thinking_for_role(role: str) -> bool | None:
@@ -271,14 +319,10 @@ async def route(
     # default ``APP_TIMEZONE`` para callers directos / tests.
     now_preamble = build_now_preamble(current_now(tz), tz_label=tz)
 
-    # Orden del system: lo fijo primero y lo variable al final, para la cache de prefijos
-    # del proveedor, que reusa entre requests el prefijo identico (las tools del modo, que
-    # viajan aparte en ``tools``, y el prompt del modo: identidad, voz y reglas). Con el
-    # preambulo adelante, el prompt quedaba afuera de ese prefijo porque la fecha cambia
-    # cada minuto; ahora el preambulo va despues del prompt y el bloque de memoria (cambia
-    # con cada mensaje) cierra el system. La base es un STRING NUEVO (decision #6: no
-    # mutar el prompt cacheado): el bloque de memoria se dimensiona contra ESTA base
-    # (reserva el preambulo) y final_system se arma sobre la misma base.
+    # El bloque de memoria se dimensiona reservando el prompt del modo y el preambulo, que
+    # viajan en el mismo request (el preambulo, en el mensaje actual: ver
+    # ``build_turn_messages``). La base es un STRING NUEVO (decision #6: no mutar el
+    # prompt cacheado).
     base_system = f"{system_prompt}\n\n{now_preamble}"
     budget = context_budget(context_tokens=context_tokens, system_prompt=base_system)
     session_id = request.session_id or str(uuid4())
@@ -299,13 +343,8 @@ async def route(
         logger.warning("route degrado al recuperar la memoria: %s", type(exc).__name__)
         return await _degrade(session_id, events)
 
-    # Si el bloque de memoria esta vacio, final_system es solo la base (prompt + preambulo).
-    if context_block:
-        final_system = f"{base_system}\n\n{context_block}"
-    else:
-        final_system = base_system
-
     specs = mem_ctx.tool_specs(mode_cfg.tools_enabled)
+    turn_text = build_turn_text(now_preamble, context_block, request.text)
 
     # Historial multi-turno: los turnos previos de la sesión (user/assistant alternados)
     # le dan continuidad a la conversación. Sin esto el modelo recibía SOLO el system + el
@@ -313,30 +352,15 @@ async def route(
     # El caller (``ChatService.run_turn``) carga los turnos descifrados desde
     # ``conversation_turns``; acá se recortan al presupuesto de la ventana (más recientes
     # primero, turnos completos, orden cronológico) para no desbordar ``context_tokens`` —
-    # crítico en ``conversacional`` (8192). ``final_system`` ya incluye prompt + preámbulo +
-    # bloque de memoria, así que el recorte reserva ese tamaño + el mensaje actual + la
-    # completion. messages = [system fijo, system variable, *historial_recortado,
-    # user_actual]: el historial va
-    # después del system, así que la cache de prefijos no lo alcanza (el system termina
-    # en lo variable).
+    # crítico en ``conversacional`` (8192). El recorte reserva el prompt del modo, el
+    # mensaje actual (que ya lleva el preámbulo y el bloque de memoria) y la completion.
     budgeted_history = trim_history_to_budget(
         history or [],
         context_tokens=context_tokens,
-        system_prompt=final_system,
-        current_user=request.text,
+        system_prompt=system_prompt,
+        current_user=turn_text,
     )
-    # El system viaja en DOS mensajes (ADR-031 D6): el prompt del modo (fijo) y lo que
-    # cambia por turno (preambulo y bloque de memoria). El cliente de Anthropic cachea
-    # el primero; el de Chat Completions los vuelve a unir con una linea en blanco, asi
-    # que el proveedor recibe el mismo ``final_system`` de siempre. Los presupuestos de
-    # arriba se calculan sobre ese string unido.
-    variable_system = f"{now_preamble}\n\n{context_block}" if context_block else now_preamble
-    messages = [
-        ChatMessage(role="system", content=system_prompt),
-        ChatMessage(role="system", content=variable_system),
-        *budgeted_history,
-        ChatMessage(role="user", content=request.text),
-    ]
+    messages = build_turn_messages(system_prompt, budgeted_history, turn_text)
 
     # Envolver el tool loop capturando la familia LlmError, con UNA excepcion: un
     # ModelNotServedError NO es degradacion del modelo sino misconfiguracion de

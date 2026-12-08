@@ -32,7 +32,7 @@ from app.llm.errors import (
 )
 from app.llm.prompts.datetime_context import build_now_preamble
 from app.llm.prompts.loader import load_prompt
-from app.llm.router import _thinking_for_role
+from app.llm.router import _thinking_for_role, build_turn_messages, build_turn_text
 from app.llm.schemas import ChatMessage, CompletionResult, ToolSpec
 
 # Usuario ficticio: solo liga los stores, que acá nunca tocan la base.
@@ -142,12 +142,8 @@ def build_turn(
     specs = memory_context.tool_specs(mode_cfg.tools_enabled)
     return TurnRequest(
         alias=model_cfg.alias,
-        messages=[
-            # Como el router: el system en dos mensajes, fijo y variable (ADR-031 D6).
-            ChatMessage(role="system", content=load_prompt(mode)),
-            ChatMessage(role="system", content=preamble),
-            ChatMessage(role="user", content=text),
-        ],
+        # Como el router: el prompt del modo en el system y la fecha en el mensaje actual.
+        messages=build_turn_messages(load_prompt(mode), [], build_turn_text(preamble, "", text)),
         tools=specs or None,
         thinking=_thinking_for_role(model_cfg.role),
     )

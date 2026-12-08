@@ -31,8 +31,8 @@ _REASONING_KEYS = ("reasoning_content", "reasoning")
 def join_system_messages(messages: list[ChatMessage]) -> list[ChatMessage]:
     """Une cada tramo de mensajes ``system`` seguidos en uno solo, con una línea en blanco.
 
-    El router manda el system partido en lo fijo y lo variable (ADR-031 D6) para que
-    el cliente de Anthropic pueda cachear lo fijo. Chat Completions no tiene esa
+    La pasada del agente manda el system partido en lo fijo y lo variable (ADR-031 D6)
+    para que el cliente de Anthropic pueda cachear lo fijo. Chat Completions no tiene esa
     distinción: acá se vuelve a unir y el proveedor recibe el mismo texto de siempre.
     """
     joined: list[ChatMessage] = []
