@@ -7,7 +7,7 @@ import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
 import type { UseVoice, VoiceState } from "../useVoice";
-import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE } from "./ChatScreen";
+import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE, continueAfterStopText } from "./ChatScreen";
 
 /**
  * El cableado de la voz en la pantalla de chat: qué pasa con una toma cuando
@@ -280,6 +280,24 @@ describe("ChatScreen — acciones del turno", () => {
     );
   });
 
+  it("«Seguir» después de detener una respuesta pide seguir desde sus últimas palabras", () => {
+    const store = useChatStore.getState();
+    const q1 = store.appendUserMessage(sessionId, "¿qué hago hoy?");
+    const a1 = store.startAssistantStream(sessionId, q1);
+    store.appendStreamDelta(sessionId, a1, "Primero el café y después, con calma, el mail.");
+    store.cancelAssistantStream(sessionId, a1);
+    render(<ChatScreen sessionId={sessionId} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+
+    const sent = "Seguí desde «y después, con calma, el mail».";
+    expect(texts().at(-1)).toBe(sent);
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: sent, mode: "vida" }),
+      expect.any(String),
+    );
+  });
+
   it("editar una pregunta descarta lo que vino después y la manda de nuevo", async () => {
     const { q1 } = seed();
     render(<ChatScreen sessionId={sessionId} />);
@@ -351,6 +369,14 @@ describe("ChatScreen — detener y reintentar", () => {
     expect(screen.getByRole("button", { name: "Reintentar (30 s)" })).toBeDisabled();
     act(() => listMock.onRetry?.(q));
     expect(streamMock.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("continueAfterStopText", () => {
+  it("toma las últimas seis palabras, sin el signo final", () => {
+    expect(continueAfterStopText("Uno dos tres cuatro cinco seis siete.")).toBe(
+      "Seguí desde «dos tres cuatro cinco seis siete».",
+    );
   });
 });
 

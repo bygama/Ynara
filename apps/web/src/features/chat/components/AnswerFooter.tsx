@@ -10,7 +10,7 @@ type Props = {
   text: string;
   /** El turno sigue llegando: la fila guarda su lugar pero no se ve. */
   streaming: boolean;
-  /** La persona cortó la respuesta: se dice en la fila. */
+  /** La persona detuvo la respuesta: se dice en la fila y, en la última, se ofrece «Seguir». */
   canceled: boolean;
   /** El modelo cortó la respuesta por largo: se dice y se ofrece «Seguir». */
   cut?: boolean;
@@ -21,7 +21,7 @@ type Props = {
    * última, cerrada entera; sin esto no hay «Repetir».
    */
   onRegenerate?: (() => void) | undefined;
-  /** Pide que siga desde donde cortó. Solo lo recibe la última, si cortó por largo. */
+  /** Pide que siga desde donde cortó. Solo lo recibe la última, cortada por largo o detenida. */
   onContinue?: (() => void) | undefined;
   /** Hay otro envío o una toma de voz en curso: repetir o seguir ahora la pisaría. */
   actionsDisabled?: boolean;
@@ -43,7 +43,8 @@ type Props = {
  * El pie de una respuesta: una fila callada, siempre de una línea (entra a
  * 320 px). «Copiar» en todas; en la última, «Repetir» (la misma pregunta otra
  * vez, en el mismo modo) o, si el modelo la cortó por largo, «Respuesta
- * cortada» con «Seguir». Leer en voz alta llega
+ * cortada» con «Seguir»; si la detuvo la persona, «Respuesta detenida» con
+ * «Seguir». Leer en voz alta llega
  * cuando la voz pueda leer cualquier respuesta, no solo la del turno hablado.
  * Mientras el turno llega, la fila ya ocupa su alto, invisible e inerte: al
  * cerrar el stream no empuja nada. En las respuestas viejas los botones no se
@@ -53,7 +54,7 @@ type Props = {
  * (lo infirió Ynara, nadie lo confirmó) y nombre, en tinta suave. Se ve en la
  * última respuesta y donde el modo cambió; en las demás espera, como «Copiar».
  * Tocarlo abre la hoja de modos. Una respuesta de Bienestar se ve igual que
- * cualquier otra. Con «Respuesta cortada» o «cancelada» queda solo el nodo, así
+ * cualquier otra. Con «Respuesta cortada» o «detenida» queda solo el nodo, así
  * la fila entra en una línea a 320 px.
  */
 export function AnswerFooter({
@@ -117,15 +118,10 @@ export function AnswerFooter({
           Repetir
         </button>
       ) : null}
-      {canceled ? (
-        <p className="ml-2 min-w-0 truncate text-body-sm text-[var(--color-ink-soft)]">
-          Respuesta cancelada
-        </p>
-      ) : null}
-      {cut ? (
+      {canceled || cut ? (
         <>
           <p className="ml-2 min-w-0 truncate text-body-sm text-[var(--color-ink-soft)]">
-            Respuesta cortada
+            {canceled ? "Respuesta detenida" : "Respuesta cortada"}
           </p>
           {onContinue ? (
             <button
