@@ -8,7 +8,7 @@ import type { IconName, IconShape } from "./types";
  * diamante como acento (lo encarna `foco`, un cuadrado rotado 45°, y la
  * capa superior de `memoria`).
  *
- * Los 8 utilitarios (enviar…panel) no están en la guía: se diseñaron en
+ * Los 9 utilitarios (enviar…mas) no están en la guía: se diseñaron en
  * la misma grilla y trazo para convivir sin costura. Reemplazan los
  * "tells" amateur del código actual (flechas `→ ← ↓` como íconos, §9).
  */
@@ -80,6 +80,12 @@ export const ICON_SHAPES: Record<IconName, readonly IconShape[]> = {
   panel: [
     { type: "rect", x: 7, y: 9, w: 30, h: 26, rx: 4 },
     { type: "path", d: "M18 9v26" },
+  ],
+  // Tres puntos: las opciones de una fila. Círculos chicos (el trazo los llena).
+  mas: [
+    { type: "circle", cx: 11, cy: 22, r: 1.4 },
+    { type: "circle", cx: 22, cy: 22, r: 1.4 },
+    { type: "circle", cx: 33, cy: 22, r: 1.4 },
   ],
 };
 
