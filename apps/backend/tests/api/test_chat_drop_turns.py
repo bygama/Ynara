@@ -4,18 +4,24 @@
 ``FakeLlmClient``. Cubre regenerar (1), editar la k-ésima pregunta (k), un N mayor que
 el historial, N=0, que el modelo no ve lo reemplazado, que un turno degradado no borra
 nada, la crisis, los dos endpoints, la validación y que nunca toca una sesión ajena.
+También lo que encontró la review de #603: que un ``seq`` borrado no se reusa (la
+consolidación en cola del turno viejo no toma la fila nueva), que agotar los reintentos
+del INSERT no borra nada y que un turno concurrente que entra durante la llamada al
+modelo no se borra.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import httpx
 import pytest
 from httpx import ASGITransport
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
@@ -26,11 +32,14 @@ from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
 from app.llm.crisis import CRISIS_RESPONSE
 from app.llm.errors import degraded_response
-from app.llm.schemas import ChatMessage, CompletionResult
+from app.llm.router import route as real_route
+from app.llm.schemas import CompletionResult
 from app.main import app
 from app.memory.conversation_turns import ConversationTurnStore
 from app.models.user import User
-from app.services.chat import without_last_exchanges
+from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
+from app.services.chat import ReplacedTurns, split_last_exchanges
+from app.workflows._turn_marker import TurnClaim, claim_turn, load_turn_pair
 
 _ENDPOINTS = ["/v1/chat", "/v1/chat/stream"]
 
@@ -123,21 +132,39 @@ def _seen_history(llm: FakeLlmClient) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _msgs(*pairs: str) -> list[ChatMessage]:
+def _turns(*contents: str, first_seq: int = 0) -> list[ConversationTurnOut]:
+    now = datetime.now(UTC)
+    uid = uuid.uuid4()
+    sid = uuid.uuid4()
     return [
-        ChatMessage(role="user" if i % 2 == 0 else "assistant", content=c)
-        for i, c in enumerate(pairs)
+        ConversationTurnOut(
+            id=uuid.uuid4(),
+            user_id=uid,
+            session_id=sid,
+            role=TurnRole.USER if i % 2 == 0 else TurnRole.MODEL,
+            content=c,
+            seq=first_seq + i,
+            created_at=now,
+            updated_at=now,
+        )
+        for i, c in enumerate(contents)
     ]
 
 
-def test_without_last_exchanges() -> None:
-    history = _msgs("q1", "r1", "q2", "r2", "q3", "r3")
+def test_split_last_exchanges() -> None:
+    history = _turns("q1", "r1", "q2", "r2", "q3", "r3", first_seq=4)
 
-    assert without_last_exchanges(history, 0) == history
-    assert [m.content for m in without_last_exchanges(history, 1)] == ["q1", "r1", "q2", "r2"]
-    assert [m.content for m in without_last_exchanges(history, 2)] == ["q1", "r1"]
-    assert without_last_exchanges(history, 3) == []
-    assert without_last_exchanges(history, 50) == []
+    def kept(count: int) -> list[str]:
+        return [t.content for t in split_last_exchanges(history, count)[0]]
+
+    assert split_last_exchanges(history, 0) == (history, None)
+    assert split_last_exchanges([], 3) == ([], None)
+    assert kept(1) == ["q1", "r1", "q2", "r2"]
+    assert split_last_exchanges(history, 1)[1] == ReplacedTurns(start=8, stop=10)
+    assert kept(2) == ["q1", "r1"]
+    assert split_last_exchanges(history, 2)[1] == ReplacedTurns(start=6, stop=10)
+    assert kept(3) == []
+    assert split_last_exchanges(history, 50) == ([], ReplacedTurns(start=None, stop=10))
 
 
 # ---------------------------------------------------------------------------
@@ -344,5 +371,139 @@ async def test_out_of_range_is_422(db_session: AsyncSession, value: object) -> N
             {"text": "hola", "mode": "vida", "drop_last_turns": value},
         )
         assert resp.status_code == 422
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def _seqs(db_session: AsyncSession, user_id: uuid.UUID, sid: uuid.UUID) -> list[int]:
+    turns = await ConversationTurnStore(db_session, user_id).list_for_session(sid)
+    return [turn.seq for turn in turns]
+
+
+@pytest.mark.integration
+async def test_a_dropped_seq_is_never_reused(db_session: AsyncSession) -> None:
+    """La consolidación en cola del turno borrado no puede tomar la fila del nuevo.
+
+    ``consolidate_turn`` busca el turno por ``seq``. Si el turno nuevo reusara el ``seq``
+    del borrado, el job viejo leería el texto nuevo, lo marcaría como consolidado y el
+    job nuevo vería ``ALREADY_CONSOLIDATED``.
+    """
+    user = await _seed_user(db_session)
+    uid = user.id  # el rollback de abajo expira el objeto
+    try:
+        sid = await _conversation(db_session, uid, 2)
+        assert await _seqs(db_session, uid, sid) == [0, 1, 2, 3]
+
+        resp = await _post(
+            db_session,
+            _turn_llm("r2 nueva"),
+            "/v1/chat",
+            uid,
+            {"text": "q2", "mode": "vida", "session_id": str(sid), "drop_last_turns": 1},
+        )
+
+        assert resp.status_code == 200
+        assert await _seqs(db_session, uid, sid) == [0, 1, 4, 5]
+        # El job viejo (seq=2) no encuentra nada; el nuevo (seq=4) toma su turno.
+        assert await load_turn_pair(db_session, user_id=uid, session_id=sid, seq=2) is None
+        old_claim = await claim_turn(db_session, user_id=uid, session_id=sid, seq=2)
+        assert old_claim is TurnClaim.MISSING
+        assert await load_turn_pair(db_session, user_id=uid, session_id=sid, seq=4) == (
+            "q2",
+            "r2 nueva",
+        )
+        new_claim = await claim_turn(db_session, user_id=uid, session_id=sid, seq=4)
+        assert new_claim is TurnClaim.CLAIMED
+        await db_session.rollback()
+
+        # Otro regenerar sigue subiendo: tampoco reusa el 4 ni el 5.
+        resp = await _post(
+            db_session,
+            _turn_llm("r2 otra"),
+            "/v1/chat",
+            uid,
+            {"text": "q2", "mode": "vida", "session_id": str(sid), "drop_last_turns": 1},
+        )
+        assert resp.status_code == 200
+        assert await _seqs(db_session, uid, sid) == [0, 1, 6, 7]
+    finally:
+        await _delete_user(db_session, uid)
+
+
+@pytest.mark.integration
+async def test_exhausted_persist_retries_keep_the_replaced_exchange(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si el INSERT del turno nuevo agota los reintentos, el borrado se revierte con él."""
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+
+        async def always_collides(self: ConversationTurnStore, payload: object) -> None:
+            raise IntegrityError("INSERT", {}, Exception("seq"))
+
+        monkeypatch.setattr(ConversationTurnStore, "add", always_collides)
+        resp = await _post(
+            db_session,
+            _turn_llm("r2 nueva"),
+            "/v1/chat",
+            user.id,
+            {"text": "q2", "mode": "vida", "session_id": str(sid), "drop_last_turns": 1},
+        )
+        monkeypatch.undo()
+
+        assert resp.status_code == 200
+        assert resp.json()["text"] == "r2 nueva"
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_a_concurrent_turn_during_the_model_call_is_not_dropped(
+    db_session: AsyncSession,
+) -> None:
+    """Se borra lo que el modelo no vio al cargar el historial, no lo que haya al guardar.
+
+    Un turno de otro pedido sobre la misma sesión entra mientras el modelo responde. Si
+    el corte se recalculara al guardar, regenerar se comería ese turno y dejaría el que
+    el usuario quería reemplazar.
+    """
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+
+        async def route_with_a_concurrent_turn(*args: object, **kwargs: object) -> object:
+            store = ConversationTurnStore(db_session, user.id)
+            base = await store.next_seq(sid)
+            concurrent = [(TurnRole.USER, "qc"), (TurnRole.MODEL, "rc")]
+            for offset, (role, content) in enumerate(concurrent):
+                await store.add(
+                    ConversationTurnCreate(
+                        session_id=sid, role=role, content=content, seq=base + offset
+                    )
+                )
+            return await real_route(*args, **kwargs)
+
+        llm = _turn_llm("r2 nueva")
+        with patch("app.services.chat.route", route_with_a_concurrent_turn):
+            resp = await _post(
+                db_session,
+                llm,
+                "/v1/chat",
+                user.id,
+                {"text": "q2", "mode": "vida", "session_id": str(sid), "drop_last_turns": 1},
+            )
+
+        assert resp.status_code == 200
+        assert _seen_history(llm) == ["q1", "r1", "q2"]
+        assert await _contents(db_session, user.id, sid) == [
+            "q1",
+            "r1",
+            "qc",
+            "rc",
+            "q2",
+            "r2 nueva",
+        ]
     finally:
         await _delete_user(db_session, user.id)
