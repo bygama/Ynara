@@ -96,6 +96,7 @@ async def test_over_the_limit_answers_429_before_the_model(
     kwargs = stubbed.over.await_args.kwargs
     assert kwargs["user_id"] == user_id
     assert kwargs["limit"] == get_settings().chat_daily_token_limit
+    assert kwargs["cost_limit_usd"] == get_settings().chat_daily_cost_limit_usd
 
 
 def test_daily_limit_message_is_spanish_and_has_no_internals() -> None:

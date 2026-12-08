@@ -6,6 +6,8 @@
   UPDATE`` (atómico ante turnos concurrentes del mismo usuario, sin leer y reescribir).
   No commitea: va en la transacción del turno.
 - ``tokens_on``: los tokens (entrada + salida) de un usuario en un día, para el tope.
+- ``spend_on``: lo mismo partido en plata (modelos con precio) y tokens (sin precio), para
+  el tope en plata.
 - ``daily``: las filas de un rango de días, para ``GET /v1/admin/usage``.
 
 El día es la fecha en ``APP_TIMEZONE`` (``usage_day``), fija para todos los usuarios.
@@ -19,16 +21,27 @@ turno del mismo usuario sigue en curso, levanta ``TurnInProgressError`` en vez d
 la request esperando con una conexión tomada. Lo que sí puede pasar es que el último
 turno antes del tope lo supere, en lo que gaste ese turno.
 
+Hay dos topes. Con ``CHAT_DAILY_COST_LIMIT_USD`` (el default), el tope es en plata: el
+costo estimado del día (``cost_micros``, con el precio de cada clase de token, la caché
+leída a una fracción de la entrada) contra ese monto. El uso de un modelo sin precio en
+``app/llm/pricing.py`` (un proveedor compatible con OpenAI, los fakes) sigue contando en
+tokens contra ``CHAT_DAILY_TOKEN_LIMIT``; alcanza cualquiera de los dos. Sin el tope en
+plata, todo cuenta en tokens, como antes.
+
 Para el tope, cada llamada con uso desconocido se cobra ``unknown_call_tokens()``, el
 contexto más grande entre los alias de ``ynara.config.json``: sin eso, un proveedor que
-no informa el uso dejaría el tope abierto. En la vista del admin se muestran tal cual
-(``unknown_calls``), sin la estimación.
+no informa el uso dejaría el tope abierto (en plata, a precio de entrada sin caché). En la
+vista del admin se muestran tal cual (``unknown_calls``), sin la estimación.
+
+``record_usage`` es la forma de sumar desde cualquier llamador (el turno, el clasificador,
+la consolidación, la pasada del agente): en un savepoint propio y sin romper al que llama.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
@@ -40,8 +53,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import APP_TIMEZONE
 from app.llm.config import load_llm_config
+from app.llm.pricing import MICROS_PER_USD, cost_micros, price_for
 from app.llm.usage import UsageTally
 from app.models.llm_usage import MODEL_NAME_MAX_LENGTH, LlmUsageDaily
+
+logger = logging.getLogger(__name__)
 
 _TZ = ZoneInfo(APP_TIMEZONE)
 
@@ -89,6 +105,15 @@ def seconds_until_next_day(now: datetime) -> int:
 
 
 @dataclass(frozen=True)
+class DaySpend:
+    """El uso de un día para el tope en plata: micro-USD de los modelos con precio y
+    tokens de los que no tienen."""
+
+    cost_micros: int
+    unpriced_tokens: int
+
+
+@dataclass(frozen=True)
 class DailyUsageRow:
     """Una fila de ``llm_usage_daily`` sin el ORM (lo que ve el admin)."""
 
@@ -99,6 +124,30 @@ class DailyUsageRow:
     completion_tokens: int
     calls: int
     unknown_calls: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_micros: int = 0
+
+
+def tally_cost_micros(
+    model: str,
+    *,
+    prompt_tokens: int,
+    completion_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+) -> int:
+    """El costo estimado de un uso de ``model``; 0 si el modelo no tiene precio."""
+    price = price_for(model)
+    if price is None:
+        return 0
+    return cost_micros(
+        price,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+    )
 
 
 class LlmUsageStore:
@@ -124,6 +173,15 @@ class LlmUsageStore:
                 completion_tokens=usage.completion_tokens,
                 calls=usage.calls,
                 unknown_calls=usage.unknown_calls,
+                cache_read_tokens=usage.cache_read_tokens,
+                cache_write_tokens=usage.cache_write_tokens,
+                cost_micros=tally_cost_micros(
+                    model,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                    cache_read_tokens=usage.cache_read_tokens,
+                    cache_write_tokens=usage.cache_write_tokens,
+                ),
             )
             table = LlmUsageDaily.__table__.c
             stmt = stmt.on_conflict_do_update(
@@ -133,6 +191,10 @@ class LlmUsageStore:
                     "completion_tokens": table.completion_tokens + stmt.excluded.completion_tokens,
                     "calls": table.calls + stmt.excluded.calls,
                     "unknown_calls": table.unknown_calls + stmt.excluded.unknown_calls,
+                    "cache_read_tokens": table.cache_read_tokens + stmt.excluded.cache_read_tokens,
+                    "cache_write_tokens": table.cache_write_tokens
+                    + stmt.excluded.cache_write_tokens,
+                    "cost_micros": table.cost_micros + stmt.excluded.cost_micros,
                     # ``onupdate`` no corre en un ON CONFLICT: se pone a mano.
                     "updated_at": func.now(),
                 },
@@ -159,6 +221,31 @@ class LlmUsageStore:
         )
         return int(total or 0)
 
+    async def spend_on(self, *, user_id: UUID, day: date) -> DaySpend:
+        """El uso del usuario en ``day`` para el tope en plata, modelo por modelo.
+
+        Un modelo con precio suma su ``cost_micros`` y cada llamada con uso desconocido a
+        ``unknown_call_tokens()`` tokens de entrada; uno sin precio suma sus tokens (con
+        la misma estimación de las desconocidas). Son pocas filas por día (una por modelo).
+        """
+        rows = await self._session.scalars(
+            select(LlmUsageDaily).where(LlmUsageDaily.user_id == user_id, LlmUsageDaily.day == day)
+        )
+        cost = 0
+        unpriced = 0
+        unknown_tokens = unknown_call_tokens()
+        for row in rows:
+            price = price_for(row.model)
+            if price is None:
+                unpriced += (
+                    row.prompt_tokens + row.completion_tokens + row.unknown_calls * unknown_tokens
+                )
+            else:
+                cost += row.cost_micros + cost_micros(
+                    price, prompt_tokens=row.unknown_calls * unknown_tokens, completion_tokens=0
+                )
+        return DaySpend(cost_micros=cost, unpriced_tokens=unpriced)
+
     async def daily(self, *, since: date) -> list[DailyUsageRow]:
         """Las filas desde ``since`` (inclusive), del día más nuevo al más viejo."""
         rows = await self._session.scalars(
@@ -180,9 +267,31 @@ class LlmUsageStore:
                 completion_tokens=row.completion_tokens,
                 calls=row.calls,
                 unknown_calls=row.unknown_calls,
+                cache_read_tokens=row.cache_read_tokens,
+                cache_write_tokens=row.cache_write_tokens,
+                cost_micros=row.cost_micros,
             )
             for row in rows
         ]
+
+
+async def record_usage(
+    session: AsyncSession, *, user_id: UUID, tally: UsageTally, day: date
+) -> None:
+    """Suma ``tally`` al día en un savepoint propio; si falla, el que llama sigue.
+
+    El modelo ya respondió (y se pagó): un error de la base al sumar el uso (un timeout
+    esperando la fila de otro turno, un deadlock) no puede costar la respuesta ni el
+    trabajo del que llama. Sin el savepoint, en Postgres la sentencia fallida abortaría
+    toda la transacción. El log lleva solo el tipo de la excepción (regla #4).
+    """
+    if not tally.by_model():
+        return
+    try:
+        async with session.begin_nested():
+            await LlmUsageStore(session).record(user_id=user_id, day=day, tally=tally)
+    except Exception as exc:
+        logger.warning("usage record failed: %s", type(exc).__name__)
 
 
 def _lock_key(user_id: UUID) -> int:
@@ -212,9 +321,17 @@ async def lock_user_usage(
 
 
 async def over_daily_limit(
-    session: AsyncSession, *, user_id: UUID, limit: int, wait_seconds: float = LOCK_WAIT_SECONDS
+    session: AsyncSession,
+    *,
+    user_id: UUID,
+    limit: int,
+    cost_limit_usd: float | None = None,
+    wait_seconds: float = LOCK_WAIT_SECONDS,
 ) -> DailyLimitCheck:
-    """Si el usuario ya gastó ``limit`` tokens o más hoy, y el instante de la medición.
+    """Si el usuario ya alcanzó su tope de hoy, y el instante de la medición.
+
+    Con ``cost_limit_usd``, el tope es en plata, más ``limit`` tokens para los modelos sin
+    precio (alcanza cualquiera); sin él, ``limit`` tokens de todos los modelos.
 
     Antes de leer toma ``lock_user_usage``: el turno que sigue queda dueño del lock
     hasta su commit, así otro turno del mismo usuario no lee el uso viejo mientras tanto.
@@ -227,5 +344,11 @@ async def over_daily_limit(
     if not await lock_user_usage(session, user_id=user_id, wait_seconds=wait_seconds):
         raise TurnInProgressError
     now = datetime.now(UTC)
-    used = await LlmUsageStore(session).tokens_on(user_id=user_id, day=usage_day(now))
-    return DailyLimitCheck(reached=used >= limit, now=now)
+    store = LlmUsageStore(session)
+    day = usage_day(now)
+    if cost_limit_usd is None:
+        used = await store.tokens_on(user_id=user_id, day=day)
+        return DailyLimitCheck(reached=used >= limit, now=now)
+    spend = await store.spend_on(user_id=user_id, day=day)
+    reached = spend.cost_micros >= cost_limit_usd * MICROS_PER_USD or spend.unpriced_tokens >= limit
+    return DailyLimitCheck(reached=reached, now=now)
