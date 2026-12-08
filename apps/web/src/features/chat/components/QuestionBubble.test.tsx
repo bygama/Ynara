@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatUiMessage } from "../store";
 import { QuestionBubble } from "./QuestionBubble";
 
@@ -157,5 +157,41 @@ describe("QuestionBubble", () => {
     vi.advanceTimersByTime(450);
     vi.useRealTimers();
     return vi.waitFor(() => expect(box).toHaveAttribute("data-held", "true"));
+  });
+});
+
+describe("QuestionBubble — pregunta larga", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** jsdom no mide: el texto «ocupa» `lines` líneas de 24 px. */
+  function textOf(lines: number) {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(lines * 24);
+  }
+
+  it("de más de 8 líneas se pliega a 6, con «Ver todo» y «Ver menos»", async () => {
+    textOf(12);
+    const user = userEvent.setup();
+    render(<QuestionBubble message={question("una pregunta muy larga")} />);
+
+    const text = screen.getByText("una pregunta muy larga");
+    expect(text).toHaveClass("line-clamp-6");
+    const toggle = screen.getByRole("button", { name: "Ver todo" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(toggle);
+    expect(text).not.toHaveClass("line-clamp-6");
+    expect(screen.getByRole("button", { name: "Ver menos" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("de 7 líneas no se pliega: no vale un botón por una línea", () => {
+    textOf(7);
+    render(<QuestionBubble message={question("una pregunta mediana")} />);
+    expect(screen.getByText("una pregunta mediana")).not.toHaveClass("line-clamp-6");
+    expect(screen.queryByRole("button", { name: "Ver todo" })).toBeNull();
   });
 });

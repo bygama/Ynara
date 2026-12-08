@@ -323,7 +323,7 @@ describe("MessageBubble", () => {
 
   it("el mensaje de la persona va en un contenedor liviano, sin el color del modo", () => {
     render(<MessageBubble message={userMsg({ text: "hola" })} mode="bienestar" />);
-    const bubble = screen.getByText("hola");
+    const bubble = screen.getByText("hola").parentElement as HTMLElement;
     expect(bubble).toHaveClass("bg-[var(--color-bg-soft)]");
     expect(bubble.getAttribute("style") ?? "").not.toMatch(/mode|color-mix/);
   });
