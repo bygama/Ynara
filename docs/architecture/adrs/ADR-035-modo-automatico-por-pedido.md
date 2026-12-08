@@ -101,8 +101,9 @@ y Productividad, que llama tools y consolida memoria sobre una adivinanza.
 
 > **Nota post-aprobación — Aceptado (2026-12-08, dueño del producto):** Vida lee la memoria
 > procedural y la semántica. Una recomendación necesita hechos («vive en Palermo», «es
-> vegetariana»), no solo preferencias. La semántica la escriben solo los modos del alias
-> `agente`, así que no trae turnos de Bienestar. El tercer punto de arriba deja de valer;
+> vegetariana»), no solo preferencias. La semántica la escriben los modos del alias
+> `agente` y el seed del onboarding (ADR-026), así que no trae turnos de Bienestar. El
+> tercer punto de arriba deja de valer;
 > los otros dos siguen y alcanzan para que Vida sea el modo por defecto.
 
 ### D5 — Un cambio de modo abre otra conversación
