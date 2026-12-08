@@ -12,6 +12,11 @@ type Props = {
   streaming: boolean;
   /** La persona detuvo la respuesta: se dice en la fila y, en la última, se ofrece «Seguir». */
   canceled: boolean;
+  /**
+   * La respuesta se cortó porque la persona se fue de la pantalla, no porque
+   * la detuviera: dice «Respuesta incompleta» en vez de «detenida».
+   */
+  leftScreen?: boolean;
   /** El modelo cortó la respuesta por largo: se dice y se ofrece «Seguir». */
   cut?: boolean;
   /** Es la última respuesta: sus botones se ven siempre; los de las viejas, al pasar o enfocar. */
@@ -61,6 +66,7 @@ export function AnswerFooter({
   text,
   streaming,
   canceled,
+  leftScreen = false,
   cut = false,
   latest,
   onRegenerate,
@@ -121,7 +127,11 @@ export function AnswerFooter({
       {canceled || cut ? (
         <>
           <p className="ml-2 min-w-0 truncate text-body-sm text-[var(--color-ink-soft)]">
-            {canceled ? "Respuesta detenida" : "Respuesta cortada"}
+            {canceled
+              ? leftScreen
+                ? "Respuesta incompleta"
+                : "Respuesta detenida"
+              : "Respuesta cortada"}
           </p>
           {onContinue ? (
             <button

@@ -259,6 +259,7 @@ export function MessageBubble({
             text={message.text}
             streaming={running}
             canceled={canceled}
+            leftScreen={message.leftScreen === true}
             cut={message.finishReason === "length"}
             latest={latest}
             onRegenerate={onRegenerate}

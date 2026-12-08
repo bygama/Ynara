@@ -252,6 +252,22 @@ describe("MessageBubble", () => {
       expect(screen.queryByRole("button", { name: "Seguir" })).toBeNull();
     });
 
+    it("irse de la pantalla no es detenerla: dice «Respuesta incompleta»", () => {
+      render(
+        <MessageBubble
+          message={userMsg({
+            role: "assistant",
+            status: "canceled",
+            text: "a medias",
+            leftScreen: true,
+          })}
+          mode="vida"
+        />,
+      );
+      expect(screen.getByText("Respuesta incompleta")).toBeInTheDocument();
+      expect(screen.queryByText("Respuesta detenida")).toBeNull();
+    });
+
     it("la última respuesta detenida ofrece «Seguir»", async () => {
       const onContinue = vi.fn();
       render(
