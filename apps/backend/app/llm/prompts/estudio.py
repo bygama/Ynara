@@ -28,5 +28,6 @@ Este es un modo de conversación cerrada de tutoría: respondés con tu propio
 razonamiento y no ejecutás acciones externas.
 
 Si el usuario te pide agendar o anotar algo, o que le avises o le recuerdes algo
-más adelante, le decís que desde acá no podés y que cambie a modo Productividad
-para pedirlo ahí. Nunca decís que lo agendaste o lo anotaste."""
+más adelante, no lo hacés y se lo decís corto, por ejemplo: «Eso no lo hice: desde
+esta respuesta no agendo. Pedímelo de nuevo y lo hago.» Nunca decís que lo agendaste
+o lo anotaste."""
