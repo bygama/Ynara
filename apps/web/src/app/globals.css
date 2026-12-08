@@ -242,6 +242,10 @@
   --duration-base: 250ms;
   --duration-slow: 300ms;
   --duration-screen: 350ms;
+  /* El turno del chat (port de Orbe): la entrada de cada palabra de la
+     respuesta y la vuelta del brillo sobre el verbo de la cabecera. */
+  --motion-word: 200ms;
+  --motion-shimmer: 1800ms;
 }
 
 /* ============================================================
@@ -623,6 +627,30 @@ html.motion-off *::after {
   animation-iteration-count: 1;
   transition-duration: 0.001ms;
   scroll-behavior: auto;
+}
+
+/*
+ * El turno del chat con movimiento reducido: sus duraciones en cero y el brillo
+ * del verbo sin dibujar. Una animación infinita de 0 ms no deja efecto y la banda
+ * quedaría quieta en el medio de la palabra: por eso se saca, no se acorta.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html:not(.motion-on) {
+    --motion-word: 0ms;
+    --motion-shimmer: 0ms;
+  }
+  html:not(.motion-on) .ynara-glow {
+    display: none;
+  }
+}
+
+html.motion-off {
+  --motion-word: 0ms;
+  --motion-shimmer: 0ms;
+}
+
+html.motion-off .ynara-glow {
+  display: none;
 }
 
 /*

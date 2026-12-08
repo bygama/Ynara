@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { chatPausedCopy } from "@ynara/shared-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatUiMessage } from "../store";
-import { MessageList } from "./MessageList";
+import { MessageList, THINKING_ANNOUNCEMENT } from "./MessageList";
 
 /**
  * Contrato de a11y de la lista (PR #9). Las dinámicas reales de scroll
@@ -166,13 +166,30 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     expect(document.activeElement).toBe(before);
   });
 
-  it("antes del primer token, el indicador va dentro de la respuesta que está por llegar", () => {
-    const waiting = [user, msg({ id: "a", role: "assistant", status: "streaming", text: "" })];
+  it("el arranque de un turno se anuncia una vez por la misma región, sin una segunda", async () => {
+    const before = [user, msg({ id: "a0", role: "assistant", status: "done", text: "antes" })];
+    const { rerender } = render(
+      <MessageList messages={before} mode="vida" onRetry={noop} isStreaming />,
+    );
+    const u2 = msg({ id: "u2", role: "user", status: "done", text: "otra" });
+    const waiting = [...before, u2, msg({ id: "a", role: "assistant", status: "streaming" })];
+    rerender(<MessageList messages={waiting} mode="vida" onRetry={noop} isStreaming />);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe(THINKING_ANNOUNCEMENT));
+
+    const done = [
+      ...before,
+      u2,
+      msg({ id: "a", role: "assistant", status: "done", text: "lista" }),
+    ];
+    rerender(<MessageList messages={done} mode="vida" onRetry={noop} />);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("lista"));
+  });
+
+  it("al montar con un turno que ya estaba pensando, no lo anuncia", () => {
+    const waiting = [user, msg({ id: "a", role: "assistant", status: "streaming" })];
     render(<MessageList messages={waiting} mode="vida" onRetry={noop} isStreaming />);
-    const indicator = screen.getByRole("status", { name: "Ynara está escribiendo" });
-    // Un solo indicador, y en el renglón del texto (no suelto al pie de la lista).
-    expect(screen.getAllByRole("status", { name: "Ynara está escribiendo" })).toHaveLength(1);
-    expect(indicator.closest(".group\\/turn")).not.toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("conversación vacía: muestra el empty state, sin scroller ni región viva", () => {

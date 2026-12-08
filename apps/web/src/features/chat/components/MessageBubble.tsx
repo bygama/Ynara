@@ -6,11 +6,11 @@ import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import type { ChatUiMessage } from "../store";
+import { useTurnPace } from "../useTurnPace";
 import { AnswerFooter } from "./AnswerFooter";
 import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
-import { ThinkingDisclosure } from "./ThinkingDisclosure";
-import { TypingIndicator } from "./TypingIndicator";
+import { TurnHead } from "./TurnHead";
 
 /**
  * Una burbuja de la conversación.
@@ -23,14 +23,15 @@ import { TypingIndicator } from "./TypingIndicator";
  * - Canceled: el parcial que alcanzó a llegar + "Respuesta cancelada" en el
  *   pie, para distinguirlo de una respuesta completa (el cancel sin ningún
  *   token descarta la burbuja en el store, así que acá siempre hay parcial).
- * - Anatomía de la respuesta: el texto, lo que hizo Ynara en una frase por
- *   acción (`MessageActions`) y un pie callado (`AnswerFooter`). Desde el
- *   placeholder (antes del primer token) el renglón del texto ya existe con el
- *   indicador de «pensando» adentro, y el pie ya ocupa su alto, invisible: el
- *   primer token reemplaza al indicador en el mismo lugar y nada salta.
- *
- * El cursor de streaming y el render token-a-token llegan en W3; acá el
- * status "streaming" se trata como texto parcial sin cursor.
+ * - Anatomía de la respuesta: la cabecera del turno (`TurnHead`: «Pensando»,
+ *   «Escribiendo», y al final el registro con el razonamiento), el texto, lo
+ *   que hizo Ynara en una frase por acción (`MessageActions`) y un pie callado
+ *   (`AnswerFooter`). La cabecera y el pie ocupan su alto desde el envío: nada
+ *   salta cuando llegan las palabras.
+ * - Revelado: el texto entra palabra por palabra (`useTurnPace`), con lo
+ *   abierto cerrado mientras tanto. Hasta que termina de entrar el turno sigue
+ *   en curso: el pie no se toca y las acciones esperan, así nada aparece debajo
+ *   de una frase que todavía crece.
  */
 type Props = {
   message: ChatUiMessage;
@@ -41,8 +42,6 @@ type Props = {
   retryDisabled?: boolean;
   /** Es la última respuesta de Ynara: su pie se ve siempre. */
   latest?: boolean;
-  /** Ynara está pensando antes del primer token: el indicador va en el renglón del texto. */
-  waiting?: boolean;
 };
 
 export function MessageBubble({
@@ -51,12 +50,17 @@ export function MessageBubble({
   onRetry,
   retryDisabled = false,
   latest = false,
-  waiting = false,
 }: Props) {
   // Toggle display-only: SOLO decide si se renderiza el colapsable de
   // razonamiento (no controla el thinking del modelo). Se lee acá arriba, antes
   // de los early returns, para no romper el orden de hooks.
   const showReasoning = useShowReasoningStore((s) => s.enabled);
+  // El ritmo del texto, también antes de los early returns. Cancelada o con
+  // error se muestra entera: no sigue entrando algo que la persona cortó.
+  const pace = useTurnPace(
+    message.text,
+    message.status === "canceled" || message.status === "error",
+  );
 
   if (message.status === "error") {
     return (
@@ -112,36 +116,24 @@ export function MessageBubble({
 
   // assistant (incluye "canceled": parcial + pie)
   const canceled = message.status === "canceled";
-  const streaming = message.status === "streaming";
+  const revealing = pace.shown < message.text.length;
+  const running = message.status === "streaming" || revealing;
   return (
     <div className="group/turn flex justify-start">
       <div className="min-w-0 max-w-[85%] text-body text-[var(--color-ink)]">
-        {showReasoning && message.reasoning && message.reasoning.length > 0 ? (
-          <ThinkingDisclosure
-            reasoning={message.reasoning}
-            // "Pensando…" mientras el stream sigue abierto y la respuesta aún
-            // no empezó; al llegar el primer token de la respuesta, colapsa.
-            streaming={streaming && message.text.length === 0}
-          />
-        ) : null}
-        {/* El renglón del texto: como mínimo una línea, aunque todavía no haya
-            texto. Mientras Ynara piensa, el indicador ocupa ese renglón. */}
-        <div className="min-h-[1lh]">
-          {waiting && message.text.length === 0 ? (
-            <TypingIndicator modeId={mode} />
-          ) : (
-            <Markdown>{message.text}</Markdown>
-          )}
-        </div>
-        {message.actions && message.actions.length > 0 ? (
+        <TurnHead
+          modeId={mode}
+          running={running}
+          writing={message.text.length > 0}
+          reasoning={showReasoning && message.reasoning ? message.reasoning : null}
+        />
+        <Markdown shown={pace.shown} settled={pace.settled}>
+          {message.text}
+        </Markdown>
+        {!running && message.actions && message.actions.length > 0 ? (
           <MessageActions actions={message.actions} />
         ) : null}
-        <AnswerFooter
-          text={message.text}
-          streaming={streaming}
-          canceled={canceled}
-          latest={latest}
-        />
+        <AnswerFooter text={message.text} streaming={running} canceled={canceled} latest={latest} />
       </div>
     </div>
   );

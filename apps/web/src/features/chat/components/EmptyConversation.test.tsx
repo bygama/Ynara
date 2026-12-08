@@ -3,35 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { startersFor } from "../starters";
 import { EmptyConversation } from "./EmptyConversation";
-import { TypingIndicator } from "./TypingIndicator";
-
-/**
- * Smoke tests: TypingIndicator + EmptyConversation con sus arranques.
- */
-
-describe("TypingIndicator", () => {
-  it("renderiza con role=status y aria-label accesible", () => {
-    render(<TypingIndicator modeId="vida" />);
-    const indicator = screen.getByRole("status");
-    expect(indicator).toHaveAttribute("aria-label", "Ynara está escribiendo");
-  });
-
-  it("renderiza los 3 puntos animados", () => {
-    const { container } = render(<TypingIndicator modeId="estudio" />);
-    // 3 spans con la clase anim-typing-dot
-    const dots = container.querySelectorAll(".anim-typing-dot");
-    expect(dots).toHaveLength(3);
-  });
-
-  it("el color de los puntos varía con el modeId", () => {
-    const { container: c1 } = render(<TypingIndicator modeId="productividad" />);
-    const { container: c2 } = render(<TypingIndicator modeId="bienestar" />);
-    const dot1 = c1.querySelector(".anim-typing-dot") as HTMLElement;
-    const dot2 = c2.querySelector(".anim-typing-dot") as HTMLElement;
-    expect(dot1.style.backgroundColor).toContain("productividad");
-    expect(dot2.style.backgroundColor).toContain("bienestar");
-  });
-});
 
 describe("EmptyConversation — arranques", () => {
   it("una línea según el momento del día", () => {

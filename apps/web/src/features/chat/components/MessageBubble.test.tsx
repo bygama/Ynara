@@ -58,16 +58,20 @@ describe("MessageBubble", () => {
     expect(screen.getByText("Algo falló de mi lado. Probá de nuevo.")).toBeInTheDocument();
   });
 
-  it("muestra el colapsable de razonamiento con reasoning + toggle ON", () => {
+  it("con reasoning + toggle ON, la cabecera despliega el razonamiento", async () => {
     useShowReasoningStore.getState().setEnabled(true);
+    const user = userEvent.setup();
     render(
       <MessageBubble
         message={userMsg({ role: "assistant", text: "respuesta", reasoning: "pensé esto" })}
         mode="estudio"
       />,
     );
-    expect(screen.getByTestId("thinking-disclosure")).toBeInTheDocument();
-    expect(screen.getByText("pensé esto")).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Cómo lo pensé" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("pensé esto")).toBeVisible();
   });
 
   it("oculta el colapsable con el toggle OFF aunque haya reasoning", () => {
@@ -78,7 +82,7 @@ describe("MessageBubble", () => {
         mode="estudio"
       />,
     );
-    expect(screen.queryByTestId("thinking-disclosure")).toBeNull();
+    expect(screen.queryByTestId("turn-head")).toBeNull();
   });
 
   it("no muestra el colapsable sin reasoning aunque el toggle esté ON", () => {
@@ -86,7 +90,7 @@ describe("MessageBubble", () => {
     render(
       <MessageBubble message={userMsg({ role: "assistant", text: "respuesta" })} mode="estudio" />,
     );
-    expect(screen.queryByTestId("thinking-disclosure")).toBeNull();
+    expect(screen.queryByTestId("turn-head")).toBeNull();
   });
 
   it("los links del markdown abren en pestaña nueva con rel seguro", () => {
@@ -169,32 +173,32 @@ describe("MessageBubble", () => {
       expect(copy.closest("[inert]")).not.toBeNull();
     });
 
-    it("antes del primer token, el indicador ocupa el renglón del texto y el pie ya guarda su lugar", () => {
+    it("antes del primer token, la cabecera guarda su línea y el pie ya guarda su lugar", () => {
       render(
         <MessageBubble
           message={userMsg({ role: "assistant", status: "streaming", text: "" })}
           mode="vida"
           latest
-          waiting
         />,
       );
-      expect(screen.getByRole("status", { name: "Ynara está escribiendo" })).toBeInTheDocument();
+      expect(screen.getByTestId("turn-head")).toBeInTheDocument();
+      // La cabecera no es una región viva: la única es la de la lista.
+      expect(screen.queryByRole("status")).toBeNull();
       expect(screen.queryByRole("button", { name: "Copiar" })).toBeNull();
       const copy = screen.getByRole("button", { name: "Copiar", hidden: true });
       expect(copy.closest("[inert]")).not.toBeNull();
     });
 
-    it("con el primer token, el texto reemplaza al indicador", () => {
-      render(
+    it("una respuesta del historial se dibuja entera, sin cabecera ni palabras entrando", () => {
+      const { container } = render(
         <MessageBubble
-          message={userMsg({ role: "assistant", status: "streaming", text: "Hola" })}
+          message={userMsg({ role: "assistant", status: "done", text: "Ya está **listo**." })}
           mode="vida"
-          latest
-          waiting
         />,
       );
-      expect(screen.queryByRole("status", { name: "Ynara está escribiendo" })).toBeNull();
-      expect(screen.getByText("Hola")).toBeInTheDocument();
+      expect(screen.queryByTestId("turn-head")).toBeNull();
+      expect(screen.getByText("listo").tagName).toBe("STRONG");
+      expect(container.querySelector(".ynara-word")).toBeNull();
     });
 
     it("una respuesta cortada lo dice en el pie", () => {

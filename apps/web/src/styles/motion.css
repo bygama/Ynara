@@ -82,20 +82,6 @@
   }
 }
 
-/* Typing indicator: cada punto sube y baja con un fade staggered (DESIGN.md §8). */
-@keyframes ynara-typing-dot {
-  0%,
-  80%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.4;
-  }
-  40% {
-    transform: translateY(-4px);
-    opacity: 1;
-  }
-}
-
 /* Toast: entrada 300ms / salida 200ms (DESIGN.md §8.2). */
 @keyframes ynara-toast-in {
   from {
@@ -179,10 +165,66 @@
     animation: ynara-toast-out var(--duration-base, 200ms)
       var(--ease-out-soft, ease-out) both;
   }
+}
 
-  /* Puntos del typing indicator: stagger via --dot-index (0, 1, 2). */
-  .anim-typing-dot {
-    animation: ynara-typing-dot 1200ms ease-in-out infinite;
-    animation-delay: calc(var(--dot-index, 0) * 160ms);
+/* El turno del chat (port de Orbe, sin capa: se usan por clase).
+
+   `.ynara-glow` — el brillo del verbo de la cabecera (`TextShimmer`): una
+   ventana del tamaño de las palabras, enmascarada a una banda suave, las cruza
+   mientras la copia en tinta plena de adentro cruza al revés, así la copia queda
+   quieta y solo se mueve la banda. Dos `transform`, nada se pinta por cuadro. La
+   máscara es funcional (recorta la banda), no un degradado de color. */
+.ynara-glow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(
+    90deg,
+    transparent calc(50% - 24px),
+    #000 50%,
+    transparent calc(50% + 24px)
+  );
+  animation: ynara-glow var(--motion-shimmer) linear infinite;
+}
+
+.ynara-glow-copy {
+  position: absolute;
+  inset: 0;
+  animation: ynara-glow-copy var(--motion-shimmer) linear infinite;
+}
+
+.ynara-glow-copy::before {
+  content: attr(data-text);
+}
+
+@keyframes ynara-glow {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ynara-glow-copy {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* Una palabra de la respuesta mientras se revela (el `blurIn` de Streamdown):
+   opacidad y un desenfoque de 4 px, sobre un span del tamaño de la palabra. */
+.ynara-word {
+  animation: ynara-word var(--motion-word) var(--ease-out-soft) both;
+}
+
+@keyframes ynara-word {
+  from {
+    opacity: 0;
+    filter: blur(4px);
   }
 }

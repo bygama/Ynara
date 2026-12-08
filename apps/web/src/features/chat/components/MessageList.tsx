@@ -24,9 +24,9 @@ import { MessageBubble } from "./MessageBubble";
  * final". Es scroll nativo sobre este scroller propio (`data-lenis-prevent`),
  * coordinado con Lenis (#7): Lenis maneja el `<main>` —inerte en chat—, no este.
  *
- * Typing indicator: se muestra cuando `isStreaming` es true y el último mensaje
- * del assistant todavía no tiene texto parcial (placeholder en "streaming" sin
- * texto = Ynara aún está procesando antes del primer token).
+ * Mientras Ynara piensa, lo que hace se ve en la cabecera del turno
+ * (`TurnHead`), que no es una región viva: la misma región dedicada lo dice una
+ * vez («Ynara está pensando») cuando el turno arranca, y después la respuesta.
  */
 type Props = {
   messages: ChatUiMessage[];
@@ -60,18 +60,19 @@ function lastSettledAssistant(messages: ChatUiMessage[]): ChatUiMessage | undefi
   return undefined;
 }
 
+/** Lo que dice la región viva cuando un turno arranca. */
+export const THINKING_ANNOUNCEMENT = "Ynara está pensando";
+
 /**
- * True si el assistant placeholder más reciente está en "streaming" pero
- * todavía no acumuló texto (= Ynara procesando antes del primer token).
+ * El id de la respuesta que Ynara está pensando: el assistant más reciente en
+ * "streaming" que todavía no acumuló texto (antes del primer token).
  */
-function isWaitingForFirstToken(messages: ChatUiMessage[]): boolean {
+function thinkingAssistantId(messages: ChatUiMessage[]): string | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m?.role === "assistant") {
-      return m.status === "streaming" && !m.text;
-    }
+    if (m?.role === "assistant") return m.status === "streaming" && !m.text ? m.id : null;
   }
-  return false;
+  return null;
 }
 
 export function MessageList({
@@ -92,7 +93,11 @@ export function MessageList({
   // pero el store no hace eso. `text?.length` es defensivo ante un text ausente.
   const last = messages.at(-1);
   const growthKey = `${messages.length}:${last?.id ?? ""}:${last?.text?.length ?? 0}`;
-  const { showJumpButton, jumpToBottom } = useChatAutoScroll(scrollerRef, growthKey);
+  const { showJumpButton, jumpToBottom } = useChatAutoScroll(
+    scrollerRef,
+    growthKey,
+    messages.length > 0,
+  );
 
   // La última respuesta de Ynara: su pie se ve siempre; el de las viejas, callado.
   const latestAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
@@ -100,9 +105,6 @@ export function MessageList({
   const streamingFromStore = messages.some((m) => m.status === "streaming");
   // Combinamos el flag externo (hook) con el interno (store) para mayor robustez.
   const streaming = isStreaming || streamingFromStore;
-
-  // Mostrar el typing indicator cuando hay stream activo y aún no hay texto parcial.
-  const showTypingIndicator = isStreaming && isWaitingForFirstToken(messages);
 
   // Región viva dedicada: anuncia el texto del assistant UNA vez al cerrar en
   // "done". Al montar, adopta el historial ya presente sin anunciarlo (no
@@ -119,12 +121,24 @@ export function MessageList({
   // un `key` que incrementa con cada nuevo "done" REMONTA el `<output>`: nodo
   // nuevo ⇒ el lector lo anuncia aunque el texto sea igual al anterior. Sin
   // efecto, sin rAF, sin render intermedio con la UI stale.
-  const [initialSettledId] = useState(() => lastSettledAssistant(messages)?.id ?? null);
-  const [announced, setAnnounced] = useState<{ id: string | null; text: string; key: number }>({
-    id: initialSettledId,
-    text: "",
-    key: 0,
-  });
+  //
+  // El arranque de un turno se anuncia por la misma región, una vez por turno
+  // («Ynara está pensando»): la cabecera visible no es región viva. Al montar
+  // también se adopta sin anunciar un turno que ya estaba pensando.
+  const [initial] = useState(() => ({
+    settledId: lastSettledAssistant(messages)?.id ?? null,
+    thinkingId: thinkingAssistantId(messages),
+  }));
+  const [announced, setAnnounced] = useState<{
+    id: string | null;
+    thinkingId: string | null;
+    text: string;
+    key: number;
+  }>({ id: initial.settledId, thinkingId: initial.thinkingId, text: "", key: 0 });
+  const thinkingId = thinkingAssistantId(messages);
+  if (thinkingId !== null && thinkingId !== announced.thinkingId) {
+    setAnnounced({ ...announced, thinkingId, text: THINKING_ANNOUNCEMENT, key: announced.key + 1 });
+  }
   const settled = lastSettledAssistant(messages);
   if (settled && settled.id !== announced.id) {
     // Un turno degradado tiene `text` vacío (el enlatado se descartó en el
@@ -132,7 +146,7 @@ export function MessageList({
     // la IA no respondió (honestidad también en a11y). Los "done" anuncian su
     // texto real.
     const text = settled.status === "degraded" ? chatPausedCopy() : settled.text;
-    setAnnounced({ id: settled.id, text, key: announced.key + 1 });
+    setAnnounced({ ...announced, id: settled.id, text, key: announced.key + 1 });
   }
 
   if (messages.length === 0) {
@@ -177,9 +191,6 @@ export function MessageList({
               }
               retryDisabled={sendDisabled}
               latest={message.id === latestAssistantId}
-              // Ynara procesando antes del primer token: el indicador va en el
-              // renglón del texto de la respuesta que está por llegar.
-              waiting={showTypingIndicator && message.id === latestAssistantId}
             />
           ))}
         </div>
