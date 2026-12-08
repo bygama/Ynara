@@ -294,10 +294,21 @@ describe("MessageList — acciones del turno", () => {
     expect(screen.queryByRole("button", { name: "Seguir" })).toBeNull();
   });
 
-  it("una respuesta cancelada no se repite", () => {
+  it("una respuesta detenida no se repite: se sigue", () => {
     const canceled = [user, msg({ id: "a", role: "assistant", status: "canceled", text: "me" })];
-    render(<MessageList messages={canceled} mode="vida" onRetry={noop} onRegenerate={vi.fn()} />);
+    const onContinue = vi.fn();
+    render(
+      <MessageList
+        messages={canceled}
+        mode="vida"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+        onContinue={onContinue}
+      />,
+    );
     expect(screen.queryByRole("button", { name: "Repetir" })).toBeNull();
+    screen.getByRole("button", { name: "Seguir" }).click();
+    expect(onContinue).toHaveBeenCalledOnce();
   });
 
   it("un turno que falló con parcial termina debajo del parcial y reintenta su pregunta", () => {

@@ -32,6 +32,23 @@ const VOICE_NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
  */
 export const CONTINUE_TEXT = "Seguí desde donde quedaste.";
 
+/** Cuántas palabras del final de una respuesta detenida marcan desde dónde seguir. */
+const STOP_ANCHOR_WORDS = 6;
+
+/**
+ * Lo que se manda al apretar «Seguir» en una respuesta que la persona detuvo.
+ * El backend termina y guarda la respuesta entera aunque se detenga
+ * (`_chat_stream.py`, decisión 3): «desde donde quedaste» seguiría desde un
+ * final que la persona no leyó. Por eso dice hasta dónde llegó, con sus
+ * últimas palabras.
+ */
+export function continueAfterStopText(partial: string): string {
+  const words = partial.trim().split(/\s+/).slice(-STOP_ANCHOR_WORDS);
+  // Sin el signo final: «… café.».» se lee mal.
+  const anchor = words.join(" ").replace(/[.,;:…]+$/, "");
+  return `Seguí desde «${anchor}».`;
+}
+
 /** El campo de escritura, al que llevan «/», «Citar» y cancelar una edición. */
 const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
 
@@ -283,14 +300,16 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   };
 
   /**
-   * «Seguir»: un turno nuevo que le pide seguir la respuesta cortada, en el
-   * modo de esa respuesta (en «Automático» otro modo empezaría sin ella).
+   * «Seguir»: un turno nuevo que le pide seguir la respuesta cortada por largo
+   * o detenida, en el modo de esa respuesta (en «Automático» otro modo
+   * empezaría sin ella).
    */
   const handleContinue = () => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
     const cut = (messages ?? []).findLast((m) => m.role === "assistant");
-    sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), {
+    const text = cut?.status === "canceled" ? continueAfterStopText(cut.text) : CONTINUE_TEXT;
+    sendTurn(text, appendUserMessage(sessionId, text), {
       mode: cut?.mode ?? session.mode,
     });
   };

@@ -26,9 +26,9 @@ import { TEXT_ACTION } from "./textAction";
  *   (`TurnFailure`). Si alcanzó a llegar un parcial, se ve y la línea va
  *   debajo de él. `failure` dice qué burbuja cierra el turno (lo decide la
  *   lista) y `onRetry`, el reintento.
- * - Canceled: el parcial que alcanzó a llegar + "Respuesta cancelada" en el
- *   pie, para distinguirlo de una respuesta completa (el cancel sin ningún
- *   token descarta la burbuja en el store, así que acá siempre hay parcial).
+ * - Canceled: el parcial que alcanzó a llegar + «Respuesta detenida» en el
+ *   pie, para distinguirlo de una respuesta completa, y «Seguir» en la última
+ *   (detenida antes del primer token, la pregunta vuelve al campo).
  * - Anatomía de la respuesta: la cabecera del turno (`TurnHead`: «Pensando»,
  *   el verbo de la tool que corre, «Escribiendo», y al final el registro con el razonamiento), el texto, lo
  *   que hizo Ynara en una frase por acción (`MessageActions`) y un pie callado

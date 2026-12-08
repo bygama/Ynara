@@ -44,7 +44,7 @@ type Props = {
   sendDisabled?: boolean;
   /** Repetir la última respuesta: la misma pregunta otra vez, en el mismo modo. */
   onRegenerate?: () => void;
-  /** Pedirle a Ynara que siga la última respuesta, cortada por largo. */
+  /** Pedirle a Ynara que siga la última respuesta, cortada por largo o detenida. */
   onContinue?: () => void;
   /** Mandar de nuevo una pregunta editada, descartando lo que vino después. */
   onEdit?: (messageId: string, text: string) => void;
@@ -171,6 +171,8 @@ export function MessageList({
   const tail = messages.at(-1);
   const tailDone = tail?.role === "assistant" && tail.status === "done";
   const tailCut = tailDone && tail.finishReason === "length";
+  // Detenida a mitad de camino por la persona: sigue, igual que una cortada.
+  const tailStopped = tail?.role === "assistant" && tail.status === "canceled";
   const failures = failedTurnEnds(messages);
 
   // Región viva dedicada: anuncia el texto del assistant UNA vez al cerrar en
@@ -302,7 +304,9 @@ export function MessageList({
                 onRegenerate={
                   tailDone && !tailCut && message.id === tail.id ? onRegenerate : undefined
                 }
-                onContinue={tailCut && message.id === tail.id ? onContinue : undefined}
+                onContinue={
+                  (tailCut || tailStopped) && message.id === tail.id ? onContinue : undefined
+                }
                 onEdit={
                   onEdit && message.role === "user" && message.status === "done"
                     ? (text) => onEdit(message.id, text)

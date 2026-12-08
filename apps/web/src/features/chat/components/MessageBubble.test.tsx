@@ -240,15 +240,30 @@ describe("MessageBubble", () => {
       expect(container.querySelector(".ynara-word")).toBeNull();
     });
 
-    it("una respuesta cortada lo dice en el pie", () => {
+    it("una respuesta detenida lo dice en el pie", () => {
       render(
         <MessageBubble
           message={userMsg({ role: "assistant", status: "canceled", text: "a medias" })}
           mode="vida"
         />,
       );
-      expect(screen.getByText("Respuesta cancelada")).toBeInTheDocument();
+      expect(screen.getByText("Respuesta detenida")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Copiar la respuesta" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Seguir" })).toBeNull();
+    });
+
+    it("la última respuesta detenida ofrece «Seguir»", async () => {
+      const onContinue = vi.fn();
+      render(
+        <MessageBubble
+          message={userMsg({ role: "assistant", status: "canceled", text: "a medias" })}
+          mode="vida"
+          latest
+          onContinue={onContinue}
+        />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Seguir" }));
+      expect(onContinue).toHaveBeenCalledOnce();
     });
 
     it("una acción hecha se cuenta en una frase debajo de la respuesta", () => {
