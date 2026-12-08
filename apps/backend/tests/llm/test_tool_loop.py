@@ -909,6 +909,55 @@ async def test_the_longest_list_is_trimmed_first() -> None:
     assert set(trimmed["truncated"]) == {"events"}
 
 
+def _blob(kb: int, tag: str) -> dict:
+    return {"id": tag, "body": "x" * (kb * 1024)}
+
+
+def _small(count: int) -> list[dict]:
+    return [{"id": f"s-{i}"} for i in range(count)]
+
+
+async def _trimmed(full: dict) -> dict:
+    injected, _ = await _inject_one_result(full)
+    assert not injected.is_error
+    content = injected.content or ""
+    assert len(content.encode()) <= TOOL_RESULT_MAX_BYTES
+    return json.loads(content)
+
+
+@pytest.mark.asyncio
+async def test_the_heaviest_list_is_trimmed_not_the_one_with_more_items() -> None:
+    """Se ordena por bytes: dos filas de 20 KB pesan más que tres chicas."""
+    full = {"a": [_blob(20, "a0"), _blob(20, "a1")], "b": _small(3)}
+    trimmed = await _trimmed(full)
+    assert trimmed["a"] == full["a"][:1]
+    assert trimmed["b"] == full["b"]
+    assert trimmed["truncated"] == {"a": {"shown": 1, "omitted": 1}}
+
+
+@pytest.mark.asyncio
+async def test_a_single_row_too_big_empties_only_its_list() -> None:
+    full = {"a": [_blob(40, "a0")], "b": _small(3)}
+    trimmed = await _trimmed(full)
+    assert trimmed["a"] == []
+    assert trimmed["b"] == full["b"]
+    assert trimmed["truncated"] == {"a": {"shown": 0, "omitted": 1}}
+
+
+@pytest.mark.asyncio
+async def test_a_later_list_that_fits_whole_is_not_marked_truncated() -> None:
+    """Ninguna lista sola alcanza: se vacía la más pesada y la siguiente entra entera."""
+    full = {"a": [_blob(18, "a0")], "b": [_blob(17, "b0")], "c": [_blob(16, "c0")]}
+    trimmed = await _trimmed(full)
+    assert trimmed["a"] == []
+    assert trimmed["b"] == []
+    assert trimmed["c"] == full["c"]
+    assert trimmed["truncated"] == {
+        "a": {"shown": 0, "omitted": 1},
+        "b": {"shown": 0, "omitted": 1},
+    }
+
+
 @pytest.mark.asyncio
 async def test_a_big_result_without_lists_is_still_replaced_by_an_error() -> None:
     injected, actions = await _inject_one_result({"blob": "x" * (TOOL_RESULT_MAX_BYTES + 10)})

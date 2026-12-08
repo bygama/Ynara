@@ -190,34 +190,61 @@ def _fits(result: dict[str, object]) -> bool:
 def _trim_lists(result: dict[str, object]) -> dict[str, object] | None:
     """El resultado con sus listas recortadas hasta entrar en el tope, o ``None``.
 
-    Recorta las listas del primer nivel, de la más larga a la más corta: de cada una deja
-    los primeros elementos que entran y suma ``truncated`` con cuántos mostró y cuántos
-    omitió, para que el modelo sepa que no vio todo (ADR-039 D4). Los demás campos quedan
-    igual. ``None`` si no hay listas o si ni vaciándolas entra.
+    Recorta las listas del primer nivel, de la más pesada (en bytes) a la más liviana: de
+    la primera que, recortada sola, hace entrar el resultado, deja los primeros elementos
+    que entran. Solo si ninguna alcanza sola se vacía la más pesada y se vuelve a probar
+    con las demás. ``truncated`` dice, de cada lista recortada, cuántos elementos mostró y
+    cuántos omitió, para que el modelo sepa que no vio todo (ADR-039 D4); una lista que
+    entra entera no figura. Los demás campos quedan igual. ``None`` si no hay listas o si
+    ni vaciándolas todas entra: ninguna queda vaciada sin que sirva.
     """
-    lists = {k: v for k, v in result.items() if isinstance(v, list) and v}
-    trimmed = dict(result)
+    pending = [k for k, v in result.items() if isinstance(v, list) and v]
+    pending.sort(
+        key=lambda k: len(json.dumps(result[k], ensure_ascii=False).encode()), reverse=True
+    )
+    base = dict(result)
     truncated: dict[str, dict[str, int]] = {}
-    for key in sorted(lists, key=lambda k: len(lists[k]), reverse=True):
-        items = lists[key]
-
-        def with_rows(count: int, key: str = key, items: list[object] = items) -> dict[str, object]:
-            omitted = {key: {"shown": count, "omitted": len(items) - count}}
-            return {**trimmed, key: items[:count], "truncated": {**truncated, **omitted}}
-
-        # Búsqueda binaria de la mayor cantidad de filas que entra (cuantas más, más pesa).
-        low, high, best = 0, len(items) - 1, -1
-        while low <= high:
-            middle = (low + high) // 2
-            if _fits(with_rows(middle)):
-                best, low = middle, middle + 1
-            else:
-                high = middle - 1
-        if best >= 0:
-            return with_rows(best)
-        trimmed[key] = []
-        truncated[key] = {"shown": 0, "omitted": len(items)}
+    while pending:
+        for key in pending:
+            rows = _rows_that_fit(base, truncated, key)
+            if rows is not None:
+                return _with_rows(base, truncated, key, rows)
+        emptied = pending.pop(0)
+        truncated[emptied] = {"shown": 0, "omitted": len(base[emptied])}  # type: ignore[arg-type]
+        base[emptied] = []
     return None
+
+
+def _with_rows(
+    base: dict[str, object], truncated: dict[str, dict[str, int]], key: str, rows: int
+) -> dict[str, object]:
+    """``base`` con los primeros ``rows`` elementos de ``key``, y ``truncated`` si faltan."""
+    items: list[object] = base[key]  # type: ignore[assignment]
+    marks = dict(truncated)
+    if rows < len(items):
+        marks[key] = {"shown": rows, "omitted": len(items) - rows}
+    trimmed = {**base, key: items[:rows]}
+    if marks:
+        trimmed["truncated"] = marks
+    return trimmed
+
+
+def _rows_that_fit(
+    base: dict[str, object], truncated: dict[str, dict[str, int]], key: str
+) -> int | None:
+    """La mayor cantidad de elementos de ``key`` (de 0 a todos) con la que entra, o ``None``.
+
+    Búsqueda binaria: cuantos más elementos, más pesa el resultado.
+    """
+    items: list[object] = base[key]  # type: ignore[assignment]
+    low, high, best = 0, len(items), None
+    while low <= high:
+        middle = (low + high) // 2
+        if _fits(_with_rows(base, truncated, key, middle)):
+            best, low = middle, middle + 1
+        else:
+            high = middle - 1
+    return best
 
 
 def _tool_message(call: ToolCall, result: dict[str, object]) -> ChatMessage:
