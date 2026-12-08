@@ -17,8 +17,8 @@ import { useChatStore } from "../store";
  * sesión = un modo, si el modo elegido difiere del de esta conversación se
  * arranca una conversación nueva en él (la actual queda guardada).
  *
- * `thinking` hace latir el orbe más rápido mientras Ynara responde (presencia
- * como estado, no como adorno): el orbe refleja que está trabajando.
+ * `busy` pausa el latido del orbe mientras Ynara responde: el turno tiene su
+ * propia línea de estado con su diamante, y solo una cosa se mueve.
  *
  * Con «Automático» prendido (ADR-035) el chip dice el modo de los próximos
  * mensajes (`requestMode`) y abre la hoja de la conversación (`onOpenModes`),
@@ -26,12 +26,12 @@ import { useChatStore } from "../store";
  */
 export function ChatHeader({
   mode,
-  thinking = false,
+  busy = false,
   requestMode = mode,
   onOpenModes,
 }: {
   mode: ModeId;
-  thinking?: boolean;
+  busy?: boolean;
   requestMode?: ChatRequestMode;
   onOpenModes?: () => void;
 }) {
@@ -59,7 +59,7 @@ export function ChatHeader({
         >
           <Icon name="atras" size={20} />
         </button>
-        <YnaraOrb size={34} modeId={mode} thinking={thinking} glow="halo" />
+        <YnaraOrb size={34} modeId={mode} paused={busy} glow="halo" />
         <span
           className="text-body font-semibold text-[var(--color-ink)]"
           style={{ fontFamily: "var(--font-display), 'Space Grotesk', system-ui, sans-serif" }}
