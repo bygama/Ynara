@@ -69,7 +69,10 @@ export function recordText(
   const parts = workMs >= RECORD_MIN_WORK_MS ? [`Pensó ${recordSeconds(workMs)}`] : [];
   parts.push(...stepsSummary(steps));
   if (parts.length > 0) return parts.join(" · ");
-  if (steps.length > 0) return steps.length === 1 ? "Hizo 1 paso" : `Hizo ${steps.length} pasos`;
+  // Solo miró (o corrió algo fuera del catálogo): un paso se nombra, varios se cuentan.
+  const [only] = steps;
+  if (only !== undefined && steps.length === 1) return stepRow(only);
+  if (steps.length > 1) return `Hizo ${steps.length} pasos`;
   return hasReasoning ? "Cómo lo pensé" : null;
 }
 
