@@ -16,19 +16,13 @@ type Props = {
 
 const ITEMS = Object.entries(REPEAT_VARIANTS) as [RepeatVariant, { label: string }][];
 
-/** El campo de escritura, adonde va el foco después de elegir. */
-const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
-
 /**
  * Junto a «Repetir», un chevron que abre «Más corta» y «Más detallada». El
  * menú nace del botón (escala .96 y opacidad, hacia arriba: debajo está el
  * campo de escritura) y es un menú de verdad: el foco entra al primer ítem,
  * las flechas lo mueven, Escape lo cierra y devuelve el foco al chevron, y un
  * toque afuera o el Tab lo cierran. Con movimiento reducido nace solo con
- * el fundido, sin escala.
- *
- * Al elegir, el foco va al campo de escritura: el pie de esta respuesta (y
- * con él el chevron) se va con ella, y el foco no puede caer al `<body>`.
+ * el fundido, sin escala. Al elegir, el foco lo mueve `ChatScreen` al campo.
  */
 export function RepeatMenu({ onPick, disabled }: Props) {
   const [open, setOpen] = useState(false);
@@ -116,9 +110,6 @@ export function RepeatMenu({ onPick, disabled }: Props) {
               onClick={() => {
                 setOpen(false);
                 onPick(variant);
-                requestAnimationFrame(() =>
-                  document.querySelector<HTMLTextAreaElement>(COMPOSER_FIELD)?.focus(),
-                );
               }}
               className="flex h-11 touch-manipulation items-center px-4 text-left text-body-sm text-[var(--color-ink)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-bg-soft)] focus-visible:bg-[var(--color-bg-soft)] [@media(pointer:fine)]:h-8"
             >
