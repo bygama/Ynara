@@ -38,6 +38,13 @@ def test_crisis_reply_is_recognized_by_any_help_line() -> None:
         "el 135 (gratis)",
         "podés comunicarte con el 135",
         "marcá 135",
+        # Guiones Unicode (el modelo los escribe: guion que no corta, raya corta) y el
+        # formato internacional del celular (+54 9 11).
+        "Llamá al 0800\u2011999\u20110091, gratis.",
+        "Llamá al 0800\u2013999\u20130091, gratis.",
+        "Desde el exterior: +54 9 11 5275 1135.",
+        "También al +54 9 11 5275\u20111135.",
+        "O al 54 911 5275 1135.",
     ):
         assert is_crisis_reply(reply), reply
 
