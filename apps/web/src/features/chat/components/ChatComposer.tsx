@@ -12,7 +12,9 @@ import {
 } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
+import { readDraft } from "../drafts";
 import { quoteSummary, withQuote } from "../quote";
+import { useComposerDraft } from "../useComposerDraft";
 import { isVoiceTakeBusy, type VoiceState } from "../useVoice";
 import { DISC_BUTTON } from "./disc";
 import { ReasoningToggle } from "./ReasoningToggle";
@@ -37,13 +39,19 @@ import { VoiceButton, voiceStatusText } from "./VoiceButton";
  *   acercarse, y se bloquea el envío si se pasa.
  * - Mientras `busy` (esperando respuesta) se puede seguir escribiendo —el foco
  *   no se cae y el campo no se apaga—, pero no enviar: el botón muta a
- *   "Detener" (si el padre pasa `onStop`) y Escape hace lo mismo.
+ *   "Detener" (si el padre pasa `onStop`) y Escape hace lo mismo. Detener
+ *   devuelve el foco al campo, y el segundo clic de un doble clic sobre
+ *   «Enviar» (que ya es «Detener») no corta la respuesta recién pedida.
  * - Solo una toma de voz en curso deshabilita el campo (un mensaje en el
  *   medio la haría perder).
  * - Al enviar OK, se limpia y el foco vuelve al textarea (encadenar con teclado).
  * - Una cita (un pasaje elegido de una respuesta con «Citar») va arriba del
  *   texto, como un chip con su ✕; sale con el próximo mensaje y cuenta para
  *   el límite.
+ * - Con `draftKey`, lo escrito y no mandado queda como borrador de esa
+ *   conversación (`useComposerDraft`): vuelve al cambiar de conversación y al
+ *   recargar; mandar o vaciar el campo lo borra. La cita no se guarda.
+ * - ↑ con el campo vacío edita la última pregunta (`onEditLast`).
  */
 type Props = {
   onSend: (text: string) => void;
@@ -65,6 +73,15 @@ type Props = {
   quote?: string | null;
   /** Quita la cita (el ✕ del chip). */
   onRemoveQuote?: () => void;
+  /** La conversación del borrador: sin esto, lo escrito no se guarda. */
+  draftKey?: string;
+  /** ↑ con el campo vacío: editar la última pregunta. */
+  onEditLast?: () => void;
+  /**
+   * Un aviso breve para la línea de abajo (p. ej. «Respuesta copiada.»):
+   * ocupa el lugar del aviso de IA mientras dura; el estado de la voz le gana.
+   */
+  notice?: string | null;
 };
 
 /** A cuántos chars del límite empezamos a mostrar el contador. */
@@ -90,8 +107,14 @@ export function ChatComposer({
   voice,
   quote = null,
   onRemoveQuote,
+  draftKey,
+  onEditLast,
+  notice = null,
 }: Props) {
-  const [text, setText] = useState(initialText);
+  // El prefill de Hoy gana; si no hay, vuelve el borrador de la conversación.
+  // Se lee una vez, al montar (el composer monta solo en cliente).
+  const [text, setText] = useState(() => initialText || (draftKey ? readDraft(draftKey) : ""));
+  const draft = useComposerDraft(draftKey);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   // Autosize: alto = contenido; el `max-h` de CSS lo topea en 6 líneas (y
@@ -108,6 +131,7 @@ export function ChatComposer({
 
   const handleChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     setText(e.target.value);
+    draft.remember(e.target.value);
     resize(e.target);
   };
 
@@ -126,6 +150,7 @@ export function ChatComposer({
     if (!canSend) return;
     onSend(trimmed);
     setText("");
+    draft.forget();
     // Devolver el foco y resetear la altura al limpiar.
     requestAnimationFrame(() => {
       const el = ref.current;
@@ -144,12 +169,20 @@ export function ChatComposer({
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
+      return;
+    }
+    const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+    if (e.key === "ArrowUp" && plain && text === "" && onEditLast && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      onEditLast();
     }
   };
 
   const showCounter = length >= COUNTER_THRESHOLD;
   const showVoice = voice?.supported === true;
-  const voiceStatus = voice ? voiceStatusText(voice.state) : "";
+  // Un aviso breve (p. ej. «Respuesta copiada.») le gana a la voz mientras dura:
+  // si no, una confirmación pedida con el teclado se perdería en silencio.
+  const voiceStatus = voice && !notice ? voiceStatusText(voice.state) : "";
   const voiceProblem = voice?.state.kind === "error" || voice?.state.kind === "denied";
 
   return (
@@ -178,6 +211,7 @@ export function ChatComposer({
           rows={1}
           enterKeyHint="send"
           aria-label="Escribí tu mensaje"
+          aria-keyshortcuts="/"
           placeholder={PLACEHOLDER[mode]}
           // El anillo global (`:focus-visible`, fuera de capa) le gana a las
           // utilities; inline se apaga solo acá. El contorno transparente
@@ -210,7 +244,15 @@ export function ChatComposer({
             {busy && onStop ? (
               <button
                 type="button"
-                onClick={onStop}
+                onClick={(e) => {
+                  // El segundo clic de un doble clic es del envío que acaba
+                  // de salir: no corta la respuesta que arrancó.
+                  if (e.detail > 1) return;
+                  onStop();
+                  // El botón se vuelve «Enviar» (apagado con el campo vacío):
+                  // el foco no se cae a la página, vuelve al campo.
+                  ref.current?.focus();
+                }}
                 aria-label="Detener"
                 className={cn(DISC_BUTTON, "bg-[var(--color-ink)] text-[var(--color-bg)]")}
               >
@@ -255,8 +297,8 @@ export function ChatComposer({
           </p>
         ) : null}
         {voiceStatus ? null : (
-          <p className="min-h-[1lh] truncate text-[var(--color-ink-soft)]">
-            {showNotice ? AI_NOTICE : null}
+          <p aria-live="polite" className="min-h-[1lh] truncate text-[var(--color-ink-soft)]">
+            {notice ?? (showNotice ? AI_NOTICE : null)}
           </p>
         )}
       </div>

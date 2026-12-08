@@ -1,7 +1,7 @@
 "use client";
 
 import { CHAT_TEXT_MAX_LENGTH } from "@ynara/shared-schemas";
-import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { splitQuote, withQuote } from "../quote";
 import type { ChatUiMessage } from "../store";
@@ -24,6 +24,11 @@ type Props = {
   editBlockedReason?: string | undefined;
   /** Es la última pregunta: en pantallas táctiles sus acciones se ven siempre. */
   latest?: boolean;
+  /**
+   * Cambia cuando se pide editarla desde el teclado (↑ en el campo vacío): abre
+   * la edición como «Editar», y cancelarla devuelve el foco al campo.
+   */
+  editNonce?: number | undefined;
 };
 
 /** El ancho más chico del campo al editar: una burbuja corta crece hasta acá. */
@@ -46,9 +51,15 @@ const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
  *
  * «Editar» vuelve la burbuja un campo con el texto: Enter (o «Enviar») manda
  * la pregunta nueva y Escape (o «Cancelar») la deja como estaba, con el foco
- * de vuelta en «Editar».
+ * de vuelta en «Editar» (o en el campo de escritura, si se abrió con ↑).
  */
-export function QuestionBubble({ message, onEdit, editBlockedReason, latest = false }: Props) {
+export function QuestionBubble({
+  message,
+  onEdit,
+  editBlockedReason,
+  latest = false,
+  editNonce,
+}: Props) {
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -60,14 +71,25 @@ export function QuestionBubble({ message, onEdit, editBlockedReason, latest = fa
   const { copy, onCopy } = useCopy(body);
   const [draft, setDraft] = useState<string | null>(null);
   const editing = draft !== null;
+  // Abierta desde el campo de escritura: al cancelar, el foco vuelve allá.
+  const fromComposer = useRef(false);
+  // El pedido que ya se atendió: el que llega al montar no abre nada.
+  const seenNonce = useRef(editNonce);
 
   const closeEditing = () => {
     setDraft(null);
-    requestAnimationFrame(() => editButton.current?.focus());
+    const back = fromComposer.current;
+    fromComposer.current = false;
+    requestAnimationFrame(() =>
+      back
+        ? document.querySelector<HTMLTextAreaElement>(COMPOSER_FIELD)?.focus()
+        : editButton.current?.focus(),
+    );
   };
 
   const send = (text: string) => {
     if (!onEdit) return;
+    fromComposer.current = false;
     setDraft(null);
     onEdit(withQuote(quote, text));
     requestAnimationFrame(() =>
@@ -80,6 +102,17 @@ export function QuestionBubble({ message, onEdit, editBlockedReason, latest = fa
     setFieldWidth(bubble.current?.offsetWidth ?? 0);
     setDraft(body);
   };
+
+  // ↑ en el campo vacío: el pedido llega de afuera (ChatScreen) como un número
+  // nuevo; el ancho de la burbuja se mide en el DOM, por eso es un efecto.
+  useEffect(() => {
+    if (editNonce === seenNonce.current) return;
+    seenNonce.current = editNonce;
+    if (editNonce === undefined || !onEdit || editBlockedReason || draft !== null) return;
+    fromComposer.current = true;
+    setFieldWidth(bubble.current?.offsetWidth ?? 0);
+    setDraft(body);
+  }, [editNonce, onEdit, editBlockedReason, draft, body]);
 
   return (
     <div

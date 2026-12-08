@@ -2,18 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
+import { useActiveMode } from "@/hooks/useActiveMode";
 import { VoiceError } from "@/lib/voice";
 import { useBackendSessionStore } from "../backendSessions";
 import { withQuote } from "../quote";
 import { spokenReply } from "../spokenReply";
 import { useChatStore } from "../store";
 import { turnsToDrop } from "../turnsToDrop";
+import { useChatShortcuts } from "../useChatShortcuts";
 import { useChatStream } from "../useChatStream";
+import { useStartChat } from "../useStartChat";
 import { isVoiceTakeBusy, useVoice } from "../useVoice";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
-import { MessageList } from "./MessageList";
+import { type EditRequest, MessageList } from "./MessageList";
 import { QuoteAction } from "./QuoteAction";
+import { ShortcutsSheet } from "./ShortcutsSheet";
 
 const VOICE_NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
 
@@ -22,6 +26,19 @@ const VOICE_NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
  * ve como una pregunta más: es lo que la persona pidió.
  */
 export const CONTINUE_TEXT = "Seguí desde donde quedaste.";
+
+/** El campo de escritura, al que llevan «/», «Citar» y cancelar una edición. */
+const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
+
+/** Cuánto dura el aviso de copiar en la línea de abajo del campo. */
+const NOTICE_MS = 2000;
+
+/** Lo que dice el aviso al copiar la última respuesta con el teclado. */
+export const COPY_NOTICE = {
+  copied: "Respuesta copiada.",
+  failed: "No se pudo copiar la respuesta.",
+  empty: "Todavía no hay una respuesta para copiar.",
+} as const;
 
 /**
  * Pantalla de conversación (W3, streaming). Orquesta el flujo optimistic:
@@ -40,6 +57,12 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const rewindToUserMessage = useChatStore((s) => s.rewindToUserMessage);
   // El pasaje citado con «Citar», que sale con el próximo mensaje.
   const [quote, setQuote] = useState<string | null>(null);
+  // La hoja de atajos, el aviso de copiar y el pedido de editar con ↑.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [editRequest, setEditRequest] = useState<EditRequest | null>(null);
+  const startChat = useStartChat();
+  const activeMode = useActiveMode();
 
   // Un solo stream en vuelo a la vez: el composer queda `busy` mientras
   // `isStreaming`, y el propio hook ignora un segundo `send()` concurrente.
@@ -97,6 +120,43 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     },
   });
   const voiceBusy = isVoiceTakeBusy(voice.state);
+
+  // El aviso de copiar se va solo (como «Copiado» en el pie de la respuesta).
+  useEffect(() => {
+    if (notice === null) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // Los atajos del chat (`shortcuts.ts`). Escape solo se toma con una
+  // respuesta en curso; si no, sigue su camino.
+  useChatShortcuts({
+    focus: () => {
+      document.querySelector<HTMLTextAreaElement>(COMPOSER_FIELD)?.focus();
+    },
+    sheet: () => {
+      setShortcutsOpen(true);
+    },
+    new: () => {
+      startChat(activeMode);
+    },
+    copy: () => {
+      const answer = (messages ?? []).findLast(
+        (m) => m.role === "assistant" && m.status === "done",
+      );
+      if (!answer?.text) setNotice(COPY_NOTICE.empty);
+      else
+        void navigator.clipboard.writeText(answer.text).then(
+          () => setNotice(COPY_NOTICE.copied),
+          () => setNotice(COPY_NOTICE.failed),
+        );
+    },
+    stop: () => {
+      if (!stream.isStreaming) return false;
+      stream.cancel();
+      return true;
+    },
+  });
 
   // session puede ser undefined si el guard del dispatcher no corrió todavía;
   // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
@@ -170,10 +230,15 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const handleQuote = (passage: string) => {
     setQuote(passage);
     requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLTextAreaElement>('textarea[aria-label="Escribí tu mensaje"]')
-        ?.focus(),
+      document.querySelector<HTMLTextAreaElement>(COMPOSER_FIELD)?.focus(),
     );
+  };
+
+  /** ↑ con el campo vacío: abre la edición de la última pregunta. */
+  const handleEditLast = () => {
+    const question = (messages ?? []).findLast((m) => m.role === "user");
+    if (!question) return;
+    setEditRequest((prev) => ({ messageId: question.id, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
   const handleRetry = (messageId: string) => {
@@ -217,6 +282,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           onRegenerate={handleRegenerate}
           onContinue={handleContinue}
           onEdit={(messageId, text) => resendFrom(messageId, text)}
+          editRequest={editRequest}
         />
         <QuoteAction onQuote={handleQuote} />
         {/* `shrink-0`: el composer guarda su alto desde el primer frame; lo que
@@ -224,6 +290,10 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
         <div className="shrink-0 px-4 pb-2">
           <div className="mx-auto w-full max-w-[var(--col-chat)]">
             <ChatComposer
+              key={sessionId}
+              draftKey={sessionId}
+              onEditLast={handleEditLast}
+              notice={notice}
               onSend={handleSend}
               busy={stream.isStreaming}
               onStop={stream.cancel}
@@ -237,6 +307,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           </div>
         </div>
       </div>
+      <ShortcutsSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

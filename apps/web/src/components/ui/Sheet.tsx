@@ -13,6 +13,11 @@ type Props = {
   description?: string;
   children: ReactNode;
   className?: string;
+  /**
+   * Aparece sin animar: para las hojas que se abren con el teclado (DESIGN.md
+   * §6.2, lo que se dispara con teclado no se anima).
+   */
+  instant?: boolean;
 };
 
 /**
@@ -36,6 +41,7 @@ export function Sheet({
   description,
   children,
   className,
+  instant = false,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -101,7 +107,8 @@ export function Sheet({
           <div
             ref={panelRef}
             className={cn(
-              "anim-fade-up relative flex max-h-[85vh] w-full flex-col rounded-t-[var(--radius-xl)] bg-[var(--color-bg)] shadow-lifted",
+              !instant && "anim-fade-up",
+              "relative flex max-h-[85vh] w-full flex-col rounded-t-[var(--radius-xl)] bg-[var(--color-bg)] shadow-lifted",
               "sm:max-h-[80vh] sm:w-full sm:max-w-[480px] sm:rounded-[var(--radius-lg)]",
               className,
             )}

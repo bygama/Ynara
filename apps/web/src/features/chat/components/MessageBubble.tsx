@@ -61,6 +61,8 @@ type Props = {
    * en curso), o nada si no esperan.
    */
   blockedReason?: string | undefined;
+  /** Cambia cuando se pide editar esta pregunta desde el teclado. */
+  editNonce?: number | undefined;
 };
 
 /**
@@ -84,6 +86,7 @@ export function MessageBubble({
   onContinue,
   onEdit,
   blockedReason,
+  editNonce,
 }: Props) {
   // Toggle display-only: SOLO decide si se renderiza el colapsable de
   // razonamiento (no controla el thinking del modelo). Se lee acá arriba, antes
@@ -140,6 +143,7 @@ export function MessageBubble({
         onEdit={onEdit}
         editBlockedReason={blockedReason}
         latest={latest}
+        editNonce={editNonce}
       />
     );
   }
