@@ -98,6 +98,7 @@ llm/
 ├── context.py         # build_memory_context() + render_context_block(): recupera capas, formatea en Markdown, aplica presupuesto de tokens
 ├── memory_engine.py   # AgentMemoryEngine: extrae MemoryOp del turno con el alias agente, aplica contra los stores vía apply_ops(); el módulo más grande de llm/
 ├── tool_loop.py       # run_tool_loop(): itera LLM call + ejecución de tools (guard MAX_TOOL_ITERATIONS=5) hasta finish_reason stop/length/degraded/content_filter; copia los bloques crudos del proveedor al historial de la vuelta, responde con tool_error las llamadas que pasan el tope de 8 por turno (MAX_TOOL_CALLS_PER_TURN, ADR-039 D3), y al agotarlo pide la respuesta final, y confirma con las mismas tools y tool_choice="none" (ADR-031 D5)
+├── actions_line.py    # la línea del registro de acciones que lleva el historial; la saca del texto si el modelo la repite (strip_actions_lines, y ActionsLineFilter en el streaming)
 ├── turn_events.py     # TurnEvents (token / reasoning / step del turno en vivo, solo el nombre de la tool: regla 4a) + stream_completion(): una llamada por stream que emite y devuelve el CompletionResult de siempre (#598)
 ├── clients/
 │   ├── base.py        # Protocols LLMClient + ToolCallParser

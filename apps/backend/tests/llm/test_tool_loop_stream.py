@@ -27,6 +27,7 @@ import pytest
 
 from app.enums import Mode
 from app.llm import router as router_mod
+from app.llm.actions_line import ACTIONS_LINE_PREFIX
 from app.llm.clients.circuit import CircuitBreaker
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
@@ -167,6 +168,26 @@ async def test_text_chunks_pass_through_as_tokens() -> None:
     assert result.finish_reason == "stop"
     assert fake.complete_calls == []
     assert len(fake.stream_calls) == 1
+
+
+async def test_an_echoed_actions_line_never_reaches_the_stream() -> None:
+    """Si el modelo imita la línea del registro, no sale ni su comienzo (va de a 3)."""
+    echo = f"{ACTIONS_LINE_PREFIX}calendar.create_event, ok, creado, id=x]"
+    text = f"Listo.\n\n{echo}"
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    pieces = [text[i : i + 3] for i in range(0, len(text), 3)]
+    fake.queue_chunks(
+        [CompletionChunk(delta_text=p) for p in pieces[:-1]]
+        + [CompletionChunk(delta_text=pieces[-1], finish_reason="stop")]
+    )
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert recorder.text() == "Listo.\n\n"
+    assert not any("[" in p["delta"] for n, p in recorder.events if n == "token")
+    # El texto entero vuelve tal cual: lo limpia el turno antes de devolverlo y guardarlo.
+    assert result.text == text
 
 
 async def test_reasoning_deltas_come_out_as_they_arrive() -> None:

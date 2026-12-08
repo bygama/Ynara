@@ -76,6 +76,17 @@ def _sse_done(raw: str) -> dict:
     raise AssertionError("sin evento done")
 
 
+def _sse_text(raw: str) -> str:
+    """El texto que vio el cliente: los ``delta`` de los ``token`` en orden."""
+    deltas: list[str] = []
+    for block in raw.replace("\r\n", "\n").split("\n\n"):
+        lines = block.split("\n")
+        if "event: token" in lines:
+            data = next(line for line in lines if line.startswith("data:"))
+            deltas.append(json.loads(data[len("data:") :].strip())["delta"])
+    return "".join(deltas)
+
+
 async def test_next_turn_history_carries_create_and_delete_records(
     db_session: AsyncSession,
 ) -> None:
@@ -187,6 +198,77 @@ async def test_next_turn_history_carries_create_and_delete_records(
         assert export.status_code == 200
         assert ACTIONS_LINE_PREFIX not in export.text
         assert '"actions"' not in export.text
+    finally:
+        app.dependency_overrides.clear()
+        await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await db_session.commit()
+
+
+async def test_an_echoed_actions_line_is_not_shown_nor_saved(db_session: AsyncSession) -> None:
+    """El modelo imita la línea del registro de su historial: no llega al cliente ni a la DB.
+
+    Primer turno con una tool (el historial del segundo ya trae el registro). En el
+    segundo, por ``/v1/chat/stream``, el modelo repite la línea con una viñeta; en el
+    tercero, por ``/v1/chat``, la repite tal cual. Ninguna sale en los ``token`` ni en la
+    respuesta, y el turno guardado tiene solo el texto.
+    """
+    user = User()
+    db_session.add(user)
+    await db_session.flush()
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+
+    create = ToolCall(
+        id="tc-1",
+        name="calendar.create_event",
+        arguments={"title": "Dentista", "start_at": "2026-12-11T09:00:00-03:00"},
+    )
+    fake.queue_result(_completion("", tool_calls=[create]))
+    fake.queue_result(_completion("Agendado."))
+
+    client = _client(db_session, fake)
+    try:
+        with patch("app.services.chat.consolidate_turn") as mock_cons:
+            mock_cons.delay = MagicMock()
+            async with client:
+                first = await client.post(
+                    "/v1/chat",
+                    json={"text": "agendame el dentista el viernes", "mode": "productividad"},
+                    headers=_bearer(user.id),
+                )
+                assert first.status_code == 200
+                session_id = first.json()["session_id"]
+                event_id = first.json()["actions"][0]["result"]["id"]
+                echo = f"{ACTIONS_LINE_PREFIX}calendar.create_event, ok, creado, id={event_id}]"
+
+                fake.queue_result(_completion(f"Sí, quedó agendado.\n\n- {echo}"))
+                second = await client.post(
+                    "/v1/chat/stream",
+                    json={"text": "¿quedó?", "mode": "productividad", "session_id": session_id},
+                    headers=_bearer(user.id),
+                )
+                assert second.status_code == 200
+
+                fake.queue_result(_completion(f"{echo}\nTodo en orden."))
+                third = await client.post(
+                    "/v1/chat",
+                    json={"text": "gracias", "mode": "productividad", "session_id": session_id},
+                    headers=_bearer(user.id),
+                )
+                assert third.status_code == 200
+
+                detail = await client.get(f"/v1/sessions/{session_id}", headers=_bearer(user.id))
+
+        assert "Registro interno" not in second.text
+        assert _sse_text(second.text) == "Sí, quedó agendado.\n\n"
+        assert third.json()["text"] == "Todo en orden."
+        assert detail.status_code == 200
+        assert "Registro interno" not in detail.text
+
+        # El historial del tercer turno: el segundo, guardado sin el eco y sin acciones.
+        history = fake.complete_calls[-1]["messages"]
+        assistant = [m.content for m in history if m.role == "assistant"]
+        assert assistant[1] == "Sí, quedó agendado."
+        assert sum(ACTIONS_LINE_PREFIX in content for content in assistant) == 1
     finally:
         app.dependency_overrides.clear()
         await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})

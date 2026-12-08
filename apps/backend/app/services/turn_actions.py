@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
+from app.llm.actions_line import ACTIONS_LINE_PREFIX
 from app.schemas.conversation_turn import TurnAction
 
 # Acciones de alta: el resto de las tools con ``id`` en el resultado editan una fila.
@@ -40,8 +41,6 @@ _EFFECT_TEXT = {
     "unchanged": "sin cambios",
     "deleted": "borrado",
 }
-
-ACTIONS_LINE_PREFIX = "[Registro interno de las tools de este turno, no lo repitas: "
 
 
 def _opaque_id(value: object) -> str | None:

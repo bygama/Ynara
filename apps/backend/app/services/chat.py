@@ -68,6 +68,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt_for_user
 from app.enums import Mode, TurnRole
+from app.llm.actions_line import strip_actions_lines
 from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
@@ -425,6 +426,8 @@ class ChatService:
             tz=tz,
             events=events,
         )
+        # Si el modelo imitó la línea del registro de su historial, no se muestra ni se guarda.
+        resp = resp.model_copy(update={"text": strip_actions_lines(resp.text)})
         if resp.finish_reason == "degraded":
             # Turno degradado: descartar las escrituras de tools flusheadas dentro del
             # savepoint (evita el evento/tarea fantasma sin turno que lo confirme).
