@@ -87,6 +87,12 @@ class Action(YnaraBaseModel):
 
     Alinea con ``ActionSchema`` de ``chat.ts``:
     ``{ id, name, arguments, result }``.
+
+    ``result`` es el dict de la tool (``docs/TOOLS.md``). Claves que el cliente lee:
+    ``created`` en las altas idempotentes (``calendar.create_event``, ``task.create_task``,
+    ``reminder.set``; ``True`` solo si el turno insertó la fila, así un «deshacer» no borra
+    una previa), ``changed`` en las ediciones (``False`` si ya estaba así), ``deleted`` con
+    la fila borrada y ``error`` si la tool falló.
     """
 
     id: str
