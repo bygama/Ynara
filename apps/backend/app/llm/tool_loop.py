@@ -77,6 +77,11 @@ _NO_ACK_REASONS = frozenset({"max_iterations", _TOOL_CALL_LIMIT_REASON})
 # hay ``actions``; una respuesta vacia SIN acciones cae al ``fallback_text``.
 _ACTIONS_DONE_TEXT: str = "Listo, hecho."
 
+# Texto cuando se agoto el tope de tools del turno, la respuesta final vino vacia y alguna
+# tool salio bien (ADR-039 D3): no dice que termino ni que salio todo bien (puede haber
+# fallas), manda a las filas de acciones, que muestran el resultado de cada una.
+_CAP_REACHED_TEXT: str = "Hice lo que pude con esto; abajo está el detalle."
+
 
 @dataclass(frozen=True)
 class ToolLoopResult:
@@ -412,8 +417,9 @@ async def run_tool_loop(
         if remaining_calls == 0:
             # Tope agotado: UNA respuesta final con las mismas tools y ``tool_choice="none"``
             # (sacarlas cambiaria el prefijo) y la intencion de razonamiento del turno
-            # (cambiarla invalidaria la cache). Sin texto, el turno cierra con el respaldo:
-            # el modelo queria seguir, asi que el acuse de exito no corresponde.
+            # (cambiarla invalidaria la cache). Sin texto, el acuse de exito no corresponde
+            # (el modelo queria seguir): si alguna tool salio bien, una linea neutra que
+            # manda a las filas de acciones; si no, el respaldo.
             final = await _call_model(
                 llm_client,
                 events,
@@ -487,13 +493,16 @@ async def run_tool_loop(
     # EXITOSA y el turno corto LIMPIO (no se agoto el guard) — no mostrar el fallback-error
     # tras una accion exitosa que solo quedo sin confirmacion en lenguaje natural. Se
     # EXCLUYEN las acciones con error (``{"error": ...}``, ver tool_error): tras un fallo de
-    # tool el ack mentiria exito, ahi se usa el fallback. En max_iterations (loop trabado) o
-    # sin acciones exitosas, el ``fallback_text`` honesto.
+    # tool el ack mentiria exito, ahi se usa el fallback. Con el tope de tools agotado y
+    # alguna exitosa, la linea neutra que manda a las filas de acciones. En max_iterations
+    # (loop trabado) o sin acciones exitosas, el ``fallback_text`` honesto.
     successful_actions = [a for a in actions if "error" not in a["result"]]
     if last_text:
         final_text = last_text
     elif successful_actions and last_finish_reason not in _NO_ACK_REASONS:
         final_text = _ACTIONS_DONE_TEXT
+    elif successful_actions and last_finish_reason == _TOOL_CALL_LIMIT_REASON:
+        final_text = _CAP_REACHED_TEXT
     else:
         final_text = fallback_text
     if events is not None:

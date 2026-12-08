@@ -30,6 +30,7 @@ from app.llm.schemas import (
 )
 from app.llm.tool_loop import (
     _ACTIONS_DONE_TEXT,
+    _CAP_REACHED_TEXT,
     MAX_TOOL_CALLS_PER_TURN,
     MAX_TOOL_ITERATIONS,
     TOOL_RESULT_MAX_BYTES,
@@ -745,8 +746,9 @@ async def test_cap_tool_calls_por_turno() -> None:
         assert json.loads(skipped.content or "")["error"]["code"] == "call_limit"
 
 
-def _ok_registry() -> tuple[ToolRegistry, None]:
-    """Registry con ``calendar.create_event`` que siempre responde ok."""
+def _ok_registry(result: dict | None = None) -> tuple[ToolRegistry, None]:
+    """Registry con ``calendar.create_event`` que siempre responde ``result`` (ok)."""
+    answer = result if result is not None else {"status": "ok"}
 
     class FakeTool:
         name = "calendar.create_event"
@@ -758,7 +760,7 @@ def _ok_registry() -> tuple[ToolRegistry, None]:
             return {"type": "object", "properties": {}}
 
         async def execute(self, arguments: dict) -> dict:
-            return {"status": "ok"}
+            return answer
 
     reg = ToolRegistry()
     reg.register(FakeTool())  # type: ignore[arg-type]
@@ -811,28 +813,44 @@ async def test_the_cap_counts_tool_calls_across_the_whole_turn() -> None:
     assert result.finish_reason == "stop"
 
 
-@pytest.mark.asyncio
-async def test_a_turn_that_hits_the_cap_without_an_answer_falls_back() -> None:
-    """Sin respuesta final tras el tope: el respaldo honesto, no el acuse de éxito."""
+async def _hit_the_cap_without_an_answer(tool_result: dict | None = None):
     fake = FakeLlmClient(models=frozenset({"agente"}))
     calls = [_make_tool_call(tc_id=f"tc-{i}") for i in range(MAX_TOOL_CALLS_PER_TURN)]
     fake.queue_result(_make_result(text="Dale.", finish_reason="tool_calls", tool_calls=calls))
     fake.queue_result(_make_result(text="", finish_reason="stop"))
-
     result = await run_tool_loop(
         llm_client=fake,
         model="agente",
         messages=_messages(),
         specs=[_CREATE_SPEC],
-        registries=_ok_registry(),
+        registries=_ok_registry(tool_result),
         thinking=True,
         fallback_text="fallback",
     )
+    return fake, result
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_hits_the_cap_without_an_answer_points_to_the_actions() -> None:
+    """Sin respuesta final tras el tope y con acciones hechas: una línea neutra que manda
+    a las filas de acciones, ni el acuse de éxito (no terminó) ni el respaldo (lee como
+    error)."""
+    fake, result = await _hit_the_cap_without_an_answer()
 
     assert len(result.actions) == MAX_TOOL_CALLS_PER_TURN
     # Una sola llamada final, sin la confirmación forzada encima.
     assert len(fake.complete_calls) == 2
     assert fake.complete_calls[-1]["tool_choice"] == "none"
+    assert result.text == _CAP_REACHED_TEXT
+    assert result.finish_reason == "tool_call_limit"
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_hits_the_cap_with_only_failed_tools_falls_back() -> None:
+    """Si ninguna tool salió bien, nada que mostrar como hecho: el respaldo honesto."""
+    failed = {"error": {"code": "invalid_args", "message": "faltan datos"}}
+    _, result = await _hit_the_cap_without_an_answer(failed)
+
     assert result.text == "fallback"
     assert result.finish_reason == "tool_call_limit"
 
