@@ -567,7 +567,7 @@ describe("ChatComposer — sin conexión", () => {
     expect(screen.queryByText(OFFLINE_NOTICE)).toBeNull();
   });
 
-  it("si el navegador dice que no hay red pero el propio origen contesta, se puede mandar", async () => {
+  it("si el navegador dice que no hay red pero el backend contesta, se puede mandar", async () => {
     const user = userEvent.setup();
     render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" />);
     await user.type(screen.getByLabelText("Escribí tu mensaje"), "hola");
@@ -577,8 +577,8 @@ describe("ChatComposer — sin conexión", () => {
 
     await waitFor(() => expect(probe).toHaveBeenCalled());
     expect(probe).toHaveBeenCalledWith(
-      "/manifest.webmanifest",
-      expect.objectContaining({ method: "HEAD" }),
+      expect.stringMatching(/\/v1\/health$/),
+      expect.objectContaining({ cache: "no-store" }),
     );
     expect(screen.getByRole("button", { name: "Enviar" })).toBeEnabled();
     expect(screen.queryByText(OFFLINE_NOTICE)).toBeNull();
