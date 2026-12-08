@@ -322,27 +322,31 @@ async def test_route_injects_datetime_preamble_in_system() -> None:
     finally:
         router_mod.build_memory_context = original
 
-    fixed_msg, system_msg = fake.complete_calls[0]["messages"][:2]
-    # El prompt del modo va solo en el primer system; el preambulo abre el segundo.
+    fixed_msg, turn_msg = fake.complete_calls[0]["messages"]
+    # El system es solo el prompt del modo; el preambulo abre el mensaje actual, antes del
+    # texto del usuario (ADR-039 D1: lo variable va despues del historial).
     assert (fixed_msg.role, fixed_msg.content) == ("system", load_prompt(Mode.VIDA))
-    assert system_msg.role == "system"
-    assert system_msg.content.startswith("Fecha y hora actual: ")
+    assert turn_msg.role == "user"
+    assert turn_msg.content.startswith("<turn_context>\n")
+    assert "Fecha y hora actual: " in turn_msg.content
     # 2026-07-22 cae miércoles (el dia se deriva con weekday(), no se hardcodea). El
     # preámbulo ahora nombra el huso (``tz_label``) en vez de la frase genérica "hora local".
     assert (
         "miércoles 22 de julio de 2026, 18:30 "
-        "(hora de America/Argentina/Buenos_Aires, offset UTC-03:00)" in system_msg.content
+        "(hora de America/Argentina/Buenos_Aires, offset UTC-03:00)" in turn_msg.content
     )
-    assert "resolver fechas relativas" in system_msg.content
+    assert "resolver fechas relativas" in turn_msg.content
+    assert turn_msg.content.endswith("</turn_context>\n\nagendame gym mañana 18hs")
 
 
 @pytest.mark.asyncio
 async def test_route_system_keeps_fixed_prefix_for_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    """El system va de lo fijo a lo variable: prompt del modo, fecha y memoria.
+    """Lo fijo va en el system y lo variable (fecha y memoria) en el mensaje actual.
 
     Es lo que aprovecha la cache de prefijos del proveedor: dos turnos con distinta hora
-    y distinto bloque de memoria comparten entero el prefijo del prompt del modo. Si la
-    fecha volviera adelante, el prefijo cambiaria cada minuto.
+    y distinto bloque de memoria comparten entero el prompt del modo, y el historial que
+    va despues tampoco cambia. Si la fecha volviera al system, el prefijo cambiaria cada
+    minuto.
     """
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -386,17 +390,19 @@ async def test_route_system_keeps_fixed_prefix_for_cache(monkeypatch: pytest.Mon
             reranker=FakeReranker(),
             config=_cfg(),
         )
-        fixed_msg, variable_msg = fake.complete_calls[-1]["messages"][:2]
-        assert fixed_msg.role == variable_msg.role == "system"
+        fixed_msg, turn_msg = fake.complete_calls[-1]["messages"]
+        assert (fixed_msg.role, fixed_msg.cache_breakpoint) == ("system", True)
+        assert turn_msg.role == "user"
         fixed.append(fixed_msg.content)
-        systems.append(variable_msg.content)
+        systems.append(turn_msg.content)
 
     prompt = load_prompt(Mode.VIDA)
-    for system, (_now, text) in zip(systems, turns, strict=True):
-        # Orden del system variable: preambulo de fecha -> bloque de memoria (cierra).
-        assert system.startswith("Fecha y hora actual: ")
-        assert system.index("## Contexto de memoria") > 0
-        assert system.endswith(f"recuerdo sobre {text}")
+    for turn, (_now, text) in zip(systems, turns, strict=True):
+        # Orden del contexto del turno: preambulo de fecha -> bloque de memoria -> texto.
+        date_at = turn.index("Fecha y hora actual: ")
+        memory_at = turn.index("## Contexto de memoria")
+        assert date_at < memory_at < turn.index(f"recuerdo sobre {text}\n</turn_context>")
+        assert turn.endswith(f"</turn_context>\n\n{text}")
     # Lo variable cambia entre turnos; el system fijo (el prompt del modo) no.
     assert systems[0] != systems[1]
     assert fixed == [prompt, prompt]
@@ -448,13 +454,16 @@ async def test_route_splices_history_between_system_and_user() -> None:
         router_mod.build_memory_context = original
 
     messages = fake.complete_calls[0]["messages"]
-    assert messages[0].role == messages[1].role == "system"
+    assert messages[0].role == "system"
     # Historial entre el system y el mensaje actual, en orden cronológico:
-    assert (messages[2].role, messages[2].content) == ("user", "me llamo Mateo")
-    assert (messages[3].role, messages[3].content) == ("assistant", "Hola Mateo, anotado.")
-    # El mensaje actual va ÚLTIMO:
-    assert (messages[-1].role, messages[-1].content) == ("user", "¿cómo me llamo?")
-    assert len(messages) == 5
+    assert (messages[1].role, messages[1].content) == ("user", "me llamo Mateo")
+    assert (messages[2].role, messages[2].content) == ("assistant", "Hola Mateo, anotado.")
+    # El último del historial cierra el prefijo que se cachea entre turnos; solo él.
+    assert [m.cache_breakpoint for m in messages] == [True, False, True, False]
+    # El mensaje actual va ÚLTIMO, con el contexto del turno adelante:
+    assert messages[-1].role == "user"
+    assert messages[-1].content.endswith("</turn_context>\n\n¿cómo me llamo?")
+    assert len(messages) == 4
 
 
 # ---------------------------------------------------------------------------
@@ -902,12 +911,12 @@ async def test_integration_conversational_reads_memory_via_prompt(db_session: An
     # specs vacios: el alias conversacional no ve tools.
     assert fake.complete_calls[0]["tools"] is None
 
-    # El system prompt que llego al modelo contiene el bloque de contexto.
+    # El mensaje actual que llego al modelo abre con el bloque de contexto.
     messages = fake.complete_calls[0]["messages"]
-    system_msg = messages[1]
-    assert system_msg.role == "system"
-    assert "Contexto de memoria" in system_msg.content
-    assert "pref.idioma" in system_msg.content
+    turn_msg = messages[-1]
+    assert turn_msg.role == "user"
+    assert "Contexto de memoria" in turn_msg.content
+    assert "pref.idioma" in turn_msg.content
 
     # El modelo que se pide es el alias del modo.
     assert fake.complete_calls[0]["model"] == "conversacional"
@@ -1008,9 +1017,9 @@ async def test_integration_agent_alias_and_context(db_session: Any) -> None:
     )
 
     messages = fake.complete_calls[0]["messages"]
-    system_msg = messages[1]
-    assert "Contexto de memoria" in system_msg.content
-    assert "trabaja en inteligencia artificial" in system_msg.content
+    turn_msg = messages[-1]
+    assert "Contexto de memoria" in turn_msg.content
+    assert "trabaja en inteligencia artificial" in turn_msg.content
     assert fake.complete_calls[0]["model"] == "agente"
 
 
@@ -1062,8 +1071,7 @@ async def test_integration_user_no_memory_no_context_block(db_session: Any) -> N
 
     assert resp.text == "hola nuevo!"
     messages = fake.complete_calls[0]["messages"]
-    system_msg = messages[1]
-    assert "Contexto de memoria" not in system_msg.content
+    assert "Contexto de memoria" not in messages[-1].content
 
 
 # ===========================================================================

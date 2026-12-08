@@ -102,7 +102,7 @@ async def test_run_suite_sends_the_production_turn_and_grades_it() -> None:
     sent: dict[str, Any] = fake.complete_calls[0]
     assert sent["model"] == "agente"
     assert sent["thinking"] is True
-    assert sent["messages"][-1].content == case.text
+    assert sent["messages"][-1].content.endswith(f"</turn_context>\n\n{case.text}")
     assert "calendar.create_event" in {spec.name for spec in sent["tools"]}
     assert results[0].verdict.bucket == "pass"
     assert results[0].record.has_reasoning is True

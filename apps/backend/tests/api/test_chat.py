@@ -473,10 +473,10 @@ async def test_chat_books_naive_time_in_the_user_zone(db_session: AsyncSession) 
                 )
 
         assert resp.status_code == 200
-        system = " ".join(
-            str(m.content) for m in fake.complete_calls[0]["messages"] if m.role == "system"
-        )
-        assert "offset UTC+09:00" in system
+        # El preámbulo de fecha viaja en el contexto del mensaje actual (ADR-039 D1).
+        sent = fake.complete_calls[0]["messages"]
+        turn = next(m for m in reversed(sent) if m.role == "user")
+        assert "offset UTC+09:00" in str(turn.content)
 
         row = (
             await db_session.execute(select(CalendarEvent).where(CalendarEvent.user_id == user.id))
