@@ -3,10 +3,15 @@
 ## Estado
 
 Aceptado — enmendado por [ADR-036](./ADR-036-streaming-real-del-chat.md) (D7, en el stream)
+y por [ADR-039](./ADR-039-cache-del-historial-y-topes-por-turno.md) (D5 y D6)
 
 Nota: con el streaming real de `/v1/chat/stream` (ADR-036 D3), el texto parcial de una
 respuesta rechazada ya se mostró cuando llega el rechazo. Se sigue descartando de lo que
 se guarda.
+
+Nota: desde ADR-039, lo variable (fecha y memoria) va en el mensaje actual y no en el
+system, el historial se cachea con un corte propio, el tope de llamadas es por turno y un
+resultado grande se recorta por estructura.
 
 <!-- Aprobado por `bygama` (CODEOWNER) el 2026-11-26. -->
 
