@@ -2,7 +2,13 @@
 
 ## Estado
 
-Aceptado
+Aceptado — **enmendado por [ADR-035](./ADR-035-modo-automatico-por-pedido.md)** (D2, D4, D7 y D8)
+
+> - **D2:** con `mode: "auto"`, lo que propone el clasificador se aplica tal cual,
+>   Bienestar incluido; no hay sugerencias.
+> - **D4:** el modo que respondió viaja en el evento `done`.
+> - **D7:** con `auto`, una crisis va a Bienestar.
+> - **D8:** el interruptor es el `auto` del pedido, no una opción de configuración.
 
 <!-- Aprobado por `MateoGs013` (CODEOWNER) el 2026-11-29 («Aceptalo e implementalo»). -->
 
