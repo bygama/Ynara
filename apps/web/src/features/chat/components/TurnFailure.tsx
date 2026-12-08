@@ -23,8 +23,15 @@ type Props = {
   retryLabel?: string;
 };
 
-/** Lo que dice la línea: el copy del código y, en una espera larga, a qué hora. */
-function failureText(errorCode: string | undefined, retryAt: number | undefined, long: boolean) {
+/**
+ * Lo que dice la línea: el copy del código y, en una espera larga, a qué hora.
+ * El anuncio del fallo (`MessageList`) dice lo mismo.
+ */
+export function failureText(
+  errorCode: string | undefined,
+  retryAt: number | undefined,
+  long: boolean,
+) {
   if (errorCode === CHAT_DAILY_LIMIT_CODE) {
     return chatDailyLimitCopy(retryAt === undefined ? null : clockTime(retryAt));
   }
