@@ -9,37 +9,31 @@ import {
 import { Icon } from "@ynara/ui";
 import { useEffect, useId, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
-import { TextShimmer } from "@/components/ui/TextShimmer";
 import { YnaraOrb } from "@/components/ui/YnaraOrb";
-import { cn } from "@/lib/cn";
-import {
-  liveSeconds,
-  recordSeconds,
-  type TurnState,
-  useLiveSeconds,
-  useShownTurnState,
-} from "../useTurnPresence";
+import { recordSeconds, type TurnState, useShownTurnState } from "../useTurnPresence";
 
 /**
  * La cabecera del turno (port de la `CabezaDelTurno` de Orbe): arriba de la
- * respuesta, una línea —el diamante de 20 px, lo que hace Ynara ahora con un
- * brillo que pasa y los segundos que lleva trabajando—. «Pensando» mientras
- * piensa, el verbo de la tool mientras corre una («Agendando», `stepVerb`) y
- * «Escribiendo» mientras llega el texto. Un turno con tools va y viene: después
- * de escribir «Dale, lo agendo» vuelve a «Agendando» y a «Pensando». Los
- * segundos son los mismos que dice el registro: no cuentan mientras escribe, y
- * mientras escribe no se muestran.
+ * respuesta, una línea —el diamante de 20 px y lo que hace Ynara ahora—.
+ * «Pensando» mientras piensa, el verbo de la tool mientras corre una
+ * («Agendando», `stepVerb`) y «Escribiendo» mientras llega el texto. Un turno
+ * con tools va y viene: después de escribir «Dale, lo agendo» vuelve a
+ * «Agendando» y a «Pensando».
  *
- * La línea está en el layout desde el envío, así nada debajo se mueve cuando
- * sus palabras llegan 200 ms después. Al terminar, si hay razonamiento para
- * desplegar, se vuelve el registro en el mismo lugar —el diamante quieto,
- * «Pensó 2,4 s» (todo lo que no escribió: pensar y correr tools, en todas las
- * vueltas) y un «›» que despliega el razonamiento—; si no hay
- * nada que desplegar, se cierra después de sostener sus palabras 500 ms.
+ * Lo único que se mueve es el diamante, que late mientras piensa o corre una
+ * tool. El verbo cambia con un fundido (transición, no keyframe: un cambio que
+ * llega a mitad de camino lo retoma) y no hay reloj en vivo: el tiempo se dice
+ * una vez, al terminar.
+ *
+ * La línea está en el layout desde el envío y no se cierra: al terminar se
+ * vuelve el registro en el mismo lugar —el diamante quieto y «Pensó 2,4 s»
+ * (todo lo que no escribió: pensar y correr tools, en todas las vueltas)—, así
+ * la respuesta no salta mientras se lee. Si hay razonamiento, el registro es un
+ * botón con «›» que lo despliega.
  *
  * a11y: no es una región viva (la lista tiene una sola, que dice que Ynara
- * piensa y después la respuesta). Los segundos son `aria-hidden`. El registro
- * es un disclosure: botón con `aria-expanded` + `aria-controls`, y la región
+ * piensa y después la respuesta). El registro con razonamiento es un
+ * disclosure: botón con `aria-expanded` + `aria-controls`, y la región
  * colapsada se oculta a los lectores.
  */
 type Props = {
@@ -52,38 +46,35 @@ type Props = {
   reasoning: string | null;
 };
 
-/** Lo que dice la cabecera: el turno ahora, o —terminado con razonamiento— su registro. */
-type Said =
-  | { kind: "live"; verb: string; seconds: string | null; still: boolean; writing: boolean }
-  | { kind: "record"; text: string };
+/** Lo que dice la cabecera: el turno ahora, o —terminado— su registro. */
+type Said = { kind: "live"; verb: string; writing: boolean } | { kind: "record"; text: string };
 
 /**
  * El lugar de 20 px: el diamante, que late solo mientras Ynara piensa o corre
- * una tool (al escribir ya se mueven las palabras) y queda quieto en el
- * registro. Sin reloj: el tiempo ya lo dicen los segundos.
+ * una tool (al escribir ya se mueven las palabras) y queda quieto en el registro.
  */
 function Mark({ said, modeId }: { said: Said; modeId: ModeId }) {
-  const thinking = said.kind === "live" && !said.still && !said.writing;
+  const thinking = said.kind === "live" && !said.writing;
   return (
-    <span className="relative inline-flex size-5 shrink-0 items-center justify-center">
+    <span className="relative inline-flex size-5 shrink-0 items-center justify-center transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] starting:opacity-0">
       <YnaraOrb size={20} modeId={modeId} thinking={thinking} />
     </span>
   );
 }
 
-/** Las palabras: el verbo, con brillo mientras es cierto, y los segundos; o las del registro. */
+/**
+ * Las palabras: el verbo o las del registro. Cada texto nuevo entra con un
+ * fundido de opacidad desde `@starting-style`: una transición, así un cambio
+ * que llega a mitad de la entrada la retoma en vez de reiniciarla.
+ */
 function Words({ said }: { said: Said }) {
-  if (said.kind === "record") return <span className="min-w-0 truncate">{said.text}</span>;
+  const text = said.kind === "record" ? said.text : said.verb;
   return (
-    <span className="flex min-w-0 items-center gap-1">
-      <span key={said.verb} className="anim-fade-in min-w-0 truncate">
-        {said.still ? said.verb : <TextShimmer>{said.verb}</TextShimmer>}
-      </span>
-      {said.seconds !== null ? (
-        <span aria-hidden className="shrink-0 tabular-nums">
-          {said.seconds}
-        </span>
-      ) : null}
+    <span
+      key={text}
+      className="min-w-0 truncate transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] starting:opacity-0"
+    >
+      {text}
     </span>
   );
 }
@@ -138,92 +129,52 @@ export function TurnHead({ modeId, running, activity, reasoning }: Props) {
   const raw: TurnState | null =
     live && running && since !== null ? stateOf(activity, since, held) : null;
   const shown = useShownTurnState(raw);
-  // Los segundos de trabajo: corren desde un envío corrido lo que duró escribir,
-  // así siguen donde quedaron al volver a pensar y terminan en el «Pensó N s».
-  const ticking = useLiveSeconds(work.from === null ? null : work.from - work.ms);
-  const seconds = shown?.key === "writing" ? null : (ticking ?? liveSeconds(work.ms));
-  // El último verbo mostrado: la línea que se cierra lo sigue dibujando mientras
-  // se funde, en vez de quedar vacía de golpe.
-  const [lastVerb, setLastVerb] = useState<string | null>(null);
-  if (shown !== null && shown.verb !== lastVerb) setLastVerb(shown.verb);
 
   const regionId = useId();
   const [open, setOpen] = useState(false);
   const hasReasoning = reasoning !== null && reasoning.length > 0;
 
   let said: Said | null = null;
-  // Un turno terminado no se mueve: las palabras que sostiene sus 500 ms quedan quietas.
-  if (shown !== null && (running || !hasReasoning))
-    said = {
-      kind: "live",
-      verb: shown.verb,
-      seconds,
-      still: !running,
-      writing: shown.key === "writing",
-    };
-  else if (!running && hasReasoning)
-    said = {
-      kind: "record",
-      text: work.ms > 0 ? `Pensó ${recordSeconds(work.ms)}` : "Cómo lo pensé",
-    };
+  if (running) {
+    if (live && shown !== null)
+      said = { kind: "live", verb: shown.verb, writing: shown.key === "writing" };
+  } else if (work.ms > 0) said = { kind: "record", text: `Pensó ${recordSeconds(work.ms)}` };
+  else if (hasReasoning) said = { kind: "record", text: "Cómo lo pensé" };
 
   if (!live && !hasReasoning) return null;
-  // La línea queda abierta desde el envío; se cierra cuando ya no tiene nada que decir.
-  const lineOpen = (live && running) || said !== null;
-  const drawn: Said | null =
-    said ??
-    (lastVerb === null
-      ? null
-      : { kind: "live", verb: lastVerb, seconds: null, still: true, writing: false });
 
   return (
     <div data-testid="turn-head">
-      {/* Grid-rows 0fr↔1fr: el cierre de una línea de alto conocido sin medir
-          el DOM (el mismo recurso que el razonamiento). El recorte va solo
-          cerrada, así el anillo de foco del botón no se corta. */}
-      <div
-        className="grid transition-[grid-template-rows] duration-[var(--duration-base)] ease-[var(--ease-out-soft)]"
-        style={{ gridTemplateRows: lineOpen ? "1fr" : "0fr" }}
-      >
-        <div className={cn("min-h-0", !lineOpen && "overflow-hidden")}>
-          {/* La salida se funde en el contenedor y la entrada en el contenido:
-              el `both` de la entrada le ganaría a una opacidad en el mismo nodo. */}
-          <div
-            aria-hidden={!lineOpen || undefined}
-            className={cn(
-              "mb-2 flex h-8 min-w-0 items-center gap-2 text-body-sm text-[var(--color-ink-soft)] transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]",
-              !lineOpen && "opacity-0",
+      {/* La línea reserva su alto desde el envío y no se cierra al terminar:
+          lo que cambia adentro es opacidad, nunca el layout de la respuesta. */}
+      <div className="mb-2 flex h-8 min-w-0 items-center gap-2 text-body-sm text-[var(--color-ink-soft)]">
+        {said !== null ? (
+          <>
+            <Mark said={said} modeId={modeId} />
+            {hasReasoning && said.kind === "record" ? (
+              <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-expanded={open}
+                aria-controls={regionId}
+                // 32 px a la vista y 44 de toque: el pseudo-elemento se
+                // mete 6 px arriba y abajo.
+                className="relative inline-flex h-8 min-w-0 max-w-full touch-manipulation items-center gap-2 rounded-[var(--radius-pill)] text-left transition-[color,scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] hover:text-[var(--color-ink)] active:scale-[0.96] active:duration-[var(--duration-instant)]"
+              >
+                <Words said={said} />
+                <span
+                  aria-hidden
+                  className="inline-flex shrink-0 text-[var(--color-ink-soft)] transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]"
+                  style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)" }}
+                >
+                  <Icon name="chevron" size={14} />
+                </span>
+              </button>
+            ) : (
+              <Words said={said} />
             )}
-          >
-            {drawn !== null ? (
-              <div className="anim-fade-in flex min-w-0 items-center gap-2">
-                <Mark said={drawn} modeId={modeId} />
-                {hasReasoning ? (
-                  <button
-                    type="button"
-                    onClick={() => setOpen((v) => !v)}
-                    aria-expanded={open}
-                    aria-controls={regionId}
-                    // 32 px a la vista y 44 de toque: el pseudo-elemento se
-                    // mete 6 px arriba y abajo.
-                    className="relative inline-flex h-8 min-w-0 max-w-full touch-manipulation items-center gap-2 rounded-[var(--radius-pill)] text-left transition-[color,scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] hover:text-[var(--color-ink)] active:scale-[0.96] active:duration-[var(--duration-instant)]"
-                  >
-                    <Words said={drawn} />
-                    <span
-                      aria-hidden
-                      className="inline-flex shrink-0 text-[var(--color-ink-soft)] transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]"
-                      style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)" }}
-                    >
-                      <Icon name="chevron" size={14} />
-                    </span>
-                  </button>
-                ) : (
-                  <Words said={drawn} />
-                )}
-              </div>
-            ) : null}
-          </div>
-        </div>
+          </>
+        ) : null}
       </div>
 
       {hasReasoning ? (

@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Qué muestra la cabecera del turno, y cuándo. Port de `useMostrada` y
- * `useSegundos` de Orbe (`usePresenciaDelTurno.ts`): demoras, no movimiento.
+ * Qué muestra la cabecera del turno, y cuándo. Port de `useMostrada` de Orbe
+ * (`usePresenciaDelTurno.ts`): demoras, no movimiento.
  *
  * - Un estado se muestra recién cuando lleva `SHOW_AFTER_MS`: un turno que
  *   responde más rápido nunca lo muestra.
@@ -25,7 +25,7 @@ const COALESCE_MS = 300;
 export type TurnState = {
   key: "thinking" | "step" | "writing";
   verb: string;
-  /** Desde cuándo cuentan los segundos (`performance.now()` del envío). */
+  /** Desde cuándo sigue el turno (`performance.now()` del envío). */
   since: number;
 };
 
@@ -81,14 +81,6 @@ export function useShownTurnState(raw: TurnState | null): TurnState | null {
   return shown;
 }
 
-/** Los segundos de un tramo en curso, enteros: «4 s», «1 min 05 s». Nada antes del primer segundo. */
-export function liveSeconds(ms: number): string | null {
-  if (ms < 1000) return null;
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return `${seconds} s`;
-  return `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, "0")} s`;
-}
-
 const RECORD_SECONDS = new Intl.NumberFormat("es-AR", {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
@@ -97,32 +89,4 @@ const RECORD_SECONDS = new Intl.NumberFormat("es-AR", {
 /** Un tramo terminado, con décimas: «2,4 s». */
 export function recordSeconds(ms: number): string {
   return `${RECORD_SECONDS.format(Math.max(0, ms) / 1000)} s`;
-}
-
-/**
- * Los segundos desde `since`, leídos una vez por segundo y justo en el segundo:
- * un reloj vivo late a 1 Hz con segundos enteros, y no se dibuja entre medio.
- */
-export function useLiveSeconds(since: number | null): string | null {
-  const [now, setNow] = useState(() => performance.now());
-  useEffect(() => {
-    if (since === null) return undefined;
-    // Un `since` nuevo (la cabecera corre el inicio al volver a pensar) se lee ya,
-    // no con la hora del último segundo: si no, el número retrocede un instante.
-    setNow(performance.now());
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onSecond = () => {
-      const elapsed = performance.now() - since;
-      timer = setTimeout(
-        () => {
-          setNow(performance.now());
-          onSecond();
-        },
-        1000 - (elapsed % 1000),
-      );
-    };
-    onSecond();
-    return () => clearTimeout(timer);
-  }, [since]);
-  return since === null ? null : liveSeconds(Math.max(0, now - since));
 }
