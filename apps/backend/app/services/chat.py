@@ -76,6 +76,7 @@ from app.llm.mode_classifier import ModeChoice, classify_mode
 from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
+from app.llm.turn_events import TurnEvents
 from app.llm.usage import MeteredClient, UsageTally
 from app.memory.conversation_turns import ConversationTurnStore
 from app.models.conversation_turn import ConversationTurn
@@ -209,7 +210,12 @@ class ChatService:
         return choice
 
     async def run_turn(
-        self, chat_session: ChatSession, body: ChatHttpRequest, *, now: datetime | None = None
+        self,
+        chat_session: ChatSession,
+        body: ChatHttpRequest,
+        *,
+        now: datetime | None = None,
+        events: TurnEvents | None = None,
     ) -> ChatResponse:
         """Ejecuta el trabajo transaccional de un turno y devuelve el ``ChatResponse`` crudo.
 
@@ -232,6 +238,11 @@ class ChatService:
         ``now`` es el instante con el que el endpoint chequeó el tope diario: el uso del
         turno se suma a ese mismo día aunque el turno termine pasada la medianoche. Sin
         ``now``, se toma el instante actual.
+
+        ``events`` (solo ``/chat/stream``, #598) pasa a ``route()``: el texto, el
+        razonamiento y los ``step`` de las tools salen mientras el turno corre. El orden
+        transaccional no cambia: el commit sigue al final y el endpoint manda el
+        ``done`` recién cuando esto vuelve.
 
         Returns:
             El ``ChatResponse`` crudo del router. NO arma ``ChatHttpResponse`` ni SSE.
@@ -291,6 +302,7 @@ class ChatService:
             reranker=self._reranker,
             history=history,
             tz=tz,
+            events=events,
         )
         if resp.finish_reason == "degraded":
             # Turno degradado: descartar las escrituras de tools flusheadas dentro del
