@@ -13,7 +13,8 @@ turno que reescribe la sesión (``drop_last_turns``): ese da 409 ``session_ended
 
 Con ``mode: "auto"`` (ADR-035 D5) cada sesión sigue teniendo un solo modo: si el modo
 elegido no es el de la sesión abierta, el turno abre otra en ese modo (en vez del 409),
-y la vieja la cierra el mismo beat.
+y la vieja la cierra el mismo beat. El primer turno de la nueva ve los últimos
+intercambios de la vieja como historial (ADR-038 D2, ``ChatService.run_turn``).
 """
 
 from __future__ import annotations
@@ -116,7 +117,7 @@ async def previous_session(
     al clasificador (mismo 404 que ``resolve_chat_session``, sin oráculo de existencia
     ajena). Una sesión cerrada o inactiva igual se devuelve: su modo es la pista de cómo
     venía la conversación, aunque el turno vaya a abrir otra. Con ella se decide además
-    si la crisis sigue en Bienestar (ADR-038 D1).
+    si la crisis sigue en Bienestar y de dónde viene un cambio de modo (ADR-038).
     """
     if session_id is None:
         return None

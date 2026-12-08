@@ -15,6 +15,8 @@ prendido (fixture autouse); la opción está prendida por default (nota de D7). 
 - el modo explícito sigue igual (sin clasificar, 409 ante otro modo);
 - después de una crisis, ``auto`` sigue en Bienestar sin clasificar hasta que la
   conversación termina; un Bienestar sin crisis puede pasar a otro modo (ADR-038 D1);
+- un cambio de modo lleva los últimos 3 intercambios, nunca desde ni hacia Bienestar ni
+  desde una conversación terminada (ADR-038 D2);
 - con el clasificador apagado: el modo de la sesión o Vida sin llamar al modelo para
   clasificar, y la crisis igual a Bienestar.
 """
@@ -564,6 +566,147 @@ async def test_crisis_stickiness_ends_with_the_conversation(db_session: AsyncSes
         assert status == 200
         assert body["mode"] == "vida"
         assert len(_model_calls(llm)) == 2
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+# ---------------------------------------------------------------------------
+# Un cambio de modo lleva los últimos intercambios (ADR-038 D2)
+# ---------------------------------------------------------------------------
+
+
+def _turn_texts(llm: FakeLlmClient) -> list[str]:
+    """Los contenidos de los mensajes no-system de la llamada del turno (la última)."""
+    messages = _model_calls(llm)[-1]["messages"]
+    return [m.content for m in messages if m.role != "system"]  # type: ignore[attr-defined, union-attr]
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_mode_switch_carries_the_last_exchanges(
+    db_session: AsyncSession, endpoint: str
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        session_id: str | None = None
+        for index in range(4):
+            payload: dict[str, object] = {"text": f"charla {index}", "mode": "vida"}
+            if session_id is not None:
+                payload["session_id"] = session_id
+            _, body = await _post(
+                db_session, _fake(_completion(f"respuesta {index}")), "/v1/chat", user.id, payload
+            )
+            session_id = str(body["session_id"])
+
+        llm = _fake(_completion("productividad"), _completion("Listo.", model_name="org/a"))
+        status, switched = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": "dale, agendalo", "mode": "auto", "session_id": session_id},
+        )
+
+        assert status == 200
+        assert switched["mode"] == "productividad"
+        assert switched["session_id"] != session_id
+        assert _turn_texts(llm) == [
+            "charla 1",
+            "respuesta 1",
+            "charla 2",
+            "respuesta 2",
+            "charla 3",
+            "respuesta 3",
+            "dale, agendalo",
+        ]
+        # Lo traído es solo contexto: no se guarda en la sesión nueva.
+        llm_next = _fake(_completion("productividad"), _completion("Ok.", model_name="org/a"))
+        await _post(
+            db_session,
+            llm_next,
+            "/v1/chat",
+            user.id,
+            {"text": "a las 20", "mode": "auto", "session_id": switched["session_id"]},
+        )
+        assert _turn_texts(llm_next) == ["dale, agendalo", "Listo.", "a las 20"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_nothing_is_carried_out_of_bienestar(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _post(
+            db_session,
+            _fake(_completion("bienestar"), _completion("Te escucho.")),
+            "/v1/chat",
+            user.id,
+            {"text": "estoy medio bajón", "mode": "auto"},
+        )
+        llm = _fake(_completion("vida"), _completion("Mirá esta."))
+        await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "recomendame una peli", "mode": "auto", "session_id": first["session_id"]},
+        )
+
+        assert _turn_texts(llm) == ["recomendame una peli"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_nothing_is_carried_into_bienestar(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _post(
+            db_session,
+            _fake(_completion("vida"), _completion("Qué lindo.")),
+            "/v1/chat",
+            user.id,
+            {"text": "fui al cine con Fede", "mode": "auto"},
+        )
+        llm = _fake(_completion("bienestar"), _completion("Te escucho."))
+        status, body = await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "igual estoy triste", "mode": "auto", "session_id": first["session_id"]},
+        )
+
+        assert status == 200
+        assert body["mode"] == "bienestar"
+        assert _turn_texts(llm) == ["igual estoy triste"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_nothing_is_carried_from_an_ended_conversation(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _post(
+            db_session,
+            _fake(_completion("Qué lindo.")),
+            "/v1/chat",
+            user.id,
+            {"text": "fui al cine con Fede", "mode": "vida"},
+        )
+        cs = await db_session.get(ChatSession, uuid.UUID(first["session_id"]))
+        assert cs is not None
+        cs.ended_at = datetime.now(UTC)
+        await db_session.commit()
+
+        llm = _fake(_completion("productividad"), _completion("Listo.", model_name="org/a"))
+        await _post(
+            db_session,
+            llm,
+            "/v1/chat",
+            user.id,
+            {"text": "agendame el dentista", "mode": "auto", "session_id": first["session_id"]},
+        )
+
+        assert _turn_texts(llm) == ["agendame el dentista"]
     finally:
         await _delete_user(db_session, user.id)
 

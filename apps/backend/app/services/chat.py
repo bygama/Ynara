@@ -127,6 +127,46 @@ def split_last_exchanges(
     return [], ReplacedTurns(start=None, stop=stop)
 
 
+# Lo que pasa de una sesión a la siguiente cuando ``auto`` cambia de modo (ADR-038 D2):
+# los últimos intercambios, con cada mensaje recortado. Con el tope, lo traído son a lo
+# sumo ~6 * 600 caracteres (unos 1000 tokens), y ``route()`` lo recorta además al
+# presupuesto de la ventana como cualquier historial.
+CARRY_OVER_EXCHANGES = 3
+CARRY_OVER_MAX_CHARS = 600
+
+
+def _clip(text: str, limit: int) -> str:
+    """``text`` con a lo sumo ``limit`` caracteres; si se corta, termina en «…»."""
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rstrip() + "…"
+
+
+def carry_over_messages(turns: list[ConversationTurnOut]) -> list[ChatMessage]:
+    """El historial que lleva un cambio de modo: los últimos intercambios de ``turns``.
+
+    ``turns`` son los turnos recientes de la sesión de la que se viene, en orden
+    cronológico. Se quedan los últimos ``CARRY_OVER_EXCHANGES`` intercambios (el corte
+    va en un turno del usuario, así no arranca con una respuesta suelta) y cada mensaje
+    se recorta a ``CARRY_OVER_MAX_CHARS``. Si alguno es una respuesta a una crisis
+    (``is_crisis_reply``), no se lleva nada: la crisis no sale de su conversación.
+    """
+    kept, _ = split_last_exchanges(turns, CARRY_OVER_EXCHANGES)
+    window = turns[len(kept) :]
+    # Con menos intercambios que el tope, la ventana puede arrancar en una respuesta suelta.
+    while window and window[0].role != TurnRole.USER:
+        window = window[1:]
+    if any(turn.role == TurnRole.MODEL and is_crisis_reply(turn.content) for turn in window):
+        return []
+    return [
+        ChatMessage(
+            role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"),
+            content=_clip(turn.content, CARRY_OVER_MAX_CHARS),
+        )
+        for turn in window
+    ]
+
+
 class _TurnNotPersistedError(Exception):
     """Los turnos de crisis no se guardaron (colisión de ``seq``): se revierte todo."""
 
@@ -231,6 +271,27 @@ class ChatService:
         )
         return any(turn.role == TurnRole.MODEL and is_crisis_reply(turn.content) for turn in turns)
 
+    async def _carried_history(
+        self, carry_from: ChatSession | None, *, mode: Mode, now: datetime
+    ) -> list[ChatMessage]:
+        """Los últimos intercambios de la sesión de la que viene un cambio de modo (ADR-038 D2).
+
+        Nada si no hay sesión previa, si es del mismo modo, si alguno de los dos modos es
+        Bienestar (lo de Bienestar no sale ni entra a otra conversación), o si la previa
+        ya terminó o está inactiva: ahí el turno empieza una conversación nueva, no
+        cambia de modo en la misma.
+        """
+        if carry_from is None or carry_from.mode == mode:
+            return []
+        if Mode.BIENESTAR in (carry_from.mode, mode) or carry_from.ended_at is not None:
+            return []
+        if await is_idle(self._session, carry_from, now=now):
+            return []
+        turns = await ConversationTurnStore(self._session, self._user_id).list_recent_for_session(
+            carry_from.id, 2 * CARRY_OVER_EXCHANGES
+        )
+        return carry_over_messages(turns)
+
     async def run_turn(
         self,
         chat_session: ChatSession,
@@ -238,6 +299,7 @@ class ChatService:
         *,
         now: datetime | None = None,
         events: TurnEvents | None = None,
+        carry_from: ChatSession | None = None,
     ) -> ChatResponse:
         """Ejecuta el trabajo transaccional de un turno y devuelve el ``ChatResponse`` crudo.
 
@@ -265,6 +327,11 @@ class ChatService:
         razonamiento y los ``step`` de las tools salen mientras el turno corre. El orden
         transaccional no cambia: el commit sigue al final y el endpoint manda el
         ``done`` recién cuando esto vuelve.
+
+        ``carry_from`` es la sesión de la que viene un cambio de modo de ``auto``: si la
+        sesión del turno todavía no tiene historial, el modelo ve como historial los
+        últimos intercambios de aquella (``_carried_history``, ADR-038 D2). Es solo
+        contexto: no se copia a la sesión nueva.
 
         Returns:
             El ``ChatResponse`` crudo del router. NO arma ``ChatHttpResponse`` ni SSE.
@@ -305,6 +372,10 @@ class ChatService:
         # del savepoint (es solo lectura) y route() lo recorta al presupuesto de la ventana.
         # En el primer turno de la sesión la lista viene vacía.
         history, replaced = await self._load_history(chat_session, drop=body.drop_last_turns)
+        if not history and carry_from is not None:
+            history = await self._carried_history(
+                carry_from, mode=body.mode, now=now or datetime.now(UTC)
+            )
 
         # Huso del usuario para el preámbulo de fecha/hora (resuelve "mañana"/"el lunes"
         # contra SU huso, no el de la app). Se lee de ``users.time_zone``; si la fila no

@@ -219,7 +219,8 @@ async def _run_turn(
     patrones, no es el clasificador. Con ``drop_last_turns > 0`` y ``session_id`` tampoco
     se clasifica: el turno reemplaza mensajes de esa sesión y sigue en su modo. Tampoco
     sobre una sesión de Bienestar abierta que tuvo una crisis: sigue en Bienestar hasta
-    que termina (``ChatService.crisis_holds``, ADR-038 D1).
+    que termina (``ChatService.crisis_holds``, ADR-038 D1). Si el modo elegido abre otra
+    sesión, el turno ve los últimos intercambios de la anterior (``carry_from``, D2).
     ``ChatService`` recibe el pedido con el modo ya resuelto.
 
     ``events`` (solo ``/chat/stream``) llega a ``run_turn``; el turno de crisis no
@@ -262,7 +263,12 @@ async def _run_turn(
             resume_only=body.drop_last_turns > 0,
         )
         turn_body = body.model_copy(update={"mode": mode})
-        resp = await service.run_turn(chat_session, turn_body, now=limit_check.now, events=events)
+        # Un cambio de modo de ``auto`` abrió otra sesión: el turno ve los últimos
+        # intercambios de la anterior (ADR-038 D2; el service decide si corresponde).
+        carry_from = previous if previous is not None and previous.id != chat_session.id else None
+        resp = await service.run_turn(
+            chat_session, turn_body, now=limit_check.now, events=events, carry_from=carry_from
+        )
         return resp, mode
 
     requested = body.mode if isinstance(body.mode, Mode) else Mode.BIENESTAR
