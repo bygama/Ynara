@@ -19,8 +19,10 @@ Cubre: happy path conversacional (tokens + done) y agente (actions en done), reu
 sesion, mapeo de errores HTTP normales (401/422/404/409, NUNCA como eventos
 SSE), los invariantes del wire (``''.join(deltas) == text``, todo bloque cierra
 en ``\\n\\n``, ningun newline crudo parte el bloque), la coercion de
-``finish_reason`` (None -> ``stop``, ``degraded`` preservado) y el 500 limpio
-sin stream parcial cuando el commit falla.
+``finish_reason`` (None -> ``stop``, ``degraded`` preservado), el 500 sin stream
+de un error antes del primer evento y el ``error`` (sin ``done`` ni nada guardado)
+cuando el commit falla con el stream ya arrancado (streaming real, #598). Los eventos
+``step`` y el texto en vivo de las vueltas con tools: ``test_chat_stream_live.py``.
 """
 
 from __future__ import annotations
@@ -37,15 +39,16 @@ from httpx import ASGITransport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.chat import _STREAM_ERROR_CODE, _STREAM_ERROR_MESSAGE, _sse_event
+from app.api.v1._chat_stream import STREAM_ERROR_CODE as _STREAM_ERROR_CODE
+from app.api.v1._chat_stream import STREAM_ERROR_MESSAGE as _STREAM_ERROR_MESSAGE
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
 from app.enums import Mode
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
-from app.llm.errors import LlmBadRequestError
-from app.llm.schemas import ChatResponse, CompletionResult, ToolCall
+from app.llm.errors import LlmBadRequestError, ModelNotServedError
+from app.llm.schemas import ChatResponse, CompletionChunk, CompletionResult, ToolCall
 from app.main import app
 from app.models.session import ChatSession
 from app.models.user import User
@@ -726,35 +729,65 @@ async def test_wire_estructura(db_session: AsyncSession) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 16. commit falla -> 500 sin stream parcial (0 eventos token en el body)
+# 16. commit falla -> el stream ya arranco: cierra con ``error``, nada guardado (#598)
 # ---------------------------------------------------------------------------
 
 
-async def test_commit_falla_500_sin_stream_parcial(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Si session.commit() falla, el turno revienta ANTES del StreamingResponse.
+async def test_commit_falla_tras_los_tokens_cierra_con_error(db_session: AsyncSession) -> None:
+    """Si ``session.commit()`` falla, los tokens ya salieron: el stream cierra con ``error``.
 
-    El commit ocurre dentro de ``ChatService.run_turn``, ANTES de construir el
-    ``StreamingResponse``: si lanza, la excepcion propaga como 500 (get_db hace
-    rollback) y el stream NUNCA arranco -> 0 bytes SSE en el body. Se mockea el
-    ``commit`` del MISMO ``db_session`` que cede el override, para fallar el
-    commit puntual del endpoint sin romper la limpieza posterior.
-
-    Nota de transporte: el ``_client`` helper espeja test_chat.py y usa el
-    default ``raise_app_exceptions=True``, que re-lanza la excepcion del server
-    al caller en vez de mapearla a un 500 (no hay rama 500 en los tests de
-    /chat). Aca SI queremos ver el 500 que un cliente HTTP real veria, asi que
-    se construye un ASGITransport dedicado con ``raise_app_exceptions=False``
-    (deja que ServerErrorMiddleware de Starlette emita el 500), sin tocar el
-    helper compartido.
+    Con streaming real el texto sale mientras el turno corre, y el commit es lo ultimo de
+    ``ChatService.run_turn``: cuando falla, el status 200 ya se mando. El stream cierra
+    con el evento ``error`` neutro, SIN ``done``, y la transaccion se revierte: ni la
+    ``ChatSession`` ni los turnos quedan guardados.
     """
     user = await _seed_user(db_session)
+    user_id = user.id
     fake = FakeLlmClient(models=frozenset({"conversacional"}))
-    fake.queue_result(_completion(text="hola", model_name="org/chat"))
+    fake.queue_result(_completion(text="hola, todo bien?", model_name="org/chat"))
 
     async def _boom() -> None:
         raise RuntimeError("commit boom")
+
+    client = await _client(db_session, llm_client=fake)
+    try:
+        with patch.object(db_session, "commit", new=AsyncMock(side_effect=_boom)):
+            async with client:
+                resp = await client.post(
+                    "/v1/chat/stream",
+                    json={"text": "hola", "mode": "vida"},
+                    headers=_bearer(user_id),
+                )
+        assert resp.status_code == 200
+        events = _parse_sse(resp.text)
+        names = [name for (name, _) in events]
+        assert names.count("token") >= 1
+        assert names[-1] == "error"
+        assert "done" not in names
+        assert events[-1][1]["code"] == _STREAM_ERROR_CODE
+        assert "boom" not in resp.text
+        # Revertido: el usuario no tiene sesiones guardadas.
+        count = await db_session.execute(
+            text("SELECT count(*) FROM sessions WHERE user_id = :uid"), {"uid": str(user_id)}
+        )
+        assert count.scalar_one() == 0
+    finally:
+        app.dependency_overrides.clear()
+        await _delete_user(db_session, user_id)
+
+
+async def test_error_antes_del_primer_evento_es_500_sin_stream(db_session: AsyncSession) -> None:
+    """Un ``ModelNotServedError`` (deploy roto) sale antes de emitir nada: 500, 0 bytes SSE.
+
+    ``stream_turn`` espera el primer evento antes de devolver la respuesta, asi que lo que
+    falla antes (como resolver la sesion, o un modelo que ningun proveedor sirve) sigue
+    saliendo como status HTTP. ``raise_app_exceptions=False`` deja que Starlette emita el
+    500 que veria un cliente real.
+    """
+    user = await _seed_user(db_session)
+    user_id = user.id
+    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    fake.queue_error(ModelNotServedError("conversacional"))
 
     async def _override_db() -> AsyncIterator[AsyncSession]:
         yield db_session
@@ -766,63 +799,41 @@ async def test_commit_falla_500_sin_stream_parcial(
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     client = httpx.AsyncClient(transport=transport, base_url="http://test")
     try:
-        with patch.object(db_session, "commit", new=AsyncMock(side_effect=_boom)):
-            async with client:
-                resp = await client.post(
-                    "/v1/chat/stream",
-                    json={"text": "hola", "mode": "vida"},
-                    headers=_bearer(user.id),
-                )
+        async with client:
+            resp = await client.post(
+                "/v1/chat/stream",
+                json={"text": "hola", "mode": "vida"},
+                headers=_bearer(user_id),
+            )
         assert resp.status_code == 500
-        # El stream nunca arranco: no hay eventos token (ni SSE) en el body.
         assert "event: token" not in resp.text
         assert not resp.headers["content-type"].startswith("text/event-stream")
     finally:
         app.dependency_overrides.clear()
-        await _delete_user(db_session, user.id)
+        with suppress(Exception):
+            await db_session.rollback()
+        await _delete_user(db_session, user_id)
 
 
 # ---------------------------------------------------------------------------
-# 17 (T4a). Error mid-stream: el except del generador emite event: error neutro
+# 17 (T4a). Error mid-stream que no es del proveedor: event: error neutro
 # ---------------------------------------------------------------------------
 
 
-async def test_error_mid_stream_emite_event_error_neutro(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Si algo falla DENTRO de la iteracion del generador, sale event: error neutro.
+async def test_error_mid_stream_emite_event_error_neutro(db_session: AsyncSession) -> None:
+    """Un bug a mitad del stream (no un ``LlmError``) cierra con ``event: error`` neutro.
 
-    El texto se pre-snapshotea antes del generador (paso 2 de ``chat_stream``), asi
-    que el unico modo de disparar la red de seguridad ``try/except`` de ``_gen`` es
-    forzar una falla DENTRO de la iteracion, DESPUES de que ya salio al menos un
-    token. Se monkeypatchea ``app.api.v1.chat._sse_event`` para que lance en su
-    SEGUNDA invocacion (el 2do token): la 1ra (1er token) emite normal, la 2da
-    revienta, el ``except`` captura y llama ``_sse_event("error", ...)`` (3ra
-    invocacion) que SI emite el evento error real.
-
-    Verifica que el stream NO se cae con 500 ni traceback: sigue siendo un 200
-    ``text/event-stream`` que (1) trae >= 1 ``event: token`` antes y (2) cierra con
-    un ``event: error`` con el code/message neutro esperado. El message NO contiene
-    PII ni texto de usuario (regla #4): es la constante neutra del modulo.
+    El stream del modelo emite texto y despues revienta con un error que no es del
+    proveedor (``route()`` solo degrada la familia ``LlmError``): el turno falla despues
+    del primer evento, asi que no hay status que cambiar. El stream sigue siendo un 200
+    ``text/event-stream`` que (1) trae >= 1 ``token`` y (2) cierra con el ``error`` con
+    el code/message neutro, sin PII ni el detalle de la excepcion (regla #4), y sin
+    ``done``.
     """
     user = await _seed_user(db_session)
+    user_id = user.id
     fake = FakeLlmClient(models=frozenset({"conversacional"}))
-    # Texto largo (>1 ventana de _TOKEN_CHUNK_SIZE=6 code-points) -> el for itera
-    # varias veces, asi hay un 1er token antes de que falle la 2da invocacion.
-    fake.queue_result(_completion(text="hola mundo, esto es largo", model_name="org/chat"))
-
-    real_sse_event = _sse_event
-    calls = {"n": 0}
-
-    def _flaky_sse_event(name: str, payload: dict) -> str:
-        # Falla SOLO en la 2da invocacion (2do token). La 1ra (1er token) y la 3ra
-        # (el event: error del except) usan el _sse_event real, asi el error sale.
-        calls["n"] += 1
-        if calls["n"] == 2:
-            raise RuntimeError("boom mid-stream")
-        return real_sse_event(name, payload)
-
-    monkeypatch.setattr("app.api.v1.chat._sse_event", _flaky_sse_event)
+    fake.queue_chunks([CompletionChunk(delta_text="hola mundo, "), RuntimeError("boom")])
 
     client = await _client(db_session, llm_client=fake)
     try:
@@ -830,34 +841,26 @@ async def test_error_mid_stream_emite_event_error_neutro(
             resp = await client.post(
                 "/v1/chat/stream",
                 json={"text": "hola", "mode": "vida"},
-                headers=_bearer(user.id),
+                headers=_bearer(user_id),
             )
 
-        # NO es un 500 ni un traceback: el stream arranco y se degrado limpio.
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/event-stream")
-
         events = _parse_sse(resp.text)
         names = [name for (name, _) in events]
-        # (1) Salio >= 1 token antes del fallo.
         assert names.count("token") >= 1
-        # (2) El ultimo bloque es el event: error de la red de seguridad.
         assert names[-1] == "error"
-
         error_payloads = [d for (name, d) in events if name == "error"]
         assert len(error_payloads) == 1
         err = error_payloads[0]
         assert err["code"] == _STREAM_ERROR_CODE
         assert err["message"] == _STREAM_ERROR_MESSAGE
-        # Mensaje neutro (regla #4): ni texto de usuario ni el detalle de la excepcion.
-        assert "hola" not in err["message"]
-        assert "boom" not in err["message"]
-        assert str(user.id) not in resp.text
-        # El except corto el stream antes del done: la respuesta termina en error.
+        assert "boom" not in resp.text
+        assert str(user_id) not in resp.text
         assert "done" not in names
     finally:
         app.dependency_overrides.clear()
-        await _delete_user(db_session, user.id)
+        await _delete_user(db_session, user_id)
 
 
 # ---------------------------------------------------------------------------

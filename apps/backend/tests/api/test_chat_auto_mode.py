@@ -84,6 +84,16 @@ def _fake(*answers: CompletionResult | BaseException) -> FakeLlmClient:
     return fake
 
 
+def _model_calls(fake: FakeLlmClient) -> list[dict[str, object]]:
+    """Las llamadas al modelo en orden: el clasificador y después el turno.
+
+    El clasificador va siempre por ``complete``; el turno, por ``complete`` en ``/chat``
+    y por ``stream`` en ``/chat/stream`` (streaming real, #598). El clasificador corre
+    antes del turno, así que juntar las dos listas conserva el orden.
+    """
+    return [*fake.complete_calls, *fake.stream_calls]
+
+
 async def _seed_user(session: AsyncSession) -> User:
     user = User()
     session.add(user)
@@ -169,7 +179,7 @@ async def test_auto_answers_in_the_classified_mode(db_session: AsyncSession, end
         assert cs is not None
         assert cs.mode is Mode.ESTUDIO
 
-        classifier_call, turn_call = llm.complete_calls
+        classifier_call, turn_call = _model_calls(llm)
         assert classifier_call["model"] == "conversacional"
         assert classifier_call["thinking"] is False
         assert classifier_call["tools"] is None
@@ -192,7 +202,7 @@ async def test_explicit_mode_is_not_classified_and_is_echoed(
 
         assert status == 200
         assert body["mode"] == "vida"
-        assert len(llm.complete_calls) == 1
+        assert len(_model_calls(llm)) == 1
     finally:
         await _delete_user(db_session, user.id)
 
@@ -227,10 +237,10 @@ async def test_same_mode_continues_the_session_with_the_hint(
         assert status == 200
         assert second["session_id"] == first["session_id"]
         assert second["mode"] == "estudio"
-        hint = llm.complete_calls[0]["messages"][-1].content  # type: ignore[index]
+        hint = _model_calls(llm)[0]["messages"][-1].content  # type: ignore[index]
         assert "Modo anterior: estudio" in hint
         # El turno ve el historial de la sesión (system fijo + variable + 2 previos + actual).
-        turn_messages = llm.complete_calls[1]["messages"]
+        turn_messages = _model_calls(llm)[1]["messages"]
         assert any(m.content == "explicame derivadas" for m in turn_messages)  # type: ignore[attr-defined, union-attr]
     finally:
         await _delete_user(db_session, user.id)
@@ -322,7 +332,7 @@ async def test_someone_elses_session_is_404_before_the_classifier(
         )
 
         assert status == 404
-        assert llm.complete_calls == []
+        assert _model_calls(llm) == []
     finally:
         await _delete_user(db_session, owner.id)
         await _delete_user(db_session, other.id)
@@ -439,7 +449,7 @@ async def test_crisis_goes_to_bienestar_without_calling_the_model(
         assert status == 200
         assert body["mode"] == "bienestar"
         assert body["text"] == CRISIS_RESPONSE
-        assert llm.complete_calls == []
+        assert _model_calls(llm) == []
         cs = await db_session.get(ChatSession, uuid.UUID(body["session_id"]))
         assert cs is not None
         assert cs.mode is Mode.BIENESTAR
@@ -480,7 +490,7 @@ async def test_off_without_session_answers_vida_without_classifying(
         assert body["mode"] == "vida"
         assert body["text"] == "Te lo explico."
         # Una sola llamada: el turno. El clasificador no corrió.
-        assert len(llm.complete_calls) == 1
+        assert len(_model_calls(llm)) == 1
         cs = await db_session.get(ChatSession, uuid.UUID(body["session_id"]))
         assert cs is not None
         assert cs.mode is Mode.VIDA
@@ -518,7 +528,7 @@ async def test_off_follows_the_session_mode(
         assert status == 200
         assert second["mode"] == "estudio"
         assert second["session_id"] == first["session_id"]
-        assert len(llm.complete_calls) == 1
+        assert len(_model_calls(llm)) == 1
     finally:
         await _delete_user(db_session, user.id)
 
@@ -576,7 +586,7 @@ async def test_off_crisis_still_goes_to_bienestar(
         assert status == 200
         assert body["mode"] == "bienestar"
         assert body["text"] == CRISIS_RESPONSE
-        assert llm.complete_calls == []
+        assert _model_calls(llm) == []
         assert body["session_id"] != first["session_id"]
         # El turno siguiente sigue en Bienestar: el modo de su sesión.
         follow = _fake(_completion("Acá estoy."))
@@ -590,6 +600,6 @@ async def test_off_crisis_still_goes_to_bienestar(
         assert status == 200
         assert after["mode"] == "bienestar"
         assert after["session_id"] == body["session_id"]
-        assert len(follow.complete_calls) == 1
+        assert len(_model_calls(follow)) == 1
     finally:
         await _delete_user(db_session, user.id)
