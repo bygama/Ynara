@@ -146,10 +146,11 @@ atrás sin deploy de código si un proveedor se comporta mal en streaming.
 
 ### Negativas
 
-- **Resiliencia menor que `complete`.** `ResilientClient.stream` pasa al respaldo antes
-  del primer chunk, pero no reintenta el mismo proveedor ni espera un `Retry-After`. Con
-  un solo proveedor, un 429 pasajero que `complete` recupera en el segundo intento
-  termina en un turno degradado. Darle paridad queda para cuando se mida.
+- **Sin respaldo después del primer chunk.** Antes del primer chunk,
+  `ResilientClient.stream` reintenta y pasa al respaldo como `complete` (backoff, el
+  `Retry-After` corto de un 429), y con todos los breakers abiertos levanta sin llamar a
+  nadie, así el turno degrada enseguida. Después del primer chunk, un corte degrada el
+  turno: lo que ya se mostró no se puede retirar.
 - **Uso desconocido con proveedores sin `stream_usage`.** Una entrada compatible con
   OpenAI sin `stream_usage` no informa el uso del stream, y cada llamada se cobra al tope
   diario como uso desconocido (el contexto más grande de los alias). Antes de producción,
