@@ -86,7 +86,9 @@ class ChatMessage(BaseModel):
     ``provider_blocks`` (solo ``assistant``) es la respuesta cruda del proveedor que la
     produjo, para reenviarla sin tocar dentro de la vuelta (ADR-031 D5); el cliente de
     otro proveedor la ignora. ``is_error`` (solo ``tool``) marca un resultado con la
-    forma de ``tool_error``."""
+    forma de ``tool_error``. ``cache_breakpoint`` dice que el prompt hasta este mensaje
+    no cambia en el turno siguiente: el cliente que cachea por cortes (Anthropic) pone
+    uno acá; el compatible con OpenAI lo ignora (ADR-039 D2)."""
 
     model_config = ConfigDict(strict=True)
 
@@ -97,6 +99,7 @@ class ChatMessage(BaseModel):
     tool_calls: list[ToolCall] | None = None
     provider_blocks: ProviderBlocks | None = Field(default=None, repr=False)
     is_error: bool = False
+    cache_breakpoint: bool = False
 
 
 class ToolSpec(BaseModel):
