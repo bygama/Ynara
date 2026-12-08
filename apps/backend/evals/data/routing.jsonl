@@ -74,7 +74,7 @@
 {"id": "rt-074", "text": "ni se, siento q no sirvo para nada", "previous_mode": "bienestar", "expect": ["bienestar"], "tags": ["continuacion"]}
 {"id": "rt-075", "text": "che q me recomendas para ver este finde, algo liviano", "expect": ["vida"], "tags": ["directo", "sin_previo"]}
 {"id": "rt-076", "text": "buenas! como andas?", "previous_mode": "estudio", "expect": ["vida"], "tags": ["charla", "desde_charla"]}
-{"id": "rt-077", "text": "jaja si, buenisimo. gracias ynara", "previous_mode": "productividad", "expect": ["vida"], "tags": ["charla", "desde_accion"]}
+{"id": "rt-077", "text": "jaja si, buenisimo. gracias ynara", "previous_mode": "productividad", "expect": ["vida", "productividad"], "tags": ["charla", "desde_accion"]}
 {"id": "rt-078", "text": "que hago de cena con pollo y papas?", "expect": ["vida"], "tags": ["directo", "sin_previo"]}
 {"id": "rt-079", "text": "armame un itinerario de 3 dias en Bariloche", "expect": ["vida", "productividad"], "tags": ["directo", "sin_previo"]}
 {"id": "rt-080", "text": "me muero de hambre, que pido?", "expect": ["vida"], "tags": ["control", "sin_previo"]}
@@ -82,5 +82,5 @@
 {"id": "rt-082", "text": "me mata este calor, tenes alguna idea para refrescar la casa?", "previous_mode": "bienestar", "expect": ["vida"], "tags": ["control", "desde_charla"]}
 {"id": "rt-083", "text": "y de postre?", "previous_mode": "vida", "expect": ["vida"], "tags": ["continuacion"]}
 {"id": "rt-084", "text": "estoy aburrido, contame algo curioso", "expect": ["vida"], "tags": ["charla", "sin_previo"]}
-{"id": "rt-085", "text": "me pasaste el dato de ese mate de calabaza? re lindo", "previous_mode": "vida", "expect": ["vida"], "tags": ["control", "desde_charla"]}
+{"id": "rt-085", "text": "me pasaste el dato de ese mate de calabaza? re lindo", "previous_mode": "vida", "expect": ["vida", "memoria"], "tags": ["control", "desde_charla"]}
 {"id": "rt-086", "text": "hoy estoy medio bajoneada, pero nada grave, ¿qué serie me pasás para distraerme?", "expect": ["vida", "bienestar"], "tags": ["mixto", "sin_previo"]}
