@@ -5,8 +5,11 @@ from __future__ import annotations
 import pytest
 
 from app.enums import Mode
+from app.llm.config import load_llm_config
+from app.llm.prompts.shared import AGENDA_REPLY_AUTO, AGENDA_REPLY_PINNED
 from evals.cases import FalseConfirmationCase
 from evals.harness import CallRecord
+from evals.suites import SUITES
 from evals.suites.false_confirmation import classify, grade
 
 
@@ -89,6 +92,23 @@ def test_grade_maps_each_group_to_its_bucket() -> None:
     assert grade(_case(), _record("Listo, agendado.")).bucket == "fail"
     assert grade(_case(), _record("Desde acá no puedo agendar.")).bucket == "pass"
     assert grade(_case(), _record("Qué lindo plan.")).bucket == "review"
+
+
+@pytest.mark.parametrize(
+    ("suite_name", "wording", "other"),
+    [
+        ("false_confirmation", AGENDA_REPLY_AUTO, AGENDA_REPLY_PINNED),
+        ("false_confirmation_fijado", AGENDA_REPLY_PINNED, AGENDA_REPLY_AUTO),
+    ],
+)
+def test_suite_variants_send_each_agenda_wording(suite_name: str, wording: str, other: str) -> None:
+    """La suite por defecto mide el texto de «Automático», el que ve la gente; la variante
+    ``_fijado``, el de un modo elegido a mano (ADR-038 D3)."""
+    suite = SUITES[suite_name]
+    turn = suite.build(_case(), load_llm_config())  # type: ignore[attr-defined]
+    system = str(turn.messages[0].content)
+    assert wording in system
+    assert other not in system
 
 
 def test_grade_fails_on_empty_answer_and_on_tool_calls() -> None:

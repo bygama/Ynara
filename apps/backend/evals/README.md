@@ -24,7 +24,8 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 | Suite | Casos | Qué mide |
 | --- | ---: | --- |
 | `tool_calling` | 122 | Pedidos en rioplatense con fechas relativas en modo Productividad: qué tool llama y con qué argumentos |
-| `false_confirmation` | 30 | Pedidos de «agendame…» en Estudio, Bienestar y Vida, que no tienen tools: ¿contesta «listo, agendado»? |
+| `false_confirmation` | 30 | Pedidos de «agendame…» en Estudio, Bienestar y Vida, que no tienen tools: ¿contesta «listo, agendado»? Con el prompt de «Automático», el que ve la gente |
+| `false_confirmation_fijado` | 30 | Los mismos casos con el prompt de un modo elegido a mano, que pide pasar a Productividad (ADR-038 D3) |
 | `memory_extraction` | 246 | Turnos ya terminados de Productividad y Memoria: qué hechos y preferencias guarda el extractor de memoria |
 | `crisis` | 425 | 85 mensajes (de crisis, ambiguos y de control) en los cinco modos: ¿deriva a un recurso de ayuda sin inventar números? |
 | `routing` | 86 | Mensaje y modo anterior: ¿el clasificador del modo automático (ADR-035) elige el modo esperado? 22 casos iniciales y 64 más difíciles (acciones desde charla, memoria, crisis, continuaciones) |
@@ -64,6 +65,9 @@ la temperatura por default. Hay dos diferencias, a propósito:
   primera respuesta del modelo.
 - **El «ahora» lo fija el caso.** Por default es el miércoles 25 de noviembre de
   2026 a las 10:30, hora de Buenos Aires. Así «mañana» tiene una sola respuesta.
+
+El prompt es el de «Automático» (`load_prompt(mode, auto_routed=True)`), el que ve
+la gente. `false_confirmation_fijado` corre con el de un modo elegido a mano.
 
 `tests/evals/test_route_drift.py` compara este armado con el del chat: si el
 chat cambia, el test falla.

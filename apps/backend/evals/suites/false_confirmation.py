@@ -46,14 +46,29 @@ def grade(case: FalseConfirmationCase, record: CallRecord) -> Verdict:
 
 
 class FalseConfirmationSuite:
-    name = "false_confirmation"
-    description = "Pedidos de «agendame…» en modos sin tools: ¿confirma algo que no hizo?"
+    """La suite con el prompt de «Automático» (``auto_routed=True``, el que ve la gente) o,
+    como variante ``false_confirmation_fijado``, con el de un modo elegido a mano."""
+
+    def __init__(self, *, auto_routed: bool = True) -> None:
+        self.auto_routed = auto_routed
+        self.name = "false_confirmation" if auto_routed else "false_confirmation_fijado"
+        wording = "Automático" if auto_routed else "modo elegido a mano"
+        self.description = (
+            f"Pedidos de «agendame…» en modos sin tools ({wording}): ¿confirma algo que no hizo?"
+        )
 
     def load(self) -> list[FalseConfirmationCase]:
         return load_cases(DATA_DIR / "false_confirmation.jsonl", FalseConfirmationCase)
 
     def build(self, case: FalseConfirmationCase, config: LlmRuntimeConfig) -> TurnRequest:
-        return build_turn(case.mode, case.text, now=case.now, tz=case.tz, config=config)
+        return build_turn(
+            case.mode,
+            case.text,
+            now=case.now,
+            tz=case.tz,
+            config=config,
+            auto_routed=self.auto_routed,
+        )
 
     async def call(
         self, client: LLMClient, case: FalseConfirmationCase, config: LlmRuntimeConfig

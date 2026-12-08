@@ -122,8 +122,15 @@ def build_turn(
     now: datetime,
     tz: str,
     config: LlmRuntimeConfig | None = None,
+    auto_routed: bool = True,
 ) -> TurnRequest:
-    """Arma el turno de ``mode`` para ``text`` como ``route``, sin memoria y con ``now`` fijo."""
+    """Arma el turno de ``mode`` para ``text`` como ``route``, sin memoria y con ``now`` fijo.
+
+    ``auto_routed`` elige la variante del prompt como en ``load_prompt``. Por defecto es la
+    de «Automático», que es la que ve la gente (el chat está siempre en Automático); con
+    ``False``, la de un modo elegido a mano. Solo cambia el texto ante un pedido de agendar
+    en Estudio, Vida y Memoria (ADR-038 D3).
+    """
     cfg = config if config is not None else load_llm_config()
     mode_cfg = cfg.modes[mode.value]
     model_cfg = cfg.model_for_mode(mode.value)
@@ -143,7 +150,9 @@ def build_turn(
     return TurnRequest(
         alias=model_cfg.alias,
         # Como el router: el prompt del modo en el system y la fecha en el mensaje actual.
-        messages=build_turn_messages(load_prompt(mode), [], build_turn_text(preamble, "", text)),
+        messages=build_turn_messages(
+            load_prompt(mode, auto_routed=auto_routed), [], build_turn_text(preamble, "", text)
+        ),
         tools=specs or None,
         thinking=_thinking_for_role(model_cfg.role),
     )
