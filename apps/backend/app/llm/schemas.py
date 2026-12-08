@@ -164,7 +164,8 @@ class TokenUsage(BaseModel):
     """Uso que informa el proveedor al final de un stream (inmutable).
 
     ``prompt_tokens`` ya incluye lo que se leyó o se escribió en la caché, como en
-    ``CompletionResult``. ``model_name`` es el modelo concreto que respondió.
+    ``CompletionResult``, y el desglose va en ``cache_read_tokens`` /
+    ``cache_creation_tokens``. ``model_name`` es el modelo concreto que respondió.
     """
 
     model_config = ConfigDict(strict=True, frozen=True)
@@ -172,6 +173,8 @@ class TokenUsage(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     model_name: str
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
 
 
 class CompletionChunk(BaseModel):

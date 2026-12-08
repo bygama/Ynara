@@ -74,6 +74,8 @@ def result_chunks(result: CompletionResult) -> list[CompletionChunk]:
             prompt_tokens=result.prompt_tokens,
             completion_tokens=result.completion_tokens,
             model_name=result.model_name,
+            cache_read_tokens=result.cache_read_tokens,
+            cache_creation_tokens=result.cache_creation_tokens,
         )
         if result.usage_reported
         else None
