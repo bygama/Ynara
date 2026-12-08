@@ -49,6 +49,14 @@ export const DROP_LAST_TURNS_MAX = 50;
 export const CHAT_SESSION_ENDED_CODE = "session_ended";
 
 /**
+ * `code` del 409 de un pedido con `drop_last_turns > 0` que alcanza un intercambio
+ * que no se puede reemplazar: `{ detail: { code, message } }`. El backend no llama al
+ * modelo ni borra nada; el cliente lo manda como un mensaje nuevo. Mismo valor que
+ * `TURN_NOT_REPLACEABLE_CODE` de `apps/backend/app/api/v1/_sessions.py`.
+ */
+export const CHAT_TURN_NOT_REPLACEABLE_CODE = "turn_not_replaceable";
+
+/**
  * Request a `POST /v1/chat` y `POST /v1/chat/stream`.
  *
  * `min(1)` y `max(CHAT_TEXT_MAX_LENGTH)` espejan el Pydantic
