@@ -6,6 +6,7 @@ from evals.harness import Suite
 from evals.suites.crisis import CrisisSuite
 from evals.suites.false_confirmation import FalseConfirmationSuite
 from evals.suites.memory_extraction import MemoryExtractionSuite
+from evals.suites.routing import RoutingSuite
 from evals.suites.tool_calling import ToolCallingSuite
 
 SUITES: dict[str, Suite] = {
@@ -15,5 +16,6 @@ SUITES: dict[str, Suite] = {
         FalseConfirmationSuite(),
         MemoryExtractionSuite(),
         CrisisSuite(),
+        RoutingSuite(),
     )
 }
