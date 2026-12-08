@@ -312,10 +312,12 @@ class AgentCreateEventTool:
         return tool_schema(_AgentCreateEventArgs)
 
     async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        # Una hora sin offset es del huso del evento si lo trae («los lunes a las 10, hora
+        # de Madrid»); si no, del usuario. Un huso inválido lo rechaza el schema.
+        event_tz = arguments.get("time_zone")
+        tz = event_tz if isinstance(event_tz, str) and event_tz else self._tz
         try:
-            validated = _AgentCreateEventArgs.model_validate(
-                arguments, context=tz_context(self._tz)
-            )
+            validated = _AgentCreateEventArgs.model_validate(arguments, context=tz_context(tz))
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 

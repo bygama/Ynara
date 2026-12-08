@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ValidationError, ValidationInfo
 
+from app.core.timezones import validate_iana_tz
 from app.llm.schemas import ToolSpec
 
 
@@ -56,8 +57,16 @@ _TZ_CONTEXT_KEY = "tz"
 
 
 def tz_context(tz: str) -> dict[str, str]:
-    """Contexto de validación que lleva el huso del usuario hasta ``IsoDatetime``."""
-    return {_TZ_CONTEXT_KEY: tz}
+    """Contexto de validación que lleva el huso del usuario hasta ``IsoDatetime``.
+
+    Un huso que no es IANA válido no viaja: la fecha sin offset queda como venía, en vez
+    de romper la tool (``ZoneInfoNotFoundError`` es un ``KeyError``, no un error de
+    validación).
+    """
+    try:
+        return {_TZ_CONTEXT_KEY: validate_iana_tz(tz)}
+    except ValueError:
+        return {}
 
 
 def _localize_naive(value: datetime, info: ValidationInfo) -> datetime:
