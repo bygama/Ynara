@@ -217,3 +217,45 @@ async def test_metered_client_delegates_serves_model_and_health() -> None:
     assert client.serves_model(_MODEL) is True
     assert client.serves_model("otro") is False
     assert (await client.health()).healthy is True
+
+
+# ---------- caché, historial y suma ----------
+
+
+async def test_cache_split_is_summed_in_complete_and_stream() -> None:
+    fake = _fake()
+    fake.queue_result(
+        CompletionResult(
+            text="ok",
+            finish_reason="stop",
+            prompt_tokens=100,
+            completion_tokens=5,
+            model_name="org/agente",
+            latency_ms=1.0,
+            cache_read_tokens=60,
+            cache_creation_tokens=30,
+        )
+    )
+    fake.queue_chunks(
+        [
+            CompletionChunk(
+                delta_text="ok",
+                finish_reason="stop",
+                usage=TokenUsage(
+                    prompt_tokens=50,
+                    completion_tokens=2,
+                    model_name="org/agente",
+                    cache_read_tokens=40,
+                ),
+            )
+        ]
+    )
+    tally = UsageTally()
+    client = MeteredClient(fake, tally)
+
+    await client.complete(model=_MODEL, messages=_MESSAGES)
+    await _drain(client)
+
+    usage = tally.by_model()["org/agente"]
+    assert (usage.cache_read_tokens, usage.cache_write_tokens) == (100, 30)
+    assert usage.prompt_tokens == 150

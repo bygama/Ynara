@@ -180,6 +180,13 @@ class Settings(BaseSettings):
     # Redis: un tope de gasto no puede ser fail-open). Finito a propósito: sin tope,
     # una sola persona puede generar un gasto sin techo.
     chat_daily_token_limit: int = Field(200_000, gt=0, alias="CHAT_DAILY_TOKEN_LIMIT")
+    # Tope diario en plata por usuario (USD estimados con ``app/llm/pricing.py``, la caché
+    # leída a su precio): reemplaza al de tokens para los modelos con precio, que queda
+    # para los que no tienen (``app/services/usage.py``). Vacío lo apaga y vuelve al de
+    # tokens para todo. Default 2 USD: unos 150 turnos a ~0,013 USD medidos en dev
+    # (2026-12-08), con margen para turnos de agente más caros; la consolidación y el
+    # clasificador también suman.
+    chat_daily_cost_limit_usd: float | None = Field(2.0, gt=0, alias="CHAT_DAILY_COST_LIMIT_USD")
     # Clasificador del modo para ``mode: "auto"`` (ADR-030 D8, ADR-035 D7). Apagado por
     # Prendido por default (ADR-035, nota del 2026-12-08): el chat está siempre en
     # «Automático». Con false, un pedido ``auto`` responde con el modo de la sesión que
@@ -333,6 +340,14 @@ class Settings(BaseSettings):
         """
         if isinstance(v, str):
             return [part.strip() for part in v.split(",") if part.strip()]
+        return v
+
+    @field_validator("chat_daily_cost_limit_usd", mode="before")
+    @classmethod
+    def _empty_cost_limit_is_off(cls, v: object) -> object:
+        """``CHAT_DAILY_COST_LIMIT_USD=`` (vacío) apaga el tope en plata."""
+        if isinstance(v, str) and not v.strip():
+            return None
         return v
 
     @field_validator("log_level", mode="before")

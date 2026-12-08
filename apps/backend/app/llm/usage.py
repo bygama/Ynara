@@ -16,7 +16,9 @@ Qué se anota:
   primer chunk no se anota (el proveedor no respondió).
 
 Las claves son el modelo concreto que respondió (``model_name``): un respaldo puede
-cambiar de modelo a mitad del turno. Nunca se anota texto (regla #4).
+cambiar de modelo a mitad del turno. De la entrada se anota además lo que se leyó y se
+escribió en la caché (ya incluido en ``prompt_tokens``), para estimar el costo con el
+precio de cada clase (``app/llm/pricing.py``). Nunca se anota texto (regla #4).
 """
 
 from __future__ import annotations
@@ -46,6 +48,8 @@ class ModelUsage:
     completion_tokens: int = 0
     calls: int = 0
     unknown_calls: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -67,6 +71,8 @@ class UsageTally:
         if result.usage_reported:
             entry.prompt_tokens += result.prompt_tokens
             entry.completion_tokens += result.completion_tokens
+            entry.cache_read_tokens += result.cache_read_tokens
+            entry.cache_write_tokens += result.cache_creation_tokens
         else:
             entry.unknown_calls += 1
 
@@ -81,6 +87,8 @@ class UsageTally:
         entry.calls += 1
         entry.prompt_tokens += usage.prompt_tokens
         entry.completion_tokens += usage.completion_tokens
+        entry.cache_read_tokens += usage.cache_read_tokens
+        entry.cache_write_tokens += usage.cache_creation_tokens
 
     def by_model(self) -> dict[str, ModelUsage]:
         """Copia del uso por modelo (vacía si no hubo llamadas que anotar)."""

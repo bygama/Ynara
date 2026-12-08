@@ -36,8 +36,8 @@ Mapeo de errores (decision #7): 422 validacion (Pydantic, automatico), 401 sin t
 token invalido (``get_current_user``), 404 sesion ajena/inexistente, 409 mode mismatch
 o ``drop_last_turns`` sobre una sesion terminada (``{"detail": {"code": "session_ended"}}``)
 o sobre un intercambio que no se puede reemplazar (``turn_not_replaceable``, ADR-038 D1),
-429 rate-limit o tope diario de tokens (``{"error": "daily_limit_reached"}``, sin señal de
-crisis y antes de llamar al modelo), 200 + fallback ante un error del modelo o de los
+429 rate-limit o tope diario, en plata o en tokens (``{"error": "daily_limit_reached"}``,
+sin señal de crisis y antes de llamar al modelo), 200 + fallback ante un error del modelo o de los
 embeddings de la memoria (``route()`` ya lo captura), 500 ante ``ModelNotServedError``
 (deploy roto) o un bug no anticipado (Sentry ``before_send`` scrubea).
 
@@ -120,7 +120,7 @@ _RESULT_LIST_KEYS = ("events", "tasks")
 
 
 async def _check_daily_limit(session: AsyncSession, user_id: UUID) -> DailyLimitCheck:
-    """El chequeo del tope diario de tokens del usuario, con el lock de su turno tomado.
+    """El chequeo del tope diario del usuario (en plata, o en tokens), con el lock tomado.
 
     Corre ANTES de resolver la sesión y de llamar al modelo. Lee Postgres (no Redis):
     un tope de gasto no puede ser fail-open. El lock (``over_daily_limit``) dura hasta
@@ -129,8 +129,12 @@ async def _check_daily_limit(session: AsyncSession, user_id: UUID) -> DailyLimit
     tras ``Retry-After``). El ``now`` del resultado es el que recibe ``run_turn``.
     """
     try:
+        settings = get_settings()
         return await over_daily_limit(
-            session, user_id=user_id, limit=get_settings().chat_daily_token_limit
+            session,
+            user_id=user_id,
+            limit=settings.chat_daily_token_limit,
+            cost_limit_usd=settings.chat_daily_cost_limit_usd,
         )
     except TurnInProgressError:
         raise too_many_requests(math.ceil(LOCK_WAIT_SECONDS)) from None
@@ -212,7 +216,7 @@ async def _run_turn(
     ``crisis_fallback``, sin log (cualquier rastro delata la crisis). Sin señal, el
     camino de siempre: los errores propagan como HTTP o 500.
 
-    El tope diario de tokens va solo en la rama sin señal, antes de tocar la sesión y
+    El tope diario va solo en la rama sin señal, antes de tocar la sesión y
     antes del clasificador (que también llama al modelo): devuelve el 429
     (``JSONResponse``) que el endpoint retorna tal cual. Con señal no se consulta: el
     turno de crisis no llama al modelo, y una persona en crisis que llegó al tope (o

@@ -23,12 +23,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.llm.config import load_llm_config
+from app.llm.pricing import MODEL_PRICES, cost_micros
 from app.llm.schemas import CompletionResult
 from app.llm.usage import UsageTally
 from app.models.llm_usage import MODEL_NAME_MAX_LENGTH, LlmUsageDaily
 from app.models.user import User
 from app.services.usage import (
     DailyLimitCheck,
+    DaySpend,
     LlmUsageStore,
     TurnInProgressError,
     over_daily_limit,
@@ -180,7 +182,16 @@ async def test_usage_rows_go_with_the_user(db_session: AsyncSession) -> None:
 @pytest.mark.integration
 async def test_counters_reject_negatives(db_session: AsyncSession) -> None:
     user = await _seed_user(db_session)
-    for column in ("prompt_tokens", "completion_tokens", "calls", "unknown_calls"):
+    columns = (
+        "prompt_tokens",
+        "completion_tokens",
+        "calls",
+        "unknown_calls",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "cost_micros",
+    )
+    for column in columns:
         with pytest.raises(IntegrityError, match=f"ck_llm_usage_daily_{column}_non_negative"):
             async with db_session.begin_nested():
                 db_session.add(
@@ -240,3 +251,94 @@ async def test_limit_check_waits_for_the_running_turn_of_the_same_user(
             async with maker() as cleanup:
                 await cleanup.execute(delete(User).where(User.id == user.id))
                 await cleanup.commit()
+
+
+# ---------- integración: caché, costo y tope en plata ----------
+
+_SONNET = "claude-sonnet-5-5"
+
+
+def _cached(model: str, prompt: int, completion: int, read: int, write: int) -> UsageTally:
+    tally = UsageTally()
+    tally.add_result(
+        CompletionResult(
+            text="",
+            finish_reason="stop",
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            model_name=model,
+            latency_ms=0.0,
+            cache_read_tokens=read,
+            cache_creation_tokens=write,
+        )
+    )
+    return tally
+
+
+@pytest.mark.integration
+async def test_record_sums_the_cache_split_and_the_cost(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    store = LlmUsageStore(db_session)
+    day = date(2026, 12, 10)
+
+    await store.record(user_id=user.id, day=day, tally=_cached(_SONNET, 3400, 500, 2000, 400))
+    await store.record(user_id=user.id, day=day, tally=_cached(_SONNET, 3400, 500, 2000, 400))
+    await store.record(user_id=user.id, day=day, tally=_cached("org/a", 100, 10, 50, 0))
+
+    rows = {
+        row.model: row
+        for row in await db_session.scalars(
+            select(LlmUsageDaily).where(LlmUsageDaily.user_id == user.id)
+        )
+    }
+    sonnet = rows[_SONNET]
+    assert (sonnet.cache_read_tokens, sonnet.cache_write_tokens) == (4000, 800)
+    assert sonnet.cost_micros == 2 * 8200
+    # Un modelo sin precio guarda la caché pero no costo.
+    assert (rows["org/a"].cache_read_tokens, rows["org/a"].cost_micros) == (50, 0)
+
+
+@pytest.mark.integration
+async def test_spend_splits_priced_cost_and_unpriced_tokens(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    store = LlmUsageStore(db_session)
+    day = date(2026, 12, 10)
+    await store.record(user_id=user.id, day=day, tally=_cached(_SONNET, 3400, 500, 2000, 400))
+    await store.record(user_id=user.id, day=day, tally=_tally((_SONNET, 0, 0, False)))
+    await store.record(user_id=user.id, day=day, tally=_tally(("org/a", 100, 10, True)))
+
+    spend = await store.spend_on(user_id=user.id, day=day)
+
+    # La llamada sin uso del modelo con precio se cobra como entrada sin caché.
+    unknown = cost_micros(
+        MODEL_PRICES[_SONNET], prompt_tokens=unknown_call_tokens(), completion_tokens=0
+    )
+    assert spend == DaySpend(cost_micros=8200 + unknown, unpriced_tokens=110)
+    assert await store.spend_on(user_id=uuid.uuid4(), day=day) == DaySpend(0, 0)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("cost_limit_usd", "token_limit", "expected"),
+    [
+        (0.02, 1_000, False),  # 0,0082 USD y 110 tokens sin precio: abajo de los dos
+        (0.008, 1_000, True),  # la plata alcanza el tope
+        (0.02, 100, True),  # los tokens sin precio alcanzan su tope
+        (None, 4_000, True),  # sin tope en plata, cuentan todos los tokens (3900 + 110)
+        (None, 5_000, False),
+    ],
+)
+async def test_over_daily_limit_with_the_cost_cap(
+    db_session: AsyncSession, cost_limit_usd: float | None, token_limit: int, expected: bool
+) -> None:
+    user = await _seed_user(db_session)
+    store = LlmUsageStore(db_session)
+    day = usage_day(datetime.now(UTC))
+    await store.record(user_id=user.id, day=day, tally=_cached(_SONNET, 3400, 500, 2000, 400))
+    await store.record(user_id=user.id, day=day, tally=_tally(("org/a", 100, 10, True)))
+
+    check = await over_daily_limit(
+        db_session, user_id=user.id, limit=token_limit, cost_limit_usd=cost_limit_usd
+    )
+
+    assert check.reached is expected
