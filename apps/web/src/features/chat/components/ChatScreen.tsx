@@ -4,15 +4,24 @@ import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { VoiceError } from "@/lib/voice";
 import { useBackendSessionStore } from "../backendSessions";
+import { withQuote } from "../quote";
 import { spokenReply } from "../spokenReply";
 import { useChatStore } from "../store";
+import { turnsToDrop } from "../turnsToDrop";
 import { useChatStream } from "../useChatStream";
 import { isVoiceTakeBusy, useVoice } from "../useVoice";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { MessageList } from "./MessageList";
+import { QuoteAction } from "./QuoteAction";
 
 const VOICE_NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
+
+/**
+ * Lo que se manda al apretar «Seguir» en una respuesta cortada por largo. Se
+ * ve como una pregunta más: es lo que la persona pidió.
+ */
+export const CONTINUE_TEXT = "Seguí desde donde quedaste.";
 
 /**
  * Pantalla de conversación (W3, streaming). Orquesta el flujo optimistic:
@@ -28,6 +37,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const messages = useChatStore((s) => s.messages[sessionId]);
   const appendUserMessage = useChatStore((s) => s.appendUserMessage);
   const setMessageStatus = useChatStore((s) => s.setMessageStatus);
+  const rewindToUserMessage = useChatStore((s) => s.rewindToUserMessage);
+  // El pasaje citado con «Citar», que sale con el próximo mensaje.
+  const [quote, setQuote] = useState<string | null>(null);
 
   // Un solo stream en vuelo a la vez: el composer queda `busy` mientras
   // `isStreaming`, y el propio hook ignora un segundo `send()` concurrente.
@@ -93,8 +105,14 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   /**
    * Manda el turno. Si el stream no arrancó (otro envío ganó en el mismo tick),
    * el mensaje queda en error, con su "Reintentar", en vez de colgado en "sending".
+   *
+   * `_dropLastTurns`: cuántos turnos guardados tiene que olvidar el backend
+   * antes de responder (repetir y editar, ver `turnsToDrop`). Todavía no viaja:
+   * el schema del backend rechaza campos desconocidos (422) hasta que acepte
+   * `drop_last_turns`. Ese día se suma al pedido:
+   * `...(_dropLastTurns > 0 ? { drop_last_turns: _dropLastTurns } : {})`.
    */
-  const sendTurn = (text: string, messageId: string) => {
+  const sendTurn = (text: string, messageId: string, _dropLastTurns = 0) => {
     void stream
       .send({ text, mode: session.mode, session_id: getBackendSessionId(sessionId) }, messageId)
       .then((outcome) => {
@@ -107,10 +125,55 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // de permiso sin contestar y saca un aviso viejo de la voz (sin permiso,
     // error) de debajo de la conversación.
     voice.dismiss();
-    const userMessageId = appendUserMessage(sessionId, text);
+    // La cita, si hay, sale adelante como cita de markdown y se va del campo.
+    const sent = withQuote(quote, text);
+    setQuote(null);
+    const userMessageId = appendUserMessage(sessionId, sent);
     // 1er turno → backendSessionId null (el backend crea la sesión); turnos
     // siguientes → el id real ya confirmado.
-    sendTurn(text, userMessageId);
+    sendTurn(sent, userMessageId);
+  };
+
+  /**
+   * Vuelve a preguntar desde `messageId`: descarta lo que vino después (en el
+   * hilo local) y la manda otra vez, con `text` si se editó. Mismos guards que
+   * el reintento: nada con otro envío ni con una toma de voz en curso.
+   *
+   * El backend arma el historial del modelo con los turnos que guardó de la
+   * sesión: hasta que acepte `drop_last_turns`, lo descartado acá todavía le
+   * llega al modelo. La cuenta se hace antes de descartar.
+   */
+  const resendFrom = (messageId: string, text?: string) => {
+    if (stream.isStreaming || voiceBusy) return;
+    voice.dismiss();
+    const drop = turnsToDrop(messages ?? [], messageId);
+    const sent = rewindToUserMessage(sessionId, messageId, text);
+    if (sent !== null) sendTurn(sent, messageId, drop);
+  };
+
+  /** «Repetir»: la pregunta de la última respuesta, otra vez, en el mismo modo. */
+  const handleRegenerate = () => {
+    const list = messages ?? [];
+    if (list.at(-1)?.role !== "assistant") return;
+    const question = list.findLast((m) => m.role === "user");
+    if (question) resendFrom(question.id);
+  };
+
+  /** «Seguir»: un turno nuevo que le pide seguir la respuesta cortada. */
+  const handleContinue = () => {
+    if (stream.isStreaming || voiceBusy) return;
+    voice.dismiss();
+    sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT));
+  };
+
+  /** «Citar»: el pasaje va al chip del campo y el foco, al campo. */
+  const handleQuote = (passage: string) => {
+    setQuote(passage);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLTextAreaElement>('textarea[aria-label="Escribí tu mensaje"]')
+        ?.focus(),
+    );
   };
 
   const handleRetry = (messageId: string) => {
@@ -151,7 +214,11 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           isStreaming={stream.isStreaming}
           onSend={handleSend}
           sendDisabled={voiceBusy}
+          onRegenerate={handleRegenerate}
+          onContinue={handleContinue}
+          onEdit={(messageId, text) => resendFrom(messageId, text)}
         />
+        <QuoteAction onQuote={handleQuote} />
         {/* `shrink-0`: el composer guarda su alto desde el primer frame; lo que
             cede espacio cuando crece (hasta su tope) es el hilo, no la página. */}
         <div className="shrink-0 px-4 pb-2">
@@ -164,6 +231,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
               initialText={initialText}
               showNotice={(messages ?? []).length === 0}
               voice={{ state: voice.state, supported: voice.supported, onPress: voice.press }}
+              quote={quote}
+              onRemoveQuote={() => setQuote(null)}
             />
           </div>
         </div>

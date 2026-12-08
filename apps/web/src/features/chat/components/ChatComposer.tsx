@@ -12,6 +12,7 @@ import {
 } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
+import { quoteSummary, withQuote } from "../quote";
 import { isVoiceTakeBusy, type VoiceState } from "../useVoice";
 import { DISC_BUTTON } from "./disc";
 import { ReasoningToggle } from "./ReasoningToggle";
@@ -40,6 +41,9 @@ import { VoiceButton, voiceStatusText } from "./VoiceButton";
  * - Solo una toma de voz en curso deshabilita el campo (un mensaje en el
  *   medio la haría perder).
  * - Al enviar OK, se limpia y el foco vuelve al textarea (encadenar con teclado).
+ * - Una cita (un pasaje elegido de una respuesta con «Citar») va arriba del
+ *   texto, como un chip con su ✕; sale con el próximo mensaje y cuenta para
+ *   el límite.
  */
 type Props = {
   onSend: (text: string) => void;
@@ -57,6 +61,10 @@ type Props = {
    * composer queda solo de texto.
    */
   voice?: { state: VoiceState; supported: boolean; onPress: () => void };
+  /** El pasaje citado que sale con el próximo mensaje, o `null`. */
+  quote?: string | null;
+  /** Quita la cita (el ✕ del chip). */
+  onRemoveQuote?: () => void;
 };
 
 /** A cuántos chars del límite empezamos a mostrar el contador. */
@@ -80,6 +88,8 @@ export function ChatComposer({
   initialText = "",
   showNotice = false,
   voice,
+  quote = null,
+  onRemoveQuote,
 }: Props) {
   const [text, setText] = useState(initialText);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +112,9 @@ export function ChatComposer({
   };
 
   const trimmed = text.trim();
-  const tooLong = text.length > CHAT_TEXT_MAX_LENGTH;
+  // Lo que sale es la cita más el texto: el límite y el contador cuentan los dos.
+  const length = withQuote(quote, text).length;
+  const tooLong = length > CHAT_TEXT_MAX_LENGTH;
   // Mientras hay una toma en curso (grabando, transcribiendo o esperando la
   // respuesta) el campo se bloquea: un mensaje escrito en el medio haría que
   // el chat descarte la toma. El pedido de permiso NO bloquea: si nadie lo
@@ -135,7 +147,7 @@ export function ChatComposer({
     }
   };
 
-  const showCounter = text.length >= COUNTER_THRESHOLD;
+  const showCounter = length >= COUNTER_THRESHOLD;
   const showVoice = voice?.supported === true;
   const voiceStatus = voice ? voiceStatusText(voice.state) : "";
   const voiceProblem = voice?.state.kind === "error" || voice?.state.kind === "denied";
@@ -148,6 +160,15 @@ export function ChatComposer({
           no sobre el textarea (por eso el textarea apaga el suyo). Los botones
           de adentro conservan su propio anillo de teclado. */}
       <div className="flex flex-col gap-2 rounded-[calc(var(--spacing)*6)] bg-[var(--color-bg)] p-2 elev-2 has-[textarea:focus-visible]:shadow-[0_0_0_2px_var(--color-bg),0_0_0_4px_var(--color-accent-text),var(--elev-2)]">
+        {quote ? (
+          <QuoteChip
+            quote={quote}
+            onRemove={() => {
+              onRemoveQuote?.();
+              ref.current?.focus();
+            }}
+          />
+        ) : null}
         <textarea
           ref={ref}
           value={text}
@@ -173,7 +194,7 @@ export function ChatComposer({
                 tooLong ? "text-[var(--color-error)]" : "text-[var(--color-ink-soft)]",
               )}
             >
-              {text.length} / {CHAT_TEXT_MAX_LENGTH}
+              {length} / {CHAT_TEXT_MAX_LENGTH}
             </p>
           ) : null}
           {/* `gap-4`: los toques de 44 px de los dos discos no se pisan. */}
@@ -239,6 +260,29 @@ export function ChatComposer({
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * La cita que sale con el próximo mensaje: sus primeros 60 caracteres entre
+ * comillas, sobre el suelo suave, y un ✕ que la quita. Entra con un fundido;
+ * un lector la oye como «Cita: …».
+ */
+function QuoteChip({ quote, onRemove }: { quote: string; onRemove: () => void }) {
+  return (
+    <div className="flex min-w-0 max-w-full items-center gap-1 self-start rounded-[var(--radius-pill)] bg-[var(--color-bg-soft)] pl-4 transition-opacity duration-[var(--duration-fade)] ease-[var(--ease-out-soft)] starting:opacity-0">
+      <p className="min-w-0 truncate text-body-sm text-[var(--color-ink-soft)]">
+        <span className="sr-only">Cita: </span>«{quoteSummary(quote)}»
+      </p>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label="Quitar la cita"
+        className={cn(DISC_BUTTON, "text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]")}
+      >
+        <Icon name="cerrar" size={16} />
+      </button>
     </div>
   );
 }

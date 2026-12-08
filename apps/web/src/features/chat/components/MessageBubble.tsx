@@ -1,15 +1,16 @@
 "use client";
 
 import { chatErrorCopy, chatPausedCopy } from "@ynara/shared-schemas";
+import type { ClipboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import type { ModeId } from "@/components/ui/modes";
-import { cn } from "@/lib/cn";
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import type { ChatUiMessage } from "../store";
 import { useTurnPace } from "../useTurnPace";
 import { AnswerFooter } from "./AnswerFooter";
 import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
+import { QuestionBubble } from "./QuestionBubble";
 import { TurnHead } from "./TurnHead";
 
 /**
@@ -32,6 +33,10 @@ import { TurnHead } from "./TurnHead";
  *   abierto cerrado mientras tanto. Hasta que termina de entrar el turno sigue
  *   en curso: el pie no se toca y las acciones esperan, así nada aparece debajo
  *   de una frase que todavía crece.
+ * - Acciones del turno: la pregunta se copia y se edita (`QuestionBubble`); la
+ *   última respuesta se repite y, si cortó por largo, sigue (`AnswerFooter`).
+ *   Un pasaje de una respuesta se puede citar (`QuoteAction` lee el
+ *   `data-answer`) y copiar una selección de la respuesta deja texto plano.
  */
 type Props = {
   message: ChatUiMessage;
@@ -40,9 +45,34 @@ type Props = {
   onRetry?: () => void;
   /** Hay una toma de voz en curso: reintentar ahora la haría perder. */
   retryDisabled?: boolean;
-  /** Es la última respuesta de Ynara: su pie se ve siempre. */
+  /**
+   * Es la última respuesta de Ynara (su pie se ve siempre) o la última
+   * pregunta (en táctil, sus acciones se ven siempre).
+   */
   latest?: boolean;
+  /** Repetir esta respuesta (solo la última, cerrada entera). */
+  onRegenerate?: (() => void) | undefined;
+  /** Seguir esta respuesta, cortada por largo (solo la última). */
+  onContinue?: (() => void) | undefined;
+  /** Editar y volver a mandar esta pregunta. */
+  onEdit?: ((text: string) => void) | undefined;
+  /**
+   * Por qué las acciones que mandan algo esperan (un envío o una toma de voz
+   * en curso), o nada si no esperan.
+   */
+  blockedReason?: string | undefined;
 };
+
+/**
+ * Copiar una selección dentro de la respuesta deja solo texto plano: pegada
+ * en otro lado no arrastra la letra ni los colores de Ynara.
+ */
+function copyAsPlainText(event: ClipboardEvent<HTMLElement>) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return;
+  event.clipboardData.setData("text/plain", selection.toString());
+  event.preventDefault();
+}
 
 export function MessageBubble({
   message,
@@ -50,6 +80,10 @@ export function MessageBubble({
   onRetry,
   retryDisabled = false,
   latest = false,
+  onRegenerate,
+  onContinue,
+  onEdit,
+  blockedReason,
 }: Props) {
   // Toggle display-only: SOLO decide si se renderiza el colapsable de
   // razonamiento (no controla el thinking del modelo). Se lee acá arriba, antes
@@ -101,16 +135,12 @@ export function MessageBubble({
 
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <div
-          className={cn(
-            "max-w-[85%] whitespace-pre-wrap rounded-[var(--radius-md)] bg-[var(--color-bg-soft)] px-4 py-2 text-body text-[var(--color-ink)]",
-            message.status === "sending" && "opacity-70",
-          )}
-        >
-          {message.text}
-        </div>
-      </div>
+      <QuestionBubble
+        message={message}
+        onEdit={onEdit}
+        editBlockedReason={blockedReason}
+        latest={latest}
+      />
     );
   }
 
@@ -127,13 +157,24 @@ export function MessageBubble({
           writing={message.text.length > 0}
           reasoning={showReasoning && message.reasoning ? message.reasoning : null}
         />
-        <Markdown shown={pace.shown} settled={pace.settled}>
-          {message.text}
-        </Markdown>
+        <div data-answer="" onCopy={copyAsPlainText}>
+          <Markdown shown={pace.shown} settled={pace.settled}>
+            {message.text}
+          </Markdown>
+        </div>
         {!running && message.actions && message.actions.length > 0 ? (
           <MessageActions actions={message.actions} />
         ) : null}
-        <AnswerFooter text={message.text} streaming={running} canceled={canceled} latest={latest} />
+        <AnswerFooter
+          text={message.text}
+          streaming={running}
+          canceled={canceled}
+          cut={message.finishReason === "length"}
+          latest={latest}
+          onRegenerate={onRegenerate}
+          onContinue={onContinue}
+          actionsDisabled={Boolean(blockedReason)}
+        />
       </div>
     </div>
   );

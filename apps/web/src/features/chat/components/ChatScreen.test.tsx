@@ -4,7 +4,7 @@ import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
 import type { UseVoice, VoiceState } from "../useVoice";
-import { ChatScreen } from "./ChatScreen";
+import { ChatScreen, CONTINUE_TEXT } from "./ChatScreen";
 
 /**
  * El cableado de la voz en la pantalla de chat: qué pasa con una toma cuando
@@ -224,5 +224,132 @@ describe("ChatScreen — voz", () => {
     fireEvent.keyDown(field, { key: "Enter" });
 
     await waitFor(() => expect(userMessages(sessionId).map((m) => m.status)).toEqual(["error"]));
+  });
+});
+
+describe("ChatScreen — acciones del turno", () => {
+  beforeEach(() => {
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+  });
+
+  function seed(finishReason = "stop") {
+    const store = useChatStore.getState();
+    const q1 = store.appendUserMessage(sessionId, "¿qué hago hoy?");
+    const a1 = store.startAssistantStream(sessionId, q1);
+    store.appendStreamDelta(sessionId, a1, "Primero el café.");
+    store.finishAssistantStream(sessionId, a1, { finishReason });
+    return { q1, a1 };
+  }
+
+  function texts() {
+    return (useChatStore.getState().messages[sessionId] ?? []).map((m) => m.text);
+  }
+
+  it("«Repetir» descarta la última respuesta y pregunta lo mismo en el mismo modo", () => {
+    const { q1 } = seed();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Repetir" }));
+
+    expect(texts()).toEqual(["¿qué hago hoy?"]);
+    expect(streamMock.send).toHaveBeenCalledWith(
+      { text: "¿qué hago hoy?", mode: "vida", session_id: null },
+      q1,
+    );
+  });
+
+  it("«Seguir» manda un turno nuevo que pide seguir la respuesta cortada", () => {
+    seed("length");
+    render(<ChatScreen sessionId={sessionId} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+
+    expect(texts()).toEqual(["¿qué hago hoy?", "Primero el café.", CONTINUE_TEXT]);
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: CONTINUE_TEXT, mode: "vida" }),
+      expect.any(String),
+    );
+  });
+
+  it("editar una pregunta descarta lo que vino después y la manda de nuevo", async () => {
+    const { q1 } = seed();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const field = screen.getByRole("textbox", { name: "Editá tu pregunta" });
+    fireEvent.change(field, { target: { value: "¿y mañana?" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(texts()).toEqual(["¿y mañana?"]);
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "¿y mañana?" }),
+      q1,
+    );
+    // El foco vuelve al campo de escritura, como después de cualquier envío.
+    await waitFor(() => expect(screen.getByLabelText("Escribí tu mensaje")).toHaveFocus());
+  });
+
+  it("con un stream en curso, repetir no hace nada", () => {
+    seed();
+    streamMock.isStreaming = true;
+    render(<ChatScreen sessionId={sessionId} />);
+
+    expect(screen.getByRole("button", { name: "Repetir", hidden: true })).toBeDisabled();
+    expect(texts()).toHaveLength(2);
+    expect(streamMock.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatScreen — cita", () => {
+  it("lo citado sale como cita de markdown antes del mensaje y se va del campo", async () => {
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: true,
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList,
+    );
+    Range.prototype.getBoundingClientRect = () =>
+      ({ top: 300, bottom: 320, left: 0, right: 200, width: 200, height: 20 }) as DOMRect;
+    // El hilo ocupa la ventana (jsdom no tiene layout).
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      bottom: 800,
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 800,
+    } as DOMRect);
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(sessionId, "¿qué hago?");
+    const a = store.startAssistantStream(sessionId, q);
+    store.appendStreamDelta(sessionId, a, "Llamá a Carla.");
+    store.finishAssistantStream(sessionId, a, { finishReason: "stop" });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    const range = document.createRange();
+    range.selectNodeContents(screen.getByText("Llamá a Carla."));
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    fireEvent.pointerUp(document);
+    fireEvent.click(await screen.findByRole("button", { name: "Citar" }));
+    expect(await screen.findByText("«Llamá a Carla.»")).toBeInTheDocument();
+
+    const field = screen.getByLabelText("Escribí tu mensaje");
+    fireEvent.change(field, { target: { value: "¿a qué hora?" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "> Llamá a Carla.\n\n¿a qué hora?" }),
+      expect.any(String),
+    );
+    expect(screen.queryByRole("button", { name: "Quitar la cita" })).toBeNull();
   });
 });

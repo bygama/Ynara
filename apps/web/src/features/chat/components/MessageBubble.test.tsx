@@ -155,7 +155,7 @@ describe("MessageBubble", () => {
           latest
         />,
       );
-      await user.click(screen.getByRole("button", { name: "Copiar" }));
+      await user.click(screen.getByRole("button", { name: "Copiar la respuesta" }));
       expect(await navigator.clipboard.readText()).toBe("la respuesta");
       expect(screen.getByRole("button", { name: "Copiado" })).toBeInTheDocument();
     });
@@ -168,8 +168,8 @@ describe("MessageBubble", () => {
           latest
         />,
       );
-      expect(screen.queryByRole("button", { name: "Copiar" })).toBeNull();
-      const copy = screen.getByRole("button", { name: "Copiar", hidden: true });
+      expect(screen.queryByRole("button", { name: "Copiar la respuesta" })).toBeNull();
+      const copy = screen.getByRole("button", { name: "Copiar la respuesta", hidden: true });
       expect(copy.closest("[inert]")).not.toBeNull();
     });
 
@@ -184,8 +184,8 @@ describe("MessageBubble", () => {
       expect(screen.getByTestId("turn-head")).toBeInTheDocument();
       // La cabecera no es una región viva: la única es la de la lista.
       expect(screen.queryByRole("status")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Copiar" })).toBeNull();
-      const copy = screen.getByRole("button", { name: "Copiar", hidden: true });
+      expect(screen.queryByRole("button", { name: "Copiar la respuesta" })).toBeNull();
+      const copy = screen.getByRole("button", { name: "Copiar la respuesta", hidden: true });
       expect(copy.closest("[inert]")).not.toBeNull();
     });
 
@@ -209,7 +209,7 @@ describe("MessageBubble", () => {
         />,
       );
       expect(screen.getByText("Respuesta cancelada")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Copiar" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copiar la respuesta" })).toBeInTheDocument();
     });
 
     it("una acción hecha se cuenta en una frase debajo de la respuesta", () => {

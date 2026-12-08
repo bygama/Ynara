@@ -42,6 +42,12 @@ type Props = {
    * deshabilitan, porque un envío en el medio haría perder la toma.
    */
   sendDisabled?: boolean;
+  /** Repetir la última respuesta: la misma pregunta otra vez, en el mismo modo. */
+  onRegenerate?: () => void;
+  /** Pedirle a Ynara que siga la última respuesta, cortada por largo. */
+  onContinue?: () => void;
+  /** Mandar de nuevo una pregunta editada, descartando lo que vino después. */
+  onEdit?: (messageId: string, text: string) => void;
 };
 
 /**
@@ -59,6 +65,9 @@ function lastSettledAssistant(messages: ChatUiMessage[]): ChatUiMessage | undefi
   }
   return undefined;
 }
+
+/** Lo que suma la región viva al final de una respuesta cortada por largo. */
+export const CUT_ANNOUNCEMENT = "Respuesta cortada.";
 
 /** Lo que dice la región viva cuando un turno arranca. */
 export const THINKING_ANNOUNCEMENT = "Ynara está pensando";
@@ -82,6 +91,9 @@ export function MessageList({
   isStreaming = false,
   onSend,
   sendDisabled = false,
+  onRegenerate,
+  onContinue,
+  onEdit,
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement>(null);
 
@@ -101,10 +113,26 @@ export function MessageList({
 
   // La última respuesta de Ynara: su pie se ve siempre; el de las viejas, callado.
   const latestAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
+  // La última pregunta: en táctil, sus acciones se ven sin toque largo.
+  const latestUserId = messages.findLast((m) => m.role === "user")?.id;
 
   const streamingFromStore = messages.some((m) => m.status === "streaming");
   // Combinamos el flag externo (hook) con el interno (store) para mayor robustez.
   const streaming = isStreaming || streamingFromStore;
+  // Repetir, seguir y editar mandan un turno: esperan a que no haya otro en
+  // curso ni una toma de voz, y dicen por qué.
+  const blockedReason = streaming
+    ? "Esperá a que Ynara termine de responder."
+    : sendDisabled
+      ? "Esperá a que termine la toma de voz."
+      : undefined;
+
+  // Solo la última respuesta, si es lo último del hilo y cerró, tiene sus
+  // acciones: entera se repite; cortada por largo sigue (repetirla daría otra
+  // cortada, y así el pie entra en una línea a 320 px).
+  const tail = messages.at(-1);
+  const tailDone = tail?.role === "assistant" && tail.status === "done";
+  const tailCut = tailDone && tail.finishReason === "length";
 
   // Región viva dedicada: anuncia el texto del assistant UNA vez al cerrar en
   // "done". Al montar, adopta el historial ya presente sin anunciarlo (no
@@ -145,7 +173,14 @@ export function MessageList({
     // store): anunciamos el copy honesto para que el lector de pantalla sepa que
     // la IA no respondió (honestidad también en a11y). Los "done" anuncian su
     // texto real.
-    const text = settled.status === "degraded" ? chatPausedCopy() : settled.text;
+    // Una respuesta cortada por largo lo dice al final: «Seguir» aparece en
+    // el pie y el lector tiene que saber por qué.
+    const text =
+      settled.status === "degraded"
+        ? chatPausedCopy()
+        : settled.finishReason === "length"
+          ? `${settled.text} ${CUT_ANNOUNCEMENT}`
+          : settled.text;
     setAnnounced({ ...announced, id: settled.id, text, key: announced.key + 1 });
   }
 
@@ -177,6 +212,7 @@ export function MessageList({
         className="flex-1 overflow-y-auto px-4 pt-10 pb-4 outline-none"
         aria-busy={streaming}
         data-lenis-prevent
+        data-thread=""
       >
         <div className="mx-auto flex w-full max-w-[var(--col-chat)] flex-col gap-4">
           {messages.map((message) => (
@@ -190,7 +226,17 @@ export function MessageList({
                   : undefined
               }
               retryDisabled={sendDisabled}
-              latest={message.id === latestAssistantId}
+              latest={message.id === latestAssistantId || message.id === latestUserId}
+              onRegenerate={
+                tailDone && !tailCut && message.id === tail.id ? onRegenerate : undefined
+              }
+              onContinue={tailCut && message.id === tail.id ? onContinue : undefined}
+              onEdit={
+                onEdit && message.role === "user" && message.status === "done"
+                  ? (text) => onEdit(message.id, text)
+                  : undefined
+              }
+              blockedReason={blockedReason}
             />
           ))}
         </div>
