@@ -181,11 +181,11 @@ class Settings(BaseSettings):
     # una sola persona puede generar un gasto sin techo.
     chat_daily_token_limit: int = Field(200_000, gt=0, alias="CHAT_DAILY_TOKEN_LIMIT")
     # Clasificador del modo para ``mode: "auto"`` (ADR-030 D8, ADR-035 D7). Apagado por
-    # default: un pedido ``auto`` responde con el modo de la sesión que sigue o, sin
-    # sesión, con Vida, sin llamar al modelo para clasificar. La señal de crisis va a
-    # Bienestar igual (es por patrones, no es el clasificador). Prenderlo es un cambio
-    # de config de producción, después de medir la suite ``routing`` de ``evals/``.
-    mode_classifier_enabled: bool = Field(False, alias="MODE_CLASSIFIER_ENABLED")
+    # Prendido por default (ADR-035, nota del 2026-12-08): el chat está siempre en
+    # «Automático». Con false, un pedido ``auto`` responde con el modo de la sesión que
+    # sigue o, sin sesión, con Vida, sin llamar al modelo para clasificar. La señal de
+    # crisis va a Bienestar igual (es por patrones, no es el clasificador).
+    mode_classifier_enabled: bool = Field(True, alias="MODE_CLASSIFIER_ENABLED")
     # Streaming real de /chat/stream (#598): el texto, el razonamiento y los ``step`` de
     # las tools salen mientras el turno corre. Con false, el endpoint vuelve al stream
     # cosmético de ADR-024 (corre el turno entero y re-trocea el texto). Interruptor de

@@ -8,7 +8,7 @@ depender del loader del LLM. Cubre:
 2. ``GET /v1/modes`` → 200 con el catálogo, en orden, sin requerir token.
 3. id desconocido en la config → ``ValueError`` (fail-fast; ``Mode(id)`` levanta).
 4. Con la config real, ``model`` es el alias de cada modo (ADR-028 D9).
-5. ``auto_mode_enabled`` sigue a ``MODE_CLASSIFIER_ENABLED``, apagado por default
+5. ``auto_mode_enabled`` sigue a ``MODE_CLASSIFIER_ENABLED``, prendido por default
    (ADR-035 D7).
 """
 
@@ -161,8 +161,8 @@ async def test_get_modes_says_whether_auto_mode_is_enabled(
     assert resp.json()["auto_mode_enabled"] is enabled
 
 
-def test_mode_classifier_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sin la variable (ni un ``.env`` que la traiga), el clasificador está apagado."""
+def test_mode_classifier_is_on_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sin la variable (ni un ``.env`` que la traiga), el clasificador está prendido."""
     monkeypatch.delenv("MODE_CLASSIFIER_ENABLED", raising=False)
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
@@ -170,5 +170,5 @@ def test_mode_classifier_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> N
         REDIS_URL="redis://localhost:6379/0",
         JWT_SECRET="test-secret-no-usar-en-prod-min-32b",
     )
-    assert settings.mode_classifier_enabled is False
+    assert settings.mode_classifier_enabled is True
     assert build_modes_response(_FAKE_MODES).auto_mode_enabled is False

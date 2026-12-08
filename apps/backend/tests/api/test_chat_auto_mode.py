@@ -3,7 +3,7 @@
 ``integration``: tocan la DB de tests dedicada (el endpoint commitea). El modelo es un
 ``FakeLlmClient`` programado: la primera respuesta encolada es la del clasificador y la
 segunda la del turno. Salvo la última sección, corren con ``MODE_CLASSIFIER_ENABLED``
-prendido (fixture autouse); la opción está apagada por default (D7). Cubre:
+prendido (fixture autouse); la opción está prendida por default (nota de D7). Cubre:
 
 - el modo elegido responde y viaja en ``mode`` (JSON) y en el ``done`` (SSE);
 - la pista del modo de la sesión y la continuación en la misma sesión;
@@ -470,7 +470,7 @@ async def test_unknown_mode_is_still_422(db_session: AsyncSession) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Clasificador apagado (ADR-035 D7, el default)
+# Clasificador apagado (ADR-035 D7)
 # ---------------------------------------------------------------------------
 
 
