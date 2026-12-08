@@ -65,8 +65,31 @@ describe("parseSseText", () => {
     ]);
   });
 
+  it("parsea un evento step intercalado con reasoning y token (#598)", () => {
+    const text =
+      'event: reasoning\ndata: {"delta": "Lo agendo"}\n\n' +
+      'event: step\ndata: {"tool": "calendar.create_event", "status": "running"}\n\n' +
+      'event: step\ndata: {"tool": "calendar.create_event", "status": "done"}\n\n' +
+      'event: token\ndata: {"delta": "Listo"}\n\n';
+
+    expect(parseSseText(text)).toEqual([
+      { type: "reasoning", data: { delta: "Lo agendo" } },
+      { type: "step", data: { tool: "calendar.create_event", status: "running" } },
+      { type: "step", data: { tool: "calendar.create_event", status: "done" } },
+      { type: "token", data: { delta: "Listo" } },
+    ]);
+  });
+
+  it("descarta un step que no matchea en vez de cortar el turno", () => {
+    const text =
+      'event: step\ndata: {"tool": "task.create_task", "status": "paused"}\n\n' +
+      'event: token\ndata: {"delta": "Hola"}\n\n';
+
+    expect(parseSseText(text)).toEqual([{ type: "token", data: { delta: "Hola" } }]);
+  });
+
   it("parsea un evento error", () => {
-    // El backend solo emite este code en el evento `error` (apps/backend/app/api/v1/chat.py).
+    // El backend solo emite este code en el evento `error` (apps/backend/app/api/v1/_chat_stream.py).
     const text =
       'event: error\ndata: {"code": "stream_error", "message": "No se pudo completar la respuesta"}\n\n';
 

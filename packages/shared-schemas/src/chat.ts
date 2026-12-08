@@ -147,17 +147,34 @@ export const StreamTokenSchema = z.object({
 export type StreamToken = z.infer<typeof StreamTokenSchema>;
 
 /**
- * `event: reasoning` — un fragmento del razonamiento post-hoc del modelo
- * (Camino A). Llega ANTES de los `token` y solo si el proveedor devolvió
- * razonamiento (ADR-028 D9): que el modo pida no razonar no garantiza que no
- * llegue. Mismo shape que `token`: el front concatena los `delta` en un
- * campo aparte del mensaje y decide si renderizarlos según el toggle de
- * "Ver razonamiento" (display-only; el backend SIEMPRE lo emite cuando hay).
+ * `event: reasoning` — un fragmento del razonamiento del modelo. Con el
+ * streaming real (#598) llega a medida que el modelo razona: antes del texto
+ * de cada vuelta, así que puede intercalarse con `token` y `step` en un turno
+ * con tools. Solo si el proveedor devolvió razonamiento (ADR-028 D9): que el
+ * modo pida no razonar no garantiza que no llegue. Mismo shape que `token`: el
+ * front concatena los `delta` en un campo aparte del mensaje y decide si
+ * renderizarlos según el toggle de "Ver razonamiento" (display-only; el
+ * backend SIEMPRE lo emite cuando hay).
  */
 export const StreamReasoningSchema = z.object({
   delta: z.string(),
 });
 export type StreamReasoning = z.infer<typeof StreamReasoningSchema>;
+
+/**
+ * `event: step` — una tool del turno que arranca (`running`) o termina (`done`
+ * o `error`), para que la cabecera del turno diga qué está haciendo Ynara
+ * («Agendando…») en vez de «Pensando» (#598). Lleva SOLO el nombre de la tool
+ * (`calendar.create_event`, `task.create_task`…), nunca sus argumentos ni su
+ * resultado (regla #4a). Display-only: un cliente que no lo conoce lo ignora
+ * (el parser descarta los eventos sin nombre conocido) y uno malformado se
+ * descarta sin cortar el turno.
+ */
+export const StreamStepSchema = z.object({
+  tool: z.string(),
+  status: z.enum(["running", "done", "error"]),
+});
+export type StreamStep = z.infer<typeof StreamStepSchema>;
 
 /** `event: done` — evento terminal, análogo del `ChatResponse` no-streaming. */
 export const StreamDoneSchema = z.object({

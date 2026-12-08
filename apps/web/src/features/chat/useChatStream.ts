@@ -153,6 +153,9 @@ export function useChatStream(sessionId: string): UseChatStream {
               // acumulamos aparte (no toca el texto de la respuesta); la UI lo
               // muestra (o no) según el toggle display-only. No corta el stream.
               appendReasoningDelta(sessionId, assistantId, event.data.delta);
+            } else if (event.type === "step") {
+              // Una tool del turno arranca o termina (#598, solo el nombre). Todavía
+              // sin UI: no toca el mensaje ni corta el stream.
             } else if (event.type === "done") {
               // Adoptamos el `session_id` REAL que el backend resolvió/creó: en el
               // primer turno mandamos `null` y el backend devuelve acá el id de la

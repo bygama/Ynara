@@ -9,6 +9,7 @@ import {
   DROP_LAST_TURNS_MAX,
   SessionSchema,
   StreamReasoningSchema,
+  StreamStepSchema,
 } from "./chat";
 import { CHAT_ERROR_FALLBACK, chatErrorCopy } from "./chat-copy";
 
@@ -187,6 +188,18 @@ describe("SessionSchema", () => {
       updated_at: "2026-05-30T12:00:00Z",
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("StreamStepSchema", () => {
+  it("acepta el nombre de la tool y su estado", () => {
+    const step = StreamStepSchema.parse({ tool: "calendar.create_event", status: "running" });
+    expect(step).toEqual({ tool: "calendar.create_event", status: "running" });
+  });
+
+  it("rechaza un estado desconocido", () => {
+    const parsed = StreamStepSchema.safeParse({ tool: "task.create_task", status: "paused" });
+    expect(parsed.success).toBe(false);
   });
 });
 
