@@ -43,6 +43,7 @@ export function useChatStream(sessionId: string): UseChatStream {
   const startAssistantStream = useChatStore((s) => s.startAssistantStream);
   const appendStreamDelta = useChatStore((s) => s.appendStreamDelta);
   const appendReasoningDelta = useChatStore((s) => s.appendReasoningDelta);
+  const setStreamStep = useChatStore((s) => s.setStreamStep);
   const finishAssistantStream = useChatStore((s) => s.finishAssistantStream);
   const failAssistantStream = useChatStore((s) => s.failAssistantStream);
   const cancelAssistantStream = useChatStore((s) => s.cancelAssistantStream);
@@ -141,8 +142,10 @@ export function useChatStream(sessionId: string): UseChatStream {
                 // trataba como error fatal (y `event.data.code` no tipa).
                 appendReasoningDelta(sessionId, assistantId, event.data.delta);
               } else if (event.type === "step") {
-                // Una tool del turno arranca o termina (#598, solo el nombre). Todavía
-                // sin UI: no toca el mensaje ni corta el stream. Espeja web.
+                // Una tool del turno arranca o termina (#598, solo el nombre): queda
+                // en el mensaje (`activity`) como en web. Mobile todavía no la
+                // muestra. No corta el stream.
+                setStreamStep(sessionId, assistantId, event.data);
               } else if (event.type === "done") {
                 // Adopta el session_id REAL que el backend creó: el 1er turno manda
                 // null y el backend devuelve acá el id de la ChatSession nueva.
@@ -208,6 +211,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       startAssistantStream,
       appendStreamDelta,
       appendReasoningDelta,
+      setStreamStep,
       finishAssistantStream,
       failAssistantStream,
       setBackendSessionId,
