@@ -1,6 +1,6 @@
 "use client";
 
-import { CHAT_SESSION_ENDED_CODE, chatErrorCopy, chatPausedCopy } from "@ynara/shared-schemas";
+import { chatErrorCopy, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
 import { useRef, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import type { ChatUiMessage } from "../store";
@@ -84,8 +84,7 @@ function lastSettledAssistant(messages: ChatUiMessage[]): ChatUiMessage | undefi
 function failedTurnEnds(messages: ChatUiMessage[]): Map<string, ChatUiMessage> {
   const ends = new Map<string, ChatUiMessage>();
   messages.forEach((m, i) => {
-    if (m.role !== "user" || m.status !== "error" || m.errorCode === CHAT_SESSION_ENDED_CODE)
-      return;
+    if (m.role !== "user" || m.status !== "error" || chatResendRejected(m.errorCode)) return;
     const next = messages[i + 1];
     const end = next?.role === "assistant" && next.status === "error" ? next : m;
     ends.set(end.id, m);
@@ -199,7 +198,7 @@ export function MessageList({
     thinkingId: thinkingAssistantId(messages),
     failedId:
       messages.findLast(
-        (m) => m.role === "user" && m.status === "error" && m.errorCode !== CHAT_SESSION_ENDED_CODE,
+        (m) => m.role === "user" && m.status === "error" && !chatResendRejected(m.errorCode),
       )?.id ?? null,
   }));
   const [announced, setAnnounced] = useState<{
@@ -222,7 +221,7 @@ export function MessageList({
   // Un turno que falló se dice una vez por la misma región (su línea no es una
   // alerta): el id de la pregunta en error más reciente.
   const lastFailed = messages.findLast(
-    (m) => m.role === "user" && m.status === "error" && m.errorCode !== CHAT_SESSION_ENDED_CODE,
+    (m) => m.role === "user" && m.status === "error" && !chatResendRejected(m.errorCode),
   );
   if (lastFailed && lastFailed.id !== announced.failedId) {
     setAnnounced({
@@ -289,7 +288,7 @@ export function MessageList({
             // cerrada), en su pregunta.
             const retryId =
               failedQuestion?.id ??
-              (message.role === "user" && message.errorCode === CHAT_SESSION_ENDED_CODE
+              (message.role === "user" && chatResendRejected(message.errorCode)
                 ? message.id
                 : undefined);
             return (

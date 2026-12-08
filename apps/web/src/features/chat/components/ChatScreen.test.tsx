@@ -728,6 +728,38 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     );
   });
 
+  it("si ese intercambio no se puede cambiar (409 turn_not_replaceable), vuelve el hilo igual", async () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto("bienestar");
+    streamMock.send = vi.fn(async (_body, userMessageId: string): Promise<ChatStreamOutcome> => {
+      const store = useChatStore.getState();
+      const assistantId = store.startAssistantStream(id, userMessageId);
+      store.failAssistantStream(id, assistantId, "turn_not_replaceable");
+      return { started: true, finishReason: null };
+    });
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Repetir" }));
+    // Salió como reemplazo (olvidando el intercambio), no como mensaje nuevo.
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({ drop_last_turns: 1 }),
+      expect.any(String),
+    );
+
+    await waitFor(() =>
+      expect(threadOf(id)).toEqual([
+        "hoy no puedo más",
+        "Respuesta a hoy no puedo más",
+        "hoy no puedo más",
+      ]),
+    );
+    expect(
+      screen.getByText("Ese mensaje no se puede cambiar. Mandalo como mensaje nuevo."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("turn-failure")).toBeNull();
+    expect(screen.getByRole("button", { name: "Mandar" })).toBeEnabled();
+  });
+
   it("la respuesta dice su modo; tocarlo cambia el modo de los próximos mensajes", () => {
     useAutoModeStore.setState({ enabled: true });
     const { id } = seedAuto();

@@ -1,6 +1,6 @@
 "use client";
 
-import { CHAT_SESSION_ENDED_CODE, chatErrorCopy, chatPausedCopy } from "@ynara/shared-schemas";
+import { chatErrorCopy, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
 import type { ClipboardEvent } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
@@ -130,14 +130,14 @@ export function MessageBubble({
     message.status === "canceled" || message.status === "error",
   );
 
-  // 409 `session_ended`: se quiso repetir o editar en una sesión del backend
-  // que ya cerró. No es un fallo: la pregunta sigue a la vista, con su texto, y
+  // 409 `session_ended` o `turn_not_replaceable`: se quiso repetir o editar
+  // algo que el backend no deja reemplazar. No es un fallo: la pregunta sigue a la vista, con su texto, y
   // una línea calma ofrece mandarla como mensaje nuevo (el reintento sale sin
   // olvidar turnos, y el backend abre otra sesión).
   if (
     message.status === "error" &&
     message.role === "user" &&
-    message.errorCode === CHAT_SESSION_ENDED_CODE
+    chatResendRejected(message.errorCode)
   ) {
     return (
       <div className="flex flex-col items-end gap-1">
