@@ -342,6 +342,13 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (list.at(-1)?.role !== "assistant") return;
     const question = list.findLast((m) => m.role === "user");
     if (question) resendFrom(question.id, undefined, variant);
+    // Elegida desde el menú: el pie con el menú se va con la respuesta, así
+    // que el foco va al campo y no queda en el <body>.
+    if (variant) {
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLTextAreaElement>(COMPOSER_FIELD)?.focus(),
+      );
+    }
   };
 
   /**
