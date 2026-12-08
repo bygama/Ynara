@@ -77,10 +77,6 @@ _NO_ACK_REASONS = frozenset({"max_iterations", _TOOL_CALL_LIMIT_REASON})
 # hay ``actions``; una respuesta vacia SIN acciones cae al ``fallback_text``.
 _ACTIONS_DONE_TEXT: str = "Listo, hecho."
 
-# Aviso que cierra una respuesta cortada por ``max_tokens`` (``finish_reason="length"``,
-# ADR-039 D5). El ``finish_reason`` sigue llegando tal cual al cliente.
-CUT_NOTICE: str = "(La respuesta quedó cortada por el largo. Si querés, pedime que siga.)"
-
 
 @dataclass(frozen=True)
 class ToolLoopResult:
@@ -500,22 +496,13 @@ async def run_tool_loop(
         final_text = _ACTIONS_DONE_TEXT
     else:
         final_text = fallback_text
-    # Respuesta cortada por ``max_tokens``: el aviso se suma como un tramo mas, asi lo que
-    # se guarda (y se consolida) no pasa por completo (ADR-039 D5). Sin texto no hay nada
-    # cortado que avisar: queda el fallback.
-    cut = bool(last_text) and last_finish_reason == "length"
     if events is not None:
         # Streaming: el acuse o el fallback todavia no se mostraron; salen como un tramo
         # mas. El texto final es lo que la persona leyo (salvo un parcial rechazado).
         if not last_text:
             await events.text_block(final_text)
             shown_segments.append(final_text)
-        if cut:
-            await events.text_block(CUT_NOTICE)
-            shown_segments.append(CUT_NOTICE)
         final_text = SEGMENT_SEPARATOR.join(shown_segments)
-    elif cut:
-        final_text = f"{final_text}{SEGMENT_SEPARATOR}{CUT_NOTICE}"
     reasoning = "".join(reasoning_parts) or None
     return ToolLoopResult(
         text=final_text,

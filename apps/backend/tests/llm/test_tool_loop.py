@@ -30,7 +30,6 @@ from app.llm.schemas import (
 )
 from app.llm.tool_loop import (
     _ACTIONS_DONE_TEXT,
-    CUT_NOTICE,
     MAX_TOOL_CALLS_PER_TURN,
     MAX_TOOL_ITERATIONS,
     TOOL_RESULT_MAX_BYTES,
@@ -967,8 +966,8 @@ async def test_a_big_result_without_lists_is_still_replaced_by_an_error() -> Non
 
 
 @pytest.mark.asyncio
-async def test_an_answer_cut_by_max_tokens_says_so() -> None:
-    """Lo que se guarda no pasa por completo: lleva el aviso (ADR-039 D5)."""
+async def test_an_answer_cut_by_max_tokens_keeps_its_text_and_reason() -> None:
+    """Sin aviso en el texto: la web lo marca por ``finish_reason`` (ADR-039 D5)."""
     fake = FakeLlmClient(models=frozenset({"conversacional"}))
     fake.queue_result(_make_result(text="Te cuento en tres partes. Uno:", finish_reason="length"))
 
@@ -981,7 +980,7 @@ async def test_an_answer_cut_by_max_tokens_says_so() -> None:
         fallback_text="fallback",
     )
 
-    assert result.text == f"Te cuento en tres partes. Uno:\n\n{CUT_NOTICE}"
+    assert result.text == "Te cuento en tres partes. Uno:"
     assert result.finish_reason == "length"
 
 
@@ -1279,8 +1278,8 @@ async def test_guard_forzada_con_texto_usa_finish_reason_real() -> None:
     )
     text, actions, finish_reason = result.text, result.actions, result.finish_reason
 
-    # Cortada por max_tokens: lleva el aviso (ADR-039 D5).
-    assert text == f"Respuesta truncada.\n\n{CUT_NOTICE}"
+    # Cortada por max_tokens: el texto queda igual; la web lo marca por finish_reason.
+    assert text == "Respuesta truncada."
     # finish_reason de la forzada, no el sentinel (FIX 3).
     assert finish_reason == "length"
     assert len(actions) == MAX_TOOL_ITERATIONS
