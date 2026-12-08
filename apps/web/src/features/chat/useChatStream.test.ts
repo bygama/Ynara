@@ -97,6 +97,34 @@ describe("useChatStream", () => {
     expect(result.current.isStreaming).toBe(false);
   });
 
+  it("un step de tool no toca el texto ni corta el stream (#598)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        okResponse([
+          'event: step\ndata: {"tool":"calendar.create_event","status":"running"}\n\n',
+          'event: step\ndata: {"tool":"calendar.create_event","status":"done"}\n\n',
+          'event: token\ndata: {"delta":"Listo"}\n\n',
+          'event: done\ndata: {"session_id":"s1","actions":[],"finish_reason":"stop"}\n\n',
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession("productividad");
+    const { result } = renderHook(() => useChatStream(sessionId));
+
+    await act(async () => {
+      await result.current.send(
+        { text: "agendame el dentista", mode: "productividad", session_id: sessionId },
+        userMessageId,
+      );
+    });
+
+    const assistant = assistantOf(sessionId);
+    expect(assistant?.text).toBe("Listo");
+    expect(assistant?.status).toBe("done");
+  });
+
   it("un done con finish_reason='degraded' marca el turno degradado y descarta el texto enlatado", async () => {
     // La IA no disponible (ADR-027): el backend degrada a 200, streamea el texto
     // enlatado por `token` y cierra con finish_reason="degraded". El hook debe

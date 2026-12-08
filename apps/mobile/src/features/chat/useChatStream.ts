@@ -140,6 +140,9 @@ export function useChatStream(sessionId: string): UseChatStream {
                 // Espeja web: sin esta rama el `reasoning` caía al `else` y se
                 // trataba como error fatal (y `event.data.code` no tipa).
                 appendReasoningDelta(sessionId, assistantId, event.data.delta);
+              } else if (event.type === "step") {
+                // Una tool del turno arranca o termina (#598, solo el nombre). Todavía
+                // sin UI: no toca el mensaje ni corta el stream. Espeja web.
               } else if (event.type === "done") {
                 // Adopta el session_id REAL que el backend creó: el 1er turno manda
                 // null y el backend devuelve acá el id de la ChatSession nueva.

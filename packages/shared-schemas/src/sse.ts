@@ -5,6 +5,8 @@ import {
   StreamErrorSchema,
   type StreamReasoning,
   StreamReasoningSchema,
+  type StreamStep,
+  StreamStepSchema,
   type StreamToken,
   StreamTokenSchema,
 } from "./chat";
@@ -30,11 +32,18 @@ import {
  *   event: token
  *   data: {"delta": "Hola"}
  *
+ *   event: step
+ *   data: {"tool": "calendar.create_event", "status": "running"}
+ *
  *   event: done
  *   data: {"session_id": "...", "actions": [...], "finish_reason": "stop"}
  *
  *   event: error
  *   data: {"code": "...", "message": "..."}
+ *
+ * Con el streaming real (#598) los `reasoning`, `token` y `step` salen a medida
+ * que el turno corre y pueden intercalarse; el `done` sale después de que el
+ * turno se guardó.
  *
  * El parser NO sabe de `fetch`: recibe chunks de texto (`push`) y devuelve los
  * eventos completos que pudo cerrar en esa entrada, validados con Zod. Los
@@ -45,6 +54,7 @@ import {
 export type ChatStreamEvent =
   | { type: "token"; data: StreamToken }
   | { type: "reasoning"; data: StreamReasoning }
+  | { type: "step"; data: StreamStep }
   | { type: "done"; data: StreamDone }
   | { type: "error"; data: StreamError };
 
@@ -64,10 +74,16 @@ export class SseParseError extends Error {
   }
 }
 
-type KnownEventName = "token" | "reasoning" | "done" | "error";
+type KnownEventName = "token" | "reasoning" | "step" | "done" | "error";
 
 function isKnownEvent(name: string): name is KnownEventName {
-  return name === "token" || name === "reasoning" || name === "done" || name === "error";
+  return (
+    name === "token" ||
+    name === "reasoning" ||
+    name === "step" ||
+    name === "done" ||
+    name === "error"
+  );
 }
 
 /**
@@ -128,6 +144,13 @@ function parseBlock(block: string): ChatStreamEvent | null {
       throw new SseParseError("data no matchea el contrato (event: reasoning)", block);
     }
     return { type: "reasoning", data: parsed.data };
+  }
+
+  if (eventName === "step") {
+    // Display-only: un step que no matchea (p. ej. un estado nuevo del backend)
+    // se descarta en vez de cortar el turno.
+    const parsed = StreamStepSchema.safeParse(json);
+    return parsed.success ? { type: "step", data: parsed.data } : null;
   }
 
   if (eventName === "done") {
