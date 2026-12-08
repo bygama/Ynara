@@ -1,15 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ModeChip } from "@/components/ui/ModeChip";
+import { MODE_BY_ID } from "@/components/ui/modes";
 import { sessionTitle } from "@/features/chat/sessionTitle";
 import { useChatStore } from "@/features/chat/store";
 import { relativeTime } from "@/lib/relativeTime";
 
 /**
  * Conversaciones recientes (build-plan Fase D / chat plan W5): las sesiones del
- * chat store ordenadas por `updatedAt`, con `ModeChip` + el título (lo primero
- * que dijo la persona, `sessionTitle`) + tiempo relativo. Click → retoma `/chat/[sessionId]`. Devuelve null
+ * chat store ordenadas por `updatedAt`, con el nodo del modo + el título (lo
+ * primero que dijo la persona, `sessionTitle`) + tiempo relativo. Click →
+ * retoma `/chat/[sessionId]`. Devuelve null
  * si no hay sesiones (la landing muestra solo "empezar una nueva"). Espeja el
  * `SessionsList` de mobile con primitives web.
  */
@@ -34,19 +35,22 @@ export function SessionsList() {
             <button
               type="button"
               onClick={() => router.push(`/chat/${session.id}`)}
-              className="flex w-full flex-col gap-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 text-left transition-colors hover:bg-[var(--color-bg-soft)]"
+              className="lift flex w-full items-center gap-3 rounded-[var(--radius-lg)] bg-[var(--color-bg)] p-4 text-left"
             >
-              <span className="flex items-center justify-between gap-2">
-                <ModeChip modeId={session.mode} />
-                <span className="text-caption text-[var(--color-ink-soft)]">
-                  {relativeTime(session.updatedAt)}
-                </span>
-              </span>
+              {/* Marca + título + un dato: el nodo lleva el color del modo. */}
+              <span
+                aria-hidden
+                className="size-1.5 shrink-0 rounded-[var(--radius-pill)]"
+                style={{ backgroundColor: MODE_BY_ID[session.mode].markVar }}
+              />
               <span
                 title={title(session.id)}
-                className="truncate text-body-sm text-[var(--color-ink-soft)]"
+                className="min-w-0 flex-1 truncate text-body text-[var(--color-ink)]"
               >
                 {title(session.id)}
+              </span>
+              <span className="shrink-0 text-body-sm tabular-nums text-[var(--color-ink-soft)]">
+                {relativeTime(session.updatedAt)}
               </span>
             </button>
           </li>

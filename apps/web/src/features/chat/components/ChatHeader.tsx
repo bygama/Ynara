@@ -43,7 +43,7 @@ export function ChatHeader({ mode, thinking = false }: { mode: ModeId; thinking?
         >
           <Icon name="atras" size={20} />
         </button>
-        <YnaraOrb size={34} modeId={mode} thinking={thinking} />
+        <YnaraOrb size={34} modeId={mode} thinking={thinking} glow="halo" />
         <span
           className="text-body font-semibold text-[var(--color-ink)]"
           style={{ fontFamily: "var(--font-display), 'Space Grotesk', system-ui, sans-serif" }}

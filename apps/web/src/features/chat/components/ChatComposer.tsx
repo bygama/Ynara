@@ -147,7 +147,7 @@ export function ChatComposer({
           El foco del texto dibuja el anillo doble de la casa sobre la caja,
           no sobre el textarea (por eso el textarea apaga el suyo). Los botones
           de adentro conservan su propio anillo de teclado. */}
-      <div className="flex flex-col gap-2 rounded-[calc(var(--spacing)*6)] border border-[var(--color-border-strong)] bg-[var(--color-bg)] p-2 has-[textarea:focus-visible]:shadow-[0_0_0_2px_var(--color-bg),0_0_0_4px_var(--color-accent-text)]">
+      <div className="flex flex-col gap-2 rounded-[calc(var(--spacing)*6)] bg-[var(--color-bg)] p-2 elev-2 has-[textarea:focus-visible]:shadow-[0_0_0_2px_var(--color-bg),0_0_0_4px_var(--color-accent-text),var(--elev-2)]">
         <textarea
           ref={ref}
           value={text}

@@ -79,7 +79,7 @@ export function HoyView() {
           sección entran con un stagger sutil. `data-hero-reveal` marca los
           bloques que se revelan; el banner y el toast quedan afuera (uno es
           condicional, el otro es overlay). Sin motion, todo aparece directo. */}
-      <HeroReveal className="mx-auto flex w-full max-w-[640px] flex-1 flex-col gap-8 px-6 pb-8 pt-10">
+      <HeroReveal className="mx-auto flex w-full max-w-[calc(var(--col)+3rem)] flex-1 flex-col gap-8 px-6 pb-8 pt-10">
         <OfflineBanner />
         <div data-hero-reveal>
           <HoyHeader displayName={displayName} activeMode={activeMode} now={now} />

@@ -74,11 +74,10 @@ export function BuscarView({ initialQuery = "" }: { initialQuery?: string }) {
 
         <h1 className="text-title text-[var(--color-ink-deep)]">Buscar</h1>
 
-        {/* Buscador como única superficie suave de la vista: vidrio sobre el
-            campo vivo (`--color-glass` se vuelve sólido con
-            prefers-reduced-transparency) + blur, con el borde teñido por la
-            memoria al enfocar. */}
-        <div className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-glass)] px-4 backdrop-blur-md transition-colors duration-[var(--duration-fast)] focus-within:border-[var(--color-memory)]">
+        {/* Buscador como única superficie elevada de la vista (nivel 2: sólido,
+            sombra, sin borde). Al enfocar suma el anillo de foco de la casa
+            sin perder su sombra, como el campo del chat. */}
+        <div className="flex items-center gap-3 rounded-[var(--radius-lg)] bg-[var(--color-bg)] px-4 elev-2 has-[input:focus-visible]:shadow-[0_0_0_2px_var(--color-bg),0_0_0_4px_var(--color-accent-text),var(--elev-2)]">
           <Icon name="buscar" size={20} className="shrink-0 text-[var(--color-ink-soft)]" />
           <input
             type="search"
@@ -86,6 +85,9 @@ export function BuscarView({ initialQuery = "" }: { initialQuery?: string }) {
             onChange={(e) => setInput(e.target.value)}
             placeholder="Buscá en tu memoria…"
             aria-label="Buscar en tu memoria"
+            // El anillo de foco lo dibuja la caja (arriba); el global se apaga
+            // solo acá, inline porque está fuera de capa y le gana a utilities.
+            style={{ boxShadow: "none" }}
             className="text-body min-h-[48px] w-full bg-transparent text-[var(--color-ink)] placeholder:text-[var(--color-ink-soft)] focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
           />
           {input.length > 0 ? (

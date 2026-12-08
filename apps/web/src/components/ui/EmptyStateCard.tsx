@@ -12,7 +12,7 @@ export function EmptyStateCard({ title, hint, action, className }: Props) {
   return (
     <div
       className={cn(
-        "relative flex flex-col items-center gap-3 overflow-hidden rounded-[var(--radius-lg)] border border-dashed border-[var(--color-border)] bg-[var(--color-bg-soft)] px-8 py-10 text-center",
+        "relative flex flex-col items-center gap-3 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-bg-soft)] px-8 py-10 text-center",
         className,
       )}
     >

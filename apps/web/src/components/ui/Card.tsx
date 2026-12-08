@@ -8,14 +8,13 @@ type Props = HTMLAttributes<HTMLDivElement> & {
   children: ReactNode;
 };
 
-const BASE =
-  "bg-[var(--color-bg)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-6";
+// Elevación declarada una vez: sombra (escalón 2), sin borde (DESIGN.md §4).
+const BASE = "bg-[var(--color-bg)] rounded-[var(--radius-lg)] p-6";
 
 const VARIANTS: Record<Variant, string> = {
-  default: "",
-  // Microinteracción §8.2: hover scale(1.02) + elevación, a 150ms (--duration-fast).
-  interactive:
-    "shadow-soft cursor-pointer transition-[transform,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:shadow-lifted hover:scale-[1.02]",
+  default: "elev-2",
+  // Responde al tacto: sube 1 px y suma un escalón de sombra (`.lift`).
+  interactive: "lift cursor-pointer",
 };
 
 export function Card({ variant = "default", children, className, ...rest }: Props) {

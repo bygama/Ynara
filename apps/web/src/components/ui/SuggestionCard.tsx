@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/cn";
+import { Diamond } from "./Diamond";
 import { MODE_BY_ID, type ModeId } from "./modes";
 
 type Props = {
@@ -38,16 +39,17 @@ export function SuggestionCard({
   const accentColor = mode ? mode.tintVar : "var(--color-border-strong)";
 
   if (!onClick) {
-    // Contenido de la fila (acento de modo + título/subtítulo).
+    // Contenido de la fila: el diamante del modo (la marca chica, que lee
+    // >=3:1 en los dos temas) a la altura del título, y título/subtítulo. El
+    // modo tiñe solo el diamante (DESIGN.md §2.3), nunca una barra lateral.
+    const markColor = mode ? mode.markVar : "var(--color-border-strong)";
     const rowContent = (
       <>
-        <span
-          aria-hidden
-          className="w-1 shrink-0 rounded-full"
-          style={{ backgroundColor: accentColor }}
-        />
+        <span className="flex h-6 w-4 shrink-0 items-center justify-center">
+          <Diamond size={8} color={markColor} />
+        </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-body font-medium text-[var(--color-ink-deep)]">{title}</span>
+          <span className="text-body font-semibold text-[var(--color-ink-deep)]">{title}</span>
           {subtitle ? (
             <span className="text-body-sm text-[var(--color-ink-soft)]">{subtitle}</span>
           ) : null}
@@ -56,8 +58,8 @@ export function SuggestionCard({
     );
     return (
       // Fila des-encajonada (§12): sin caja, separada por el hairline del `<ul>`
-      // padre (`divide-y`). El acento de modo queda como marcador de barra a la
-      // izquierda. Con `onSelect` la fila se vuelve clickeable (abre un chat).
+      // padre (`divide-y`). Con `onSelect` la fila se vuelve clickeable (abre un
+      // chat): en hover gana el relleno de fila y al apretar se encoge apenas.
       <li
         className="anim-stagger-up"
         style={{ "--stagger-index": Math.min(staggerIndex ?? 0, 5) } as CSSProperties}
@@ -67,14 +69,14 @@ export function SuggestionCard({
             type="button"
             onClick={onSelect}
             className={cn(
-              "flex min-h-[44px] w-full items-stretch gap-3 rounded-[var(--radius-md)] px-2 py-3.5 text-left transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-bg-soft)]",
+              "flex min-h-[44px] w-full items-start gap-3 rounded-[var(--radius-md)] px-2 py-3.5 text-left transition-[background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-fill-hover)] active:scale-[0.97]",
               className,
             )}
           >
             {rowContent}
           </button>
         ) : (
-          <div className={cn("flex min-h-[44px] items-stretch gap-3 px-2 py-3.5", className)}>
+          <div className={cn("flex min-h-[44px] items-start gap-3 px-2 py-3.5", className)}>
             {rowContent}
           </div>
         )}

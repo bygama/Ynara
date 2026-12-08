@@ -12,7 +12,7 @@ export function MemoryTimelineSkeleton({ rows = 5 }: { rows?: number }) {
           <li
             // biome-ignore lint/suspicious/noArrayIndexKey: filas de skeleton estáticas, sin identidad propia ni reordenamiento.
             key={i}
-            className="anim-pulse-soft flex items-start gap-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-4"
+            className="anim-pulse-soft flex items-start gap-4 rounded-[var(--radius-lg)] bg-[var(--color-bg)] elev-2 p-4"
           >
             <span className="h-9 w-9 shrink-0 rounded-[var(--radius-md)] bg-[var(--color-bg-soft)]" />
             <span className="flex min-w-0 flex-1 flex-col gap-2 pt-1">

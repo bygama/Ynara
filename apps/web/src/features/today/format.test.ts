@@ -1,6 +1,6 @@
 import type { Task } from "@ynara/shared-schemas";
 import { describe, expect, it } from "vitest";
-import { formatClock, formatHoyDate, formatTaskDay, formatTaskMeta } from "./format";
+import { formatClock, formatHoyDate, formatTaskDay, formatTaskMeta, greet } from "./format";
 
 // Construimos las fechas en hora local (new Date(y,m,d,h,m)) para que el
 // round-trip ISO → formatClock devuelva la misma hora sin importar la TZ del
@@ -99,5 +99,13 @@ describe("formatTaskMeta en otro día", () => {
     expect(
       formatTaskMeta({ ...baseTask, status: "done", scheduled_at: onDay(6, 9, 15) }, NOW),
     ).toBe("Ayer · 09:15 · completada");
+  });
+});
+
+describe("greet", () => {
+  it("une el saludo con espacio duro, así el título no corta entre sus palabras", () => {
+    expect(greet(new Date(2026, 4, 7, 9, 0))).toBe("Buen día");
+    expect(greet(new Date(2026, 4, 7, 16, 0))).toBe("Buenas tardes");
+    expect(greet(new Date(2026, 4, 7, 22, 0))).toBe("Buenas noches");
   });
 });

@@ -44,7 +44,7 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
           <span
             aria-hidden
             className="h-2 w-2 shrink-0 rounded-[var(--radius-pill)]"
-            style={{ backgroundColor: mode.tintVar }}
+            style={{ backgroundColor: mode.markVar }}
           />
           <span className="text-[var(--color-ink-soft)]">
             Modo · <span className="font-semibold text-[var(--color-ink)]">{mode.label}</span>
@@ -59,10 +59,12 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
         </span>
       </div>
       <div className="flex items-start gap-4">
-        <YnaraOrb size={56} modeId={activeMode} className="mt-1" />
-        <div className="flex flex-col gap-1">
+        <YnaraOrb size={56} modeId={activeMode} glow="halo" className="mt-1" />
+        {/* Contraste de jerarquía: el saludo en el tope de la escala, la fecha
+            en la letra chica. */}
+        <div className="flex min-w-0 flex-col gap-2">
           <h1 className="text-title text-[var(--color-ink-deep)]">{saludo}</h1>
-          <p className="text-body text-[var(--color-ink-soft)]">{formatHoyDate(now)}</p>
+          <p className="text-body-sm text-[var(--color-ink-soft)]">{formatHoyDate(now)}</p>
         </div>
       </div>
 

@@ -13,10 +13,9 @@ export function MemorySearchLink({ className }: { className?: string }) {
     <Link
       href="/buscar"
       className={cn(
-        // Vidrio sobre el campo vivo (paridad con el buscador real de /buscar):
-        // `--color-glass` + blur, borde que se afirma al pasar el cursor.
-        "flex min-h-[44px] items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-glass)] px-4 py-2.5 text-left backdrop-blur-md",
-        "transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:border-[var(--color-border-strong)]",
+        // Card del nivel 2 (paridad con el buscador real de /buscar): sólida,
+        // con sombra y sin borde; responde al tacto como las cards (`.lift`).
+        "lift flex min-h-[44px] items-center gap-3 rounded-[var(--radius-lg)] bg-[var(--color-bg)] px-4 py-2.5 text-left",
         className,
       )}
     >

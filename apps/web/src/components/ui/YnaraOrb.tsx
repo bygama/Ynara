@@ -9,27 +9,31 @@ import { cn } from "@/lib/cn";
  * "Ynara está pensando".
  *
  * Port de `YnaraOrb` del prototipo (§15), con el acento resuelto por tokens:
- * el color sale del tint del modo (`--mode-*`) vía `color-mix`, así el orbe
+ * el color sale de la marca del modo (`--mode-*-mark`) vía `color-mix`, así el orbe
  * se tiñe con el modo activo y sobrevive a cambios de paleta sin tocar JS.
  *
- * **Glow contenido (no derramado).** El glow ambiental es un gradiente radial
- * que blendea contra `--color-bg` —no contra `transparent`— y se derrama poco
- * (`inset` chico), así se comporta como una fuente de luz embebida en la
- * superficie en vez de un halo saturado "pegado encima". El nivel se regula
- * con `glow`: `quiet` (default, header/typing), `ambient` (showcases como el
- * Paywall) o `none`. §3.4 lista los portadores legítimos de gradiente (el
- * fondo vivo, el logo y este glow) y el guard anti-gradiente allowlistea este
- * archivo. Decorativo puro: `aria-hidden` — el estado "pensando" lo anuncia el
+ * **Glow.** El glow ambiental es un gradiente radial del color del modo que
+ * se funde a transparente, así toma la superficie que tenga detrás (panel,
+ * card u hoja) sin dejar un disco de otro color. El nivel se regula con
+ * `glow`: `quiet` (default, typing y cards), `ambient` (showcases como el
+ * Paywall), `halo` (la cabecera de Hoy y de una conversación: una luz amplia y
+ * suave del modo activo detrás del diamante) o `none`. §2.5 lista los portadores
+ * legítimos de gradiente (el fondo vivo, el logo y el halo del diamante) y el
+ * guard anti-gradiente allowlistea este archivo. Decorativo puro: `aria-hidden` — el estado "pensando" lo anuncia el
  * contexto (p. ej. el indicador del chat), no el orbe.
  */
 
-type GlowLevel = "ambient" | "quiet" | "none";
+type GlowLevel = "halo" | "ambient" | "quiet" | "none";
 
-/** Receta del glow por nivel: `mix` = % de acento sobre `--color-bg`,
- *  `inset` = cuánto se derrama (fracción del tamaño), `stop` = corte radial. */
-const GLOW: Record<Exclude<GlowLevel, "none">, { mix: number; inset: number; stop: number }> = {
-  ambient: { mix: 34, inset: 0.2, stop: 70 },
-  quiet: { mix: 20, inset: 0.1, stop: 62 },
+/** Receta del glow por nivel: `mix` = cuánto acento hay en el centro (el
+ *  resto es transparente; el halo lo toma del token `--halo-mix`, que sube en
+ *  Noche), `inset` = cuánto se derrama (fracción del tamaño), `stop` =
+ *  dónde se apaga, en % del radio (`closest-side`: 100 es el borde, así el
+ *  fundido nunca se corta contra el contorno). */
+const GLOW: Record<Exclude<GlowLevel, "none">, { mix: string; inset: number; stop: number }> = {
+  halo: { mix: "var(--halo-mix)", inset: 0.7, stop: 100 },
+  ambient: { mix: "34%", inset: 0.2, stop: 70 },
+  quiet: { mix: "20%", inset: 0.1, stop: 62 },
 };
 
 type Props = {
@@ -51,7 +55,9 @@ export function YnaraOrb({
   glow = "quiet",
   className,
 }: Props) {
-  const accent = modeId ? MODE_BY_ID[modeId].tintVar : "var(--color-azul)";
+  // La marca del modo (no el tint): en Noche viene aclarada, así anillos,
+  // diamante y glow se siguen viendo sobre las superficies oscuras.
+  const accent = modeId ? MODE_BY_ID[modeId].markVar : "var(--color-azul)";
   const mix = (pct: number) => `color-mix(in srgb, ${accent} ${pct}%, transparent)`;
   const g = glow === "none" ? null : GLOW[glow];
 
@@ -66,13 +72,18 @@ export function YnaraOrb({
         { width: size, height: size, "--orb-beat": thinking ? "1500ms" : "4200ms" } as CSSProperties
       }
     >
-      {/* Glow ambiental contenido: blendea contra el fondo, se derrama poco. */}
+      {/* Glow: luz del modo que se funde a transparente detrás del diamante. */}
       {g ? (
         <div
-          className="absolute rounded-[var(--radius-pill)]"
+          // El halo se derrama sobre el título vecino: va detrás del contenido
+          // en flujo (`-z-10`), dentro del contexto `isolate` de la pantalla.
+          className={cn(
+            "pointer-events-none absolute rounded-[var(--radius-pill)]",
+            glow === "halo" && "-z-10",
+          )}
           style={{
             inset: -size * g.inset,
-            background: `radial-gradient(circle, color-mix(in srgb, ${accent} ${g.mix}%, var(--color-bg)) 0%, transparent ${g.stop}%)`,
+            background: `radial-gradient(closest-side, color-mix(in srgb, ${accent} ${g.mix}, transparent) 0%, transparent ${g.stop}%)`,
           }}
         />
       ) : null}
