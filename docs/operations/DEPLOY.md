@@ -11,7 +11,7 @@ procedimiento está en [Coolify](#coolify). Las secciones [Web (Vercel)](#web-ve
 Tunnel, que no está en uso.
 
 - **Web** → Coolify en el VPS, `https://yanarapp.mateogs.tech` (Next.js 16).
-- **Landing** → Coolify en el VPS, `https://ynara.mateogs.tech` (Next.js 16).
+- **Landing** → Coolify en el VPS, `https://ynara.mateogs.tech`, desde otro repositorio (ver [Coolify](#coolify)).
 - **Mobile** → Expo EAS Build (iOS + Android).
 - **Backend** → Coolify en el VPS, sin GPU, detrás de Traefik:
   `https://ynara-api.mateogs.tech`.
@@ -200,15 +200,11 @@ sus recursos, no se reinicia Coolify y no se publican puertos en el host
 | Dockerfile | `infra/docker/Dockerfile.web` |
 | Dominio | `https://yanarapp.mateogs.tech`, en el puerto 3000 |
 
-**Landing.** Recurso de tipo Dockerfile, sin variables:
+**Landing.** No sale de este repo: es el recurso `ynara-webmaster` del proyecto
+*my-first-project* de Coolify, desde la rama `master` de otro repositorio. Responde en
+`https://ynara.mateogs.tech`. `apps/landing` de este repo no se despliega.
 
-| Campo | Valor |
-|---|---|
-| Repositorio | El mismo, con la base `/` |
-| Dockerfile | `infra/docker/Dockerfile.landing` |
-| Dominio | `https://ynara.mateogs.tech`, en el puerto 3000 |
-
-Los tres recursos se despliegan desde la rama `main`. El backend va antes que la web:
+El backend y la web se despliegan desde la rama `main`. El backend va antes que la web:
 la web nueva le pide al backend campos que uno viejo no conoce.
 
 Al cargar un dominio, Coolify suma solo la variante `www.`. Esa variante no resuelve y
