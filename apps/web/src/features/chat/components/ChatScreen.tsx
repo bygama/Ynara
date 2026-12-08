@@ -33,6 +33,13 @@ const VOICE_NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
  */
 export const CONTINUE_TEXT = "Seguí desde donde quedaste.";
 
+/**
+ * Lo que muestra la pregunta de «Seguir» después de detener una respuesta. El
+ * pedido al modelo (`continueAfterStopText`, con las palabras citadas) viaja
+ * aparte, como `requestText`: no son palabras de la persona.
+ */
+export const CONTINUE_AFTER_STOP_LABEL = "Seguí";
+
 /** Cuántas palabras del final de una respuesta detenida marcan desde dónde seguir. */
 const STOP_ANCHOR_WORDS = 6;
 
@@ -346,10 +353,15 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
     const cut = (messages ?? []).findLast((m) => m.role === "assistant");
-    const text = cut?.status === "canceled" ? continueAfterStopText(cut.text) : CONTINUE_TEXT;
-    sendTurn(text, appendUserMessage(sessionId, text), {
-      mode: cut?.mode ?? session.mode,
-    });
+    const mode = cut?.mode ?? session.mode;
+    if (cut?.status !== "canceled") {
+      sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), { mode });
+      return;
+    }
+    // Detenida: la burbuja dice «Seguí»; el pedido, desde dónde.
+    const request = continueAfterStopText(cut.text);
+    const shown = CONTINUE_AFTER_STOP_LABEL;
+    sendTurn(request, appendUserMessage(sessionId, shown, request), { mode, shown });
   };
 
   /** «Citar»: el pasaje va al chip del campo y el foco, al campo. */

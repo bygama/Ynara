@@ -118,8 +118,9 @@ export type ChatUiMessage = {
   leftScreen?: true;
   /**
    * Lo que se le mandó al modelo, si no es lo que muestra la burbuja: una
-   * variante de «Repetir» («Más corta») suma una línea de instrucción que no
-   * son palabras de la persona. Reintentar manda esto. Se persiste.
+   * variante de «Repetir» («Más corta») suma una línea de instrucción, y
+   * «Seguir» después de detener manda desde dónde seguir: no son palabras de
+   * la persona. Reintentar manda esto. Se persiste.
    */
   requestText?: string;
   /**
