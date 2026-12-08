@@ -8,10 +8,12 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
 import type { ModeId } from "@/components/ui/modes";
+import { useOnline } from "@/hooks/useOnline";
 import { cn } from "@/lib/cn";
 import { readDraft } from "../drafts";
 import { quoteSummary, withQuote } from "../quote";
@@ -52,6 +54,8 @@ import { VoiceButton, voiceStatusText } from "./VoiceButton";
  *   conversación (`useComposerDraft`): vuelve al cambiar de conversación y al
  *   recargar; mandar o vaciar el campo lo borra. La cita no se guarda.
  * - ↑ con el campo vacío edita la última pregunta (`onEditLast`).
+ * - Sin conexión (`useOnline`), enviar se apaga y la línea de abajo dice por
+ *   qué; lo escrito queda en el campo (y en el borrador).
  */
 type Props = {
   onSend: (text: string) => void;
@@ -107,6 +111,9 @@ const AUTO_PLACEHOLDER = "¿Qué tenés en mente?";
 
 export const AI_NOTICE = "Ynara responde con IA y se puede equivocar.";
 
+/** Por qué enviar está apagado sin conexión. */
+export const OFFLINE_NOTICE = "Sin conexión. Lo que escribas queda acá.";
+
 export function ChatComposer({
   onSend,
   busy,
@@ -141,6 +148,9 @@ export function ChatComposer({
     if (ref.current) resize(ref.current);
   }, [resize]);
 
+  const online = useOnline();
+  const noticeId = useId();
+
   const handleChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     setText(e.target.value);
     draft.remember(e.target.value);
@@ -156,7 +166,7 @@ export function ChatComposer({
   // el chat descarte la toma. El pedido de permiso NO bloquea: si nadie lo
   // contesta, el texto tiene que seguir andando (ADR-029).
   const voiceBusy = isVoiceTakeBusy(voice?.state);
-  const canSend = trimmed.length > 0 && !tooLong && !busy && !voiceBusy;
+  const canSend = trimmed.length > 0 && !tooLong && !busy && !voiceBusy && online;
 
   const handleSend = () => {
     if (!canSend) return;
@@ -286,6 +296,7 @@ export function ChatComposer({
                 onClick={handleSend}
                 disabled={!canSend}
                 aria-label="Enviar"
+                aria-describedby={online ? undefined : noticeId}
                 className={cn(
                   DISC_BUTTON,
                   "disabled:cursor-not-allowed",
@@ -319,8 +330,12 @@ export function ChatComposer({
           </p>
         ) : null}
         {voiceStatus ? null : (
-          <p aria-live="polite" className="min-h-[1lh] truncate text-[var(--color-ink-soft)]">
-            {notice ?? (showNotice ? AI_NOTICE : null)}
+          <p
+            id={noticeId}
+            aria-live="polite"
+            className="min-h-[1lh] truncate text-[var(--color-ink-soft)]"
+          >
+            {notice ?? (online ? null : OFFLINE_NOTICE) ?? (showNotice ? AI_NOTICE : null)}
           </p>
         )}
       </div>

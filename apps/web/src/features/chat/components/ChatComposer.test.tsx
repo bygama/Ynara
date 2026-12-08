@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CHAT_TEXT_MAX_LENGTH } from "@ynara/shared-schemas";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readDraft, saveDraft } from "../drafts";
-import { AI_NOTICE, ChatComposer } from "./ChatComposer";
+import { AI_NOTICE, ChatComposer, OFFLINE_NOTICE } from "./ChatComposer";
 
 describe("ChatComposer", () => {
   it("Enter envía el texto trimmeado y limpia el textarea", async () => {
@@ -525,5 +525,62 @@ describe("ChatComposer — aviso breve", () => {
       />,
     );
     expect(screen.getByText("Respuesta copiada.")).toBeVisible();
+  });
+});
+
+describe("ChatComposer — sin conexión", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function goOffline(probe: () => Promise<unknown>) {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    vi.stubGlobal("fetch", vi.fn(probe));
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  it("sin red de verdad, enviar se apaga, dice por qué y lo escrito queda", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(<ChatComposer onSend={onSend} busy={false} mode="vida" draftKey="s1" />);
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), "hola");
+
+    goOffline(() => Promise.reject(new TypeError("Failed to fetch")));
+
+    const send = screen.getByRole("button", { name: "Enviar" });
+    await waitFor(() => expect(send).toBeDisabled());
+    expect(screen.getByText(OFFLINE_NOTICE)).toBeInTheDocument();
+    expect(send).toHaveAccessibleDescription(OFFLINE_NOTICE);
+    await user.keyboard("{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("hola");
+
+    // Vuelve la red: se puede mandar.
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(send).toBeEnabled();
+    expect(screen.queryByText(OFFLINE_NOTICE)).toBeNull();
+  });
+
+  it("si el navegador dice que no hay red pero el propio origen contesta, se puede mandar", async () => {
+    const user = userEvent.setup();
+    render(<ChatComposer onSend={vi.fn()} busy={false} mode="vida" />);
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), "hola");
+
+    const probe = vi.fn(async () => new Response(null, { status: 200 }));
+    goOffline(probe);
+
+    await waitFor(() => expect(probe).toHaveBeenCalled());
+    expect(probe).toHaveBeenCalledWith(
+      "/manifest.webmanifest",
+      expect.objectContaining({ method: "HEAD" }),
+    );
+    expect(screen.getByRole("button", { name: "Enviar" })).toBeEnabled();
+    expect(screen.queryByText(OFFLINE_NOTICE)).toBeNull();
   });
 });
