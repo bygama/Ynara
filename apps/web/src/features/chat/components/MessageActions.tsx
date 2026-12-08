@@ -149,6 +149,9 @@ export function describeAction(action: Action): Said | null {
     }
     case "reminder.update": {
       if (failed) return { text: "No se pudo cambiar el recordatorio.", failed };
+      if (result.changed === false) {
+        return { text: sentence("Ya estaba así", quote(result.text)), failed };
+      }
       return {
         text: sentence("Recordatorio cambiado", quote(result.text), when(result.remind_at)),
         failed,
