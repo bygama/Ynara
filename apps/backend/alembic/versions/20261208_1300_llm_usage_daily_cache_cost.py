@@ -40,6 +40,10 @@ _COLUMNS = ("cache_read_tokens", "cache_write_tokens", "cost_micros")
 
 
 def upgrade() -> None:
+    # El ALTER toma un lock exclusivo de la tabla: si espera a una transacción larga, los
+    # turnos del chat (que suman su uso acá) se encolan detrás. Mejor que el deploy falle
+    # a los 5 s y se reintente.
+    op.execute("SET LOCAL lock_timeout = '5s'")
     for column in _COLUMNS:
         op.add_column(
             _TABLE,
