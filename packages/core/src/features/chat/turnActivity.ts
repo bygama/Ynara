@@ -169,17 +169,22 @@ function recordOf(tool: string): StepRecord {
   return Object.hasOwn(STEP_RECORDS, tool) ? (STEP_RECORDS[tool] ?? UNKNOWN_STEP) : UNKNOWN_STEP;
 }
 
-/** La fila de un paso en el registro desplegado. */
+/**
+ * La fila de un paso en el registro desplegado. Uno que no llegó a terminar
+ * (el turno se cortó con la tool corriendo) no se da por hecho.
+ */
 export function stepRow(step: TurnStep): string {
   const record = recordOf(step.tool);
-  return step.status === "error" ? record.failed : record.row;
+  if (step.status === "error") return record.failed;
+  return step.status === "running" ? `${record.row}, sin confirmar` : record.row;
 }
 
 /**
  * Lo que cambió el turno, para la línea del registro: «Agendó 2», «1
- * falló». Los pasos que terminaron bien suman por su `sum`, en el orden en
- * que corrieron; los que solo miran no suman, y los que fallaron se cuentan
- * al final.
+ * falló». Solo suman los pasos que terminaron bien (`done`), por su `sum`, en
+ * el orden en que corrieron; los que solo miran no suman, los que seguían
+ * corriendo (el turno se cortó) tampoco, y los que fallaron se cuentan al
+ * final.
  */
 export function stepsSummary(steps: readonly TurnStep[]): string[] {
   const counts = new Map<string, number>();
@@ -189,6 +194,7 @@ export function stepsSummary(steps: readonly TurnStep[]): string[] {
       failed += 1;
       continue;
     }
+    if (step.status !== "done") continue;
     const record = recordOf(step.tool);
     if (record.sum === "") continue;
     counts.set(record.sum, (counts.get(record.sum) ?? 0) + 1);
