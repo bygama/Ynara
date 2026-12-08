@@ -13,7 +13,9 @@ import type { ModeId } from "@/components/ui/modes";
  * `auto`: las conversaciones nuevas arrancan en «Automático» (ADR-035). Es el
  * default; elegir un modo lo apaga y elegir «Automático» lo vuelve a prender.
  * Solo cuenta si el backend lo ofrece (`useNewChatMode`). `mode` sigue tiñendo
- * la app mientras tanto.
+ * la app mientras tanto. A propósito, quien ya había elegido un modo antes de
+ * esto también arranca en «Automático» (decisión del dueño del producto: los
+ * modos son automáticos); elegir un modo de nuevo lo apaga.
  */
 type ActiveModeState = { mode: ModeId | null; auto: boolean };
 type ActiveModeActions = {
