@@ -1,8 +1,13 @@
 "use client";
 
-import { chatErrorCopy } from "@ynara/shared-schemas";
+import { CHAT_DAILY_LIMIT_CODE, chatDailyLimitCopy, chatErrorCopy } from "@ynara/shared-schemas";
 import { cn } from "@/lib/cn";
-import { retryWaitText, useRetryCountdown } from "../useRetryCountdown";
+import {
+  clockTime,
+  LONG_WAIT_SECONDS,
+  retryWaitText,
+  useRetryCountdown,
+} from "../useRetryCountdown";
 import { TEXT_ACTION } from "./textAction";
 
 type Props = {
@@ -14,7 +19,20 @@ type Props = {
   onRetry?: (() => void) | undefined;
   /** Hay una toma de voz en curso: reintentar ahora la haría perder. */
   retryDisabled?: boolean;
+  /** El nombre del botón; por defecto «Reintentar». */
+  retryLabel?: string;
 };
+
+/** Lo que dice la línea: el copy del código y, en una espera larga, a qué hora. */
+function failureText(errorCode: string | undefined, retryAt: number | undefined, long: boolean) {
+  if (errorCode === CHAT_DAILY_LIMIT_CODE) {
+    return chatDailyLimitCopy(retryAt === undefined ? null : clockTime(retryAt));
+  }
+  const copy = chatErrorCopy(errorCode);
+  return long && retryAt !== undefined
+    ? `${copy} Probá de nuevo a las ${clockTime(retryAt)}.`
+    : copy;
+}
 
 /**
  * El final de un turno que falló, en el lugar de la respuesta: una línea en
@@ -24,19 +42,28 @@ type Props = {
  *
  * Con un 429 que dijo cuánto esperar, «Reintentar (12 s)» cuenta hacia atrás,
  * apagado, y se prende en cero. Las cifras son tabulares: el botón no baila
- * mientras cuenta.
+ * mientras cuenta. Una espera de más de 5 minutos (el tope diario, hasta la
+ * medianoche) no cuenta: la línea dice a qué hora se puede seguir, en la zona
+ * del dispositivo, y el botón aparece recién en los últimos 5 minutos.
  */
-export function TurnFailure({ errorCode, retryAt, onRetry, retryDisabled = false }: Props) {
+export function TurnFailure({
+  errorCode,
+  retryAt,
+  onRetry,
+  retryDisabled = false,
+  retryLabel = "Reintentar",
+}: Props) {
   const wait = useRetryCountdown(retryAt);
+  const long = wait > LONG_WAIT_SECONDS;
   return (
     <div
       data-testid="turn-failure"
       className="-ml-2 flex min-h-11 min-w-0 flex-wrap items-center [@media(pointer:fine)]:min-h-8"
     >
       <p className="min-w-0 px-2 text-body-sm text-[var(--color-ink-soft)]">
-        {chatErrorCopy(errorCode)}
+        {failureText(errorCode, retryAt, long)}
       </p>
-      {onRetry ? (
+      {onRetry && !long ? (
         <button
           type="button"
           onClick={onRetry}
@@ -46,7 +73,7 @@ export function TurnFailure({ errorCode, retryAt, onRetry, retryDisabled = false
             "tabular-nums text-[var(--color-accent-text)] hover:text-[var(--color-accent-text)]",
           )}
         >
-          {wait > 0 ? `Reintentar (${retryWaitText(wait)})` : "Reintentar"}
+          {wait > 0 ? `${retryLabel} (${retryWaitText(wait)})` : retryLabel}
         </button>
       ) : null}
     </div>
