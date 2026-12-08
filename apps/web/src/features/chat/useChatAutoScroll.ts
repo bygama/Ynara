@@ -7,6 +7,29 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
 export const NEAR_BOTTOM_THRESHOLD = 96;
 
 /**
+ * Cuánto hay que subir para que aparezca «Ir al final»: un desliz chico no lo
+ * hace aparecer y desaparecer.
+ */
+export const JUMP_BUTTON_THRESHOLD = 160;
+
+/** El alto del fundido del hilo bajo el campo de escritura (24 px). */
+export const THREAD_FADE_PX = 24;
+
+/** Cuánto contenido queda debajo de lo visible, en px (0 o más). */
+function gapBelow(el: HTMLElement): number {
+  return Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
+}
+
+/**
+ * El fundido del borde de abajo del hilo: `--thread-under` va de 0 (nada
+ * debajo, el texto llega nítido al campo) a 1 (hay contenido debajo, se funde
+ * en 24 px). Se escribe directo en el estilo desde el scroll, sin re-render.
+ */
+function paintFade(el: HTMLElement) {
+  el.style.setProperty("--thread-under", String(Math.min(1, gapBelow(el) / THREAD_FADE_PX)));
+}
+
+/**
  * True si el scroller está a `threshold` px o menos del fondo. Pura y sin DOM
  * a propósito: el cálculo de "¿sigue cerca del fondo?" es la lógica de riesgo
  * del auto-scroll y jsdom no tiene layout, así que se testea acá en aislamiento.
@@ -22,7 +45,7 @@ export function isNearBottom(
 }
 
 export type UseChatAutoScroll = {
-  /** Mostrar el botón "ir al final" (el usuario se despegó del fondo). */
+  /** Mostrar el botón "ir al final" (el usuario subió más de 160 px). */
   showJumpButton: boolean;
   /** Volver al fondo (instantáneo bajo reduced-motion, smooth si no). */
   jumpToBottom: () => void;
@@ -33,8 +56,11 @@ export type UseChatAutoScroll = {
  *
  *  - Mientras estás pegado al fondo, el contenido nuevo (mensaje nuevo o el
  *    texto que crece token a token en el stream) te mantiene pegado al fondo.
- *  - Si scrolleás para arriba, NO te arrastra: pausa el pin y expone
- *    `showJumpButton`. Tocando el botón (o volviendo al fondo a mano) se reanuda.
+ *  - Si scrolleás para arriba, NO te arrastra: pausa el pin y, pasados
+ *    160 px, expone `showJumpButton`. Tocando el botón (o volviendo al fondo a
+ *    mano) se reanuda.
+ *  - El borde de abajo del hilo se funde solo cuando hay contenido debajo
+ *    (`--thread-under`, ver `paintFade`).
  *
  * Scrollea NATIVO sobre el scroller propio del chat (marcado `data-lenis-prevent`):
  * Lenis maneja el `<main>` del shell, que en la vista de chat está inerte, así
@@ -83,10 +109,11 @@ export function useChatAutoScroll(
     let raf = 0;
     const onScroll = () => {
       stuckRef.current = isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+      paintFade(el);
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        setShowJumpButton(!stuckRef.current);
+        setShowJumpButton(gapBelow(el) > JUMP_BUTTON_THRESHOLD);
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -108,6 +135,7 @@ export function useChatAutoScroll(
     if (!mounted || !el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (stuckRef.current) el.scrollTop = el.scrollHeight;
+      paintFade(el);
     });
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
@@ -147,8 +175,9 @@ export function useChatAutoScroll(
       el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
       setShowJumpButton(false);
     } else {
-      setShowJumpButton(true);
+      setShowJumpButton(gapBelow(el) > JUMP_BUTTON_THRESHOLD);
     }
+    paintFade(el);
     // react-doctor-disable-next-line react-doctor/exhaustive-deps
   }, [growthKey]);
 

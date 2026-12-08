@@ -732,6 +732,14 @@ html.motion-off .lift::after {
   inherits: false;
 }
 
+/* El hilo del chat es una región scrolleable a todo el alto: su anillo va
+   por dentro, porque por fuera lo corta el shell. */
+[data-thread]:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--color-accent-text),
+    inset 0 0 0 4px var(--color-bg);
+}
+
 :focus-visible {
   outline: 2px solid transparent;
   outline-offset: 2px;

@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { chatPausedCopy } from "@ynara/shared-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatUiMessage } from "../store";
@@ -30,6 +31,18 @@ afterEach(() => {
 });
 
 describe("MessageList — a11y del streaming (PR #9)", () => {
+  it("el hilo se alcanza con el teclado: es una región con nombre y entra en el Tab", async () => {
+    const userKeys = userEvent.setup();
+    const messages = [user, msg({ id: "a", role: "assistant", status: "done", text: "lista" })];
+    render(<MessageList messages={messages} mode="vida" onRetry={noop} />);
+
+    const thread = screen.getByRole("region", { name: "Conversación" });
+    expect(thread).toHaveAttribute("tabindex", "0");
+    expect(thread).not.toHaveAttribute("aria-live");
+    await userKeys.tab();
+    expect(thread).toHaveFocus();
+  });
+
   it("el scroller NO tiene aria-live; la región dedicada sí, con aria-atomic", () => {
     const messages = [
       user,
