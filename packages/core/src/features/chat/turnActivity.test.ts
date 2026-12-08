@@ -169,7 +169,7 @@ describe("el registro del turno", () => {
         { tool: "calendar.create_event", status: "done" },
         { tool: "memory.add", status: "error" },
       ]),
-    ).toEqual(["Miró tu agenda", "Agendó 2", "1 falló"]);
+    ).toEqual(["Agendó 2", "1 falló"]);
     expect(stepRow({ tool: "memory.add", status: "error" })).toBe("No pudo guardar el recuerdo");
     expect(stepRow({ tool: "otra.cosa", status: "done" })).toBe("Hizo un paso");
     expect(stepsSummary([{ tool: "otra.cosa", status: "done" }])).toEqual([]);

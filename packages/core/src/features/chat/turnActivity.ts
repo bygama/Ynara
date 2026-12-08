@@ -69,116 +69,100 @@ export type TurnStep = { tool: string; status: "running" | "done" | "error" };
  * Cómo se cuenta cada tool en el registro del turno, en pasado:
  * - `row`: la fila que la despliega («Agendó un evento»);
  * - `failed`: la fila si falló («No pudo agendar»);
- * - `sum` y `counted`: cómo suma en la línea («Agendó 2»; «Miró tu agenda» no
- *   se cuenta). Dos tools con la misma `sum` se suman juntas.
+ * - `sum`: cómo suma en la línea («Agendó 2»). Dos tools con la misma `sum`
+ *   se suman juntas; las que solo miran («Miró tu agenda») no suman (`""`): la
+ *   línea dice lo que cambió y la fila desplegada, todo.
  */
-type StepRecord = { row: string; failed: string; sum: string; counted: boolean };
+type StepRecord = { row: string; failed: string; sum: string };
 
 const STEP_RECORDS: Readonly<Record<string, StepRecord>> = {
   "calendar.create_event": {
     row: "Agendó un evento",
     failed: "No pudo agendar",
     sum: "Agendó",
-    counted: true,
   },
   "calendar.list_events": {
     row: "Miró tu agenda",
     failed: "No pudo mirar tu agenda",
-    sum: "Miró tu agenda",
-    counted: false,
+    sum: "",
   },
   "calendar.update_event": {
     row: "Cambió un evento",
     failed: "No pudo cambiar el evento",
     sum: "Cambió",
-    counted: true,
   },
   "calendar.delete_event": {
     row: "Borró un evento",
     failed: "No pudo borrar el evento",
     sum: "Borró",
-    counted: true,
   },
   "task.create_task": {
     row: "Anotó una tarea",
     failed: "No pudo anotar",
     sum: "Anotó",
-    counted: true,
   },
   "task.list_tasks": {
     row: "Miró tus pendientes",
     failed: "No pudo mirar tus pendientes",
-    sum: "Miró tus pendientes",
-    counted: false,
+    sum: "",
   },
   "task.complete_task": {
     row: "Tachó una tarea",
     failed: "No pudo tachar la tarea",
     sum: "Tachó",
-    counted: true,
   },
   "reminder.set": {
     row: "Programó un recordatorio",
     failed: "No pudo programar el recordatorio",
     sum: "Programó",
-    counted: true,
   },
   "reminder.list": {
     row: "Miró tus recordatorios",
     failed: "No pudo mirar tus recordatorios",
-    sum: "Miró tus recordatorios",
-    counted: false,
+    sum: "",
   },
   "reminder.update": {
     row: "Cambió un recordatorio",
     failed: "No pudo cambiar el recordatorio",
     sum: "Cambió",
-    counted: true,
   },
   "reminder.cancel": {
     row: "Canceló un recordatorio",
     failed: "No pudo cancelar el recordatorio",
     sum: "Canceló",
-    counted: true,
   },
   "memory.add": {
     row: "Guardó un recuerdo",
     failed: "No pudo guardar el recuerdo",
     sum: "Guardó",
-    counted: true,
   },
   "memory.update": {
     row: "Actualizó un recuerdo",
     failed: "No pudo actualizar el recuerdo",
     sum: "Guardó",
-    counted: true,
   },
   "memory.search": {
     row: "Buscó en tu memoria",
     failed: "No pudo buscar en tu memoria",
-    sum: "Recordó",
-    counted: false,
+    sum: "",
   },
   "memory.delete": {
     row: "Olvidó un recuerdo",
     failed: "No pudo olvidar el recuerdo",
     sum: "Olvidó",
-    counted: true,
   },
   "mode.switch": {
     row: "Cambió de modo",
     failed: "No pudo cambiar de modo",
-    sum: "Cambió de modo",
-    counted: false,
+    sum: "",
   },
 };
 
-/** Una tool que no está en el catálogo: cuenta como un paso, sin sumar a la línea. */
+/** Una tool que no está en el catálogo: es un paso, sin sumar a la línea. */
 const UNKNOWN_STEP: StepRecord = {
   row: "Hizo un paso",
   failed: "No pudo hacer un paso",
   sum: "",
-  counted: false,
 };
 
 function recordOf(tool: string): StepRecord {
@@ -192,12 +176,13 @@ export function stepRow(step: TurnStep): string {
 }
 
 /**
- * Lo que hizo el turno, para la línea del registro: «Agendó 2», «Miró tu
- * agenda», «1 falló». Los pasos que terminaron bien suman por su `sum`, en el
- * orden en que corrieron; los que fallaron se cuentan al final.
+ * Lo que cambió el turno, para la línea del registro: «Agendó 2», «1
+ * falló». Los pasos que terminaron bien suman por su `sum`, en el orden en
+ * que corrieron; los que solo miran no suman, y los que fallaron se cuentan
+ * al final.
  */
 export function stepsSummary(steps: readonly TurnStep[]): string[] {
-  const counts = new Map<string, { n: number; counted: boolean }>();
+  const counts = new Map<string, number>();
   let failed = 0;
   for (const step of steps) {
     if (step.status === "error") {
@@ -206,11 +191,9 @@ export function stepsSummary(steps: readonly TurnStep[]): string[] {
     }
     const record = recordOf(step.tool);
     if (record.sum === "") continue;
-    const entry = counts.get(record.sum) ?? { n: 0, counted: record.counted };
-    entry.n += 1;
-    counts.set(record.sum, entry);
+    counts.set(record.sum, (counts.get(record.sum) ?? 0) + 1);
   }
-  const parts = [...counts].map(([sum, { n, counted }]) => (counted ? `${sum} ${n}` : sum));
+  const parts = [...counts].map(([sum, n]) => `${sum} ${n}`);
   if (failed > 0) parts.push(failed === 1 ? "1 falló" : `${failed} fallaron`);
   return parts;
 }
