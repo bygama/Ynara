@@ -176,7 +176,7 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
     expect(darkBlock).toMatch(/--color-ink-soft\s*:\s*rgb\(\s*243\s+240\s+234\s*\/\s*0\.72\s*\)/);
   });
 
-  it("el overlay de Noche es la noche profunda de DESIGN.md §3.7", () => {
+  it("el overlay de Noche es la noche profunda de DESIGN.md §2.6", () => {
     expect(darkBlock).toMatch(/--color-overlay\s*:\s*rgb\(\s*15\s+19\s+30\s*\/\s*0?\.55\s*\)/);
   });
 

@@ -169,7 +169,7 @@ html.theme-dark {
      sobre bg, 5.94:1 sobre canvas. Espeja el fix de apps/web. */
   --color-error: #ff8585;
   --color-error-soft: rgb(255 133 133 / 0.15);
-  /* Overlay (DESIGN.md §3.7): la noche profunda con más alpha; el azul-noche del
+  /* Overlay (DESIGN.md §2.6): la noche profunda con más alpha; el azul-noche del
      claro no separa el backdrop de las superficies oscuras. Espeja apps/web. */
   --color-overlay: rgb(15 19 30 / 0.55);
   --color-selected-ring: var(--color-celeste);

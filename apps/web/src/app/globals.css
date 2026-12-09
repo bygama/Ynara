@@ -610,7 +610,7 @@ html.theme-dark {
   --color-error-soft: rgb(255 143 143 / 0.15);
   --color-on-error: #242c3f;
 
-  /* Overlay (§3.7): el azul-noche del claro casi no se distingue sobre las
+  /* Overlay (§2.6): el azul-noche del claro casi no se distingue sobre las
      superficies de Noche. Se oscurece a la noche profunda con más alpha para
      que el backdrop de un sheet o diálogo separe del contenido de atrás. */
   --color-overlay: rgb(15 19 30 / 0.55);
