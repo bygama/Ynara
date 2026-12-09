@@ -59,6 +59,29 @@ describe("useTurnPace", () => {
     expect(result.current.shown).toBe("uno dos tres".length);
   });
 
+  it.each([
+    ["pasa por vacío", true],
+    ["llega de una (React junta el retiro y el texto nuevo)", false],
+  ])("el texto retirado antes de una tool no adelanta el nuevo (%s)", (_label, throughEmpty) => {
+    const note = "No dijo hora, así que va a las nueve de la mañana.";
+    const answer = "Listo, te la dejé a las 9, avisame si va a otra hora.";
+    const { result, rerender } = renderHook(({ text }) => useTurnPace(text, false), {
+      initialProps: { text: "" },
+    });
+    rerender({ text: note });
+    advance(TURN_PACE.maxBehind * 1000 + 300);
+    expect(result.current.shown).toBe(note.length);
+    if (throughEmpty) rerender({ text: "" });
+    rerender({ text: answer });
+    // Arranca de cero: ni de golpe ni cortado a mitad de palabra.
+    expect(result.current.shown).toBe(0);
+    advance(40);
+    expect(result.current.shown).toBeGreaterThan(0);
+    expect(result.current.shown).toBeLessThan(answer.length);
+    advance(TURN_PACE.maxBehind * 1000);
+    expect(result.current.shown).toBe(answer.length);
+  });
+
   it("flush (cancelada o error) muestra todo de una", () => {
     const { result, rerender } = renderHook(({ text, flush }) => useTurnPace(text, flush), {
       initialProps: { text: "", flush: false },

@@ -253,6 +253,7 @@ export function useChatStream(sessionId: string): UseChatStream {
               discardStreamText(sessionId, assistantId);
               textLength = 0;
               lastDelta = "";
+              lastCallStart = 0;
             } else if (event.type === "done") {
               // Adoptamos el `session_id` REAL que el backend resolvió/creó: en el
               // primer turno mandamos `null` y el backend devuelve acá el id de la
