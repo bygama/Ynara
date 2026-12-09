@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CONTINUE_AFTER_MAX_LENGTH } from "@ynara/shared-schemas";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useActiveModeStore } from "@/stores/mode";
 import { useAutoModeStore } from "../autoMode";
@@ -8,7 +9,7 @@ import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
 import { TURN_PACE } from "../useTurnPace";
 import type { UseVoice, VoiceState } from "../useVoice";
-import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE, continueAfterStopText } from "./ChatScreen";
+import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE, continueAfterStopAnchor } from "./ChatScreen";
 
 /**
  * El cableado de la voz en la pantalla de chat: qué pasa con una toma cuando
@@ -308,7 +309,7 @@ describe("ChatScreen — acciones del turno", () => {
     );
   });
 
-  it("«Más corta» pregunta lo mismo con una instrucción que no aparece como palabras de la persona", async () => {
+  it("«Más corta» pregunta lo mismo y manda la instrucción aparte, no como palabras de la persona", async () => {
     const user = userEvent.setup();
     const { q1 } = seed();
     render(<ChatScreen sessionId={sessionId} />);
@@ -323,11 +324,7 @@ describe("ChatScreen — acciones del turno", () => {
     // El pie de la respuesta se fue con ella: el foco va al campo, no al <body>.
     await waitFor(() => expect(screen.getByLabelText("Escribí tu mensaje")).toHaveFocus());
     expect(streamMock.send).toHaveBeenCalledWith(
-      {
-        text: "¿qué hago hoy?\n\nRespondé más corto: lo esencial, en pocas líneas.",
-        mode: "vida",
-        session_id: null,
-      },
+      { text: "¿qué hago hoy?", mode: "vida", session_id: null, instruction: "shorter" },
       q1,
     );
 
@@ -335,7 +332,7 @@ describe("ChatScreen — acciones del turno", () => {
     act(() => useChatStore.getState().setMessageStatus(sessionId, q1, "error"));
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(streamMock.send).toHaveBeenLastCalledWith(
-      expect.objectContaining({ text: expect.stringContaining("Respondé más corto") }),
+      { text: "¿qué hago hoy?", mode: "vida", session_id: null, instruction: "shorter" },
       q1,
     );
   });
@@ -378,12 +375,15 @@ describe("ChatScreen — acciones del turno", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
 
-    const sent = "Seguí desde «y después, con calma, el mail».";
-    // La burbuja no muestra el pedido como palabras de la persona.
+    // La burbuja y el texto dicen «Seguí»; desde dónde va aparte.
     expect(texts().at(-1)).toBe("Seguí");
-    expect(screen.queryByText(/Seguí desde/)).toBeNull();
     expect(streamMock.send).toHaveBeenCalledWith(
-      expect.objectContaining({ text: sent, mode: "vida" }),
+      expect.objectContaining({
+        text: "Seguí",
+        mode: "vida",
+        instruction: "continue",
+        continue_after: "y después, con calma, el mail",
+      }),
       expect.any(String),
     );
   });
@@ -561,17 +561,25 @@ describe("ChatScreen — detener y reintentar", () => {
   });
 });
 
-describe("continueAfterStopText", () => {
+describe("continueAfterStopAnchor", () => {
   it("toma las últimas seis palabras, sin el signo final", () => {
-    expect(continueAfterStopText("Uno dos tres cuatro cinco seis siete.")).toBe(
-      "Seguí desde «dos tres cuatro cinco seis siete».",
+    expect(continueAfterStopAnchor("Uno dos tres cuatro cinco seis siete.")).toBe(
+      "dos tres cuatro cinco seis siete",
     );
   });
 
   it("cita las palabras sin el markdown", () => {
     expect(
-      continueAfterStopText("## Plan\n- Llamá a **Carla** y mirá [la agenda](https://x.y) `hoy`."),
-    ).toBe("Seguí desde «Carla y mirá la agenda hoy».");
+      continueAfterStopAnchor(
+        "## Plan\n- Llamá a **Carla** y mirá [la agenda](https://x.y) `hoy`.",
+      ),
+    ).toBe("Carla y mirá la agenda hoy");
+  });
+
+  it("no pasa del tope del backend", () => {
+    const anchor = continueAfterStopAnchor(`fin ${"a".repeat(CONTINUE_AFTER_MAX_LENGTH + 50)}`);
+    expect(anchor.length).toBeLessThanOrEqual(CONTINUE_AFTER_MAX_LENGTH);
+    expect(anchor).not.toBe("");
   });
 });
 
@@ -891,9 +899,11 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
 
     expect(streamMock.send).toHaveBeenLastCalledWith(
       {
-        text: continueAfterStopText("Una derivada mide cuánto cambia algo"),
+        text: "Seguí",
         mode: "auto",
         session_id: "b-estudio",
+        instruction: "continue",
+        continue_after: "Una derivada mide cuánto cambia algo",
       },
       expect.any(String),
     );
@@ -1019,6 +1029,30 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mandar" }));
     expect(streamMock.send).toHaveBeenLastCalledWith(
       { text: "hoy estoy mejor", mode: "auto", session_id: "b-bienestar" },
+      expect.any(String),
+    );
+  });
+
+  it("una variante rechazada (409) vuelve como mensaje nuevo y se manda con su instrucción", async () => {
+    const user = userEvent.setup();
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto("bienestar");
+    streamMock.send = vi.fn(async (_body, userMessageId: string): Promise<ChatStreamOutcome> => {
+      const store = useChatStore.getState();
+      const assistantId = store.startAssistantStream(id, userMessageId);
+      store.failAssistantStream(id, assistantId, "session_ended");
+      return { started: true, finishReason: null };
+    });
+    render(<ChatScreen sessionId={id} />);
+
+    await user.click(screen.getByRole("button", { name: "Repetir de otra forma" }));
+    await user.click(screen.getByRole("menuitem", { name: "Más detallada" }));
+    await waitFor(() => expect(threadOf(id).at(-1)).toBe("hoy no puedo más"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Mandar" })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Mandar" }));
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      { text: "hoy no puedo más", mode: "auto", session_id: "b-bienestar", instruction: "longer" },
       expect.any(String),
     );
   });

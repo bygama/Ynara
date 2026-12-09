@@ -1,7 +1,12 @@
 "use client";
 
-import { chatTurnTarget, displayMode } from "@ynara/core/features/chat";
-import { AUTO_MODE, chatResendRejected, type Mode } from "@ynara/shared-schemas";
+import { type ChatTurnInstruction, chatTurnTarget, displayMode } from "@ynara/core/features/chat";
+import {
+  AUTO_MODE,
+  CONTINUE_AFTER_MAX_LENGTH,
+  chatResendRejected,
+  type Mode,
+} from "@ynara/shared-schemas";
 import { useEffect, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
@@ -10,7 +15,7 @@ import { VoiceError } from "@/lib/voice";
 import { useAutoModeEnabled, useNewChatMode } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { withQuote } from "../quote";
-import { type RepeatVariant, variantRequest } from "../repeatVariants";
+import type { RepeatVariant } from "../repeatVariants";
 import { spokenReply } from "../spokenReply";
 import { type ChatUiMessage, useChatStore } from "../store";
 import { resendPlan } from "../turnsToDrop";
@@ -34,9 +39,9 @@ const VOICE_NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
 export const CONTINUE_TEXT = "Seguí desde donde quedaste.";
 
 /**
- * Lo que muestra la pregunta de «Seguir» después de detener una respuesta. El
- * pedido al modelo (`continueAfterStopText`, con las palabras citadas) viaja
- * aparte, como `requestText`: no son palabras de la persona.
+ * Lo que dice la pregunta de «Seguir» después de detener una respuesta. Desde
+ * dónde seguir (`continueAfterStopAnchor`) viaja aparte, en la instrucción
+ * `"continue"`: no son palabras de la persona.
  */
 export const CONTINUE_AFTER_STOP_LABEL = "Seguí";
 
@@ -44,13 +49,12 @@ export const CONTINUE_AFTER_STOP_LABEL = "Seguí";
 const STOP_ANCHOR_WORDS = 6;
 
 /**
- * Lo que se manda al apretar «Seguir» en una respuesta que la persona detuvo.
- * El backend termina y guarda la respuesta entera aunque se detenga
- * (`_chat_stream.py`, decisión 3): «desde donde quedaste» seguiría desde un
- * final que la persona no leyó. Por eso dice hasta dónde llegó, con sus
- * últimas palabras.
+ * Hasta dónde leyó la persona una respuesta que detuvo: sus últimas palabras,
+ * el `continue_after` de «Seguir». El backend termina y guarda la respuesta
+ * entera aunque se detenga (`_chat_stream.py`, decisión 3): «desde donde
+ * quedaste» seguiría desde un final que la persona no leyó.
  */
-export function continueAfterStopText(partial: string): string {
+export function continueAfterStopAnchor(partial: string): string {
   // Las palabras como se leen: sin la sintaxis del markdown (un enlace queda
   // en su texto, una viñeta o un título no cuentan como palabra) ni comillas
   // que se anidarían con las de la cita.
@@ -63,9 +67,13 @@ export function continueAfterStopText(partial: string): string {
     .split(/\s+/)
     .filter((word) => /[\p{L}\p{N}]/u.test(word))
     .slice(-STOP_ANCHOR_WORDS);
-  // Sin el signo final: «… café.».» se lee mal.
-  const anchor = words.join(" ").replace(/[.,;:…]+$/, "");
-  return `Seguí desde «${anchor}».`;
+  // Sin el signo final: «… café.».» se lee mal. Dentro del tope del backend,
+  // quedándose con el final.
+  return words
+    .join(" ")
+    .replace(/[.,;:…]+$/, "")
+    .slice(-CONTINUE_AFTER_MAX_LENGTH)
+    .trim();
 }
 
 /** El campo de escritura, al que llevan «/», «Citar» y cancelar una edición. */
@@ -249,8 +257,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * (409 `session_ended`: la sesión ya cerró; 409 `turn_not_replaceable`: ese
    * intercambio no se puede cambiar), vuelve entero y la pregunta queda al
    * final para mandarla como mensaje nuevo, sin abrir otra sesión a escondidas.
-   * `shown`: lo que muestra la burbuja, si `text` (lo que va al modelo) suma
-   * una instrucción que no se ve (una variante de «Repetir»).
+   * `instruction`: la del botón que lo manda (una variante de «Repetir»,
+   * «Seguir» después de detener), aparte de `text`.
    */
   const sendTurn = (
     text: string,
@@ -261,7 +269,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       drop?: number;
       replaceStopped?: boolean;
       previous?: ChatUiMessage[];
-      shown?: string;
+      instruction?: ChatTurnInstruction;
     } = {},
   ) => {
     const target = turnTarget(opts.mode, opts.pinned);
@@ -271,6 +279,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       ...target,
       ...(drop > 0 ? { drop_last_turns: drop } : {}),
       ...(opts.replaceStopped ? { replace_stopped: true } : {}),
+      ...opts.instruction,
     };
     void stream.send(req, messageId).then((outcome) => {
       if (!outcome.started) {
@@ -282,12 +291,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
         .messages[sessionId]?.find((m) => m.id === messageId);
       const code = sentMessage?.errorCode;
       if (opts.previous && code !== undefined && chatResendRejected(code)) {
-        // Lo que se ve vuelve como mensaje nuevo; lo que se pidió, aparte.
-        if (opts.shown === undefined) {
-          undoRewind(sessionId, opts.previous, text, code);
-        } else {
-          undoRewind(sessionId, opts.previous, opts.shown, code, text);
-        }
+        // Vuelve como mensaje nuevo, con su instrucción.
+        undoRewind(sessionId, opts.previous, text, code, opts.instruction);
       }
     });
   };
@@ -320,8 +325,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * mal: la pregunta editada sale como mensaje nuevo, al final, y el hilo
    * queda como estaba.
    *
-   * `variant`: «Más corta» o «Más detallada». La burbuja sigue diciendo la
-   * pregunta; al modelo le llega con una línea de instrucción aparte.
+   * `variant`: «Más corta» o «Más detallada». La burbuja y el pedido siguen
+   * diciendo la pregunta; la variante viaja aparte, como `instruction`.
    */
   const resendFrom = (messageId: string, text?: string, variant?: RepeatVariant) => {
     if (stream.isStreaming || voiceBusy) return;
@@ -329,28 +334,24 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     const list = messages ?? [];
     const backendId = getBackendSessionId(sessionId);
     const plan = resendPlan(list, messageId, backendId);
+    const instruction = variant ? { instruction: variant } : undefined;
     if (plan.kind === "append") {
       const question = text ?? list.find((m) => m.id === messageId)?.text;
       if (!question) return;
-      const request = variant ? variantRequest(question, variant) : undefined;
-      sendTurn(request ?? question, appendUserMessage(sessionId, question, request), {
-        ...(request !== undefined ? { shown: question } : {}),
-      });
+      sendTurn(question, appendUserMessage(sessionId, question, instruction), { instruction });
       return;
     }
     const mode = plan.mode ?? session.mode;
     // Olvidar solo en la sesión que tiene esos turnos: si el turno sale sin
     // `session_id` (otro modo que el de la sesión), no hay nada que olvidar ahí.
     const sameSession = backendId !== null && turnTarget(mode).session_id === backendId;
-    const shown = text ?? list.find((m) => m.id === messageId)?.text;
-    const request = variant && shown !== undefined ? variantRequest(shown, variant) : undefined;
-    const sent = rewindToUserMessage(sessionId, messageId, text, request);
+    const sent = rewindToUserMessage(sessionId, messageId, text, instruction);
     if (sent !== null) {
-      sendTurn(request ?? sent, messageId, {
+      sendTurn(sent, messageId, {
         mode,
         drop: sameSession ? plan.drop : 0,
         previous: list,
-        ...(request !== undefined ? { shown: sent } : {}),
+        instruction,
       });
     }
   };
@@ -391,14 +392,20 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // otro modo. Fijar el de la conversación daría 409 contra esa sesión; en
     // «Automático», sin modo sabido, sale en `"auto"`.
     const pinned = cut?.mode !== undefined;
-    if (cut?.status !== "canceled") {
+    // Detenida: la pregunta dice «Seguí»; desde dónde, aparte. Sin palabras
+    // que citar, como una cortada por largo.
+    const anchor = cut?.status === "canceled" ? continueAfterStopAnchor(cut.text) : "";
+    if (anchor === "") {
       sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), { mode, pinned });
       return;
     }
-    // Detenida: la burbuja dice «Seguí»; el pedido, desde dónde.
-    const request = continueAfterStopText(cut.text);
-    const shown = CONTINUE_AFTER_STOP_LABEL;
-    sendTurn(request, appendUserMessage(sessionId, shown, request), { mode, pinned, shown });
+    const instruction = { instruction: "continue", continue_after: anchor } as const;
+    const label = CONTINUE_AFTER_STOP_LABEL;
+    sendTurn(label, appendUserMessage(sessionId, label, instruction), {
+      mode,
+      pinned,
+      instruction,
+    });
   };
 
   /** «Citar»: el pasaje va al chip del campo y el foco, al campo. */
@@ -458,12 +465,12 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       list.at(-1)?.id === messageId &&
       turnTarget().session_id === msg.replaceOnResend;
     setMessageStatus(sessionId, messageId, "sending");
-    // Una variante de «Repetir» se reintenta con su instrucción.
-    sendTurn(msg.requestText ?? msg.text, messageId, {
+    // Una variante de «Repetir» o un «Seguir» se reintenta con su instrucción.
+    sendTurn(msg.text, messageId, {
       ...(replace
         ? { replaceStopped: true, previous: list.filter((m) => m.id !== messageId) }
         : {}),
-      ...(msg.requestText !== undefined ? { shown: msg.text } : {}),
+      instruction: msg.instruction,
     });
   };
 
