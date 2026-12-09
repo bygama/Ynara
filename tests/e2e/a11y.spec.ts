@@ -7,8 +7,8 @@ import { gatedViolations } from "./axe-utils";
  * y en Noche, con el mismo criterio de fallo que onboarding.spec
  * (`isGatedViolation`): violations `critical` + `color-contrast` `serious`.
  *
- * Patrón de entrada SIN el onboarding (roto en main, issue #180): sembramos
- * `ynara.user` (onboarding completo) en localStorage ANTES del goto, igual que
+ * Patrón de entrada SIN el onboarding (más rápido que recorrerlo): sembramos
+ * `ynara.user` (onboarding completo y sesión) en sessionStorage ANTES del goto, igual que
  * smooth-scroll.spec / screen-transition.spec. Para las vistas en Noche
  * sembramos además `ynara.theme` (ver theme.spec).
  *
@@ -20,7 +20,14 @@ import { gatedViolations } from "./axe-utils";
 
 /** Formato de zustand/persist para la key ynara.user (version 0 por defecto). */
 const ONBOARDED = JSON.stringify({
-  state: { onboardingCompleted: true, displayName: "Mateo" },
+  state: {
+    onboardingCompleted: true,
+    displayName: "Mateo",
+    // El guard de `(app)` pide sesión activa: sin token rebota al registro.
+    userId: "e2e-user",
+    token: "mock-token-login",
+    refreshToken: null,
+  },
   version: 0,
 });
 
@@ -30,7 +37,7 @@ const DARK_PERSISTED = JSON.stringify({ state: { theme: "dark" }, version: 0 });
 /** Siembra el estado de usuario (onboarding completo) ANTES de cargar el doc. */
 async function seedOnboarded(page: Page): Promise<void> {
   await page.addInitScript((value) => {
-    localStorage.setItem("ynara.user", value);
+    sessionStorage.setItem("ynara.user", value);
   }, ONBOARDED);
 }
 
@@ -55,6 +62,12 @@ async function seedA11y(
 }
 
 test.describe("a11y de vistas autenticadas", () => {
+  // Páginas quietas para axe: la entrada animada (HeroReveal y los fundidos de CSS)
+  // da falsos positivos de contraste si axe mide un texto a mitad de su fundido.
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+
   test("/memoria en claro no tiene violations que gateen", async ({ page }) => {
     await seedOnboarded(page);
     await page.goto("/memoria");
@@ -77,7 +90,7 @@ test.describe("a11y de vistas autenticadas", () => {
     await seedOnboarded(page);
     await seedDark(page);
     await page.goto("/hoy");
-    await expect(page.getByRole("heading", { level: 1, name: "Hoy" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /Mateo/ })).toBeVisible();
     // Confirmamos que el tema Noche está efectivamente aplicado antes de medir.
     await expect(page.locator("html")).toHaveClass(/theme-dark/);
 
@@ -99,7 +112,7 @@ test.describe("a11y de vistas autenticadas", () => {
   test("el LivingField queda fuera del árbol de accesibilidad", async ({ page }) => {
     await seedOnboarded(page);
     await page.goto("/hoy");
-    await expect(page.getByRole("heading", { level: 1, name: "Hoy" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /Mateo/ })).toBeVisible();
 
     // /hoy monta el fondo vivo (LivingField variant="aurora", HoyView): el
     // canvas existe en el DOM. Esperamos a que aparezca antes de medir.

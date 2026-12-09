@@ -18,14 +18,21 @@ import { expect, type Page, test } from "@playwright/test";
 
 /** Formato de zustand/persist para la key ynara.user (version 0 por defecto). */
 const ONBOARDED = JSON.stringify({
-  state: { onboardingCompleted: true, displayName: "Mateo" },
+  state: {
+    onboardingCompleted: true,
+    displayName: "Mateo",
+    // El guard de `(app)` pide sesión activa: sin token rebota al registro.
+    userId: "e2e-user",
+    token: "mock-token-login",
+    refreshToken: null,
+  },
   version: 0,
 });
 
 /** Siembra el estado de usuario ANTES de cargar el documento. */
 async function seedOnboarded(page: Page): Promise<void> {
   await page.addInitScript((value) => {
-    localStorage.setItem("ynara.user", value);
+    sessionStorage.setItem("ynara.user", value);
   }, ONBOARDED);
 }
 
@@ -47,7 +54,7 @@ test.describe("smooth-scroll", () => {
 
     // Esperamos a que la vista hidrate (el h1 "Hoy" siempre está) para que la
     // ausencia de la clase sea significativa, no un estado pre-hidratación.
-    await expect(page.getByRole("heading", { level: 1, name: "Hoy" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /Mateo/ })).toBeVisible();
     await expect(page.locator(MAIN)).not.toHaveClass(/\blenis\b/);
   });
 

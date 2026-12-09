@@ -13,13 +13,20 @@ import { expect, type Page, test } from "@playwright/test";
  */
 
 const ONBOARDED = JSON.stringify({
-  state: { onboardingCompleted: true, displayName: "Mateo" },
+  state: {
+    onboardingCompleted: true,
+    displayName: "Mateo",
+    // El guard de `(app)` pide sesión activa: sin token rebota al registro.
+    userId: "e2e-user",
+    token: "mock-token-login",
+    refreshToken: null,
+  },
   version: 0,
 });
 
 async function seedOnboarded(page: Page): Promise<void> {
   await page.addInitScript((value) => {
-    localStorage.setItem("ynara.user", value);
+    sessionStorage.setItem("ynara.user", value);
   }, ONBOARDED);
 }
 
@@ -29,7 +36,7 @@ test.describe("transición de pantalla", () => {
   test("la navegación entre rutas monta el template con la transición", async ({ page }) => {
     await seedOnboarded(page);
     await page.goto("/hoy");
-    await expect(page.getByRole("heading", { level: 1, name: "Hoy" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /Mateo/ })).toBeVisible();
     // El template del grupo (app) envuelve el contenido con la entrada.
     await expect(page.locator(SCREEN)).toBeVisible();
     // La entrada es opacidad pura: SIN transform, para no convertir al template
