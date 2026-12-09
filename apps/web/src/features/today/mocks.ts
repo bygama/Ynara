@@ -74,7 +74,7 @@ export function buildTasks(now: Date): Task[] {
 
 let store: Task[] | null = null;
 
-/** Store mutable cacheado: seedea una sola vez y persiste toggles en la sesión. */
+/** Store mutable cacheado: seedea una sola vez y persiste toggles y borrados en la sesión. */
 function getStore(): Task[] {
   if (!store) store = buildTasks(new Date());
   return store;
@@ -170,6 +170,17 @@ export const todayHandlers = [
     }
     task.status = parsed.data.status;
     return HttpResponse.json(task);
+  }),
+
+  // DELETE /v1/tasks/:id — borrar una prioridad.
+  http.delete(apiUrl("/v1/tasks/:id"), ({ params }) => {
+    const tasks = getStore();
+    const index = tasks.findIndex((t) => t.id === params.id);
+    if (index === -1) {
+      return errorResponse({ error: "not_found", detail: "tarea inexistente" }, 404);
+    }
+    tasks.splice(index, 1);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   // GET /v1/suggestions — "Ynara sugiere".

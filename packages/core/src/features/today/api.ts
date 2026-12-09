@@ -19,7 +19,8 @@ import { qk } from "../../query-keys";
  * Hooks de data de "Hoy", compartidos web + mobile (ADR-012). Validación Zod
  * en cliente: un contrato roto se ve en dev.
  *
- * `/v1/tasks`, `/v1/suggestions` y `/v1/recap` ya existen en el backend.
+ * `/v1/tasks` (listar, togglear y borrar), `/v1/suggestions` y `/v1/recap` ya
+ * existen en el backend.
  * `suggestions`/`recap` son la v1 DERIVADA de las tareas del usuario (sin LLM
  * todavía; la generación con voz propia por LLM es roadmap F). `notImplementedOr`
  * se mantiene como guard defensivo: si alguno volviera a 404 (deploy desfasado), el
@@ -107,6 +108,40 @@ export function useToggleTask() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+}
+
+/**
+ * Borra una prioridad (`DELETE /v1/tasks/{id}`) con update optimista: la fila
+ * se va al instante y, si el request falla, vuelve. Un 404 cuenta como borrada:
+ * ya no estaba (la borró el chat u otra sesión). Al asentarse re-sincroniza las
+ * tareas y lo que se deriva de ellas (sugerencias y recap).
+ */
+export function useDeleteTask() {
+  const queryClient = useQueryClient();
+  const key = qk.today.tasks();
+  return useMutation({
+    mutationFn: async (task: Task): Promise<void> => {
+      try {
+        await api.delete<void>(`/v1/tasks/${encodeURIComponent(task.id)}`);
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+    },
+    onMutate: async (task: Task) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<Task[]>(key);
+      queryClient.setQueryData<Task[]>(key, (curr) => curr?.filter((t) => t.id !== task.id));
+      return { previous };
+    },
+    onError: (_err, _task, context) => {
+      if (context?.previous) queryClient.setQueryData(key, context.previous);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: key });
+      queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
+      queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
   });
 }
