@@ -2,7 +2,9 @@
 
 ## Estado
 
-Propuesto (la decisión de producto es del dueño, 2026-12-09, #677)
+Aceptado (2026-12-09, dueño del producto, #677). La decisión fue «no se muestra ni se
+guarda»; que el texto se vea un momento hasta el `discard` es parte aceptada de esta
+forma de hacerlo (ver Consecuencias).
 
 Enmienda [ADR-036](./ADR-036-streaming-real-del-chat.md) D3 (lo que se ve es lo que se
 guarda) para el texto previo a una tool. El resto de ADR-036 no cambia, tampoco el parcial
