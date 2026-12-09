@@ -388,6 +388,28 @@ describe("ChatScreen — acciones del turno", () => {
     );
   });
 
+  it("«Repetir» un «Seguí» sigue desde las mismas palabras, no desde el final", () => {
+    const store = useChatStore.getState();
+    const q1 = store.appendUserMessage(sessionId, "¿qué hago hoy?");
+    const a1 = store.startAssistantStream(sessionId, q1);
+    store.appendStreamDelta(sessionId, a1, "Primero el café y después, con calma, el mail.");
+    store.cancelAssistantStream(sessionId, a1);
+    const resume = { instruction: "continue", continue_after: "con calma, el mail" } as const;
+    const q2 = store.appendUserMessage(sessionId, "Seguí", resume);
+    const a2 = store.startAssistantStream(sessionId, q2);
+    store.appendStreamDelta(sessionId, a2, "Después, la reunión.");
+    store.finishAssistantStream(sessionId, a2, { finishReason: "stop" });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Repetir" }));
+
+    expect(texts().at(-1)).toBe("Seguí");
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "Seguí", ...resume }),
+      q2,
+    );
+  });
+
   it("editar una pregunta descarta lo que vino después y la manda de nuevo", async () => {
     const { q1 } = seed();
     render(<ChatScreen sessionId={sessionId} />);
@@ -580,6 +602,15 @@ describe("continueAfterStopAnchor", () => {
     const anchor = continueAfterStopAnchor(`fin ${"a".repeat(CONTINUE_AFTER_MAX_LENGTH + 50)}`);
     expect(anchor.length).toBeLessThanOrEqual(CONTINUE_AFTER_MAX_LENGTH);
     expect(anchor).not.toBe("");
+  });
+
+  it("corta sin partir un carácter de dos unidades (emoji)", () => {
+    // 251 caracteres, 501 unidades UTF-16: cortar las últimas 200 unidades
+    // empezaría en la mitad de un emoji.
+    const anchor = continueAfterStopAnchor(`${"\u{1F600}".repeat(250)}a`);
+    expect(anchor.length).toBeLessThanOrEqual(CONTINUE_AFTER_MAX_LENGTH);
+    expect(anchor).toBe(`${"\u{1F600}".repeat(99)}a`);
+    expect(anchor.isWellFormed()).toBe(true);
   });
 });
 

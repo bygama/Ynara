@@ -67,13 +67,18 @@ export function continueAfterStopAnchor(partial: string): string {
     .split(/\s+/)
     .filter((word) => /[\p{L}\p{N}]/u.test(word))
     .slice(-STOP_ANCHOR_WORDS);
-  // Sin el signo final: «… café.».» se lee mal. Dentro del tope del backend,
-  // quedándose con el final.
-  return words
-    .join(" ")
-    .replace(/[.,;:…]+$/, "")
-    .slice(-CONTINUE_AFTER_MAX_LENGTH)
-    .trim();
+  // Sin el signo final: «… café.».» se lee mal.
+  const anchor = words.join(" ").replace(/[.,;:…]+$/, "");
+  // Dentro del tope, quedándose con el final y de a caracteres enteros: un
+  // emoji son dos unidades UTF-16 y cortarlo al medio deja un carácter roto.
+  // Contar unidades cumple los dos topes (Zod cuenta unidades; Pydantic,
+  // caracteres).
+  let kept = "";
+  for (const char of Array.from(anchor).reverse()) {
+    if (kept.length + char.length > CONTINUE_AFTER_MAX_LENGTH) break;
+    kept = char + kept;
+  }
+  return kept.trim();
 }
 
 /** El campo de escritura, al que llevan «/», «Citar» y cancelar una edición. */
@@ -334,7 +339,14 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     const list = messages ?? [];
     const backendId = getBackendSessionId(sessionId);
     const plan = resendPlan(list, messageId, backendId);
-    const instruction = variant ? { instruction: variant } : undefined;
+    // Una variante o una edición traen su instrucción (la edición, ninguna);
+    // «Repetir» a secas conserva la que tenía: un «Seguí» sigue desde las
+    // mismas palabras, no desde un final que la persona no leyó.
+    const instruction = variant
+      ? { instruction: variant }
+      : text === undefined
+        ? list.find((m) => m.id === messageId)?.instruction
+        : undefined;
     if (plan.kind === "append") {
       const question = text ?? list.find((m) => m.id === messageId)?.text;
       if (!question) return;
@@ -458,7 +470,10 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // Límites aceptados: una pregunta detenida que nunca se manda de nuevo
     // queda guardada en el backend; reemplazar no deshace lo que hicieron sus
     // tools (agenda, tareas); irse de la pantalla antes del primer evento la
-    // deja «Detenida» igual.
+    // deja «Detenida» igual. El backend compara solo `text`: dos preguntas
+    // iguales seguidas («Sí», o dos «Seguí», que citan otras palabras en la
+    // instrucción pero dicen lo mismo) se confunden, y mandar de nuevo la
+    // segunda, si no se guardó, reemplaza la primera.
     const list = messages ?? [];
     const replace =
       msg.replaceOnResend !== undefined &&
