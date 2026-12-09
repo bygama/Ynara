@@ -71,10 +71,12 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
       <div className="flex items-start gap-4">
         <YnaraOrb size={56} modeId={activeMode} glow="halo" className="mt-1" />
         {/* Contraste de jerarquía: el saludo en el tope de la escala, la fecha
-            en la letra chica. */}
+            en la letra chica. La jerarquía la da el tamaño: la fecha va en
+            tinta plena porque cae sobre el halo y el fondo vivo, donde la
+            secundaria quedaba bajo AA (4.3:1 en claro, 3.9:1 en Noche). */}
         <div className="flex min-w-0 flex-col gap-2">
           <h1 className="text-title text-[var(--color-ink-deep)]">{saludo}</h1>
-          <p className="text-body-sm text-[var(--color-ink-soft)]">{formatHoyDate(now)}</p>
+          <p className="text-body-sm text-[var(--color-ink)]">{formatHoyDate(now)}</p>
         </div>
       </div>
 
