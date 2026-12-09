@@ -238,9 +238,10 @@ export function TurnHead({
             </ul>
           ) : null}
           {/* Texto plano: el razonamiento no se interpreta como markdown. Sin
-              caja: va sangrado como los pasos, en tinta suave. */}
+              caja: va sangrado como los pasos, en tinta suave, y se corta en
+              la medida de la prosa como la respuesta. */}
           {hasReasoning ? (
-            <p className="mb-2 whitespace-pre-wrap pl-7 text-body-sm text-[var(--color-ink-soft)]">
+            <p className="mb-2 max-w-[var(--measure-prose)] whitespace-pre-wrap pl-7 text-body-sm text-[var(--color-ink-soft)]">
               {reasoning}
             </p>
           ) : null}
