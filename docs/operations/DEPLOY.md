@@ -40,6 +40,9 @@ GitHub Actions:
   packages compartidos: biome + tsc (typecheck) + vitest + `next build`.
   `apps/mobile` queda **fuera de CI** por ahora (su typecheck falla: los tipos
   de NativeWind no exponen `className`).
+- `.github/workflows/contract.yml` — **Contract CI** en todo PR y push a
+  `main`, sin filtro de paths: sin `@supabase/supabase-js` en el frontend
+  (regla #5) y Conventional Commits con scope (reglas #6/#8).
 - `.github/workflows/deploy-web.yml` — **placeholder** `workflow_dispatch`
   (echo TODO); el deploy real de web lo maneja **Vercel vía Git
   integration** (este slot queda para tareas auxiliares post-deploy).
