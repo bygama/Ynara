@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 
 type Variant = "info" | "success" | "error";
 
 type Props = {
-  message: string;
+  /** Texto, o un fragmento si parte del texto se recorta (el lector lo oye entero). */
+  message: ReactNode;
   visible: boolean;
   onDismiss: () => void;
   variant?: Variant;
@@ -113,7 +114,7 @@ export function Toast({
           className,
         )}
       >
-        <p className={cn("text-body", action && "py-3")}>{message}</p>
+        <p className={cn("text-body", action && "min-w-0 whitespace-nowrap py-3")}>{message}</p>
         {action ? (
           <button
             type="button"

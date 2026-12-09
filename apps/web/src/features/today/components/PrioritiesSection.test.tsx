@@ -127,8 +127,8 @@ describe("PrioritiesSection: borrar una prioridad", () => {
 
     await borrar(pan);
 
-    expect(screen.queryByText("Comprar pan")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Tarea borrada.");
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Borraste «Comprar pan».");
     await waitFor(() => expect(screen.getByRole("button", { name: "Deshacer" })).toHaveFocus());
     expect(deletes(calls)).toEqual([]);
 
@@ -136,6 +136,33 @@ describe("PrioritiesSection: borrar una prioridad", () => {
 
     await waitFor(() => expect(deletes(calls)).toEqual([url(pan)]));
     expect(await screen.findByText("Día despejado")).toBeInTheDocument();
+  });
+
+  it("al borrar una segunda tarea con el aviso arriba, el aviso pasa a nombrar la segunda", async () => {
+    stubApi([pan, luz]);
+    renderSection();
+
+    await borrar(pan);
+    expect(screen.getByRole("status")).toHaveTextContent("Borraste «Comprar pan».");
+    await borrar(luz);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Borraste «Pagar la luz».");
+    expect(screen.getByRole("status")).not.toHaveTextContent("Comprar pan");
+  });
+
+  it("un título largo se recorta con puntos suspensivos pero el texto completo queda para lectores", async () => {
+    const largo: Task = {
+      ...pan,
+      title: "Llamar al contador para revisar la declaración anual de ganancias",
+    };
+    stubApi([largo]);
+    renderSection();
+
+    await borrar(largo);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(`Borraste «${largo.title}».`);
+    expect(within(status).getByText(largo.title)).toHaveClass("truncate");
   });
 
   it("«Deshacer» la devuelve, con el foco en sus opciones, y no la borra", async () => {
@@ -177,7 +204,7 @@ describe("PrioritiesSection: borrar una prioridad", () => {
     await user().click(screen.getByRole("button", { name: "Deshacer" }));
 
     // La lista volvió, y el aviso es el mismo: no se remonta ni desaparece de golpe.
-    expect(screen.getByText("Comprar pan")).toBeInTheDocument();
+    expect(screen.getByRole("listitem")).toHaveTextContent("Comprar pan");
     expect(screen.getByRole("status")).toHaveClass("anim-toast-out");
   });
 
