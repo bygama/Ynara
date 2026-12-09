@@ -17,9 +17,10 @@ import { cn } from "@/lib/cn";
  * card u hoja) sin dejar un disco de otro color. El nivel se regula con
  * `glow`: `quiet` (default, typing y cards), `ambient` (showcases como el
  * Paywall), `halo` (la cabecera de Hoy y de una conversación: una luz suave del
- * modo activo detrás del diamante, que termina antes del texto vecino) o `none`. §2.5 lista los portadores
- * legítimos de gradiente (el fondo vivo, el logo y el halo del diamante) y el
- * guard anti-gradiente allowlistea este archivo. Decorativo puro: `aria-hidden` — el estado "pensando" lo anuncia el
+ * modo activo detrás del diamante, que termina antes del texto vecino) o
+ * `none`. §2.5 lista los portadores legítimos de gradiente (el fondo vivo, el
+ * logo y el halo del diamante) y el guard anti-gradiente allowlistea este
+ * archivo. Decorativo puro: `aria-hidden` — el estado "pensando" lo anuncia el
  * contexto (p. ej. el indicador del chat), no el orbe.
  */
 

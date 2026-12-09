@@ -230,8 +230,6 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     stream.cancel();
   }
 
-  // session puede ser undefined si el guard del dispatcher no corrió todavía;
-  // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
   // Un arranque tocado en la tab Chat vacía (`useStartChat` con `send`) se
   // manda al abrir. Un tick después: el montaje doble de StrictMode desmonta
   // (y el unmount aborta el stream) antes del segundo montaje, que es el que
@@ -250,6 +248,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     return () => clearTimeout(timer);
   }, [sessionId]);
 
+  // `session` puede ser undefined si el guard del dispatcher no corrió todavía;
+  // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
   if (!session) return null;
 
   /**
