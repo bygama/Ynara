@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react";
+import { chatTurnTarget } from "@ynara/core/features/chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
@@ -19,6 +20,7 @@ function start(mode: Parameters<ReturnType<typeof useStartChat>>[0]) {
 
 beforeEach(() => {
   push.mockReset();
+  useChatStore.setState({ sessions: {}, messages: {} });
   useAutoModeStore.setState({ enabled: false });
   useActiveModeStore.getState().reset();
   useUserStore.getState().setInterestedModes([]);
@@ -41,8 +43,17 @@ describe("useStartChat", () => {
   it("si la persona eligió un modo, la conversación sale en ese modo", () => {
     useAutoModeStore.setState({ enabled: true });
     useActiveModeStore.getState().setMode("vida");
-    const session = start("vida");
+    const session = start("estudio");
     expect(session?.requestMode).toBeUndefined();
-    expect(session?.mode).toBe("vida");
+    expect(session?.mode).toBe("estudio");
+  });
+
+  it("si el backend no ofrece «Automático», el turno sale en el modo de la sesión", () => {
+    const session = start("estudio");
+    if (!session) throw new Error("sin sesión");
+    expect(chatTurnTarget(session, null, { autoEnabled: false })).toEqual({
+      mode: "estudio",
+      session_id: null,
+    });
   });
 });
