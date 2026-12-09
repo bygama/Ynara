@@ -18,6 +18,15 @@ describe("Toast", () => {
     expect(box.className).toContain("anim-toast-in");
   });
 
+  it("en teléfono queda arriba de la barra de abajo y no se encoge a medio ancho", () => {
+    render(<Toast message="Tarea borrada." visible onDismiss={() => {}} duration={0} />);
+    const wrapper = screen.getByText("Tarea borrada.").parentElement?.parentElement as HTMLElement;
+    // jsdom no calcula layout: se cuida la clase. La caja se verificó en Chromium a 390 y 360 px.
+    expect(wrapper.className).toContain("bottom-[calc(4.5rem_+_env(safe-area-inset-bottom))]");
+    expect(wrapper.className).toContain("lg:bottom-6");
+    expect(wrapper.className).toContain("w-max");
+  });
+
   it("auto-dismiss llama onDismiss tras la duración", () => {
     const onDismiss = vi.fn();
     render(<Toast message="Hola" visible onDismiss={onDismiss} duration={3000} />);
