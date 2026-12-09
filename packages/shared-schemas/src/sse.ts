@@ -1,4 +1,6 @@
 import {
+  type StreamDiscard,
+  StreamDiscardSchema,
   type StreamDone,
   StreamDoneSchema,
   type StreamError,
@@ -35,6 +37,9 @@ import {
  *   event: step
  *   data: {"tool": "calendar.create_event", "status": "running"}
  *
+ *   event: discard
+ *   data: {}
+ *
  *   event: done
  *   data: {"session_id": "...", "actions": [...], "finish_reason": "stop"}
  *
@@ -43,7 +48,8 @@ import {
  *
  * Con el streaming real (#598) los `reasoning`, `token` y `step` salen a medida
  * que el turno corre y pueden intercalarse; el `done` sale después de que el
- * turno se guardó.
+ * turno se guardó. Un `discard` (ADR-040) retira el texto que llegó antes: era
+ * el que el modelo escribió antes de llamar una tool.
  *
  * El parser NO sabe de `fetch`: recibe chunks de texto (`push`) y devuelve los
  * eventos completos que pudo cerrar en esa entrada, validados con Zod. Los
@@ -55,6 +61,7 @@ export type ChatStreamEvent =
   | { type: "token"; data: StreamToken }
   | { type: "reasoning"; data: StreamReasoning }
   | { type: "step"; data: StreamStep }
+  | { type: "discard"; data: StreamDiscard }
   | { type: "done"; data: StreamDone }
   | { type: "error"; data: StreamError };
 
@@ -74,13 +81,14 @@ export class SseParseError extends Error {
   }
 }
 
-type KnownEventName = "token" | "reasoning" | "step" | "done" | "error";
+type KnownEventName = "token" | "reasoning" | "step" | "discard" | "done" | "error";
 
 function isKnownEvent(name: string): name is KnownEventName {
   return (
     name === "token" ||
     name === "reasoning" ||
     name === "step" ||
+    name === "discard" ||
     name === "done" ||
     name === "error"
   );
@@ -151,6 +159,13 @@ function parseBlock(block: string): ChatStreamEvent | null {
     // se descarta en vez de cortar el turno.
     const parsed = StreamStepSchema.safeParse(json);
     return parsed.success ? { type: "step", data: parsed.data } : null;
+  }
+
+  if (eventName === "discard") {
+    // Solo toca la vista (lo guardado ya no tiene ese texto): uno malformado se
+    // descarta sin cortar el turno, como un `step`.
+    const parsed = StreamDiscardSchema.safeParse(json);
+    return parsed.success ? { type: "discard", data: parsed.data } : null;
   }
 
   if (eventName === "done") {
