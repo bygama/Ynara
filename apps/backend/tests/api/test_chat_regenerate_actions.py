@@ -41,7 +41,7 @@ pytestmark = pytest.mark.integration
 _ENDPOINTS = ["/v1/chat", "/v1/chat/stream"]
 _ASK = "agendame el dentista el viernes"
 # Lo que identifica la línea del registro arrastrado en el contexto del turno.
-_PREVIOUS = "versión anterior"
+_PREVIOUS = "[Registro interno de las tools de la versión anterior"
 
 
 def _completion(answer: str, *, tool_calls: list[ToolCall] | None = None) -> CompletionResult:
