@@ -183,6 +183,10 @@ export function describeAction(action: Action): Said | null {
             : "Reabierta";
       return done(head, result.title);
     }
+    case "task.delete_task": {
+      if (failed) return { text: "No se pudo borrar la tarea.", failed };
+      return done("Borrada", deletedRow(result).title);
+    }
     case "reminder.update": {
       if (failed) return { text: "No se pudo cambiar el recordatorio.", failed };
       if (result.changed === false) {
