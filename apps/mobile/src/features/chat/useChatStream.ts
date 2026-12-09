@@ -44,6 +44,7 @@ export function useChatStream(sessionId: string): UseChatStream {
   const appendStreamDelta = useChatStore((s) => s.appendStreamDelta);
   const appendReasoningDelta = useChatStore((s) => s.appendReasoningDelta);
   const setStreamStep = useChatStore((s) => s.setStreamStep);
+  const discardStreamText = useChatStore((s) => s.discardStreamText);
   const finishAssistantStream = useChatStore((s) => s.finishAssistantStream);
   const failAssistantStream = useChatStore((s) => s.failAssistantStream);
   const cancelAssistantStream = useChatStore((s) => s.cancelAssistantStream);
@@ -146,6 +147,11 @@ export function useChatStream(sessionId: string): UseChatStream {
                 // en el mensaje (`activity`) como en web. Mobile todavía no la
                 // muestra. No corta el stream.
                 setStreamStep(sessionId, assistantId, event.data);
+              } else if (event.type === "discard") {
+                // El texto que llegó era el que el modelo escribió antes de llamar
+                // una tool (ADR-040): no es la respuesta ni se guarda. Sale de la
+                // vista. Espeja web.
+                discardStreamText(sessionId, assistantId);
               } else if (event.type === "done") {
                 // Adopta el session_id REAL que el backend creó: el 1er turno manda
                 // null y el backend devuelve acá el id de la ChatSession nueva.
@@ -212,6 +218,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       appendStreamDelta,
       appendReasoningDelta,
       setStreamStep,
+      discardStreamText,
       finishAssistantStream,
       failAssistantStream,
       setBackendSessionId,

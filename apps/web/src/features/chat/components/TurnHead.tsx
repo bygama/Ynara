@@ -22,7 +22,8 @@ import { recordSeconds, type TurnState, useShownTurnState } from "../useTurnPres
  * «Pensando» mientras piensa, el verbo de la tool mientras corre una
  * («Agendando», `stepVerb`) y «Escribiendo» mientras llega el texto. Un turno
  * con tools va y viene: si el modelo escribe algo antes de una tool (el prompt
- * le pide que no), después vuelve a «Agendando» y a «Pensando».
+ * le pide que no), ese texto se retira (`discard`, ADR-040) y la cabecera
+ * vuelve a «Pensando» y a «Agendando».
  *
  * Lo único que se mueve es el diamante, que late mientras piensa o corre una
  * tool. El verbo cambia con un fundido (transición, no keyframe: un cambio que

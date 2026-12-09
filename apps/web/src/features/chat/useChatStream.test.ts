@@ -175,6 +175,66 @@ describe("useChatStream", () => {
     expect(assistant?.activity).toBeUndefined();
   });
 
+  it("un discard saca el texto previo a la tool y queda solo la respuesta (ADR-040)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        okResponse([
+          'event: token\ndata: {"delta":"Sin hora, va a las 9."}\n\n',
+          "event: discard\ndata: {}\n\n",
+          'event: step\ndata: {"tool":"task.create_task","status":"running"}\n\n',
+          'event: step\ndata: {"tool":"task.create_task","status":"done"}\n\n',
+          'event: token\ndata: {"delta":"Listo, te la dejé a las 9."}\n\n',
+          'event: done\ndata: {"session_id":"s1","actions":[],"finish_reason":"stop"}\n\n',
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession("productividad");
+    const { result } = renderHook(() => useChatStream(sessionId));
+    await act(async () => {
+      await result.current.send(
+        { text: "anotame entregar el TP el viernes", mode: "productividad", session_id: sessionId },
+        userMessageId,
+      );
+    });
+
+    const assistant = assistantOf(sessionId);
+    expect(assistant?.text).toBe("Listo, te la dejé a las 9.");
+    expect(assistant?.status).toBe("done");
+  });
+
+  it("un rechazo después de un discard deja solo lo que guardó el backend", async () => {
+    // El texto previo a la tool ya se retiró: lo mostrado al `done` es el
+    // parcial rechazado y el acuse, y lo guardado, el acuse.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        okResponse([
+          'event: token\ndata: {"delta":"Dale, lo agendo"}\n\n',
+          "event: discard\ndata: {}\n\n",
+          'event: step\ndata: {"tool":"calendar.create_event","status":"running"}\n\n',
+          'event: step\ndata: {"tool":"calendar.create_event","status":"done"}\n\n',
+          'event: token\ndata: {"delta":"No puedo"}\n\n',
+          'event: token\ndata: {"delta":"\\n\\n"}\n\n',
+          'event: token\ndata: {"delta":"Listo, hecho."}\n\n',
+          'event: done\ndata: {"session_id":"s1","actions":[],"finish_reason":"content_filter"}\n\n',
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession("productividad");
+    const { result } = renderHook(() => useChatStream(sessionId));
+    await act(async () => {
+      await result.current.send(
+        { text: "agendame el dentista", mode: "productividad", session_id: sessionId },
+        userMessageId,
+      );
+    });
+
+    expect(assistantOf(sessionId)?.text).toBe("Listo, hecho.");
+  });
+
   it("un done con finish_reason='degraded' marca el turno degradado y descarta el texto enlatado", async () => {
     // La IA no disponible (ADR-027): el backend degrada a 200, streamea el texto
     // enlatado por `token` y cierra con finish_reason="degraded". El hook debe

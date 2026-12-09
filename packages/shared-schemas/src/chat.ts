@@ -256,6 +256,16 @@ export const StreamStepSchema = z.object({
 });
 export type StreamStep = z.infer<typeof StreamStepSchema>;
 
+/**
+ * `event: discard` — el texto que llegó hasta acá en el turno era el que el
+ * modelo escribió antes de llamar una tool (ADR-040): no es la respuesta y no
+ * se guarda, así que el front lo saca de la vista. Llega antes del `step` de
+ * esa tool y el texto siguiente arranca sin separador. Sin datos: un campo
+ * que un backend futuro agregue se ignora.
+ */
+export const StreamDiscardSchema = z.object({});
+export type StreamDiscard = z.infer<typeof StreamDiscardSchema>;
+
 /** `event: done` — evento terminal, análogo del `ChatResponse` no-streaming. */
 export const StreamDoneSchema = z.object({
   session_id: z.string(),

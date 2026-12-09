@@ -30,7 +30,8 @@ import { useChatStore } from "./store";
  *  - `startAssistantStream` ANTES del fetch: cierra el user optimista y crea
  *    el placeholder de assistant en "streaming". Se hace de entrada (no al
  *    primer token) para que el usuario vea la respuesta en curso de inmediato.
- *  - token → `appendStreamDelta`; done → `finishAssistantStream({actions})`;
+ *  - token → `appendStreamDelta`; discard → `discardStreamText` (el texto
+ *    previo a una tool, ADR-040); done → `finishAssistantStream({actions})`;
  *    error (SSE o no-ok) → `failAssistantStream(code)`.
  *
  * Abort/cleanup: un `AbortController` por stream vive en un ref; `cancel()` lo
@@ -91,6 +92,7 @@ export function useChatStream(sessionId: string): UseChatStream {
   const appendStreamDelta = useChatStore((s) => s.appendStreamDelta);
   const appendReasoningDelta = useChatStore((s) => s.appendReasoningDelta);
   const setStreamStep = useChatStore((s) => s.setStreamStep);
+  const discardStreamText = useChatStore((s) => s.discardStreamText);
   const finishAssistantStream = useChatStore((s) => s.finishAssistantStream);
   const failAssistantStream = useChatStore((s) => s.failAssistantStream);
   const cancelAssistantStream = useChatStore((s) => s.cancelAssistantStream);
@@ -244,6 +246,13 @@ export function useChatStream(sessionId: string): UseChatStream {
               // cabecera dice su verbo hasta que el modelo sigue. No corta el stream.
               setStreamStep(sessionId, assistantId, event.data);
               lastCallStart = textLength;
+            } else if (event.type === "discard") {
+              // El texto que llegó era el que el modelo escribió antes de llamar
+              // una tool (ADR-040): no es la respuesta ni se guarda. Sale de la
+              // vista y la cabecera vuelve a pensar hasta el `step`.
+              discardStreamText(sessionId, assistantId);
+              textLength = 0;
+              lastDelta = "";
             } else if (event.type === "done") {
               // Adoptamos el `session_id` REAL que el backend resolvió/creó: en el
               // primer turno mandamos `null` y el backend devuelve acá el id de la
@@ -359,6 +368,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       appendStreamDelta,
       appendReasoningDelta,
       setStreamStep,
+      discardStreamText,
       finishAssistantStream,
       failAssistantStream,
       setBackendSessionId,

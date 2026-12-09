@@ -80,6 +80,31 @@ describe("parseSseText", () => {
     ]);
   });
 
+  it("parsea un discard entre el texto previo a una tool y su step (ADR-040)", () => {
+    const text =
+      'event: token\ndata: {"delta": "Sin hora, va a las 9."}\n\n' +
+      "event: discard\ndata: {}\n\n" +
+      'event: step\ndata: {"tool": "task.create_task", "status": "running"}\n\n';
+
+    expect(parseSseText(text)).toEqual([
+      { type: "token", data: { delta: "Sin hora, va a las 9." } },
+      { type: "discard", data: {} },
+      { type: "step", data: { tool: "task.create_task", status: "running" } },
+    ]);
+  });
+
+  it("un discard con datos de más sigue siendo un discard", () => {
+    expect(parseSseText('event: discard\ndata: {"extra": 1}\n\n')).toEqual([
+      { type: "discard", data: {} },
+    ]);
+  });
+
+  it("ignora un discard malformado en vez de cortar el turno", () => {
+    const text = "event: discard\ndata: []\n\n" + 'event: token\ndata: {"delta": "Hola"}\n\n';
+
+    expect(parseSseText(text)).toEqual([{ type: "token", data: { delta: "Hola" } }]);
+  });
+
   it("descarta un step que no matchea en vez de cortar el turno", () => {
     const text =
       'event: step\ndata: {"tool": "task.create_task", "status": "paused"}\n\n' +
