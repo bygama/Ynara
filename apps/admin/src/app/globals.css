@@ -65,6 +65,10 @@
   /* ---- Semánticos ---- */
   --color-error: #b03226;
   --color-error-soft: rgb(176 50 38 / 0.12);
+  /* Texto sobre un relleno de error o de tinta (toasts): blanco en claro; en
+     Noche los rellenos son claros y llevan Noche encima. Espeja apps/web. */
+  --color-on-error: var(--color-on-dark);
+  --color-on-ink: var(--color-on-dark);
   --color-overlay: rgb(36 44 63 / 0.40);
   /* NO hay success/warn/info token. OK = azul plano (decisión de marca). */
 
@@ -169,6 +173,8 @@ html.theme-dark {
      sobre bg, 5.94:1 sobre canvas. Espeja el fix de apps/web. */
   --color-error: #ff8585;
   --color-error-soft: rgb(255 133 133 / 0.15);
+  --color-on-error: #242c3f;
+  --color-on-ink: #242c3f;
   /* Overlay (DESIGN.md §2.6): la noche profunda con más alpha; el azul-noche del
      claro no separa el backdrop de las superficies oscuras. Espeja apps/web. */
   --color-overlay: rgb(15 19 30 / 0.55);
