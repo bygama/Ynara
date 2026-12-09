@@ -269,7 +269,12 @@ export function MessageBubble({
             revelarse el texto: ocupan su lugar desde ahí, invisibles, así al
             terminar el pie no se corre. */}
         {message.actions && message.actions.length > 0 ? (
-          <MessageActions actions={message.actions} touchedLater={touchedLater} pending={running} />
+          <MessageActions
+            actions={message.actions}
+            touchedLater={touchedLater}
+            pending={running}
+            answer={message.text}
+          />
         ) : null}
         {failed ? (
           <TurnFailure
