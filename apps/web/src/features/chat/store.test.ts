@@ -346,11 +346,16 @@ describe("useChatStore — streaming (W3)", () => {
     const u1 = store.appendUserMessage(sid, "agendá");
     const a1 = store.startAssistantStream(sid, u1);
     store.setStreamStep(sid, a1, { tool: "calendar.create_event", status: "running" });
-    store.cancelAssistantStream(sid, a1, { saved: true });
+    store.cancelAssistantStream(sid, a1, { savedIn: "b-1" });
 
     const list = useChatStore.getState().messages[sid] ?? [];
     expect(list.map((m) => m.text)).toEqual(["agendá"]);
-    expect(list[0]).toMatchObject({ status: "error", errorCode: "stopped", replaceOnResend: true });
+    // La marca dice en qué sesión del backend quedó el turno.
+    expect(list[0]).toMatchObject({
+      status: "error",
+      errorCode: "stopped",
+      replaceOnResend: "b-1",
+    });
   });
 
   it("al irse de la pantalla, el parcial queda cortado por la salida, no detenido", () => {

@@ -2,6 +2,7 @@ import {
   type ApiErrorBody,
   AUTO_MODE,
   type AuthResponse,
+  CHAT_SESSION_HEADER,
   type ChatRequestMode,
   ChatRequestSchema,
   type ChatResponse,
@@ -306,11 +307,13 @@ export const handlers = [
       // Espejo de los headers del StreamingResponse real (apps/backend):
       // `Cache-Control: no-cache` evita que un proxy cachee el SSE y
       // `X-Accel-Buffering: no` desactiva el buffering de nginx, para que los
-      // tokens lleguen en vivo y el mock sea byte-fiel a producción.
+      // tokens lleguen en vivo y el mock sea byte-fiel a producción. La
+      // sesión del turno, como el `done` (#634).
       headers: {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",
         "X-Accel-Buffering": "no",
+        [CHAT_SESSION_HEADER]: sessionId,
       },
     });
   }),
