@@ -10,11 +10,11 @@ patrón es el de ``test_events.py``:
 El CRUD NO toca LLM ni Redis, así que NO se overridean los clientes Fake: solo se
 necesita el override de ``get_db``. El fixture ``db_session`` usa el patrón savepoint.
 
-A diferencia de Agenda, el CRUD de tareas expone SOLO GET + PATCH (el alta la hace el
-agente, no un POST manual). Cubre el spec (aislamiento es el test CLAVE):
+A diferencia de Agenda, el CRUD de tareas expone GET + PATCH + DELETE, sin POST (el
+alta la hace el agente, no un POST manual). Cubre el spec (aislamiento es el test CLAVE):
 1. ``GET /tasks`` del user A → solo SUS tareas, ``total`` correcto, pending primero.
 2. ``PATCH /tasks/{id}`` togglea status → devuelve el ``TaskOut`` actualizado.
-3. AISLAMIENTO: patch de una tarea ajena → 404 (sin oráculo) == inexistente.
+3. AISLAMIENTO: patch/delete de una tarea ajena → 404 (sin oráculo) == inexistente.
 4. sin token → 401.
 5. validación de body (status inválido / faltante / extra) → 422.
 """
@@ -337,12 +337,70 @@ async def test_patch_nonexistent_task_same_404(db_session: AsyncSession) -> None
 
 
 # ---------------------------------------------------------------------------
+# 3b. DELETE /tasks/{id} → 204; ajena o inexistente → el MISMO 404
+# ---------------------------------------------------------------------------
+
+
+async def test_delete_task_204(db_session: AsyncSession) -> None:
+    """DELETE de una tarea propia → 204 sin body; la fila se borra de la DB."""
+    user = await _seed_user(db_session)
+    task = await _seed_task(db_session, user_id=user.id)
+    task_id = task.id
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.delete(f"/v1/tasks/{task_id}", headers=_bearer(user.id))
+
+        assert resp.status_code == 204
+        assert resp.content == b""
+        db_session.expire_all()
+        assert await db_session.get(Task, task_id) is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_delete_other_users_task_404_no_oracle(db_session: AsyncSession) -> None:
+    """DELETE de una tarea de otro user → 404, sin borrar la fila del owner."""
+    owner = await _seed_user(db_session)
+    intruder = await _seed_user(db_session)
+    task = await _seed_task(db_session, user_id=owner.id)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.delete(f"/v1/tasks/{task.id}", headers=_bearer(intruder.id))
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "tarea no encontrada"
+        assert await db_session.get(Task, task.id) is not None
+        assert str(owner.id) not in resp.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_delete_nonexistent_task_same_404(db_session: AsyncSession) -> None:
+    """DELETE de un UUID inexistente → MISMO 404 (status + detail) que el ajeno."""
+    user = await _seed_user(db_session)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.delete(f"/v1/tasks/{uuid.uuid4()}", headers=_bearer(user.id))
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "tarea no encontrada"
+    finally:
+        app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
 # 4. sin token → 401 (todas las rutas)
 # ---------------------------------------------------------------------------
 
 
 async def test_tasks_without_token_401(db_session: AsyncSession) -> None:
-    """Sin Authorization header → 401 en list / patch."""
+    """Sin Authorization header → 401 en list / patch / delete."""
     user = await _seed_user(db_session)
     task = await _seed_task(db_session, user_id=user.id)
 
@@ -351,8 +409,10 @@ async def test_tasks_without_token_401(db_session: AsyncSession) -> None:
         async with client:
             r_list = await client.get("/v1/tasks")
             r_patch = await client.patch(f"/v1/tasks/{task.id}", json={"status": "done"})
+            r_delete = await client.delete(f"/v1/tasks/{task.id}")
         assert r_list.status_code == 401
         assert r_patch.status_code == 401
+        assert r_delete.status_code == 401
     finally:
         app.dependency_overrides.clear()
 

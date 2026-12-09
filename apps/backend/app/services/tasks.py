@@ -18,6 +18,8 @@ Operaciones:
 - ``set_status(task_id, status)``: togglea el estado de UNA tarea del usuario;
   devuelve el dict serializable, o ``None`` si la tarea no existe o es ajena (el
   caller HTTP traduce el ``None`` a un 404 sin oráculo).
+- ``delete_task(task_id)``: borra UNA tarea del usuario; ``False`` si no existe o es
+  ajena (el mismo 404 sin oráculo).
 
 IDEMPOTENCIA (ADR-021, invariante de la pasada async): ``create_task`` deduplica por
 la tupla natural ``(user_id, title, scheduled_at, duration_min)``. Si ya existe una
@@ -223,6 +225,19 @@ class TaskStore:
         await self._session.flush()
         await self._session.refresh(task)
         return self._to_result(task)
+
+    async def delete_task(self, task_id: UUID) -> bool:
+        """Borra una tarea del usuario; ``True`` si existía, ``False`` si ajena/inexistente.
+
+        Filtra por ``self._user_id`` (aislamiento): el router traduce ``False`` a un 404
+        sin oráculo de existencia ajena. Solo ``flush``; el commit lo da el caller.
+        """
+        task = await self._get_owned(task_id)
+        if task is None:
+            return False
+        await self._session.delete(task)
+        await self._session.flush()
+        return True
 
     async def _get_owned(self, task_id: UUID) -> Task | None:
         """Devuelve la tarea del usuario por id, o ``None`` si no existe / es ajena.
