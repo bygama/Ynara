@@ -780,10 +780,12 @@ class ChatService:
         agotan los intentos, no se pierde ningún intercambio. El ``seq`` nuevo arranca en
         ``replaced.stop`` como mínimo: un ``seq`` borrado nunca se reusa, porque la
         consolidación encolada de un turno borrado busca su fila por ``seq``. Lo que dejaron
-        hecho las tools de los turnos borrados (``replaced.actions``, #632) se guarda
-        adelante de las acciones del turno nuevo: el registro sigue a los efectos, que no
-        se borran, así un segundo «Repetir» lo vuelve a encontrar y los turnos siguientes
-        lo ven en el historial.
+        hecho las tools de los turnos borrados (``replaced.actions``, #632: el efecto neto
+        por fila, con tope) se guarda adelante de las acciones del turno nuevo: el registro
+        sigue a los efectos, que no se borran, así un segundo «Repetir» lo vuelve a
+        encontrar y los turnos siguientes lo ven en el historial. Las acciones nuevas van
+        tal cual, para que el historial diga lo que hizo esta versión; el «Repetir»
+        siguiente vuelve a juntar todo por fila.
 
         Returns:
             El ``seq`` del turno del usuario (el del modelo es ``seq + 1``), o ``None`` si

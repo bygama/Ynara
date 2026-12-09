@@ -211,8 +211,9 @@ def test_split_last_exchanges_carries_the_effects_of_the_replaced_turns() -> Non
     assert split_last_exchanges(history, 2)[1] == ReplacedTurns(
         start=2, stop=6, actions=(changed, deleted)
     )
+    # Con los tres: A se creó y se borró adentro de lo reemplazado, así que no queda nada.
     assert split_last_exchanges(history, 50)[1] == ReplacedTurns(
-        start=None, stop=6, actions=(created, changed, deleted)
+        start=None, stop=6, actions=(changed,)
     )
     assert split_stopped_exchange(history, "q3")[1] == ReplacedTurns(
         start=4, stop=6, actions=(deleted,)
