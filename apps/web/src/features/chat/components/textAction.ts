@@ -32,7 +32,10 @@ export const SHOWN_ON_TOUCH =
 /**
  * Lo callado que en pantallas táctiles (sin hover) no tiene cómo aparecer: no
  * se dibuja ni guarda su ancho, así lo que sigue en la fila no queda corrido.
- * A diferencia de `QUIET_UNTIL_TURN`, sí es `display: none`: vale solo para un
- * dato repetido que ya está a la vista en otro turno, no para una acción.
+ * Sigue en el árbol de accesibilidad y en el orden del Tab (`sr-only`, no
+ * `display: none`): un lector de pantalla o un teclado lo alcanzan, y con foco
+ * de teclado vuelve a verse. Vale solo para un dato repetido que ya está a la
+ * vista en otro turno.
  */
-export const HIDDEN_ON_TOUCH = "[@media(hover:none)]:hidden";
+export const HIDDEN_ON_TOUCH =
+  "[@media(hover:none)]:sr-only [@media(hover:none)]:focus-visible:not-sr-only";
