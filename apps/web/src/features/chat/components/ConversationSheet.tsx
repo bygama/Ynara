@@ -18,7 +18,8 @@ export const DELETE_DESCRIPTION =
 /** La nota de «Fijar» cuando ya hay el máximo de fijadas. */
 export const PIN_LIMIT_NOTE = `Hasta ${MAX_PINNED_SESSIONS} fijadas`;
 
-const OPTION =
+/** Una opción de una hoja de opciones: fila de 44 px, apretada al tocar. */
+export const OPTION =
   "flex min-h-11 w-full touch-manipulation items-center justify-between gap-4 rounded-[var(--radius-md)] px-4 text-left text-body transition-[background-color,scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] active:scale-[0.97] active:duration-[var(--duration-instant)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--color-fill-hover)]";
 
 type Props = {

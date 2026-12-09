@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { Task } from "@ynara/shared-schemas";
 import { describe, expect, it, vi } from "vitest";
 import { PriorityRow } from "./PriorityRow";
@@ -16,13 +17,20 @@ const pending: Task = {
 
 const done: Task = { ...pending, status: "done", scheduled_at: at(9, 15), duration_min: null };
 
-function renderRow(task: Task, onToggle = vi.fn()) {
+function renderRow(task: Task, { onToggle = vi.fn(), onOptions = vi.fn() } = {}) {
   render(
     <ul>
-      <PriorityRow task={task} now={NOW} index={0} onToggle={onToggle} />
+      <PriorityRow
+        task={task}
+        now={NOW}
+        index={0}
+        onToggle={onToggle}
+        optionsOpen={false}
+        onOptions={onOptions}
+      />
     </ul>,
   );
-  return onToggle;
+  return { onToggle, onOptions };
 }
 
 describe("PriorityRow", () => {
@@ -45,8 +53,16 @@ describe("PriorityRow", () => {
   });
 
   it("clickear el check dispara onToggle con la tarea", () => {
-    const onToggle = renderRow(pending);
+    const { onToggle } = renderRow(pending);
     fireEvent.click(screen.getByRole("checkbox"));
     expect(onToggle).toHaveBeenCalledWith(pending);
+  });
+
+  it("«⋯» abre las opciones de la tarea, nombrándola", async () => {
+    const { onOptions } = renderRow(pending);
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Opciones de «Llamada con equipo de diseño»" }));
+    expect(onOptions).toHaveBeenCalledWith(pending, false);
   });
 });
