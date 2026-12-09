@@ -7,8 +7,9 @@ modelo, sin persistir los turnos y sin encolar la consolidación. El stream lo e
 cualquier turno degradado (``token`` + ``done``), sin evento ``error``.
 
 Corre el stack HTTP real (deps, ``ChatService.run_turn`` y ``route()``) con la DB afuera:
-el camino que se prueba falla antes de la primera query y el turno degradado no escribe
-nada. La sesión es un stub y la resolución de la ``ChatSession``, el tope diario de uso,
+la única query del camino que se prueba es la de las preferencias (corre mientras se
+embeddea el mensaje, y el stub la contesta vacía) y el turno degradado no escribe nada.
+La sesión es un stub y la resolución de la ``ChatSession``, el tope diario de uso,
 el historial y el enqueue van parcheados. El turno degradado contra la DB real ya lo cubren
 ``test_chat.py`` y ``test_chat_stream.py`` (integración).
 """
@@ -84,6 +85,9 @@ def turn() -> Iterator[_Turn]:
     db.begin_nested = MagicMock(side_effect=lambda: _Nested(savepoint))
     db.get = AsyncMock(return_value=None)  # sin fila del usuario: huso de la app
     db.commit = AsyncMock()
+    empty = MagicMock()
+    empty.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=empty)  # las preferencias: sin filas
 
     async def _override_db() -> AsyncIterator[MagicMock]:
         yield db

@@ -13,12 +13,13 @@ Usa FakeEmbeddingClient + FakeReranker.
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
@@ -507,6 +508,212 @@ async def test_render_semantic_and_episodic() -> None:
 
 
 # ---------------------------------------------------------------------------
+# UNIT: render_context_block - el embedding del mensaje se pide una vez y se solapa
+# con la consulta procedural, sin usar la sesion en paralelo (#594)
+# ---------------------------------------------------------------------------
+
+
+class _SessionProbe:
+    """Hace de la AsyncSession compartida: falla si dos consultas se pisan."""
+
+    def __init__(self) -> None:
+        self.busy = False
+        self.log: list[str] = []
+
+    async def execute(self, name: str) -> None:
+        assert not self.busy, "dos consultas a la vez sobre la misma AsyncSession"
+        self.busy = True
+        self.log.append(f"db:{name}")
+        await asyncio.sleep(0.01)
+        self.busy = False
+
+
+class _SlowEmbedder:
+    """Embedder con latencia de red: cuenta los pedidos y si hay uno en vuelo."""
+
+    def __init__(self, *, fail: Exception | None = None) -> None:
+        self.calls: list[list[str]] = []
+        self.in_flight = False
+        self.cancelled = False
+        self._fail = fail
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(list(texts))
+        self.in_flight = True
+        try:
+            await asyncio.sleep(0.05)
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        finally:
+            self.in_flight = False
+        if self._fail is not None:
+            raise self._fail
+        return [[0.0] * 4 for _ in texts]
+
+    async def health(self) -> Any:
+        raise NotImplementedError
+
+
+class _FakeSearchStore:
+    """Como Semantic/EpisodicMemoryStore.search: ``embed_one`` y despues la consulta."""
+
+    def __init__(self, name: str, session: _SessionProbe, embedder: Any, result: list[Any]) -> None:
+        self._name = name
+        self._session = session
+        self._embedder = embedder
+        self._result = result
+
+    async def search(self, query: str, limit: int = 5) -> list[Any]:
+        from app.memory.embedding import embed_one
+
+        await embed_one(self._embedder, query)
+        await self._session.execute(self._name)
+        return self._result
+
+
+class _FakeProceduralStore:
+    """Como ProceduralMemoryStore.list_all: una consulta, sin embedding."""
+
+    def __init__(
+        self,
+        session: _SessionProbe,
+        embedder: _SlowEmbedder,
+        result: list[ProceduralMemoryOut],
+        *,
+        fail: Exception | None = None,
+    ) -> None:
+        self._session = session
+        self._embedder = embedder
+        self._result = result
+        self._fail = fail
+        self.saw_embedding_in_flight = False
+
+    async def list_all(self) -> list[ProceduralMemoryOut]:
+        await self._session.execute("procedural")
+        # Al terminar la consulta (10 ms) el embedding (50 ms) sigue en vuelo si arranco
+        # antes: se solaparon.
+        self.saw_embedding_in_flight = self._embedder.in_flight
+        if self._fail is not None:
+            raise self._fail
+        return self._result
+
+
+def _ctx_with_probes(
+    monkeypatch: pytest.MonkeyPatch,
+    embedder: _SlowEmbedder,
+    *,
+    procedural_fail: Exception | None = None,
+) -> tuple[MemoryContext, _SessionProbe, _FakeProceduralStore]:
+    """``build_memory_context`` real para las 3 capas, con stores falsos que comparten
+    una sesion vigilada y reciben el embedder que les pasa el builder."""
+    import app.llm.context as context_module
+
+    session = _SessionProbe()
+    proc_store = _FakeProceduralStore(
+        session, embedder, [_proc("pref.idioma", {"idioma": "es"})], fail=procedural_fail
+    )
+    monkeypatch.setattr(
+        context_module,
+        "SemanticMemoryStore",
+        lambda _s, _u, emb, _r: _FakeSearchStore("semantic", session, emb, [_sem("hecho")]),
+    )
+    monkeypatch.setattr(
+        context_module,
+        "EpisodicMemoryStore",
+        lambda _s, _u, emb, _r: _FakeSearchStore("episodic", session, emb, [_epi("episodio")]),
+    )
+    monkeypatch.setattr(context_module, "ProceduralMemoryStore", lambda _s, _u: proc_store)
+    mode_cfg = ModeConfig(
+        name="estudio",
+        model="conversacional",
+        memory_layers=["semantic", "episodic", "procedural"],
+        tools_enabled=[],
+        tone="neutro-eficaz",
+    )
+    ctx = build_memory_context(
+        session=MagicMock(),
+        user_id=uuid.uuid4(),
+        embedder=embedder,
+        reranker=MagicMock(),
+        mode_cfg=mode_cfg,
+    )
+    return ctx, session, proc_store
+
+
+async def test_render_embeds_the_query_once_for_both_searches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Semantica y episodica buscan el MISMO mensaje: un solo pedido al embedder."""
+    embedder = _SlowEmbedder()
+    ctx, _session, _proc_store = _ctx_with_probes(monkeypatch, embedder)
+
+    result = await render_context_block(ctx, query="que estudio hoy", budget_tokens=10_000)
+
+    assert embedder.calls == [["que estudio hoy"]]
+    assert "hecho" in result
+    assert "episodio" in result
+    assert "pref.idioma" in result
+
+
+async def test_render_overlaps_the_embedding_with_the_procedural_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La consulta procedural corre mientras el embedding esta en vuelo, y las tres
+    consultas usan la sesion de a una (la AsyncSession no admite uso concurrente)."""
+    embedder = _SlowEmbedder()
+    ctx, session, proc_store = _ctx_with_probes(monkeypatch, embedder)
+
+    await render_context_block(ctx, query="que estudio hoy", budget_tokens=10_000)
+
+    assert proc_store.saw_embedding_in_flight
+    assert sorted(session.log) == ["db:episodic", "db:procedural", "db:semantic"]
+
+
+async def test_render_propagates_embedding_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Si el embedding falla, la falla llega al router como hoy (degrada el turno)."""
+    from app.llm.errors import LlmTransientError
+
+    embedder = _SlowEmbedder(fail=LlmTransientError("caida"))
+    ctx, _session, _proc_store = _ctx_with_probes(monkeypatch, embedder)
+
+    with pytest.raises(LlmTransientError):
+        await render_context_block(ctx, query="que estudio hoy", budget_tokens=10_000)
+    assert len(embedder.calls) == 1
+
+
+async def test_render_cancels_the_embedding_when_procedural_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si la consulta procedural falla, el embedding adelantado no queda huerfano."""
+    embedder = _SlowEmbedder()
+    ctx, _session, _proc_store = _ctx_with_probes(
+        monkeypatch, embedder, procedural_fail=RuntimeError("db caida")
+    )
+
+    with pytest.raises(RuntimeError, match="db caida"):
+        await render_context_block(ctx, query="que estudio hoy", budget_tokens=10_000)
+    assert embedder.cancelled
+
+
+async def test_turn_embedder_passes_other_texts_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lo que no es el mensaje del turno (p.ej. un hecho que guarda una tool) se
+    embeddea aparte, sin cache."""
+    embedder = _SlowEmbedder()
+    ctx, _session, _proc_store = _ctx_with_probes(monkeypatch, embedder)
+    await render_context_block(ctx, query="que estudio hoy", budget_tokens=10_000)
+
+    store = ctx.semantic_store
+    assert store is not None
+    await store._embedder.embed(["otro texto"])
+    await store._embedder.embed(["otro texto"])
+
+    assert embedder.calls == [["que estudio hoy"], ["otro texto"], ["otro texto"]]
+
+
+# ---------------------------------------------------------------------------
 # UNIT: MemoryContext.tool_specs y .registries
 # ---------------------------------------------------------------------------
 
@@ -877,6 +1084,71 @@ async def test_integration_productividad_semantic_episodic(db_session: Any) -> N
     # Los datos sembrados deben aparecer
     assert "trabaja en inteligencia artificial" in result
     assert "sesion de planning completada exitosamente" in result
+
+
+@pytest.mark.integration
+async def test_integration_three_layers_embed_once_over_one_session(db_session: Any) -> None:
+    """Las 3 capas con los stores reales sobre UNA AsyncSession (#594): el mensaje se
+    embeddea una vez y la consulta procedural, que corre mientras tanto, no se pisa con
+    las busquedas (asyncpg falla si dos consultas usan la conexion a la vez)."""
+    from app.llm.clients.embedding import FakeEmbeddingClient
+    from app.llm.clients.reranker import FakeReranker
+    from app.memory.episodic import EpisodicMemoryStore
+    from app.memory.procedural import ProceduralMemoryStore
+    from app.memory.semantic import SemanticMemoryStore
+    from app.schemas.memory import (
+        EpisodicMemoryCreate,
+        ProceduralMemoryUpsert,
+        SemanticMemoryCreate,
+    )
+
+    class _SlowFakeEmbedder(FakeEmbeddingClient):
+        async def embed(self, texts: list[str]) -> list[list[float]]:
+            await asyncio.sleep(0.05)
+            return await super().embed(texts)
+
+    user = await _seed_user(db_session)
+    chat = await _seed_session(db_session, user)
+    seed_embedder = FakeEmbeddingClient()
+    reranker = FakeReranker()
+    await SemanticMemoryStore(db_session, user.id, seed_embedder, reranker).add(
+        SemanticMemoryCreate(content="trabaja en inteligencia artificial")
+    )
+    await EpisodicMemoryStore(db_session, user.id, seed_embedder, reranker).add(
+        EpisodicMemoryCreate(
+            session_id=chat.id,
+            summary="sesion de planning completada exitosamente",
+            occurred_at=_now(),
+            is_sensitive=False,
+            retention_days=180,
+        )
+    )
+    await ProceduralMemoryStore(db_session, user.id).upsert(
+        ProceduralMemoryUpsert(key="pref.idioma", value={"idioma": "es"})
+    )
+
+    embedder = _SlowFakeEmbedder()
+    mode_cfg = ModeConfig(
+        name="memoria",
+        model="agente",
+        memory_layers=["semantic", "episodic", "procedural"],
+        tools_enabled=["memory"],
+        tone="neutro-eficaz",
+    )
+    ctx = build_memory_context(
+        session=db_session,
+        user_id=user.id,
+        embedder=embedder,
+        reranker=reranker,
+        mode_cfg=mode_cfg,
+    )
+
+    result = await render_context_block(ctx, query="trabajo y planificacion", budget_tokens=10_000)
+
+    assert embedder.embed_calls == [["trabajo y planificacion"]]
+    assert "trabaja en inteligencia artificial" in result
+    assert "sesion de planning completada exitosamente" in result
+    assert "pref.idioma" in result
 
 
 @pytest.mark.integration

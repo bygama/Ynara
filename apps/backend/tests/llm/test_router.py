@@ -704,6 +704,15 @@ def _failing_embedder(error: Exception) -> MagicMock:
     return embedder
 
 
+def _empty_session() -> MagicMock:
+    """Sesion sin filas: la consulta procedural corre mientras se embeddea el mensaje."""
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=result)
+    return session
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("mode", "error"),
@@ -726,7 +735,7 @@ async def test_memory_retrieval_error_degrades_the_turn(
     turno con el MISMO ``ChatResponse`` que un error del modelo, en vez de salir de
     ``route()`` como un 500. Tampoco se sigue con el bloque de memoria vacio: en los modos
     que leen la memoria el modelo le diria al usuario que no tiene nada guardado. Sin DB:
-    los stores reales embeddean antes de tocar la sesion.
+    la unica consulta que llega a correr es la procedural, contra una sesion vacia.
     """
     from app.llm.router import _FALLBACK_TEXT
 
@@ -736,7 +745,7 @@ async def test_memory_retrieval_error_degrades_the_turn(
     with caplog.at_level(logging.WARNING, logger="app.llm.router"):
         resp = await route(
             ChatRequest(text=_USER_TEXT, mode=mode, session_id="sess-memoria"),
-            session=MagicMock(),
+            session=_empty_session(),
             user_id=uuid.uuid4(),
             llm_client=fake,
             embedder=embedder,
@@ -771,7 +780,7 @@ async def test_model_not_served_in_memory_retrieval_propagates() -> None:
     with pytest.raises(ModelNotServedError):
         await route(
             ChatRequest(text="hola", mode=Mode.MEMORIA, session_id="sess-notserved"),
-            session=MagicMock(),
+            session=_empty_session(),
             user_id=uuid.uuid4(),
             llm_client=fake,
             embedder=_failing_embedder(ModelNotServedError("bge-m3")),
