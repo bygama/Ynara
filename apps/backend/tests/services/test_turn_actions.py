@@ -9,6 +9,7 @@ from app.llm.prompts.instructions import REPLACED_ACTIONS_PREFIX
 from app.schemas.conversation_turn import TurnAction
 from app.services.turn_actions import (
     ACTIONS_LINE_PREFIX,
+    CARRIED_ACTIONS_MAX,
     UNKNOWN_TOOL,
     compact_actions,
     known_tool_name,
@@ -128,11 +129,14 @@ def test_with_actions_line_only_appends_when_there_are_actions() -> None:
     assert with_actions_line("Listo.", [action]) == f"Listo.\n\n{render_actions_line([action])}"
 
 
+def _ok(name: str, row_id: str | None, effect: str) -> TurnAction:
+    return TurnAction(name=name, status="ok", id=row_id, effect=effect)  # type: ignore[arg-type]
+
+
 def test_lasting_actions_keeps_only_what_still_has_an_effect() -> None:
     """Lo que la versión anterior de un turno dejó hecho (#632): altas, cambios y bajas."""
-    created = TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="created")
-    changed = TurnAction(name="task.update_task", status="ok", id=TASK_ID, effect="changed")
-    deleted = TurnAction(name="calendar.delete_event", status="ok", id=EVENT_ID, effect="deleted")
+    created = _ok("calendar.create_event", EVENT_ID, "created")
+    changed = _ok("task.update_task", TASK_ID, "changed")
     actions = [
         created,
         TurnAction(name="task.complete_task", status="ok", id=TASK_ID, effect="unchanged"),
@@ -141,11 +145,54 @@ def test_lasting_actions_keeps_only_what_still_has_an_effect() -> None:
         TurnAction(name="calendar.delete_event", status="confirmation_required", id=EVENT_ID),
         TurnAction(name="reminder.set", status="not_wired"),
         TurnAction(name="memory.add", status="ok"),
-        deleted,
     ]
 
-    assert lasting_actions(actions) == [created, changed, deleted]
+    assert lasting_actions(actions) == [created, changed]
     assert lasting_actions([]) == []
+
+
+def test_lasting_actions_nets_the_effects_of_each_row() -> None:
+    """Por id queda el efecto neto: lo creado y borrado adentro del registro desaparece."""
+    other = str(uuid.UUID(int=3))
+    created_then_deleted = [
+        _ok("calendar.create_event", EVENT_ID, "created"),
+        _ok("calendar.update_event", EVENT_ID, "changed"),
+        _ok("calendar.delete_event", EVENT_ID, "deleted"),
+    ]
+    assert lasting_actions(created_then_deleted) == []
+
+    # Existía antes: cambiada y después borrada, queda solo el borrado.
+    deleted = _ok("task.delete_task", TASK_ID, "deleted")
+    assert lasting_actions([_ok("task.update_task", TASK_ID, "changed"), deleted]) == [deleted]
+
+    # Creada y después cambiada: una sola alta. Varios cambios: uno solo.
+    created = _ok("calendar.create_event", EVENT_ID, "created")
+    last_change = _ok("task.complete_task", TASK_ID, "changed")
+    assert lasting_actions(
+        [
+            created,
+            _ok("task.update_task", TASK_ID, "changed"),
+            _ok("calendar.update_event", EVENT_ID, "changed"),
+            last_change,
+        ]
+    ) == [created, last_change]
+
+    # Sin id no hay con qué juntar: queda tal cual, en su lugar.
+    no_id = _ok("calendar.delete_event", None, "deleted")
+    assert lasting_actions([no_id, _ok("task.create_task", other, "created")]) == [
+        no_id,
+        _ok("task.create_task", other, "created"),
+    ]
+
+
+def test_lasting_actions_keeps_the_most_recent_entries() -> None:
+    """El registro arrastrado tiene tope: las últimas ``CARRIED_ACTIONS_MAX`` entradas."""
+    actions = [
+        _ok("task.create_task", str(uuid.UUID(int=100 + i)), "created")
+        for i in range(CARRIED_ACTIONS_MAX + 4)
+    ]
+
+    assert lasting_actions(actions) == actions[-CARRIED_ACTIONS_MAX:]
 
 
 def test_render_replaced_actions_line() -> None:

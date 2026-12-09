@@ -33,6 +33,10 @@ from app.schemas.conversation_turn import TurnAction
 _CREATE_VERBS = frozenset({"create_event", "create_task", "set"})
 # Efectos que siguen en pie después de borrar el turno que los hizo (``lasting_actions``).
 _LASTING_EFFECTS = frozenset({"created", "changed", "deleted"})
+# Tope del registro que arrastra un turno que reemplaza intercambios: las entradas netas
+# más recientes. Cada turno tiene a lo sumo 8 llamadas a tools (ADR-039 D3), así que solo
+# se llega editando un mensaje viejo de una conversación con muchas acciones.
+CARRIED_ACTIONS_MAX = 16
 
 _NAME_MAX = 64
 
@@ -178,17 +182,46 @@ def render_actions_line(actions: Sequence[TurnAction]) -> str:
     return f"{ACTIONS_LINE_PREFIX}{_render_all(actions)}]"
 
 
+def _net_effect(row_actions: list[TurnAction]) -> TurnAction | None:
+    """El efecto neto de las acciones sobre una misma fila, en el orden en que corrieron.
+
+    Creada y borrada adentro del registro: nada. Creada (y quizás cambiada): la alta.
+    Existía antes y se borró: la baja. Existía antes y solo se cambió: el último cambio.
+    """
+    deleted = next((action for action in row_actions if action.effect == "deleted"), None)
+    if row_actions[0].effect == "created":
+        return None if deleted is not None else row_actions[0]
+    return deleted if deleted is not None else row_actions[-1]
+
+
 def lasting_actions(actions: Iterable[TurnAction]) -> list[TurnAction]:
-    """Las acciones que dejaron un efecto que sigue en pie: altas, cambios y bajas.
+    """El efecto neto, por fila, de las altas, cambios y bajas de ``actions``.
 
     Es lo que un turno reemplazado (``drop_last_turns``, #632) deja hecho aunque se borre
     su registro. Fuera quedan los errores, las confirmaciones pendientes, lo que no está
-    disponible, lo que no cambió nada y el acuse de ``memory.add`` (la escritura la hace
-    después la consolidación del turno, que no escribe nada si la fila ya se borró).
+    disponible y lo que no cambió nada. También el acuse de ``memory.add``: la memoria la
+    extrae la consolidación del texto del turno, y el turno nuevo, con el mismo pedido, la
+    vuelve a extraer.
+
+    Se junta por ``id`` (``_net_effect``): un evento creado y borrado adentro de lo
+    reemplazado no aparece, para que el modelo no lea «creado» sobre algo que ya no está.
+    Cada fila queda en el lugar de su primera acción; una acción sin ``id`` queda tal
+    cual. Quedan las últimas ``CARRIED_ACTIONS_MAX`` entradas.
     """
-    return [
-        action for action in actions if action.status == "ok" and action.effect in _LASTING_EFFECTS
-    ]
+    entries: list[TurnAction | str] = []
+    by_row: dict[str, list[TurnAction]] = {}
+    for action in actions:
+        if action.status != "ok" or action.effect not in _LASTING_EFFECTS:
+            continue
+        if action.id is None:
+            entries.append(action)
+            continue
+        if action.id not in by_row:
+            by_row[action.id] = []
+            entries.append(action.id)
+        by_row[action.id].append(action)
+    net = [_net_effect(by_row[entry]) if isinstance(entry, str) else entry for entry in entries]
+    return [action for action in net if action is not None][-CARRIED_ACTIONS_MAX:]
 
 
 def render_replaced_actions_line(actions: Sequence[TurnAction]) -> str | None:

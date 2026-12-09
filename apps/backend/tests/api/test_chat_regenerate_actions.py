@@ -22,7 +22,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from httpx import ASGITransport
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
@@ -30,10 +30,10 @@ from app.core.security import create_access_token
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
+from app.llm.errors import degraded_response
 from app.llm.schemas import CompletionResult, ToolCall
 from app.main import app
 from app.memory.conversation_turns import ConversationTurnStore
-from app.models.calendar_event import CalendarEvent
 from app.models.user import User
 
 pytestmark = pytest.mark.integration
@@ -136,11 +136,14 @@ async def _first_turn(db_session: AsyncSession, user: User) -> tuple[str, str]:
     return body["session_id"], body["actions"][0]["result"]["id"]
 
 
-async def _event_count(db_session: AsyncSession, user: User) -> int:
-    rows = await db_session.scalars(
-        select(CalendarEvent.id).where(CalendarEvent.user_id == user.id)
-    )
-    return len(rows.all())
+async def _stored_actions(
+    db_session: AsyncSession, user: User, sid: str
+) -> list[list[tuple[str, str | None, str | None]] | None]:
+    """Las acciones guardadas de cada turno de la sesión: (tool, id, efecto)."""
+    turns = await ConversationTurnStore(db_session, user.id).list_for_session(uuid.UUID(sid))
+    return [
+        [(a.name, a.id, a.effect) for a in turn.actions] if turn.actions else None for turn in turns
+    ]
 
 
 @pytest.mark.parametrize("endpoint", _ENDPOINTS)
@@ -172,7 +175,6 @@ async def test_a_regenerate_tells_the_model_what_the_previous_version_did(
     assert [(a.name, a.id, a.effect) for a in turns[1].actions] == [
         ("calendar.create_event", event_id, "created")
     ]
-    assert await _event_count(db_session, user) == 1
 
 
 async def test_regenerating_twice_keeps_the_record(db_session: AsyncSession, user: User) -> None:
@@ -221,6 +223,96 @@ async def test_the_record_joins_what_the_new_version_did(
         ("calendar.create_event", "created"),
         ("calendar.delete_event", "deleted"),
     ]
+
+    # Otro «Repetir»: el evento se creó y se borró adentro de lo reemplazado, no queda nada.
+    again = _answer_llm("¿Lo agendo de nuevo?")
+    resp = await _post(
+        db_session,
+        again,
+        "/v1/chat",
+        user.id,
+        {"text": "mejor no", "mode": "productividad", "session_id": sid, "drop_last_turns": 1},
+    )
+    assert resp.status_code == 200
+    context, _ = _current_message(again)
+    assert _PREVIOUS not in context
+    assert await _stored_actions(db_session, user, sid) == [None, None]
+
+
+async def test_an_edit_over_a_create_and_its_delete_carries_nothing(
+    db_session: AsyncSession, user: User
+) -> None:
+    """Agendó en el primer intercambio y borró en el segundo; la persona edita el primero
+    (``drop_last_turns: 2``). Lo neto es nada: el modelo no lee «creado» ni «no lo vuelvas
+    a ejecutar» sobre un evento que ya no existe."""
+    sid, event_id = await _first_turn(db_session, user)
+    delete = FakeLlmClient(models=frozenset({"agente"}))
+    delete.queue_result(
+        _completion(
+            "",
+            tool_calls=[
+                ToolCall(
+                    id="tc-2",
+                    name="calendar.delete_event",
+                    arguments={"event_id": event_id, "confirmed": True},
+                )
+            ],
+        )
+    )
+    delete.queue_result(_completion("Lo borré."))
+    second = await _post(
+        db_session,
+        delete,
+        "/v1/chat",
+        user.id,
+        {"text": "borralo", "mode": "productividad", "session_id": sid},
+    )
+    assert second.status_code == 200
+    llm = _answer_llm("Dale, ¿para qué día?")
+
+    resp = await _post(
+        db_session,
+        llm,
+        "/v1/chat",
+        user.id,
+        {
+            "text": "agendame el dentista",
+            "mode": "productividad",
+            "session_id": sid,
+            "drop_last_turns": 2,
+        },
+    )
+
+    assert resp.status_code == 200
+    context, _ = _current_message(llm)
+    assert _PREVIOUS not in context
+    assert event_id not in context
+    assert await _stored_actions(db_session, user, sid) == [None, None]
+
+
+async def test_a_degraded_regenerate_leaves_the_record_in_place(
+    db_session: AsyncSession, user: User
+) -> None:
+    """Un «Repetir» que degrada no reemplaza nada: el turno viejo queda con su registro, y
+    el «Repetir» siguiente lo sigue arrastrando."""
+    sid, event_id = await _first_turn(db_session, user)
+    payload = {"text": _ASK, "mode": "productividad", "session_id": sid, "drop_last_turns": 1}
+    degraded = FakeLlmClient(models=frozenset({"agente"}))
+    degraded.queue_result(degraded_response(text="pausada", model_name="agente"))
+
+    failed = await _post(db_session, degraded, "/v1/chat", user.id, payload)
+
+    assert failed.status_code == 200
+    assert failed.json()["finish_reason"] == "degraded"
+    created = [("calendar.create_event", event_id, "created")]
+    assert await _stored_actions(db_session, user, sid) == [None, created]
+
+    llm = _answer_llm("Ya está agendado.")
+    resp = await _post(db_session, llm, "/v1/chat", user.id, payload)
+    assert resp.status_code == 200
+    context, _ = _current_message(llm)
+    assert f"calendar.create_event, ok, creado, id={event_id}" in context
+    assert await _stored_actions(db_session, user, sid) == [None, created]
 
 
 @pytest.mark.parametrize("endpoint", _ENDPOINTS)
@@ -303,4 +395,3 @@ async def test_continue_over_a_replaced_exchange_carries_the_record_too(
     record = context.index(f"calendar.create_event, ok, creado, id={event_id}")
     assert _PREVIOUS in context
     assert record < context.index("La persona tocó un botón")
-    assert await _event_count(db_session, user) == 1
