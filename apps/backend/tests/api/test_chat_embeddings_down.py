@@ -155,6 +155,8 @@ def _assert_degraded_without_side_effects(turn: _Turn) -> None:
     turn.savepoint.commit.assert_not_awaited()
     turn.turns_store.add.assert_not_called()
     turn.db.commit.assert_awaited_once()
+    # Solo la consulta procedural llega a la DB; las búsquedas no corren sin su embedding.
+    assert turn.db.execute.await_count == 1
     turn.consolidate_turn.delay.assert_not_called()
 
 
