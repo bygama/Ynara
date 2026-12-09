@@ -84,8 +84,8 @@ elección es de la persona: claro, Noche o seguir al sistema
 | Secundario | `rgb(36 44 63 / .70)` | `rgb(243 240 234 / .72)` |
 | Terciario (solo decoración/íconos `aria-hidden`) | `rgb(36 44 63 / .45)` | `rgb(243 240 234 / .46)` |
 | Desactivado | `rgb(36 44 63 / .18)` | `rgb(243 240 234 / .18)` |
-| Filete | `rgb(36 44 63 / .10)` | `rgb(243 240 234 / .10)` |
-| Filete marcado | `rgb(36 44 63 / .22)` | `rgb(243 240 234 / .20)` |
+| Filete | `rgb(36 44 63 / .12)` | `rgb(243 240 234 / .10)` |
+| Filete marcado | `rgb(36 44 63 / .22)` | `rgb(243 240 234 / .18)` |
 
 Jerarquía: de-enfatizar **bajando contraste** (secundario), no agrisando con un
 gris ajeno a la marca. Todo texto real usa como mínimo el nivel secundario; el
@@ -130,7 +130,7 @@ guard `apps/web/src/__tests__/gradient-guard.test.ts` lo hace cumplir.
 
 ### 2.6 Estados y utilitarios
 
-Error `#C0392B` (Noche: `#FF8585`) · Overlay `rgb(36 44 63 / .40)` (Noche:
+Error `#B03226` (Noche: `#FF8F8F`) · Overlay `rgb(36 44 63 / .40)` (Noche:
 `rgb(15 19 30 / .55)`).
 
 ### 2.7 Contraste
@@ -194,9 +194,11 @@ Reglas duras:
 - Spacing no uniforme: más aire entre grupos distintos que entre elementos del
   mismo grupo. El espacio sobre un título es mayor que el que tiene debajo.
 - Radios anidados concéntricos: externo = interno + relleno.
-- **Elevación declarada una sola vez**: sombra en capas (`--shadow`) **o**
-  borde, nunca los dos («tarjeta fantasma»). En Noche la separación viene más
-  de la diferencia de superficie y el filete que de la sombra.
+- **Elevación declarada una sola vez**: sombra en capas (`--elev-*`) **o**
+  borde, nunca los dos («tarjeta fantasma»). Cada `--elev-*` ya trae su filete:
+  un anillo de 1px de tinta dentro de la sombra (en Marfil .06/.12/.14, en Noche
+  .06/.12/.18), así que lo elevado no suma `border`. En Noche la separación viene
+  más de la diferencia de superficie y el filete que de la sombra.
 - Los **filetes** van solo entre filas de una misma lista; los bloques se
   separan con aire.
 
