@@ -873,6 +873,32 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     );
   });
 
+  it("«Seguir» una respuesta detenida sin modo anotado sale en auto, en la sesión donde quedó", () => {
+    // El turno detenido fue a otra sesión (el clasificador eligió otro modo): al
+    // cortar, la conversación adoptó esa sesión, pero el parcial no sabe su modo.
+    // Fijar el modo de la conversación daría 409 contra esa sesión.
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto("bienestar");
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(id, "explicame derivadas");
+    const a = store.startAssistantStream(id, q);
+    store.appendStreamDelta(id, a, "Una derivada mide cuánto cambia algo");
+    store.cancelAssistantStream(id, a, { savedIn: "b-estudio" });
+    useBackendSessionStore.getState().setBackendSessionId(id, "b-estudio");
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      {
+        text: continueAfterStopText("Una derivada mide cuánto cambia algo"),
+        mode: "auto",
+        session_id: "b-estudio",
+      },
+      expect.any(String),
+    );
+  });
+
   it("«Seguir» sale en el modo de la respuesta cortada, no en auto, con su sesión", () => {
     useAutoModeStore.setState({ enabled: true });
     const id = useChatStore.getState().createSession("vida", { auto: true });
