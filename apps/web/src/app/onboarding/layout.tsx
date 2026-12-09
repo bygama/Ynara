@@ -9,6 +9,9 @@ import { ONBOARDING_STEPS, STEP_INDEX } from "@/features/onboarding/constants";
 import { useOnboardingStore } from "@/features/onboarding/store";
 import { useUserStore } from "@/stores/user";
 
+/** Ruta del paso que muestra el outro (`A11yStep`, el último). */
+const OUTRO_PATH = "/onboarding/a11y";
+
 /**
  * Layout del flujo de onboarding.
  *
@@ -25,9 +28,6 @@ import { useUserStore } from "@/stores/user";
  *   leo acá porque el layout no sabe en qué slug está cuando se renderiza
  *   con el componente padre del [step]).
  */
-/** Ruta del paso que muestra el outro (`A11yStep`, el último). */
-const OUTRO_PATH = "/onboarding/a11y";
-
 export default function OnboardingLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
