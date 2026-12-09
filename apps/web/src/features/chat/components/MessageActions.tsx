@@ -36,9 +36,10 @@ import { TEXT_ACTION } from "./textAction";
  *
  * Una fila por acción (skill ynara-interfaz §8): su estado (el nodo lleno si
  * se hizo, el error si falló) y «Deshacer» solo donde el backend ya sabe
- * deshacer: un evento (`DELETE /v1/events/{id}`) o un recordatorio
- * (`DELETE /v1/reminders/{id}`) que la tool creó y devolvió con su `id`, si
- * ninguna respuesta posterior lo volvió a tocar (`touchedLater`). Una
+ * deshacer: un evento (`DELETE /v1/events/{id}`), una tarea
+ * (`DELETE /v1/tasks/{id}`) o un recordatorio (`DELETE /v1/reminders/{id}`)
+ * que la tool creó y devolvió con su `id`, si ninguna respuesta posterior lo
+ * volvió a tocar (`touchedLater`). Una
  * acción fallida no ofrece reintentar: no hay un camino para volver a correr
  * una tool fuera del turno.
  */
@@ -221,8 +222,9 @@ export function describeAction(action: Action): Said | null {
 /**
  * Lo que borra lo que hizo una acción, o `null` si no se puede deshacer: solo
  * lo creado por una tool que respondió con su `id` y hay un `DELETE` para él.
- * Exige `created: true`: `create_event` y `reminder.set` son idempotentes y, si
- * ya existía uno igual, devuelven ese; borrarlo sería borrar el de la persona.
+ * Exige `created: true`: `create_event`, `create_task` y `reminder.set` son
+ * idempotentes y, si ya existía uno igual, devuelven ese; borrarlo sería borrar
+ * el de la persona.
  */
 export function undoPathOf(action: Action): string | null {
   const result = action.result;
@@ -230,6 +232,7 @@ export function undoPathOf(action: Action): string | null {
   const id = typeof result.id === "string" && result.id.length > 0 ? result.id : null;
   if (id === null || result.status === "not_wired" || result.created !== true) return null;
   if (action.name === "calendar.create_event") return `/v1/events/${encodeURIComponent(id)}`;
+  if (action.name === "task.create_task") return `/v1/tasks/${encodeURIComponent(id)}`;
   if (action.name === "reminder.set") return `/v1/reminders/${encodeURIComponent(id)}`;
   return null;
 }
@@ -286,6 +289,11 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
     if (settled === "failed") return;
     if (undoPath.startsWith("/v1/events/"))
       void queryClient?.invalidateQueries({ queryKey: qk.agenda.all() });
+    if (undoPath.startsWith("/v1/tasks/")) {
+      // Las sugerencias y el recap de Hoy salen de las tareas.
+      for (const queryKey of [qk.today.tasks(), qk.today.suggestions(), qk.today.recap()])
+        void queryClient?.invalidateQueries({ queryKey });
+    }
   };
 
   return (

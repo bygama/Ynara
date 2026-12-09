@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { configureApi } from "@ynara/core/api";
+import { qk } from "@ynara/core/query-keys";
 import type { Action } from "@ynara/shared-schemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageActions, NOT_WIRED, undoPathOf } from "./MessageActions";
@@ -475,9 +477,12 @@ describe("MessageActions — deshacer", () => {
     });
   });
 
-  it("se ofrece solo donde el backend sabe deshacer: un evento o un recordatorio creados", () => {
+  it("se ofrece solo donde el backend sabe deshacer: un evento, una tarea o un recordatorio creados", () => {
     expect(undoPathOf(action("calendar.create_event", {}, { id: "e1", created: true }))).toBe(
       "/v1/events/e1",
+    );
+    expect(undoPathOf(action("task.create_task", {}, { id: "t1", created: true }))).toBe(
+      "/v1/tasks/t1",
     );
     expect(undoPathOf(action("reminder.set", {}, { id: "r1", created: true }))).toBe(
       "/v1/reminders/r1",
@@ -516,6 +521,27 @@ describe("MessageActions — deshacer", () => {
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("http://api.test/v1/events/e1");
     expect(init.method).toBe("DELETE");
+  });
+
+  it("«Deshacer» una tarea anotada refresca Hoy", async () => {
+    const fetchImpl = stubFetch(204);
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    render(
+      <QueryClientProvider client={client}>
+        <MessageActions
+          actions={[action("task.create_task", { title: "Pan" }, { id: "t1", created: true })]}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Deshacer" }));
+    expect(await screen.findByRole("button", { name: "Deshecho." })).toBeInTheDocument();
+    const [url] = fetchImpl.mock.calls[0] as unknown as [string];
+    expect(url).toBe("http://api.test/v1/tasks/t1");
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(
+      expect.arrayContaining([qk.today.tasks(), qk.today.suggestions(), qk.today.recap()]),
+    );
   });
 
   it("si el borrado falla, lo dice y deja reintentar", async () => {
