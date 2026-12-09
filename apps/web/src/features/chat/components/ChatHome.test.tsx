@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { chatTurnTarget } from "@ynara/core/features/chat";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAutoModeStore } from "@/features/chat/autoMode";
 import { useChatStore } from "@/features/chat/store";
@@ -90,7 +91,7 @@ describe("ChatHome — modo automático (ADR-035)", () => {
     expect(sessions[0]?.requestMode).toBeUndefined();
   });
 
-  it("con el flag apagado nada cambia: ni «Automático» en la hoja ni sesión automática", () => {
+  it("con el flag apagado no se ofrece «Automático» y el turno sale en el modo de la sesión", () => {
     render(<ChatHome />);
     expect(
       screen.getByRole("button", { name: "Modo Productividad. Cambiar de modo" }),
@@ -98,7 +99,11 @@ describe("ChatHome — modo automático (ADR-035)", () => {
     fireEvent.click(screen.getByRole("button", { name: /cambiar de modo/i }));
     expect(screen.queryByText("Automático")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /nueva conversación/i }));
-    expect(Object.values(useChatStore.getState().sessions)[0]?.requestMode).toBeUndefined();
+    // La sesión queda en «Automático» (por si el flag se prende después), pero
+    // con el flag apagado el turno sale en su modo.
+    const session = Object.values(useChatStore.getState().sessions)[0];
+    if (!session) throw new Error("sin sesión");
+    expect(chatTurnTarget(session, null, { autoEnabled: false }).mode).toBe("productividad");
   });
 });
 
