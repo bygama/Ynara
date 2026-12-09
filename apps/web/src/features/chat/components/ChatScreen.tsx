@@ -7,7 +7,7 @@ import {
   chatResendRejected,
   type Mode,
 } from "@ynara/shared-schemas";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
 import { useActiveMode } from "@/hooks/useActiveMode";
@@ -21,7 +21,7 @@ import { type ChatUiMessage, useChatStore } from "../store";
 import { resendPlan } from "../turnsToDrop";
 import { useChatShortcuts } from "../useChatShortcuts";
 import { useChatStream } from "../useChatStream";
-import { useStartChat } from "../useStartChat";
+import { takeFirstMessage, useStartChat } from "../useStartChat";
 import { isVoiceTakeBusy, useVoice } from "../useVoice";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
@@ -232,6 +232,20 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
 
   // session puede ser undefined si el guard del dispatcher no corrió todavía;
   // el dispatcher (ChatRoute) garantiza que acá siempre haya sesión.
+  // Un arranque tocado en la tab Chat vacía (`useStartChat` con `send`) se
+  // manda al abrir. Un tick después: el montaje doble de StrictMode desmonta
+  // (y el unmount aborta el stream) antes del segundo montaje, que es el que
+  // manda; el primero se cancela con su timer. Va antes del `return`
+  // temprano (regla de hooks) y llama a `handleSend` por ref.
+  const sendFirstRef = useRef<((text: string) => void) | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const text = takeFirstMessage(sessionId);
+      if (text) sendFirstRef.current?.(text);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [sessionId]);
+
   if (!session) return null;
 
   /**
@@ -315,6 +329,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // siguientes → el id real ya confirmado.
     sendTurn(sent, userMessageId);
   };
+
+  // El arranque de la tab Chat vacía (ver `sendFirstRef`) sale con esto.
+  sendFirstRef.current = handleSend;
 
   /**
    * Vuelve a preguntar desde `messageId`: descarta lo que vino después (en el

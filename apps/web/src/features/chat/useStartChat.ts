@@ -8,11 +8,31 @@ import { useActiveModeStore } from "@/stores/mode";
 import { useChatStore } from "./store";
 
 /**
+ * Lo que un arranque deja para mandar al abrir su conversación (`send`), por
+ * id de sesión. En memoria y de un solo uso: un enlace con `?q=` precarga el
+ * campo pero nunca manda nada por la persona.
+ */
+const firstMessages = new Map<string, string>();
+
+export function queueFirstMessage(sessionId: string, text: string) {
+  firstMessages.set(sessionId, text);
+}
+
+/** El mensaje que espera la sesión, una sola vez. */
+export function takeFirstMessage(sessionId: string): string | undefined {
+  const text = firstMessages.get(sessionId);
+  firstMessages.delete(sessionId);
+  return text;
+}
+
+/**
  * Arranca una conversación nueva desde cualquier lado (Hoy, avisos): crea la
  * sesión en el modo dado y navega a `/chat/[id]`. Si se pasa `prefill`, lo manda
  * por `?q=` para que el composer arranque pre-cargado (sin auto-enviar; el
  * usuario revisa y manda). Convierte Hoy de tablero pasivo en launcher hacia la
- * conversación, que es donde vive el valor.
+ * conversación, que es donde vive el valor. Con `send`, el texto se manda al
+ * abrir (los arranques de la tab Chat vacía, que en el chat vacío también
+ * mandan al tocarlos).
  *
  * Arranca en «Automático» (ADR-035) salvo que la persona haya elegido un modo:
  * con `"auto"`, teñida por el modo activo hasta la primera respuesta; con un
@@ -28,13 +48,18 @@ export function useStartChat() {
   const preferAuto = useActiveModeStore((s) => s.auto);
 
   return useCallback(
-    (mode: ChatRequestMode, prefill?: string) => {
+    (mode: ChatRequestMode, prefill?: string, { send = false }: { send?: boolean } = {}) => {
       const tint = mode === AUTO_MODE ? activeMode : mode;
       const id =
         mode === AUTO_MODE || preferAuto
           ? createSession(tint, { auto: true })
           : createSession(tint);
       const trimmed = prefill?.trim();
+      if (trimmed && send) {
+        queueFirstMessage(id, trimmed);
+        router.push(`/chat/${id}`);
+        return;
+      }
       const url = trimmed ? `/chat/${id}?q=${encodeURIComponent(trimmed)}` : `/chat/${id}`;
       router.push(url);
     },

@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/Button";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
 import { AUTO_MODE_LABEL, MODE_BY_ID } from "@/components/ui/modes";
+import { PromptChip } from "@/components/ui/PromptChip";
 import { useNewChatMode } from "@/features/chat/autoMode";
+import { startersFor } from "@/features/chat/starters";
+import { useChatStore } from "@/features/chat/store";
 import { NEW_CONVERSATION_ATTRIBUTE } from "@/features/chat/useConversationActions";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveMode } from "@/hooks/useActiveMode";
@@ -20,6 +23,11 @@ import { SessionsList } from "./SessionsList";
  * chip, que abre el `ModeSheet` compartido (fija el modo global). Una sesión =
  * un modo, así que la sesión nace en el modo activo del momento. Con
  * «Automático» (ADR-035) arranca en él, salvo que la persona haya elegido un modo.
+ *
+ * Sin conversaciones, en escritorio, el vacío ofrece los dos arranques del
+ * momento (`starters.ts`): ahí no está el botón de nueva conversación (vive en
+ * la barra lateral) y la pantalla quedaba en solo el título. Un arranque abre
+ * la conversación y lo manda, como los arranques del chat vacío.
  */
 export function ChatHome() {
   const startChat = useStartChat();
@@ -29,6 +37,9 @@ export function ChatHome() {
   const auto = newChatMode === "auto";
   const mode = MODE_BY_ID[activeMode];
   const modeLabel = auto ? AUTO_MODE_LABEL : mode.label;
+  const hasSessions = useChatStore((s) => Object.keys(s.sessions).length > 0);
+  // La hora se lee una vez, al montar (como el chat vacío).
+  const [now] = useState(() => new Date());
 
   const startNew = () => startChat(newChatMode);
 
@@ -47,7 +58,25 @@ export function ChatHome() {
           ¿De qué hablamos?
         </h1>
 
-        <SessionsList />
+        {hasSessions ? (
+          <SessionsList />
+        ) : (
+          <ul
+            aria-label="Para arrancar"
+            className="hidden list-none flex-col items-start gap-2 lg:flex"
+          >
+            {startersFor(activeMode, now).starters.map((starter) => (
+              <li key={starter} className="max-w-full">
+                <PromptChip
+                  label={starter}
+                  onClick={() => startChat(newChatMode, starter, { send: true })}
+                  // Quieto al pasar y 44 px de toque en pantallas táctiles, como en el chat vacío.
+                  className="min-h-11 max-w-full text-left hover:scale-100 [@media(pointer:fine)]:min-h-9"
+                />
+              </li>
+            ))}
+          </ul>
+        )}
 
         {/* En escritorio, empezar una conversación y elegir el modo viven en la
             barra lateral (único selector global): acá sobrarían. */}
