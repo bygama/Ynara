@@ -229,7 +229,8 @@ export function stepVerb(tool: string): string | null {
  * sale el acuse o el texto de respaldo como un tramo entero, en un solo
  * `token`. Lo mostrado es entonces
  * `previo [sep] parcial [sep] final` y lo guardado `previo [sep] final`, donde
- * `previo` es el texto de las vueltas anteriores: todo lo que había al llegar
+ * `previo` es el texto de las vueltas anteriores (vacío con un backend que
+ * retira el texto previo a cada tool, ADR-040): todo lo que había al llegar
  * el último `step` (`callStart`, la llamada rechazada es la que viene después
  * de la última tool) y `final` es el último `token` (`lastDelta`).
  *
