@@ -233,9 +233,10 @@ Ya está hecho; queda como línea de base.
 
 - [ ] **CI-01 · Landing sin CI.** `apps/landing/**` no está en los paths de ningún
       workflow; nunca se buildea en CI. [V]
-- [ ] **CI-02 · E2E de Playwright fuera de CI** (issue 184). Existen
-      `playwright.config.ts` y 6 specs, sin workflow ni script `e2e`. [V]
-- [ ] **CI-03 · Contract-guards no corre en PRs solo-frontend** (issue 175). [V]
+- [x] **CI-02 · E2E de Playwright fuera de CI** (issue 184). Resuelto: `ci-e2e.yml`
+      corre los 7 specs en Chromium. [V]
+- [x] **CI-03 · Contract-guards no corre en PRs solo-frontend** (issue 175). Resuelto:
+      `contract.yml` corre en todo PR, sin filtro de paths. [V]
 - [ ] **CI-04 · `ci-docs-catalog.yml` con paths incompletos.** No dispara con
       `app/models/**`, `app/llm/tools/**`, `MODELS.md` ni `TOOLS.md`, así que los
       checks estrictos no corren cuando cambia lo que vigilan. [V]
