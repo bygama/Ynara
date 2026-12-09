@@ -28,10 +28,18 @@ const pan: Task = {
   duration_min: null,
 };
 const luz: Task = { ...pan, id: "0193c001-0000-4000-8000-000000000003", title: "Pagar la luz" };
+const sal: Task = { ...pan, id: "0193c001-0000-4000-8000-000000000004", title: "Comprar sal" };
 
 type Call = { method: string; url: string };
 
-function stubApi(tasks: Task[], deleteStatus = 204) {
+/**
+ * `deleteStatus` es el status de cada `DELETE`; como función recibe el id de
+ * la tarea y puede devolver una promesa, para tener un borrado en vuelo.
+ */
+function stubApi(
+  tasks: Task[],
+  deleteStatus: number | ((id: string) => number | Promise<number>) = 204,
+) {
   const calls: Call[] = [];
   const deleted = new Set<string>();
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -39,13 +47,15 @@ function stubApi(tasks: Task[], deleteStatus = 204) {
     const method = init?.method ?? "GET";
     calls.push({ method, url });
     if (method === "DELETE") {
-      if (deleteStatus !== 204) {
+      const id = url.split("/").at(-1) ?? "";
+      const status = typeof deleteStatus === "number" ? deleteStatus : await deleteStatus(id);
+      if (status !== 204) {
         return new Response(JSON.stringify({ detail: "boom" }), {
-          status: deleteStatus,
+          status,
           headers: { "Content-Type": "application/json" },
         });
       }
-      deleted.add(url.split("/").at(-1) ?? "");
+      deleted.add(id);
       return new Response(null, { status: 204 });
     }
     const items = tasks.filter((t) => !deleted.has(t.id));
@@ -191,6 +201,26 @@ describe("PrioritiesSection: borrar una prioridad", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user().click(screen.getByRole("button", { name: "Deshacer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo borrar la tarea.");
+  });
+
+  it("si falla un borrado en vuelo mientras sale otro, la tarea vuelve y lo dice", async () => {
+    let failPan: (status: number) => void = () => {};
+    const panHeld = new Promise<number>((resolve) => {
+      failPan = resolve;
+    });
+    const calls = stubApi([pan, luz, sal], (id) => (id === pan.id ? panHeld : 204));
+    renderSection();
+
+    await borrar(pan);
+    await borrar(luz);
+    await borrar(sal);
+    // El de «Comprar pan» sigue en vuelo cuando sale el de «Pagar la luz».
+    await waitFor(() => expect(deletes(calls)).toEqual([url(pan), url(luz)]));
+    failPan(500);
+    wait(UNDO_WINDOW_MS);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo borrar la tarea.");
+    expect(await screen.findByText("Comprar pan")).toBeInTheDocument();
   });
 
   it("salir de Hoy con el plazo abierto la borra igual", async () => {

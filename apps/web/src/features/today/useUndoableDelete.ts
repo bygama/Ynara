@@ -24,9 +24,9 @@ export function useUndoableDelete() {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [failed, setFailed] = useState(false);
   const timer = useRef<{ task: Task; id: number } | null>(null);
-  // El desmontaje borra lo que quedó en plazo con el `mutate` del último render.
-  const mutateRef = useRef(remove.mutate);
-  mutateRef.current = remove.mutate;
+  // El desmontaje borra lo que quedó en plazo con el `mutateAsync` del último render.
+  const mutateRef = useRef(remove.mutateAsync);
+  mutateRef.current = remove.mutateAsync;
 
   const show = useCallback((id: string) => {
     setHidden((prev) => {
@@ -43,11 +43,14 @@ export function useUndoableDelete() {
     window.clearTimeout(current.id);
     timer.current = null;
     const { task } = current;
-    mutateRef.current(task, {
-      // Borrada, ya no está en el cache; si falló, el cache la devolvió.
-      onSettled: () => show(task.id),
-      onError: () => setFailed(true),
-    });
+    // La promesa de cada borrado, no los callbacks de `mutate`: un `mutate`
+    // nuevo desengancha los del anterior, y si ese falla en vuelo la tarea
+    // quedaría oculta y sin aviso. Borrada, ya no está en el cache; si falló,
+    // el cache la devolvió.
+    mutateRef
+      .current(task)
+      .catch(() => setFailed(true))
+      .finally(() => show(task.id));
   }, [show]);
 
   const start = useCallback(
