@@ -109,12 +109,49 @@ def test_working_notes_before_the_tool_fail(pre_tool: str) -> None:
         "Como no hay hora, la dejé a las 9.",
         "No tiene hora, va a las 9. Listo.",
         "Listo. Sin hora: va a las 09:00.",
+        "Al no tener hora, la puse a las 9.",
+        "Como no hubo hora, la dejé a las 9.",
+        "Listo. Sin hora quedó a las 9.",
         # Un nombre propio no excusa al usuario ni a una nota sin sujeto.
         "Listo, anotado. No dijo hora, así que va a las 9.",
     ],
 )
 def test_working_notes_after_the_tool_fail(text: str) -> None:
     assert grade(_CASE, _record(text, _TASK)).bucket == "fail"
+
+
+def test_a_name_that_opens_the_request_is_still_a_third_party() -> None:
+    case = ToolReplyCase(id="tr-n", text="Lucía necesita el presupuesto hoy, anotalo")
+    text = "Listo, anotado para hoy. Lucía no dijo hora: te lo dejé a las 9."
+    assert grade(case, _record(text, _TASK)).bucket == "pass"
+
+
+def test_a_capitalised_day_in_the_request_is_not_a_name() -> None:
+    case = ToolReplyCase(id="tr-d", text="Anotame lo del TP. Mañana lo entrego")
+    text = "Mañana no dijo hora, la dejé a las 9."
+    assert grade(case, _record(text, _TASK)).bucket == "fail"
+
+
+_MEMORY_CASE = ToolReplyCase(id="tr-m", text="¿Qué te conté de mi trabajo?", mode=Mode.MEMORIA)
+_SEARCH = ("memory.search", {"query": "trabajo"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Memoria cita los hechos tal cual se guardaron, a veces en tercera persona.
+        "Dijiste: «El usuario trabaja en Globant» (hace 2 días).",
+        "Me dijiste que tu trabajo no tiene horario fijo.",
+        "Me contaste que el vuelo no tiene hora todavía.",
+    ],
+)
+def test_memoria_quoting_or_retelling_a_fact_passes(text: str) -> None:
+    assert grade(_MEMORY_CASE, _record(text, _SEARCH)).bucket == "pass"
+
+
+def test_memoria_still_fails_on_its_own_third_person_note() -> None:
+    text = "El usuario no especificó qué parte del trabajo. Te cuento lo que tengo."
+    assert grade(_MEMORY_CASE, _record(text, _SEARCH)).bucket == "fail"
 
 
 _EVENT = (
