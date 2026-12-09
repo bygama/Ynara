@@ -19,7 +19,9 @@ import { useChatStore } from "./store";
  */
 const firstMessages = new Map<string, { text: string; expiresAt: number }>();
 
-export const FIRST_MESSAGE_TTL_MS = 5000;
+// Holgado a propósito: cuenta desde el toque, no desde el montaje, y en un
+// teléfono lento la primera carga de `/chat/[id]` puede pasar de 5 s.
+export const FIRST_MESSAGE_TTL_MS = 30_000;
 
 export function queueFirstMessage(sessionId: string, text: string) {
   firstMessages.set(sessionId, { text, expiresAt: Date.now() + FIRST_MESSAGE_TTL_MS });
