@@ -39,6 +39,7 @@ from httpx import ASGITransport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1._chat_stream import CHAT_SESSION_HEADER
 from app.api.v1._chat_stream import STREAM_ERROR_CODE as _STREAM_ERROR_CODE
 from app.api.v1._chat_stream import STREAM_ERROR_MESSAGE as _STREAM_ERROR_MESSAGE
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
@@ -500,6 +501,8 @@ async def test_session_otro_user_404(db_session: AsyncSession) -> None:
         assert resp.status_code == 404
         # 404 es HTTP normal, NO un evento SSE error.
         assert not resp.headers["content-type"].startswith("text/event-stream")
+        # Ni la sesión en la cabecera (#634).
+        assert CHAT_SESSION_HEADER not in resp.headers
     finally:
         app.dependency_overrides.clear()
         await _delete_user(db_session, owner.id)
@@ -533,6 +536,7 @@ async def test_mode_mismatch_409(db_session: AsyncSession) -> None:
                 headers=_bearer(user.id),
             )
         assert resp.status_code == 409
+        assert CHAT_SESSION_HEADER not in resp.headers
     finally:
         app.dependency_overrides.clear()
         await _delete_user(db_session, user.id)

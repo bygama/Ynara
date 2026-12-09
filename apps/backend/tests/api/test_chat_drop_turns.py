@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1 import chat as chat_router
+from app.api.v1._chat_stream import CHAT_SESSION_HEADER
 from app.core.config import get_settings
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
@@ -483,6 +484,8 @@ async def test_rewriting_an_ended_session_is_409(
 
         assert resp.status_code == 409
         assert resp.json()["detail"]["code"] == "session_ended"
+        # Sin la cabecera de la sesión: no hay turno (#634).
+        assert CHAT_SESSION_HEADER not in resp.headers
         assert _model_calls(llm) == []
         assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2"]
         assert await _session_count(db_session, user.id) == 1
@@ -532,6 +535,8 @@ async def test_rewriting_a_crisis_exchange_is_409(
 
         assert resp.status_code == 409
         assert resp.json()["detail"]["code"] == "turn_not_replaceable"
+        # La sesión ya se había resuelto, pero el 409 no lleva su cabecera (#634).
+        assert CHAT_SESSION_HEADER not in resp.headers
         assert "crisis" not in resp.text.lower()
         assert _model_calls(llm) == []
         assert await _contents(db_session, user.id, sid) == before
