@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import type { RepeatVariant } from "../repeatVariants";
 import { COPY_LABEL, useCopy } from "../useCopy";
 import { RepeatMenu } from "./RepeatMenu";
-import { QUIET_UNTIL_TURN, SHOWN_ON_TOUCH, TEXT_ACTION } from "./textAction";
+import { HIDDEN_ON_TOUCH, QUIET_UNTIL_TURN, SHOWN_ON_TOUCH, TEXT_ACTION } from "./textAction";
 
 type Props = {
   /** Texto de la respuesta (lo que se copia). */
@@ -61,6 +61,8 @@ type Props = {
  * En «Automático» la fila arranca con el modo que eligió Ynara: nodo hueco
  * (lo infirió Ynara, nadie lo confirmó) y nombre, en tinta suave. Se ve en la
  * última respuesta y donde el modo cambió; en las demás espera, como «Copiar».
+ * Sin hover (táctil) no hay cómo revelarlo, así que el que espera ni se
+ * dibuja ni ocupa lugar: «Copiar» arranca en el borde, como en la última.
  * Tocarlo abre la hoja de modos. Una respuesta de Bienestar se ve igual que
  * cualquier otra. Con «Respuesta cortada» o «detenida» queda solo el nodo, así
  * la fila entra en una línea a 320 px.
@@ -97,7 +99,7 @@ export function AnswerFooter({
           onClick={onModeClick}
           aria-haspopup="dialog"
           aria-label={`Respondí en ${mode.label}. Elegir el modo de lo que sigue`}
-          className={cn(TEXT_ACTION, "gap-2", modeQuiet && QUIET_UNTIL_TURN)}
+          className={cn(TEXT_ACTION, "gap-2", modeQuiet && cn(QUIET_UNTIL_TURN, HIDDEN_ON_TOUCH))}
         >
           <span
             aria-hidden

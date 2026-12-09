@@ -28,3 +28,11 @@ export const QUIET_UNTIL_TURN =
 /** Lo callado que en pantallas táctiles (sin hover) se ve siempre. */
 export const SHOWN_ON_TOUCH =
   "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
+
+/**
+ * Lo callado que en pantallas táctiles (sin hover) no tiene cómo aparecer: no
+ * se dibuja ni guarda su ancho, así lo que sigue en la fila no queda corrido.
+ * A diferencia de `QUIET_UNTIL_TURN`, sí es `display: none`: vale solo para un
+ * dato repetido que ya está a la vista en otro turno, no para una acción.
+ */
+export const HIDDEN_ON_TOUCH = "[@media(hover:none)]:hidden";
