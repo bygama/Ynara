@@ -7,6 +7,7 @@ import { useLocalDay } from "@/hooks/useLocalDay";
 import { dayBreaks, dayLabel } from "../dayDivider";
 import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage } from "../store";
+import { turnWrote } from "../turnEffects";
 import { useChatAutoScroll } from "../useChatAutoScroll";
 import { LONG_WAIT_SECONDS } from "../useRetryCountdown";
 import { EmptyConversation } from "./EmptyConversation";
@@ -187,6 +188,20 @@ export function MessageList({
   const tail = messages.at(-1);
   const tailDone = tail?.role === "assistant" && tail.status === "done";
   const tailCut = tailDone && tail.finishReason === "length";
+  // Una respuesta que escribió algo (agendó, movió, borró) no se repite ni en
+  // sus variantes: repetir descarta su registro pero no su efecto, y el turno
+  // nuevo lo vuelve a hacer (#632, https://github.com/bygama/Ynara/issues/632).
+  // Para otra cosa, la persona manda un mensaje nuevo.
+  const tailRepeats = tailDone && !tailCut && !turnWrote(tail);
+  // Por lo mismo, no se edita una pregunta si su respuesta o una posterior
+  // escribió algo: editar descarta desde ahí y el turno nuevo lo rehace.
+  const editLocked = new Set<string>();
+  let wroteAfter = false;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m?.role === "assistant" && turnWrote(m)) wroteAfter = true;
+    if (m?.role === "user" && wroteAfter) editLocked.add(m.id);
+  }
   // Detenida a mitad de camino por la persona: sigue, igual que una cortada.
   const tailStopped = tail?.role === "assistant" && tail.status === "canceled";
   const failures = failedTurnEnds(messages);
@@ -342,14 +357,15 @@ export function MessageList({
                   onRetry={retryId === undefined ? undefined : () => onRetry(retryId)}
                   retryDisabled={sendDisabled}
                   latest={message.id === latestAssistantId || message.id === latestUserId}
-                  onRegenerate={
-                    tailDone && !tailCut && message.id === tail.id ? onRegenerate : undefined
-                  }
+                  onRegenerate={tailRepeats && message.id === tail.id ? onRegenerate : undefined}
                   onContinue={
                     (tailCut || tailStopped) && message.id === tail.id ? onContinue : undefined
                   }
                   onEdit={
-                    onEdit && message.role === "user" && message.status === "done"
+                    onEdit &&
+                    message.role === "user" &&
+                    message.status === "done" &&
+                    !editLocked.has(message.id)
                       ? (text) => onEdit(message.id, text)
                       : undefined
                   }
