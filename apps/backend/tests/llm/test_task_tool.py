@@ -290,7 +290,12 @@ class TestTaskRegistry:
         specs = registry.specs_for(["task"])
         names = {s.name for s in specs}
 
-        assert names == {"task.create_task", "task.list_tasks", "task.complete_task"}
+        assert names == {
+            "task.create_task",
+            "task.list_tasks",
+            "task.complete_task",
+            "task.delete_task",
+        }
 
     def test_registry_no_specs_without_task_namespace(self) -> None:
         store = FakeTaskStore()

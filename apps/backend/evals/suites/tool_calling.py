@@ -36,6 +36,7 @@ WRITE_TOOLS = frozenset(
         "calendar.update_event",
         "calendar.delete_event",
         "task.complete_task",
+        "task.delete_task",
         "reminder.update",
         "reminder.cancel",
     }

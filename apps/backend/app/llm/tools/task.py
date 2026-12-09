@@ -42,6 +42,7 @@ from app.enums import TaskStatus
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
+    confirmation_required,
     first_validation_error,
     not_wired_result,
     tool_error,
@@ -332,6 +333,55 @@ class AgentCompleteTaskTool:
         return {**updated, "changed": current["status"] != updated["status"]}
 
 
+class _AgentDeleteTaskArgs(BaseModel):
+    """Argumentos de ``task.delete_task``: el id y si el usuario ya confirmó."""
+
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    task_id: UUID = Field(description="El id de la tarea, tal como lo devolvió task.list_tasks.")
+    confirmed: bool = False
+
+
+class AgentDeleteTaskTool:
+    """Borra una tarea del usuario vía ``TaskStore.delete_task``.
+
+    Sin ``confirmed=true`` no borra: devuelve ``confirmation_required`` con la fila (mismo
+    patrón que ``calendar.delete_event`` y ``memory.delete``). Confirmado, devuelve
+    ``{"deleted": <tarea>}`` con lo que borró, para que el chat lo cuente y el registro de
+    acciones lo guarde como baja. Un id ajeno o inexistente es ``not_found``.
+    """
+
+    name = f"{_NAMESPACE}.delete_task"
+    namespace = _NAMESPACE
+    description = (
+        "Borra una tarea. Requiere confirmed=true solo después de que el usuario haya "
+        "confirmado, o si en su mensaje nombró exactamente esa tarea. Para tacharla, "
+        "usá task.complete_task."
+    )
+
+    def __init__(self, store: TaskStore) -> None:
+        self._store = store
+
+    @property
+    def parameters(self) -> dict[str, object]:
+        return tool_schema(_AgentDeleteTaskArgs)
+
+    async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        try:
+            validated = _AgentDeleteTaskArgs.model_validate(arguments)
+        except ValidationError as exc:
+            return tool_error("invalid_arguments", first_validation_error(exc))
+
+        current = await self._store.get_task(validated.task_id)
+        if current is None:
+            return tool_error("not_found", "tarea no encontrada")
+        if not validated.confirmed:
+            return confirmation_required(self.name, current)
+        if not await self._store.delete_task(validated.task_id):
+            return tool_error("not_found", "tarea no encontrada")
+        return {"deleted": current}
+
+
 def task_registry(store: TaskStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
     """Registry con las task tools REALES ligadas a ``store`` (Fase D1).
 
@@ -352,5 +402,6 @@ def task_registry(store: TaskStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
             AgentCreateTaskTool(store, tz=tz),
             AgentListTasksTool(store),
             AgentCompleteTaskTool(store),
+            AgentDeleteTaskTool(store),
         ]
     )
