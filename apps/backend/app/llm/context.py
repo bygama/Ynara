@@ -17,6 +17,7 @@ Restricciones de diseno:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -31,7 +32,7 @@ from app.enums import Mode
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import ModeConfig
-from app.llm.schemas import ChatMessage, ToolSpec
+from app.llm.schemas import ChatMessage, ModelHealth, ToolSpec
 from app.llm.tools.agent_registry import build_chat_tool_registry
 from app.llm.tools.memory import memory_registry
 from app.llm.tools.registry import ToolRegistry
@@ -298,6 +299,36 @@ def history_window_start(next_seq: int, *, max_messages: int) -> int:
 # ---------------------------------------------------------------------------
 
 
+class _TurnQueryEmbedder:
+    """``EmbeddingClient`` que embeddea el mensaje del turno una sola vez (#594).
+
+    Las búsquedas semántica y episódica embeddean el MISMO texto (``embed_one`` en cada
+    store): sin esto son dos pedidos al proveedor por turno. ``prefetch`` lanza el pedido
+    como task y deja el resultado para los ``embed([query])`` que siguen; cualquier otro
+    texto (un hecho que guarda una tool) pasa al embedder de siempre, sin cache. Vive lo
+    que vive su ``MemoryContext``: un turno.
+    """
+
+    def __init__(self, inner: EmbeddingClient) -> None:
+        self._inner = inner
+        self._query: str | None = None
+        self._task: asyncio.Task[list[list[float]]] | None = None
+
+    def prefetch(self, query: str) -> asyncio.Task[list[list[float]]]:
+        """Arranca el embedding de ``query`` sin esperarlo y lo deja para reusar."""
+        self._query = query
+        self._task = asyncio.ensure_future(self._inner.embed([query]))
+        return self._task
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if self._task is not None and texts == [self._query]:
+            return await self._task
+        return await self._inner.embed(texts)
+
+    async def health(self) -> ModelHealth:
+        return await self._inner.health()
+
+
 @dataclass(frozen=True)
 class MemoryContext:
     """Contexto de memoria construido por ``build_memory_context``.
@@ -318,6 +349,8 @@ class MemoryContext:
             estrictamente por modo: para los modos del alias conversacional (``tools_enabled=[]``)
             queda vacio. Lo arma ``build_chat_tool_registry``.
         _memory_reg: Registry con memory tools, o None si no procede.
+        _query_embedder: El embedder que comparten los stores semantico y episodico, para
+            embeddear el mensaje del turno una sola vez; None si ninguno de los dos esta.
     """
 
     semantic_store: SemanticMemoryStore | None
@@ -325,6 +358,7 @@ class MemoryContext:
     procedural_store: ProceduralMemoryStore | None
     _default_reg: ToolRegistry = field(repr=False)
     _memory_reg: ToolRegistry | None = field(repr=False)
+    _query_embedder: _TurnQueryEmbedder | None = field(default=None, repr=False)
 
     def tool_specs(self, tools_enabled: list[str]) -> list[ToolSpec]:
         """ToolSpec para el modelo, segun los namespaces habilitados.
@@ -408,10 +442,12 @@ def build_memory_context(
     episodic_store: EpisodicMemoryStore | None = None
     procedural_store: ProceduralMemoryStore | None = None
 
+    # Semantica y episodica comparten el embedder del turno: el mensaje se embeddea una vez.
+    query_embedder = _TurnQueryEmbedder(embedder)
     if "semantic" in layers:
-        semantic_store = SemanticMemoryStore(session, user_id, embedder, reranker)
+        semantic_store = SemanticMemoryStore(session, user_id, query_embedder, reranker)
     if "episodic" in layers:
-        episodic_store = EpisodicMemoryStore(session, user_id, embedder, reranker)
+        episodic_store = EpisodicMemoryStore(session, user_id, query_embedder, reranker)
     if "procedural" in layers:
         procedural_store = ProceduralMemoryStore(session, user_id)
 
@@ -428,6 +464,7 @@ def build_memory_context(
         procedural_store=procedural_store,
         _default_reg=build_chat_tool_registry(session, user_id, mode_cfg.tools_enabled, tz=tz),
         _memory_reg=mem_reg,
+        _query_embedder=query_embedder if layers & {"semantic", "episodic"} else None,
     )
 
 
@@ -575,6 +612,10 @@ async def render_context_block(
     - procedural: list_all() filtrado stale=False, ordenado por confidence desc,
       tomar los primeros PROCEDURAL_LIMIT (las preferencias mas confiables primero).
 
+    El mensaje se embeddea una sola vez para las dos busquedas, y ese pedido corre en
+    paralelo con la consulta procedural. Las consultas a la DB van de a una (comparten la
+    AsyncSession del turno).
+
     El bloque resultante se trunca a budget_tokens eliminando entradas completas
     en el orden episodic -> semantic -> procedural.
 
@@ -593,18 +634,33 @@ async def render_context_block(
     episodic_entries: list[EpisodicMemoryOut] = []
     procedural_entries: list[ProceduralMemoryOut] = []
 
-    if ctx.semantic_store is not None:
-        semantic_entries = await ctx.semantic_store.search(query, limit=SEMANTIC_LIMIT)
+    # El embedding del mensaje (un pedido al proveedor) arranca ya y corre mientras la
+    # consulta procedural usa la sesion; las dos busquedas lo reusan. Las consultas van
+    # de a una: los tres stores comparten la AsyncSession del turno, que no admite uso
+    # concurrente (#594).
+    prefetch = None
+    if ctx._query_embedder is not None:
+        prefetch = ctx._query_embedder.prefetch(query)
 
-    if ctx.episodic_store is not None:
-        episodic_entries = await ctx.episodic_store.search(query, limit=EPISODIC_LIMIT)
+    try:
+        if ctx.procedural_store is not None:
+            all_proc = await ctx.procedural_store.list_all()
+            # Filtrar stale y ordenar por confidence desc (decision #7 del brief).
+            fresh = [e for e in all_proc if not e.stale]
+            fresh.sort(key=lambda e: e.confidence, reverse=True)
+            procedural_entries = fresh[:PROCEDURAL_LIMIT]
 
-    if ctx.procedural_store is not None:
-        all_proc = await ctx.procedural_store.list_all()
-        # Filtrar stale y ordenar por confidence desc (decision #7 del brief).
-        fresh = [e for e in all_proc if not e.stale]
-        fresh.sort(key=lambda e: e.confidence, reverse=True)
-        procedural_entries = fresh[:PROCEDURAL_LIMIT]
+        if ctx.semantic_store is not None:
+            semantic_entries = await ctx.semantic_store.search(query, limit=SEMANTIC_LIMIT)
+
+        if ctx.episodic_store is not None:
+            episodic_entries = await ctx.episodic_store.search(query, limit=EPISODIC_LIMIT)
+    finally:
+        # Si algo fallo antes de usarlo, el embedding no queda huerfano: se cancela (no-op
+        # si ya termino) y se espera, y su falla, si la hubo, queda vista.
+        if prefetch is not None:
+            prefetch.cancel()
+            await asyncio.gather(prefetch, return_exceptions=True)
 
     sem_lines = _format_semantic(semantic_entries)
     epi_lines = _format_episodic(episodic_entries)
