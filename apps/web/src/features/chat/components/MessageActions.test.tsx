@@ -52,7 +52,7 @@ describe("MessageActions", () => {
     expect(screen.getByText(/^Agendado: «Feriado», \S+ \d+ \S+\.$/)).toBeInTheDocument();
   });
 
-  it("si la respuesta ya nombra lo que anotó, la fila dice solo qué pasó", () => {
+  it("si la respuesta ya nombra lo que anotó, la fila saca el título y conserva el día", () => {
     render(
       <MessageActions
         answer={'Listo, "Comprar leche" quedó para mañana a las 9:00.'}
@@ -64,8 +64,80 @@ describe("MessageActions", () => {
         ]}
       />,
     );
+    expect(
+      screen.getByText(/^Anotado en tus pendientes: \S+ \d+ \S+, \d{2}:\d{2}\.$/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/«Comprar leche»/)).not.toBeInTheDocument();
+  });
+
+  it("si la respuesta ya nombra lo que anotó y no hay día, la fila dice solo qué pasó", () => {
+    render(
+      <MessageActions
+        answer={'Listo, "Comprar leche" quedó anotada.'}
+        actions={[action("task.create_task", { title: "Comprar leche" })]}
+      />,
+    );
     expect(screen.getByText("Anotado en tus pendientes.")).toBeInTheDocument();
-    expect(screen.queryByText(/Comprar leche/)).not.toBeInTheDocument();
+  });
+
+  it("el título se empareja sin tildes ni mayúsculas ni espacios de más", () => {
+    render(
+      <MessageActions
+        answer="Listo, CAFE  con   carla quedó anotado."
+        actions={[action("task.create_task", { title: "Café con Carla" })]}
+      />,
+    );
+    expect(screen.getByText("Anotado en tus pendientes.")).toBeInTheDocument();
+  });
+
+  it("un título con caracteres especiales se empareja literal, sin romper la expresión", () => {
+    render(
+      <MessageActions
+        answer="Listo, anoté Pagar (luz) + gas [urgente]? $50 como pendiente."
+        actions={[action("task.create_task", { title: "Pagar (luz) + gas [urgente]? $50" })]}
+      />,
+    );
+    expect(screen.getByText("Anotado en tus pendientes.")).toBeInTheDocument();
+  });
+
+  it("los caracteres especiales de un título no funcionan como patrón", () => {
+    render(
+      <MessageActions
+        answer="Listo, anoté Pagar la luz."
+        actions={[action("task.create_task", { title: "Pagar.*luz" })]}
+      />,
+    );
+    expect(screen.getByText("Anotado en tus pendientes: «Pagar.*luz».")).toBeInTheDocument();
+  });
+
+  it("quien llega a «Deshacer» oye la frase entera aunque la fila sea la corta", () => {
+    render(
+      <MessageActions
+        answer="Listo, Dentista quedó para el jueves."
+        actions={[
+          action(
+            "calendar.create_event",
+            { title: "Dentista", start_at: "2026-12-10T12:00:00Z" },
+            { id: "e1", created: true },
+          ),
+        ]}
+      />,
+    );
+    const undo = screen.getByRole("button", { name: "Deshacer" });
+    expect(undo).toHaveAccessibleDescription(/^Agendado: «Dentista», \S+ \d+ \S+, \d{2}:\d{2}\.$/);
+    expect(screen.getByText(/^Agendado: \S+ \d+ \S+, \d{2}:\d{2}\.$/)).toBeVisible();
+  });
+
+  it("con la fila entera «Deshacer» no lleva descripción de más", () => {
+    render(
+      <MessageActions
+        answer="Listo."
+        actions={[
+          action("calendar.create_event", { title: "Dentista" }, { id: "e1", created: true }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Deshacer" })).toHaveAccessibleDescription("");
   });
 
   it("si la respuesta no lo nombra, la fila conserva el título y el día", () => {
@@ -107,6 +179,20 @@ describe("MessageActions", () => {
     );
     expect(screen.getByText("Anotado en tus pendientes: «Comprar leche».")).toBeInTheDocument();
     expect(screen.getByText("Anotado en tus pendientes: «Comprar pan».")).toBeInTheDocument();
+  });
+
+  it("una fila corta que se leería igual que otra fila entera conserva su título", () => {
+    render(
+      <MessageActions
+        answer="Anoté Comprar leche."
+        actions={[
+          action("task.create_task", { title: "Comprar leche" }, { id: "t1" }, "a1"),
+          action("task.create_task", {}, { id: "t2" }, "a2"),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Anotado en tus pendientes: «Comprar leche».")).toBeInTheDocument();
+    expect(screen.getByText("Anotado en tus pendientes.")).toBeInTheDocument();
   });
 
   it("dice qué guardó en la memoria", () => {
