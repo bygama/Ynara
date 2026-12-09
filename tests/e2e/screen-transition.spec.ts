@@ -72,10 +72,17 @@ test.describe("transición de pantalla", () => {
 
     const toggle = page.getByRole("button", { name: "Cambiar tema" });
     await expect(toggle).toBeVisible();
-    await toggle.click();
+    // Noche es el default: el toggle pasa a claro. Un click antes de hidratar
+    // no hace nada, así que se reintenta hasta que el cambio ocurra. La
+    // aserción vieja esperaba Noche después del click: solo pasaba cuando el
+    // click llegaba antes de hidratar.
+    await expect(page.locator("html")).toHaveClass(/theme-dark/);
+    await expect(async () => {
+      await toggle.click();
+      await expect(page.locator("html")).not.toHaveClass(/theme-dark/, { timeout: 1_000 });
+    }).toPass();
 
     // El cambio efectivamente ocurrió y pasó por la View Transitions API.
-    await expect(page.locator("html")).toHaveClass(/theme-dark/);
     const vtCalls = await page.evaluate(
       () => (window as unknown as { __vtCalls: number }).__vtCalls,
     );
