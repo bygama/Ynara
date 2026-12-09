@@ -4,6 +4,7 @@ import { chatTurnTarget } from "@ynara/core/features/chat";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAutoModeStore } from "@/features/chat/autoMode";
 import { useChatStore } from "@/features/chat/store";
+import { takeFirstMessage } from "@/features/chat/useStartChat";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
 
@@ -65,6 +66,31 @@ describe("ChatHome", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /cambiar de modo/i }));
     expect(screen.getByRole("heading", { name: /elegí cómo te acompaño/i })).toBeInTheDocument();
+  });
+});
+
+describe("ChatHome — sin conversaciones", () => {
+  it("ofrece los arranques del momento y uno abre una conversación que lo manda", () => {
+    render(<ChatHome />);
+    const starters = within(screen.getByRole("list", { name: "Para arrancar" })).getAllByRole(
+      "button",
+    );
+    expect(starters).toHaveLength(2);
+    const starter = starters[0]?.textContent ?? "";
+
+    fireEvent.click(starters[0] as HTMLElement);
+    const sessions = Object.values(useChatStore.getState().sessions);
+    expect(sessions).toHaveLength(1);
+    const id = sessions[0]?.id ?? "";
+    expect(push).toHaveBeenCalledWith(`/chat/${id}`);
+    expect(takeFirstMessage(id)).toBe(starter);
+  });
+
+  it("con conversaciones, la lista ocupa su lugar y no hay arranques", () => {
+    const id = useChatStore.getState().createSession("vida");
+    useChatStore.getState().appendUserMessage(id, "una charla");
+    render(<ChatHome />);
+    expect(screen.queryByRole("list", { name: "Para arrancar" })).not.toBeInTheDocument();
   });
 });
 

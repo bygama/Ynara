@@ -7,6 +7,7 @@ import { useAutoModeStore } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
+import { queueFirstMessage } from "../useStartChat";
 import { TURN_PACE } from "../useTurnPace";
 import type { UseVoice, VoiceState } from "../useVoice";
 import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE, continueAfterStopAnchor } from "./ChatScreen";
@@ -216,6 +217,23 @@ describe("ChatScreen — voz", () => {
     if (!chip) throw new Error("sin arranques");
     fireEvent.click(chip);
     expect(voiceMock.dismiss).toHaveBeenCalledOnce();
+    expect(streamMock.send).toHaveBeenCalledOnce();
+  });
+
+  it("un arranque tocado en la tab Chat se manda una sola vez al abrir la conversación", async () => {
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    queueFirstMessage(sessionId, "¿Qué tengo mañana?");
+    const { unmount } = render(<ChatScreen sessionId={sessionId} />);
+
+    await waitFor(() => expect(streamMock.send).toHaveBeenCalledOnce());
+    expect(userMessages(sessionId).map((m) => m.text)).toEqual(["¿Qué tengo mañana?"]);
+    unmount();
+    render(<ChatScreen sessionId={sessionId} />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(streamMock.send).toHaveBeenCalledOnce();
   });
 
