@@ -43,6 +43,9 @@ class ChatRequest(BaseModel):
     # El pedido de un botón del chat ya redactado (``instruction_text``, #633). Va en el
     # contexto del turno actual, no en ``text``: no son palabras de la persona.
     instruction: str | None = None
+    # Lo que ya ejecutaron los turnos que este reemplaza (``drop_last_turns``, #632), ya
+    # redactado (``render_replaced_actions_line``). Va en el contexto del turno actual.
+    replaced_actions: str | None = None
 
 
 class ChatResponse(BaseModel):

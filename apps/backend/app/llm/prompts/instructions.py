@@ -4,6 +4,10 @@ El cliente manda solo el enum (``ChatHttpRequest.instruction``) y, con ``"contin
 las últimas palabras que la persona leyó de la respuesta detenida; el texto lo arma el
 servidor. Va en el contexto del turno actual (``build_turn_text``): no se guarda como
 palabras de la persona ni entra en el prefijo que se cachea.
+
+``REPLACED_ACTIONS_PREFIX`` abre la línea de lo que ya ejecutó la versión anterior de un
+turno que se reemplaza («Repetir», editar o mandar de nuevo, #632). Va en el mismo
+contexto del turno; la línea entera la arma ``render_replaced_actions_line``.
 """
 
 from __future__ import annotations
@@ -32,6 +36,16 @@ _CONTINUE_UNQUOTED = (
 )
 
 _PREFIX = "La persona tocó un botón para esta respuesta: "
+
+# Al reemplazar un intercambio se borra su registro, pero no lo que hicieron sus tools: sin
+# esta línea, regenerar «agendame el dentista» lo agenda dos veces. Empieza como la línea
+# del historial (``ACTIONS_LINE_PREFIX``): si el modelo la repite, el mismo filtro la saca.
+REPLACED_ACTIONS_PREFIX = (
+    "[Registro interno de las tools de la versión anterior de esta respuesta, que la persona "
+    "reemplazó (la regeneró o editó su mensaje). Lo hecho sigue hecho: no lo vuelvas a "
+    "ejecutar y, si el pedido cambió, cambiá o borrá eso por su id. No copies esta línea en "
+    "tu respuesta: "
+)
 
 # Lo que deja a la cita salirse de sus comillas o pasar por otra cosa: los caracteres de
 # formato invisibles (Cf, p. ej. de ancho cero), las comillas comunes (las de apertura y

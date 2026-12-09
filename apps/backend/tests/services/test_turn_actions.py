@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import uuid
 
+from app.llm.actions_line import is_actions_line
+from app.llm.prompts.instructions import REPLACED_ACTIONS_PREFIX
 from app.schemas.conversation_turn import TurnAction
 from app.services.turn_actions import (
     ACTIONS_LINE_PREFIX,
     UNKNOWN_TOOL,
     compact_actions,
     known_tool_name,
+    lasting_actions,
     render_actions_line,
+    render_replaced_actions_line,
     with_actions_line,
 )
 
@@ -122,3 +126,36 @@ def test_with_actions_line_only_appends_when_there_are_actions() -> None:
     assert with_actions_line("Listo.", None) == "Listo."
     assert with_actions_line("Listo.", []) == "Listo."
     assert with_actions_line("Listo.", [action]) == f"Listo.\n\n{render_actions_line([action])}"
+
+
+def test_lasting_actions_keeps_only_what_still_has_an_effect() -> None:
+    """Lo que la versión anterior de un turno dejó hecho (#632): altas, cambios y bajas."""
+    created = TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="created")
+    changed = TurnAction(name="task.update_task", status="ok", id=TASK_ID, effect="changed")
+    deleted = TurnAction(name="calendar.delete_event", status="ok", id=EVENT_ID, effect="deleted")
+    actions = [
+        created,
+        TurnAction(name="task.complete_task", status="ok", id=TASK_ID, effect="unchanged"),
+        changed,
+        TurnAction(name="calendar.delete_event", status="error", code="not_found"),
+        TurnAction(name="calendar.delete_event", status="confirmation_required", id=EVENT_ID),
+        TurnAction(name="reminder.set", status="not_wired"),
+        TurnAction(name="memory.add", status="ok"),
+        deleted,
+    ]
+
+    assert lasting_actions(actions) == [created, changed, deleted]
+    assert lasting_actions([]) == []
+
+
+def test_render_replaced_actions_line() -> None:
+    """La línea del contexto del turno: el registro de lo reemplazado, o nada."""
+    action = TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="created")
+
+    line = render_replaced_actions_line([action])
+
+    assert line == f"{REPLACED_ACTIONS_PREFIX}calendar.create_event, ok, creado, id={EVENT_ID}]"
+    assert render_replaced_actions_line([]) is None
+    # Si el modelo la repite, la saca el mismo filtro que la del historial.
+    assert line is not None
+    assert is_actions_line(line)
