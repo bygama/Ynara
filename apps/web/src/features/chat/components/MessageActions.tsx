@@ -142,17 +142,21 @@ export function describeAction(action: Action): Said | null {
     case "calendar.create_event": {
       const title = quote(args.title);
       if (failed) return { text: sentence("No se pudo agendar", title), failed };
+      // Un alta idempotente que encontró la misma fila devuelve `created: false`: no se agendó nada.
+      if (result.created === false) return done("Ya estaba en tu agenda", args.title);
       return done("Agendado", args.title, when(args.start_at ?? args.start, args.all_day === true));
     }
     case "task.create_task": {
       const title = quote(args.title);
       if (failed) return { text: sentence("No se pudo anotar el pendiente", title), failed };
+      if (result.created === false) return done("Ya estaba en tus pendientes", args.title);
       return done("Anotado en tus pendientes", args.title, when(args.scheduled_at));
     }
     case "reminder.set": {
       // Sin «te aviso»: hoy el envío de recordatorios no llega a ningún lado.
       const what = quote(args.text);
       if (failed) return { text: sentence("No se pudo guardar el recordatorio", what), failed };
+      if (result.created === false) return done("Ya estaba guardado el recordatorio", args.text);
       return done("Recordatorio guardado", args.text, when(args.when));
     }
     case "calendar.update_event": {

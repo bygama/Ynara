@@ -80,6 +80,32 @@ describe("MessageActions", () => {
     expect(screen.getByText("Anotado en tus pendientes.")).toBeInTheDocument();
   });
 
+  it("una tarea que ya existía no dice «Anotado»: dice que ya estaba (#664)", () => {
+    render(
+      <MessageActions
+        actions={[
+          action("task.create_task", { title: "Pagar la luz" }, { id: "t1", created: false }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Ya estaba en tus pendientes: «Pagar la luz».")).toBeInTheDocument();
+    expect(screen.queryByText(/Anotado/)).not.toBeInTheDocument();
+  });
+
+  it("un evento o un recordatorio que ya existían dicen que ya estaban", () => {
+    render(
+      <MessageActions
+        actions={[
+          action("calendar.create_event", { title: "Dentista" }, { id: "e1", created: false }),
+          action("reminder.set", { text: "Llamar" }, { id: "r1", created: false }, "a2"),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Ya estaba en tu agenda: «Dentista».")).toBeInTheDocument();
+    expect(screen.getByText("Ya estaba guardado el recordatorio: «Llamar».")).toBeInTheDocument();
+    expect(screen.queryByText(/Agendado|Recordatorio guardado/)).not.toBeInTheDocument();
+  });
+
   it("el título se empareja sin tildes ni mayúsculas ni espacios de más", () => {
     render(
       <MessageActions
