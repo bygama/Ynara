@@ -154,6 +154,21 @@ describe("PrioritiesSection: borrar una prioridad", () => {
     expect(deletes(calls)).toEqual([]);
   });
 
+  it("«Deshacer» con más tareas en la lista también deja el foco en sus opciones", async () => {
+    stubApi([pan, luz]);
+    renderSection();
+
+    await borrar(pan);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Deshacer" })).toHaveFocus());
+    await user().click(screen.getByRole("button", { name: "Deshacer" }));
+    wait(50);
+
+    const options = screen.getByRole("button", { name: "Opciones de «Comprar pan»" });
+    await waitFor(() => expect(options).toHaveFocus());
+    wait(50);
+    expect(options).toHaveFocus();
+  });
+
   it("borrar otra con el plazo abierto confirma la anterior", async () => {
     const calls = stubApi([pan, luz]);
     renderSection();
