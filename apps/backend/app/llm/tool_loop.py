@@ -313,8 +313,8 @@ async def run_tool_loop(
        con ``tool_calls`` preservado, ejecuta cada tool via
        ``_execute_anywhere``, acumula en ``actions`` y agrega un
        ChatMessage(role='tool') por cada resultado.
-    4. Al agotar ``max_iterations`` sin converger, usa el ultimo ``result.text``
-       como texto final; si esta vacio, fuerza UNA completion final con las mismas
+    4. Al agotar ``max_iterations`` sin converger, el ultimo ``result.text`` vino antes
+       de sus tools (se retira y no se guarda, ADR-040): fuerza UNA completion final con las mismas
        tools y ``tool_choice="none"`` (no puede llamarlas) para que el modelo
        responda en lenguaje natural (en vez de seguir tool-calleando) y
        el usuario vea una respuesta real, no el ``fallback_text`` generico. Si esa
@@ -460,8 +460,11 @@ async def run_tool_loop(
         # Guard agotado sin converger: el modelo nunca produjo una respuesta final en
         # lenguaje natural (tipicamente loopeo llamando tools, p.ej. el modelo reintentando
         # un stub). Se marca el sentinel 'max_iterations' (honesto, no un 'stop' real). El
-        # rescate del texto vacio se hace abajo, COMPARTIDO con el corte temprano.
+        # rescate del texto vacio se hace abajo, COMPARTIDO con el corte temprano. El texto
+        # de la ultima vuelta vino antes de sus tools: ya se retiro y no se guarda (ADR-040),
+        # asi que responde la completion forzada.
         last_finish_reason = "max_iterations"
+        last_text = ""
 
     # Rescate de respuesta vacia tras accionar tools (gotcha MEDIDO en E2E con el modelo
     # local de antes de ADR-028; puede pasar con cualquier modelo): el modelo puede cortar

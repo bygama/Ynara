@@ -48,7 +48,7 @@ from app.llm.schemas import (
     ToolCall,
     ToolSpec,
 )
-from app.llm.tool_loop import _ACTIONS_DONE_TEXT, run_tool_loop
+from app.llm.tool_loop import _ACTIONS_DONE_TEXT, MAX_TOOL_ITERATIONS, run_tool_loop
 from app.llm.tools.base import tool_error
 from app.llm.tools.registry import ToolRegistry, default_registry
 from app.llm.turn_events import SEGMENT_SEPARATOR, TurnEvents
@@ -378,6 +378,27 @@ async def test_text_before_an_unknown_tool_is_discarded_too() -> None:
     result = await _loop(fake, recorder)
 
     assert result.text == "Perdón, no pude." == recorder.shown()
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+async def test_hitting_the_iteration_cap_keeps_no_pre_tool_text(streaming: bool) -> None:
+    """Con el guard agotado, la nota previa a la última tool tampoco se guarda: responde
+    la completion forzada (ADR-040)."""
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    for i in range(MAX_TOOL_ITERATIONS):
+        fake.queue_result(
+            _result(
+                text=f"Nota {i}: no dijo hora.", finish_reason="tool_calls", tool_calls=[_call()]
+            )
+        )
+    fake.queue_result(_result(text="Te agendé el dentista."))
+    recorder = _Recorder() if streaming else None
+
+    result = await _loop(fake, recorder)
+
+    assert result.text == "Te agendé el dentista."
+    if recorder is not None:
+        assert recorder.shown() == result.text
 
 
 async def test_a_turn_without_text_before_the_tool_sends_no_discard() -> None:
