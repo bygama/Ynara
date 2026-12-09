@@ -1,11 +1,12 @@
 /**
  * Botón de texto callado de las acciones del turno («Copiar», «Repetir»,
  * «Seguir», «Editar»): tinta suave, sin fondo, la tinta plena al pasar. Se
- * ve de 32 px de alto en escritorio y toca 44 en móvil. Apretado al instante;
- * la vuelta, en 150 ms.
+ * ve de 32 px de alto en escritorio y toca 44 en móvil. En escritorio toca
+ * 40: un pseudo-elemento se mete 4 px arriba y abajo, en el aire de la fila
+ * (en móvil no tiene alto). Apretado al instante; la vuelta, en 150 ms.
  */
 export const TEXT_ACTION =
-  "inline-flex h-11 shrink-0 touch-manipulation items-center rounded-[var(--radius-pill)] px-2 text-body-sm text-[var(--color-ink-soft)] transition-[color,scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:text-[var(--color-ink)] active:scale-[0.96] active:duration-[var(--duration-instant)] disabled:cursor-not-allowed disabled:text-[var(--color-ink-faint)] [@media(pointer:fine)]:h-8";
+  "relative inline-flex h-11 shrink-0 touch-manipulation items-center rounded-[var(--radius-pill)] px-2 text-body-sm text-[var(--color-ink-soft)] transition-[color,scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] before:absolute before:inset-x-0 before:content-[''] hover:text-[var(--color-ink)] active:scale-[0.96] active:duration-[var(--duration-instant)] disabled:cursor-not-allowed disabled:text-[var(--color-ink-faint)] [@media(pointer:fine)]:h-8 [@media(pointer:fine)]:before:-inset-y-1";
 
 /**
  * Botón de texto de una fila sin alto propio (las acciones de la pregunta):
