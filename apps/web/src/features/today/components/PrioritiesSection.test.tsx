@@ -169,6 +169,18 @@ describe("PrioritiesSection: borrar una prioridad", () => {
     expect(options).toHaveFocus();
   });
 
+  it("el aviso sale con su animación aunque la lista pase de vacía a tener tareas", async () => {
+    stubApi([pan]);
+    renderSection();
+
+    await borrar(pan);
+    await user().click(screen.getByRole("button", { name: "Deshacer" }));
+
+    // La lista volvió, y el aviso es el mismo: no se remonta ni desaparece de golpe.
+    expect(screen.getByText("Comprar pan")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveClass("anim-toast-out");
+  });
+
   it("borrar otra con el plazo abierto confirma la anterior", async () => {
     const calls = stubApi([pan, luz]);
     renderSection();
