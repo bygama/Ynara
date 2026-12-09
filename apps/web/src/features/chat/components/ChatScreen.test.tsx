@@ -873,7 +873,7 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     );
   });
 
-  it("«Seguir» sale en auto, con la sesión de la respuesta cortada", () => {
+  it("«Seguir» sale en el modo de la respuesta cortada, no en auto, con su sesión", () => {
     useAutoModeStore.setState({ enabled: true });
     const id = useChatStore.getState().createSession("vida", { auto: true });
     const store = useChatStore.getState();
@@ -891,7 +891,7 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
 
     expect(streamMock.send).toHaveBeenLastCalledWith(
-      { text: CONTINUE_TEXT, mode: "auto", session_id: "b-estudio" },
+      { text: CONTINUE_TEXT, mode: "estudio", session_id: "b-estudio" },
       expect.any(String),
     );
   });

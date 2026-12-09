@@ -224,11 +224,16 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   /**
    * Con qué modo y qué `session_id` sale el turno (`chatTurnTarget`). `mode`:
    * el de la respuesta que se repite, edita o sigue; en «Automático» no se usa
-   * y el turno sale en `"auto"`, como el resto de la conversación.
+   * y el turno sale en `"auto"`, como el resto de la conversación, salvo con
+   * `pinned` («Seguir»), que sale en `mode` igual.
    */
-  function turnTarget(mode?: Mode) {
+  function turnTarget(mode?: Mode, pinned = false) {
     if (!session) throw new Error("ChatScreen sin sesión");
-    return chatTurnTarget(session, getBackendSessionId(sessionId), { autoEnabled, mode });
+    return chatTurnTarget(session, getBackendSessionId(sessionId), {
+      autoEnabled,
+      mode,
+      pinned,
+    });
   }
 
   /**
@@ -252,13 +257,14 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     messageId: string,
     opts: {
       mode?: Mode;
+      pinned?: boolean;
       drop?: number;
       replaceStopped?: boolean;
       previous?: ChatUiMessage[];
       shown?: string;
     } = {},
   ) => {
-    const target = turnTarget(opts.mode);
+    const target = turnTarget(opts.mode, opts.pinned);
     const drop = opts.drop ?? 0;
     const req = {
       text,
@@ -369,9 +375,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
 
   /**
    * «Seguir»: un turno nuevo que le pide seguir la respuesta cortada por largo
-   * o detenida, en el modo de esa respuesta. En «Automático» sale en `"auto"`,
-   * con la sesión de la respuesta: el clasificador recibe su modo como pista y,
-   * si eligiera otro, el turno ve los últimos intercambios (ADR-038 D2).
+   * o detenida, en el modo de esa respuesta, también en «Automático»
+   * (`pinned`): el clasificador vería solo «Seguí» y podría llevarlo a otro
+   * modo, sin la respuesta que sigue (una de Bienestar, sin su contexto).
    */
   const handleContinue = () => {
     if (stream.isStreaming || voiceBusy) return;
@@ -379,13 +385,20 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     const cut = (messages ?? []).findLast((m) => m.role === "assistant");
     const mode = cut?.mode ?? session.mode;
     if (cut?.status !== "canceled") {
-      sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), { mode });
+      sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), {
+        mode,
+        pinned: true,
+      });
       return;
     }
     // Detenida: la burbuja dice «Seguí»; el pedido, desde dónde.
     const request = continueAfterStopText(cut.text);
     const shown = CONTINUE_AFTER_STOP_LABEL;
-    sendTurn(request, appendUserMessage(sessionId, shown, request), { mode, shown });
+    sendTurn(request, appendUserMessage(sessionId, shown, request), {
+      mode,
+      pinned: true,
+      shown,
+    });
   };
 
   /** «Citar»: el pasaje va al chip del campo y el foco, al campo. */

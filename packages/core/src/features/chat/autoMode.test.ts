@@ -155,6 +155,16 @@ describe("chatTurnTarget", () => {
     }
   });
 
+  it("«Seguir» (pinned) sale en el modo de la respuesta aunque esté en «Automático»", () => {
+    expect(chatTurnTarget(auto, "b-1", { autoEnabled: true, mode: "vida", pinned: true })).toEqual({
+      mode: "vida",
+      session_id: "b-1",
+    });
+    expect(
+      chatTurnTarget(auto, "b-1", { autoEnabled: true, mode: "estudio", pinned: true }),
+    ).toEqual({ mode: "estudio", session_id: null });
+  });
+
   it("con «Automático» apagado, repetir sale en el modo de la respuesta", () => {
     expect(chatTurnTarget(auto, "b-1", { autoEnabled: false, mode: "vida" })).toEqual({
       mode: "vida",
