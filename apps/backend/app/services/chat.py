@@ -143,6 +143,8 @@ def split_stopped_exchange(
     si no, no reemplaza nada: borrar a ciegas se comería el intercambio anterior, que la
     persona sigue viendo. Mismo resultado que ``split_last_exchanges``.
     """
+    # Límite aceptado: si la persona mandó la misma pregunta dos veces seguidas y la
+    # segunda (detenida) no se guardó, se reemplaza la primera, idéntica.
     kept, replaced = split_last_exchanges(turns, 1)
     if replaced is None or len(kept) == len(turns):
         return turns, None
