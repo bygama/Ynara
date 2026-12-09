@@ -105,10 +105,8 @@ export function PrioritiesSection({ now }: { now: Date }) {
         message={
           <>
             Borraste «
-            {/* Una línea: el título se recorta con «…», pero el texto entero está en el DOM. */}
-            <span className="inline-block max-w-[min(16rem,calc(100vw_-_14rem))] truncate align-bottom">
-              {deletedTitle}
-            </span>
+            {/* El título se recorta con «…» en el ancho que queda; el texto entero está en el DOM. */}
+            <span className="min-w-0 truncate">{deletedTitle}</span>
             ».
           </>
         }
