@@ -172,7 +172,9 @@ _TURN_CONTEXT_NOTE = (
 )
 
 
-def build_turn_text(now_preamble: str, context_block: str, user_text: str) -> str:
+def build_turn_text(
+    now_preamble: str, context_block: str, user_text: str, *, instruction: str | None = None
+) -> str:
     """El mensaje actual: el contexto del turno (fecha y memoria) y después el texto.
 
     Lo que cambia en cada mensaje va acá y no en el system (ADR-039 D1): así
@@ -182,10 +184,16 @@ def build_turn_text(now_preamble: str, context_block: str, user_text: str) -> st
     de un recuerdo se neutraliza: no puede cerrar el bloque antes de tiempo. En el texto
     de la persona se neutralizan también las de la memoria: no puede armar un segundo
     bloque de contexto ni uno de memoria que parezcan de Ynara.
+
+    ``instruction`` (el pedido de un botón, #633) cierra el bloque: es de este turno y no
+    de la persona, así que no va en su texto ni en el historial que se guarda. Lleva
+    palabras citadas de una respuesta, por eso se neutralizan sus etiquetas igual.
     """
     parts = [_TURN_CONTEXT_NOTE, now_preamble]
     if context_block:
         parts.append(_TURN_CONTEXT_TAG.sub("[turn_context]", context_block))
+    if instruction:
+        parts.append(_neutralise_tags(instruction))
     body = "\n\n".join(parts)
     return f"{_TURN_CONTEXT_OPEN}\n{body}\n{_TURN_CONTEXT_CLOSE}\n\n{_neutralise_tags(user_text)}"
 
@@ -354,7 +362,9 @@ async def route(
         return await _degrade(session_id, events)
 
     specs = mem_ctx.tool_specs(mode_cfg.tools_enabled)
-    turn_text = build_turn_text(now_preamble, context_block, request.text)
+    turn_text = build_turn_text(
+        now_preamble, context_block, request.text, instruction=request.instruction
+    )
 
     # Historial multi-turno: los turnos previos de la sesión (user/assistant alternados)
     # le dan continuidad a la conversación. Sin esto el modelo recibía SOLO el system + el

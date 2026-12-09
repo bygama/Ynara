@@ -78,6 +78,7 @@ from app.llm.context import history_window_start
 from app.llm.crisis import CRISIS_RESPONSE, detect_crisis, is_crisis_reply
 from app.llm.mode_classifier import ModeChoice, classify_mode
 from app.llm.prompts.datetime_context import APP_TIMEZONE
+from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
 from app.llm.turn_events import TurnEvents
@@ -411,6 +412,7 @@ class ChatService:
             mode=body.mode,
             session_id=str(chat_session.id),
             auto_routed=auto_routed,
+            instruction=instruction_text(body.instruction, body.continue_after),
         )
 
         # Router LLM. No propaga los errores del modelo ni los de los embeddings de la

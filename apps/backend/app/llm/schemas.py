@@ -40,6 +40,9 @@ class ChatRequest(BaseModel):
     # pedido repetido se vuelve a clasificar. Elige la variante del prompt de los modos
     # sin agenda (``load_prompt``, ADR-038 D3).
     auto_routed: bool = False
+    # El pedido de un botón del chat ya redactado (``instruction_text``, #633). Va en el
+    # contexto del turno actual, no en ``text``: no son palabras de la persona.
+    instruction: str | None = None
 
 
 class ChatResponse(BaseModel):
