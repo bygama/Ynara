@@ -14,6 +14,8 @@ ejecutó». Con este registro, el historial dice qué se ejecutó de verdad.
 - ``lasting_actions`` y ``render_replaced_actions_line``: al reemplazar intercambios
   (regenerar o editar, #632) se borra su registro pero no sus efectos; el turno nuevo
   lleva en su contexto lo que ya quedó hecho y lo guarda junto con lo suyo.
+- ``keeps_turn``: un turno sin texto se guarda si dejó un efecto de fila (``lasting_actions``)
+  o un ``memory.add`` ok, cuya escritura hace la consolidación del turno guardado (#650, #655).
 
 Sin contenido del usuario (regla #4a): ni títulos, ni textos, ni horarios. El texto de
 la respuesta, que va al lado en el historial, ya nombra la cosa en palabras.
@@ -33,6 +35,9 @@ from app.schemas.conversation_turn import TurnAction
 _CREATE_VERBS = frozenset({"create_event", "create_task", "set"})
 # Efectos que siguen en pie después de borrar el turno que los hizo (``lasting_actions``).
 _LASTING_EFFECTS = frozenset({"created", "changed", "deleted"})
+# Tools cuyo efecto lo hace la consolidación del turno guardado, no la tool: un acuse ok de
+# estas deja algo por hacer aunque no sea un efecto de fila (``keeps_turn``).
+_CONSOLIDATED_WRITES = frozenset({"memory.add"})
 # Tope del registro que arrastra un turno que reemplaza intercambios: las entradas netas
 # más recientes. Cada turno tiene a lo sumo 8 llamadas a tools (ADR-039 D3), así que solo
 # se llega editando un mensaje viejo de una conversación con muchas acciones.
@@ -223,6 +228,21 @@ def lasting_actions(actions: Iterable[TurnAction]) -> list[TurnAction]:
     netted = [(last_touch[row], _net_effect(row_actions)) for row, row_actions in by_row.items()]
     ordered = sorted([*loose, *netted], key=lambda pair: pair[0])
     return [action for _, action in ordered if action is not None][-CARRIED_ACTIONS_MAX:]
+
+
+def keeps_turn(actions: Sequence[TurnAction]) -> bool:
+    """Si un turno sin texto igual se guarda: dejó algo que ya pasó o que está por pasar.
+
+    Es un efecto neto por fila (``lasting_actions``) o el acuse ok de una escritura que
+    hace la consolidación (``memory.add``): sin el turno guardado, ``consolidate_turn`` no
+    se encola y lo que la tool dijo que iba a recordar no se extrae (#655).
+
+    No cambia ``lasting_actions``: al reemplazar un turno, el acuse de ``memory.add`` no se
+    arrastra, porque el turno nuevo, con el mismo pedido, vuelve a consolidar.
+    """
+    return bool(lasting_actions(actions)) or any(
+        action.status == "ok" and action.name in _CONSOLIDATED_WRITES for action in actions
+    )
 
 
 def render_replaced_actions_line(actions: Sequence[TurnAction]) -> str | None:

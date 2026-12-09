@@ -92,6 +92,7 @@ from app.schemas.chat import ChatHttpRequest
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut, TurnAction
 from app.services.turn_actions import (
     compact_actions,
+    keeps_turn,
     lasting_actions,
     render_replaced_actions_line,
     with_actions_line,
@@ -494,12 +495,13 @@ class ChatService:
         if (
             resp.finish_reason != "degraded"
             and not resp.text
-            and lasting_actions(compact_actions(resp.actions) or ())
+            and keeps_turn(compact_actions(resp.actions) or ())
         ):
-            # Sin texto pero con un efecto que queda (#650): el efecto se commitea igual,
-            # así que el turno se guarda con su registro y el acuse del tool loop (el
-            # neutro si lo cortó un tope), que la persona también ve (en el stream sale
-            # como un tramo más).
+            # Sin texto pero con un efecto que queda (#650) o un ``memory.add`` por
+            # consolidar (#655): el efecto se commitea igual y la consolidación necesita el
+            # turno, así que se guarda con su registro y el acuse del tool loop (el neutro
+            # si lo cortó un tope), que la persona también ve (en el stream sale como un
+            # tramo más).
             ack = effects_ack_text(resp.finish_reason)
             resp = resp.model_copy(update={"text": ack})
             if events is not None:
