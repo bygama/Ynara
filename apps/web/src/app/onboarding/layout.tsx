@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { useCelebrationStore } from "@/features/onboarding/celebration";
@@ -17,15 +17,20 @@ import { useUserStore } from "@/stores/user";
  *   `/onboarding/*` cae en un 404 muerto.
  * - Excepción: durante el outro (`useCelebrationStore`) el user ya está completo
  *   pero el layout sigue renderizando, y es el outro el que navega a
- *   `/hoy?welcome=true`. La ventana se cierra cuando el layout se desmonta.
+ *   `/hoy?welcome=true`. La ventana se cierra cuando el layout se desmonta o
+ *   cuando la ruta deja el paso del outro (back, o un POST que resolvió tarde).
  * - Header sticky con ProgressDots.
  * - El [step]/page renderiza el step actual; la prop `total/current`
  *   del ProgressDots las pasa cada step que usa StepShell (no las
  *   leo acá porque el layout no sabe en qué slug está cuando se renderiza
  *   con el componente padre del [step]).
  */
+/** Ruta del paso que muestra el outro (`A11yStep`, el último). */
+const OUTRO_PATH = "/onboarding/a11y";
+
 export default function OnboardingLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const completed = useUserStore((s) => s.onboardingCompleted);
   const token = useUserStore((s) => s.token);
   const celebrating = useCelebrationStore((s) => s.celebrating);
@@ -42,6 +47,14 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
   // desmonta). Cerrarla antes re-dispararía el redirect de arriba, que pisaría
   // la navegación del outro y perdería el `?welcome=true`.
   useEffect(() => () => useCelebrationStore.getState().end(), []);
+
+  // El layout es compartido por todos los pasos: un back durante el outro (o un
+  // POST que resolvió con la persona en otro paso) cambia de ruta sin desmontarlo.
+  // Fuera del paso del outro la ventana se cierra y vuelve el redirect a `/hoy`.
+  // En el camino feliz no corre: el layout se desmonta en el mismo commit que `/hoy`.
+  useEffect(() => {
+    if (celebrating && pathname !== OUTRO_PATH) useCelebrationStore.getState().end();
+  }, [celebrating, pathname]);
 
   if (redirectHome) return null;
 

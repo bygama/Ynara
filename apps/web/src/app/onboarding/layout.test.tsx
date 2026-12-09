@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Cierre del onboarding de punta a punta dentro del layout (issue #180): el
@@ -16,7 +17,11 @@ vi.mock("@ynara/core/features/onboarding", async () => {
 
 const replace = vi.fn();
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, push }) }));
+let pathname = "/onboarding/a11y";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace, push }),
+  usePathname: () => pathname,
+}));
 
 // jsdom no tiene canvas 2D: el fondo vivo no aporta nada a este flujo.
 vi.mock("@/components/ui/LivingField", () => ({ LivingField: () => null }));
@@ -27,18 +32,21 @@ const { useCelebrationStore } = await import("@/features/onboarding/celebration"
 const { A11yStep } = await import("@/features/onboarding/steps/A11yStep");
 const { default: OnboardingLayout } = await import("./layout");
 
-function renderFlow() {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-  return render(
+function flow(qc: QueryClient, child: ReactNode = <A11yStep />) {
+  return (
     <QueryClientProvider client={qc}>
-      <OnboardingLayout>
-        <A11yStep />
-      </OnboardingLayout>
-    </QueryClientProvider>,
+      <OnboardingLayout>{child}</OnboardingLayout>
+    </QueryClientProvider>
   );
 }
 
+function renderFlow() {
+  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  return render(flow(qc));
+}
+
 beforeEach(() => {
+  pathname = "/onboarding/a11y";
   submitOnboarding.mockReset();
   replace.mockClear();
   push.mockClear();
@@ -91,6 +99,41 @@ describe("OnboardingLayout", () => {
     const second = renderFlow();
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/hoy"));
     expect(second.container).toBeEmptyDOMElement();
+  });
+
+  it("volver atrás durante el outro cierra la celebración y redirige a /hoy", async () => {
+    submitOnboarding.mockResolvedValue({
+      displayName: "Mateo",
+      mood: ["tranquilo"],
+      moodFreeText: undefined,
+      interestedModes: ["productividad"],
+      a11y: { textSize: "md", highContrast: false, motion: "auto" },
+    });
+    const user = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const view = render(flow(qc));
+    await user.click(screen.getByRole("button", { name: /^Listo$/i }));
+    expect(await screen.findByText(/te estoy esperando/i)).toBeInTheDocument();
+
+    // El back del navegador cambia de paso sin desmontar el layout compartido.
+    pathname = "/onboarding/sobre-vos";
+    view.rerender(flow(qc, <p>otro paso</p>));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/hoy"));
+    expect(useCelebrationStore.getState().celebrating).toBe(false);
+  });
+
+  it("una celebración que quedó abierta sin el outro no frena el redirect", async () => {
+    // El POST resolvió después de que la persona dejó el paso a11y.
+    useCelebrationStore.getState().start();
+    useUserStore.getState().setAuth({ userId: "u1", token: "t1", refreshToken: null });
+    useUserStore.getState().completeOnboarding();
+    pathname = "/onboarding/auth";
+
+    const { container } = renderFlow();
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/hoy"));
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("un user que ya completó el onboarding no ve los pasos y va a /hoy", async () => {
