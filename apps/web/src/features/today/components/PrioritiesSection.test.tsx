@@ -30,7 +30,7 @@ const pan: Task = {
 const luz: Task = { ...pan, id: "0193c001-0000-4000-8000-000000000003", title: "Pagar la luz" };
 const sal: Task = { ...pan, id: "0193c001-0000-4000-8000-000000000004", title: "Comprar sal" };
 
-type Call = { method: string; url: string };
+type Call = { method: string; url: string; keepalive?: boolean };
 
 /**
  * `deleteStatus` es el status de cada `DELETE`; como función recibe el id de
@@ -45,7 +45,7 @@ function stubApi(
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
-    calls.push({ method, url });
+    calls.push({ method, url, keepalive: init?.keepalive });
     if (method === "DELETE") {
       const id = url.split("/").at(-1) ?? "";
       const status = typeof deleteStatus === "number" ? deleteStatus : await deleteStatus(id);
@@ -221,6 +221,38 @@ describe("PrioritiesSection: borrar una prioridad", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo borrar la tarea.");
     expect(await screen.findByText("Comprar pan")).toBeInTheDocument();
+  });
+
+  it("cerrar o recargar la pestaña con el plazo abierto la borra, con un request que sobrevive", async () => {
+    const calls = stubApi([pan]);
+    renderSection();
+
+    await borrar(pan);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+
+    await waitFor(() => expect(deletes(calls)).toEqual([url(pan)]));
+    expect(calls.find((c) => c.method === "DELETE")?.keepalive).toBe(true);
+  });
+
+  it("ocultar la pestaña con el plazo abierto la borra y se lleva el aviso", async () => {
+    const calls = stubApi([pan, luz]);
+    renderSection();
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+
+    await borrar(pan);
+    visibility.mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    await waitFor(() => expect(deletes(calls)).toEqual([url(pan)]));
+    // Al volver, no queda un «Deshacer» que ya no puede deshacer.
+    visibility.mockReturnValue("visible");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument(),
+    );
   });
 
   it("salir de Hoy con el plazo abierto la borra igual", async () => {

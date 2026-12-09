@@ -105,7 +105,7 @@ describe("useDeleteTask", () => {
     });
 
     await waitFor(() => expect(read(client)).toEqual([]));
-    expect(del).toHaveBeenCalledWith(`/v1/tasks/${task.id}`);
+    expect(del).toHaveBeenCalledWith(`/v1/tasks/${task.id}`, { keepalive: true });
   });
 
   it("devuelve la tarea al cache si el DELETE falla", async () => {

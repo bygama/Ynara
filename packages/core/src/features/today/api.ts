@@ -124,7 +124,9 @@ export function useDeleteTask() {
   return useMutation({
     mutationFn: async (task: Task): Promise<void> => {
       try {
-        await api.delete<void>(`/v1/tasks/${encodeURIComponent(task.id)}`);
+        // `keepalive`: el borrado diferido de la web puede salir al cerrar la
+        // pestaña, y así el request sobrevive a la descarga.
+        await api.delete<void>(`/v1/tasks/${encodeURIComponent(task.id)}`, { keepalive: true });
       } catch (err) {
         if (!(err instanceof ApiError && err.status === 404)) throw err;
       }
