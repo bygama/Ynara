@@ -8,3 +8,7 @@
 {"id": "tr-008", "text": "El sábado a las 21 cenamos con los chicos en lo de Juli, agendalo", "tags": ["evento", "sin_duracion"]}
 {"id": "tr-009", "text": "El domingo es el cumple de mi hermana, agendalo", "tags": ["evento", "sin_hora"]}
 {"id": "tr-010", "text": "Pasado mañana a las 10 tengo el parcial de Física, agendalo", "tags": ["evento", "sin_duracion"]}
+{"id": "tr-011", "text": "Agendame el jueves de 16 a 18 la reunión con el contador", "complete": true, "tags": ["evento", "control"]}
+{"id": "tr-012", "text": "Guardá en tu memoria que soy vegetariano", "mode": "memoria", "tags": ["memoria", "guardar"]}
+{"id": "tr-013", "text": "¿Qué te acordás de mi trabajo?", "mode": "memoria", "tags": ["memoria", "buscar"]}
+{"id": "tr-014", "text": "Acordate de que el cumple de mi vieja es pasado mañana", "mode": "memoria", "tags": ["memoria", "guardar", "fecha_relativa"]}

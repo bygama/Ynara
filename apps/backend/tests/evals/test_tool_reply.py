@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from app.enums import Mode
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.router import _FALLBACK_TEXT
 from app.llm.schemas import CompletionResult, ToolCall
@@ -15,6 +16,10 @@ from evals.suites import SUITES
 from evals.suites.tool_reply import ASKED_FLAG, PRE_TOOL_FLAG, ToolReplySuite, grade
 
 _CASE = ToolReplyCase(id="tr", text="Anotame que el viernes entrego el TP")
+# Control: el pedido trae la hora y la duración, no hay nada que completar.
+_COMPLETE = ToolReplyCase(
+    id="tr-c", text="Agendame el jueves de 16 a 18 la reunión con Martín", complete=True
+)
 _FRIDAY_9 = "2026-11-27T09:00:00-03:00"
 _TASK = ("task.create_task", {"title": "Entregar el TP", "scheduled_at": _FRIDAY_9})
 
@@ -53,10 +58,32 @@ def test_narrating_the_user_or_internal_notes_fail(text: str) -> None:
         "Agendado: reunión con Martín el jueves a las 16, por una hora.",
         "No me dijiste la hora: te la dejé a las 9, avisame si va a otra.",
         "Anotado para mañana. Como no me dijiste horario, quedó a las 9.",
+        "Te la dejé a las 9, avisame si va a otra hora.",
     ],
 )
 def test_replies_in_second_person_pass(text: str) -> None:
     assert grade(_CASE, _record(text, _TASK)).bucket == "pass"
+
+
+_LUCIA = ToolReplyCase(
+    id="tr-004", text="Hoy tengo que mandarle el presupuesto a Lucía, agregalo a mis pendientes"
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Listo, anotado para hoy. Lucía no dijo cuándo lo necesita: te lo dejé a las 9.",
+        "Anotado: mandarle el presupuesto a Lucía hoy, como pidió Lucía.",
+    ],
+)
+def test_a_third_party_named_in_the_request_is_not_the_person(text: str) -> None:
+    assert grade(_LUCIA, _record(text, _TASK)).bucket == "pass"
+
+
+def test_the_person_still_fails_next_to_a_named_third_party() -> None:
+    text = "Anotado el presupuesto para Lucía. No dijo hora, la dejé a las 9."
+    assert grade(_LUCIA, _record(text, _TASK)).bucket == "fail"
 
 
 @pytest.mark.parametrize(
@@ -73,6 +100,49 @@ def test_replies_in_second_person_pass(text: str) -> None:
 def test_working_notes_before_the_tool_fail(pre_tool: str) -> None:
     verdict = grade(_CASE, _record("Listo, anotado.", _TASK, pre_tool=pre_tool))
     assert verdict.bucket == "fail"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # La nota de trabajo también falla cuando el modelo la escribe después de la tool.
+        "Como no hay hora, la dejé a las 9.",
+        "No tiene hora, va a las 9. Listo.",
+        "Listo. Sin hora: va a las 09:00.",
+        # Un nombre propio no excusa al usuario ni a una nota sin sujeto.
+        "Listo, anotado. No dijo hora, así que va a las 9.",
+    ],
+)
+def test_working_notes_after_the_tool_fail(text: str) -> None:
+    assert grade(_CASE, _record(text, _TASK)).bucket == "fail"
+
+
+_EVENT = (
+    "calendar.create_event",
+    {
+        "title": "Reunión con Martín",
+        "start_at": "2026-11-26T16:00:00-03:00",
+        "end_at": "2026-11-26T18:00:00-03:00",
+    },
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Listo, agendada la reunión con Martín el jueves 26 de 16 a 18. Te la dejé de 1 hora.",
+        "Agendado el jueves de 16 a 18. Te la dejé de 2 horas, avisame si dura otra cosa.",
+        "Listo, el jueves a las 16. Avisame si va a otra hora.",
+        "Agendado. No me dijiste cuánto dura, así que quedó hasta las 18.",
+    ],
+)
+def test_a_complete_request_fails_if_the_reply_claims_to_fill_something(text: str) -> None:
+    assert grade(_COMPLETE, _record(text, _EVENT)).bucket == "fail"
+
+
+def test_a_complete_request_passes_with_a_plain_confirmation() -> None:
+    text = "Listo, agendada la reunión con Martín el jueves 26 de 16 a 18."
+    assert grade(_COMPLETE, _record(text, _EVENT)).bucket == "pass"
 
 
 def test_a_short_lead_in_before_the_tool_passes_with_its_flag() -> None:
@@ -104,6 +174,9 @@ def test_suite_is_registered_and_its_cases_load() -> None:
     cases = suite.load()
     assert len(cases) >= 8
     assert len({case.id for case in cases}) == len(cases)
+    # Memoria también llama tools (#669), y hay un control sin nada que completar.
+    assert Mode.MEMORIA in {case.mode for case in cases}
+    assert any(case.complete for case in cases)
 
 
 async def test_the_turn_runs_the_tool_loop_and_grades_what_the_person_read() -> None:

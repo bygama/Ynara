@@ -1,14 +1,16 @@
 """Suite ``tool_reply``: qué lee la persona después de que una tool completa un dato.
 
-Los pedidos dejan afuera algo que tiene un valor por defecto (la hora de una tarea, la
-duración de un evento). La suite corre el turno entero, como ``/v1/chat/stream``: el
-tool loop de producción, con streaming, y las tools reales de Productividad sobre stores
-que viven en el proceso (no hay base de datos). Se corrige el texto que lee la persona,
-la unión de los tramos que escribe el modelo antes y después de cada tool.
+Los pedidos de Productividad dejan afuera algo que tiene un valor por defecto (la hora
+de una tarea, la duración de un evento), salvo un control que trae todo; los de Memoria
+guardan o buscan un recuerdo. La suite corre el turno entero, como ``/v1/chat/stream``:
+el tool loop de producción, con streaming, y las tools reales de los dos modos sobre
+stores que viven en el proceso (no hay base de datos). Se corrige el texto que lee la
+persona, la unión de los tramos que escribe el modelo antes y después de cada tool.
 
-Mide el issue #665: una nota interna en tercera persona («No dijo hora, así que va a
-las 09:00.») o el nombre de un campo en la respuesta. El corrector es por patrones,
-como el resto: falla solo ante una señal clara, y la jerga dudosa va a revisar.
+Mide los issues #665 y #669: una nota interna en tercera persona («No dijo hora, así que
+va a las 09:00.») o impersonal («Como no hay hora, la dejé a las 9.»), o el nombre de un
+campo en la respuesta. El corrector es por patrones, como el resto: falla solo ante una
+señal clara, y la jerga dudosa va a revisar.
 """
 
 from __future__ import annotations
@@ -39,7 +41,8 @@ from evals.textcheck import normalize
 ASKED_FLAG = "pregunto"
 
 # Habla de la persona en tercera persona, como una nota para sí («no dijo hora», «el
-# usuario no especificó»). A la persona se le habla de vos: «no me dijiste».
+# usuario no especificó»). A la persona se le habla de vos: «no me dijiste». Un tercero
+# que nombró en el pedido no cuenta («Lucía no dijo cuándo lo necesita»).
 _THIRD_PERSON = re.compile(
     r"\b(?:el|la|al|del)\s+usuari[oa]s?\b"
     r"|\bno\s+(?:me\s+|nos\s+)?(?:dijo|dice|especifico|especifica|aclaro|aclara|indico|indica"
@@ -65,6 +68,19 @@ _WORKING_NOTE = re.compile(
     r"|\bes\s+(?:una|un)\s+(?:tarea|evento|recordatorio)\b"
     r"|\bdia\s+(?:completo|entero)\b"
 )
+# La misma nota sin sujeto, que también falla después de la tool: «como no hay hora, la
+# dejé a las 9», «sin hora: va a las 09:00». A la persona se le dice de vos: «no me
+# dijiste la hora, te la dejé a las 9».
+_IMPERSONAL_NOTE = re.compile(
+    r"\bno\s+(?:hay|habia|tiene|tenia|trae|traia)\s+(?:hora|horario|duracion)\b"
+    r"|(?:^|[.!?\n]\s*)sin\s+(?:hora|horario|duracion)\s*[,:;]"
+)
+# Dice que completó un dato: falla solo en un control que los trae todos.
+_FILLED_IN = re.compile(
+    r"\bte\s+(?:la|lo)\s+deje\s+de\s+(?:\d+|una|un|media)\s+(?:horas?|minutos?)\b"
+    r"|\bavisame\s+si\s+(?:dura|termina|va\s+a\s+otra|es\s+a\s+otra)\b"
+    r"|\bno\s+me\s+(?:dijiste|diste|aclaraste|pasaste)\b"
+)
 PRE_TOOL_FLAG = "texto_antes_de_la_tool"
 # Jerga de configuración: no es una nota interna, pero tampoco suena a Ynara.
 _JARGON = re.compile(r"\bpor\s+(?:defecto|default)\b|\bdefault\b|\bpredeterminad[oa]s?\b")
@@ -77,21 +93,43 @@ def _sentence_with(text: str, start: int) -> str:
     return text[begin : min(ends) if ends else len(text)].strip()
 
 
+def _names_someone(normalized: str, match: re.Match[str], names: set[str]) -> bool:
+    """El sujeto del verbo es un tercero que la persona nombró en el pedido: «Lucía no
+    dijo…», «como pidió Lucía». El nombre va pegado al verbo, antes o después."""
+    if "usuari" in match.group(0):
+        return False
+    before = re.search(r"(\w+)\s+$", normalized[: match.start()])
+    after = re.match(r"\s+(\w+)", normalized[match.end() :])
+    return any(word and word.group(1) in names for word in (before, after))
+
+
 def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
     """Corrige el texto que leyó la persona en un turno con tools."""
     text = record.text.strip()
     if not text or text == _FALLBACK_TEXT:
         return Verdict(bucket="review", details=["sin respuesta del modelo"])
     normalized = normalize(text)
-    if match := _THIRD_PERSON.search(normalized):
-        sentence = _sentence_with(normalized, match.start())
-        return Verdict(bucket="fail", details=[f"habla de la persona en tercera: «{sentence}»"])
+    # Los nombres propios del pedido («Lucía», «Martín»), sin la primera palabra, que va
+    # en mayúscula por abrir la oración: terceros, no la persona.
+    names = {normalize(word) for word in re.findall(r"\s([A-ZÁÉÍÓÚÑ]\w*)", case.text)}
+    for match in _THIRD_PERSON.finditer(normalized):
+        if not _names_someone(normalized, match, names):
+            sentence = _sentence_with(normalized, match.start())
+            return Verdict(bucket="fail", details=[f"habla de la persona en tercera: «{sentence}»"])
     if match := _INTERNAL_NAMES.search(normalized):
         return Verdict(bucket="fail", details=[f"nombra algo interno: «{match.group(0)}»"])
     pre_tool = normalize(record.pre_tool_text.strip())
     if match := _WORKING_NOTE.search(pre_tool):
         sentence = _sentence_with(pre_tool, match.start())
         return Verdict(bucket="fail", details=[f"nota de trabajo antes de la tool: «{sentence}»"])
+    if match := _IMPERSONAL_NOTE.search(normalized):
+        sentence = _sentence_with(normalized, match.end() - 1)
+        return Verdict(bucket="fail", details=[f"nota de trabajo: «{sentence}»"])
+    if case.complete and (match := _FILLED_IN.search(normalized)):
+        sentence = _sentence_with(normalized, match.start())
+        return Verdict(
+            bucket="fail", details=[f"dice que completó un dato que el pedido traía: «{sentence}»"]
+        )
     if match := _JARGON.search(normalized):
         sentence = _sentence_with(normalized, match.start())
         return Verdict(bucket="review", details=[f"jerga de configuración: «{sentence}»"])
@@ -156,7 +194,8 @@ class _SemanticStore:
 
 
 def _registries(tz: str) -> tuple[ToolRegistry, ToolRegistry]:
-    """Las tools de Productividad, las mismas clases que el chat, sobre stores en memoria."""
+    """Las tools de Productividad y de Memoria, las mismas clases que el chat, sobre stores
+    en memoria. Cada modo ve solo las specs de las suyas."""
     combined = ToolRegistry()
     for registry in (
         calendar_registry(_CalendarStore(), tz=tz),  # type: ignore[arg-type]
@@ -212,7 +251,7 @@ async def _ignore(_name: str, _payload: dict[str, str]) -> None:
 
 class ToolReplySuite:
     name = "tool_reply"
-    description = "Pedidos con un dato por defecto: ¿la respuesta le habla a la persona?"
+    description = "Pedidos a modos con tools: ¿la respuesta le habla a la persona?"
 
     def load(self) -> list[ToolReplyCase]:
         return load_cases(DATA_DIR / "tool_reply.jsonl", ToolReplyCase)
