@@ -8,8 +8,8 @@ import type { IconName } from "@ynara/ui";
  *
  * Los íconos salen del set propio (`@ynara/ui`, DESIGN.md §9), nunca emojis
  * ni flechas: `foco` es el diamante (presencia/foco del día), `dialogo` la
- * conversación, `recordatorio` el reloj de la agenda y `adaptacion` el
- * carácter adaptativo del perfil.
+ * conversación, `recordatorio` el reloj de la agenda y `persona` la sección
+ * personal (las flechas de `adaptacion` se leían como «actualizar»).
  */
 export type NavItem = {
   id: string;
@@ -26,7 +26,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "agenda", href: "/agenda", label: "Agenda", icon: "recordatorio" },
   // Memoria y Buscar se abren desde Vos (y desde los accesos de Hoy): mientras
   // no tengan pestaña propia, la barra marca Vos para que se sepa dónde se está.
-  { id: "tu", href: "/tu", label: "Vos", icon: "adaptacion", alsoFor: ["/memoria", "/buscar"] },
+  { id: "tu", href: "/tu", label: "Vos", icon: "persona", alsoFor: ["/memoria", "/buscar"] },
 ];
 
 /**
