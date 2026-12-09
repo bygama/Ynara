@@ -517,8 +517,10 @@ body {
   --focus-elev: var(--elev-3);
 }
 
-/* El borde de abajo del hilo del chat se funde en 24 px solo cuando hay
-   contenido debajo. Es una máscara de opacidad, no un color: no pinta un
+/* Los bordes del hilo del chat se funden en 24 px: arriba siempre (el texto
+   que sube se va bajo la cabecera en vez de cortarse en seco; en reposo esos
+   24 px caen en el relleno de arriba del hilo, sin texto), y abajo solo cuando
+   hay contenido debajo. Es una máscara de opacidad, no un color: no pinta un
    degradado (que no calzaría con el fondo vivo), deja ver menos el texto que
    se va. Por eso vive acá y no en el componente, donde el guard anti-gradiente
    (DESIGN.md §2.5) no admite `linear-gradient(`. `--thread-under` (0 a 1) lo
@@ -526,6 +528,8 @@ body {
 @utility thread-fade {
   mask-image: linear-gradient(
     to bottom,
+    transparent,
+    black calc(var(--spacing) * 6),
     black calc(100% - var(--spacing) * 6),
     rgb(0 0 0 / calc(1 - var(--thread-under, 0)))
   );
@@ -757,6 +761,8 @@ html.motion-off .lift::after {
   box-shadow:
     inset 0 0 0 2px var(--color-accent-text),
     inset 0 0 0 4px var(--color-bg);
+  /* La máscara de los bordes (`thread-fade`) borraría el anillo de arriba. */
+  mask-image: none;
 }
 
 :focus-visible {
