@@ -298,3 +298,12 @@ def test_productividad_guards_edits_and_deletes() -> None:
     assert "pide confirmed=true" in PRODUCTIVIDAD_PROMPT
     assert "confirmation_required, no se borró nada" in PRODUCTIVIDAD_PROMPT
     assert "solo si la tool devolvió éxito" in PRODUCTIVIDAD_PROMPT
+
+
+def test_productividad_keeps_its_working_out_of_the_reply() -> None:
+    # Sin razonar, el modelo escribía la cuenta de la fecha y el valor por defecto antes
+    # de la tool («No dijo hora, así que va a las 09:00.»), y el chat lo mostraba (#665).
+    normalized = " ".join(PRODUCTIVIDAD_PROMPT.split())
+    assert "No escribas nada antes de llamar una tool" in normalized
+    assert "de vos" in normalized
+    assert "Te la dejé a las 9" in normalized
