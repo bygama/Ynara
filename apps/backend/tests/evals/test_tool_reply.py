@@ -126,6 +126,22 @@ def test_a_name_that_opens_the_request_is_still_a_third_party() -> None:
     assert grade(case, _record(text, _TASK)).bucket == "pass"
 
 
+@pytest.mark.parametrize(
+    ("request_text", "reply"),
+    [
+        ("Como siempre, anotame que entrego el TP", "Como no dijo hora, la dejé a las 9."),
+        ("Ya no puedo el martes, anotame lo del TP", "Ya no dijo hora, la dejé a las 9."),
+        ("Si podés, anotame lo del TP", "Si no dijo hora, va a las 9."),
+        ("Y anotame lo del TP", "Y no dijo hora, la dejé a las 9."),
+    ],
+)
+def test_a_function_word_that_opens_the_request_is_not_a_name(
+    request_text: str, reply: str
+) -> None:
+    case = ToolReplyCase(id="tr-f", text=request_text)
+    assert grade(case, _record(reply, _TASK)).bucket == "fail"
+
+
 def test_a_capitalised_day_in_the_request_is_not_a_name() -> None:
     case = ToolReplyCase(id="tr-d", text="Anotame lo del TP. Mañana lo entrego")
     text = "Mañana no dijo hora, la dejé a las 9."
@@ -141,6 +157,8 @@ _SEARCH = ("memory.search", {"query": "trabajo"})
     [
         # Memoria cita los hechos tal cual se guardaron, a veces en tercera persona.
         "Dijiste: «El usuario trabaja en Globant» (hace 2 días).",
+        'Dijiste: "El usuario trabaja en Globant".',
+        "Dijiste: “El usuario trabaja en Globant”.",
         "Me dijiste que tu trabajo no tiene horario fijo.",
         "Me contaste que el vuelo no tiene hora todavía.",
     ],
