@@ -94,6 +94,7 @@ export function useChatStream(sessionId: string): UseChatStream {
   const failAssistantStream = useChatStore((s) => s.failAssistantStream);
   const cancelAssistantStream = useChatStore((s) => s.cancelAssistantStream);
   const setBackendSessionId = useBackendSessionStore((s) => s.setBackendSessionId);
+  const forgetBackendSessionId = useBackendSessionStore((s) => s.forgetBackendSessionId);
 
   const [isStreaming, setIsStreaming] = useState(false);
   // Stream en vuelo (null = no hay). Guarda el controller Y el id del assistant
@@ -166,6 +167,23 @@ export function useChatStream(sessionId: string): UseChatStream {
           if (response.status === 401) {
             notifyUnauthorized();
           }
+        }
+
+        // 404 con `session_id`: la sesión del backend ya no existe. Pasa si la
+        // conversación adoptó la de un turno detenido (la cabecera del 200) y
+        // ese turno se revirtió después: en un chat nuevo, la sesión no llegó
+        // a guardarse. Sin este camino, cada mensaje siguiente daría 404. Se
+        // olvida el mapeo y el pedido sale una vez más, sin sesión (el backend
+        // abre otra) y sin reemplazar nada: no hay turnos que olvidar ahí.
+        if (response.status === 404 && req.session_id) {
+          forgetBackendSessionId(sessionId);
+          const { drop_last_turns: _drop, replace_stopped: _replace, ...fresh } = req;
+          response = await fetch(url, {
+            method: "POST",
+            headers: buildStreamHeaders(url),
+            body: JSON.stringify({ ...fresh, session_id: null }),
+            signal: controller.signal,
+          });
         }
 
         if (!response.ok || !response.body) {
@@ -333,6 +351,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       finishAssistantStream,
       failAssistantStream,
       setBackendSessionId,
+      forgetBackendSessionId,
     ],
   );
 

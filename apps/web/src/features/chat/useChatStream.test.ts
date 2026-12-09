@@ -339,6 +339,59 @@ describe("useChatStream", () => {
     expect(user?.errorCode).toBe("LlmUnavailable");
   });
 
+  it("un 404 de la sesión del backend la olvida y manda el pedido una vez más, sin sesión ni reemplazo", async () => {
+    // La conversación adoptó la sesión de un turno detenido que después se revirtió.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(404, { detail: "sesion no encontrada" }))
+      .mockResolvedValueOnce(
+        okResponse([
+          'event: token\ndata: {"delta":"Hola"}\n\n',
+          'event: done\ndata: {"session_id":"b-nueva","actions":[],"finish_reason":"stop"}\n\n',
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession();
+    useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-revertida");
+    const { result } = renderHook(() => useChatStream(sessionId));
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.send(
+        { text: "hola", mode: "auto", session_id: "b-revertida", replace_stopped: true },
+        userMessageId,
+      );
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const retried = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(retried).toEqual({ text: "hola", mode: "auto", session_id: null });
+    expect(outcome).toEqual({ started: true, finishReason: "stop" });
+    expect(assistantOf(sessionId)).toMatchObject({ text: "Hola", status: "done" });
+    expect(useBackendSessionStore.getState().getBackendSessionId(sessionId)).toBe("b-nueva");
+  });
+
+  it("un 404 sin sesión en el pedido, o el segundo 404, no se reintenta", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(errorResponse(404, { detail: "no" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession();
+    const { result } = renderHook(() => useChatStream(sessionId));
+    await act(async () => {
+      await result.current.send({ text: "hola", mode: "vida", session_id: null }, userMessageId);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const second = useChatStore.getState().appendUserMessage(sessionId, "otra");
+    await act(async () => {
+      await result.current.send({ text: "otra", mode: "vida", session_id: "b-x" }, second);
+    });
+    // Una sola vuelta más: el segundo 404 deja la pregunta en error.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const user = useChatStore.getState().messages[sessionId]?.find((m) => m.id === second);
+    expect(user?.status).toBe("error");
+  });
+
   it("un 429 con Retry-After deja la pregunta en error con el plazo del reintento", async () => {
     const response = {
       ok: false,
