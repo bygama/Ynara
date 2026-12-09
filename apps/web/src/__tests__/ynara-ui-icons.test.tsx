@@ -6,8 +6,8 @@ import { ICON_NAMES, Icon } from "@ynara/ui";
 import { describe, expect, it } from "vitest";
 
 describe("@ynara/ui · set de íconos", () => {
-  it("expone los 19 íconos del set (10 de marca + 9 utilitarios)", () => {
-    expect(ICON_NAMES).toHaveLength(19);
+  it("expone los 20 íconos del set (10 de marca + 10 utilitarios)", () => {
+    expect(ICON_NAMES).toHaveLength(20);
   });
 
   it("renderiza cada ícono como un <svg> de trazo uniforme con geometría", () => {

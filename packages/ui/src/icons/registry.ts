@@ -8,7 +8,7 @@ import type { IconName, IconShape } from "./types";
  * diamante como acento (lo encarna `foco`, un cuadrado rotado 45°, y la
  * capa superior de `memoria`).
  *
- * Los 9 utilitarios (enviar…mas) no están en la guía: se diseñaron en
+ * Los 10 utilitarios (enviar…persona) no están en la guía: se diseñaron en
  * la misma grilla y trazo para convivir sin costura. Reemplazan los
  * "tells" amateur del código actual (flechas `→ ← ↓` como íconos, §9).
  */
@@ -86,6 +86,11 @@ export const ICON_SHAPES: Record<IconName, readonly IconShape[]> = {
     { type: "circle", cx: 11, cy: 22, r: 1.4 },
     { type: "circle", cx: 22, cy: 22, r: 1.4 },
     { type: "circle", cx: 33, cy: 22, r: 1.4 },
+  ],
+  // La persona (la pestaña «Vos»): la cabeza y el arco de los hombros.
+  persona: [
+    { type: "circle", cx: 22, cy: 15, r: 7 },
+    { type: "path", d: "M9 37a13 11 0 0 1 26 0" },
   ],
 };
 
