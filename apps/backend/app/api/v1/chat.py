@@ -229,12 +229,13 @@ async def _run_turn(
     abierta abre otra (D5) en vez del 409. Con ``MODE_CLASSIFIER_ENABLED`` apagado (D7;
     el default es prendido) no se clasifica: responde el modo de esa sesión o, sin sesión, Vida. La
     señal de crisis va a Bienestar con la opción prendida o apagada: el detector es por
-    patrones, no es el clasificador. Con ``drop_last_turns > 0`` y ``session_id`` tampoco
-    se clasifica: el turno reemplaza mensajes de esa sesión y sigue en su modo. Tampoco
-    sobre una sesión abierta que tuvo una respuesta a una crisis, de cualquier modo: sigue
-    en ese modo hasta que termina (``ChatService.crisis_holds``, ADR-038 D1). Si el modo
-    elegido abre otra sesión en la misma conversación, el turno ve los últimos
-    intercambios de la anterior (``carry_from``, D2).
+    patrones, no es el clasificador. Con ``drop_last_turns > 0`` (o ``replace_stopped``) y
+    ``session_id`` tampoco se clasifica: el turno reemplaza mensajes de esa sesión y
+    sigue en su modo. Tampoco sobre una sesión abierta que tuvo una respuesta a una
+    crisis, de cualquier modo: sigue en ese modo hasta que termina
+    (``ChatService.crisis_holds``, ADR-038 D1). Si el modo elegido abre otra sesión en
+    la misma conversación, el turno ve los últimos intercambios de la anterior
+    (``carry_from``, D2).
     ``ChatService`` recibe el pedido con el modo ya resuelto.
 
     ``events`` (solo ``/chat/stream``) llega a ``run_turn``; el turno de crisis no
@@ -264,10 +265,11 @@ async def _run_turn(
             previous_mode = previous.mode if previous is not None else None
             if previous is not None:
                 previous_open = not await has_ended(session, previous, now=limit_check.now)
-            if body.drop_last_turns > 0 and previous is not None:
-                # Reescribir (``drop_last_turns``) sigue en el modo de la sesión, sin
-                # clasificar: otro modo abriría otra sesión y el borrado no tocaría nada.
-                # El mensaje siguiente sí se clasifica, salvo que la crisis retenga.
+            if body.replaces and previous is not None:
+                # Reescribir (``drop_last_turns`` o ``replace_stopped``) sigue en el modo
+                # de la sesión, sin clasificar: otro modo abriría otra sesión y el
+                # borrado no tocaría nada. El mensaje siguiente sí se clasifica, salvo
+                # que la crisis retenga.
                 mode = previous.mode
                 auto_routed = get_settings().mode_classifier_enabled and not (
                     await service.crisis_holds(previous, is_open=previous_open)
@@ -294,7 +296,7 @@ async def _run_turn(
             session_id=body.session_id,
             mode=mode,
             new_session_on_mode_change=auto,
-            resume_only=body.drop_last_turns > 0,
+            resume_only=body.replaces,
             ended=None if previous is None else not previous_open,
         )
         if on_session is not None:
