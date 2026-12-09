@@ -115,7 +115,11 @@ export function Toast({
           <button
             type="button"
             {...{ [TOAST_ACTION_ATTRIBUTE]: "" }}
-            onClick={action.onClick}
+            // Mientras sale, la acción ya no vale (el borrado salió). `aria-disabled`
+            // y no `disabled`/`inert`: así no pierde el foco a mitad de la salida
+            // y quien muestra el aviso todavía puede pasarlo a otro lado.
+            aria-disabled={leaving || undefined}
+            onClick={leaving ? undefined : action.onClick}
             className="min-h-11 shrink-0 touch-manipulation rounded-[var(--radius-sm)] px-3 text-button underline underline-offset-4 transition-[scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] active:scale-[0.96]"
           >
             {action.label}
