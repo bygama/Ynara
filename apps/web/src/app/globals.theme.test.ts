@@ -169,7 +169,8 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
     expect(darkBlock).toMatch(/--color-ink\s*:\s*#f3f0ea/);
     expect(darkBlock).toMatch(/--color-ink-deep\s*:\s*#ffffff/);
     // Tolerante al espaciado interno del rgb() (no hay formatter de CSS).
-    expect(darkBlock).toMatch(/--color-ink-soft\s*:\s*rgb\(\s*243\s+240\s+234\s*\/\s*0\.65\s*\)/);
+    // El secundario es el de DESIGN.md §2.1 (.72).
+    expect(darkBlock).toMatch(/--color-ink-soft\s*:\s*rgb\(\s*243\s+240\s+234\s*\/\s*0\.72\s*\)/);
   });
 
   it("--color-memory en Noche vuelve al lavanda claro (§3.5)", () => {

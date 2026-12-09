@@ -555,10 +555,12 @@ body {
 html.theme-dark {
   color-scheme: dark;
 
-  /* Tinta (§3.2): de-enfatizar bajando contraste del marfil, no gris ajeno. */
+  /* Tinta (§3.2): de-enfatizar bajando contraste del marfil, no gris ajeno.
+     El secundario va a .72, el valor de DESIGN.md §2.1 (a .65 quedaba en
+     3.9:1 donde el fondo vivo aclara el lienzo). */
   --color-ink: #f3f0ea;
   --color-ink-deep: #ffffff;
-  --color-ink-soft: rgb(243 240 234 / 0.65);
+  --color-ink-soft: rgb(243 240 234 / 0.72);
   --color-ink-muted: rgb(243 240 234 / 0.45);
   --color-ink-faint: rgb(243 240 234 / 0.18);
   --color-on-dark: #ffffff;
