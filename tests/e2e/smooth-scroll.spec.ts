@@ -52,7 +52,7 @@ test.describe("smooth-scroll", () => {
     await seedOnboarded(page);
     await page.goto("/hoy");
 
-    // Esperamos a que la vista hidrate (el h1 "Hoy" siempre está) para que la
+    // Esperamos a que la vista hidrate (el h1 del saludo siempre está) para que la
     // ausencia de la clase sea significativa, no un estado pre-hidratación.
     await expect(page.getByRole("heading", { level: 1, name: /Mateo/ })).toBeVisible();
     await expect(page.locator(MAIN)).not.toHaveClass(/\blenis\b/);
