@@ -3,4 +3,10 @@
 // relativos de los componentes) como superficie estable.
 
 export type { Recap, Suggestion, Task, TasksResponse } from "@ynara/core/features/today";
-export { useRecap, useSuggestions, useTasks, useToggleTask } from "@ynara/core/features/today";
+export {
+  useDeleteTask,
+  useRecap,
+  useSuggestions,
+  useTasks,
+  useToggleTask,
+} from "@ynara/core/features/today";
