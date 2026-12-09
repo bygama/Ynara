@@ -205,6 +205,22 @@
 - **Errores**: `invalid_arguments` (id que no es UUID, `status` ausente o desconocido);
   `not_found` (inexistente o ajena).
 
+### task.delete_task
+
+- **Descripción**: borrar una tarea, solo cuando el usuario lo pide (para tacharla está
+  `task.complete_task`).
+- **Parámetros**: `task_id: UUID` (de `task.list_tasks`), `confirmed: bool = False`.
+- **Habilitada en modos**: productividad.
+- **Confirmación**: sin `confirmed=true` no borra y devuelve
+  `{ "status": "confirmation_required", "action", "target": <la fila>, "detail" }`, el
+  mismo patrón que `calendar.delete_event` y `memory.delete`. El modelo manda
+  `confirmed=true` solo si el usuario ya confirmó o nombró exactamente esa tarea.
+- **Efecto**: `TaskStore.delete_task` (el del `DELETE /v1/tasks/{id}`). Devuelve
+  `{ "deleted": <tarea serializada> }`; el registro de acciones del turno lo guarda con el
+  efecto `deleted`.
+- **Errores**: `invalid_arguments` (id que no es UUID, `user_id` u otro extra);
+  `not_found` (inexistente o ajena).
+
 ### reminder.set
 
 - **Descripción**: crear un recordatorio para una fecha y hora.
