@@ -40,7 +40,7 @@ Ningún servicio publica puertos en el host: solo `expose`, porque el VPS es com
 
 ### D2. Postgres 16 con pgvector dentro del compose del backend
 
-La base es la imagen `pgvector/pgvector:pg16`, la misma del CI, en la red interna del recurso.
+La base es la imagen `pgvector/pgvector:0.8.7-pg16-bookworm`, en la red interna del recurso. Es la del CI con la versión fija: la etiqueta `pg16` se mueve con cada versión de pgvector y de Debian, y un cambio de glibc desfasa los índices de texto de una base que ya existe.
 Tiene su volumen y no publica puertos. El usuario `ynara` es superusuario de su instancia, así
 la migración inicial crea las extensiones.
 
