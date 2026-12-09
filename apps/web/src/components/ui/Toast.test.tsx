@@ -27,6 +27,11 @@ describe("Toast", () => {
     expect(wrapper.className).toContain("w-max");
   });
 
+  it("el aviso se lee entero cuando cambia una parte", () => {
+    render(<Toast message="Guardado" visible onDismiss={() => {}} duration={0} />);
+    expect(screen.getByRole("status")).toHaveAttribute("aria-atomic", "true");
+  });
+
   it("auto-dismiss llama onDismiss tras la duración", () => {
     const onDismiss = vi.fn();
     render(<Toast message="Hola" visible onDismiss={onDismiss} duration={3000} />);

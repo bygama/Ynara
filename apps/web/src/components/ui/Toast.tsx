@@ -106,6 +106,8 @@ export function Toast({
       <div
         role={isError ? "alert" : "status"}
         aria-live={isError ? "assertive" : "polite"}
+        // Leer el aviso entero cuando cambia una parte (otro título en «Borraste «…».»).
+        aria-atomic="true"
         className={cn(
           "rounded-[var(--radius-md)] px-5 py-3 shadow-lifted",
           leaving ? "anim-toast-out" : "anim-toast-in",
@@ -114,7 +116,11 @@ export function Toast({
           className,
         )}
       >
-        <p className={cn("text-body", action && "min-w-0 whitespace-nowrap py-3")}>{message}</p>
+        {/* Con acción, una línea: el texto se encoge (un `truncate` adentro recorta con «…») y
+            la acción no. */}
+        <p className={cn("text-body", action && "flex min-w-0 whitespace-nowrap py-3")}>
+          {message}
+        </p>
         {action ? (
           <button
             type="button"
