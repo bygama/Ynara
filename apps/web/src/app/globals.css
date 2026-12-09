@@ -441,16 +441,6 @@ body {
     color: transparent;
   }
 
-  /* Nombres de antes de la escala de elevación (escalón 2 y 3). */
-  .shadow-soft {
-    box-shadow: var(--elev-2);
-    --focus-elev: var(--elev-2);
-  }
-  .shadow-lifted {
-    box-shadow: var(--elev-3);
-    --focus-elev: var(--elev-3);
-  }
-
   /*
    * Card o fila que responde al tacto: en reposo, escalón 2; con puntero fino,
    * el hover la sube 1 px y le suma el escalón 3; al apretar se encoge apenas.
@@ -513,6 +503,16 @@ body {
   --focus-elev: var(--elev-2);
 }
 @utility elev-3 {
+  box-shadow: var(--elev-3);
+  --focus-elev: var(--elev-3);
+}
+/* Nombres de antes de la escala (escalón 2 y 3), también como `@utility`: dentro
+   de `@layer utilities` no aceptaban variantes y `sm:shadow-soft` no aplicaba. */
+@utility shadow-soft {
+  box-shadow: var(--elev-2);
+  --focus-elev: var(--elev-2);
+}
+@utility shadow-lifted {
   box-shadow: var(--elev-3);
   --focus-elev: var(--elev-3);
 }
