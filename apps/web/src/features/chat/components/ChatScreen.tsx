@@ -222,8 +222,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   if (!session) return null;
 
   /**
-   * Con qué modo y qué `session_id` sale el turno (`chatTurnTarget`). `mode`
-   * fija el modo (repetir, editar, seguir): nunca sale en «Automático».
+   * Con qué modo y qué `session_id` sale el turno (`chatTurnTarget`). `mode`:
+   * el de la respuesta que se repite, edita o sigue; en «Automático» no se usa
+   * y el turno sale en `"auto"`, como el resto de la conversación.
    */
   function turnTarget(mode?: Mode) {
     if (!session) throw new Error("ChatScreen sin sesión");
@@ -305,11 +306,13 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * el reintento: nada con otro envío ni con una toma de voz en curso.
    *
    * Sale en el modo en que se dio la respuesta que se reemplaza (o en el de la
-   * conversación), nunca en «Automático», y le pide al backend que olvide los
-   * turnos reemplazados (`resendPlan`, contados antes de descartar). Si esos
-   * turnos quedaron en más de una sesión del backend (una edición que cruza un
-   * cambio de modo), olvidar en una sola contaría mal: la pregunta editada sale
-   * como mensaje nuevo, al final, y el hilo queda como estaba.
+   * conversación), o en «Automático» si la conversación está en «Automático»
+   * (el backend sigue en el modo de la sesión al reemplazar), y le pide al
+   * backend que olvide los turnos reemplazados (`resendPlan`, contados antes
+   * de descartar). Si esos turnos quedaron en más de una sesión del backend
+   * (una edición que cruza un cambio de modo), olvidar en una sola contaría
+   * mal: la pregunta editada sale como mensaje nuevo, al final, y el hilo
+   * queda como estaba.
    *
    * `variant`: «Más corta» o «Más detallada». La burbuja sigue diciendo la
    * pregunta; al modelo le llega con una línea de instrucción aparte.
@@ -366,8 +369,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
 
   /**
    * «Seguir»: un turno nuevo que le pide seguir la respuesta cortada por largo
-   * o detenida, en el modo de esa respuesta (en «Automático» otro modo
-   * empezaría sin ella).
+   * o detenida, en el modo de esa respuesta. En «Automático» sale en `"auto"`,
+   * con la sesión de la respuesta: el clasificador recibe su modo como pista y,
+   * si eligiera otro, el turno ve los últimos intercambios (ADR-038 D2).
    */
   const handleContinue = () => {
     if (stream.isStreaming || voiceBusy) return;

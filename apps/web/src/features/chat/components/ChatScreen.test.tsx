@@ -828,7 +828,8 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     );
   });
 
-  it("«Repetir» y editar salen en el modo de la respuesta, nunca en auto", () => {
+  it("«Repetir», sus variantes y editar salen en auto, no en el modo de la respuesta", async () => {
+    const user = userEvent.setup();
     useAutoModeStore.setState({ enabled: true });
     const { id, q1 } = seedAuto();
     const { unmount } = render(<ChatScreen sessionId={id} />);
@@ -837,7 +838,7 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     expect(streamMock.send).toHaveBeenLastCalledWith(
       {
         text: "hoy no puedo más",
-        mode: "bienestar",
+        mode: "auto",
         session_id: "b-bienestar",
         drop_last_turns: 1,
       },
@@ -846,7 +847,7 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     unmount();
 
     const second = seedAuto("estudio");
-    render(<ChatScreen sessionId={second.id} />);
+    const { unmount: unmountSecond } = render(<ChatScreen sessionId={second.id} />);
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     const field = screen.getByRole("textbox", { name: "Editá tu pregunta" });
     fireEvent.change(field, { target: { value: "explicame derivadas" } });
@@ -854,11 +855,44 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     expect(streamMock.send).toHaveBeenLastCalledWith(
       {
         text: "explicame derivadas",
-        mode: "estudio",
+        mode: "auto",
         session_id: "b-estudio",
         drop_last_turns: 1,
       },
       second.q1,
+    );
+    unmountSecond();
+
+    const third = seedAuto("estudio");
+    render(<ChatScreen sessionId={third.id} />);
+    await user.click(screen.getByRole("button", { name: "Repetir de otra forma" }));
+    await user.click(screen.getByRole("menuitem", { name: "Más corta" }));
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mode: "auto", session_id: "b-estudio", drop_last_turns: 1 }),
+      third.q1,
+    );
+  });
+
+  it("«Seguir» sale en auto, con la sesión de la respuesta cortada", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const id = useChatStore.getState().createSession("vida", { auto: true });
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(id, "contame de derivadas");
+    const a = store.startAssistantStream(id, q);
+    store.appendStreamDelta(id, a, "Una derivada mide");
+    store.finishAssistantStream(id, a, {
+      finishReason: "length",
+      mode: "estudio",
+      backendSessionId: "b-estudio",
+    });
+    useBackendSessionStore.getState().setBackendSessionId(id, "b-estudio");
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Seguir" }));
+
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      { text: CONTINUE_TEXT, mode: "auto", session_id: "b-estudio" },
+      expect.any(String),
     );
   });
 
