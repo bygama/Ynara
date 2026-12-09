@@ -113,20 +113,25 @@ export const ChatRequestSchema = z
     replace_stopped: z.boolean().optional(),
     // La instrucción de un botón, aparte de `text` (#633): el modelo la ve en el
     // turno actual y no se guarda como palabras de la persona. Pydantic:
-    // `ChatInstruction | None = None`.
-    instruction: ChatInstructionSchema.optional(),
+    // `ChatInstruction | None = None`: null vale como ausente.
+    instruction: ChatInstructionSchema.nullish(),
     // Las últimas palabras que la persona leyó de la respuesta detenida: solo, y
-    // siempre, con `"continue"`. Pydantic: `str` con `strip_whitespace`,
+    // siempre, con `"continue"`. Pydantic: `str | None` con `strip_whitespace`,
     // `1..CONTINUE_AFTER_MAX_LENGTH`, + validador.
-    continue_after: z.string().trim().min(1).max(CONTINUE_AFTER_MAX_LENGTH).optional(),
+    continue_after: z.string().trim().min(1).max(CONTINUE_AFTER_MAX_LENGTH).nullish(),
   })
   .refine((req) => !(req.replace_stopped && (req.drop_last_turns ?? 0) > 0), {
     message: "replace_stopped y drop_last_turns no van juntos",
     path: ["replace_stopped"],
   })
-  .refine((req) => (req.instruction === "continue") === (req.continue_after !== undefined), {
+  .refine((req) => (req.instruction === "continue") === (req.continue_after != null), {
     message: 'continue_after va solo, y siempre, con instruction "continue"',
     path: ["continue_after"],
+  })
+  // Seguir una respuesta que el mismo pedido descarta no tiene de dónde seguir.
+  .refine((req) => !(req.instruction === "continue" && (req.drop_last_turns ?? 0) > 0), {
+    message: 'instruction "continue" y drop_last_turns no van juntos',
+    path: ["instruction"],
   });
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 

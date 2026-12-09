@@ -115,6 +115,26 @@ describe("ChatRequestSchema", () => {
         .success,
     ).toBe(false);
     expect(ChatRequestSchema.safeParse({ ...base, continue_after: "algo" }).success).toBe(false);
+    expect(
+      ChatRequestSchema.safeParse({
+        ...base,
+        instruction: "continue",
+        continue_after: "algo",
+        drop_last_turns: 1,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("acepta null como ausente, igual que Pydantic", () => {
+    const base = { text: "hola", mode: "vida" } as const;
+    expect(ChatRequestSchema.safeParse({ ...base, instruction: null }).success).toBe(true);
+    expect(
+      ChatRequestSchema.safeParse({ ...base, instruction: null, continue_after: null }).success,
+    ).toBe(true);
+    expect(
+      ChatRequestSchema.safeParse({ ...base, instruction: "continue", continue_after: null })
+        .success,
+    ).toBe(false);
   });
 });
 
