@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { HeroReveal } from "@/components/ui/HeroReveal";
 import { LivingField } from "@/components/ui/LivingField";
 import { Toast } from "@/components/ui/Toast";
@@ -21,8 +21,9 @@ import { SuggestionsSection } from "./SuggestionsSection";
 // Leerlo vía useSyncExternalStore lo mantiene SSR-safe sin el render extra vacío
 // de un useState+useEffect de montaje: el snapshot de server es `false` (matchea
 // el HTML del server, sin hydration mismatch en `/hoy?welcome=true`) y el del
-// cliente lee el query param real. Sin suscripción: el valor es estático tras
-// montar (limpiamos la URL una sola vez, abajo).
+// cliente lee el query param real. Sin suscripción, pero el snapshot se relee en
+// cada render: la URL se limpia recién al cerrar el toast (abajo), porque si se
+// limpiara al montar, el re-render que dispara el router de Next lo apagaría.
 const noopSubscribe = () => () => {};
 const getWelcomeFromUrl = () =>
   new URLSearchParams(window.location.search).get("welcome") === "true";
@@ -58,8 +59,10 @@ export function HoyView() {
   const [welcomeDismissed, setWelcomeDismissed] = useState(false);
   const showWelcome = welcomeFromUrl && !welcomeDismissed;
 
-  // Limpiar el query param sin recargar, una sola vez, recién en el browser.
-  useEffect(() => {
+  // Al cerrarse el toast se limpia el query param, sin recargar: un reload o un
+  // link copiado después ya no repite la bienvenida.
+  const dismissWelcome = useCallback(() => {
+    setWelcomeDismissed(true);
     const params = new URLSearchParams(window.location.search);
     if (params.get("welcome") === "true") {
       params.delete("welcome");
@@ -111,7 +114,7 @@ export function HoyView() {
         <Toast
           message="Listo, ya podés arrancar."
           visible={showWelcome}
-          onDismiss={() => setWelcomeDismissed(true)}
+          onDismiss={dismissWelcome}
           variant="success"
         />
       </HeroReveal>
