@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useActiveModeStore } from "@/stores/mode";
 import { useAutoModeStore } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
+import { TURN_PACE } from "../useTurnPace";
 import type { UseVoice, VoiceState } from "../useVoice";
 import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE, continueAfterStopText } from "./ChatScreen";
 
@@ -235,7 +236,13 @@ describe("ChatScreen — voz", () => {
 });
 
 describe("ChatScreen — la cabecera mientras el turno sigue", () => {
-  it("el orbe no vuelve a latir hasta que terminan de entrar las palabras", async () => {
+  it("el orbe no vuelve a latir hasta que terminan de entrar las palabras", () => {
+    // El ritmo de las palabras corre con cuadros y `performance.now()`: con el
+    // reloj falso, el test no depende de cuánto tarda la máquina.
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const store = useChatStore.getState();
     const q = store.appendUserMessage(sessionId, "contame algo");
     const a = store.startAssistantStream(sessionId, q);
@@ -255,7 +262,16 @@ describe("ChatScreen — la cabecera mientras el turno sigue", () => {
     expect(streamMock.isStreaming).toBe(false);
     expect(core()?.style.animationPlayState).toBe("paused");
 
-    await waitFor(() => expect(core()?.style.animationPlayState).toBe(""), { timeout: 3000 });
+    // A 30 ms por palabra, las 17 entran en ~0,5 s: a los 100 ms siguen entrando.
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(core()?.style.animationPlayState).toBe("paused");
+    // Pasado `maxBehind` (1,5 s) entró todo, y el orbe vuelve a latir.
+    act(() => {
+      vi.advanceTimersByTime(TURN_PACE.maxBehind * 1000 + 100);
+    });
+    expect(core()?.style.animationPlayState).toBe("");
   });
 });
 
