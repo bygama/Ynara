@@ -19,7 +19,9 @@ prendido (fixture autouse); la opción está prendida por default (nota de D7). 
 - un cambio de modo lleva los últimos 3 intercambios, nunca desde ni hacia Bienestar,
   desde una conversación terminada o inactiva ni desde una que tuvo una crisis (ADR-038 D2);
 - con el clasificador apagado: el modo de la sesión o Vida sin llamar al modelo para
-  clasificar, y la crisis igual a Bienestar.
+  clasificar, y la crisis igual a Bienestar;
+- el 200 del stream dice en una cabecera la sesión donde queda el turno, también en un
+  chat nuevo, en un cambio de modo y en una crisis (#634).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1 import chat as chat_router
+from app.api.v1._chat_stream import CHAT_SESSION_HEADER
 from app.core.config import get_settings
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
@@ -342,6 +345,87 @@ async def test_someone_elses_session_is_404_before_the_classifier(
     finally:
         await _delete_user(db_session, owner.id)
         await _delete_user(db_session, other.id)
+
+
+# ---------------------------------------------------------------------------
+# La sesión resuelta viaja en la cabecera del 200 del stream (#634)
+# ---------------------------------------------------------------------------
+
+
+async def _stream(
+    db_session: AsyncSession, llm: FakeLlmClient, user_id: uuid.UUID, payload: dict[str, object]
+) -> tuple[str | None, dict]:
+    """Postea al stream y devuelve ``(cabecera de la sesión, data del done)``."""
+    try:
+        with patch("app.services.chat.consolidate_turn"):
+            async with _client(db_session, llm) as client:
+                resp = await client.post("/v1/chat/stream", json=payload, headers=_bearer(user_id))
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 200
+    events = _parse_sse(resp.text)
+    assert events[-1][0] == "done"
+    return resp.headers.get(CHAT_SESSION_HEADER), events[-1][1]
+
+
+async def test_a_new_chat_gets_its_session_in_the_header(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        header, done = await _stream(
+            db_session,
+            _fake(_completion("estudio"), _completion("Te explico.")),
+            user.id,
+            {"text": "explicame derivadas", "mode": "auto"},
+        )
+
+        assert header is not None
+        assert header == done["session_id"]
+        assert await db_session.get(ChatSession, uuid.UUID(header)) is not None
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_a_mode_change_sends_the_new_session_in_the_header(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        _, first = await _stream(
+            db_session,
+            _fake(_completion("estudio"), _completion("Te explico.")),
+            user.id,
+            {"text": "explicame derivadas", "mode": "auto"},
+        )
+        header, done = await _stream(
+            db_session,
+            _fake(_completion("productividad"), _completion("Listo.", model_name="org/a")),
+            user.id,
+            {
+                "text": "agendame el parcial el viernes",
+                "mode": "auto",
+                "session_id": first["session_id"],
+            },
+        )
+
+        # La cabecera dice la sesión que abrió el cambio de modo, no la del pedido.
+        assert header == done["session_id"]
+        assert header != first["session_id"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+async def test_a_crisis_turn_also_sends_its_session_in_the_header(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        header, done = await _stream(
+            db_session, _fake(), user.id, {"text": "no doy más, quiero matarme", "mode": "auto"}
+        )
+
+        assert header == done["session_id"]
+    finally:
+        await _delete_user(db_session, user.id)
 
 
 # ---------------------------------------------------------------------------
