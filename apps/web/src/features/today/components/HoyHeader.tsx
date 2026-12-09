@@ -72,8 +72,9 @@ export function HoyHeader({ displayName, activeMode, now }: Props) {
         <YnaraOrb size={56} modeId={activeMode} glow="halo" className="mt-1" />
         {/* Contraste de jerarquía: el saludo en el tope de la escala, la fecha
             en la letra chica. La jerarquía la da el tamaño: la fecha va en
-            tinta plena porque cae sobre el halo y el fondo vivo, donde la
-            secundaria quedaba bajo AA (4.3:1 en claro, 3.9:1 en Noche). */}
+            tinta plena porque cae sobre el fondo vivo (la red y las ondas
+            animadas), donde la secundaria quedaba bajo AA (4.3:1 en claro,
+            3.9:1 en Noche). El halo del diamante ya no llega hasta el texto. */}
         <div className="flex min-w-0 flex-col gap-2">
           <h1 className="text-title text-[var(--color-ink-deep)]">{saludo}</h1>
           <p className="text-body-sm text-[var(--color-ink)]">{formatHoyDate(now)}</p>
