@@ -165,10 +165,11 @@ describe("TurnHead", () => {
     const toggle = screen.getByRole("button", { name: "Pensó 2,4 s" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const region = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
-    expect(region).toHaveAttribute("aria-hidden", "true");
+    // Plegado, fuera del layout: abrir no desliza la respuesta, la baja de una vez.
+    expect(region).toHaveAttribute("hidden");
     await userEvent.setup().click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(region).toHaveAttribute("aria-hidden", "false");
+    expect(region).not.toHaveAttribute("hidden");
     expect(region).toHaveTextContent("miro la agenda");
   });
 
