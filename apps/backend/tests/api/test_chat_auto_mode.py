@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1 import chat as chat_router
 from app.api.v1._chat_stream import CHAT_SESSION_HEADER
+from app.api.v1._sessions import SESSION_NOT_FOUND_CODE
 from app.core.config import get_settings
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
@@ -332,7 +333,7 @@ async def test_someone_elses_session_is_404_before_the_classifier(
             {"text": "hola", "mode": "auto"},
         )
         llm = _fake()
-        status, _ = await _post(
+        status, body = await _post(
             db_session,
             llm,
             endpoint,
@@ -341,6 +342,8 @@ async def test_someone_elses_session_is_404_before_the_classifier(
         )
 
         assert status == 404
+        # El mismo 404 con código que el de ``resolve_chat_session`` (#634).
+        assert body["detail"]["code"] == SESSION_NOT_FOUND_CODE
         assert _model_calls(llm) == []
     finally:
         await _delete_user(db_session, owner.id)

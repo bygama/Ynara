@@ -40,6 +40,13 @@ SESSION_ENDED_MESSAGE = "la sesion ya termino: no se pueden reemplazar sus mensa
 TURN_NOT_REPLACEABLE_CODE = "turn_not_replaceable"
 TURN_NOT_REPLACEABLE_MESSAGE = "ese mensaje no se puede reemplazar: mandalo como mensaje nuevo"
 
+# Código del 404 de una sesión del chat ajena o inexistente (mismo para las dos: sin
+# oráculo de existencia ajena). Con código, el cliente la distingue de cualquier otro
+# 404 (un proxy durante un deploy) antes de olvidar la sesión de la conversación (#634).
+# Espejo de ``CHAT_SESSION_NOT_FOUND_CODE`` en ``packages/shared-schemas/src/chat.ts``.
+SESSION_NOT_FOUND_CODE = "session_not_found"
+SESSION_NOT_FOUND_MESSAGE = "sesion no encontrada"
+
 
 async def resolve_chat_session(
     session: AsyncSession,
@@ -59,7 +66,8 @@ async def resolve_chat_session(
     - ``session_id`` es ``None`` → crea una nueva ChatSession, hace
       ``flush()`` para que el ORM asigne el id (sin commit; el commit lo
       hace el endpoint al final del request).
-    - ``session_id`` presente → busca la sesión; lanza 404 si no existe o
+    - ``session_id`` presente → busca la sesión; lanza 404
+      ``{"detail": {"code": "session_not_found", "message"}}`` si no existe o
       pertenece a otro usuario (sin dar oráculo de existencia ajena).
     - Si la sesión ya terminó (cerrada, o sin turnos hace
       ``SESSION_IDLE_CLOSE_MINUTES``) → crea una nueva en el ``mode`` pedido, igual
@@ -92,7 +100,7 @@ async def resolve_chat_session(
     if cs is None or cs.user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="sesion no encontrada",
+            detail={"code": SESSION_NOT_FOUND_CODE, "message": SESSION_NOT_FOUND_MESSAGE},
         )
 
     if ended is None:
@@ -151,7 +159,7 @@ async def previous_session(
     if cs is None or cs.user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="sesion no encontrada",
+            detail={"code": SESSION_NOT_FOUND_CODE, "message": SESSION_NOT_FOUND_MESSAGE},
         )
     return cs
 
