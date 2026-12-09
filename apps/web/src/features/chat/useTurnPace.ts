@@ -25,6 +25,9 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
  *   `flush` sí lo corta: una respuesta cancelada o con error se muestra entera.
  * - **Movimiento reducido**: sin ritmo ni desenfoque; las palabras aparecen
  *   como llegan.
+ * - **Texto retirado** (`discard`, ADR-040): si el texto deja de ser la
+ *   continuación del anterior, el ritmo vuelve a cero; si no, el texto nuevo
+ *   saldría de golpe hasta el largo del retirado, a veces a mitad de palabra.
  */
 export const TURN_PACE = {
   /** Segundos por palabra como mucho. */
@@ -68,10 +71,20 @@ export function useTurnPace(text: string, flush: boolean): TurnPace {
   const history = useRef<{ t: number; shown: number }[]>([]);
   // Cuándo llegó cada largo: lo que llegó hace `maxBehind` se muestra, sea cual sea el ritmo.
   const arrivals = useRef<{ t: number; length: number }[]>([]);
+  // El texto del último efecto: si el actual no lo continúa, el anterior se retiró.
+  const previousText = useRef(text);
+  const restarted = !text.startsWith(previousText.current);
 
   useEffect(() => {
     if (reduced) return undefined;
     const { wordMax, maxBehind } = TURN_PACE;
+    if (!text.startsWith(previousText.current)) {
+      current.current = { shown: 0, settled: 0 };
+      history.current = [];
+      arrivals.current = [];
+      setPace(current.current);
+    }
+    previousText.current = text;
     if (flush) current.current = { ...current.current, shown: text.length };
     if (text.length > (arrivals.current.at(-1)?.length ?? 0))
       arrivals.current.push({ t: performance.now(), length: text.length });
@@ -116,6 +129,7 @@ export function useTurnPace(text: string, flush: boolean): TurnPace {
   }, [text, flush, reduced]);
 
   if (reduced) return { shown: total, settled: total };
+  if (restarted && !flush) return { shown: 0, settled: 0 };
   const shown = flush ? total : Math.min(pace.shown, total);
   return { shown, settled: Math.min(pace.settled, shown) };
 }
