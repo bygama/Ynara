@@ -47,4 +47,19 @@ describe("Toast", () => {
     render(<Toast message="Invisible" visible={false} onDismiss={() => {}} />);
     expect(screen.queryByText("Invisible")).toBeNull();
   });
+
+  it("el texto de cada relleno usa su token on-*, que Noche invierte (nunca blanco sobre marfil)", () => {
+    const cases = [
+      ["info", "--color-on-ink"],
+      ["error", "--color-on-error"],
+    ] as const;
+    for (const [variant, token] of cases) {
+      const { unmount } = render(
+        <Toast message={variant} visible onDismiss={() => {}} duration={0} variant={variant} />,
+      );
+      const box = screen.getByText(variant).parentElement as HTMLElement;
+      expect(box.className).toContain(`text-[var(${token})]`);
+      unmount();
+    }
+  });
 });

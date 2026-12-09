@@ -180,6 +180,11 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
     expect(darkBlock).toMatch(/--color-overlay\s*:\s*rgb\(\s*15\s+19\s+30\s*\/\s*0?\.55\s*\)/);
   });
 
+  it("el texto sobre un relleno claro de Noche es Noche (tinta y error)", () => {
+    expect(darkBlock).toMatch(/--color-on-ink\s*:\s*#242c3f/);
+    expect(darkBlock).toMatch(/--color-on-error\s*:\s*#242c3f/);
+  });
+
   it("--color-memory en Noche vuelve al lavanda claro (§3.5)", () => {
     expect(darkBlock).toMatch(/--color-memory\s*:\s*var\(--color-lavanda\)/);
   });
