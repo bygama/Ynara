@@ -211,7 +211,10 @@ async def _run_turn(
     El detector corre antes de ``resolve_chat_session`` (ADR-030 D7). Con señal, una
     sesión abierta en otro modo no da 409: con un modo explícito, el turno se escribe
     ahí, en su modo (la crisis queda en el modo vigente); con ``"auto"`` el modo es
-    Bienestar sin llamar al clasificador (ADR-035 D3). Tampoco da el 409 ``session_ended``
+    Bienestar sin llamar al clasificador (ADR-035 D3), salvo que el pedido reemplace
+    mensajes de una sesión (``drop_last_turns`` o ``replace_stopped`` con
+    ``session_id``): ahí se escribe en esa sesión, en su modo, como con un modo
+    explícito, para que el reemplazo la toque. Tampoco da el 409 ``session_ended``
     de un ``drop_last_turns`` sobre una sesión terminada: el protocolo abre otra y sale
     igual (no hay modelo que pierda el historial). Si resolver la sesión falla
     (base caída, 404 de una sesión que no existe), se revierte y responde
@@ -330,14 +333,17 @@ async def _run_turn(
         return resp, mode
 
     requested = body.mode if isinstance(body.mode, Mode) else Mode.BIENESTAR
+    # Un reemplazo sobre una sesión sigue en ella, también con ``"auto"``: otra sesión
+    # dejaría el intercambio viejo donde estaba y el reemplazo no tocaría nada.
+    in_place = not auto or (body.replaces and body.session_id is not None)
     try:
         chat_session = await resolve_chat_session(
             session,
             user_id=user_id,
             session_id=body.session_id,
             mode=requested,
-            allow_mode_mismatch=not auto,
-            new_session_on_mode_change=auto,
+            allow_mode_mismatch=in_place,
+            new_session_on_mode_change=not in_place,
         )
         # Antes del turno: si la base falla al guardarlo, el ORM queda expirado.
         answered = chat_session.mode
