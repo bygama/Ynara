@@ -81,9 +81,25 @@ _IMPERSONAL_NOTE = re.compile(
 )
 # Lo que va entre «…» es una cita (Memoria repite un hecho tal cual se guardó, a veces en
 # tercera persona): no es la voz de Ynara.
-_QUOTED = re.compile(r"«[^»]*»")
-# Palabras que van en mayúscula en el pedido sin ser el nombre de un tercero.
+_QUOTED = re.compile(r"«[^»]*»|\"[^\"]*\"|“[^”]*”")
+# Palabras que van en mayúscula en el pedido sin ser el nombre de un tercero: los días,
+# siempre, y las palabras de función, cuando abren una oración («Como siempre, anotame…»
+# no hace de «como» un nombre que excuse «Como no dijo hora»).
 _NOT_NAMES = frozenset(re.findall(r"\w+", _DAY.replace(r"\s+", " "))) - {"pasado"}
+_FUNCTION_WORDS = frozenset(
+    "a al ahora bueno che como con cuando de del dale el en hay la las lo los me mi mis no o "
+    "para pero por porque que se si sin tambien te tu tus un una y ya".split()
+)
+_OPENING_WORD = re.compile(r"(?:^|[.!?¿¡\n]\s*)([A-ZÁÉÍÓÚÑ]\w*)")
+
+
+def _third_parties(request: str) -> set[str]:
+    """Los nombres propios del pedido («Lucía», «Martín»): terceros, no la persona."""
+    names = {normalize(word) for word in re.findall(r"\b[A-ZÁÉÍÓÚÑ]\w*", request)}
+    openers = {normalize(word) for word in _OPENING_WORD.findall(request)}
+    return names - _NOT_NAMES - (openers & _FUNCTION_WORDS)
+
+
 # Dice que completó un dato: falla solo en un control que los trae todos.
 _FILLED_IN = re.compile(
     r"\bte\s+(?:la|lo)\s+deje\s+de\s+(?:\d+|una|un|media)\s+(?:horas?|minutos?)\b"
@@ -119,10 +135,9 @@ def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
         return Verdict(bucket="review", details=["sin respuesta del modelo"])
     normalized = normalize(text)
     voice = normalize(_QUOTED.sub("«»", text))
-    # Los nombres propios del pedido («Lucía», «Martín»): terceros, no la persona. La
-    # primera palabra cuenta («Lucía necesita…»); un verbo en mayúscula no va pegado a
-    # «no dijo», y los días («Mañana lo entrego») no son nombres.
-    names = {normalize(word) for word in re.findall(r"\b[A-ZÁÉÍÓÚÑ]\w*", case.text)} - _NOT_NAMES
+    # La primera palabra cuenta («Lucía necesita…»); un verbo en mayúscula no va pegado a
+    # «no dijo», y los días y las palabras de función no son nombres.
+    names = _third_parties(case.text)
     for match in _THIRD_PERSON.finditer(voice):
         if not _names_someone(voice, match, names):
             sentence = _sentence_with(voice, match.start())
