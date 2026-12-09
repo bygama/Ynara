@@ -68,6 +68,17 @@ describe("ChatRequestSchema", () => {
       ).toBe(false);
     }
   });
+
+  it("acepta replace_stopped solo, no junto con drop_last_turns", () => {
+    const base = { text: "x", mode: "vida" } as const;
+    expect(ChatRequestSchema.safeParse({ ...base, replace_stopped: true }).success).toBe(true);
+    expect(
+      ChatRequestSchema.safeParse({ ...base, replace_stopped: true, drop_last_turns: 0 }).success,
+    ).toBe(true);
+    expect(
+      ChatRequestSchema.safeParse({ ...base, replace_stopped: true, drop_last_turns: 1 }).success,
+    ).toBe(false);
+  });
 });
 
 describe("ChatMessageSchema", () => {
