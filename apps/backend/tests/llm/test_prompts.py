@@ -309,3 +309,11 @@ def test_productividad_keeps_its_working_out_of_the_reply() -> None:
     assert "No escribas nada antes de llamar una tool" in normalized
     assert "de vos" in normalized
     assert "Te la dejé a las 9" in normalized
+
+
+def test_memoria_writes_nothing_before_a_tool() -> None:
+    # Memoria también llama tools y el chat muestra lo que escribe antes (#669). No lleva
+    # la regla de la tercera persona: cita textual hechos guardados como «El usuario…».
+    normalized = " ".join(MEMORIA_PROMPT.split())
+    assert "No escribas nada antes de llamar una tool" in normalized
+    assert "tercera persona" not in normalized
