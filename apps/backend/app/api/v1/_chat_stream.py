@@ -2,12 +2,14 @@
 
 El turno corre en una tarea propia (``asyncio.Task``) que manda sus eventos a una cola
 mientras pasa: el texto a medida que el modelo lo escribe (``token``), el razonamiento
-(``reasoning``) y cada tool que arranca y termina (``step``). La respuesta HTTP drena
-esa cola. Eventos del stream (el contrato de ``packages/shared-schemas/src/sse.ts``)::
+(``reasoning``), cada tool que arranca y termina (``step``) y el retiro del texto previo a
+una tool (``discard``, ADR-040). La respuesta HTTP drena esa cola. Eventos del stream (el
+contrato de ``packages/shared-schemas/src/sse.ts``)::
 
     event: reasoning   data: {"delta": "..."}
     event: token       data: {"delta": "..."}
     event: step        data: {"tool": "calendar.create_event", "status": "running"}
+    event: discard     data: {}
     event: done        data: {"session_id": "...", "actions": [...], "finish_reason": "stop"}
     event: error       data: {"code": "stream_error", "message": "..."}
 

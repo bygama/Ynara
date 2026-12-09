@@ -77,7 +77,8 @@ class CallRecord(BaseModel):
     memory_ops: list[dict[str, Any]] = Field(default_factory=list)
     memory_writes: list[dict[str, Any]] = Field(default_factory=list)
     # Solo la suite ``tool_reply``: lo que el modelo escribió en las respuestas que además
-    # llamaban una tool. El chat lo muestra antes de ejecutarla (``tool_loop``).
+    # llamaban una tool. No se guarda: el chat lo muestra en vivo y lo retira antes de
+    # ejecutarla (``tool_loop``, #677).
     pre_tool_text: str = ""
 
 

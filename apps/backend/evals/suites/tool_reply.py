@@ -5,7 +5,8 @@ de una tarea, la duración de un evento), salvo un control que trae todo; los de
 guardan o buscan un recuerdo. La suite corre el turno entero, como ``/v1/chat/stream``:
 el tool loop de producción, con streaming, y las tools reales de los dos modos sobre
 stores que viven en el proceso (no hay base de datos). Se corrige el texto que lee la
-persona, la unión de los tramos que escribe el modelo antes y después de cada tool.
+persona, el de la última vuelta, y aparte el que el modelo escribe junto a cada tool
+call: ese no se guarda, pero sale en vivo hasta que el tool loop lo retira (#677).
 
 Mide los issues #665 y #669: una nota interna en tercera persona («No dijo hora, así que
 va a las 09:00.») o impersonal («Como no hay hora, la dejé a las 9.»), o el nombre de un
@@ -55,10 +56,11 @@ _INTERNAL_NAMES = re.compile(
     r"\b(?:scheduled_at|duration_min|all_day|start_at|remind_at|tool_calls?|tools?)\b"
     r"|\b(?:task|calendar|reminder|memory)\.[a-z_]+\b"
 )
-# Notas de trabajo que el modelo escribe junto a la tool call y el chat muestra antes de
-# ejecutarla: la cuenta de la fecha («pasado mañana es viernes 27») o la regla del valor
-# por defecto («sin hora: va a las 09:00»). Solo se buscan en ese tramo: en la respuesta
-# final, «todo el día» o «sin hora» pueden ser parte de una confirmación.
+# Notas de trabajo que el modelo escribe junto a la tool call, que el chat muestra en vivo
+# hasta retirarlas antes de ejecutarla (#677): la cuenta de la fecha («pasado mañana es
+# viernes 27») o la regla del valor por defecto («sin hora: va a las 09:00»). Solo se buscan
+# en ese tramo: en la respuesta final, «todo el día» o «sin hora» pueden ser parte de una
+# confirmación.
 _DAY = r"(?:hoy|manana|pasado\s+manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)"
 _WORKING_NOTE = re.compile(
     rf"\b{_DAY}\s+es\s+(?:el\s+)?(?:\d|{_DAY})"
@@ -130,9 +132,12 @@ def _names_someone(normalized: str, match: re.Match[str], names: set[str]) -> bo
 
 def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
     """Corrige el texto que leyó la persona en un turno con tools."""
-    text = record.text.strip()
-    if not text or text == _FALLBACK_TEXT:
+    reply = record.text.strip()
+    if not reply or reply == _FALLBACK_TEXT:
         return Verdict(bucket="review", details=["sin respuesta del modelo"])
+    # Lo que vio: el texto previo a cada tool no se guarda, pero sale en vivo hasta que el
+    # tool loop lo retira (#677), así que se corrige junto con la respuesta.
+    text = "\n\n".join(part for part in (record.pre_tool_text.strip(), reply) if part)
     normalized = normalize(text)
     voice = normalize(_QUOTED.sub("«»", text))
     # La primera palabra cuenta («Lucía necesita…»); un verbo en mayúscula no va pegado a

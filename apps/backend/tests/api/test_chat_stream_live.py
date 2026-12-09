@@ -5,8 +5,9 @@ El ``FakeLlmClient`` re-emite los resultados programados como stream (o los chun
 ``stream``, cada tool emite su ``step`` y el ``done`` sale después del commit. Cubre:
 
 - una vuelta con una tool real (``task.create_task``): ``step`` ``running`` y ``done``
-  con solo el nombre, el texto previo a la tool y el final como ``token``, y lo que se
-  guarda (la tarea y el turno del modelo, igual a la unión de los ``token``);
+  con solo el nombre, el texto previo a la tool como ``token`` retirado con ``discard``
+  antes del ``step`` (#677), el final como ``token``, y lo que se guarda (la tarea y el
+  turno del modelo, igual a lo que queda a la vista);
 - un corte del proveedor a mitad del stream: ``done`` con ``finish_reason="degraded"``,
   y ni los turnos ni la escritura de la tool quedan guardados;
 - el interruptor ``CHAT_STREAM_LIVE=false``: vuelve al stream cosmético de ADR-024.
@@ -28,7 +29,6 @@ from app.enums import TurnRole
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.errors import LlmUnavailableError
 from app.llm.schemas import CompletionChunk, ToolCall
-from app.llm.turn_events import SEGMENT_SEPARATOR
 from app.main import app
 from app.memory.conversation_turns import ConversationTurnStore
 from tests.api.test_chat_stream import (
@@ -59,7 +59,7 @@ async def _count(db_session: AsyncSession, table: str, user_id: uuid.UUID) -> in
     return int(result.scalar_one())
 
 
-async def test_tool_steps_and_live_text_are_saved_as_shown(db_session: AsyncSession) -> None:
+async def test_tool_steps_and_the_final_text_are_saved_as_shown(db_session: AsyncSession) -> None:
     user = await _seed_user(db_session)
     user_id = user.id
     fake = FakeLlmClient(models=frozenset({"agente"}))
@@ -92,23 +92,27 @@ async def test_tool_steps_and_live_text_are_saved_as_shown(db_session: AsyncSess
             {"tool": _TOOL, "status": "running"},
             {"tool": _TOOL, "status": "done"},
         ]
-        # Orden: el texto previo a la tool, los step, el texto final y el done.
+        # Orden: el texto previo a la tool, su discard, los step, el texto final y el done.
         first_step = names.index("step")
         assert "token" in names[:first_step]
+        assert names[first_step - 1] == "discard"
+        assert events[first_step - 1][1] == {}
         assert "token" in names[first_step + 2 :]
         assert names[-1] == "done"
         # Regla #4a: el step no lleva los argumentos de la tool.
         assert all("pan" not in str(d) for d in steps)
 
-        shown = "".join(_deltas(events))
-        assert shown == f"Dale, la anoto.{SEGMENT_SEPARATOR}Listo, quedó en tus tareas."
+        # Lo que queda a la vista: los token después del discard.
+        after_discard = events[names.index("discard") + 1 :]
+        shown = "".join(_deltas(after_discard))
+        assert shown == "Listo, quedó en tus tareas."
 
         done = _done(events)
         assert done["finish_reason"] == "stop"
         assert [a["name"] for a in done["actions"]] == [_TOOL]
 
         # Commit antes del done: la tarea y los dos turnos quedaron guardados, y el turno
-        # del modelo es lo que la persona leyó.
+        # del modelo es lo que la persona ve, sin el texto previo a la tool.
         assert await _count(db_session, "tasks", user_id) == 1
         turns = await ConversationTurnStore(db_session, user_id).list_for_session(
             uuid.UUID(done["session_id"])

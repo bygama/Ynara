@@ -2,8 +2,9 @@
 
 ``TurnEvents`` es el canal por el que el tool loop y el router avisan, mientras el turno
 corre, lo que el cliente puede mostrar: el texto a medida que el modelo lo escribe
-(``token``), el razonamiento (``reasoning``) y cada tool que arranca y termina
-(``step``). No sabe de HTTP ni de SSE: recibe una función ``emit(nombre, payload)`` y
+(``token``), el razonamiento (``reasoning``), cada tool que arranca y termina
+(``step``) y el aviso de que el texto mostrado hasta ahí no es la respuesta (``discard``,
+#677). No sabe de HTTP ni de SSE: recibe una función ``emit(nombre, payload)`` y
 el endpoint decide cómo serializarla.
 
 Sin ``TurnEvents`` (``/v1/chat`` y los callers de siempre), el turno corre igual que
@@ -12,6 +13,10 @@ antes, con ``complete`` y sin eventos.
 Regla #4a: un ``step`` lleva solo el nombre de la tool (un identificador fijo del
 registry, como ``calendar.create_event``) y su estado; nunca sus argumentos ni su
 resultado, que pueden traer contenido del usuario.
+
+El texto que el modelo escribe antes de llamar una tool no es la respuesta y no se guarda
+(ADR-040): sale en vivo, porque no se sabe que viene una tool hasta que el modelo la pide,
+y el tool loop lo retira con ``discard`` antes de ejecutarla.
 
 El texto pasa por ``ActionsLineFilter``: si el modelo imita la línea del registro de
 acciones de su historial, esa línea no sale (ni a medias).
@@ -29,9 +34,8 @@ from app.llm.schemas import CompletionResult, ProviderBlocks, TokenUsage
 
 StepStatus = Literal["running", "done", "error"]
 
-# Separador entre dos tramos de texto del turno: el que el modelo escribe antes de
-# llamar una tool, si escribe alguno (los prompts le piden que no), y el que escribe
-# después.
+# Separador entre dos tramos de texto del turno que quedan a la vista: el parcial de una
+# llamada que el proveedor rechazó o cortó y el acuse o el fallback que sale después.
 SEGMENT_SEPARATOR = "\n\n"
 
 Emit = Callable[[str, dict[str, str]], Awaitable[None]]
@@ -97,6 +101,16 @@ class TurnEvents:
         await self.begin_text()
         await self.token(text)
         await self.end_text()
+
+    async def discard_text(self) -> None:
+        """Retira el texto que salió en este turno: era el previo a una tool (#677).
+
+        Sin texto a la vista no manda nada. El tramo siguiente arranca sin separador.
+        """
+        if not self._shown_text:
+            return
+        self._shown_text = False
+        await self._send("discard", {})
 
     async def reasoning(self, delta: str) -> None:
         """Un fragmento del razonamiento del modelo (``delta`` vacío no se manda)."""
