@@ -559,8 +559,9 @@ async def test_guard_max_iteraciones_completion_forzada_propaga_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_guard_max_iteraciones_usa_result_text_si_no_vacio() -> None:
-    """Al agotar MAX_TOOL_ITERATIONS, usa result.text si NO esta vacio."""
+async def test_guard_max_iteraciones_no_guarda_el_texto_previo_a_la_tool() -> None:
+    """Al agotar MAX_TOOL_ITERATIONS, el texto de la ultima vuelta vino antes de sus tools:
+    no se guarda (ADR-040) y responde la completion forzada."""
     fake = FakeLlmClient(models=frozenset({"agente"}))
 
     tc = _make_tool_call("calendar.create_event", "tc-y")
@@ -571,6 +572,8 @@ async def test_guard_max_iteraciones_usa_result_text_si_no_vacio() -> None:
     fake.queue_result(
         _make_result(text="algo parcial", finish_reason="tool_calls", tool_calls=[tc])
     )
+    # La completion forzada, sin tools.
+    fake.queue_result(_make_result(text="Listo, lo agendé.", finish_reason="stop"))
 
     reg = ToolRegistry()
 
@@ -605,9 +608,10 @@ async def test_guard_max_iteraciones_usa_result_text_si_no_vacio() -> None:
     )
     text, finish_reason = result.text, result.finish_reason
 
-    assert text == "algo parcial"
-    # Guard agotado (aunque el ultimo result.text no este vacio).
-    assert finish_reason == "max_iterations"
+    assert text == "Listo, lo agendé."
+    # La forzada respondio: su finish_reason real reemplaza al sentinel.
+    assert finish_reason == "stop"
+    assert fake.complete_calls[-1]["tool_choice"] == "none"
 
 
 @pytest.mark.asyncio
