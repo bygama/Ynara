@@ -43,6 +43,13 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     expect(thread).toHaveFocus();
   });
 
+  it("el hilo ancla lo absoluto de adentro: las regiones sr-only no se salen del scroll", () => {
+    const messages = [user, msg({ id: "a", role: "assistant", status: "done", text: "lista" })];
+    render(<MessageList messages={messages} mode="vida" onRetry={noop} />);
+
+    expect(screen.getByRole("region", { name: "Conversación" })).toHaveClass("relative");
+  });
+
   it("el scroller NO tiene aria-live; la región dedicada sí, con aria-atomic", () => {
     const messages = [
       user,
