@@ -27,6 +27,7 @@ describe("stepVerb", () => {
     expect(stepVerb("calendar.update_event")).toBe("Cambiando el evento");
     expect(stepVerb("calendar.delete_event")).toBe("Borrando");
     expect(stepVerb("task.complete_task")).toBe("Tachando");
+    expect(stepVerb("task.delete_task")).toBe("Borrando");
     expect(stepVerb("reminder.update")).toBe("Cambiando el recordatorio");
     expect(stepVerb("reminder.cancel")).toBe("Cancelando");
     expect(stepVerb("memory.add")).toBe("Guardando");
@@ -173,6 +174,17 @@ describe("el registro del turno", () => {
     expect(stepRow({ tool: "memory.add", status: "error" })).toBe("No pudo guardar el recuerdo");
     expect(stepRow({ tool: "otra.cosa", status: "done" })).toBe("Hizo un paso");
     expect(stepsSummary([{ tool: "otra.cosa", status: "done" }])).toEqual([]);
+  });
+
+  it("borrar una tarea se cuenta como borrar un evento", () => {
+    expect(stepRow({ tool: "task.delete_task", status: "done" })).toBe("Borró una tarea");
+    expect(stepRow({ tool: "task.delete_task", status: "error" })).toBe("No pudo borrar la tarea");
+    expect(
+      stepsSummary([
+        { tool: "calendar.delete_event", status: "done" },
+        { tool: "task.delete_task", status: "done" },
+      ]),
+    ).toEqual(["Borró 2"]);
   });
 
   it("un paso que seguía corriendo no se cuenta ni se da por hecho", () => {
