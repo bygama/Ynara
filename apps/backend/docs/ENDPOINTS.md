@@ -398,6 +398,13 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     stream, el turno **termina igual y se guarda** (los dos turnos y lo que hicieron las
     tools), como cuando el stream era cosmético. El proveedor termina su respuesta y se
     cobra.
+  - **Sesión en la cabecera (#634)**: el 200 lleva `X-Chat-Session-Id` con el id de la
+    sesión donde queda el turno, el mismo `session_id` que traerá el `done` (expuesto por
+    CORS). Con `mode: "auto"` o sin `session_id`, el cliente no la sabe de antemano; si
+    corta antes del `done`, es lo que le dice dónde quedó el turno, para reemplazarlo
+    (`drop_last_turns: 1`) al mandar la pregunta de nuevo. No viaja en los errores HTTP
+    (401/422/429/404/409/500) ni en una crisis que no pudo resolver la sesión. `/v1/chat`
+    no la lleva: su JSON ya trae el `session_id` junto con el status.
   - **Respaldo**: cada llamada al modelo va por `ResilientClient.stream`: antes del
     primer chunk reintenta el mismo proveedor y pasa al siguiente como `complete`
     (backoff, el `Retry-After` corto de un 429). Con todos los breakers abiertos no

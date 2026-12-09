@@ -34,6 +34,13 @@ Decisiones (no re-litigar sin leer #598):
 
 (4) ``StreamingResponse`` explícito, no el SSE nativo de FastAPI: fija el wire exacto
     que espera ``sse.ts`` y el ciclo de vida de la sesión de la base.
+
+(5) La sesión en la cabecera. El 200 lleva ``X-Chat-Session-Id`` (``CHAT_SESSION_HEADER``)
+    con el id de la sesión donde queda el turno, el mismo del ``done``. Como el status
+    sale con el primer evento, la sesión ya está resuelta. Con ``"auto"`` o en un chat
+    nuevo el cliente no la sabe de antemano, y si corta antes del ``done``, el turno se
+    guarda igual (decisión (3)): la cabecera le dice dónde, para reemplazarlo al mandar
+    la pregunta de nuevo (#634). La pone el endpoint (``chat_stream``).
 """
 
 from __future__ import annotations
@@ -63,6 +70,9 @@ STREAM_ERROR_CODE = "stream_error"
 STREAM_ERROR_MESSAGE = "No se pudo completar la respuesta"
 
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+# Cabecera del 200 con el id de la sesión donde queda el turno (decisión (5)).
+CHAT_SESSION_HEADER = "X-Chat-Session-Id"
 
 TurnOutcome = ChatResponse | JSONResponse
 RunTurn = Callable[[TurnEvents], Awaitable[TurnOutcome]]

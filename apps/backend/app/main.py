@@ -33,6 +33,7 @@ from app.api.v1 import (
     users,
     voice,
 )
+from app.api.v1._chat_stream import CHAT_SESSION_HEADER
 from app.core.config import get_settings
 from app.core.db_guard import guard_against_prod_db_in_dev
 from app.core.deps import get_engine
@@ -238,8 +239,10 @@ app.add_middleware(
     # preflight falla y se cae el pedido entero) y leer el de la respuesta (no es
     # CORS-safelisted, el navegador se lo ocultaría al JS). Retry-After tampoco lo
     # es: sin exponerlo, la web no puede decir cuándo reintentar después de un 429.
+    # X-Chat-Session-Id: la sesión donde queda un turno del stream, que la web necesita
+    # si la persona lo detiene antes del ``done`` (#634).
     allow_headers=["Authorization", "Content-Type", REQUEST_ID_HEADER],
-    expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
+    expose_headers=[REQUEST_ID_HEADER, "Retry-After", CHAT_SESSION_HEADER],
 )
 
 # Security headers en cada respuesta normal (ver gap de 500-crudo en el docstring

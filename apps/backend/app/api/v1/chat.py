@@ -51,16 +51,17 @@ en ``app/api/v1/_chat_stream.py``.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from contextlib import suppress
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._chat_stream import stream_turn
+from app.api.v1._chat_stream import CHAT_SESSION_HEADER, stream_turn
 from app.api.v1._http import daily_limit_reached, too_many_requests
 from app.api.v1._sessions import (
     TURN_NOT_REPLACEABLE_CODE,
@@ -201,6 +202,7 @@ async def _run_turn(
     user_id: UUID,
     body: ChatHttpRequest,
     events: TurnEvents | None = None,
+    on_session: Callable[[UUID], None] | None = None,
 ) -> tuple[ChatResponse, Mode] | JSONResponse:
     """Resuelve el modo y la sesión y corre el turno, con el protocolo de crisis primero.
 
@@ -237,6 +239,10 @@ async def _run_turn(
 
     ``events`` (solo ``/chat/stream``) llega a ``run_turn``; el turno de crisis no
     emite nada en vivo y el endpoint lo re-emite entero.
+
+    ``on_session`` (solo ``/chat/stream``) recibe el id de la sesión apenas se resuelve,
+    antes de correr el turno y de su primer evento: el stream lo manda en la cabecera
+    del 200. Una crisis sin sesión resuelta (``crisis_fallback``) no lo llama.
     """
     auto = body.mode == AUTO_MODE
     if detect_crisis(body.text) is None:
@@ -291,6 +297,8 @@ async def _run_turn(
             resume_only=body.drop_last_turns > 0,
             ended=None if previous is None else not previous_open,
         )
+        if on_session is not None:
+            on_session(chat_session.id)
         turn_body = body.model_copy(update={"mode": mode})
         # Un cambio de modo de ``auto`` en la misma conversación abrió otra sesión: el
         # turno ve los últimos intercambios de la anterior (ADR-038 D2; el service decide
@@ -331,10 +339,13 @@ async def _run_turn(
         )
         # Antes del turno: si la base falla al guardarlo, el ORM queda expirado.
         answered = chat_session.mode
+        resolved_id = chat_session.id
     except Exception:
         with suppress(Exception):
             await session.rollback()
         return crisis_fallback(body.session_id), requested
+    if on_session is not None:
+        on_session(resolved_id)
     turn_body = body.model_copy(update={"mode": answered})
     return await service.crisis_turn(chat_session, turn_body), answered
 
@@ -442,6 +453,11 @@ async def chat_stream(
 
     ``CHAT_STREAM_LIVE=false`` apaga el streaming real: el turno corre entero antes de
     responder y el texto se re-emite troceado, como antes de #598.
+
+    El 200 lleva en ``X-Chat-Session-Id`` el id de la sesión donde queda el turno, el
+    mismo que traerá el ``done``: con ``"auto"`` o sin ``session_id`` el cliente no lo
+    sabe de antemano, y si corta antes del ``done`` (el turno se guarda igual), es lo
+    único que le dice qué reemplazar al mandar la pregunta de nuevo (#634).
     """
     # Rate-limit por user_id (S4, P1 seguridad), ANTES de tocar la DB: el 429 salta como
     # HTTP normal, igual que 401/404/409. fail-open si Redis cae. Mismo bucket que /chat.
@@ -457,13 +473,25 @@ async def chat_stream(
     # El modo que respondió (ADR-035 D1) para el ``done``; lo fija ``run`` al terminar
     # el turno, antes de que ``stream_turn`` arme el ``done``.
     answered: Mode | None = None
+    # La sesión del turno, para la cabecera del 200; la fija ``_run_turn`` al resolverla,
+    # antes del primer evento (``stream_turn`` responde recién con ese evento).
+    resolved: UUID | None = None
+
+    def on_session(session_id: UUID) -> None:
+        nonlocal resolved
+        resolved = session_id
 
     async def run(events: TurnEvents) -> ChatResponse | JSONResponse:
         nonlocal answered
         turn_events = events if live else None
         try:
             outcome = await _run_turn(
-                session, service, user_id=user_id, body=body, events=turn_events
+                session,
+                service,
+                user_id=user_id,
+                body=body,
+                events=turn_events,
+                on_session=on_session,
             )
         except Exception:
             # Antes del primer evento, el error sale como status HTTP y ``get_db``
@@ -485,4 +513,7 @@ async def chat_stream(
             raise RuntimeError("modo del turno sin resolver")
         return _done_payload(resp, answered)
 
-    return await stream_turn(run, done_payload=done_payload)
+    response = await stream_turn(run, done_payload=done_payload)
+    if resolved is not None and isinstance(response, StreamingResponse):
+        response.headers[CHAT_SESSION_HEADER] = str(resolved)
+    return response
