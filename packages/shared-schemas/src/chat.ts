@@ -41,6 +41,21 @@ export type ChatRequestMode = z.infer<typeof ChatRequestModeSchema>;
 export const DROP_LAST_TURNS_MAX = 50;
 
 /**
+ * Lo que pide un botón del chat para esta respuesta (#633): «Repetir» más corta
+ * (`shorter`) o más detallada (`longer`) y «Seguir» después de detener
+ * (`continue`). El texto que lee el modelo lo arma el backend; el cliente manda
+ * solo esto. Pydantic: `ChatInstruction` de `apps/backend/app/schemas/chat.py`.
+ */
+export const ChatInstructionSchema = z.enum(["shorter", "longer", "continue"]);
+export type ChatInstruction = z.infer<typeof ChatInstructionSchema>;
+
+/**
+ * Tope de `continue_after`. Mismo valor que `CONTINUE_AFTER_MAX_LENGTH` de
+ * `apps/backend/app/schemas/chat.py`.
+ */
+export const CONTINUE_AFTER_MAX_LENGTH = 200;
+
+/**
  * `code` del 409 de un pedido con `drop_last_turns > 0` cuya sesión ya terminó
  * (cerrada o inactiva): `{ detail: { code, message } }`. El backend no abre otra
  * sesión porque el turno reemplaza mensajes de esa conversación. Mismo valor que
@@ -96,10 +111,22 @@ export const ChatRequestSchema = z
     // backend reemplaza el último intercambio solo si su pregunta es `text`. No va
     // junto con `drop_last_turns > 0`. Pydantic: `bool = False` + validador.
     replace_stopped: z.boolean().optional(),
+    // La instrucción de un botón, aparte de `text` (#633): el modelo la ve en el
+    // turno actual y no se guarda como palabras de la persona. Pydantic:
+    // `ChatInstruction | None = None`.
+    instruction: ChatInstructionSchema.optional(),
+    // Las últimas palabras que la persona leyó de la respuesta detenida: solo, y
+    // siempre, con `"continue"`. Pydantic: `str` con `strip_whitespace`,
+    // `1..CONTINUE_AFTER_MAX_LENGTH`, + validador.
+    continue_after: z.string().trim().min(1).max(CONTINUE_AFTER_MAX_LENGTH).optional(),
   })
   .refine((req) => !(req.replace_stopped && (req.drop_last_turns ?? 0) > 0), {
     message: "replace_stopped y drop_last_turns no van juntos",
     path: ["replace_stopped"],
+  })
+  .refine((req) => (req.instruction === "continue") === (req.continue_after !== undefined), {
+    message: 'continue_after va solo, y siempre, con instruction "continue"',
+    path: ["continue_after"],
   });
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 
