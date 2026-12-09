@@ -2,7 +2,9 @@
 
 ## Estado
 
-Aceptado (2026-12-08, dueño del producto)
+Aceptado (2026-12-08, dueño del producto) — enmendado por
+[ADR-040](./ADR-040-texto-previo-a-una-tool.md) (D3): el texto que el modelo escribe antes
+de una tool se retira con `discard` y no se guarda.
 
 Enmienda [ADR-024](./ADR-024-streaming-atomicity-over-ttfb.md): `/v1/chat/stream` deja de
 ser un stream cosmético. El camino de ADR-024 queda como el interruptor de operación
