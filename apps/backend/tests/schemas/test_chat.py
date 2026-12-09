@@ -189,10 +189,15 @@ class TestChatInstruction:
         with pytest.raises(ValidationError):
             self._validate(instruction=instruction, continue_after="cambia algo")
 
-    def test_continue_with_drop_last_turns_rejected(self) -> None:
-        """Seguir una respuesta que el mismo pedido descarta no tiene sentido."""
+    def test_continue_dropping_the_answer_it_continues_rejected(self) -> None:
+        """Con 2 o más, el pedido descarta la respuesta detenida que diría seguir."""
         with pytest.raises(ValidationError):
-            self._validate(instruction="continue", continue_after="algo", drop_last_turns=1)
+            self._validate(instruction="continue", continue_after="algo", drop_last_turns=2)
+
+    def test_repeating_a_continue_accepted(self) -> None:
+        """«Repetir» un «Seguí» reemplaza ese intercambio (1) y sigue la respuesta de antes."""
+        req = self._validate(instruction="continue", continue_after="algo", drop_last_turns=1)
+        assert req.drop_last_turns == 1
 
     def test_continue_with_replace_stopped_accepted(self) -> None:
         """Mandar de nuevo un «Seguí» detenido sí reemplaza ese turno."""
