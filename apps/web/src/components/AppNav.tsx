@@ -35,17 +35,18 @@ export function MobileTabBar() {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-[var(--radius-md)] py-2 transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]",
+                  "flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-[var(--radius-md)] py-1 transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]",
                   active
                     ? "text-[var(--color-ink)]"
                     : "text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]",
                 )}
               >
                 <Icon name={item.icon} size={24} strokeWidth={active ? 2.6 : 2.2} />
-                {/* 12 px en 400, ya sin mayúsculas: la marca usa solo 400 y 600, y
-                    la pestaña activa no cambia de peso (no corre el ancho).
-                    DESIGN.md §3 pide 11 px: el tamaño acá no se tocó. */}
-                <span className="text-xs">{item.label}</span>
+                {/* La letra chica de la escala (14 px, DESIGN.md §3) en 400: la
+                    pestaña activa no cambia de peso (no corre el ancho). Los 12 px
+                    de antes no eran de la escala. Con `py-1` la pestaña sigue en
+                    56 px de alto: toque de sobra sin agrandar la barra. */}
+                <span className="text-body-sm">{item.label}</span>
               </Link>
             </li>
           );

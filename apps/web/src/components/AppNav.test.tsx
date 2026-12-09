@@ -68,6 +68,16 @@ describe("MobileTabBar", () => {
     expect(screen.getByRole("link", { name: "Hoy" })).not.toHaveAttribute("aria-current");
   });
 
+  it("el nombre de cada pestaña va en la letra chica de la escala, sin tamaños sueltos", () => {
+    mockPathname = "/hoy";
+    render(<MobileTabBar />);
+    for (const name of ["Hoy", "Chat", "Agenda", "Vos"]) {
+      const label = within(screen.getByRole("link", { name })).getByText(name);
+      expect(label).toHaveClass("text-body-sm");
+      expect(label.className).not.toMatch(/\btext-(xs|sm|\[)/);
+    }
+  });
+
   it("marca aria-current='page' sólo en la tab activa", () => {
     mockPathname = "/chat/sesion-1";
     render(<MobileTabBar />);
