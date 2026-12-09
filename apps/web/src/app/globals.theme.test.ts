@@ -275,3 +275,14 @@ describe("clima del canvas (§3.5) — sincronía MODE_CLIMATE ↔ paleta", () =
     });
   });
 });
+
+describe("globals.css — clases de elevación con variantes (#640)", () => {
+  // Una clase suelta dentro de `@layer utilities` no recibe variantes de
+  // Tailwind v4: `sm:shadow-soft` no se generaba. Solo `@utility` las admite.
+  it("declara la elevación y sus nombres de antes con @utility", () => {
+    for (const name of ["elev-1", "elev-2", "elev-3", "shadow-soft", "shadow-lifted"]) {
+      expect(css).toMatch(new RegExp(`@utility ${name} \\{`));
+      expect(css).not.toMatch(new RegExp(`\\n\\s+\\.${name} \\{`));
+    }
+  });
+});
