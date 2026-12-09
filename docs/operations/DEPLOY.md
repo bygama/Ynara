@@ -37,9 +37,10 @@ GitHub Actions:
   `ruff check` + `ruff format --check` + `pip-audit` + `pytest` (unit +
   integration con gate de cobertura). No corre typecheck.
 - `.github/workflows/ci-e2e.yml` — **E2E CI**: los specs de Playwright de
-  `tests/e2e/` en Chromium, contra el dev de `apps/web` con MSW. Corre con
-  cambios en `apps/web/**`, packages, `tests/e2e/**` o el lockfile; si falla,
-  sube el reporte HTML con los traces como artifact.
+  `tests/e2e/` en Chromium, contra el dev de `apps/web` con MSW. Corre en los PRs
+  y en cada push a `main` con cambios en `apps/web/**`, packages, `tests/e2e/**`,
+  el `package.json` raíz, el lockfile, `pnpm-workspace.yaml` o el workflow; sube
+  el reporte HTML con los traces como artifact (también si un spec pasó en el retry).
 - `.github/workflows/ci-web.yml` — **Web CI** scopeada a `apps/web/**` +
   packages compartidos: biome + tsc (typecheck) + vitest + `next build`.
   `apps/mobile` queda **fuera de CI** por ahora (su typecheck falla: los tipos
