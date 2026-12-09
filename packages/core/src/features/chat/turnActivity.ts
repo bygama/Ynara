@@ -50,6 +50,7 @@ const STEP_VERBS: Readonly<Record<string, string>> = {
   "calendar.update_event": "Cambiando el evento",
   "calendar.delete_event": "Borrando",
   "task.complete_task": "Tachando",
+  "task.delete_task": "Borrando",
   "reminder.update": "Cambiando el recordatorio",
   "reminder.cancel": "Cancelando",
   "memory.add": "Guardando",
@@ -110,6 +111,11 @@ const STEP_RECORDS: Readonly<Record<string, StepRecord>> = {
     row: "Tachó una tarea",
     failed: "No pudo tachar la tarea",
     sum: "Tachó",
+  },
+  "task.delete_task": {
+    row: "Borró una tarea",
+    failed: "No pudo borrar la tarea",
+    sum: "Borró",
   },
   "reminder.set": {
     row: "Programó un recordatorio",
