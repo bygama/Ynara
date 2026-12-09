@@ -279,6 +279,17 @@ describe("clima del canvas (§3.5) — sincronía MODE_CLIMATE ↔ paleta", () =
 describe("globals.css — clases de elevación con variantes (#640)", () => {
   // Una clase suelta dentro de `@layer utilities` no recibe variantes de
   // Tailwind v4: `sm:shadow-soft` no se generaba. Solo `@utility` las admite.
+  it("cada escalón arranca con un filete de 1 px en los dos temas", () => {
+    // Blanco sobre marfil da 1,1:1: sin el filete, el campo de escritura y el
+    // botón de bajar no tenían canto en claro (Noche ya lo tenía).
+    const darkBlock = block(/html\.theme-dark\s*\{/);
+    for (const level of ["elev-1", "elev-2", "elev-3"]) {
+      const ring = new RegExp(`--${level}\\s*:\\s*0 0 0 1px rgb\\(`);
+      expect(rootBlock).toMatch(ring);
+      expect(darkBlock).toMatch(ring);
+    }
+  });
+
   it("declara la elevación y sus nombres de antes con @utility", () => {
     for (const name of ["elev-1", "elev-2", "elev-3", "shadow-soft", "shadow-lifted"]) {
       expect(css).toMatch(new RegExp(`@utility ${name} \\{`));
