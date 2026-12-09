@@ -61,6 +61,14 @@ function wordsIn(text: string): number {
   return text.split(/\s+/).filter((word) => word !== "").length;
 }
 
+/**
+ * El texto anterior se retiró: el nuevo no lo continúa. Que sea su final no cuenta (tras
+ * un rechazo queda solo el acuse, que ya estaba a la vista).
+ */
+function retracted(previous: string, text: string): boolean {
+  return !text.startsWith(previous) && !(text !== "" && previous.endsWith(text));
+}
+
 export function useTurnPace(text: string, flush: boolean): TurnPace {
   const reduced = useReducedMotion();
   const total = text.length;
@@ -71,20 +79,21 @@ export function useTurnPace(text: string, flush: boolean): TurnPace {
   const history = useRef<{ t: number; shown: number }[]>([]);
   // Cuándo llegó cada largo: lo que llegó hace `maxBehind` se muestra, sea cual sea el ritmo.
   const arrivals = useRef<{ t: number; length: number }[]>([]);
-  // El texto del último efecto: si el actual no lo continúa, el anterior se retiró.
+  // El texto del último efecto, para ver si el actual lo continúa.
   const previousText = useRef(text);
-  const restarted = !text.startsWith(previousText.current);
+  const restarted = retracted(previousText.current, text);
 
   useEffect(() => {
+    const restart = retracted(previousText.current, text);
+    previousText.current = text;
     if (reduced) return undefined;
     const { wordMax, maxBehind } = TURN_PACE;
-    if (!text.startsWith(previousText.current)) {
+    if (restart) {
       current.current = { shown: 0, settled: 0 };
       history.current = [];
       arrivals.current = [];
       setPace(current.current);
     }
-    previousText.current = text;
     if (flush) current.current = { ...current.current, shown: text.length };
     if (text.length > (arrivals.current.at(-1)?.length ?? 0))
       arrivals.current.push({ t: performance.now(), length: text.length });
