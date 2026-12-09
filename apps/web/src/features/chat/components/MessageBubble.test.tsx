@@ -325,6 +325,8 @@ describe("MessageBubble", () => {
     render(<MessageBubble message={userMsg({ text: "hola" })} mode="bienestar" />);
     const bubble = screen.getByText("hola").parentElement as HTMLElement;
     expect(bubble).toHaveClass("bg-[var(--color-bg-soft)]");
+    // Sobre el lienzo el relleno no alcanza: el filete marca el borde.
+    expect(bubble).toHaveClass("border", "border-[var(--color-border)]");
     expect(bubble.getAttribute("style") ?? "").not.toMatch(/mode|color-mix/);
   });
 
