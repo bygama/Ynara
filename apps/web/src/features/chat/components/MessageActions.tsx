@@ -30,7 +30,8 @@ import { TEXT_ACTION } from "./textAction";
  * Una fila por acción (skill ynara-interfaz §8): su estado (el nodo lleno si
  * se hizo, el error si falló) y «Deshacer» solo donde el backend ya sabe
  * deshacer: un evento (`DELETE /v1/events/{id}`) o un recordatorio
- * (`DELETE /v1/reminders/{id}`) que la tool creó y devolvió con su `id`. Una
+ * (`DELETE /v1/reminders/{id}`) que la tool creó y devolvió con su `id`, si
+ * ninguna respuesta posterior lo volvió a tocar (`touchedLater`). Una
  * acción fallida no ofrece reintentar: no hay un camino para volver a correr
  * una tool fuera del turno.
  */
@@ -288,13 +289,18 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
 type MessageActionsProps = {
   actions: Action[];
   /**
+   * Los ids que tocó una respuesta posterior de la conversación: lo creado se
+   * movió o se borró después, y su «Deshacer» ya no deshace solo lo de esta fila.
+   */
+  touchedLater?: ReadonlySet<string> | undefined;
+  /**
    * El turno sigue revelándose: la lista ya ocupa su lugar pero no se ve ni se
    * alcanza, así al terminar el pie no se corre (como `AnswerFooter`).
    */
   pending?: boolean;
 };
 
-export function MessageActions({ actions, pending = false }: MessageActionsProps) {
+export function MessageActions({ actions, touchedLater, pending = false }: MessageActionsProps) {
   // Dos stubs sin efecto en el mismo turno dirían dos veces lo mismo: una frase
   // repetida se dice una sola vez.
   const seen = new Set<string>();
@@ -317,7 +323,15 @@ export function MessageActions({ actions, pending = false }: MessageActionsProps
       )}
     >
       {said.map(({ action, said: line }) => (
-        <ActionRow key={action.id} said={line} undoPath={undoPathOf(action)} />
+        <ActionRow
+          key={action.id}
+          said={line}
+          undoPath={
+            typeof action.result.id === "string" && touchedLater?.has(action.result.id)
+              ? null
+              : undoPathOf(action)
+          }
+        />
       ))}
     </ul>
   );

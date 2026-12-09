@@ -466,6 +466,56 @@ describe("MessageList — acciones del turno", () => {
     expect(screen.getByRole("button", { name: "Repetir" })).toBeInTheDocument();
   });
 
+  it("«Deshacer» se va de una fila cuando una respuesta posterior tocó lo mismo", () => {
+    const created = (id: string, eventId: string, title: string): ChatUiMessage =>
+      msg({
+        id,
+        role: "assistant",
+        status: "done",
+        text: "Agendado.",
+        actions: [
+          {
+            id: `c-${id}`,
+            name: "calendar.create_event",
+            arguments: { title },
+            result: { id: eventId, title, created: true },
+          },
+        ],
+      });
+    const moved = msg({
+      id: "a3",
+      role: "assistant",
+      status: "done",
+      text: "Movido.",
+      actions: [
+        {
+          id: "c-a3",
+          name: "calendar.update_event",
+          arguments: { event_id: "e1", start_at: "2026-05-21T15:00:00Z" },
+          result: { id: "e1", title: "Dentista", changed: true },
+        },
+      ],
+    });
+    render(
+      <MessageList
+        messages={[
+          user,
+          created("a1", "e1", "Dentista"),
+          msg({ id: "u2", role: "user", status: "done", text: "y el café" }),
+          created("a2", "e2", "Café"),
+          msg({ id: "u3", role: "user", status: "done", text: "mové el dentista" }),
+          moved,
+        ]}
+        mode="productividad"
+        onRetry={noop}
+      />,
+    );
+    // Solo queda el del café: el dentista lo movió una respuesta posterior.
+    const undo = screen.getAllByRole("button", { name: "Deshacer" });
+    expect(undo).toHaveLength(1);
+    expect(undo[0]?.closest("li")).toHaveTextContent("Café");
+  });
+
   it("la región viva dice que la respuesta quedó cortada", () => {
     const { rerender } = render(
       <MessageList messages={thread.slice(0, 3)} mode="vida" onRetry={noop} />,
