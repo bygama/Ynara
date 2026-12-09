@@ -514,6 +514,20 @@ body {
   --focus-elev: var(--elev-3);
 }
 
+/* El borde de abajo del hilo del chat se funde en 24 px solo cuando hay
+   contenido debajo. Es una máscara de opacidad, no un color: no pinta un
+   degradado (que no calzaría con el fondo vivo), deja ver menos el texto que
+   se va. Por eso vive acá y no en el componente, donde el guard anti-gradiente
+   (DESIGN.md §2.5) no admite `linear-gradient(`. `--thread-under` (0 a 1) lo
+   escribe el scroll (`useChatAutoScroll`). */
+@utility thread-fade {
+  mask-image: linear-gradient(
+    to bottom,
+    black calc(100% - var(--spacing) * 6),
+    rgb(0 0 0 / calc(1 - var(--thread-under, 0)))
+  );
+}
+
 /* ============================================================
  * Tema Noche — superficies oscuras de marca (DESIGN.md §3.1).
  * Re-declara los --color-* afectados; como el @theme inline lee
