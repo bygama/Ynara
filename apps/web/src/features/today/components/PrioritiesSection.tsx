@@ -88,6 +88,11 @@ export function PrioritiesSection({ now }: { now: Date }) {
     focusLater(`[${OPTIONS_ATTRIBUTE}="${task.id}"]`);
   };
 
+  // Mientras el aviso sale, `pending` ya es null: conserva el título para que no se vacíe a mitad de la animación.
+  const lastTitle = useRef("");
+  if (remove.pending) lastTitle.current = remove.pending.title;
+  const deletedTitle = remove.pending?.title ?? lastTitle.current;
+
   const overlays = (
     <>
       <TaskSheet
@@ -97,7 +102,16 @@ export function PrioritiesSection({ now }: { now: Date }) {
         onDelete={onDelete}
       />
       <Toast
-        message="Tarea borrada."
+        message={
+          <>
+            Borraste «
+            {/* Una línea: el título se recorta con «…», pero el texto entero está en el DOM. */}
+            <span className="inline-block max-w-[min(16rem,calc(100vw_-_14rem))] truncate align-bottom">
+              {deletedTitle}
+            </span>
+            ».
+          </>
+        }
         visible={remove.pending !== null}
         // El plazo lo lleva `useUndoableDelete`: el aviso no se va solo.
         duration={0}
