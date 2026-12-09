@@ -359,6 +359,12 @@ describe("MessageActions", () => {
       { deleted: { id: "r1", text: "Llamar a mamá" } },
       /^Cancelado: «Llamar a mamá»\.$/,
     ],
+    [
+      "task.delete_task",
+      { task_id: "t1", confirmed: true },
+      { deleted: { id: "t1", title: "Comprar pan", status: "pending" } },
+      /^Borrada: «Comprar pan»\.$/,
+    ],
   ])("dice qué hizo %s con lo que trae el resultado", (name, args, result, expected) => {
     render(<MessageActions actions={[action(name, args, result)]} />);
     expect(screen.getByText(expected)).toBeInTheDocument();
@@ -368,6 +374,7 @@ describe("MessageActions", () => {
     ["calendar.update_event", "No se pudo cambiar el evento."],
     ["calendar.delete_event", "No se pudo borrar el evento."],
     ["task.complete_task", "No se pudo actualizar la tarea."],
+    ["task.delete_task", "No se pudo borrar la tarea."],
     ["reminder.update", "No se pudo cambiar el recordatorio."],
     ["reminder.cancel", "No se pudo cancelar el recordatorio."],
   ])("un %s que falló lo dice sin afirmar el cambio", (name, expected) => {
@@ -381,6 +388,7 @@ describe("MessageActions", () => {
 
   it.each([
     "calendar.delete_event",
+    "task.delete_task",
     "reminder.cancel",
   ])("un %s que espera confirmación no dice que borró nada", (name) => {
     render(
