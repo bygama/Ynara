@@ -41,7 +41,7 @@ import { recordSeconds, type TurnState, useShownTurnState } from "../useTurnPres
  * a11y: no es una región viva (la lista tiene una sola, que dice que Ynara
  * piensa y después la respuesta). El registro con razonamiento es un
  * disclosure: botón con `aria-expanded` + `aria-controls`, y la región
- * colapsada se oculta a los lectores.
+ * plegada queda `hidden` (fuera del layout y de los lectores).
  */
 type Props = {
   modeId: ModeId;
@@ -218,27 +218,29 @@ export function TurnHead({
       </div>
 
       {unfolds ? (
+        // Plegado, fuera del layout (`hidden`); abierto, ocupa su alto de una
+        // vez y solo funde la opacidad desde `@starting-style`: la respuesta
+        // de abajo baja una sola vez, no se desliza cuadro por cuadro.
         <div
-          className="grid transition-[grid-template-rows] duration-[var(--duration-base)] ease-[var(--ease-out-soft)]"
-          style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
+          id={regionId}
+          hidden={!open}
+          className="transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] starting:opacity-0"
         >
-          <div id={regionId} aria-hidden={!open} className="min-h-0 overflow-hidden">
-            {steps.length > 0 ? (
-              <ul className="mb-2 flex flex-col gap-1 pl-7 text-body-sm text-[var(--color-ink-soft)]">
-                {steps.map((step, i) => (
-                  // Los pasos no se reordenan ni se borran: el índice es estable.
-                  // biome-ignore lint/suspicious/noArrayIndexKey: lista fija del turno
-                  <li key={i}>{stepRow(step)}</li>
-                ))}
-              </ul>
-            ) : null}
-            {/* Texto plano: el razonamiento no se interpreta como markdown. */}
-            {hasReasoning ? (
-              <p className="mb-2 whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-2 text-body-sm text-[var(--color-ink-soft)]">
-                {reasoning}
-              </p>
-            ) : null}
-          </div>
+          {steps.length > 0 ? (
+            <ul className="mb-2 flex flex-col gap-1 pl-7 text-body-sm text-[var(--color-ink-soft)]">
+              {steps.map((step, i) => (
+                // Los pasos no se reordenan ni se borran: el índice es estable.
+                // biome-ignore lint/suspicious/noArrayIndexKey: lista fija del turno
+                <li key={i}>{stepRow(step)}</li>
+              ))}
+            </ul>
+          ) : null}
+          {/* Texto plano: el razonamiento no se interpreta como markdown. */}
+          {hasReasoning ? (
+            <p className="mb-2 whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-3 py-2 text-body-sm text-[var(--color-ink-soft)]">
+              {reasoning}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>
