@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1._chat_stream import CHAT_SESSION_HEADER
 from app.api.v1._chat_stream import STREAM_ERROR_CODE as _STREAM_ERROR_CODE
 from app.api.v1._chat_stream import STREAM_ERROR_MESSAGE as _STREAM_ERROR_MESSAGE
+from app.api.v1._sessions import SESSION_NOT_FOUND_CODE
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
 from app.enums import Mode
@@ -499,6 +500,11 @@ async def test_session_otro_user_404(db_session: AsyncSession) -> None:
                 headers=_bearer(intruder.id),
             )
         assert resp.status_code == 404
+        # Con código: el cliente distingue la sesión que falta de cualquier otro 404 (#634).
+        assert resp.json()["detail"] == {
+            "code": SESSION_NOT_FOUND_CODE,
+            "message": "sesion no encontrada",
+        }
         # 404 es HTTP normal, NO un evento SSE error.
         assert not resp.headers["content-type"].startswith("text/event-stream")
         # Ni la sesión en la cabecera (#634).

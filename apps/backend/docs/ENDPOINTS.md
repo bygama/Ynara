@@ -338,7 +338,12 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     salvo que ya haya terminado: si está cerrada o lleva `SESSION_IDLE_CLOSE_MINUTES`
     (30) sin turnos, el turno abre otra en el `mode` pedido. El cliente siempre adopta
     el `session_id` de la respuesta (o del evento `done`), que puede no ser el que
-    mandó. Una sesión ajena o inexistente da 404, y una abierta en otro modo, 409. Con
+    mandó. Una sesión ajena o inexistente da **404**
+    `{ "detail": { "code": "session_not_found", "message": "sesion no encontrada" } }`
+    (el mismo para las dos, sin oráculo de existencia ajena; `CHAT_SESSION_NOT_FOUND_CODE`
+    en `packages/shared-schemas/src/chat.ts`). Con el código, el cliente lo distingue de
+    otro 404 (un proxy durante un deploy) antes de olvidar la sesión de la conversación
+    y mandar el pedido sin ella (#634). Una abierta en otro modo da 409. Con
     `mode: "auto"`, un modo elegido distinto al de la sesión abierta no da 409: abre
     una sesión nueva en ese modo (cada sesión sigue teniendo un solo modo, ADR-035 D5)
     y la vieja la cierra el cierre por inactividad. Con
