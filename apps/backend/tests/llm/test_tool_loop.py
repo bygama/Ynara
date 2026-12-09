@@ -1563,3 +1563,22 @@ async def test_forced_confirmation_refused_falls_back_to_ack() -> None:
     assert result.text == _ACTIONS_DONE_TEXT
     assert result.finish_reason == "content_filter"
     assert result.reasoning is None
+
+
+@pytest.mark.parametrize(
+    ("finish_reason", "expected"),
+    [
+        ("stop", "Listo, hecho."),
+        ("length", "Listo, hecho."),
+        ("max_iterations", "Hice lo que pude con esto; abajo está el detalle."),
+        ("tool_call_limit", "Hice lo que pude con esto; abajo está el detalle."),
+    ],
+)
+def test_effects_ack_text_does_not_claim_done_when_the_loop_was_cut(
+    finish_reason: str, expected: str
+) -> None:
+    """Un turno sin texto con efectos que quedan (#650) usa el mismo criterio que el loop:
+    «Listo, hecho.» solo si el modelo terminó; si lo cortó un tope, la línea neutra."""
+    from app.llm.tool_loop import effects_ack_text
+
+    assert effects_ack_text(finish_reason) == expected

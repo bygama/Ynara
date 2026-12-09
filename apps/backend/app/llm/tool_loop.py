@@ -84,6 +84,15 @@ _ACTIONS_DONE_TEXT: str = "Listo, hecho."
 _CAP_REACHED_TEXT: str = "Hice lo que pude con esto; abajo está el detalle."
 
 
+def effects_ack_text(finish_reason: str) -> str:
+    """Texto de un turno que quedó sin texto pero con efectos que quedan (#650).
+
+    Mismo criterio que el cierre del loop: el acuse solo si el modelo terminó; si lo cortó
+    un tope (iteraciones o tools), la línea neutra que manda a las filas de acciones.
+    """
+    return _CAP_REACHED_TEXT if finish_reason in _NO_ACK_REASONS else _ACTIONS_DONE_TEXT
+
+
 @dataclass(frozen=True)
 class ToolLoopResult:
     """Resultado inmutable del tool loop (reemplaza la 4-tupla mixta previa).
