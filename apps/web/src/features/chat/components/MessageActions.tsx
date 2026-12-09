@@ -4,7 +4,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { ApiError, api } from "@ynara/core/api";
 import { qk } from "@ynara/core/query-keys";
 import type { Action } from "@ynara/shared-schemas";
-import { useContext, useState } from "react";
+import { useContext, useId, useState } from "react";
 import { cn } from "@/lib/cn";
 import { isReadOnlyTool } from "../turnEffects";
 import { TEXT_ACTION } from "./textAction";
@@ -29,7 +29,10 @@ import { TEXT_ACTION } from "./textAction";
  *
  * Un dato, una vez (skill ynara-interfaz §2): si la respuesta ya nombra lo que
  * tocó la acción («Listo, "Comprar leche" quedó para mañana»), la fila dice solo
- * qué pasó («Anotado en tus pendientes.»), sin repetir título ni día.
+ * qué pasó («Anotado en tus pendientes: jue 10 dic, 09:00.»), sin repetir el
+ * título pero con el día: la fila cuenta lo que hizo la tool, y el texto del
+ * modelo puede equivocarse de día. Un lector de pantalla que llega a «Deshacer»
+ * oye igual la frase entera (`aria-describedby`).
  *
  * Una fila por acción (skill ynara-interfaz §8): su estado (el nodo lleno si
  * se hizo, el error si falló) y «Deshacer» solo donde el backend ya sabe
@@ -93,14 +96,21 @@ function deletedRow(result: Action["result"]): Record<string, unknown> {
  * `brief` es la frase sin datos y `subject` lo que se cita (título, texto):
  * si la respuesta ya nombra `subject`, la fila dice `brief`.
  */
-type Said = { text: string; failed: boolean; brief?: string; subject?: string | null };
+type Said = {
+  text: string;
+  failed: boolean;
+  brief?: string;
+  subject?: string | null;
+  /** La frase entera cuando `text` es la corta: la oye quien llega a «Deshacer». */
+  full?: string;
+};
 
-/** Lo hecho sobre algo con nombre: la frase entera y la corta para cuando la respuesta ya lo nombra. */
+/** Lo hecho sobre algo con nombre: la frase entera y la corta (sin el título, con el día) para cuando la respuesta ya lo nombra. */
 function done(head: string, subject: unknown, ...rest: (string | null)[]): Said {
   return {
     text: sentence(head, quote(subject), ...rest),
     failed: false,
-    brief: `${head}.`,
+    brief: sentence(head, ...rest),
     subject: str(subject),
   };
 }
@@ -239,6 +249,7 @@ const UNDO_HEARD: Record<UndoState, string> = {
 };
 
 function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) {
+  const fullId = useId();
   const [undo, setUndo] = useState<UndoState>("idle");
   // Lo que dice la región viva: recién con la respuesta del borrado, así el
   // lector no oye un «Deshecho.» optimista que después se desdice.
@@ -298,12 +309,19 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
           <output aria-live="polite" className="sr-only">
             {heard}
           </output>
+          {/* La frase entera, solo para el lector de pantalla: la fila corta no dice qué se deshace. */}
+          {said.full !== undefined ? (
+            <span id={fullId} hidden>
+              {said.full}
+            </span>
+          ) : null}
           {/* Un solo botón que cambia de texto: el foco se queda donde estaba. */}
           <button
             type="button"
             onClick={undone ? undefined : onUndo}
             aria-disabled={undone || undefined}
             aria-label={undo === "failed" ? "No se pudo deshacer. Reintentar" : undefined}
+            aria-describedby={said.full !== undefined ? fullId : undefined}
             className={cn(
               TEXT_ACTION,
               undone && "cursor-default hover:text-[var(--color-ink-soft)] active:scale-100",
@@ -352,14 +370,18 @@ export function MessageActions({
     });
   if (said.length === 0) return null;
   // La frase corta va si la respuesta nombra lo que se cita y ninguna otra fila
-  // diría lo mismo: dos «Anotado en tus pendientes.» no se distinguirían.
+  // de la lista (corta o entera) diría lo mismo: dos «Anotado en tus pendientes.»
+  // no se distinguirían.
   const spoken = plain(answer);
   const named = said.map(({ said: line }) => names(spoken, line.subject));
-  const briefs = said.map(({ said: line }, i) => (named[i] ? line.brief : undefined));
   const lineOf = (line: Said, i: number): Said => {
-    const brief = briefs[i];
-    if (brief === undefined || briefs.filter((b) => b === brief).length > 1) return line;
-    return { ...line, text: brief };
+    const brief = line.brief;
+    if (!named[i] || brief === undefined) return line;
+    const clash = said.some(
+      ({ said: other }, j) =>
+        j !== i && (other.text === brief || (named[j] && other.brief === brief)),
+    );
+    return clash ? line : { ...line, text: brief, full: line.text };
   };
   return (
     <ul
