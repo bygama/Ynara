@@ -85,6 +85,17 @@ class TestAgentCreateTask:
         assert payload.title == "Dentista"
         assert payload.duration_min == 15
 
+    async def test_duplicate_returns_the_existing_row_marked_not_created(self) -> None:
+        """Una tarea que ya existía vuelve con ``created: False``, sin fila nueva (#664)."""
+        existing = {"id": "t-1", "title": "Dentista", "status": "pending", "created": False}
+        store = FakeTaskStore(create_result=existing)
+        tool = AgentCreateTaskTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"title": "Dentista"})
+
+        assert result == existing
+        assert result["created"] is False
+
     async def test_minimal_args_ok(self) -> None:
         store = FakeTaskStore()
         tool = AgentCreateTaskTool(store)  # type: ignore[arg-type]

@@ -138,6 +138,10 @@ def _compact(name: str, arguments: object, result: Mapping[str, object]) -> Turn
     if row_id is not None:
         verb = name.rsplit(".", 1)[-1]
         effect = "created" if verb in _CREATE_VERBS else "changed"
+        if effect == "created" and result.get("created") is False:
+            # Las altas son idempotentes: si ya existía una igual devuelven esa fila con
+            # ``created: False``. No se creó nada, y no es un efecto que deba sobrevivir (#664).
+            effect = "unchanged"
         return TurnAction(name=name, status="ok", id=row_id, effect=effect)
     if status == "ok":
         # ``memory.add``: acusa recibo; la escritura la hace la consolidación después.

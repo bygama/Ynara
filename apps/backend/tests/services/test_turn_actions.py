@@ -53,6 +53,38 @@ def test_compact_keeps_effects_and_drops_reads_and_content() -> None:
     assert "2026-12-10" not in dumped
 
 
+def test_compact_a_duplicate_create_is_unchanged_not_created() -> None:
+    """Un alta que devolvió la fila que ya existía (``created: False``) no creó nada (#664)."""
+    event = {"id": EVENT_ID, "title": "Café", "created": False}
+    task = {"id": TASK_ID, "title": "Pagar la luz", "status": "pending", "created": False}
+    fresh = {"id": TASK_ID, "title": "Pagar la luz", "status": "pending", "created": True}
+
+    assert compact_actions(
+        [
+            _action("calendar.create_event", event),
+            _action("task.create_task", task),
+            _action("reminder.set", {**task, "created": False}),
+            _action("task.create_task", fresh),
+        ]
+    ) == [
+        TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="unchanged"),
+        TurnAction(name="task.create_task", status="ok", id=TASK_ID, effect="unchanged"),
+        TurnAction(name="reminder.set", status="ok", id=TASK_ID, effect="unchanged"),
+        TurnAction(name="task.create_task", status="ok", id=TASK_ID, effect="created"),
+    ]
+
+
+def test_a_duplicate_create_leaves_no_lasting_effect() -> None:
+    """El alta duplicada no se arrastra al regenerar ni salva un turno sin texto (#664)."""
+    duplicate = compact_actions(
+        [_action("task.create_task", {"id": TASK_ID, "title": "x", "created": False})]
+    )
+
+    assert duplicate is not None
+    assert lasting_actions(duplicate) == []
+    assert not keeps_turn(duplicate)
+
+
 def test_compact_errors_and_confirmations() -> None:
     actions = [
         _action(
