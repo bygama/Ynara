@@ -198,8 +198,10 @@ export function TurnHead({
                 aria-expanded={open}
                 aria-controls={regionId}
                 // 32 px a la vista y 44 de toque: el pseudo-elemento se
-                // mete 6 px arriba y abajo.
-                className="relative inline-flex h-8 min-w-0 max-w-full touch-manipulation items-center gap-2 rounded-[var(--radius-pill)] text-left transition-[color,scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] hover:text-[var(--color-ink)] active:scale-[0.96] active:duration-[var(--duration-instant)]"
+                // mete 6 px arriba y abajo. El relleno de los costados aleja
+                // el anillo de foco del texto; el margen negativo deja el
+                // texto donde estaba (4 px del lado del diamante, que está cerca).
+                className="relative -mr-2 -ml-1 inline-flex h-8 min-w-0 max-w-full touch-manipulation items-center gap-2 rounded-[var(--radius-pill)] pr-2 pl-1 text-left transition-[color,scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] hover:text-[var(--color-ink)] active:scale-[0.96] active:duration-[var(--duration-instant)]"
               >
                 <Words said={said} />
                 <span
