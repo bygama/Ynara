@@ -63,8 +63,8 @@
   --layer-procedural: var(--color-lavanda-deep);
 
   /* ---- Semánticos ---- */
-  --color-error: #c0392b;
-  --color-error-soft: rgb(192 57 43 / 0.12);
+  --color-error: #b03226;
+  --color-error-soft: rgb(176 50 38 / 0.12);
   --color-overlay: rgb(36 44 63 / 0.40);
   /* NO hay success/warn/info token. OK = azul plano (decisión de marca). */
 
@@ -163,12 +163,15 @@ html.theme-dark {
   --color-ink-faint: rgb(243 240 234 / 0.18);
   --color-border: rgb(243 240 234 / 0.10);
   --color-border-strong: rgb(243 240 234 / 0.18);
-  /* Error (a11y): el ladrillo #c0392b cae a ~2.1-2.6:1 sobre las superficies de
+  /* Error (a11y): el ladrillo del claro cae a ~2.1-2.6:1 sobre las superficies de
      Noche (falla AA como texto, y el error se usa como texto en form fields). Se
      sube a un coral claro que cumple AA en las tres: 4.82:1 sobre bg-soft, 5.37:1
      sobre bg, 5.94:1 sobre canvas. Espeja el fix de apps/web. */
   --color-error: #ff8585;
   --color-error-soft: rgb(255 133 133 / 0.15);
+  /* Overlay (DESIGN.md §3.7): la noche profunda con más alpha; el azul-noche del
+     claro no separa el backdrop de las superficies oscuras. Espeja apps/web. */
+  --color-overlay: rgb(15 19 30 / 0.55);
   --color-selected-ring: var(--color-celeste);
   --color-memory: var(--color-lavanda); /* texto de modo claro sobre oscuro */
   --layer-procedural: var(--color-lavanda);
