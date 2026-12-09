@@ -133,7 +133,7 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
   const darkBlock = block(/html\.theme-dark\s*\{/);
   const darkDefs = new Set([...darkBlock.matchAll(/--([\w-]+)\s*:/g)].map((m) => m[1] ?? ""));
 
-  it("re-declara superficies, tintas, bordes, memoria y elevación", () => {
+  it("re-declara superficies, tintas, bordes, memoria, estados y elevación", () => {
     const esperados = [
       "color-bg",
       "color-bg-canvas",
@@ -148,6 +148,9 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
       "color-border",
       "color-border-strong",
       "color-memory",
+      "color-error",
+      "color-error-soft",
+      "color-overlay",
       "elev-1",
       "elev-2",
       "elev-3",
@@ -171,6 +174,10 @@ describe("globals.css — tema Noche (§3.1 / §16 #4)", () => {
     // Tolerante al espaciado interno del rgb() (no hay formatter de CSS).
     // El secundario es el de DESIGN.md §2.1 (.72).
     expect(darkBlock).toMatch(/--color-ink-soft\s*:\s*rgb\(\s*243\s+240\s+234\s*\/\s*0\.72\s*\)/);
+  });
+
+  it("el overlay de Noche es la noche profunda de DESIGN.md §3.7", () => {
+    expect(darkBlock).toMatch(/--color-overlay\s*:\s*rgb\(\s*15\s+19\s+30\s*\/\s*0?\.55\s*\)/);
   });
 
   it("--color-memory en Noche vuelve al lavanda claro (§3.5)", () => {
