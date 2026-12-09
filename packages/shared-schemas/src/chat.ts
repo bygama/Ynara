@@ -72,18 +72,27 @@ export const CHAT_SESSION_HEADER = "X-Chat-Session-Id";
  * fuera de rango. Validar client-side ahorra el viaje: no mandamos texto vacío
  * ni por encima del tope.
  */
-export const ChatRequestSchema = z.object({
-  text: z.string().min(1).max(CHAT_TEXT_MAX_LENGTH),
-  // Pydantic: `Mode | Literal["auto"]`. Con `"auto"` el backend clasifica el
-  // mensaje y la respuesta dice qué modo respondió (`mode`).
-  mode: ChatRequestModeSchema,
-  // Pydantic: `str | None = None`. Aceptamos ausente o null (= sesion nueva).
-  session_id: z.string().uuid().nullable().optional(),
-  // Regenerar (1) o editar la k-ésima pregunta desde el final (k): el turno
-  // reemplaza los últimos N intercambios de la sesión. Pydantic:
-  // `int = Field(default=0, ge=0, le=DROP_LAST_TURNS_MAX)`.
-  drop_last_turns: z.number().int().min(0).max(DROP_LAST_TURNS_MAX).optional(),
-});
+export const ChatRequestSchema = z
+  .object({
+    text: z.string().min(1).max(CHAT_TEXT_MAX_LENGTH),
+    // Pydantic: `Mode | Literal["auto"]`. Con `"auto"` el backend clasifica el
+    // mensaje y la respuesta dice qué modo respondió (`mode`).
+    mode: ChatRequestModeSchema,
+    // Pydantic: `str | None = None`. Aceptamos ausente o null (= sesion nueva).
+    session_id: z.string().uuid().nullable().optional(),
+    // Regenerar (1) o editar la k-ésima pregunta desde el final (k): el turno
+    // reemplaza los últimos N intercambios de la sesión. Pydantic:
+    // `int = Field(default=0, ge=0, le=DROP_LAST_TURNS_MAX)`.
+    drop_last_turns: z.number().int().min(0).max(DROP_LAST_TURNS_MAX).optional(),
+    // «Mandar de nuevo» una pregunta detenida antes de su respuesta (#634): el
+    // backend reemplaza el último intercambio solo si su pregunta es `text`. No va
+    // junto con `drop_last_turns > 0`. Pydantic: `bool = False` + validador.
+    replace_stopped: z.boolean().optional(),
+  })
+  .refine((req) => !(req.replace_stopped && (req.drop_last_turns ?? 0) > 0), {
+    message: "replace_stopped y drop_last_turns no van juntos",
+    path: ["replace_stopped"],
+  });
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 
 /**

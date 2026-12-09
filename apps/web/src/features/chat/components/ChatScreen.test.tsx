@@ -451,7 +451,7 @@ describe("ChatScreen — detener y reintentar", () => {
     return q;
   }
 
-  it("mandar de nuevo una pregunta que el backend ya guardó reemplaza ese turno (drop_last_turns: 1)", async () => {
+  it("mandar de nuevo una pregunta que el backend aceptó le pide reemplazar ese turno (replace_stopped)", async () => {
     const user = userEvent.setup();
     const q = seedStopped(true);
     render(<ChatScreen sessionId={sessionId} />);
@@ -463,7 +463,7 @@ describe("ChatScreen — detener y reintentar", () => {
       expect.objectContaining({
         text: "¿qué tengo mañana?",
         session_id: "b-1",
-        drop_last_turns: 1,
+        replace_stopped: true,
       }),
       q,
     );
@@ -478,7 +478,7 @@ describe("ChatScreen — detener y reintentar", () => {
 
     const [req] = streamMock.send.mock.lastCall ?? [];
     expect(req).toMatchObject({ text: "¿qué tengo mañana?", session_id: "b-1" });
-    expect(req).not.toHaveProperty("drop_last_turns");
+    expect(req).not.toHaveProperty("replace_stopped");
     expect(streamMock.send.mock.lastCall?.[1]).toBe(q);
   });
 
@@ -496,7 +496,7 @@ describe("ChatScreen — detener y reintentar", () => {
 
     const [req, id] = streamMock.send.mock.lastCall ?? [];
     expect(id).toBe(q);
-    expect(req).not.toHaveProperty("drop_last_turns");
+    expect(req).not.toHaveProperty("replace_stopped");
   });
 
   it("detenida y después un reintento que chocó con el 429: el siguiente reintento sigue reemplazando", async () => {
@@ -513,7 +513,7 @@ describe("ChatScreen — detener y reintentar", () => {
       expect.objectContaining({
         text: "¿qué tengo mañana?",
         session_id: "b-1",
-        drop_last_turns: 1,
+        replace_stopped: true,
       }),
       q,
     );
@@ -530,7 +530,7 @@ describe("ChatScreen — detener y reintentar", () => {
 
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
 
-    expect(streamMock.send.mock.lastCall?.[0]).not.toHaveProperty("drop_last_turns");
+    expect(streamMock.send.mock.lastCall?.[0]).not.toHaveProperty("replace_stopped");
   });
 
   it("si el reenvío sale a otra sesión, no reemplaza nada", async () => {
@@ -545,7 +545,7 @@ describe("ChatScreen — detener y reintentar", () => {
     const [req, id] = streamMock.send.mock.lastCall ?? [];
     expect(id).toBe(q);
     expect(req).toMatchObject({ mode: "estudio", session_id: null });
-    expect(req).not.toHaveProperty("drop_last_turns");
+    expect(req).not.toHaveProperty("replace_stopped");
   });
 
   it("no reintenta antes del plazo de un 429", () => {
@@ -883,7 +883,7 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
 
     expect(streamMock.send).toHaveBeenLastCalledWith(
-      { text: "explicame derivadas", mode: "auto", session_id: "b-estudio", drop_last_turns: 1 },
+      { text: "explicame derivadas", mode: "auto", session_id: "b-estudio", replace_stopped: true },
       q,
     );
   });
@@ -897,7 +897,7 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
 
     expect(streamMock.send).toHaveBeenLastCalledWith(
-      { text: "hola", mode: "auto", session_id: "b-nueva", drop_last_turns: 1 },
+      { text: "hola", mode: "auto", session_id: "b-nueva", replace_stopped: true },
       q,
     );
   });

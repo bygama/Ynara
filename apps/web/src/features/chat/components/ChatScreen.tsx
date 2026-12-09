@@ -237,6 +237,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * `mode`: el modo fijo del turno (ver `turnTarget`). `drop`: cuántos turnos
    * guardados olvida el backend antes de responder (`drop_last_turns`, repetir
    * y editar); solo viaja si el turno va a la sesión del backend que los tiene.
+   * `replaceStopped`: «Mandar de nuevo» una pregunta detenida
+   * (`replace_stopped`): el backend reemplaza su turno solo si quedó guardado.
    * `previous`: el hilo antes de descartar; si el backend rechaza el reemplazo
    * (409 `session_ended`: la sesión ya cerró; 409 `turn_not_replaceable`: ese
    * intercambio no se puede cambiar), vuelve entero y la pregunta queda al
@@ -247,11 +249,22 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const sendTurn = (
     text: string,
     messageId: string,
-    opts: { mode?: Mode; drop?: number; previous?: ChatUiMessage[]; shown?: string } = {},
+    opts: {
+      mode?: Mode;
+      drop?: number;
+      replaceStopped?: boolean;
+      previous?: ChatUiMessage[];
+      shown?: string;
+    } = {},
   ) => {
     const target = turnTarget(opts.mode);
     const drop = opts.drop ?? 0;
-    const req = { text, ...target, ...(drop > 0 ? { drop_last_turns: drop } : {}) };
+    const req = {
+      text,
+      ...target,
+      ...(drop > 0 ? { drop_last_turns: drop } : {}),
+      ...(opts.replaceStopped ? { replace_stopped: true } : {}),
+    };
     void stream.send(req, messageId).then((outcome) => {
       if (!outcome.started) {
         setMessageStatus(sessionId, messageId, "error");
@@ -408,12 +421,15 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // Detenida con el pedido aceptado (`replaceOnResend`): el backend guardó
     // ese turno en la sesión que dice la marca (la cabecera del 200, #634), en
     // cualquier modo y también en un chat nuevo. Mandarla de nuevo lo
-    // reemplaza (`drop_last_turns: 1`) solo si sale a esa misma sesión y nada
+    // reemplaza (`replace_stopped`) solo si sale a esa misma sesión y nada
     // vino después: si la persona mandó otra cosa, olvidar el último turno
     // borraría ese. Se mira la marca y no el `errorCode`: un reintento que
     // chocó con el 429 del lock cambia el código, pero el turno guardado sigue
     // ahí. Si el backend rechaza el reemplazo (409), el hilo vuelve como estaba
-    // y queda como mensaje nuevo.
+    // y queda como mensaje nuevo. `replace_stopped` y no `drop_last_turns: 1`:
+    // el turno detenido pudo no guardarse (degradó, quedó vacío o se revirtió),
+    // y el backend reemplaza solo si el último intercambio es esta pregunta; si
+    // no, borraría el anterior, que la persona sigue viendo.
     //
     // Límites aceptados: una pregunta detenida que nunca se manda de nuevo
     // queda guardada en el backend; reemplazar no deshace lo que hicieron sus
@@ -427,7 +443,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     setMessageStatus(sessionId, messageId, "sending");
     // Una variante de «Repetir» se reintenta con su instrucción.
     sendTurn(msg.requestText ?? msg.text, messageId, {
-      ...(replace ? { drop: 1, previous: list.filter((m) => m.id !== messageId) } : {}),
+      ...(replace
+        ? { replaceStopped: true, previous: list.filter((m) => m.id !== messageId) }
+        : {}),
       ...(msg.requestText !== undefined ? { shown: msg.text } : {}),
     });
   };
