@@ -6,6 +6,7 @@ import {
   AUTO_MODE,
   CHAT_RATE_LIMITED_CODE,
   CHAT_SESSION_HEADER,
+  CHAT_SESSION_NOT_FOUND_CODE,
   type ChatRequest,
   createSseParser,
   SseParseError,
@@ -169,21 +170,31 @@ export function useChatStream(sessionId: string): UseChatStream {
           }
         }
 
-        // 404 con `session_id`: la sesión del backend ya no existe. Pasa si la
-        // conversación adoptó la de un turno detenido (la cabecera del 200) y
-        // ese turno se revirtió después: en un chat nuevo, la sesión no llegó
-        // a guardarse. Sin este camino, cada mensaje siguiente daría 404. Se
-        // olvida el mapeo y el pedido sale una vez más, sin sesión (el backend
-        // abre otra) y sin reemplazar nada: no hay turnos que olvidar ahí.
+        // El body de un error se lee una sola vez: el del 404 de abajo, si se
+        // leyó y no se reintentó, es el que se mapea más abajo.
+        let errorBody: Promise<unknown> | null = null;
+        // 404 `session_not_found` con `session_id`: la sesión del backend ya no
+        // existe. Pasa si la conversación adoptó la de un turno detenido (la
+        // cabecera del 200) y ese turno se revirtió después: en un chat nuevo,
+        // la sesión no llegó a guardarse. Sin este camino, cada mensaje
+        // siguiente daría 404. Se olvida el mapeo y el pedido sale una vez
+        // más, sin sesión (el backend abre otra) y sin reemplazar nada: no hay
+        // turnos que olvidar ahí. Solo con ese código: otro 404 (un proxy
+        // durante un deploy) no dice que la sesión falte, y olvidarla partiría
+        // la conversación.
         if (response.status === 404 && req.session_id) {
-          forgetBackendSessionId(sessionId);
-          const { drop_last_turns: _drop, replace_stopped: _replace, ...fresh } = req;
-          response = await fetch(url, {
-            method: "POST",
-            headers: buildStreamHeaders(url),
-            body: JSON.stringify({ ...fresh, session_id: null }),
-            signal: controller.signal,
-          });
+          errorBody = response.json().catch(() => null);
+          if (extractErrorCode(await errorBody) === CHAT_SESSION_NOT_FOUND_CODE) {
+            errorBody = null;
+            forgetBackendSessionId(sessionId);
+            const { drop_last_turns: _drop, replace_stopped: _replace, ...fresh } = req;
+            response = await fetch(url, {
+              method: "POST",
+              headers: buildStreamHeaders(url),
+              body: JSON.stringify({ ...fresh, session_id: null }),
+              signal: controller.signal,
+            });
+          }
         }
 
         if (!response.ok || !response.body) {
@@ -191,7 +202,7 @@ export function useChatStream(sessionId: string): UseChatStream {
           // su `error` a un code igual que el path no-streaming.
           // Un 429 sin código propio es el rate-limit (o el turno anterior que
           // todavía no soltó el lock): con `Retry-After`, el reintento espera.
-          const body = await response.json().catch(() => null);
+          const body = await (errorBody ?? response.json().catch(() => null));
           const limited = response.status === 429;
           const code = extractErrorCode(body) ?? (limited ? CHAT_RATE_LIMITED_CODE : undefined);
           failAssistantStream(sessionId, assistantId, code, {

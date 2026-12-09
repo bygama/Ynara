@@ -12,6 +12,12 @@ describe("extractErrorCode", () => {
     ).toBeUndefined();
   });
 
+  it("devuelve el code del 404 de la sesión del chat ({ detail: { code } })", () => {
+    expect(
+      extractErrorCode({ detail: { code: "session_not_found", message: "sesion no encontrada" } }),
+    ).toBe("session_not_found");
+  });
+
   it("devuelve undefined con el 422 de validación ({ detail: [...] })", () => {
     expect(extractErrorCode({ detail: [{ loc: ["body", "text"], msg: "x" }] })).toBeUndefined();
   });

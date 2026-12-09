@@ -57,6 +57,14 @@ export const CHAT_SESSION_ENDED_CODE = "session_ended";
 export const CHAT_TURN_NOT_REPLACEABLE_CODE = "turn_not_replaceable";
 
 /**
+ * `code` del 404 de una sesión del chat ajena o inexistente:
+ * `{ detail: { code, message } }`. Con él, el cliente distingue la sesión que falta de
+ * cualquier otro 404 (un proxy durante un deploy) antes de olvidarla. Mismo valor que
+ * `SESSION_NOT_FOUND_CODE` de `apps/backend/app/api/v1/_sessions.py`.
+ */
+export const CHAT_SESSION_NOT_FOUND_CODE = "session_not_found";
+
+/**
  * Cabecera del 200 de `POST /v1/chat/stream` con el id de la sesión donde queda el
  * turno, el mismo `session_id` que traerá el `done` (#634). Con `"auto"` o en un chat
  * nuevo es lo único que dice dónde quedó un turno detenido antes del `done`. Mismo
