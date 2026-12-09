@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import Any, Final, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from app.enums import Mode
 from app.schemas.base import YnaraBaseModel
@@ -80,6 +80,22 @@ class ChatHttpRequest(YnaraBaseModel):
     # sesión los últimos N intercambios (turno del usuario + respuesta). Regenerar
     # manda 1; editar la k-ésima pregunta desde el final manda k. 0 no borra nada.
     drop_last_turns: int = Field(default=0, ge=0, le=DROP_LAST_TURNS_MAX)
+    # «Mandar de nuevo» una pregunta detenida antes de su respuesta (#634): el backend
+    # pudo guardar ese turno o no (degradado, vacío o revertido). Reemplaza el último
+    # intercambio de la sesión solo si su pregunta es exactamente ``text``; si no, no
+    # borra nada. No va junto con ``drop_last_turns``.
+    replace_stopped: bool = False
+
+    @model_validator(mode="after")
+    def _one_way_to_replace(self) -> ChatHttpRequest:
+        if self.replace_stopped and self.drop_last_turns > 0:
+            raise ValueError("replace_stopped y drop_last_turns no van juntos")
+        return self
+
+    @property
+    def replaces(self) -> bool:
+        """Si el turno reemplaza mensajes de la sesión: sigue en ella, en su modo."""
+        return self.drop_last_turns > 0 or self.replace_stopped
 
 
 class Action(YnaraBaseModel):

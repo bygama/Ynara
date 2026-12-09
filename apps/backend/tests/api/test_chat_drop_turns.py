@@ -8,6 +8,10 @@ También lo que encontró la review de #603: que un ``seq`` borrado no se reusa 
 consolidación en cola del turno viejo no toma la fila nueva), el 409 ``session_ended``
 sobre una sesión terminada, que agotar los reintentos del INSERT no borra nada y que un
 turno concurrente que entra durante la llamada al modelo no se borra.
+
+``replace_stopped`` (#634, «Mandar de nuevo» una pregunta detenida): reemplaza el último
+intercambio solo si su pregunta es el texto que se manda; si el turno detenido no se
+guardó (degradó), no borra el intercambio anterior. También en el turno de crisis.
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ from app.memory.conversation_turns import ConversationTurnStore
 from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
-from app.services.chat import ReplacedTurns, split_last_exchanges
+from app.services.chat import ReplacedTurns, split_last_exchanges, split_stopped_exchange
 from app.workflows._turn_marker import TurnClaim, claim_turn, load_turn_pair
 
 _ENDPOINTS = ["/v1/chat", "/v1/chat/stream"]
@@ -178,6 +182,18 @@ def test_split_last_exchanges() -> None:
     assert split_last_exchanges(history, 2)[1] == ReplacedTurns(start=6, stop=10)
     assert kept(3) == []
     assert split_last_exchanges(history, 50) == ([], ReplacedTurns(start=None, stop=10))
+
+
+def test_split_stopped_exchange() -> None:
+    history = _turns("q1", "r1", "q2", "r2", first_seq=4)
+
+    assert split_stopped_exchange(history, "q2") == (history[:2], ReplacedTurns(start=6, stop=8))
+    # Otra pregunta (el turno detenido no se guardó): no se reemplaza nada.
+    assert split_stopped_exchange(history, "q3") == (history, None)
+    assert split_stopped_exchange(history, "q1") == (history, None)
+    assert split_stopped_exchange([], "q1") == ([], None)
+    # Una fila suelta del modelo no es un intercambio con esa pregunta.
+    assert split_stopped_exchange(history[1:2], "r1") == (history[1:2], None)
 
 
 # ---------------------------------------------------------------------------
@@ -369,6 +385,137 @@ async def test_never_touches_someone_elses_session(db_session: AsyncSession, end
     finally:
         await _delete_user(db_session, owner.id)
         await _delete_user(db_session, other.id)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_resending_a_stopped_saved_question_replaces_it(
+    db_session: AsyncSession, endpoint: str
+) -> None:
+    """La pregunta detenida se guardó (``q2``/``r2``): mandarla de nuevo la reemplaza."""
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        llm = _turn_llm("r2 nueva")
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": "q2", "mode": "vida", "session_id": str(sid), "replace_stopped": True},
+        )
+
+        assert resp.status_code == 200
+        assert _seen_history(llm) == ["q1", "r1", "q2"]
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2 nueva"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_resending_a_stopped_question_that_degraded_keeps_the_previous_exchange(
+    db_session: AsyncSession, endpoint: str
+) -> None:
+    """La pregunta detenida degradó (no se guardó): mandarla de nuevo no borra ``q2``/``r2``."""
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        stopped = FakeLlmClient(models=frozenset({"conversacional"}))
+        stopped.queue_result(degraded_response(text="pausada", model_name="conversacional"))
+        first = await _post(
+            db_session,
+            stopped,
+            endpoint,
+            user.id,
+            {"text": "q3", "mode": "vida", "session_id": str(sid)},
+        )
+        assert first.status_code == 200
+        llm = _turn_llm("r3")
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": "q3", "mode": "vida", "session_id": str(sid), "replace_stopped": True},
+        )
+
+        assert resp.status_code == 200
+        assert _seen_history(llm) == ["q1", "r1", "q2", "r2", "q3"]
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2", "q3", "r3"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_a_crisis_resend_of_a_question_that_was_not_saved_keeps_the_previous_exchange(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        crisis = "no doy más, quiero matarme"
+
+        resp = await _post(
+            db_session,
+            FakeLlmClient(models=frozenset({"conversacional"})),
+            "/v1/chat",
+            user.id,
+            {"text": crisis, "mode": "vida", "session_id": str(sid), "replace_stopped": True},
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["text"] == CRISIS_RESPONSE
+        assert await _contents(db_session, user.id, sid) == [
+            "q1",
+            "r1",
+            "q2",
+            "r2",
+            crisis,
+            CRISIS_RESPONSE,
+        ]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_a_crisis_resend_of_a_saved_stopped_question_replaces_it(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 1)
+        crisis = "no doy más, quiero matarme"
+        payload: dict[str, object] = {"text": crisis, "mode": "vida", "session_id": str(sid)}
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+        assert (await _post(db_session, llm, "/v1/chat", user.id, payload)).status_code == 200
+
+        resp = await _post(
+            db_session, llm, "/v1/chat", user.id, {**payload, "replace_stopped": True}
+        )
+
+        assert resp.status_code == 200
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1", crisis, CRISIS_RESPONSE]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+async def test_replace_stopped_with_drop_last_turns_is_422(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    try:
+        resp = await _post(
+            db_session,
+            FakeLlmClient(models=frozenset({"conversacional"})),
+            "/v1/chat",
+            user.id,
+            {"text": "hola", "mode": "vida", "drop_last_turns": 1, "replace_stopped": True},
+        )
+        assert resp.status_code == 422
+    finally:
+        await _delete_user(db_session, user.id)
 
 
 @pytest.mark.integration
@@ -665,8 +812,9 @@ async def test_a_concurrent_turn_during_the_model_call_is_not_dropped(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("replace", [{"drop_last_turns": 1}, {"replace_stopped": True}])
 async def test_auto_mode_rewrite_stays_in_the_session_mode(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, replace: dict[str, object]
 ) -> None:
     """Con ``mode: "auto"`` y ``drop_last_turns``, no se clasifica: sigue el modo de la sesión.
 
@@ -685,7 +833,7 @@ async def test_auto_mode_rewrite_stays_in_the_session_mode(
             llm,
             "/v1/chat",
             user.id,
-            {"text": "q2", "mode": "auto", "session_id": str(sid), "drop_last_turns": 1},
+            {"text": "q2", "mode": "auto", "session_id": str(sid), **replace},
         )
 
         assert resp.status_code == 200

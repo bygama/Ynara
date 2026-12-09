@@ -132,6 +132,26 @@ def split_last_exchanges(
     return [], ReplacedTurns(start=None, stop=stop)
 
 
+def split_stopped_exchange(
+    turns: list[ConversationTurnOut], text: str
+) -> tuple[list[ConversationTurnOut], ReplacedTurns | None]:
+    """El último intercambio de ``turns``, si es el de una pregunta detenida (``replace_stopped``).
+
+    Una pregunta detenida antes de su respuesta pudo quedar guardada o no (el turno
+    degradó, quedó vacío o se revirtió). Mandarla de nuevo reemplaza el último
+    intercambio solo si su pregunta es exactamente ``text``, la que se manda de nuevo;
+    si no, no reemplaza nada: borrar a ciegas se comería el intercambio anterior, que la
+    persona sigue viendo. Mismo resultado que ``split_last_exchanges``.
+    """
+    kept, replaced = split_last_exchanges(turns, 1)
+    if replaced is None or len(kept) == len(turns):
+        return turns, None
+    question = turns[len(kept)]
+    if question.role != TurnRole.USER or question.content != text:
+        return turns, None
+    return kept, replaced
+
+
 # Lo que pasa de una sesión a la siguiente cuando ``auto`` cambia de modo (ADR-038 D2):
 # los últimos intercambios, con cada mensaje recortado. Con el tope, lo traído son a lo
 # sumo ~6 * 600 caracteres (unos 1000 tokens), y ``route()`` lo recorta además al
@@ -412,7 +432,11 @@ class ChatService:
         # desde cero y el modelo trataba cada turno como una persona nueva. Se carga ANTES
         # del savepoint (es solo lectura) y route() lo recorta al presupuesto de la ventana.
         # En el primer turno de la sesión la lista viene vacía.
-        history, replaced = await self._load_history(chat_session, drop=body.drop_last_turns)
+        history, replaced = await self._load_history(
+            chat_session,
+            drop=body.drop_last_turns,
+            stopped=body.text if body.replace_stopped else None,
+        )
         if not history and carry_from is not None:
             history = await self._carried_history(carry_from, mode=body.mode)
 
@@ -533,7 +557,11 @@ class ChatService:
             finish_reason="stop",
         )
         try:
-            replaced = await self._replaced_turns(chat_session, body.drop_last_turns)
+            replaced = await self._replaced_turns(
+                chat_session,
+                body.drop_last_turns,
+                stopped=body.text if body.replace_stopped else None,
+            )
             persisted = await self._persist_turns(
                 chat_session, body=body, resp=resp, replaced=replaced, log=False
             )
@@ -575,16 +603,22 @@ class ChatService:
         except Exception as exc:
             logger.warning("usage record failed: %s", type(exc).__name__)
 
-    async def _replaced_turns(self, chat_session: ChatSession, count: int) -> ReplacedTurns | None:
+    async def _replaced_turns(
+        self, chat_session: ChatSession, count: int, *, stopped: str | None = None
+    ) -> ReplacedTurns | None:
         """El rango de turnos que reemplaza ``drop_last_turns`` en un turno sin historial.
 
         Lo usa el turno de crisis, que no carga el historial: lee solo los últimos
         ``2 * count`` turnos (cada intercambio son dos filas) y los corta igual que
-        ``_load_history``.
+        ``_load_history``. ``stopped`` (``replace_stopped``): el último intercambio, solo
+        si su pregunta es ese texto (``split_stopped_exchange``).
         """
-        if count <= 0:
+        if stopped is None and count <= 0:
             return None
         turns_store = ConversationTurnStore(self._session, self._user_id)
+        if stopped is not None:
+            turns = await turns_store.list_recent_for_session(chat_session.id, 2)
+            return split_stopped_exchange(turns, stopped)[1]
         turns = await turns_store.list_recent_for_session(chat_session.id, 2 * count)
         return split_last_exchanges(turns, count)[1]
 
@@ -608,7 +642,7 @@ class ChatService:
         await self._session.execute(delete(ConversationTurn).where(*conditions))
 
     async def _load_history(
-        self, chat_session: ChatSession, *, drop: int = 0
+        self, chat_session: ChatSession, *, drop: int = 0, stopped: str | None = None
     ) -> tuple[list[ChatMessage], ReplacedTurns | None]:
         """Carga los últimos turnos previos de la sesión como historial para el modelo.
 
@@ -637,6 +671,10 @@ class ChatService:
         mismas filas: ``_persist_turns`` borra exactamente ese rango, y solo si el turno
         nuevo se guarda.
 
+        ``stopped`` (``replace_stopped``, una pregunta detenida que se manda de nuevo):
+        reemplaza el último intercambio solo si su pregunta es exactamente ese texto
+        (``split_stopped_exchange``); si no, no reemplaza nada.
+
         Los turnos del modelo vuelven como texto, SIN ``tool_calls`` ni resultados (no
         se persisten). Lo que hicieron sus tools vuelve como una línea de registro al
         final del texto (``with_actions_line``: nombre, estado, id y efecto, sin
@@ -646,10 +684,14 @@ class ChatService:
         """
         turns_store = ConversationTurnStore(self._session, self._user_id)
         # list_recent_for_session hace LIMIT a nivel DB y devuelve en orden cronológico.
+        extra = 1 if stopped is not None else drop
         turns = await turns_store.list_recent_for_session(
-            chat_session.id, _HISTORY_MAX_MESSAGES + 2 * drop
+            chat_session.id, _HISTORY_MAX_MESSAGES + 2 * extra
         )
-        kept, replaced = split_last_exchanges(turns, drop)
+        if stopped is not None:
+            kept, replaced = split_stopped_exchange(turns, stopped)
+        else:
+            kept, replaced = split_last_exchanges(turns, drop)
         if any(
             turn.role == TurnRole.MODEL and is_crisis_reply(turn.content)
             for turn in turns[len(kept) :]
