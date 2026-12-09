@@ -331,6 +331,141 @@ describe("MessageList — acciones del turno", () => {
     expect(onRegenerate).toHaveBeenCalledTimes(1);
   });
 
+  it("una respuesta que escribió algo no se repite: repetirla lo volvería a hacer (#632)", () => {
+    const deleted = msg({
+      id: "a",
+      role: "assistant",
+      status: "done",
+      text: "Listo, lo borré.",
+      steps: [
+        { tool: "calendar.list_events", status: "done" },
+        { tool: "calendar.delete_event", status: "done" },
+      ],
+      actions: [
+        {
+          id: "c1",
+          name: "calendar.list_events",
+          arguments: {},
+          result: { events: [] },
+        },
+        {
+          id: "c2",
+          name: "calendar.delete_event",
+          arguments: { event_id: "e1", confirmed: true },
+          result: { deleted: { id: "e1", title: "Dentista" } },
+        },
+      ],
+    });
+    render(
+      <MessageList
+        messages={[user, deleted]}
+        mode="productividad"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Repetir" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Repetir de otra forma" })).toBeNull();
+  });
+
+  it("con solo los pasos guardados (sin acciones), una escritura también saca «Repetir»", () => {
+    const stepsOnly = msg({
+      id: "a",
+      role: "assistant",
+      status: "done",
+      text: "Listo.",
+      steps: [{ tool: "calendar.create_event", status: "done" }],
+    });
+    render(
+      <MessageList
+        messages={[user, stepsOnly]}
+        mode="productividad"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Repetir" })).toBeNull();
+  });
+
+  it("sin pasos ni acciones guardados, la respuesta se repite", () => {
+    render(
+      <MessageList
+        messages={[user, msg({ id: "a", role: "assistant", status: "done", text: "Hola." })]}
+        mode="productividad"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Repetir" })).toBeInTheDocument();
+  });
+
+  it("no se edita una pregunta si su respuesta, o una posterior, escribió algo (#632)", async () => {
+    const wrote = (id: string) =>
+      msg({
+        id,
+        role: "assistant",
+        status: "done",
+        text: "Agendado.",
+        actions: [
+          {
+            id: `c-${id}`,
+            name: "calendar.create_event",
+            arguments: { title: "Café" },
+            result: { id: "e1", created: true },
+          },
+        ],
+      });
+    render(
+      <MessageList
+        messages={[
+          msg({ id: "u1", role: "user", status: "done", text: "hola" }),
+          msg({ id: "a1", role: "assistant", status: "done", text: "Hola." }),
+          msg({ id: "u2", role: "user", status: "done", text: "café a las 5" }),
+          wrote("a2"),
+          msg({ id: "u3", role: "user", status: "done", text: "gracias" }),
+          msg({ id: "a3", role: "assistant", status: "done", text: "De nada." }),
+        ]}
+        mode="productividad"
+        onRetry={noop}
+        onEdit={vi.fn()}
+      />,
+    );
+    // Editar «hola» o «café a las 5» descartaría el turno que agendó y lo volvería
+    // a correr; «gracias» viene después y se edita.
+    const edits = screen.getAllByRole("button", { name: "Editar" });
+    expect(edits).toHaveLength(1);
+    await userEvent.setup().click(edits[0] as HTMLElement);
+    expect(screen.getByRole("textbox", { name: "Editá tu pregunta" })).toHaveValue("gracias");
+  });
+
+  it("una respuesta que solo miró, o cuyo pedido esperó confirmación, se repite", () => {
+    const looked = msg({
+      id: "a",
+      role: "assistant",
+      status: "done",
+      text: "Mañana tenés dentista.",
+      steps: [{ tool: "calendar.list_events", status: "done" }],
+      actions: [
+        { id: "c1", name: "calendar.list_events", arguments: {}, result: { events: [] } },
+        {
+          id: "c2",
+          name: "calendar.delete_event",
+          arguments: { event_id: "e1" },
+          result: { status: "confirmation_required", target: { id: "e1" } },
+        },
+      ],
+    });
+    render(
+      <MessageList
+        messages={[user, looked]}
+        mode="productividad"
+        onRetry={noop}
+        onRegenerate={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Repetir" })).toBeInTheDocument();
+  });
+
   it("la región viva dice que la respuesta quedó cortada", () => {
     const { rerender } = render(
       <MessageList messages={thread.slice(0, 3)} mode="vida" onRetry={noop} />,
