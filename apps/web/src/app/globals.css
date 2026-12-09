@@ -196,11 +196,14 @@
 
   /*
    * ---- Medida de prosa ----
-   * Largo de línea cómodo para lectura (DESIGN.md §10): ~60 caracteres. Lo
-   * usan los bloques de texto largo (ej. el detalle de Memoria). Tokenizado
-   * para no repetir el literal 60ch por componente.
+   * Largo de línea cómodo para lectura (skill ynara-interfaz §2: 45–70
+   * caracteres). En rem y no en `ch`: el `ch` es el ancho del «0», más ancho
+   * que la letra media de DM Sans, y 60ch daban 85–94 letras por línea. Medido
+   * en respuestas reales a 16 px, 30rem (480 px) dejan 55–68, también en las
+   * líneas más densas de una lista; escala con el tamaño de letra de la
+   * persona. Lo usan la prosa de la respuesta del chat y el detalle de Memoria.
    */
-  --measure-prose: 60ch;
+  --measure-prose: 30rem;
 
   /* Columna única de contenido (DESIGN.md §4, `--col`): 560 px. */
   --col: 560px;
