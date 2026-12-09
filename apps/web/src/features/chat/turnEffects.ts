@@ -41,3 +41,42 @@ export function turnWrote(message: { actions?: Action[]; steps?: TurnStep[] }): 
   if (message.actions && message.actions.length > 0) return message.actions.some(actionWrote);
   return (message.steps ?? []).some((s) => s.status === "done" && !isReadOnlyTool(s.tool));
 }
+
+function idOf(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * Los ids de lo que cambió una acción: el que pidió (`event_id`, `task_id`,
+ * `reminder_id`), el que devolvió (`id`) y el de lo que borró (`deleted.id`).
+ * Una acción que no cambió nada (ver `actionWrote`) no toca ningún id.
+ */
+export function touchedIds(action: Action): string[] {
+  if (!actionWrote(action)) return [];
+  const { arguments: args, result } = action;
+  const deleted =
+    typeof result.deleted === "object" && result.deleted !== null
+      ? (result.deleted as Record<string, unknown>).id
+      : undefined;
+  return [args.event_id, args.task_id, args.reminder_id, result.id, deleted]
+    .map(idOf)
+    .filter((id): id is string => id !== null);
+}
+
+/**
+ * Por respuesta, los ids que tocaron las respuestas que vinieron después: su
+ * «Deshacer» ya no deshace solo lo suyo (lo creado se movió o se borró).
+ */
+export function touchedLaterById(
+  messages: readonly { id: string; actions?: Action[] }[],
+): Map<string, ReadonlySet<string>> {
+  const byId = new Map<string, ReadonlySet<string>>();
+  const later = new Set<string>();
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (!message?.actions || message.actions.length === 0) continue;
+    byId.set(message.id, new Set(later));
+    for (const action of message.actions) for (const id of touchedIds(action)) later.add(id);
+  }
+  return byId;
+}

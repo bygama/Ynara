@@ -72,6 +72,8 @@ type Props = {
    * en curso), o nada si no esperan.
    */
   blockedReason?: string | undefined;
+  /** Los ids que tocó una respuesta posterior (ver `MessageActions`). */
+  touchedLater?: ReadonlySet<string> | undefined;
   /** Cambia cuando se pide editar esta pregunta desde el teclado. */
   editNonce?: number | undefined;
   /**
@@ -125,6 +127,7 @@ export function MessageBubble({
   onContinue,
   onEdit,
   blockedReason,
+  touchedLater,
   editNonce,
   onModeClick,
   modeQuiet = false,
@@ -263,7 +266,7 @@ export function MessageBubble({
             revelarse el texto: ocupan su lugar desde ahí, invisibles, así al
             terminar el pie no se corre. */}
         {message.actions && message.actions.length > 0 ? (
-          <MessageActions actions={message.actions} pending={running} />
+          <MessageActions actions={message.actions} touchedLater={touchedLater} pending={running} />
         ) : null}
         {failed ? (
           <TurnFailure

@@ -1,6 +1,6 @@
 import type { Action } from "@ynara/shared-schemas";
 import { describe, expect, it } from "vitest";
-import { actionWrote, turnWrote } from "./turnEffects";
+import { actionWrote, touchedIds, touchedLaterById, turnWrote } from "./turnEffects";
 
 function action(name: string, result: Action["result"], args: Action["arguments"] = {}): Action {
   return { id: name, name, arguments: args, result };
@@ -40,5 +40,43 @@ describe("turnWrote", () => {
         actions: [action("calendar.delete_event", { status: "confirmation_required" })],
       }),
     ).toBe(false);
+  });
+});
+
+describe("touchedIds", () => {
+  it("junta el id pedido, el devuelto y el de lo borrado", () => {
+    expect(
+      touchedIds(action("calendar.update_event", { id: "e1", changed: true }, { event_id: "e1" })),
+    ).toEqual(["e1", "e1"]);
+    expect(
+      touchedIds(action("calendar.delete_event", { deleted: { id: "e2" } }, { event_id: "e2" })),
+    ).toEqual(["e2", "e2"]);
+    expect(touchedIds(action("reminder.cancel", { deleted: { id: "r1" } }))).toEqual(["r1"]);
+  });
+
+  it("lo que no cambió nada no toca ningún id", () => {
+    expect(
+      touchedIds(
+        action("calendar.delete_event", { status: "confirmation_required" }, { event_id: "e1" }),
+      ),
+    ).toEqual([]);
+    expect(
+      touchedIds(
+        action("calendar.update_event", { error: { code: "not_found" } }, { event_id: "e1" }),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("touchedLaterById", () => {
+  it("cada respuesta ve solo lo que tocaron las de después", () => {
+    const byId = touchedLaterById([
+      { id: "a1", actions: [action("calendar.create_event", { id: "e1", created: true })] },
+      { id: "u2" },
+      { id: "a2", actions: [action("calendar.delete_event", { deleted: { id: "e1" } })] },
+    ]);
+    expect([...(byId.get("a1") ?? [])]).toEqual(["e1"]);
+    expect([...(byId.get("a2") ?? [])]).toEqual([]);
+    expect(byId.has("u2")).toBe(false);
   });
 });

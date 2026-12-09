@@ -7,7 +7,7 @@ import { useLocalDay } from "@/hooks/useLocalDay";
 import { dayBreaks, dayLabel } from "../dayDivider";
 import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage } from "../store";
-import { turnWrote } from "../turnEffects";
+import { touchedLaterById, turnWrote } from "../turnEffects";
 import { useChatAutoScroll } from "../useChatAutoScroll";
 import { LONG_WAIT_SECONDS } from "../useRetryCountdown";
 import { EmptyConversation } from "./EmptyConversation";
@@ -205,6 +205,8 @@ export function MessageList({
   // Detenida a mitad de camino por la persona: sigue, igual que una cortada.
   const tailStopped = tail?.role === "assistant" && tail.status === "canceled";
   const failures = failedTurnEnds(messages);
+  // Lo que tocaron las respuestas posteriores: ahí «Deshacer» ya no va.
+  const touchedLater = touchedLaterById(messages);
 
   // Región viva dedicada: anuncia el texto del assistant UNA vez al cerrar en
   // "done". Al montar, adopta el historial ya presente sin anunciarlo (no
@@ -370,6 +372,7 @@ export function MessageList({
                       : undefined
                   }
                   blockedReason={blockedReason}
+                  touchedLater={touchedLater.get(message.id)}
                   editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
                   onModeClick={message.auto ? onModeClick : undefined}
                   modeQuiet={message.id !== latestAssistantId && !modeChanged.has(message.id)}
