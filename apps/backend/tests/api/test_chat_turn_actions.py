@@ -418,6 +418,111 @@ async def test_an_empty_reply_with_lasting_actions_still_saves_the_turn(
         await db_session.commit()
 
 
+@pytest.mark.parametrize("path", ["/v1/chat", "/v1/chat/stream"])
+async def test_an_empty_reply_after_a_memory_add_saves_the_turn_and_consolidates(
+    db_session: AsyncSession, path: str
+) -> None:
+    """Un turno sin texto cuya única acción es un ``memory.add`` ok se guarda (#655).
+
+    El ``memory.add`` no es un efecto de fila: la escritura la hace la consolidación del
+    turno. Sin turno guardado no se encola, y lo que la tool dijo que iba a recordar se
+    perdía. La persona ve el acuse del servidor, en ``/chat`` y en el stream.
+    """
+    user = User()
+    db_session.add(user)
+    await db_session.flush()
+    added = {
+        "id": "tc-1",
+        "name": "memory.add",
+        "arguments": {"content": "Va al dentista los martes"},
+        "result": {"status": "ok", "action": "memory.add", "detail": "Anotado en tu memoria."},
+    }
+    client = _client(db_session, FakeLlmClient(models=frozenset({"agente"})))
+    try:
+        with (
+            patch("app.services.chat.route", _route_returning("", [added])),
+            patch("app.services.chat.consolidate_turn") as mock_cons,
+        ):
+            mock_cons.delay = MagicMock()
+            async with client:
+                response = await client.post(
+                    path,
+                    json={
+                        "text": "acordate que voy al dentista los martes",
+                        "mode": "productividad",
+                    },
+                    headers=_bearer(user.id),
+                )
+        assert response.status_code == 200
+        if path == "/v1/chat":
+            body = response.json()
+            shown = body["text"]
+        else:
+            body = _sse_done(response.text)
+            shown = _sse_text(response.text)
+        assert shown == _ACTIONS_DONE_TEXT
+
+        rows = (
+            await db_session.execute(
+                select(ConversationTurn.role, ConversationTurn.seq, ConversationTurn.actions)
+                .where(ConversationTurn.session_id == uuid.UUID(body["session_id"]))
+                .order_by(ConversationTurn.seq)
+            )
+        ).all()
+        assert [r.role for r in rows] == [TurnRole.USER, TurnRole.MODEL]
+        assert rows[1].actions == [{"name": "memory.add", "status": "ok"}]
+        mock_cons.delay.assert_called_once()
+        assert mock_cons.delay.call_args.kwargs["turn_seq"] == rows[0].seq
+    finally:
+        app.dependency_overrides.clear()
+        await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await db_session.commit()
+
+
+async def test_an_empty_reply_after_a_failed_memory_add_saves_nothing(
+    db_session: AsyncSession,
+) -> None:
+    """Un ``memory.add`` que falló no deja nada que consolidar: el turno sigue sin guardarse."""
+    user = User()
+    db_session.add(user)
+    await db_session.flush()
+    failed = {
+        "id": "tc-1",
+        "name": "memory.add",
+        "arguments": {},
+        "result": {"error": {"code": "invalid_arguments", "message": "x"}},
+    }
+    client = _client(db_session, FakeLlmClient(models=frozenset({"agente"})))
+    try:
+        with (
+            patch("app.services.chat.route", _route_returning("", [failed])),
+            patch("app.services.chat.consolidate_turn") as mock_cons,
+        ):
+            mock_cons.delay = MagicMock()
+            async with client:
+                response = await client.post(
+                    "/v1/chat",
+                    json={"text": "acordate de esto", "mode": "productividad"},
+                    headers=_bearer(user.id),
+                )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["text"] == ""
+        rows = (
+            await db_session.execute(
+                select(ConversationTurn.id).where(
+                    ConversationTurn.session_id == uuid.UUID(body["session_id"])
+                )
+            )
+        ).all()
+        assert rows == []
+        mock_cons.delay.assert_not_called()
+    finally:
+        app.dependency_overrides.clear()
+        await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await db_session.commit()
+
+
 async def test_an_empty_reply_without_lasting_actions_saves_nothing(
     db_session: AsyncSession,
 ) -> None:

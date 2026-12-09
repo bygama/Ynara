@@ -12,6 +12,7 @@ from app.services.turn_actions import (
     CARRIED_ACTIONS_MAX,
     UNKNOWN_TOOL,
     compact_actions,
+    keeps_turn,
     known_tool_name,
     lasting_actions,
     render_actions_line,
@@ -149,6 +150,33 @@ def test_lasting_actions_keeps_only_what_still_has_an_effect() -> None:
 
     assert lasting_actions(actions) == [created, changed]
     assert lasting_actions([]) == []
+
+
+def test_keeps_turn_counts_a_row_effect_or_a_memory_write() -> None:
+    """Un turno sin texto se guarda con un efecto de fila o con un ``memory.add`` ok (#655)."""
+    created = _ok("calendar.create_event", EVENT_ID, "created")
+    memory_ack = TurnAction(name="memory.add", status="ok")
+
+    assert keeps_turn([created])
+    assert keeps_turn([memory_ack])
+    assert keeps_turn([TurnAction(name="calendar.delete_event", status="error"), memory_ack])
+    # El acuse de memoria no es un efecto de fila: ``lasting_actions`` lo sigue dejando fuera.
+    assert lasting_actions([memory_ack]) == []
+
+
+def test_keeps_turn_ignores_what_changed_nothing() -> None:
+    assert not keeps_turn([])
+    assert not keeps_turn([TurnAction(name="memory.add", status="error", code="invalid_arguments")])
+    assert not keeps_turn([TurnAction(name="memory.add", status="not_wired")])
+    assert not keeps_turn([TurnAction(name="memory.search", status="ok")])
+    assert not keeps_turn([TurnAction(name="task.complete_task", status="ok", effect="unchanged")])
+    # Creada y borrada en el mismo turno: ningún efecto neto.
+    assert not keeps_turn(
+        [
+            _ok("calendar.create_event", EVENT_ID, "created"),
+            _ok("calendar.delete_event", EVENT_ID, "deleted"),
+        ]
+    )
 
 
 def test_lasting_actions_nets_the_effects_of_each_row() -> None:
