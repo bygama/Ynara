@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Flags mutables: por defecto como en el producto (lo que no tiene backend, apagado).
@@ -48,6 +48,7 @@ const { HoyView } = await import("./HoyView");
 
 describe("HoyView", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/hoy");
     flags.avisos = false;
     flags.checkin = false;
   });
@@ -76,5 +77,31 @@ describe("HoyView", () => {
     flags.checkin = true;
     render(<HoyView />);
     expect(screen.getByTestId("checkin")).toBeInTheDocument();
+  });
+
+  it("el toast de bienvenida sigue visible cuando un re-render llega después de limpiar la URL", () => {
+    window.history.replaceState(null, "", "/hoy?welcome=true");
+    const view = render(<HoyView />);
+    expect(screen.getByText("Listo, ya podés arrancar.")).toBeInTheDocument();
+    // El router de Next re-renderiza tras montar: la bienvenida tiene que seguir.
+    view.rerender(<HoyView />);
+    // Sigue entrando, no saliendo (al ocultarse el toast anima la salida 200ms).
+    const box = screen.getByText("Listo, ya podés arrancar.").parentElement as HTMLElement;
+    expect(box.className).toContain("anim-toast-in");
+  });
+
+  it("al cerrarse el toast de bienvenida limpia el query param", () => {
+    vi.useFakeTimers();
+    try {
+      window.history.replaceState(null, "", "/hoy?welcome=true");
+      render(<HoyView />);
+      expect(window.location.search).toBe("?welcome=true");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(window.location.search).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
