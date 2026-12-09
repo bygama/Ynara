@@ -42,7 +42,7 @@ def _result(text: str) -> CompletionResult:
 
 
 def _fake(*answers: CompletionResult | BaseException) -> FakeLlmClient:
-    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    fake = FakeLlmClient(models=frozenset({"agente"}))
     for answer in answers:
         if isinstance(answer, BaseException):
             fake.queue_error(answer)
@@ -107,7 +107,7 @@ async def test_call_is_short_conversational_and_without_reasoning() -> None:
 
     await classify_mode("hola", llm_client=slow, previous_mode=None, timeout_s=0.01)  # type: ignore[arg-type]
 
-    assert slow.kwargs["model"] == "conversacional"
+    assert slow.kwargs["model"] == "agente"
     assert slow.kwargs["thinking"] is False
     assert slow.kwargs["max_tokens"] == CLASSIFIER_MAX_TOKENS <= 16
     assert slow.kwargs.get("tools") is None
@@ -188,7 +188,7 @@ async def test_client_error_falls_back() -> None:
 
 
 async def test_degraded_answer_falls_back_even_if_its_text_names_a_mode() -> None:
-    fake = _fake(degraded_response(text="vida", model_name="conversacional"))
+    fake = _fake(degraded_response(text="vida", model_name="agente"))
 
     choice = await classify_mode("hola", llm_client=fake, previous_mode=Mode.ESTUDIO)
 
