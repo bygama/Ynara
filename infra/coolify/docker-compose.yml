@@ -146,7 +146,12 @@ services:
     # instancia, así la migración inicial crea las extensiones vector y pgcrypto.
     # La pass la genera Coolify antes del primer deploy: initdb corre solo con el
     # volumen vacío, y después cambiarla en el panel no cambia la de la base.
-    image: pgvector/pgvector:pg16
+    # Versión fija: la etiqueta `pg16` se mueve sola (pgvector 1.0 la pasó a
+    # Debian trixie, con otra glibc), y cada deploy la volvería a bajar. Con
+    # otra glibc cambia el orden de los textos y los índices quedan desfasados.
+    # Esta es la imagen con la que se creó la base. Subirla es una decisión:
+    # respaldo, REINDEX y ALTER DATABASE ... REFRESH COLLATION VERSION.
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_USER: ynara
