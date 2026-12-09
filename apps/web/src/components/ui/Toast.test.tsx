@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Toast } from "./Toast";
 
@@ -61,5 +61,22 @@ describe("Toast", () => {
       expect(box.className).toContain(`text-[var(${token})]`);
       unmount();
     }
+  });
+
+  it("con una acción, muestra su botón dentro del aviso y lo dispara", () => {
+    const onClick = vi.fn();
+    render(
+      <Toast
+        message="Tarea borrada."
+        visible
+        onDismiss={() => {}}
+        duration={0}
+        action={{ label: "Deshacer", onClick }}
+      />,
+    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Tarea borrada.");
+    fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
