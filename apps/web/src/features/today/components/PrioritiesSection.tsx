@@ -61,7 +61,8 @@ export function PrioritiesSection({ now }: { now: Date }) {
     if (tasks) listShown.current = true;
   });
 
-  // Vencido el plazo, el aviso se va: si tenía el foco, pasa al título.
+  // Vencido el plazo, el aviso se va: si tenía el foco, pasa al título. Al
+  // deshacer no: el foco va al «⋯» de la tarea que volvió (`onUndo`).
   const hadPending = useRef(false);
   useEffect(() => {
     const had = hadPending.current;
@@ -80,7 +81,11 @@ export function PrioritiesSection({ now }: { now: Date }) {
 
   const onUndo = () => {
     const task = remove.undo();
-    if (task) focusLater(`[${OPTIONS_ATTRIBUTE}="${task.id}"]`);
+    if (!task) return;
+    // El aviso no venció: lo deshicieron. El efecto de arriba no manda el foco
+    // al título, que ganaría por llegar un frame después.
+    hadPending.current = false;
+    focusLater(`[${OPTIONS_ATTRIBUTE}="${task.id}"]`);
   };
 
   const overlays = (
