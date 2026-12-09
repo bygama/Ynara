@@ -10,6 +10,7 @@ import { qk } from "@/lib/queryKeys";
 import { useA11yStore } from "@/stores/a11y";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
+import { useCelebrationStore } from "../celebration";
 import type { ApiErrorBody } from "../schemas";
 import { useOnboardingStore } from "../store";
 
@@ -32,7 +33,8 @@ type Returns = {
  *     contrato del backend vive en su docstring.
  *  2. Traslada datos al `useUserStore`.
  *  3. Resetea el draft del onboarding.
- *  4. Setea `isCelebrating=true` para que la UI monte `CelebrationOutro`.
+ *  4. Abre la ventana de celebración (`useCelebrationStore`) para que la UI
+ *     monte `CelebrationOutro` y el layout de `/onboarding` no redirija.
  *  5. Cuando `CelebrationOutro` llama `triggerOutroComplete()`, navega
  *     a `/hoy?welcome=true` (la tab Hoy del app shell; el query param dispara
  *     el toast de bienvenida que `HoyView` consume y limpia).
@@ -46,7 +48,7 @@ export function useCompleteOnboarding(): Returns & {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const [isCelebrating, setIsCelebrating] = useState(false);
+  const isCelebrating = useCelebrationStore((s) => s.celebrating);
 
   const draft = useOnboardingStore.getState;
   const a11y = useA11yStore.getState;
@@ -97,6 +99,10 @@ export function useCompleteOnboarding(): Returns & {
         purpose: d.purpose,
         interests: d.interests,
       });
+      // La celebración se abre ANTES de marcar el onboarding completo: el layout
+      // de `/onboarding` redirige a `/hoy` a todo user completo, salvo durante el
+      // outro. En otro orden, el layout desmonta el outro y pierde el toast (#180).
+      useCelebrationStore.getState().start();
       useUserStore.getState().completeOnboarding();
       useOnboardingStore.getState().reset();
       // El perfil "me" vive en el user store (no hay query "me" en core), pero
@@ -110,7 +116,6 @@ export function useCompleteOnboarding(): Returns & {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
       queryClient.invalidateQueries({ queryKey: qk.sessions.all() });
-      setIsCelebrating(true);
     },
     onError: (err) => {
       if (err instanceof ApiError) {
