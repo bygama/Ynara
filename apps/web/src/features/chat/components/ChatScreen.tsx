@@ -377,28 +377,28 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    * «Seguir»: un turno nuevo que le pide seguir la respuesta cortada por largo
    * o detenida, en el modo de esa respuesta, también en «Automático»
    * (`pinned`): el clasificador vería solo «Seguí» y podría llevarlo a otro
-   * modo, sin la respuesta que sigue (una de Bienestar, sin su contexto).
+   * modo, sin la respuesta que sigue (una de Bienestar, sin su contexto). Si
+   * la respuesta no anotó su modo (una detenida), en «Automático» sale en
+   * `"auto"`, con la sesión donde quedó.
    */
   const handleContinue = () => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
     const cut = (messages ?? []).findLast((m) => m.role === "assistant");
     const mode = cut?.mode ?? session.mode;
+    // Se fija solo el modo que se sabe: una respuesta detenida no lo anota, y
+    // su turno pudo quedar en otra sesión (la que se adoptó al cortar), en
+    // otro modo. Fijar el de la conversación daría 409 contra esa sesión; en
+    // «Automático», sin modo sabido, sale en `"auto"`.
+    const pinned = cut?.mode !== undefined;
     if (cut?.status !== "canceled") {
-      sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), {
-        mode,
-        pinned: true,
-      });
+      sendTurn(CONTINUE_TEXT, appendUserMessage(sessionId, CONTINUE_TEXT), { mode, pinned });
       return;
     }
     // Detenida: la burbuja dice «Seguí»; el pedido, desde dónde.
     const request = continueAfterStopText(cut.text);
     const shown = CONTINUE_AFTER_STOP_LABEL;
-    sendTurn(request, appendUserMessage(sessionId, shown, request), {
-      mode,
-      pinned: true,
-      shown,
-    });
+    sendTurn(request, appendUserMessage(sessionId, shown, request), { mode, pinned, shown });
   };
 
   /** «Citar»: el pasaje va al chip del campo y el foco, al campo. */
