@@ -28,7 +28,8 @@ export type IconName =
   | "nuevo"
   | "aviso"
   | "panel"
-  | "mas";
+  | "mas"
+  | "persona";
 
 /**
  * Primitivas de dibujo. Todas se trazan (stroke), nunca se rellenan: el
