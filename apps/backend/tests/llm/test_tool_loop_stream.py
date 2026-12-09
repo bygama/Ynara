@@ -7,7 +7,9 @@ anota lo que emite. Cubre:
 - los chunks de texto pasan tal cual como ``token`` y el texto final es su unión;
 - el razonamiento sale como ``reasoning`` a medida que llega;
 - una vuelta con tools emite ``step`` (``running`` y ``done`` / ``error``) con el nombre de
-  la tool y nada más, y el texto previo a la tool queda en el texto final;
+  la tool y nada más;
+- el texto que el modelo escribe antes de una tool se retira (``discard``) y no entra en
+  el texto final (#677);
 - el acuse sin texto sale como un tramo más;
 - el respaldo y el reintento antes del primer chunk (``ResilientClient``);
 - un rechazo a mitad del stream no entra en el texto final;
@@ -30,7 +32,7 @@ from app.llm import router as router_mod
 from app.llm.actions_line import ACTIONS_LINE_PREFIX
 from app.llm.clients.circuit import CircuitBreaker
 from app.llm.clients.embedding import FakeEmbeddingClient
-from app.llm.clients.fakes import FakeLlmClient
+from app.llm.clients.fakes import FakeLlmClient, result_chunks
 from app.llm.clients.pool import ClientPool, FirstHealthy
 from app.llm.clients.reranker import FakeReranker
 from app.llm.clients.resilient import ResilientClient
@@ -69,6 +71,16 @@ class _Recorder:
 
     def text(self) -> str:
         return "".join(p["delta"] for name, p in self.events if name == "token")
+
+    def shown(self) -> str:
+        """Lo que queda a la vista: los ``token`` desde el último ``discard``."""
+        visible = ""
+        for name, payload in self.events:
+            if name == "discard":
+                visible = ""
+            elif name == "token":
+                visible += payload["delta"]
+        return visible
 
     def reasoning(self) -> str:
         return "".join(p["delta"] for name, p in self.events if name == "reasoning")
@@ -309,19 +321,121 @@ async def test_unknown_tool_name_emits_no_step() -> None:
     assert result.actions[0]["result"]["error"]["code"] == "unknown_tool"
 
 
-async def test_text_before_the_tool_stays_in_the_final_text() -> None:
-    """Lo que el modelo escribe antes de llamar la tool ya se mostró: se guarda igual."""
+async def test_text_before_the_tool_is_discarded_and_not_kept() -> None:
+    """Lo que el modelo escribe antes de una tool se retira antes del step y no se guarda."""
     fake = FakeLlmClient(models=frozenset({"agente"}))
     fake.queue_result(
-        _result(text="Dale, lo agendo.", finish_reason="tool_calls", tool_calls=[_call()])
+        _result(
+            text="No dijo hora, así que va a las 09:00.",
+            finish_reason="tool_calls",
+            tool_calls=[_call()],
+        )
     )
     fake.queue_result(_result(text="Listo, quedó para el lunes."))
     recorder = _Recorder()
 
     result = await _loop(fake, recorder)
 
-    expected = f"Dale, lo agendo.{SEGMENT_SEPARATOR}Listo, quedó para el lunes."
-    assert result.text == expected == recorder.text()
+    names = recorder.names()
+    # Salió en vivo (no se sabía que venía una tool) y se retira antes del primer step.
+    assert names.index("token") < names.index("discard") < names.index("step")
+    assert names.count("discard") == 1
+    assert result.text == "Listo, quedó para el lunes." == recorder.shown()
+    # El tramo siguiente no arranca con el separador del retirado.
+    assert not recorder.shown().startswith(SEGMENT_SEPARATOR)
+    # El modelo sí ve su texto en el historial de la vuelta.
+    assistant = next(m for m in fake.stream_calls[1]["messages"] if m.role == "assistant")
+    assert assistant.content == "No dijo hora, así que va a las 09:00."
+
+
+async def test_every_pre_tool_text_of_a_multi_step_turn_is_discarded() -> None:
+    """Texto, tool, texto, tool, texto final: queda solo el final."""
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(
+        _result(text="Primero miro.", finish_reason="tool_calls", tool_calls=[_call()])
+    )
+    fake.queue_result(
+        _result(text="Ahora agendo.", finish_reason="tool_calls", tool_calls=[_call()])
+    )
+    fake.queue_result(_result(text="Te agendé el dentista."))
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert recorder.names().count("discard") == 2
+    assert result.text == "Te agendé el dentista." == recorder.shown()
+
+
+async def test_text_before_an_unknown_tool_is_discarded_too() -> None:
+    """Sin step (tool inventada), el texto previo igual se retira."""
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(
+        _result(text="Uso algo.", finish_reason="tool_calls", tool_calls=[_call("algo.inventado")])
+    )
+    fake.queue_result(_result(text="Perdón, no pude."))
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert result.text == "Perdón, no pude." == recorder.shown()
+
+
+async def test_a_turn_without_text_before_the_tool_sends_no_discard() -> None:
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(finish_reason="tool_calls", tool_calls=[_call()]))
+    fake.queue_result(_result(text="Te agendé el dentista."))
+    recorder = _Recorder()
+
+    await _loop(fake, recorder)
+
+    assert "discard" not in recorder.names()
+
+
+async def test_only_pre_tool_text_ends_in_the_acknowledgement() -> None:
+    """Si el único texto era el previo a la tool, la persona ve el acuse, sin separador."""
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(
+        _result(text="Dale, lo agendo.", finish_reason="tool_calls", tool_calls=[_call()])
+    )
+    fake.queue_result(_result(text=""))  # corta sin texto
+    fake.queue_result(_result(text=""))  # la confirmación forzada tampoco trae texto
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert result.text == _ACTIONS_DONE_TEXT == recorder.shown()
+
+
+async def test_a_refusal_after_a_tool_keeps_only_the_acknowledgement() -> None:
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    # Los chunks programados salen antes que los resultados: la primera vuelta también.
+    first = _result(text="Dale, lo agendo.", finish_reason="tool_calls", tool_calls=[_call()])
+    fake.queue_chunks(list(result_chunks(first)))
+    fake.queue_chunks(
+        [
+            CompletionChunk(delta_text="Bueno, te"),
+            CompletionChunk(delta_text="", finish_reason="content_filter"),
+        ]
+    )
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert result.finish_reason == "content_filter"
+    assert result.text == _ACTIONS_DONE_TEXT
+    # El parcial rechazado se ve hasta el done (la web lo saca con el finish_reason).
+    assert recorder.shown() == f"Bueno, te{SEGMENT_SEPARATOR}{_ACTIONS_DONE_TEXT}"
+
+
+async def test_a_turn_without_tools_streams_with_no_discard() -> None:
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(text="Hola, ¿todo bien?"))
+    recorder = _Recorder()
+
+    result = await _loop(fake, recorder)
+
+    assert "discard" not in recorder.names()
+    assert result.text == "Hola, ¿todo bien?" == recorder.shown()
 
 
 async def test_a_cut_answer_streams_as_is_and_keeps_length() -> None:

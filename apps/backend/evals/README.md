@@ -89,8 +89,8 @@ queda marcada (`sobre_el_tope`), porque en el chat habría caído al respaldo.
 `tool_reply` es la única que corre el turno entero, como `/v1/chat/stream`: el
 tool loop del chat, por streaming, con las tools de Productividad y de Memoria sobre
 stores que viven en el proceso (crean lo que se les pide, listan y buscan vacío). Corrige el texto que
-lee la persona, incluido el que el modelo escribe junto a una tool call y el chat
-muestra antes de ejecutarla:
+lee la persona, incluido el que el modelo escribe junto a una tool call: no se guarda,
+pero el chat lo muestra en vivo hasta retirarlo antes de ejecutarla (ADR-040):
 
 - **Falla** si habla de la persona en tercera («no dijo hora», «el usuario»; un
   tercero que nombró en el pedido, como «Lucía no dijo cuándo», no cuenta), si nombra

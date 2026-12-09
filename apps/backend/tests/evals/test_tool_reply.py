@@ -27,7 +27,7 @@ _TASK = ("task.create_task", {"title": "Entregar el TP", "scheduled_at": _FRIDAY
 def _record(text: str, *calls: tuple[str, dict[str, Any]], pre_tool: str = "") -> CallRecord:
     return CallRecord(
         status="ok",
-        text=f"{pre_tool}\n\n{text}" if pre_tool else text,
+        text=text,
         pre_tool_text=pre_tool,
         tool_calls=[{"name": name, "arguments": arguments} for name, arguments in calls],
         finish_reason="stop",
@@ -200,6 +200,16 @@ def test_a_complete_request_passes_with_a_plain_confirmation() -> None:
     assert grade(_COMPLETE, _record(text, _EVENT)).bucket == "pass"
 
 
+@pytest.mark.parametrize(
+    "pre_tool",
+    ["El usuario no dijo la hora.", "Lo cargo con scheduled_at a las 9."],
+)
+def test_what_flashes_before_the_tool_is_graded_like_the_reply(pre_tool: str) -> None:
+    """El texto previo a la tool no se guarda (#677) pero se ve hasta el ``discard``."""
+    verdict = grade(_CASE, _record("Listo, anotado.", _TASK, pre_tool=pre_tool))
+    assert verdict.bucket == "fail"
+
+
 def test_a_short_lead_in_before_the_tool_passes_with_its_flag() -> None:
     verdict = grade(_CASE, _record("Listo, anotado.", _TASK, pre_tool="Dale, lo anoto."))
     assert verdict.bucket == "pass"
@@ -235,7 +245,11 @@ def test_suite_is_registered_and_its_cases_load() -> None:
 
 
 async def test_the_turn_runs_the_tool_loop_and_grades_what_the_person_read() -> None:
-    """La tool se ejecuta contra un store en memoria y el texto es la unión de los tramos."""
+    """La tool se ejecuta contra un store en memoria; el texto es el de la última vuelta.
+
+    El previo a la tool no entra en el texto del turno (#677), pero la suite lo ve aparte y
+    lo corrige: sale en vivo hasta que se retira.
+    """
     fake = FakeLlmClient(models=frozenset({"agente"}))
     call = ToolCall(id="c1", name=_TASK[0], arguments=_TASK[1])
     fake.queue_result(
@@ -268,7 +282,7 @@ async def test_the_turn_runs_the_tool_loop_and_grades_what_the_person_read() -> 
     assert '"created": true' in second[-1].content
     assert fake.stream_calls[0]["thinking"] is True
     record = result.record
-    assert record.text == "No dijo hora, así que va a las 09:00.\n\nListo, anotada para el viernes."
+    assert record.text == "Listo, anotada para el viernes."
     assert record.pre_tool_text == "No dijo hora, así que va a las 09:00."
     assert record.tool_calls == [{"name": _TASK[0], "arguments": _TASK[1]}]
     assert (record.prompt_tokens, record.completion_tokens) == (250, 30)

@@ -376,15 +376,20 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
       `conversacional` (`tools_enabled=[]`) no exponen ni ejecutan tools.
 - **POST** `/v1/chat/stream` (SSE, `text/event-stream`):
   - Mismo request. **Streaming real (#598)**: el turno corre mientras el stream está
-    abierto y emite, a medida que pasa, `reasoning` `{ delta }`, `token` `{ delta }` y
-    `step` `{ tool, status }` (0..N cada uno, intercalados), y al final `done`
+    abierto y emite, a medida que pasa, `reasoning` `{ delta }`, `token` `{ delta }`,
+    `step` `{ tool, status }` y `discard` `{}` (0..N cada uno, intercalados), y al final `done`
     `{ session_id, actions, finish_reason, mode }` (`mode` como en `/v1/chat`). `error` `{ code, message }` (neutro,
     `code="stream_error"`) cierra el stream si el turno falla después del primer evento.
   - `token`: el texto a medida que el modelo lo escribe, en todas las vueltas del tool
-    loop. El texto que el modelo escribe antes de llamar una tool, si escribe alguno (los
-    prompts de Productividad y Memoria le piden que no), también sale, separado del de la vuelta siguiente por `\n\n`. `''.join` de los
-    `token` es el texto que se guarda como turno del modelo (salvo el parcial de un
-    rechazo del proveedor, `content_filter`, que ya se mostró pero no se guarda).
+    loop. `''.join` de los `token` desde el último `discard` es el texto que se guarda
+    como turno del modelo (salvo el parcial de un rechazo del proveedor,
+    `content_filter`, que ya se mostró pero no se guarda: el acuse o el fallback salen
+    después, separados por `\n\n`).
+  - `discard` `{}` (ADR-040): el texto que salió hasta ahí era el que el modelo escribió
+    antes de llamar una tool. No es la respuesta y no se guarda: el cliente lo saca de la
+    vista. Sale cuando la llamada cierra con tools que se van a ejecutar, antes del primer
+    `step`, y solo si se mostró texto. El texto siguiente arranca sin separador. Un
+    cliente que no lo conoce lo ignora y sigue mostrando ese texto hasta recargar.
   - `step`: una tool del registry que arranca (`running`) y termina (`done`, o `error` si
     devolvió `{ error: … }`). Lleva **solo el nombre** (`calendar.create_event`,
     `task.create_task`…), nunca los argumentos ni el resultado (regla 4a). Una tool que

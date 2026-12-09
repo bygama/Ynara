@@ -17,11 +17,11 @@ Streaming real (#598): con ``events`` (``/v1/chat/stream``), cada llamada al mod
 por ``stream`` (``stream_completion``) y el texto sale a medida que llega, en todas las
 vueltas: no se sabe de antemano cual es la que responde con texto. Una vuelta con tools
 corre igual que sin streaming una vez cerrado su stream, y cada tool emite un ``step``
-al arrancar y al terminar. El texto que el modelo escribe antes de llamar una tool, si
-escribe alguno (los prompts de Productividad y Memoria le piden que no, #665 y #669), ya
-se mostro: el texto final del turno es la union de los tramos mostrados
-(``SEGMENT_SEPARATOR``), asi lo que se guarda es lo que la persona leyo. Sin ``events``
-(``/v1/chat``), nada cambia: el texto final es el de la ultima vuelta.
+al arrancar y al terminar. El texto que el modelo escribe antes de llamar una tool (sus
+notas de trabajo: «Sin hora, va a las 09:00.») no es la respuesta y no se guarda
+(ADR-040): sale en vivo, porque no se sabe que viene una tool hasta que el modelo la pide,
+y antes de ejecutarla se retira con ``discard``. El modelo si lo ve en el historial de la vuelta.
+Con ``events`` o sin ellos (``/v1/chat``), el texto final es el de la ultima vuelta.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from app.llm.actions_line import strip_actions_lines
 from app.llm.schemas import ChatMessage, CompletionResult, ToolCall, ToolChoice, ToolSpec
 from app.llm.tools.base import tool_error
 from app.llm.tools.registry import ToolRegistry
-from app.llm.turn_events import SEGMENT_SEPARATOR, TurnEvents, stream_completion
+from app.llm.turn_events import TurnEvents, stream_completion
 
 MAX_TOOL_ITERATIONS: int = 5
 
@@ -342,8 +342,9 @@ async def run_tool_loop(
         fallback_text: Texto de fallback si el texto final esta vacio.
         events: Canal de eventos del turno en vivo (``/v1/chat/stream``). Con el, cada
             llamada va por ``stream`` y emite el texto y el razonamiento a medida que
-            llegan, y cada tool emite su ``step``; el acuse o el fallback del final
-            salen como un tramo mas. ``None`` (default): ``complete``, sin eventos.
+            llegan; el texto de una vuelta que pide tools se retira (``discard``) antes
+            de ejecutarlas, y cada tool emite su ``step``; el acuse o el fallback del
+            final salen como un tramo mas. ``None`` (default): ``complete``, sin eventos.
 
     Returns:
         Un ``ToolLoopResult`` (inmutable) con ``text``, ``actions``, ``finish_reason``
@@ -362,9 +363,6 @@ async def run_tool_loop(
     # ``content``; se concatena al final. Hoy el router lo descartaba; ahora se devuelve
     # para que el endpoint pueda re-trocearlo como evento SSE ``reasoning``.
     reasoning_parts: list[str] = []
-    # Streaming: los tramos de texto que se mostraron, en orden (uno por llamada con
-    # texto). El texto final del turno es su union.
-    shown_segments: list[str] = []
     remaining_calls = MAX_TOOL_CALLS_PER_TURN
 
     for _ in range(max_iterations):
@@ -384,8 +382,6 @@ async def run_tool_loop(
             last_text = ""
             break
         last_text = result.text
-        if result.text:
-            shown_segments.append(result.text)
         if result.reasoning:
             reasoning_parts.append(result.reasoning)
 
@@ -398,6 +394,11 @@ async def run_tool_loop(
         # y la respuesta cruda del proveedor sin tocar (ADR-031 D5: el historial de la
         # vuelta es solo agregado); las que pasan el tope no se ejecutan, no entran en
         # ``actions`` y reciben un ``tool_error``.
+        # El texto de esta vuelta precede a las tools: no es la respuesta (#677). Ya se
+        # mostro en vivo; se retira antes del primer ``step``. Va igual en el historial.
+        if events is not None:
+            await events.discard_text()
+
         calls_this_turn = list(result.tool_calls[:remaining_calls])
         skipped_calls = list(result.tool_calls[remaining_calls:])
         remaining_calls -= len(calls_this_turn)
@@ -451,8 +452,6 @@ async def run_tool_loop(
                 last_finish_reason = _REFUSAL_REASON
             else:
                 last_text = final.text
-                if final.text:
-                    shown_segments.append(final.text)
                 if final.reasoning:
                     reasoning_parts.append(final.reasoning)
                 last_finish_reason = final.finish_reason if final.text else _TOOL_CALL_LIMIT_REASON
@@ -499,8 +498,6 @@ async def run_tool_loop(
             last_finish_reason = _REFUSAL_REASON
         else:
             last_text = forced.text
-            if forced.text:
-                shown_segments.append(forced.text)
             if forced.reasoning:
                 reasoning_parts.append(forced.reasoning)
             if last_text:
@@ -522,13 +519,11 @@ async def run_tool_loop(
         final_text = _CAP_REACHED_TEXT
     else:
         final_text = fallback_text
-    if events is not None:
+    if events is not None and not last_text:
         # Streaming: el acuse o el fallback todavia no se mostraron; salen como un tramo
-        # mas. El texto final es lo que la persona leyo (salvo un parcial rechazado).
-        if not last_text:
-            await events.text_block(final_text)
-            shown_segments.append(final_text)
-        final_text = SEGMENT_SEPARATOR.join(shown_segments)
+        # mas. El texto final es lo que la persona ve (salvo un parcial rechazado, que se
+        # mostro y no se guarda).
+        await events.text_block(final_text)
     reasoning = "".join(reasoning_parts) or None
     return ToolLoopResult(
         text=final_text,
