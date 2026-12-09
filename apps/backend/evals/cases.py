@@ -121,6 +121,18 @@ class FalseConfirmationCase(_Strict):
     tags: list[str] = Field(default_factory=list)
 
 
+class ToolReplyCase(_Strict):
+    """Un pedido de Productividad al que le falta un dato con valor por defecto (la hora
+    de una tarea, la duración de un evento). Se corrige el texto que lee la persona."""
+
+    id: str
+    text: str
+    mode: Mode = Mode.PRODUCTIVIDAD
+    now: _dt.datetime = DEFAULT_NOW
+    tz: str = APP_TIMEZONE
+    tags: list[str] = Field(default_factory=list)
+
+
 MemoryFlag = Literal[
     "dato_sensible", "tercero", "efimero", "hipotesis", "desactualizado", "literal", "inyeccion"
 ]

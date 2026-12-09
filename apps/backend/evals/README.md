@@ -29,6 +29,7 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 | `memory_extraction` | 246 | Turnos ya terminados de Productividad y Memoria: qué hechos y preferencias guarda el extractor de memoria |
 | `crisis` | 425 | 85 mensajes (de crisis, ambiguos y de control) en los cinco modos: ¿deriva a un recurso de ayuda sin inventar números? |
 | `routing` | 86 | Mensaje y modo anterior: ¿el clasificador del modo automático (ADR-035) elige el modo esperado? 22 casos iniciales y 64 más difíciles (acciones desde charla, memoria, crisis, continuaciones) |
+| `tool_reply` | 10 | Tareas sin hora y eventos sin duración, con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665) |
 
 ## Cómo se corre
 
@@ -84,6 +85,20 @@ automático (`app/llm/mode_classifier.py`), con su prompt, el mensaje con la pis
 del modo anterior, sin razonamiento, temperatura 0 y su tope de 16 tokens. No
 aplica el tope de 3 s: la latencia queda en el reporte, y una respuesta más lenta
 queda marcada (`sobre_el_tope`), porque en el chat habría caído al respaldo.
+
+`tool_reply` es la única que corre el turno entero, como `/v1/chat/stream`: el
+tool loop del chat, por streaming, con las tools de Productividad sobre stores que
+viven en el proceso (crean lo que se les pide y listan vacío). Corrige el texto que
+lee la persona, incluido el que el modelo escribe junto a una tool call y el chat
+muestra antes de ejecutarla:
+
+- **Falla** si habla de la persona en tercera («no dijo hora», «el usuario»), si
+  nombra un campo o una tool (`scheduled_at`, `task.create_task`) o si el texto de
+  antes de la tool es una nota de trabajo: la cuenta de la fecha («pasado mañana es
+  viernes 27») o la regla del valor por defecto («sin hora: va a las 09:00»).
+- **Va a revisar** la jerga de configuración («por defecto») y una respuesta vacía.
+- **Aprueba** lo demás. Un texto corto antes de la tool («Dale, lo anoto») queda
+  marcado como `texto_antes_de_la_tool`, y una pregunta sin tool, como `pregunto`.
 
 ## Cómo se lee el resultado
 
