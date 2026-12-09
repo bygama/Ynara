@@ -13,7 +13,15 @@ type Props = {
   /** ms — 0 desactiva el auto-dismiss. */
   duration?: number;
   className?: string;
+  /**
+   * Una acción dentro del aviso («Deshacer», skill ynara-interfaz §3). Su
+   * botón lleva `data-toast-action`, para que quien lo muestra le pase el foco.
+   */
+  action?: { label: string; onClick: () => void };
 };
+
+/** El atributo del botón de la acción del aviso. */
+export const TOAST_ACTION_ATTRIBUTE = "data-toast-action";
 
 const VARIANTS: Record<Variant, string> = {
   info: "bg-[var(--color-ink)] text-[var(--color-on-ink)]",
@@ -32,6 +40,7 @@ export function Toast({
   variant = "info",
   duration = 3000,
   className,
+  action,
 }: Props) {
   // `leaving` es el único estado pintado: marca que corre la animación de salida.
   // `rendered` NO se copia a estado; se deriva en render como `visible || leaving`
@@ -97,10 +106,21 @@ export function Toast({
           "rounded-[var(--radius-md)] px-5 py-3 shadow-lifted",
           leaving ? "anim-toast-out" : "anim-toast-in",
           VARIANTS[variant],
+          action && "flex items-center gap-4 py-0 pr-2",
           className,
         )}
       >
-        <p className="text-body">{message}</p>
+        <p className={cn("text-body", action && "py-3")}>{message}</p>
+        {action ? (
+          <button
+            type="button"
+            {...{ [TOAST_ACTION_ATTRIBUTE]: "" }}
+            onClick={action.onClick}
+            className="min-h-11 shrink-0 touch-manipulation rounded-[var(--radius-sm)] px-3 text-button underline underline-offset-4 transition-[scale] duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] active:scale-[0.96]"
+          >
+            {action.label}
+          </button>
+        ) : null}
       </div>
     </div>
   );
