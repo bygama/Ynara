@@ -362,6 +362,53 @@ async def test_crisis_turn_also_replaces(db_session: AsyncSession) -> None:
 
 @pytest.mark.integration
 @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_an_auto_crisis_rewrite_stays_in_the_session(
+    db_session: AsyncSession, endpoint: str, stopped: bool
+) -> None:
+    """Reemplazar en «Automático» con un texto de crisis lo hace ahí mismo, sin otra sesión.
+
+    Sin reemplazo, una crisis en ``auto`` abre una sesión de Bienestar (ADR-035 D3); con
+    ``drop_last_turns`` (editar ``q2``) o ``replace_stopped`` (mandar de nuevo la
+    pregunta de crisis detenida, que quedó guardada), abrirla dejaría el intercambio
+    viejo en la sesión y el reemplazo no tocaría nada.
+    """
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 2)
+        crisis = "no doy más, quiero matarme"
+        replace: dict[str, object] = {"drop_last_turns": 1}
+        if stopped:
+            saved = await _post(
+                db_session,
+                FakeLlmClient(models=frozenset({"conversacional"})),
+                "/v1/chat",
+                user.id,
+                {"text": crisis, "mode": "vida", "session_id": str(sid)},
+            )
+            assert saved.status_code == 200
+            replace = {"replace_stopped": True}
+        llm = FakeLlmClient(models=frozenset({"conversacional"}))
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": crisis, "mode": "auto", "session_id": str(sid), **replace},
+        )
+
+        assert resp.status_code == 200
+        assert _model_calls(llm) == []
+        kept = ["q1", "r1", "q2", "r2"] if stopped else ["q1", "r1"]
+        assert await _contents(db_session, user.id, sid) == [*kept, crisis, CRISIS_RESPONSE]
+        assert await _session_count(db_session, user.id) == 1
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
 async def test_never_touches_someone_elses_session(db_session: AsyncSession, endpoint: str) -> None:
     owner = await _seed_user(db_session)
     other = await _seed_user(db_session)

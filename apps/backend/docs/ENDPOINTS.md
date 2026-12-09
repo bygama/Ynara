@@ -311,7 +311,9 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   - Request: `{ text: string (1..4000 chars), mode: Mode | "auto", session_id?: UUID, drop_last_turns?: int (0..50, default 0), replace_stopped?: bool (default false) }`. Un `text` vacío o de más de 4000 caracteres → 422.
   - `mode: "auto"` ([ADR-035](../../../docs/architecture/adrs/ADR-035-modo-automatico-por-pedido.md)):
     el backend elige el modo del mensaje. Primero `detect_crisis`: con señal, Bienestar
-    sin llamar al modelo, con el clasificador prendido o apagado. Si no y con
+    sin llamar al modelo, con el clasificador prendido o apagado (salvo un reemplazo con
+    `session_id`, `drop_last_turns` o `replace_stopped`: el protocolo se escribe en esa
+    sesión, en su modo, y reemplaza ahí). Si no y con
     `MODE_CLASSIFIER_ENABLED` apagado (D7; el default es prendido), no se clasifica: responde el modo
     de la sesión del `session_id` o, sin sesión, `vida`. Prendido, una llamada corta al alias `conversacional`
     (`app/llm/mode_classifier.py`: sin razonamiento, 16 tokens, tope de 3 s) con el
