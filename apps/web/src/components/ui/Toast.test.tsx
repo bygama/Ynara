@@ -79,4 +79,26 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it("mientras sale, la acción queda deshabilitada y no se dispara", () => {
+    const onClick = vi.fn();
+    const action = { label: "Deshacer", onClick };
+    const { rerender } = render(
+      <Toast message="Tarea borrada." visible onDismiss={() => {}} duration={0} action={action} />,
+    );
+    rerender(
+      <Toast
+        message="Tarea borrada."
+        visible={false}
+        onDismiss={() => {}}
+        duration={0}
+        action={action}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Deshacer" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
 });
