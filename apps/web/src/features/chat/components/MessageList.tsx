@@ -148,10 +148,23 @@ export function MessageList({
   // pero el store no hace eso. `text?.length` es defensivo ante un text ausente.
   const last = messages.at(-1);
   const growthKey = `${messages.length}:${last?.id ?? ""}:${last?.text?.length ?? 0}`;
+
+  const streamingFromStore = messages.some((m) => m.status === "streaming");
+  // Combinamos el flag externo (hook) con el interno (store) para mayor robustez.
+  const streaming = isStreaming || streamingFromStore;
+  // La pregunta del turno en vuelo (enviándose o respondiéndose), o `null`.
+  // Cuando sale una (enviar, reintentar, repetir, editar), el hilo baja y se
+  // vuelve a pegar aunque la persona estuviera arriba: su pregunta y la
+  // respuesta quedan a la vista.
+  const inflight =
+    streaming || messages.some((m) => m.status === "sending")
+      ? (messages.findLast((m) => m.role === "user")?.id ?? null)
+      : null;
   const { showJumpButton, jumpToBottom } = useChatAutoScroll(
     scrollerRef,
     growthKey,
     messages.length > 0,
+    inflight,
   );
 
   // La última respuesta de Ynara: su pie se ve siempre; el de las viejas, callado.
@@ -171,9 +184,6 @@ export function MessageList({
     previousMode = m.mode;
   }
 
-  const streamingFromStore = messages.some((m) => m.status === "streaming");
-  // Combinamos el flag externo (hook) con el interno (store) para mayor robustez.
-  const streaming = isStreaming || streamingFromStore;
   // Repetir, seguir y editar mandan un turno: esperan a que no haya otro en
   // curso ni una toma de voz, y dicen por qué.
   const blockedReason = streaming
@@ -260,10 +270,6 @@ export function MessageList({
   // anuncia si termina en error. Un fallo viejo que queda último (al descartar
   // lo que vino después) no se vuelve a decir, ni una pregunta detenida (la
   // detuvo la persona) o un reemplazo rechazado (vuelve el hilo).
-  const inflight =
-    streaming || messages.some((m) => m.status === "sending")
-      ? (messages.findLast((m) => m.role === "user")?.id ?? null)
-      : null;
   if (inflight !== null && inflight !== next.watchId) {
     next = { ...next, watchId: inflight };
   } else if (inflight === null && next.watchId !== null) {

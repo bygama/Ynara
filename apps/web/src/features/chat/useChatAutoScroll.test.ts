@@ -217,3 +217,68 @@ describe("useChatAutoScroll — el hilo se achica", () => {
     expect(result.current.showJumpButton).toBe(false);
   });
 });
+
+describe("useChatAutoScroll — al mandar", () => {
+  function scrolledUp(el: HTMLElement) {
+    const onScroll = (el.addEventListener as Mock).mock.calls.find(
+      ([type]) => type === "scroll",
+    )?.[1] as () => void;
+    Object.assign(el, { scrollTop: 200 });
+    act(() => onScroll());
+    (el.scrollTo as Mock).mockClear();
+  }
+
+  beforeEach(() => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+  });
+
+  it("con la persona arriba, un envío nuevo baja al fondo y vuelve a pegar", () => {
+    const el = fakeScroller({ scrollHeight: 2000, scrollTop: 1900, clientHeight: 100 });
+    const { result, rerender } = renderHook(
+      ({ growth, pin }: { growth: string; pin: string | null }) =>
+        useChatAutoScroll({ current: el }, growth, true, pin),
+      { initialProps: { growth: "g1", pin: null as string | null } },
+    );
+    scrolledUp(el);
+    expect(result.current.showJumpButton).toBe(true);
+
+    // Manda: la pregunta nueva entra en vuelo. El hilo baja y no queda el botón.
+    Object.assign(el, { scrollHeight: 2200 });
+    rerender({ growth: "g2", pin: "u2" });
+    expect((el.scrollTo as Mock).mock.lastCall?.[0]).toMatchObject({ top: 2200 });
+    expect(result.current.showJumpButton).toBe(false);
+
+    // La respuesta crece: sigue pegada.
+    Object.assign(el, { scrollHeight: 2400 });
+    rerender({ growth: "g3", pin: "u2" });
+    expect((el.scrollTo as Mock).mock.lastCall?.[0]).toMatchObject({ top: 2400 });
+  });
+
+  it("un reintento (la misma pregunta vuelve a salir, sin crecer) también baja", () => {
+    const el = fakeScroller({ scrollHeight: 2000, scrollTop: 1900, clientHeight: 100 });
+    const { rerender } = renderHook(
+      ({ pin }: { pin: string | null }) => useChatAutoScroll({ current: el }, "igual", true, pin),
+      { initialProps: { pin: null as string | null } },
+    );
+    scrolledUp(el);
+
+    rerender({ pin: "u1" });
+    expect((el.scrollTo as Mock).mock.lastCall?.[0]).toMatchObject({ top: 2000 });
+  });
+
+  it("con el mismo turno en vuelo, subir se respeta", () => {
+    const el = fakeScroller({ scrollHeight: 2000, scrollTop: 1900, clientHeight: 100 });
+    const { rerender } = renderHook(
+      ({ growth }: { growth: string }) => useChatAutoScroll({ current: el }, growth, true, "a1"),
+      { initialProps: { growth: "g1" } },
+    );
+    scrolledUp(el);
+
+    Object.assign(el, { scrollHeight: 2100 });
+    rerender({ growth: "g2" });
+    expect(el.scrollTo).not.toHaveBeenCalled();
+  });
+});

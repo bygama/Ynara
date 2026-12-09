@@ -72,11 +72,16 @@ export type UseChatAutoScroll = {
  * `growthKey` cambia cuando el contenido crece; dispara la re-evaluación del pin.
  * `mounted` dice si el scroller está en el DOM: una conversación que arranca
  * vacía lo monta con el primer mensaje, y los listeners se enganchan recién ahí.
+ * `pinKey` es el id del turno en vuelo (o `null`): cuando sale uno nuevo (un
+ * envío, un reintento, repetir o editar), el hilo baja al fondo y se vuelve a
+ * pegar aunque la persona estuviera arriba, así ve su pregunta y la respuesta.
+ * Mientras ese turno sigue en vuelo, subir se respeta.
  */
 export function useChatAutoScroll(
   scrollerRef: RefObject<HTMLElement | null>,
   growthKey: unknown,
   mounted = true,
+  pinKey: string | null = null,
 ): UseChatAutoScroll {
   const reduced = useReducedMotion();
   // ¿El usuario sigue "pegado al fondo"? Arranca en true a propósito: una
@@ -86,6 +91,8 @@ export function useChatAutoScroll(
   // la posición real y nunca arrastra contra un scroll-up reciente.
   const stuckRef = useRef(true);
   const [showJumpButton, setShowJumpButton] = useState(false);
+  // El último turno en vuelo que ya re-pegó el hilo.
+  const pinnedForRef = useRef(pinKey);
 
   const jumpToBottom = useCallback(() => {
     const el = scrollerRef.current;
@@ -147,7 +154,8 @@ export function useChatAutoScroll(
   // `useLayoutEffect` (no `useEffect`): corre ANTES del paint, así el token
   // nuevo no se ve un frame en la posición vieja antes de bajar (sin jitter).
   //
-  // Deps = `[growthKey]` a propósito. Acá los dos linters PIDEN cosas opuestas
+  // Deps = `[growthKey, pinKey]` a propósito (`pinKey`: un reintento vuelve a
+  // mandar sin que el contenido crezca). Acá los dos linters PIDEN cosas opuestas
   // y no se pueden satisfacer a la vez:
   //  - biome (`useExhaustiveDependencies`) considera que `growthKey` (un valor
   //    `unknown` de scope externo cuya mutación no re-renderiza) no es una dep
@@ -165,6 +173,11 @@ export function useChatAutoScroll(
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
+    // Salió un turno nuevo: se vuelve a pegar, esté donde esté la persona.
+    if (pinKey !== pinnedForRef.current) {
+      pinnedForRef.current = pinKey;
+      if (pinKey !== null) stuckRef.current = true;
+    }
     // El hilo también se achica (repetir o editar descartan lo que venía
     // después): si con eso el fondo quedó a la vista, se vuelve a pegar, y el
     // botón no queda flotando sobre una conversación que ya no scrollea.
@@ -179,7 +192,7 @@ export function useChatAutoScroll(
     }
     paintFade(el);
     // react-doctor-disable-next-line react-doctor/exhaustive-deps
-  }, [growthKey]);
+  }, [growthKey, pinKey]);
 
   return { showJumpButton, jumpToBottom };
 }
