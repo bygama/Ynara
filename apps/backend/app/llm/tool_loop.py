@@ -17,10 +17,11 @@ Streaming real (#598): con ``events`` (``/v1/chat/stream``), cada llamada al mod
 por ``stream`` (``stream_completion``) y el texto sale a medida que llega, en todas las
 vueltas: no se sabe de antemano cual es la que responde con texto. Una vuelta con tools
 corre igual que sin streaming una vez cerrado su stream, y cada tool emite un ``step``
-al arrancar y al terminar. El texto que el modelo escribe antes de llamar una tool
-(«Dale, lo agendo») ya se mostro: el texto final del turno es la union de los tramos
-mostrados (``SEGMENT_SEPARATOR``), asi lo que se guarda es lo que la persona leyo. Sin
-``events`` (``/v1/chat``), nada cambia: el texto final es el de la ultima vuelta.
+al arrancar y al terminar. El texto que el modelo escribe antes de llamar una tool, si
+escribe alguno (los prompts de Productividad y Memoria le piden que no, #665 y #669), ya
+se mostro: el texto final del turno es la union de los tramos mostrados
+(``SEGMENT_SEPARATOR``), asi lo que se guarda es lo que la persona leyo. Sin ``events``
+(``/v1/chat``), nada cambia: el texto final es el de la ultima vuelta.
 """
 
 from __future__ import annotations

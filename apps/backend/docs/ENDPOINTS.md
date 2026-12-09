@@ -381,8 +381,8 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     `{ session_id, actions, finish_reason, mode }` (`mode` como en `/v1/chat`). `error` `{ code, message }` (neutro,
     `code="stream_error"`) cierra el stream si el turno falla después del primer evento.
   - `token`: el texto a medida que el modelo lo escribe, en todas las vueltas del tool
-    loop. El texto que el modelo escribe antes de llamar una tool («Dale, lo agendo»)
-    también sale, separado del de la vuelta siguiente por `\n\n`. `''.join` de los
+    loop. El texto que el modelo escribe antes de llamar una tool, si escribe alguno (los
+    prompts de Productividad y Memoria le piden que no), también sale, separado del de la vuelta siguiente por `\n\n`. `''.join` de los
     `token` es el texto que se guarda como turno del modelo (salvo el parcial de un
     rechazo del proveedor, `content_filter`, que ya se mostró pero no se guarda).
   - `step`: una tool del registry que arranca (`running`) y termina (`done`, o `error` si
