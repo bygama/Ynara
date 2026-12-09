@@ -311,11 +311,9 @@ export function MessageList({
         // márgenes, en escritorio); la columna de 560 px va adentro. `pt-10`:
         // el primer mensaje cae a la misma altura que la línea del chat vacío.
         //
-        // El borde de abajo se funde en 24 px solo cuando hay contenido
-        // debajo: una máscara (no un degradado pintado, que no calzaría con el
-        // fondo vivo) cuyo final sigue a `--thread-under`, que escribe el
-        // scroll (`useChatAutoScroll`).
-        className="flex-1 overflow-y-auto px-4 pt-10 pb-4 [mask-image:linear-gradient(to_bottom,black_calc(100%-var(--spacing)*6),rgb(0_0_0/calc(1-var(--thread-under,0))))]"
+        // El borde de abajo se funde solo cuando hay contenido debajo
+        // (`thread-fade` en globals.css, que sigue a `--thread-under`).
+        className="thread-fade flex-1 overflow-y-auto px-4 pt-10 pb-4"
         aria-busy={streaming}
         data-lenis-prevent
         data-thread=""
