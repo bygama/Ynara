@@ -82,6 +82,18 @@ describe("useTurnPace", () => {
     expect(result.current.shown).toBe(answer.length);
   });
 
+  it("tras un rechazo, el acuse que ya estaba a la vista no vuelve a entrar", () => {
+    const shownText = "No puedo con eso.\n\nListo, hecho.";
+    const { result, rerender } = renderHook(({ text }) => useTurnPace(text, false), {
+      initialProps: { text: "" },
+    });
+    rerender({ text: shownText });
+    advance(TURN_PACE.maxBehind * 1000 + 300);
+    // El store cambia lo mostrado por lo guardado: solo el acuse.
+    rerender({ text: "Listo, hecho." });
+    expect(result.current).toEqual({ shown: 13, settled: 13 });
+  });
+
   it("flush (cancelada o error) muestra todo de una", () => {
     const { result, rerender } = renderHook(({ text, flush }) => useTurnPace(text, flush), {
       initialProps: { text: "", flush: false },
