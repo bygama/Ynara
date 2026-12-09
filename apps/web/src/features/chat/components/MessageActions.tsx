@@ -214,8 +214,19 @@ const UNDO_LABEL: Record<UndoState, string> = {
   failed: "Reintentar",
 };
 
+/** Lo que oye el lector de pantalla cuando el borrado responde. */
+const UNDO_HEARD: Record<UndoState, string> = {
+  idle: "",
+  undone: "Deshecho.",
+  gone: "Ya no existe.",
+  failed: "No se pudo deshacer.",
+};
+
 function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) {
   const [undo, setUndo] = useState<UndoState>("idle");
+  // Lo que dice la región viva: recién con la respuesta del borrado, así el
+  // lector no oye un «Deshecho.» optimista que después se desdice.
+  const [heard, setHeard] = useState("");
   // Sin `useQueryClient`: fuera de un provider (un test de la fila) no hay
   // caché que refrescar, y eso no es un error.
   const queryClient = useContext(QueryClientContext);
@@ -224,18 +235,20 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
 
   const onUndo = async () => {
     if (undoPath === null) return;
-    // Optimista: la fila dice «Deshecho» al tocar, y vuelve si el borrado falla.
+    // Optimista a la vista: la fila dice «Deshecho» al tocar, y cambia si el
+    // borrado falla o ya no estaba.
     setUndo("undone");
+    setHeard("");
+    let settled: UndoState = "undone";
     try {
       await api.delete<void>(undoPath);
     } catch (error) {
       // Ya no estaba: se dice eso, no que se deshizo.
-      if (!(error instanceof ApiError && error.status === 404)) {
-        setUndo("failed");
-        return;
-      }
-      setUndo("gone");
+      settled = error instanceof ApiError && error.status === 404 ? "gone" : "failed";
     }
+    setUndo(settled);
+    setHeard(UNDO_HEARD[settled]);
+    if (settled === "failed") return;
     if (undoPath.startsWith("/v1/events/"))
       void queryClient?.invalidateQueries({ queryKey: qk.agenda.all() });
   };
@@ -263,9 +276,12 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
         {said.text}
       </span>
       {undoPath !== null ? (
-        // La región viva dice el resultado; el botón queda en su lugar, así
-        // nada de la fila se corre.
-        <span aria-live="polite" className="-mr-2 inline-flex shrink-0">
+        // La región viva dice el resultado cuando llega; el botón queda en su
+        // lugar, así nada de la fila se corre.
+        <span className="-mr-2 inline-flex shrink-0">
+          <output aria-live="polite" className="sr-only">
+            {heard}
+          </output>
           {/* Un solo botón que cambia de texto: el foco se queda donde estaba. */}
           <button
             type="button"

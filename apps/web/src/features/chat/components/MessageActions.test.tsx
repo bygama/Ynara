@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { configureApi } from "@ynara/core/api";
 import type { Action } from "@ynara/shared-schemas";
@@ -353,7 +353,8 @@ describe("MessageActions — deshacer", () => {
     const retry = await screen.findByRole("button", { name: "No se pudo deshacer. Reintentar" });
     fetchImpl.mockImplementation(async () => new Response(null, { status: 204 }));
     await user.click(retry);
-    expect(await screen.findByText("Deshecho.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Deshecho." })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Deshecho."));
   });
 
   it("si ya no existe (404), lo dice sin afirmar que se deshizo", async () => {
@@ -368,6 +369,30 @@ describe("MessageActions — deshacer", () => {
     expect(gone).toHaveAttribute("aria-disabled", "true");
     expect(gone).toHaveFocus();
     expect(screen.queryByText("Deshecho.")).toBeNull();
+  });
+
+  it("el lector oye el resultado recién cuando responde el borrado, no al tocar", async () => {
+    let answer: (response: Response) => void = () => {};
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    configureApi({ baseUrl: "http://api.test", getToken: () => null, fetchImpl });
+    render(
+      <MessageActions
+        actions={[action("calendar.create_event", { title: "Café" }, { id: "e1", created: true })]}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Deshacer" }));
+    // A la vista ya dice «Deshecho.» (optimista); la región viva todavía calla.
+    expect(screen.getByRole("button", { name: "Deshecho." })).toBeInTheDocument();
+    const live = screen.getByRole("status");
+    expect(live).toBeEmptyDOMElement();
+
+    answer(new Response(null, { status: 404 }));
+    await waitFor(() => expect(live).toHaveTextContent("Ya no existe."));
   });
 
   it("una acción fallida no ofrece deshacer", () => {
