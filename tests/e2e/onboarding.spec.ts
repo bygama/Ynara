@@ -64,7 +64,9 @@ async function completeOnboarding(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: STEP_TITLES.a11y })).toBeVisible();
   await page.getByRole("button", { name: "Listo" }).click();
 
-  // --- Outro → /hoy?welcome=true ---
+  // --- Outro → /hoy?welcome=true --- el outro tiene que verse: si el layout
+  // de /onboarding lo desmonta, igual se llega a /hoy pero sin bienvenida (#180).
+  await expect(page.getByText("Listo, te estoy esperando.")).toBeVisible();
   await page.waitForURL(/\/hoy/, { timeout: 20_000 });
 }
 
@@ -73,6 +75,8 @@ test.describe("Onboarding", () => {
     await completeOnboarding(page);
 
     await expect(page).toHaveURL(/\/hoy/);
+    // El toast de bienvenida solo sale si el outro navegó a `/hoy?welcome=true`.
+    await expect(page.getByText("Listo, ya podés arrancar.")).toBeVisible();
     // El home saluda con el nombre cargado durante el onboarding. Por el título:
     // el nombre también aparece en otros lugares de la pantalla.
     await expect(page.getByRole("heading", { name: /Mateo/ })).toBeVisible();
