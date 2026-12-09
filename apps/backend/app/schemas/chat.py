@@ -23,10 +23,10 @@ Nota de strict mode + el body de FastAPI (M9):
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from app.enums import Mode
 from app.schemas.base import YnaraBaseModel
@@ -48,6 +48,16 @@ AUTO_MODE: Final = "auto"
 # reescribir en un pedido. Espejo de ``DROP_LAST_TURNS_MAX`` en
 # ``packages/shared-schemas/src/chat.ts``.
 DROP_LAST_TURNS_MAX = 50
+
+# Lo que pide un botón del chat para esta respuesta (#633): «Repetir» más corta o más
+# detallada y «Seguir» después de detener. El texto que ve el modelo lo arma el servidor
+# (``app/llm/prompts/instructions.py``). Espejo de ``ChatInstructionSchema`` en
+# ``packages/shared-schemas/src/chat.ts``.
+ChatInstruction = Literal["shorter", "longer", "continue"]
+
+# Tope de ``continue_after``: las últimas palabras que la persona leyó de la respuesta
+# detenida. Espejo de ``CONTINUE_AFTER_MAX_LENGTH`` en ``packages/shared-schemas/src/chat.ts``.
+CONTINUE_AFTER_MAX_LENGTH = 200
 
 
 class ChatHttpRequest(YnaraBaseModel):
@@ -85,11 +95,31 @@ class ChatHttpRequest(YnaraBaseModel):
     # intercambio de la sesión solo si su pregunta es exactamente ``text``; si no, no
     # borra nada. No va junto con ``drop_last_turns``.
     replace_stopped: bool = False
+    # La instrucción de un botón (#633), aparte de ``text``: el modelo la ve en el contexto
+    # del turno actual y no se guarda como palabras de la persona. ``continue_after`` (las
+    # últimas palabras que leyó de la respuesta detenida) va solo, y siempre, con
+    # ``"continue"``.
+    instruction: ChatInstruction | None = None
+    continue_after: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, min_length=1, max_length=CONTINUE_AFTER_MAX_LENGTH
+            ),
+        ]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def _one_way_to_replace(self) -> ChatHttpRequest:
         if self.replace_stopped and self.drop_last_turns > 0:
             raise ValueError("replace_stopped y drop_last_turns no van juntos")
+        return self
+
+    @model_validator(mode="after")
+    def _anchor_only_to_continue(self) -> ChatHttpRequest:
+        if (self.instruction == "continue") != (self.continue_after is not None):
+            raise ValueError('continue_after va solo, y siempre, con instruction "continue"')
         return self
 
     @property

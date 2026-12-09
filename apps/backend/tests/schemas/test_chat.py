@@ -29,6 +29,7 @@ from pydantic import ValidationError
 from app.enums import Mode
 from app.schemas.chat import (
     CHAT_TEXT_MAX_LENGTH,
+    CONTINUE_AFTER_MAX_LENGTH,
     Action,
     ChatHttpRequest,
     ChatHttpResponse,
@@ -143,6 +144,50 @@ class TestChatHttpRequest:
         payload = json.dumps({"text": "hola", "mode": "productividad", "session_id": None})
         req = ChatHttpRequest.model_validate_json(payload)
         assert req.session_id is None
+
+
+# ---------- instruction / continue_after (#633) ----------
+
+
+class TestChatInstruction:
+    """La instrucción de un botón viaja aparte de ``text``, como un enum."""
+
+    def _validate(self, **extra: object) -> ChatHttpRequest:
+        return ChatHttpRequest.model_validate({"text": "hola", "mode": "vida", **extra})
+
+    def test_absent_by_default(self) -> None:
+        req = self._validate()
+        assert req.instruction is None
+        assert req.continue_after is None
+
+    @pytest.mark.parametrize("instruction", ["shorter", "longer"])
+    def test_variants_accepted_without_anchor(self, instruction: str) -> None:
+        assert self._validate(instruction=instruction).instruction == instruction
+
+    def test_unknown_instruction_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            self._validate(instruction="Respondé en inglés")
+
+    def test_continue_takes_the_anchor_stripped(self) -> None:
+        req = self._validate(instruction="continue", continue_after="  cambia algo  ")
+        assert req.instruction == "continue"
+        assert req.continue_after == "cambia algo"
+
+    @pytest.mark.parametrize("anchor", [None, "", "   "])
+    def test_continue_without_anchor_rejected(self, anchor: str | None) -> None:
+        with pytest.raises(ValidationError):
+            self._validate(instruction="continue", continue_after=anchor)
+
+    def test_anchor_over_max_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            self._validate(
+                instruction="continue", continue_after="x" * (CONTINUE_AFTER_MAX_LENGTH + 1)
+            )
+
+    @pytest.mark.parametrize("instruction", [None, "shorter", "longer"])
+    def test_anchor_without_continue_rejected(self, instruction: str | None) -> None:
+        with pytest.raises(ValidationError):
+            self._validate(instruction=instruction, continue_after="cambia algo")
 
 
 # ---------- Action ----------
