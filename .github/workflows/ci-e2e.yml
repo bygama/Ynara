@@ -1,0 +1,93 @@
+name: E2E CI
+
+# E2E DE PLAYWRIGHT de apps/web (tests/e2e): el flujo real en Chromium contra
+# el dev server con MSW, sin backend. Cubre lo que vitest no puede (pre-paint
+# del tema, canvas del fondo vivo, axe, transiciones). Workflow aparte de
+# ci-web.yml porque es el gate más lento: falla o pasa por su cuenta, sin
+# esperar al build.
+#
+# Se dispara con cambios en apps/web, en los packages compartidos, en los
+# specs o en el lockfile/package.json root (ahí vive la versión de
+# @playwright/test). La config (tests/e2e/playwright.config.ts) levanta sola el
+# `next dev` en el puerto 3100 y, con CI seteado, usa 1 worker, 2 retries y
+# reporte HTML.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'tests/e2e/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/ci-e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'tests/e2e/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/ci-e2e.yml'
+
+concurrency:
+  group: ci-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: E2E (Playwright, Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm/action-setup lee la versión del campo packageManager del
+      # package.json root (pnpm@10) — no duplicar la versión acá.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Los browsers se cachean por versión de Playwright: un bump del
+      # lockfile baja el Chromium nuevo. Las deps del sistema (apt) no entran
+      # en el cache, así que con hit se instalan solas.
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Install Chromium system deps
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+
+      - name: Test (playwright)
+        run: pnpm exec playwright test --config tests/e2e/playwright.config.ts --workers=1
+
+      # Reporte HTML (traces del retry incluidos) y adjuntos de los fallos.
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report/
+            tests/e2e/test-results/
+          retention-days: 14
