@@ -81,7 +81,7 @@ from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
-from app.llm.tool_loop import _ACTIONS_DONE_TEXT
+from app.llm.tool_loop import effects_ack_text
 from app.llm.turn_events import TurnEvents
 from app.llm.usage import MeteredClient, UsageTally
 from app.memory.conversation_turns import ConversationTurnStore
@@ -497,11 +497,13 @@ class ChatService:
             and lasting_actions(compact_actions(resp.actions) or ())
         ):
             # Sin texto pero con un efecto que queda (#650): el efecto se commitea igual,
-            # así que el turno se guarda con su registro y el acuse del tool loop, que la
-            # persona también ve (en el stream sale como un tramo más).
-            resp = resp.model_copy(update={"text": _ACTIONS_DONE_TEXT})
+            # así que el turno se guarda con su registro y el acuse del tool loop (el
+            # neutro si lo cortó un tope), que la persona también ve (en el stream sale
+            # como un tramo más).
+            ack = effects_ack_text(resp.finish_reason)
+            resp = resp.model_copy(update={"text": ack})
             if events is not None:
-                await events.text_block(_ACTIONS_DONE_TEXT)
+                await events.text_block(ack)
         if resp.finish_reason == "degraded":
             # Turno degradado: descartar las escrituras de tools flusheadas dentro del
             # savepoint (evita el evento/tarea fantasma sin turno que lo confirme).
