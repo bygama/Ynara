@@ -34,6 +34,11 @@ function okResponse(chunks: string[]): Response {
   } as unknown as Response;
 }
 
+/** El 404 de una sesión del chat que no existe (o es ajena). */
+const SESSION_NOT_FOUND = {
+  detail: { code: "session_not_found", message: "sesion no encontrada" },
+};
+
 /** Stub de un Response no-ok con un body JSON de error. */
 function errorResponse(status: number, body: unknown): Response {
   return {
@@ -343,7 +348,7 @@ describe("useChatStream", () => {
     // La conversación adoptó la sesión de un turno detenido que después se revirtió.
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(errorResponse(404, { detail: "sesion no encontrada" }))
+      .mockResolvedValueOnce(errorResponse(404, SESSION_NOT_FOUND))
       .mockResolvedValueOnce(
         okResponse([
           'event: token\ndata: {"delta":"Hola"}\n\n',
@@ -371,8 +376,25 @@ describe("useChatStream", () => {
     expect(useBackendSessionStore.getState().getBackendSessionId(sessionId)).toBe("b-nueva");
   });
 
+  it("un 404 de otra cosa (un proxy en un deploy) no olvida la sesión ni reintenta", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(errorResponse(404, { detail: "Not Found" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionId, userMessageId } = setupSession();
+    useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-1");
+    const { result } = renderHook(() => useChatStream(sessionId));
+    await act(async () => {
+      await result.current.send({ text: "hola", mode: "vida", session_id: "b-1" }, userMessageId);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useBackendSessionStore.getState().getBackendSessionId(sessionId)).toBe("b-1");
+    const user = useChatStore.getState().messages[sessionId]?.find((m) => m.id === userMessageId);
+    expect(user?.status).toBe("error");
+  });
+
   it("un 404 sin sesión en el pedido, o el segundo 404, no se reintenta", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(errorResponse(404, { detail: "no" }));
+    const fetchMock = vi.fn().mockResolvedValue(errorResponse(404, SESSION_NOT_FOUND));
     vi.stubGlobal("fetch", fetchMock);
 
     const { sessionId, userMessageId } = setupSession();
