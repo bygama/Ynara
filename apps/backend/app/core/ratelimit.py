@@ -81,7 +81,7 @@ _SESSIONS_COUNTER_PREFIX = "sessions:ratelimit:read:"
 # que el bucket de sessions.
 _EVENTS_COUNTER_PREFIX = "events:ratelimit:crud:"
 # Bucket de /v1/tasks (dominio TAREAS, Fase D1), por user_id. UN solo prefijo
-# compartido por las 2 rutas (list/patch): un techo único por usuario cierra el gap
+# compartido por list/patch/delete: un techo único por usuario cierra el gap
 # de abuso del CRUD de tareas. Mismo criterio que el bucket de events.
 _TASKS_COUNTER_PREFIX = "tasks:ratelimit:crud:"
 # Bucket de /v1/reminders (dominio Recordatorios), por user_id. UN solo prefijo
@@ -539,8 +539,9 @@ async def check_events_rate_limit(store: TokenStore, *, user_id: str) -> bool:
 async def check_tasks_rate_limit(store: TokenStore, *, user_id: str) -> bool:
     """``True`` si la request a ``/v1/tasks`` esta permitida; ``False`` si excede el limite.
 
-    UN solo bucket por ``user_id`` compartido por las 4 rutas del dashboard "Hoy"
-    (``GET``/``PATCH`` ``/v1/tasks`` + ``GET`` ``/v1/suggestions`` + ``GET`` ``/v1/recap``):
+    UN solo bucket por ``user_id`` compartido por las 5 rutas del dashboard "Hoy"
+    (``GET``/``PATCH``/``DELETE`` ``/v1/tasks`` + ``GET`` ``/v1/suggestions`` +
+    ``GET`` ``/v1/recap``):
     el JWT ya autentico al caller, asi que el freno es por usuario (no por IP) y no
     penaliza a varios usuarios tras un NAT compartido. Un techo unico amplio corta el
     scripting abusivo sin molestar el uso interactivo legitimo. Ojo al multiplicador:

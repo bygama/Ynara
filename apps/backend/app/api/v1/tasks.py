@@ -1,5 +1,5 @@
 """CRUD del dominio **TAREAS** (Fase D1, espejo de Agenda/ADR-023): ``GET`` /
-``PATCH`` sobre ``/v1/tasks``.
+``PATCH`` / ``DELETE`` sobre ``/v1/tasks``.
 
 El dashboard "Hoy" de la web ya consume estos endpoints contra mocks
 (``packages/core/src/features/today/api.ts``); acá se vuelven reales. El contrato
@@ -7,17 +7,17 @@ del wire vive en ``packages/shared-schemas/src/today.ts`` y lo espejan los schem
 ``app/schemas/task.py`` ("Pydantic gana, Zod sigue"). El alta de tareas la hace el
 **agente** por detrás de la conversación (``task.create_task``, ver
 ``app/llm/tools/task.py`` + ``app/workflows/agent_pass.py``): por eso el CRUD HTTP
-expone solo lectura + toggle de estado, no un ``POST`` manual (el front no crea
+expone lectura, toggle de estado y borrado, no un ``POST`` manual (el front no crea
 tareas a mano; las extrae el agente).
 
-Las 2 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
-(``CurrentUser``) y todo query filtra por él. El ``PATCH`` commitea.
+Las 3 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
+(``CurrentUser``) y todo query filtra por él. ``PATCH`` y ``DELETE`` commitean.
 
 Decisiones de diseño (mismas que ``events.py`` / ``sessions.py``, NO re-litigar):
 
 (1) Aislamiento sin oráculo. Una tarea inexistente y una tarea de otro usuario dan
-    el MISMO 404 (mismo status + mismo ``detail``) en ``PATCH``; nunca se revela la
-    existencia de una tarea ajena. El ``GET /tasks`` lista SOLO las del user
+    el MISMO 404 (mismo status + mismo ``detail``) en ``PATCH`` y ``DELETE``; nunca se
+    revela la existencia de una tarea ajena. El ``GET /tasks`` lista SOLO las del user
     (``WHERE user_id == current``) y su ``total`` es el conteo del user.
 
 (2) Orden sensato: pending primero (lo que falta hacer), luego por ``scheduled_at``
@@ -26,7 +26,7 @@ Decisiones de diseño (mismas que ``events.py`` / ``sessions.py``, NO re-litigar
 (3) ``status`` arranca ``pending`` en el alta (que la hace el agente, no este router).
     El ``PATCH`` togglea entre ``pending``/``done`` (el front manda el opuesto).
 
-(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 2 rutas comparten
+(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 3 rutas comparten
     UN bucket por ``user_id`` (mismo patrón que ``/v1/events``): el guard 429 corre
     ANTES de cualquier query, así un usuario throttleado no consume conexiones del
     pool. fail-OPEN si Redis cae (``incr_with_ttl`` => 0 => permite). 429 con
@@ -66,7 +66,7 @@ router = APIRouter()
 _LIMIT_DEFAULT = 100
 _LIMIT_MAX = 200
 
-# Detail ÚNICO del 404 del ``PATCH``: ajena e inexistente comparten exactamente este
+# Detail ÚNICO del 404 del ``PATCH`` y el ``DELETE``: ajena e inexistente comparten este
 # mensaje (sin oráculo de existencia ajena).
 _NOT_FOUND_DETAIL = "tarea no encontrada"
 
@@ -90,7 +90,7 @@ async def list_tasks(
       sin tope). FastAPI devuelve 422 fuera de rango. El front no manda estos params
       y recibe el default (backward-compatible: el shape ``items``/``total`` no cambia).
     - Solo lectura: un SELECT (vía store) + un COUNT, sin mutar nada.
-    - Rate-limit (decisión #4): bucket por ``user_id`` compartido con las 2 rutas,
+    - Rate-limit (decisión #4): bucket por ``user_id`` compartido con las 3 rutas,
       ANTES de tocar la DB. fail-open si Redis cae. 429 + ``Retry-After`` al cruzar.
 
     Returns:
@@ -158,3 +158,29 @@ async def patch_task(
     # ``set_status`` devuelve un dict JSON-safe (mismo ``_to_result`` que ``list_tasks``);
     # se re-hidrata con ``strict=False`` por la misma razón (ver ``list_tasks``).
     return TaskOut.model_validate(updated, strict=False)
+
+
+@router.delete("/tasks/{task_id}", status_code=204)
+async def delete_task(
+    task_id: UUID,
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+) -> None:
+    """Borra una tarea del usuario (204, sin body).
+
+    - Si no existe O pertenece a otro usuario -> 404 con el MISMO ``detail`` (sin
+      oráculo de existencia ajena, decisión #1).
+    - Rate-limit (decisión #4): ANTES de tocar la DB. fail-open si Redis cae.
+    - Commitea el borrado y devuelve 204 No Content.
+    """
+    if not await check_tasks_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(get_settings().tasks_window_seconds)
+
+    if not await TaskStore(session, user_id).delete_task(task_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_NOT_FOUND_DETAIL,
+        )
+
+    await session.commit()
