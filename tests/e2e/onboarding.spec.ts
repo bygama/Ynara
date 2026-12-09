@@ -97,6 +97,8 @@ test.describe("Onboarding", () => {
   });
 
   test("no tiene violations críticas de a11y en /onboarding/auth", async ({ page }) => {
+    // Página quieta para axe (ver el test de /hoy).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/onboarding/auth");
     await expect(page.getByRole("heading", { name: STEP_TITLES.auth })).toBeVisible();
 
@@ -105,6 +107,9 @@ test.describe("Onboarding", () => {
   });
 
   test("no tiene violations críticas de a11y en /hoy", async ({ page }) => {
+    // Sin la entrada animada de Hoy: axe tiene que medir el contraste de la página
+    // quieta, no un texto a mitad de su fundido (daba 1.07:1 en plena animación).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await completeOnboarding(page);
     await expect(page).toHaveURL(/\/hoy/);
 
