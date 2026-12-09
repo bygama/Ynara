@@ -31,7 +31,7 @@ from app.enums import TurnRole
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
-from app.llm.schemas import CompletionResult, ToolCall
+from app.llm.schemas import ChatResponse, CompletionResult, ToolCall
 from app.llm.tool_loop import _ACTIONS_DONE_TEXT
 from app.main import app
 from app.models.conversation_turn import ConversationTurn
@@ -329,6 +329,132 @@ async def test_an_echo_only_reply_after_a_tool_still_saves_the_turn(
         ).all()
         assert [r.role for r in rows] == [TurnRole.USER, TurnRole.MODEL]
         assert rows[1].actions[0]["name"] == "calendar.create_event"
+    finally:
+        app.dependency_overrides.clear()
+        await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await db_session.commit()
+
+
+def _route_returning(text_out: str, actions: list[dict[str, object]]):  # type: ignore[no-untyped-def]
+    """Un ``route()`` que devuelve un turno no degradado con ``text_out`` y ``actions``.
+
+    Con ``events`` avisa los ``step`` de las tools, como el tool loop real: así el stream
+    arranca en vivo y el texto del servidor tiene que salir como ``token``.
+    """
+
+    async def fake_route(request, *, events=None, **_kwargs):  # type: ignore[no-untyped-def]
+        if events is not None:
+            for action in actions:
+                await events.step(str(action["name"]), "running")
+                await events.step(str(action["name"]), "done")
+        return ChatResponse(
+            text=text_out,
+            actions=actions,
+            session_id=request.session_id,
+            finish_reason="stop",
+        )
+
+    return fake_route
+
+
+@pytest.mark.parametrize("path", ["/v1/chat", "/v1/chat/stream"])
+async def test_an_empty_reply_with_lasting_actions_still_saves_the_turn(
+    db_session: AsyncSession, path: str
+) -> None:
+    """Un turno no degradado que dejó un efecto pero volvió sin texto (#650).
+
+    El efecto se commitea igual, así que el turno se guarda con su registro y el acuse
+    del servidor; la persona ve ese mismo acuse, en ``/chat`` y en el stream.
+    """
+    user = User()
+    db_session.add(user)
+    await db_session.flush()
+    event_id = str(uuid.uuid4())
+    created = {
+        "id": "tc-1",
+        "name": "calendar.create_event",
+        "arguments": {},
+        "result": {"id": event_id},
+    }
+    client = _client(db_session, FakeLlmClient(models=frozenset({"agente"})))
+    try:
+        with (
+            patch("app.services.chat.route", _route_returning("", [created])),
+            patch("app.services.chat.consolidate_turn") as mock_cons,
+        ):
+            mock_cons.delay = MagicMock()
+            async with client:
+                response = await client.post(
+                    path,
+                    json={"text": "agendame el dentista", "mode": "productividad"},
+                    headers=_bearer(user.id),
+                )
+        assert response.status_code == 200
+        if path == "/v1/chat":
+            body = response.json()
+            shown = body["text"]
+        else:
+            body = _sse_done(response.text)
+            shown = _sse_text(response.text)
+        assert shown == _ACTIONS_DONE_TEXT
+
+        rows = (
+            await db_session.execute(
+                select(ConversationTurn.role, ConversationTurn.actions)
+                .where(ConversationTurn.session_id == uuid.UUID(body["session_id"]))
+                .order_by(ConversationTurn.seq)
+            )
+        ).all()
+        assert [r.role for r in rows] == [TurnRole.USER, TurnRole.MODEL]
+        saved = rows[1].actions[0]
+        assert (saved["name"], saved["id"], saved["effect"]) == (
+            "calendar.create_event",
+            event_id,
+            "created",
+        )
+    finally:
+        app.dependency_overrides.clear()
+        await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await db_session.commit()
+
+
+async def test_an_empty_reply_without_lasting_actions_saves_nothing(
+    db_session: AsyncSession,
+) -> None:
+    """Sin un efecto que dure (la tool falló), un turno sin texto sigue sin guardarse."""
+    user = User()
+    db_session.add(user)
+    await db_session.flush()
+    failed = {
+        "id": "tc-1",
+        "name": "calendar.create_event",
+        "arguments": {},
+        "result": {"error": {"code": "invalid_args", "message": "x"}},
+    }
+    client = _client(db_session, FakeLlmClient(models=frozenset({"agente"})))
+    try:
+        with (
+            patch("app.services.chat.route", _route_returning("", [failed])),
+            patch("app.services.chat.consolidate_turn") as mock_cons,
+        ):
+            mock_cons.delay = MagicMock()
+            async with client:
+                response = await client.post(
+                    "/v1/chat",
+                    json={"text": "agendame el dentista", "mode": "productividad"},
+                    headers=_bearer(user.id),
+                )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["text"] == ""
+        rows = (
+            await db_session.execute(
+                select(ConversationTurn.id).where(
+                    ConversationTurn.session_id == uuid.UUID(body["session_id"])
+                )
+            )
+        ).all()
+        assert rows == []
     finally:
         app.dependency_overrides.clear()
         await db_session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
