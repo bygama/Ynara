@@ -538,4 +538,35 @@ describe("useChatStore — acciones del turno", () => {
     expect(useChatStore.getState().rewindToUserMessage(sid, a1)).toBeNull();
     expect(useChatStore.getState().messages[sid]).toBe(before);
   });
+
+  it("la instrucción de un botón queda en el mensaje, aparte del texto (#633)", () => {
+    const { sid, q2 } = conversation();
+    const shorter = { instruction: "shorter" } as const;
+    const store = useChatStore.getState();
+
+    store.rewindToUserMessage(sid, q2, undefined, shorter);
+    expect(useChatStore.getState().messages[sid]?.at(-1)).toMatchObject({
+      text: "segunda",
+      instruction: shorter,
+    });
+
+    // Repetir sin variante la pierde.
+    store.rewindToUserMessage(sid, q2);
+    expect(useChatStore.getState().messages[sid]?.at(-1)?.instruction).toBeUndefined();
+
+    const resume = { instruction: "continue", continue_after: "cortada" } as const;
+    const id = store.appendUserMessage(sid, "Seguí", resume);
+    expect(useChatStore.getState().messages[sid]?.find((m) => m.id === id)).toMatchObject({
+      text: "Seguí",
+      instruction: resume,
+    });
+
+    // Un reemplazo rechazado vuelve como mensaje nuevo con su instrucción.
+    store.undoRewind(sid, [], "segunda", "session_ended", shorter);
+    expect(useChatStore.getState().messages[sid]?.at(-1)).toMatchObject({
+      text: "segunda",
+      status: "error",
+      instruction: shorter,
+    });
+  });
 });

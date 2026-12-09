@@ -2,6 +2,7 @@ import {
   type Action,
   AUTO_MODE,
   CHAT_STOPPED_CODE,
+  type ChatInstruction,
   type ChatRequestMode,
   type ChatResponse,
   type Mode,
@@ -118,18 +119,24 @@ export type ChatUiMessage = {
    */
   leftScreen?: true;
   /**
-   * Lo que se le mandó al modelo, si no es lo que muestra la burbuja: una
-   * variante de «Repetir» («Más corta») suma una línea de instrucción, y
-   * «Seguir» después de detener manda desde dónde seguir: no son palabras de
-   * la persona. Reintentar manda esto. Se persiste.
+   * La instrucción del botón que mandó la pregunta (una variante de
+   * «Repetir», «Seguir» después de detener): viaja aparte de `text`, que es lo
+   * que dijo la persona. Reintentar la manda de nuevo. Se persiste.
    */
-  requestText?: string;
+  instruction?: ChatTurnInstruction;
   /**
    * Cuándo se creó (`Date.now()`): el hilo marca el cambio de día entre dos
    * mensajes. Los mensajes guardados antes de esto no lo tienen.
    */
   at?: number;
 };
+
+/**
+ * La instrucción de un botón del chat, como viaja en el pedido (#633): el
+ * backend arma lo que lee el modelo y no la guarda como palabras de la persona.
+ * `continue_after`, solo con `"continue"`: las últimas palabras que leyó.
+ */
+export type ChatTurnInstruction = { instruction: ChatInstruction; continue_after?: string };
 
 /**
  * Metadata de una sesión. `mode` es el modo de la sesión del backend que la
@@ -182,10 +189,10 @@ type ChatActions = {
    */
   createSession: (mode: Mode, opts?: { auto?: boolean }) => string;
   /**
-   * Agrega un mensaje del usuario (optimistic, status "sending"). `requestText`:
-   * lo que va al modelo si no es lo que se muestra (ver `ChatUiMessage`).
+   * Agrega un mensaje del usuario (optimistic, status "sending"). `instruction`:
+   * la del botón que lo mandó, si hay (ver `ChatUiMessage`).
    */
-  appendUserMessage: (sessionId: string, text: string, requestText?: string) => string;
+  appendUserMessage: (sessionId: string, text: string, instruction?: ChatTurnInstruction) => string;
   /** Agrega un mensaje del assistant ya completo (no-streaming). */
   appendAssistantMessage: (
     sessionId: string,
@@ -299,30 +306,30 @@ type ChatActions = {
    * Vuelve a preguntar desde un mensaje del usuario: descarta todo lo que vino
    * después, le cambia el texto si se pasa `text` (editar) y lo deja en
    * "sending", listo para `startAssistantStream`. Sirve para «Repetir» (sin
-   * texto: la misma pregunta) y para editar una pregunta. `requestText`: lo que
-   * va al modelo si no es lo que se muestra (una variante de «Repetir»); sin él,
-   * el mensaje pierde el que tenía. Devuelve el texto con que queda a la vista,
-   * o `null` si el mensaje no existe o no es del usuario.
+   * texto: la misma pregunta) y para editar una pregunta. `instruction`: la de
+   * una variante de «Repetir»; sin ella, el mensaje pierde la que tenía.
+   * Devuelve el texto con que queda a la vista, o `null` si el mensaje no
+   * existe o no es del usuario.
    */
   rewindToUserMessage: (
     sessionId: string,
     messageId: string,
     text?: string,
-    requestText?: string,
+    instruction?: ChatTurnInstruction,
   ) => string | null;
   /**
    * Deshace un `rewindToUserMessage` que el backend rechazó (409
    * `session_ended`: la sesión que tenía esos turnos ya cerró): vuelve el hilo
-   * de antes, entero, y deja la pregunta (con su texto, editado o no) al final
-   * como un mensaje fallido con `errorCode`, para que la persona la mande como
-   * mensaje nuevo si quiere.
+   * de antes, entero, y deja la pregunta (con su texto, editado o no, y su
+   * instrucción) al final como un mensaje fallido con `errorCode`, para que la
+   * persona la mande como mensaje nuevo si quiere.
    */
   undoRewind: (
     sessionId: string,
     previous: ChatUiMessage[],
     text: string,
     errorCode: string,
-    requestText?: string,
+    instruction?: ChatTurnInstruction,
   ) => void;
   /**
    * Cambia el modo de los próximos mensajes de la conversación (`requestMode`):
@@ -413,7 +420,7 @@ export function createChatStore(storage: StateStorage) {
           return id;
         },
 
-        appendUserMessage: (sessionId, text, requestText) => {
+        appendUserMessage: (sessionId, text, instruction) => {
           const id = newId();
           set((s) =>
             appendMessage(s, sessionId, {
@@ -421,7 +428,7 @@ export function createChatStore(storage: StateStorage) {
               role: "user",
               text,
               status: "sending",
-              ...(requestText !== undefined ? { requestText } : {}),
+              ...(instruction !== undefined ? { instruction } : {}),
             }),
           );
           return id;
@@ -748,7 +755,7 @@ export function createChatStore(storage: StateStorage) {
             };
           }),
 
-        rewindToUserMessage: (sessionId, messageId, text, requestText) => {
+        rewindToUserMessage: (sessionId, messageId, text, instruction) => {
           let kept: string | null = null;
           set((s) => {
             const list = s.messages[sessionId];
@@ -762,7 +769,7 @@ export function createChatStore(storage: StateStorage) {
               text: kept,
               status: "sending",
               at: Date.now(),
-              ...(requestText !== undefined ? { requestText } : {}),
+              ...(instruction !== undefined ? { instruction } : {}),
             };
             const session = s.sessions[sessionId];
             return {
@@ -782,7 +789,7 @@ export function createChatStore(storage: StateStorage) {
             return { sessions: { ...s.sessions, [sessionId]: { ...session, requestMode: mode } } };
           }),
 
-        undoRewind: (sessionId, previous, text, errorCode, requestText) =>
+        undoRewind: (sessionId, previous, text, errorCode, instruction) =>
           set((s) => {
             if (!s.sessions[sessionId]) return s;
             const failed: ChatUiMessage = {
@@ -792,7 +799,7 @@ export function createChatStore(storage: StateStorage) {
               status: "error",
               errorCode,
               at: Date.now(),
-              ...(requestText !== undefined ? { requestText } : {}),
+              ...(instruction !== undefined ? { instruction } : {}),
             };
             return { messages: { ...s.messages, [sessionId]: [...previous, failed] } };
           }),
