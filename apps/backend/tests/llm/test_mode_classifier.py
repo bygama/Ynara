@@ -14,8 +14,10 @@ from typing import Any
 
 import pytest
 
+from app.core.llm_providers import ThinkingMode
 from app.enums import Mode
 from app.llm.clients.fakes import FakeLlmClient
+from app.llm.clients.providers._anthropic_wire import thinking_fields
 from app.llm.errors import LlmUnavailableError, degraded_response
 from app.llm.mode_classifier import (
     CLASSIFIER_MAX_TOKENS,
@@ -239,3 +241,20 @@ async def test_log_has_enums_and_latency_but_never_the_text_nor_the_mode(
     assert "latency_ms=" in line
     assert "dentista" not in line
     assert "Pérez" not in line
+
+
+def test_agente_off_between_tools_keeps_the_classifier_cap_on_the_wire() -> None:
+    # La premisa de ir por ``agente`` (#618): con su ``off`` documentado
+    # (``between_tools``), el request no pide razonamiento adaptativo y ``max_tokens`` no
+    # sube al piso del alias. Con ``adaptive`` sí subiría: por eso no va por
+    # ``conversacional``.
+    off = ThinkingMode(type="between_tools", effort="medium")
+    fields, beta = thinking_fields(off, max_tokens=CLASSIFIER_MAX_TOKENS, max_tokens_floor=4096)
+
+    assert fields["thinking"] == {"type": "between_tools"}
+    assert fields["max_tokens"] == CLASSIFIER_MAX_TOKENS
+    assert beta is False
+
+    adaptive = ThinkingMode(type="adaptive", effort="low")
+    fields, _ = thinking_fields(adaptive, max_tokens=CLASSIFIER_MAX_TOKENS, max_tokens_floor=2048)
+    assert fields["max_tokens"] == 2048

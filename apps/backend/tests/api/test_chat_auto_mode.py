@@ -190,7 +190,7 @@ async def test_auto_answers_in_the_classified_mode(db_session: AsyncSession, end
         assert cs.mode is Mode.ESTUDIO
 
         classifier_call, turn_call = _model_calls(llm)
-        assert classifier_call["model"] == "conversacional"
+        assert classifier_call["model"] == "agente"
         assert classifier_call["thinking"] is False
         assert classifier_call["tools"] is None
         assert "Modo anterior: ninguno" in classifier_call["messages"][-1].content  # type: ignore[index]
