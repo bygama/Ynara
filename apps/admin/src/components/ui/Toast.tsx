@@ -16,10 +16,10 @@ type Props = {
 };
 
 const VARIANTS: Record<Variant, string> = {
-  info: "bg-[var(--color-ink)] text-[var(--color-on-dark)]",
+  info: "bg-[var(--color-ink)] text-[var(--color-on-ink)]",
   // Azul plano de marca: el gradiente como fill de superficie es anti-patrón (§3.4).
   success: "bg-[var(--color-blue-flat)] text-[var(--color-on-dark)]",
-  error: "bg-[var(--color-error)] text-[var(--color-on-dark)]",
+  error: "bg-[var(--color-error)] text-[var(--color-on-error)]",
 };
 
 /** Duración de la animación de salida (§8.2: 200ms out). Espeja --duration-base. */
