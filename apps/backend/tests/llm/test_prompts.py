@@ -296,6 +296,8 @@ def test_productividad_guards_edits_and_deletes() -> None:
     assert "Nunca inventes un id" in PRODUCTIVIDAD_PROMPT
     assert "más de una coincidencia posible, preguntá cuál" in PRODUCTIVIDAD_PROMPT
     assert "pide confirmed=true" in PRODUCTIVIDAD_PROMPT
+    # Las tareas se borran como los eventos (#658): el prompt no las deja afuera.
+    assert "Borrar un evento o una tarea" in PRODUCTIVIDAD_PROMPT
     assert "confirmation_required, no se borró nada" in PRODUCTIVIDAD_PROMPT
     assert "solo si la tool devolvió éxito" in PRODUCTIVIDAD_PROMPT
 

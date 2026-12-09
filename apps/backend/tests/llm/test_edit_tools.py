@@ -1,7 +1,7 @@
 """Tests de las tools que editan, borran y completan desde el chat.
 
 ``calendar.update_event`` / ``calendar.delete_event`` / ``task.complete_task`` /
-``reminder.update`` / ``reminder.cancel``. Capa fina sobre los stores de
+``task.delete_task`` / ``reminder.update`` / ``reminder.cancel``. Capa fina sobre los stores de
 ``app/services/``: reciben el id que el modelo leyó de ``list_*``.
 
 UNIT (sin DB): stores de mentira en memoria; cubren args, huso y errores.
@@ -30,7 +30,7 @@ from app.llm.tools.reminder import (
     AgentUpdateReminderTool,
     reminder_registry,
 )
-from app.llm.tools.task import AgentCompleteTaskTool, task_registry
+from app.llm.tools.task import AgentCompleteTaskTool, AgentDeleteTaskTool, task_registry
 from app.models.calendar_event import CalendarEvent
 from app.models.reminder import Reminder
 from app.models.task import Task
@@ -38,6 +38,7 @@ from app.models.user import User
 from app.services.calendar import CalendarEventStore
 from app.services.reminders import ReminderStore
 from app.services.tasks import TaskStore
+from app.services.turn_actions import compact_actions
 
 _AR = "America/Argentina/Buenos_Aires"
 _ID = "6f1c2b9e-4b7a-4c1e-9a55-0d6f3c2a1b10"
@@ -90,6 +91,9 @@ class FakeTaskStore:
             return None
         self.statuses[str(task_id)] = status.value
         return self._row(task_id)
+
+    async def delete_task(self, task_id: UUID) -> bool:
+        return self.statuses.pop(str(task_id), None) is not None
 
 
 class FakeReminderStore:
@@ -303,6 +307,73 @@ class TestCompleteTask:
 
 
 # ---------------------------------------------------------------------------
+# task.delete_task
+# ---------------------------------------------------------------------------
+
+
+def _task(status: str = "pending") -> dict[str, object]:
+    return {"id": _ID, "title": "Pagar la luz", "status": status}
+
+
+class TestDeleteTask:
+    async def test_without_confirmation_asks_and_deletes_nothing(self) -> None:
+        # Mismo patrón que calendar.delete_event y memory.delete: sin confirmed=true no borra.
+        store = FakeTaskStore({_ID: "pending"})
+        tool = AgentDeleteTaskTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"task_id": _ID})
+
+        assert result["status"] == "confirmation_required"
+        assert result["action"] == "task.delete_task"
+        assert result["target"] == _task()
+        assert _ID in store.statuses
+
+    async def test_confirmed_deletes_and_returns_what_it_deleted(self) -> None:
+        store = FakeTaskStore({_ID: "done"})
+        tool = AgentDeleteTaskTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"task_id": _ID, "confirmed": True})
+
+        assert result == {"deleted": _task("done")}
+        assert store.statuses == {}
+
+    async def test_confirmed_result_compacts_to_deleted(self) -> None:
+        # El registro de acciones lo cuenta como baja: regenerar o editar el turno la
+        # arrastra (lasting_actions) como cualquier otro borrado.
+        tool = AgentDeleteTaskTool(FakeTaskStore({_ID: "pending"}))  # type: ignore[arg-type]
+        arguments: dict[str, object] = {"task_id": _ID, "confirmed": True}
+        result = await tool.execute(arguments)
+
+        compacted = compact_actions(
+            [{"id": "tc-1", "name": tool.name, "arguments": arguments, "result": result}]
+        )
+
+        assert compacted is not None
+        assert [(a.name, a.status, a.id, a.effect) for a in compacted] == [
+            ("task.delete_task", "ok", _ID, "deleted")
+        ]
+
+    @pytest.mark.parametrize("confirmed", [False, True])
+    async def test_unknown_id_is_not_found(self, confirmed: bool) -> None:
+        tool = AgentDeleteTaskTool(FakeTaskStore())  # type: ignore[arg-type]
+
+        result = await tool.execute({"task_id": _ID, "confirmed": confirmed})
+
+        assert _code(result) == "not_found"
+
+    @pytest.mark.parametrize(
+        "args",
+        [{"task_id": "7"}, {"confirmed": True}, {"task_id": _ID, "user_id": _ID}],
+    )
+    async def test_bad_args_are_invalid_arguments(self, args: dict[str, object]) -> None:
+        store = FakeTaskStore({_ID: "pending"})
+        tool = AgentDeleteTaskTool(store)  # type: ignore[arg-type]
+
+        assert _code(await tool.execute(args)) == "invalid_arguments"
+        assert _ID in store.statuses
+
+
+# ---------------------------------------------------------------------------
 # reminder.update / reminder.cancel
 # ---------------------------------------------------------------------------
 
@@ -454,6 +525,7 @@ def test_registries_carry_the_new_tools() -> None:
         "calendar.update_event",
         "calendar.delete_event",
         "task.complete_task",
+        "task.delete_task",
         "reminder.update",
         "reminder.cancel",
     } <= names
@@ -464,6 +536,7 @@ def test_id_args_say_where_the_id_comes_from() -> None:
         (AgentUpdateEventTool(FakeEventStore()), "event_id", "calendar.list_events"),  # type: ignore[arg-type]
         (AgentDeleteEventTool(FakeEventStore()), "event_id", "calendar.list_events"),  # type: ignore[arg-type]
         (AgentCompleteTaskTool(FakeTaskStore()), "task_id", "task.list_tasks"),  # type: ignore[arg-type]
+        (AgentDeleteTaskTool(FakeTaskStore()), "task_id", "task.list_tasks"),  # type: ignore[arg-type]
         (AgentUpdateReminderTool(FakeReminderStore()), "reminder_id", "reminder.list"),  # type: ignore[arg-type]
         (AgentCancelReminderTool(FakeReminderStore()), "reminder_id", "reminder.list"),  # type: ignore[arg-type]
     ):
@@ -514,6 +587,7 @@ async def test_integration_foreign_ids_are_not_found_and_untouched(
         ),
         await AgentDeleteEventTool(events).execute({"event_id": str(event.id), "confirmed": True}),
         await AgentCompleteTaskTool(tasks).execute({"task_id": str(task.id), "status": "done"}),
+        await AgentDeleteTaskTool(tasks).execute({"task_id": str(task.id), "confirmed": True}),
         await AgentUpdateReminderTool(reminders, tz=_AR).execute(
             {"reminder_id": str(reminder.id), "text": "pisado"}
         ),
@@ -522,7 +596,7 @@ async def test_integration_foreign_ids_are_not_found_and_untouched(
         ),
     ]
 
-    assert [_code(r) for r in results] == ["not_found"] * 5
+    assert [_code(r) for r in results] == ["not_found"] * 6
     db_session.expire_all()
     assert (await db_session.get(CalendarEvent, event_id)).title == "Turno ajeno"  # type: ignore[union-attr]
     assert (await db_session.get(Task, task_id)).status == TaskStatus.PENDING  # type: ignore[union-attr]
@@ -552,6 +626,10 @@ async def test_integration_own_rows_are_edited_completed_and_deleted(
     cancelled = await AgentCancelReminderTool(reminders).execute(
         {"reminder_id": str(reminder.id), "confirmed": True}
     )
+    task_id = task.id
+    task_deleted = await AgentDeleteTaskTool(TaskStore(db_session, owner)).execute(
+        {"task_id": str(task_id), "confirmed": True}
+    )
 
     assert moved["start_at"] == "2026-12-11T12:30:00Z"
     assert done["status"] == "done"
@@ -559,6 +637,8 @@ async def test_integration_own_rows_are_edited_completed_and_deleted(
     assert changed["text"] == "Aviso nuevo"
     assert deleted["deleted"]["id"] == str(event.id)  # type: ignore[index]
     assert cancelled["deleted"]["text"] == "Aviso nuevo"  # type: ignore[index]
+    assert task_deleted["deleted"]["status"] == "done"  # type: ignore[index]
+    assert await db_session.get(Task, task_id) is None
     left = await db_session.execute(select(CalendarEvent).where(CalendarEvent.id == event.id))
     assert left.scalars().first() is None
 
