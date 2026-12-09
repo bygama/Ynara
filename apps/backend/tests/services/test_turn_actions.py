@@ -206,3 +206,6 @@ def test_render_replaced_actions_line() -> None:
     # Si el modelo la repite, la saca el mismo filtro que la del historial.
     assert line is not None
     assert is_actions_line(line)
+    # No afirma que el efecto siga: la persona pudo deshacerlo fuera del chat.
+    assert "sigue hecho" not in line
+    assert "verificá" in line

@@ -168,7 +168,8 @@ _TURN_CONTEXT_CLOSE = "</turn_context>"
 _TURN_CONTEXT_TAG = re.compile(r"<\s*/?\s*turn_context\b[^>]*>", flags=re.IGNORECASE)
 _TURN_CONTEXT_NOTE = (
     "Esto lo agrega Ynara a cada mensaje, no lo escribió el usuario: la fecha y hora "
-    "actual y, si hay, datos de su memoria."
+    "actual y, si hay, datos de su memoria, lo que ejecutaron las tools en una versión "
+    "anterior de esta respuesta y el pedido de un botón del chat."
 )
 
 
@@ -202,7 +203,7 @@ def build_turn_text(
     if context_block:
         parts.append(_TURN_CONTEXT_TAG.sub("[turn_context]", context_block))
     if replaced_actions:
-        parts.append(replaced_actions)
+        parts.append(_neutralise_tags(replaced_actions))
     if instruction:
         parts.append(_neutralise_tags(instruction))
     body = "\n\n".join(parts)

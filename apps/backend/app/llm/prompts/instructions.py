@@ -38,13 +38,15 @@ _CONTINUE_UNQUOTED = (
 _PREFIX = "La persona tocó un botón para esta respuesta: "
 
 # Al reemplazar un intercambio se borra su registro, pero no lo que hicieron sus tools: sin
-# esta línea, regenerar «agendame el dentista» lo agenda dos veces. Empieza como la línea
-# del historial (``ACTIONS_LINE_PREFIX``): si el modelo la repite, el mismo filtro la saca.
+# esta línea, regenerar «agendame el dentista» lo agenda dos veces. No afirma que el efecto
+# siga: la persona pudo deshacerlo fuera del chat (borrar el evento en la Agenda). Empieza
+# como la línea del historial (``ACTIONS_LINE_PREFIX``): si el modelo la repite, el mismo
+# filtro la saca.
 REPLACED_ACTIONS_PREFIX = (
     "[Registro interno de las tools de la versión anterior de esta respuesta, que la persona "
-    "reemplazó (la regeneró o editó su mensaje). Lo hecho sigue hecho: no lo vuelvas a "
-    "ejecutar y, si el pedido cambió, cambiá o borrá eso por su id. No copies esta línea en "
-    "tu respuesta: "
+    "reemplazó (la regeneró o editó su mensaje). Esto ya se ejecutó: antes de rehacerlo, "
+    "verificá con las tools si sigue ahí, y si el pedido cambió, cambiá o borrá eso por su "
+    "id. No copies esta línea en tu respuesta: "
 )
 
 # Lo que deja a la cita salirse de sus comillas o pasar por otra cosa: los caracteres de
