@@ -245,6 +245,15 @@ describe("acento de texto y foco (DESIGN.md §2.2)", () => {
     }
   });
 
+  it("el error en marfil pasa AA con margen para el tinte del fondo vivo", () => {
+    // Sobre el lienzo plano hace falta 4,5:1; donde el fondo vivo tiñe el
+    // hilo el contraste cae cerca de un 10 %, así que se pide 5:1 en el plano.
+    const error = hexOf(rootBlock, "color-error");
+    for (const surface of SURFACES) {
+      expect(contrast(error, hexOf(rootBlock, surface))).toBeGreaterThanOrEqual(5);
+    }
+  });
+
   it("el anillo de foco global lo usa, en vez del acento de fills", () => {
     const focusRing = block(/(?<![\w.-]):focus-visible\s*\{/);
     expect(focusRing).toMatch(/var\(--color-accent-text\)/);
