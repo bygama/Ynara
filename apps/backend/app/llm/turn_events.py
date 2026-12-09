@@ -30,7 +30,8 @@ from app.llm.schemas import CompletionResult, ProviderBlocks, TokenUsage
 StepStatus = Literal["running", "done", "error"]
 
 # Separador entre dos tramos de texto del turno: el que el modelo escribe antes de
-# llamar una tool («Dale, lo agendo») y el que escribe después.
+# llamar una tool, si escribe alguno (los prompts le piden que no), y el que escribe
+# después.
 SEGMENT_SEPARATOR = "\n\n"
 
 Emit = Callable[[str, dict[str, str]], Awaitable[None]]
