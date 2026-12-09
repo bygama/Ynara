@@ -52,6 +52,63 @@ describe("MessageActions", () => {
     expect(screen.getByText(/^Agendado: «Feriado», \S+ \d+ \S+\.$/)).toBeInTheDocument();
   });
 
+  it("si la respuesta ya nombra lo que anotó, la fila dice solo qué pasó", () => {
+    render(
+      <MessageActions
+        answer={'Listo, "Comprar leche" quedó para mañana a las 9:00.'}
+        actions={[
+          action("task.create_task", {
+            title: "Comprar leche",
+            scheduled_at: "2026-12-10T12:00:00Z",
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Anotado en tus pendientes.")).toBeInTheDocument();
+    expect(screen.queryByText(/Comprar leche/)).not.toBeInTheDocument();
+  });
+
+  it("si la respuesta no lo nombra, la fila conserva el título y el día", () => {
+    render(
+      <MessageActions
+        answer="Listo."
+        actions={[
+          action("task.create_task", {
+            title: "Comprar leche",
+            scheduled_at: "2026-12-10T12:00:00Z",
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText(/^Anotado en tus pendientes: «Comprar leche», \S+ \d+ \S+, \d{2}:\d{2}\.$/),
+    ).toBeInTheDocument();
+  });
+
+  it("un título que solo aparece dentro de otra palabra no cuenta como nombrado", () => {
+    render(
+      <MessageActions
+        answer="Listo, quedó para marzo."
+        actions={[action("task.create_task", { title: "Mar" })]}
+      />,
+    );
+    expect(screen.getByText("Anotado en tus pendientes: «Mar».")).toBeInTheDocument();
+  });
+
+  it("dos acciones que se dirían igual conservan cada una su título", () => {
+    render(
+      <MessageActions
+        answer="Anoté Comprar leche y Comprar pan."
+        actions={[
+          action("task.create_task", { title: "Comprar leche" }, { id: "t1" }, "a1"),
+          action("task.create_task", { title: "Comprar pan" }, { id: "t2" }, "a2"),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Anotado en tus pendientes: «Comprar leche».")).toBeInTheDocument();
+    expect(screen.getByText("Anotado en tus pendientes: «Comprar pan».")).toBeInTheDocument();
+  });
+
   it("dice qué guardó en la memoria", () => {
     render(<MessageActions actions={[action("memory.write", { content: "Me gusta Kubrick" })]} />);
     expect(screen.getByText("Guardado en tu memoria: «Me gusta Kubrick».")).toBeInTheDocument();

@@ -27,6 +27,10 @@ import { TEXT_ACTION } from "./textAction";
  *
  * Lo que solo miró no tiene fila: lo cuenta el registro del turno.
  *
+ * Un dato, una vez (skill ynara-interfaz §2): si la respuesta ya nombra lo que
+ * tocó la acción («Listo, "Comprar leche" quedó para mañana»), la fila dice solo
+ * qué pasó («Anotado en tus pendientes.»), sin repetir título ni día.
+ *
  * Una fila por acción (skill ynara-interfaz §8): su estado (el nodo lleno si
  * se hizo, el error si falló) y «Deshacer» solo donde el backend ya sabe
  * deshacer: un evento (`DELETE /v1/events/{id}`) o un recordatorio
@@ -85,7 +89,33 @@ function deletedRow(result: Action["result"]): Record<string, unknown> {
   return typeof row === "object" && row !== null ? (row as Record<string, unknown>) : {};
 }
 
-type Said = { text: string; failed: boolean };
+/**
+ * `brief` es la frase sin datos y `subject` lo que se cita (título, texto):
+ * si la respuesta ya nombra `subject`, la fila dice `brief`.
+ */
+type Said = { text: string; failed: boolean; brief?: string; subject?: string | null };
+
+/** Lo hecho sobre algo con nombre: la frase entera y la corta para cuando la respuesta ya lo nombra. */
+function done(head: string, subject: unknown, ...rest: (string | null)[]): Said {
+  return {
+    text: sentence(head, quote(subject), ...rest),
+    failed: false,
+    brief: `${head}.`,
+    subject: str(subject),
+  };
+}
+
+/** Minúsculas, sin tildes ni espacios de más: «Café  con Carla» y «cafe con carla» se nombran igual. */
+function plain(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Si `spoken` (ya en `plain`) nombra `subject` como palabras enteras: «Mar» no está en «marzo». */
+function names(spoken: string, subject: string | null | undefined): boolean {
+  if (!subject) return false;
+  const escaped = plain(subject).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "u").test(spoken);
+}
 
 /** La frase de una acción, o `null` si no hubo nada hecho que contar. */
 export function describeAction(action: Action): Said | null {
@@ -102,72 +132,58 @@ export function describeAction(action: Action): Said | null {
     case "calendar.create_event": {
       const title = quote(args.title);
       if (failed) return { text: sentence("No se pudo agendar", title), failed };
-      const at = when(args.start_at ?? args.start, args.all_day === true);
-      return { text: sentence("Agendado", title, at), failed };
+      return done("Agendado", args.title, when(args.start_at ?? args.start, args.all_day === true));
     }
     case "task.create_task": {
       const title = quote(args.title);
       if (failed) return { text: sentence("No se pudo anotar el pendiente", title), failed };
-      return {
-        text: sentence("Anotado en tus pendientes", title, when(args.scheduled_at)),
-        failed,
-      };
+      return done("Anotado en tus pendientes", args.title, when(args.scheduled_at));
     }
     case "reminder.set": {
       // Sin «te aviso»: hoy el envío de recordatorios no llega a ningún lado.
       const what = quote(args.text);
       if (failed) return { text: sentence("No se pudo guardar el recordatorio", what), failed };
-      return { text: sentence("Recordatorio guardado", what, when(args.when)), failed };
+      return done("Recordatorio guardado", args.text, when(args.when));
     }
     case "calendar.update_event": {
       if (failed) return { text: "No se pudo cambiar el evento.", failed };
-      const title = quote(result.title);
-      if (result.changed === false) return { text: sentence("Ya estaba así", title), failed };
-      if (args.start_at == null) return { text: sentence("Cambiado", title), failed };
-      return {
-        text: sentence("Movido", title, when(result.start_at, result.all_day === true)),
-        failed,
-      };
+      if (result.changed === false) return done("Ya estaba así", result.title);
+      if (args.start_at == null) return done("Cambiado", result.title);
+      return done("Movido", result.title, when(result.start_at, result.all_day === true));
     }
     case "calendar.delete_event": {
       if (failed) return { text: "No se pudo borrar el evento.", failed };
       const row = deletedRow(result);
-      return {
-        text: sentence("Borrado", quote(row.title), when(row.start_at, row.all_day === true)),
-        failed,
-      };
+      return done("Borrado", row.title, when(row.start_at, row.all_day === true));
     }
     case "task.complete_task": {
       if (failed) return { text: "No se pudo actualizar la tarea.", failed };
-      const done = result.status === "done";
+      const isDone = result.status === "done";
       const head =
         result.changed === false
-          ? done
+          ? isDone
             ? "Ya estaba hecha"
             : "Ya estaba pendiente"
-          : done
+          : isDone
             ? "Hecha"
             : "Reabierta";
-      return { text: sentence(head, quote(result.title)), failed };
+      return done(head, result.title);
     }
     case "reminder.update": {
       if (failed) return { text: "No se pudo cambiar el recordatorio.", failed };
       if (result.changed === false) {
-        return { text: sentence("Ya estaba así", quote(result.text)), failed };
+        return done("Ya estaba así", result.text);
       }
-      return {
-        text: sentence("Recordatorio cambiado", quote(result.text), when(result.remind_at)),
-        failed,
-      };
+      return done("Recordatorio cambiado", result.text, when(result.remind_at));
     }
     case "reminder.cancel": {
       if (failed) return { text: "No se pudo cancelar el recordatorio.", failed };
-      return { text: sentence("Cancelado", quote(deletedRow(result).text)), failed };
+      return done("Cancelado", deletedRow(result).text);
     }
     case "memory.add":
     case "memory.write": {
       if (failed) return { text: "No se pudo guardar en tu memoria.", failed };
-      return { text: sentence("Guardado en tu memoria", quote(args.content)), failed };
+      return done("Guardado en tu memoria", args.content);
     }
     case "memory.update":
       return failed
@@ -314,9 +330,16 @@ type MessageActionsProps = {
    * alcanza, así al terminar el pie no se corre (como `AnswerFooter`).
    */
   pending?: boolean;
+  /** El texto de la respuesta: lo que ya nombra no se repite en la fila. */
+  answer?: string;
 };
 
-export function MessageActions({ actions, touchedLater, pending = false }: MessageActionsProps) {
+export function MessageActions({
+  actions,
+  touchedLater,
+  pending = false,
+  answer = "",
+}: MessageActionsProps) {
   // Dos stubs sin efecto en el mismo turno dirían dos veces lo mismo: una frase
   // repetida se dice una sola vez.
   const seen = new Set<string>();
@@ -328,6 +351,16 @@ export function MessageActions({ actions, touchedLater, pending = false }: Messa
       return true;
     });
   if (said.length === 0) return null;
+  // La frase corta va si la respuesta nombra lo que se cita y ninguna otra fila
+  // diría lo mismo: dos «Anotado en tus pendientes.» no se distinguirían.
+  const spoken = plain(answer);
+  const named = said.map(({ said: line }) => names(spoken, line.subject));
+  const briefs = said.map(({ said: line }, i) => (named[i] ? line.brief : undefined));
+  const lineOf = (line: Said, i: number): Said => {
+    const brief = briefs[i];
+    if (brief === undefined || briefs.filter((b) => b === brief).length > 1) return line;
+    return { ...line, text: brief };
+  };
   return (
     <ul
       aria-label="Acciones que hizo Ynara"
@@ -338,10 +371,10 @@ export function MessageActions({ actions, touchedLater, pending = false }: Messa
         pending && "invisible",
       )}
     >
-      {said.map(({ action, said: line }) => (
+      {said.map(({ action, said: line }, i) => (
         <ActionRow
           key={action.id}
-          said={line}
+          said={lineOf(line, i)}
           undoPath={
             typeof action.result.id === "string" && touchedLater?.has(action.result.id)
               ? null
