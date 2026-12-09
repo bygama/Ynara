@@ -1,13 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CONTINUE_AFTER_MAX_LENGTH } from "@ynara/shared-schemas";
+import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useActiveModeStore } from "@/stores/mode";
 import { useAutoModeStore } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { useChatStore } from "../store";
 import type { ChatStreamOutcome } from "../useChatStream";
-import { queueFirstMessage } from "../useStartChat";
+import { FIRST_MESSAGE_TTL_MS, queueFirstMessage, takeFirstMessage } from "../useStartChat";
 import { TURN_PACE } from "../useTurnPace";
 import type { UseVoice, VoiceState } from "../useVoice";
 import { ChatScreen, CONTINUE_TEXT, COPY_NOTICE, continueAfterStopAnchor } from "./ChatScreen";
@@ -235,6 +236,61 @@ describe("ChatScreen — voz", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(streamMock.send).toHaveBeenCalledOnce();
+  });
+
+  it("en StrictMode, un arranque de la tab Chat se manda una sola vez", async () => {
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    queueFirstMessage(sessionId, "¿Qué tengo mañana?");
+    render(
+      <StrictMode>
+        <ChatScreen sessionId={sessionId} />
+      </StrictMode>,
+    );
+
+    await waitFor(() => expect(streamMock.send).toHaveBeenCalledOnce());
+    expect(userMessages(sessionId).map((m) => m.text)).toEqual(["¿Qué tengo mañana?"]);
+  });
+
+  it("un arranque que quedó en la cola no se manda al reabrir la conversación mucho después", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    queueFirstMessage(sessionId, "¿Qué tengo mañana?");
+    // La pantalla se abre y se desmonta antes de que dispare su timer.
+    render(
+      <StrictMode>
+        <ChatScreen sessionId={sessionId} />
+      </StrictMode>,
+    ).unmount();
+    vi.setSystemTime(Date.now() + FIRST_MESSAGE_TTL_MS + 1);
+
+    render(
+      <StrictMode>
+        <ChatScreen sessionId={sessionId} />
+      </StrictMode>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(streamMock.send).not.toHaveBeenCalled();
+    expect(userMessages(sessionId)).toEqual([]);
+  });
+
+  it("sin sesión para mandarlo, el arranque no se saca de la cola", async () => {
+    streamMock.send = vi.fn();
+    queueFirstMessage("sin-sesion", "¿Qué tengo mañana?");
+    render(<ChatScreen sessionId="sin-sesion" />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(streamMock.send).not.toHaveBeenCalled();
+    expect(takeFirstMessage("sin-sesion")).toBe("¿Qué tengo mañana?");
   });
 
   it("un envío escrito que no arrancó deja el mensaje en error, no en sending", async () => {

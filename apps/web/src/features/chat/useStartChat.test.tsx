@@ -1,11 +1,16 @@
 import { renderHook } from "@testing-library/react";
 import { chatTurnTarget } from "@ynara/core/features/chat";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
 import { useAutoModeStore } from "./autoMode";
 import { useChatStore } from "./store";
-import { useStartChat } from "./useStartChat";
+import {
+  FIRST_MESSAGE_TTL_MS,
+  queueFirstMessage,
+  takeFirstMessage,
+  useStartChat,
+} from "./useStartChat";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -55,5 +60,24 @@ describe("useStartChat", () => {
       mode: "estudio",
       session_id: null,
     });
+  });
+});
+
+describe("takeFirstMessage", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("entrega el mensaje una sola vez", () => {
+    queueFirstMessage("s1", "hola");
+    expect(takeFirstMessage("s1")).toBe("hola");
+    expect(takeFirstMessage("s1")).toBeUndefined();
+  });
+
+  it("no entrega un mensaje vencido y lo saca de la cola", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    queueFirstMessage("s2", "hola");
+    vi.setSystemTime(Date.now() + FIRST_MESSAGE_TTL_MS + 1);
+    expect(takeFirstMessage("s2")).toBeUndefined();
   });
 });
