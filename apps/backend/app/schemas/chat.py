@@ -120,6 +120,9 @@ class ChatHttpRequest(YnaraBaseModel):
     def _anchor_only_to_continue(self) -> ChatHttpRequest:
         if (self.instruction == "continue") != (self.continue_after is not None):
             raise ValueError('continue_after va solo, y siempre, con instruction "continue"')
+        # Seguir una respuesta que este mismo pedido descarta no tiene de dónde seguir.
+        if self.instruction == "continue" and self.drop_last_turns > 0:
+            raise ValueError('instruction "continue" y drop_last_turns no van juntos')
         return self
 
     @property
