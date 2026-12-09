@@ -199,12 +199,17 @@ export function undoPathOf(action: Action): string | null {
   return null;
 }
 
-type UndoState = "idle" | "undone" | "failed";
+/**
+ * `gone`: el borrado respondió 404, lo creado ya no estaba (se movió y se borró
+ * en un turno posterior, u otra sesión lo borró). No se deshizo nada.
+ */
+type UndoState = "idle" | "undone" | "gone" | "failed";
 
 /** Lo que dice el botón de la fila en cada estado de deshacer. */
 const UNDO_LABEL: Record<UndoState, string> = {
   idle: "Deshacer",
   undone: "Deshecho.",
+  gone: "Ya no existe.",
   failed: "Reintentar",
 };
 
@@ -213,7 +218,8 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
   // Sin `useQueryClient`: fuera de un provider (un test de la fila) no hay
   // caché que refrescar, y eso no es un error.
   const queryClient = useContext(QueryClientContext);
-  const undone = undo === "undone";
+  // Deshecho o ya no estaba: no hay más que hacer y el nodo queda hueco.
+  const undone = undo === "undone" || undo === "gone";
 
   const onUndo = async () => {
     if (undoPath === null) return;
@@ -222,11 +228,12 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
     try {
       await api.delete<void>(undoPath);
     } catch (error) {
-      // Ya no estaba (otra sesión lo borró): igual quedó deshecho.
+      // Ya no estaba: se dice eso, no que se deshizo.
       if (!(error instanceof ApiError && error.status === 404)) {
         setUndo("failed");
         return;
       }
+      setUndo("gone");
     }
     if (undoPath.startsWith("/v1/events/"))
       void queryClient?.invalidateQueries({ queryKey: qk.agenda.all() });
