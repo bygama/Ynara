@@ -55,7 +55,7 @@
    * `--color-bg-soft` no es un nivel: rellena pills y hovers dentro de uno.
    */
   /* En marfil los saltos son chicos en valor pero se ven: el lienzo es un
-     marfil tostado (ink-soft 4.86:1, error 4.53:1 encima), el panel un marfil
+     marfil tostado (ink-soft 4.86:1, error 5.26:1 encima), el panel un marfil
      claro y la card, blanca. */
   --color-bg-canvas: #eeeae2;
   --color-bg-panel: #f7f5f0;
@@ -124,11 +124,15 @@
    */
   --color-selected-ring: var(--color-blue-flat);
 
-  /* Errores (form fields invalid, toasts variant=error). */
-  --color-error: #c0392b;
-  --color-error-soft: rgb(192 57 43 / 0.12);
+  /* Errores (form fields invalid, toasts variant=error). Un ladrillo un tono
+     más hondo que el #c0392b de la guía: aquel daba 4.53:1 sobre el lienzo
+     plano, pero donde el fondo vivo tiñe el hilo caía a 4.1:1 (falla AA a
+     14 px). Este da 5.26:1 sobre el lienzo, 4.76:1 sobre ese tinte y 6.31:1
+     sobre blanco. */
+  --color-error: #b03226;
+  --color-error-soft: rgb(176 50 38 / 0.12);
   /* Texto sobre un relleno de error (toast, botón destructivo): blanco sobre
-     el ladrillo da 5.4:1. En Noche el error es coral claro y lleva Noche. */
+     el ladrillo da 6.3:1. En Noche el error es coral claro y lleva Noche. */
   --color-on-error: var(--color-on-dark);
 
   /* Overlay para modales/dialogs (backdrop). */
