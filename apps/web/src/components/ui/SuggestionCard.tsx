@@ -90,9 +90,11 @@ export function SuggestionCard({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "group relative flex w-full flex-col gap-3 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-5 text-left transition-[transform,box-shadow,border-color] duration-[var(--duration-base)] ease-[var(--ease-out-soft)] disabled:cursor-not-allowed disabled:opacity-50",
+        "group relative flex w-full flex-col gap-3 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-5 text-left transition-[transform,border-color] duration-[var(--duration-base)] ease-[var(--ease-out-soft)] disabled:cursor-not-allowed disabled:opacity-50",
         !disabled &&
-          "hover:-translate-y-[1px] hover:border-[var(--color-border-strong)] hover:shadow-soft",
+          // Borde y no sombra (una superficie lleva una de las dos): al pasar, el
+          // borde se marca y la card sube 1 px.
+          "hover:-translate-y-[1px] hover:border-[var(--color-border-strong)]",
         className,
       )}
     >
