@@ -98,7 +98,10 @@ export function Toast({
   return (
     // Wrapper de posición: el centrado (translateX -50%) vive acá para no
     // chocar con el transform (translateY) de las animaciones de la caja.
-    <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2">
+    // En teléfono queda arriba de la barra de abajo (56 px + borde + área segura),
+    // igual que el botón de Agenda; desde `lg` la barra pasa a ser la lateral.
+    // `w-max` evita que el `left-1/2` lo encoja a medio viewport y parta el texto.
+    <div className="fixed bottom-[calc(4.5rem_+_env(safe-area-inset-bottom))] left-1/2 z-50 w-max max-w-[calc(100vw_-_2rem)] -translate-x-1/2 lg:bottom-6">
       <div
         role={isError ? "alert" : "status"}
         aria-live={isError ? "assertive" : "polite"}
