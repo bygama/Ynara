@@ -79,6 +79,9 @@ alias `conversacional`. Recibe solo el mensaje y el modo vigente, sin
 historial. Devuelve uno de los cinco modos, si el pedido es claro o dudoso, y
 si el mensaje puede ser una crisis.
 
+> Nota (2026-12-09, #618): [ADR-035](./ADR-035-modo-automatico-por-pedido.md) D2 pasa
+> la clasificación al alias `agente`, cuyo `off` no razona.
+
 El clasificador vive en `apps/backend/app/llm/` y llama al modelo por el mismo
 cliente que el chat: no hay HTTP nuevo fuera de `clients/providers/`. Corre
 antes de `router.py`, que sigue siendo la entrada para responder el turno. No

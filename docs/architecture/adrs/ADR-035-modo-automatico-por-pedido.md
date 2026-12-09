@@ -62,6 +62,9 @@ Vive en `app/llm/mode_classifier.py` y llama al modelo por el mismo cliente que 
 - Alias `agente`, sin razonamiento (`thinking=False`), `max_tokens=16`, `temperature=0`. No
   `conversacional`: su `off` es razonamiento adaptativo (ADR-031 D3) y a veces razona y se
   pasa del tope. El `off` de `agente` es `between_tools`: sin tools no razona. No manda tools.
+  Supone esa config (`.env.example`): con un `off` `adaptive`, o con el protocolo `openai` y
+  un modelo de `agente` que razona, el clasificador vuelve a caer al respaldo por tiempo o
+  por respuesta inválida (#618).
 - Recibe el mensaje y, si la conversación ya tiene modo, ese modo como pista, para que una
   continuación corta («¿y eso?») no cambie de modo. Sin historial.
 - Responde solo el id del modo. Cualquier otra cosa es inválida.
