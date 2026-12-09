@@ -14,9 +14,9 @@ export const UNDO_WINDOW_MS = 8000;
  * cambio optimista, deshacer en el aviso). El backend no restaura una tarea
  * borrada, así que el `DELETE` espera `UNDO_WINDOW_MS`: mientras, `pending` es
  * la tarea del aviso y «Deshacer» la devuelve sin haber tocado nada. Vencido el
- * plazo, al borrar otra o si Hoy se desmonta, el borrado sale (`useDeleteTask`,
- * optimista). `hidden` son las que la lista no muestra: la del plazo y las que
- * están saliendo. Si una falla, vuelve y `failed` lo cuenta.
+ * plazo, al borrar otra, si Hoy se desmonta o si la pestaña se oculta o se
+ * cierra, el borrado sale (`useDeleteTask`, optimista). `hidden` son las que
+ * la lista no muestra: la del plazo y las que están saliendo. Si una falla, vuelve y `failed` lo cuenta.
  */
 export function useUndoableDelete() {
   const remove = useDeleteTask();
@@ -53,19 +53,22 @@ export function useUndoableDelete() {
       .finally(() => show(task.id));
   }, [show]);
 
+  /** Vence el plazo: el borrado sale y el aviso se va. */
+  const commit = useCallback(() => {
+    flush();
+    setPending(null);
+  }, [flush]);
+
   const start = useCallback(
     (task: Task) => {
       flush();
       setFailed(false);
       setPending(task);
       setHidden((prev) => new Set(prev).add(task.id));
-      const id = window.setTimeout(() => {
-        flush();
-        setPending(null);
-      }, UNDO_WINDOW_MS);
+      const id = window.setTimeout(commit, UNDO_WINDOW_MS);
       timer.current = { task, id };
     },
-    [flush],
+    [flush, commit],
   );
 
   const undo = useCallback((): Task | null => {
@@ -81,7 +84,20 @@ export function useUndoableDelete() {
   const dismissFailed = useCallback(() => setFailed(false), []);
 
   // Salir de Hoy con el plazo abierto no deja el borrado a medias: sale igual.
-  useEffect(() => flush, [flush]);
+  // Lo mismo al ocultar o cerrar la pestaña (`pagehide`, una recarga), donde
+  // el desmontaje no llega; el `DELETE` va con `keepalive` y sobrevive.
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") commit();
+    };
+    window.addEventListener("pagehide", commit);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", commit);
+      document.removeEventListener("visibilitychange", onHidden);
+      flush();
+    };
+  }, [flush, commit]);
 
   return { pending, hidden, start, undo, failed, dismissFailed };
 }
