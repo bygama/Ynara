@@ -145,15 +145,28 @@ describe("chatTurnTarget", () => {
     });
   });
 
-  it("repetir o editar sale en el modo de la respuesta, nunca en auto", () => {
-    expect(chatTurnTarget(auto, "b-1", { autoEnabled: true, mode: "vida" })).toEqual({
+  it("en «Automático», repetir, editar o seguir salen en auto, no en el modo de la respuesta", () => {
+    // El mismo prompt que los turnos de la sesión (caché) y el backend decide el modo.
+    for (const mode of ["vida", "estudio"] as const) {
+      expect(chatTurnTarget(auto, "b-1", { autoEnabled: true, mode })).toEqual({
+        mode: "auto",
+        session_id: "b-1",
+      });
+    }
+  });
+
+  it("con «Automático» apagado, repetir sale en el modo de la respuesta", () => {
+    expect(chatTurnTarget(auto, "b-1", { autoEnabled: false, mode: "vida" })).toEqual({
       mode: "vida",
       session_id: "b-1",
     });
   });
 
   it("un modo distinto del de la sesión del backend sale sin session_id (sin 409)", () => {
-    expect(chatTurnTarget(auto, "b-1", { autoEnabled: true, mode: "estudio" })).toEqual({
+    expect(chatTurnTarget({ mode: "vida" }, "b-1", { autoEnabled: true, mode: "estudio" })).toEqual(
+      { mode: "estudio", session_id: null },
+    );
+    expect(chatTurnTarget(auto, "b-1", { autoEnabled: false, mode: "estudio" })).toEqual({
       mode: "estudio",
       session_id: null,
     });

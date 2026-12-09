@@ -6,12 +6,17 @@ import type { ChatSessionMeta } from "./store";
  *
  * - En «Automático» sale con `"auto"` y el `session_id` que haya: si el backend
  *   elige otro modo, abre otra sesión y devuelve su id, que el mapeo local
- *   adopta. La conversación local sigue siendo una.
+ *   adopta. La conversación local sigue siendo una. Repetir, editar, seguir una
+ *   respuesta y mandar de nuevo también salen en `"auto"`, no en el modo de la
+ *   respuesta: con un modo explícito el backend arma el prompt de un modo
+ *   elegido a mano, que no es el de los turnos de la sesión (pierde la caché del
+ *   proveedor y dice otra cosa ante un pedido de agendar, ADR-038 D3). Un
+ *   reemplazo (`drop_last_turns`) con `session_id` sigue en el modo de esa
+ *   sesión sin clasificar; un turno nuevo se clasifica como cualquier otro.
  * - Con «Automático» apagado (`autoEnabled: false`), una conversación que
- *   estaba en «Automático» sale en el modo de su última respuesta.
- * - Con `mode` (repetir, editar, seguir una respuesta) sale en ese modo, nunca
- *   en `"auto"`: el clasificador podría elegir otro y abrir una sesión sin la
- *   respuesta que se repite o se sigue.
+ *   estaba en «Automático» sale en el modo de su última respuesta, o en `mode`.
+ * - Fuera de «Automático», con `mode` (repetir, editar, seguir una respuesta)
+ *   sale en ese modo.
  * - Un modo explícito distinto del de la sesión del backend (`session.mode`)
  *   sale sin `session_id`: el backend abre una en ese modo, en vez del 409.
  *
@@ -23,11 +28,10 @@ export function chatTurnTarget(
   backendSessionId: string | null,
   opts: { autoEnabled: boolean; mode?: Mode | undefined },
 ): Pick<ChatRequest, "mode" | "session_id"> {
-  const wanted = opts.mode ?? session.requestMode ?? session.mode;
-  if (wanted === AUTO_MODE) {
-    return opts.autoEnabled
-      ? { mode: AUTO_MODE, session_id: backendSessionId }
-      : { mode: session.mode, session_id: backendSessionId };
+  if (session.requestMode === AUTO_MODE && opts.autoEnabled) {
+    return { mode: AUTO_MODE, session_id: backendSessionId };
   }
+  const wanted = opts.mode ?? session.requestMode ?? session.mode;
+  if (wanted === AUTO_MODE) return { mode: session.mode, session_id: backendSessionId };
   return { mode: wanted, session_id: wanted === session.mode ? backendSessionId : null };
 }
