@@ -15,8 +15,8 @@ Fuentes de verdad (leerlas si hay duda, ganan sobre este archivo):
 
 ## 1. Marca: lo que no se negocia
 
-- **Tema por defecto: marfil.** Lienzo `#FAF9F5`, superficie `#FFFFFF`, suave `#F3F0EA`.
-  Tinta Noche `#242C3F` (títulos `#1B2233`). Tema oscuro = Noche `#242C3F`, nunca negro.
+- **Tema por defecto: Noche** `#242C3F`, nunca negro. El claro es marfil: lienzo `#FAF9F5`,
+  superficie `#FFFFFF`, suave `#F3F0EA`, tinta Noche `#242C3F` (títulos `#1B2233`).
 - **Un solo acento: Azul `#2F5AA6`** (hover `#26498A`). Acciones, foco y enlaces. Plano, sin degradado.
 - **Modos** (solo tiñen el diamante y los nodos, nunca botones ni fondos enteros):
   Productividad `#2F5AA6` · Estudio `#434A82` · Bienestar `#8165A3` · Vida `#5C6FB3` · Memoria `#565F81`.

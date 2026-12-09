@@ -858,9 +858,9 @@ sueltos contra 560 px) y el acento azul sin variante legible en Noche.
       Referencia: Ynara-demo/css/tokens.css:78 (--accent-text: #a9b9e6).
 - [ ] **AUD-DS-02 · Mobile tiene otros valores de marca, no un espejo de web.**
       (media) Al hacer EST-01, generar los valores de mobile desde la misma
-      fuente que web. Pasar los dos textos en ink-muted a ink-soft. Corregir
-      DESIGN.md:169 dentro de EST-03/TES-01: el default real es Noche en web,
-      admin y mobile (o decidir lo contrario y cambiar el código). [V]
+      fuente que web. Pasar los dos textos en ink-muted a ink-soft. El tema
+      por defecto ya está resuelto: Noche, decidido el 2026-12-08 y corregido en
+      DESIGN.md §2.1. [V]
       Evidencia: apps/mobile/src/global.css:8-42;
       apps/mobile/tailwind.config.js:72-80;
       apps/mobile/src/app/(tabs)/_layout.tsx:7,10;

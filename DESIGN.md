@@ -62,8 +62,9 @@ negro puro. No existen en la marca: ámbar, verde, jade.
 
 ### 2.1 Tema dual
 
-El tema por defecto es **marfil**. Noche es co-protagonista, y la elección es
-de la persona: claro, Noche o seguir al sistema
+El tema por defecto es **Noche** en web, admin y mobile (decidido en el PR #289
+y confirmado por el dueño del producto el 2026-12-08). Marfil es co-protagonista, y la
+elección es de la persona: claro, Noche o seguir al sistema
 (`apps/web/src/stores/theme.ts` soporta `system`). El tema se aplica por clase en `<html>` (`html.theme-dark`).
 
 **Superficies:**
