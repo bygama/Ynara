@@ -157,6 +157,14 @@ def test_prompt_carries_shared_invariants(mode: Mode) -> None:
     assert "inventar" in prompt
 
 
+@pytest.mark.parametrize("mode", list(Mode))
+def test_prompt_asks_not_to_open_announcing_the_lookup(mode: Mode) -> None:
+    """Un modo con tools abría con «Reviso eventos, tareas y recordatorios.»
+    antes de llamarlas: la voz compartida le pide no hacerlo."""
+    normalized = " ".join(load_prompt(mode).lower().split())
+    assert "no abras anunciando lo que vas a revisar" in normalized
+
+
 @pytest.mark.parametrize("system", _MODEL_FACING_SYSTEMS)
 def test_system_prompts_make_no_on_prem_promises(system: str) -> None:
     """Ningun system promete inferencia local ni que los datos no salen de un perimetro."""
