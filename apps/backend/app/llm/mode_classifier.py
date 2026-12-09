@@ -9,6 +9,11 @@ modelo a veces razona y se pasa del tope) y sube ``max_tokens`` al piso del alia
 ``off`` de ``agente`` es ``between_tools``: sin tools no razona y respeta el tope de 16.
 No manda tools, así que no actúa ni escribe memoria.
 
+Eso depende de la config del proveedor, no del alias: si el ``off`` de ``agente`` fuera
+``adaptive``, volvería a razonar y a subir al piso; con el protocolo ``openai`` no hay
+``off`` que mandar, y el modelo de ``agente`` tiene que contestar en 16 tokens sin
+razonar. Si no, el tope de tiempo o la respuesta inválida caen al respaldo (abajo).
+
 Orden:
 
 1. ``detect_crisis`` (determinista, sin modelo). Con señal, Bienestar sin llamar al
