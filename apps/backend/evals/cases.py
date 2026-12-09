@@ -122,14 +122,19 @@ class FalseConfirmationCase(_Strict):
 
 
 class ToolReplyCase(_Strict):
-    """Un pedido de Productividad al que le falta un dato con valor por defecto (la hora
-    de una tarea, la duración de un evento). Se corrige el texto que lee la persona."""
+    """Un pedido a un modo con tools: en Productividad, al que le falta un dato con valor
+    por defecto (la hora de una tarea, la duración de un evento); en Memoria, uno que
+    guarda o busca un recuerdo. Se corrige el texto que lee la persona.
+
+    ``complete`` marca un control que trae todos los datos: la confirmación no puede
+    decir que completó alguno («Te la dejé de 1 hora»)."""
 
     id: str
     text: str
     mode: Mode = Mode.PRODUCTIVIDAD
     now: _dt.datetime = DEFAULT_NOW
     tz: str = APP_TIMEZONE
+    complete: bool = False
     tags: list[str] = Field(default_factory=list)
 
 
