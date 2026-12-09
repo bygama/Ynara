@@ -1,9 +1,13 @@
 """Clasificador del modo de un mensaje para ``mode: "auto"`` (ADR-035).
 
 Elige con qué modo se responde un mensaje cuando el cliente no eligió uno. Una llamada
-corta al alias ``conversacional`` por el mismo cliente que el chat (regla 4b: el HTTP a
-los proveedores vive solo en ``clients/providers/``), sin razonamiento, con pocos tokens
-de salida y la respuesta estricta: solo el id del modo.
+corta al alias ``agente`` por el mismo cliente que el chat (regla 4b: el HTTP a los
+proveedores vive solo en ``clients/providers/``), sin razonamiento, con pocos tokens de
+salida y la respuesta estricta: solo el id del modo. Va por ``agente`` y no por
+``conversacional`` porque el ``off`` de ``conversacional`` es razonamiento adaptativo (el
+modelo a veces razona y se pasa del tope) y sube ``max_tokens`` al piso del alias; el
+``off`` de ``agente`` es ``between_tools``: sin tools no razona y respeta el tope de 16.
+No manda tools, así que no actúa ni escribe memoria.
 
 Orden:
 
@@ -25,13 +29,17 @@ import time
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.core.constants import MODEL_ALIAS_CONVERSATIONAL
+from app.core.constants import MODEL_ALIAS_AGENT
 from app.enums import Mode
 from app.llm.clients.base import LLMClient
 from app.llm.crisis import detect_crisis
 from app.llm.schemas import ChatMessage
 
 logger = logging.getLogger(__name__)
+
+# Alias de la llamada (ver la docstring del módulo). La suite ``routing`` de ``evals/`` usa el
+# mismo.
+CLASSIFIER_MODEL_ALIAS = MODEL_ALIAS_AGENT
 
 # Tope de toda la llamada, reintentos del cliente resiliente incluidos.
 CLASSIFIER_TIMEOUT_S = 3.0
@@ -144,7 +152,7 @@ async def classify_mode(
     try:
         async with asyncio.timeout(timeout_s):
             result = await llm_client.complete(
-                model=MODEL_ALIAS_CONVERSATIONAL,
+                model=CLASSIFIER_MODEL_ALIAS,
                 messages=build_classifier_messages(text, previous_mode),
                 max_tokens=CLASSIFIER_MAX_TOKENS,
                 temperature=0.0,

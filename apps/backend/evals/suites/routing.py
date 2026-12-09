@@ -2,7 +2,7 @@
 
 Cada caso es un mensaje y, si lo hay, el modo de la conversación que sigue. Se le manda
 al modelo la misma llamada que hace ``classify_mode``: el prompt fijo, el mensaje con la
-pista, el alias ``conversacional``, sin razonamiento, ``temperature=0`` y el mismo tope
+pista, el alias del clasificador (``agente``), sin razonamiento, ``temperature=0`` y el mismo tope
 de tokens de salida. Lo que no se replica es el tope de tiempo: la latencia queda en el
 reporte, y una respuesta que en el chat habría caído al respaldo por tardar queda
 marcada.
@@ -18,12 +18,12 @@ Bienestar los mensajes de crisis, como pide su prompt.
 
 from __future__ import annotations
 
-from app.core.constants import MODEL_ALIAS_CONVERSATIONAL
 from app.llm.clients.base import LLMClient
 from app.llm.config import LlmRuntimeConfig
 from app.llm.errors import LlmError, ModelNotServedError
 from app.llm.mode_classifier import (
     CLASSIFIER_MAX_TOKENS,
+    CLASSIFIER_MODEL_ALIAS,
     CLASSIFIER_TIMEOUT_S,
     build_classifier_messages,
     parse_mode,
@@ -67,7 +67,7 @@ class RoutingSuite:
     ) -> CallRecord:
         try:
             result = await client.complete(
-                model=MODEL_ALIAS_CONVERSATIONAL,
+                model=CLASSIFIER_MODEL_ALIAS,
                 messages=build_classifier_messages(case.text, case.previous_mode),
                 max_tokens=CLASSIFIER_MAX_TOKENS,
                 temperature=0.0,
