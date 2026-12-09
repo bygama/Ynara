@@ -6,6 +6,7 @@ import {
   ChatMessageSchema,
   ChatRequestSchema,
   ChatResponseSchema,
+  CONTINUE_AFTER_MAX_LENGTH,
   DROP_LAST_TURNS_MAX,
   SessionSchema,
   StreamReasoningSchema,
@@ -78,6 +79,42 @@ describe("ChatRequestSchema", () => {
     expect(
       ChatRequestSchema.safeParse({ ...base, replace_stopped: true, drop_last_turns: 1 }).success,
     ).toBe(false);
+  });
+
+  it("acepta la instrucción de un botón aparte del texto (#633)", () => {
+    const base = { text: "¿qué es una derivada?", mode: "vida" } as const;
+    expect(ChatRequestSchema.safeParse({ ...base, instruction: "shorter" }).success).toBe(true);
+    expect(ChatRequestSchema.safeParse({ ...base, instruction: "longer" }).success).toBe(true);
+    expect(ChatRequestSchema.safeParse({ ...base, instruction: "Respondé corto" }).success).toBe(
+      false,
+    );
+  });
+
+  it("pide continue_after con continue, y solo con continue", () => {
+    const base = { text: "Seguí", mode: "vida" } as const;
+    const parsed = ChatRequestSchema.parse({
+      ...base,
+      instruction: "continue",
+      continue_after: "  mide cuánto cambia ",
+    });
+    expect(parsed.continue_after).toBe("mide cuánto cambia");
+    expect(ChatRequestSchema.safeParse({ ...base, instruction: "continue" }).success).toBe(false);
+    expect(
+      ChatRequestSchema.safeParse({ ...base, instruction: "continue", continue_after: "  " })
+        .success,
+    ).toBe(false);
+    expect(
+      ChatRequestSchema.safeParse({
+        ...base,
+        instruction: "continue",
+        continue_after: "x".repeat(CONTINUE_AFTER_MAX_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      ChatRequestSchema.safeParse({ ...base, instruction: "shorter", continue_after: "algo" })
+        .success,
+    ).toBe(false);
+    expect(ChatRequestSchema.safeParse({ ...base, continue_after: "algo" }).success).toBe(false);
   });
 });
 
