@@ -120,9 +120,17 @@ describe("ChatRequestSchema", () => {
         ...base,
         instruction: "continue",
         continue_after: "algo",
-        drop_last_turns: 1,
+        drop_last_turns: 2,
       }).success,
     ).toBe(false);
+    expect(
+      ChatRequestSchema.safeParse({
+        ...base,
+        instruction: "continue",
+        continue_after: "algo",
+        drop_last_turns: 1,
+      }).success,
+    ).toBe(true);
   });
 
   it("acepta null como ausente, igual que Pydantic", () => {
