@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any
 
+from app.enums import Mode
 from app.llm.clients.base import LLMClient
 from app.llm.config import LlmRuntimeConfig
 from app.llm.errors import LlmError, ModelNotServedError
@@ -70,11 +71,19 @@ _WORKING_NOTE = re.compile(
 )
 # La misma nota sin sujeto, que también falla después de la tool: «como no hay hora, la
 # dejé a las 9», «sin hora: va a las 09:00». A la persona se le dice de vos: «no me
-# dijiste la hora, te la dejé a las 9».
+# dijiste la hora, te la dejé a las 9». Solo en Productividad: Memoria vuelve a contar
+# hechos que pueden decir «no tiene horario» («me dijiste que tu trabajo no tiene horario
+# fijo»).
 _IMPERSONAL_NOTE = re.compile(
-    r"\bno\s+(?:hay|habia|tiene|tenia|trae|traia)\s+(?:hora|horario|duracion)\b"
-    r"|(?:^|[.!?\n]\s*)sin\s+(?:hora|horario|duracion)\s*[,:;]"
+    r"\b(?:no\s+(?:hay|habia|hubo|tiene|tenia|trae|traia)|al\s+no\s+(?:tener|haber))"
+    r"\s+(?:hora|horario|duracion)\b"
+    r"|(?:^|[.!?\n]\s*)sin\s+(?:hora|horario|duracion)\s*(?:[,:;]|(?:quedo|queda|va|la|lo)\b)"
 )
+# Lo que va entre «…» es una cita (Memoria repite un hecho tal cual se guardó, a veces en
+# tercera persona): no es la voz de Ynara.
+_QUOTED = re.compile(r"«[^»]*»")
+# Palabras que van en mayúscula en el pedido sin ser el nombre de un tercero.
+_NOT_NAMES = frozenset(re.findall(r"\w+", _DAY.replace(r"\s+", " "))) - {"pasado"}
 # Dice que completó un dato: falla solo en un control que los trae todos.
 _FILLED_IN = re.compile(
     r"\bte\s+(?:la|lo)\s+deje\s+de\s+(?:\d+|una|un|media)\s+(?:horas?|minutos?)\b"
@@ -109,12 +118,14 @@ def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
     if not text or text == _FALLBACK_TEXT:
         return Verdict(bucket="review", details=["sin respuesta del modelo"])
     normalized = normalize(text)
-    # Los nombres propios del pedido («Lucía», «Martín»), sin la primera palabra, que va
-    # en mayúscula por abrir la oración: terceros, no la persona.
-    names = {normalize(word) for word in re.findall(r"\s([A-ZÁÉÍÓÚÑ]\w*)", case.text)}
-    for match in _THIRD_PERSON.finditer(normalized):
-        if not _names_someone(normalized, match, names):
-            sentence = _sentence_with(normalized, match.start())
+    voice = normalize(_QUOTED.sub("«»", text))
+    # Los nombres propios del pedido («Lucía», «Martín»): terceros, no la persona. La
+    # primera palabra cuenta («Lucía necesita…»); un verbo en mayúscula no va pegado a
+    # «no dijo», y los días («Mañana lo entrego») no son nombres.
+    names = {normalize(word) for word in re.findall(r"\b[A-ZÁÉÍÓÚÑ]\w*", case.text)} - _NOT_NAMES
+    for match in _THIRD_PERSON.finditer(voice):
+        if not _names_someone(voice, match, names):
+            sentence = _sentence_with(voice, match.start())
             return Verdict(bucket="fail", details=[f"habla de la persona en tercera: «{sentence}»"])
     if match := _INTERNAL_NAMES.search(normalized):
         return Verdict(bucket="fail", details=[f"nombra algo interno: «{match.group(0)}»"])
@@ -122,8 +133,8 @@ def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
     if match := _WORKING_NOTE.search(pre_tool):
         sentence = _sentence_with(pre_tool, match.start())
         return Verdict(bucket="fail", details=[f"nota de trabajo antes de la tool: «{sentence}»"])
-    if match := _IMPERSONAL_NOTE.search(normalized):
-        sentence = _sentence_with(normalized, match.end() - 1)
+    if case.mode is Mode.PRODUCTIVIDAD and (match := _IMPERSONAL_NOTE.search(voice)):
+        sentence = _sentence_with(voice, match.end() - 1)
         return Verdict(bucket="fail", details=[f"nota de trabajo: «{sentence}»"])
     if case.complete and (match := _FILLED_IN.search(normalized)):
         sentence = _sentence_with(normalized, match.start())
