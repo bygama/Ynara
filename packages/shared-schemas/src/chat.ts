@@ -128,9 +128,10 @@ export const ChatRequestSchema = z
     message: 'continue_after va solo, y siempre, con instruction "continue"',
     path: ["continue_after"],
   })
-  // Seguir una respuesta que el mismo pedido descarta no tiene de dónde seguir.
-  .refine((req) => !(req.instruction === "continue" && (req.drop_last_turns ?? 0) > 0), {
-    message: 'instruction "continue" y drop_last_turns no van juntos',
+  // «Repetir» un «Seguí» reemplaza ese intercambio (1) y sigue la respuesta de
+  // antes; con 2 o más se descartaría la respuesta que dice seguir.
+  .refine((req) => !(req.instruction === "continue" && (req.drop_last_turns ?? 0) > 1), {
+    message: 'instruction "continue" va con drop_last_turns de 0 o 1',
     path: ["instruction"],
   });
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
