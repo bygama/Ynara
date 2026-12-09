@@ -87,10 +87,11 @@ export const ICON_SHAPES: Record<IconName, readonly IconShape[]> = {
     { type: "circle", cx: 22, cy: 22, r: 1.4 },
     { type: "circle", cx: 33, cy: 22, r: 1.4 },
   ],
-  // La persona (la pestaña «Vos»): la cabeza y el arco de los hombros.
+  // La persona (la pestaña «Vos»): la cabeza y el arco de los hombros, con
+  // 6,5 de aire entre los dos (2 px a 24 px con el trazo activo de la barra).
   persona: [
-    { type: "circle", cx: 22, cy: 15, r: 7 },
-    { type: "path", d: "M9 37a13 11 0 0 1 26 0" },
+    { type: "circle", cx: 22, cy: 14, r: 6.5 },
+    { type: "path", d: "M10 37a12 10 0 0 1 24 0" },
   ],
 };
 
