@@ -1,0 +1,48 @@
+import { renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useActiveModeStore } from "@/stores/mode";
+import { useUserStore } from "@/stores/user";
+import { useAutoModeStore } from "./autoMode";
+import { useChatStore } from "./store";
+import { useStartChat } from "./useStartChat";
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+function start(mode: Parameters<ReturnType<typeof useStartChat>>[0]) {
+  const { result } = renderHook(() => useStartChat());
+  result.current(mode);
+  const url = push.mock.lastCall?.[0] as string;
+  const id = url.replace("/chat/", "");
+  return useChatStore.getState().sessions[id];
+}
+
+beforeEach(() => {
+  push.mockReset();
+  useAutoModeStore.setState({ enabled: false });
+  useActiveModeStore.getState().reset();
+  useUserStore.getState().setInterestedModes([]);
+});
+
+describe("useStartChat", () => {
+  it("una conversación que arranca en el modo de un pedido sale en «Automático», teñida por ese modo", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const session = start("estudio");
+    expect(session).toMatchObject({ mode: "estudio", requestMode: "auto" });
+  });
+
+  it("antes de saber si el backend ofrece «Automático», la conversación queda en «Automático» igual", () => {
+    // El primer ingreso arranca con el flag apagado hasta que llega el
+    // catálogo: la conversación que se abre en ese rato no queda fija.
+    const session = start("productividad");
+    expect(session).toMatchObject({ mode: "productividad", requestMode: "auto" });
+  });
+
+  it("si la persona eligió un modo, la conversación sale en ese modo", () => {
+    useAutoModeStore.setState({ enabled: true });
+    useActiveModeStore.getState().setMode("vida");
+    const session = start("vida");
+    expect(session?.requestMode).toBeUndefined();
+    expect(session?.mode).toBe("vida");
+  });
+});
