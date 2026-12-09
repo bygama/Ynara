@@ -191,11 +191,13 @@ export function MessageBubble({
 
   // La pregunta de un turno que falló: se ve como cualquier pregunta y, si no
   // llegó ningún parcial, el final del turno va justo debajo, del lado de la
-  // respuesta. Sin hueco entre las dos: la pregunta ya deja 24 px para su
-  // fila de acciones, y con los 16 de la lista «Detenida» quedaba a 46 px.
+  // respuesta. La pregunta ya deja 24 px para su fila de acciones: entre las
+  // dos van solo 4 px (antes 16, y «Detenida» quedaba a 46 px del globo), los
+  // que el toque extendido de «Mandar de nuevo» (`TEXT_ACTION`) se mete hacia
+  // arriba sin tapar «Copiar» ni «Editar».
   if (message.status === "error" && message.role === "user") {
     return (
-      <div className="flex flex-col">
+      <div className="flex flex-col gap-1">
         <QuestionBubble message={{ ...message, status: "done" }} latest={latest} />
         {failure ? (
           <TurnFailure
