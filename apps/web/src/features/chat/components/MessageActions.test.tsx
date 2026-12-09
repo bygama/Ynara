@@ -356,6 +356,20 @@ describe("MessageActions — deshacer", () => {
     expect(await screen.findByText("Deshecho.")).toBeInTheDocument();
   });
 
+  it("si ya no existe (404), lo dice sin afirmar que se deshizo", async () => {
+    stubFetch(404);
+    render(
+      <MessageActions
+        actions={[action("calendar.create_event", { title: "Café" }, { id: "e1", created: true })]}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Deshacer" }));
+    const gone = await screen.findByRole("button", { name: "Ya no existe." });
+    expect(gone).toHaveAttribute("aria-disabled", "true");
+    expect(gone).toHaveFocus();
+    expect(screen.queryByText("Deshecho.")).toBeNull();
+  });
+
   it("una acción fallida no ofrece deshacer", () => {
     render(
       <MessageActions
