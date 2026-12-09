@@ -6,6 +6,7 @@ import { qk } from "@ynara/core/query-keys";
 import type { Action } from "@ynara/shared-schemas";
 import { useContext, useState } from "react";
 import { cn } from "@/lib/cn";
+import { isReadOnlyTool } from "../turnEffects";
 import { TEXT_ACTION } from "./textAction";
 
 /**
@@ -23,6 +24,8 @@ import { TEXT_ACTION } from "./textAction";
  * eso todavía no se puede, sin verbo de éxito y en tinta suave (no es un
  * error de la persona). Un cambio de memoria que espera confirmación
  * (`confirmation_required`) tampoco hizo nada: no se dice.
+ *
+ * Lo que solo miró no tiene fila: lo cuenta el registro del turno.
  *
  * Una fila por acción (skill ynara-interfaz §8): su estado (el nodo lleno si
  * se hizo, el error si falló) y «Deshacer» solo donde el backend ya sabe
@@ -81,10 +84,6 @@ function deletedRow(result: Action["result"]): Record<string, unknown> {
   return typeof row === "object" && row !== null ? (row as Record<string, unknown>) : {};
 }
 
-function count(value: unknown): number | null {
-  return Array.isArray(value) ? value.length : null;
-}
-
 type Said = { text: string; failed: boolean };
 
 /** La frase de una acción, o `null` si no hubo nada hecho que contar. */
@@ -94,6 +93,9 @@ export function describeAction(action: Action): Said | null {
   const failed = "error" in result && result.error != null;
   if (!failed && result.status === "confirmation_required") return null;
   if (!failed && result.status === "not_wired") return { text: NOT_WIRED, failed: false };
+  // Lo que solo miró (la agenda, los pendientes, la memoria) ya lo dice el
+  // registro del turno («Miró tu agenda»): una fila lo diría dos veces.
+  if (isReadOnlyTool(action.name)) return null;
 
   switch (action.name) {
     case "calendar.create_event": {
@@ -174,28 +176,6 @@ export function describeAction(action: Action): Said | null {
       return failed
         ? { text: "No se pudo borrar el recuerdo.", failed }
         : { text: "Recuerdo borrado.", failed };
-    case "memory.search": {
-      if (failed) return { text: "No se pudo consultar tu memoria.", failed };
-      const n = count(result.results);
-      if (n === null) return { text: "Memoria consultada.", failed };
-      if (n === 0) return { text: "Memoria consultada: sin recuerdos sobre eso.", failed };
-      return {
-        text: `Memoria consultada: ${n} ${n === 1 ? "recuerdo" : "recuerdos"}.`,
-        failed,
-      };
-    }
-    case "calendar.list_events":
-      return failed
-        ? { text: "No se pudo revisar tu agenda.", failed }
-        : { text: "Agenda revisada.", failed };
-    case "task.list_tasks":
-      return failed
-        ? { text: "No se pudieron revisar tus pendientes.", failed }
-        : { text: "Pendientes revisados.", failed };
-    case "reminder.list":
-      return failed
-        ? { text: "No se pudieron revisar tus recordatorios.", failed }
-        : { text: "Recordatorios revisados.", failed };
     default:
       return failed
         ? { text: "No se pudo completar la acción.", failed }

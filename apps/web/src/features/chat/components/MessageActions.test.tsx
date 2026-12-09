@@ -91,13 +91,30 @@ describe("MessageActions", () => {
     expect(screen.getAllByText(NOT_WIRED)).toHaveLength(1);
   });
 
-  it("cuenta los recuerdos que encontró una búsqueda", () => {
+  it.each<[string, Action["result"]]>([
+    ["calendar.list_events", { events: [] }],
+    ["task.list_tasks", { tasks: [] }],
+    ["reminder.list", { reminders: [] }],
+    ["memory.search", { results: [{ id: "1" }] }],
+    ["calendar.list_events", { error: { code: "e", message: "m" } }],
+  ])("lo que solo miró (%s) no tiene fila: ya lo dice el registro del turno", (name, result) => {
     render(
       <MessageActions
-        actions={[action("memory.search", { query: "x" }, { results: [{ id: "1" }, { id: "2" }] })]}
+        actions={[
+          action(name, {}, result, "r"),
+          action("calendar.create_event", { title: "Café" }, { id: "e1" }, "w"),
+        ]}
       />,
     );
-    expect(screen.getByText("Memoria consultada: 2 recuerdos.")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("Agendado: «Café».")).toBeInTheDocument();
+  });
+
+  it("si el turno solo miró, no hay lista", () => {
+    const { container } = render(
+      <MessageActions actions={[action("calendar.list_events", {}, { events: [] })]} />,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("un recordatorio no promete avisar", () => {
