@@ -163,10 +163,12 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
  *   existía y un «deshacer» no la borra.
  * - `changed` (boolean) en `calendar.update_event`, `task.complete_task` y
  *   `reminder.update`: `false` si ya estaba así.
- * - `deleted`: en `calendar.delete_event` y `reminder.cancel` es la fila
- *   borrada (objeto); en `memory.delete` es `true`, con el `id` aparte.
+ * - `deleted`: en `calendar.delete_event`, `task.delete_task` y
+ *   `reminder.cancel` es la fila borrada (objeto); en `memory.delete` es
+ *   `true`, con el `id` aparte.
  * - `status: "confirmation_required"` en `calendar.delete_event`,
- *   `reminder.cancel`, `memory.update` y `memory.delete`: no se hizo nada.
+ *   `task.delete_task`, `reminder.cancel`, `memory.update` y `memory.delete`:
+ *   no se hizo nada.
  *
  * Solo
  * los modos del alias `agente` (productividad, memoria) producen acciones; los
