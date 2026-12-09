@@ -147,6 +147,28 @@ describe("lo que hace Ynara en el turno (store)", () => {
     expect(message()?.status).toBe("done");
   });
 
+  it("un discard saca el texto previo a la tool y vuelve a pensar (ADR-040)", () => {
+    const s = store.getState();
+    s.appendStreamDelta(sessionId, assistantId, "Sin hora, va a las 9.");
+    s.discardStreamText(sessionId, assistantId);
+    expect(message()?.text).toBe("");
+    expect(activity()).toEqual({ kind: "thinking" });
+    s.setStreamStep(sessionId, assistantId, { tool: "task.create_task", status: "running" });
+    s.setStreamStep(sessionId, assistantId, { tool: "task.create_task", status: "done" });
+    s.appendStreamDelta(sessionId, assistantId, "Listo, te la dejé a las 9.");
+    expect(message()?.text).toBe("Listo, te la dejé a las 9.");
+    expect(message()?.steps).toEqual([{ tool: "task.create_task", status: "done" }]);
+  });
+
+  it("un discard con el stream cerrado no toca el texto", () => {
+    const s = store.getState();
+    s.appendStreamDelta(sessionId, assistantId, "Hola");
+    s.cancelAssistantStream(sessionId, assistantId);
+    s.discardStreamText(sessionId, assistantId);
+    expect(message()?.text).toBe("Hola");
+    expect(activity()).toBeUndefined();
+  });
+
   it("un step que llega con el stream cerrado no revive la cabecera", () => {
     const s = store.getState();
     s.appendStreamDelta(sessionId, assistantId, "Hola");

@@ -240,6 +240,13 @@ type ChatActions = {
    */
   setStreamStep: (sessionId: string, assistantId: string, step: StreamStep) => void;
   /**
+   * Saca el texto del assistant en curso (evento `discard`, ADR-040): era el que
+   * el modelo escribió antes de llamar una tool, que no es la respuesta ni se
+   * guarda. La cabecera vuelve a «Pensando» hasta el `step` y el trabajo vuelve
+   * a contar. Con el stream cerrado no hace nada.
+   */
+  discardStreamText: (sessionId: string, assistantId: string) => void;
+  /**
    * Cierra el stream: assistant "streaming" → "done", adjunta `actions` si hay,
    * `streamStatus:"idle"` y toca `updatedAt`.
    *
@@ -598,6 +605,27 @@ export function createChatStore(storage: StateStorage) {
                         ...m,
                         activity: afterStep(m.activity, step),
                         steps: withStep(m.steps, step),
+                        workFrom: m.workFrom ?? Date.now(),
+                      }
+                    : m,
+                ),
+              },
+            };
+          }),
+
+        discardStreamText: (sessionId, assistantId) =>
+          set((s) => {
+            const list = s.messages[sessionId];
+            if (!list) return s;
+            return {
+              messages: {
+                ...s.messages,
+                [sessionId]: list.map((m) =>
+                  m.id === assistantId && m.status === "streaming"
+                    ? {
+                        ...m,
+                        text: "",
+                        activity: { kind: "thinking" as const },
                         workFrom: m.workFrom ?? Date.now(),
                       }
                     : m,
