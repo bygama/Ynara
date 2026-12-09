@@ -195,6 +195,23 @@ def test_lasting_actions_keeps_the_most_recent_entries() -> None:
     assert lasting_actions(actions) == actions[-CARRIED_ACTIONS_MAX:]
 
 
+def test_lasting_actions_cap_keeps_the_row_touched_last() -> None:
+    """Una fila creada al principio y cambiada al final cuenta como tocada al final."""
+    early = str(uuid.UUID(int=1))
+    others = [
+        _ok("task.create_task", str(uuid.UUID(int=200 + i)), "created")
+        for i in range(CARRIED_ACTIONS_MAX)
+    ]
+    created = _ok("calendar.create_event", early, "created")
+    changed = _ok("calendar.update_event", early, "changed")
+
+    kept = lasting_actions([created, *others, changed])
+
+    assert len(kept) == CARRIED_ACTIONS_MAX
+    assert kept[-1] == created
+    assert others[0] not in kept
+
+
 def test_render_replaced_actions_line() -> None:
     """La línea del contexto del turno: el registro de lo reemplazado, o nada."""
     action = TurnAction(name="calendar.create_event", status="ok", id=EVENT_ID, effect="created")

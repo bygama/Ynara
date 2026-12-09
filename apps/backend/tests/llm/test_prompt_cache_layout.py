@@ -298,7 +298,8 @@ def test_the_replaced_actions_go_in_the_turn_context_before_the_instruction() ->
     )
     context, person = turn.split("</turn_context>\n\n", 1)
     assert person == "agendame el dentista"
-    assert context.index("versión anterior") < context.index("Respondé corto.")
+    # El texto entero: «versión anterior» suelto también está en la nota del bloque.
+    assert context.index("de la versión anterior: x]") < context.index("Respondé corto.")
 
 
 def test_the_replaced_actions_cannot_close_the_turn_context() -> None:
