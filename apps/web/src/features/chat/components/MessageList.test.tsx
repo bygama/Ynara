@@ -603,6 +603,43 @@ describe("MessageList — acciones del turno", () => {
   });
 });
 
+describe("MessageList — al mandar", () => {
+  /** El hilo con métricas a mano (jsdom no tiene layout) y la persona arriba. */
+  function scrolledUp(container: HTMLElement, height: { value: number }) {
+    const scroller = container.querySelector<HTMLElement>("[data-thread]");
+    if (!scroller) throw new Error("sin hilo");
+    Object.defineProperty(scroller, "scrollHeight", { get: () => height.value });
+    Object.defineProperty(scroller, "clientHeight", { value: 100 });
+    scroller.scrollTop = 200;
+    scroller.dispatchEvent(new Event("scroll"));
+    return scroller;
+  }
+
+  it.each<[string, ChatUiMessage[]]>([
+    [
+      "una pregunta nueva",
+      [
+        user,
+        msg({ id: "a", role: "assistant", status: "done", text: "ok" }),
+        msg({ id: "u2", role: "user", status: "sending", text: "otra" }),
+      ],
+    ],
+    ["repetir (la misma pregunta vuelve a salir)", [{ ...user, status: "sending" }]],
+  ])("con la persona arriba, %s baja el hilo al fondo", (_, sent) => {
+    const height = { value: 2000 };
+    const thread = [user, msg({ id: "a", role: "assistant", status: "done", text: "ok" })];
+    const { container, rerender } = render(
+      <MessageList messages={thread} mode="vida" onRetry={noop} />,
+    );
+    const scroller = scrolledUp(container, height);
+    const scrollTo = vi.spyOn(scroller, "scrollTo");
+
+    height.value = 2200;
+    rerender(<MessageList messages={sent} mode="vida" onRetry={noop} />);
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 2200, behavior: "auto" });
+  });
+});
+
 describe("MessageList — separadores de día", () => {
   it("dice «Ayer» arriba de una charla de ayer y «Hoy» donde sigue hoy", () => {
     const now = new Date();
