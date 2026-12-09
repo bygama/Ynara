@@ -59,8 +59,9 @@ lee no cambia.
 Vive en `app/llm/mode_classifier.py` y llama al modelo por el mismo cliente que el chat
 (sin HTTP nuevo fuera de `clients/providers/`, regla 4b):
 
-- Alias `conversacional`, sin razonamiento (`thinking=False`), `max_tokens=16`,
-  `temperature=0`.
+- Alias `agente`, sin razonamiento (`thinking=False`), `max_tokens=16`, `temperature=0`. No
+  `conversacional`: su `off` es razonamiento adaptativo (ADR-031 D3) y a veces razona y se
+  pasa del tope. El `off` de `agente` es `between_tools`: sin tools no razona. No manda tools.
 - Recibe el mensaje y, si la conversación ya tiene modo, ese modo como pista, para que una
   continuación corta («¿y eso?») no cambie de modo. Sin historial.
 - Responde solo el id del modo. Cualquier otra cosa es inválida.
@@ -126,7 +127,7 @@ El clasificador loguea solo el modo elegido, si cayó al respaldo y por qué (en
 latencia. Nunca el texto (regla 4a).
 
 Con el clasificador prendido (D7), cada mensaje `auto` sin señal de crisis suma una
-llamada corta al alias `conversacional`: unos cientos de tokens de entrada (el prompt fijo más el mensaje) y
+llamada corta al alias `agente`: unos cientos de tokens de entrada (el prompt fijo más el mensaje) y
 menos de 16 de salida, y hasta 3 s antes de empezar a responder.
 
 ### D7 — El clasificador va detrás de una opción apagada
