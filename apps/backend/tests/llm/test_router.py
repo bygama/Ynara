@@ -741,17 +741,20 @@ async def test_memory_retrieval_error_degrades_the_turn(
 
     fake = FakeLlmClient(models=frozenset({"conversacional", "agente"}))
     embedder = _failing_embedder(error)
+    session = _empty_session()
 
     with caplog.at_level(logging.WARNING, logger="app.llm.router"):
         resp = await route(
             ChatRequest(text=_USER_TEXT, mode=mode, session_id="sess-memoria"),
-            session=_empty_session(),
+            session=session,
             user_id=uuid.uuid4(),
             llm_client=fake,
             embedder=embedder,
             reranker=FakeReranker(),
         )
 
+    # Solo la consulta procedural llega a la DB; las busquedas no corren sin su embedding.
+    assert session.execute.await_count == 1
     assert resp == ChatResponse(
         text=_FALLBACK_TEXT,
         actions=[],
