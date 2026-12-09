@@ -205,23 +205,24 @@ def lasting_actions(actions: Iterable[TurnAction]) -> list[TurnAction]:
 
     Se junta por ``id`` (``_net_effect``): un evento creado y borrado adentro de lo
     reemplazado no aparece, para que el modelo no lea «creado» sobre algo que ya no está.
-    Cada fila queda en el lugar de su primera acción; una acción sin ``id`` queda tal
-    cual. Quedan las últimas ``CARRIED_ACTIONS_MAX`` entradas.
+    Cada fila queda en el lugar de su última acción, así el tope (las últimas
+    ``CARRIED_ACTIONS_MAX`` entradas) se queda con las filas tocadas más tarde; una acción
+    sin ``id`` queda tal cual, en su lugar.
     """
-    entries: list[TurnAction | str] = []
+    loose: list[tuple[int, TurnAction | None]] = []
     by_row: dict[str, list[TurnAction]] = {}
-    for action in actions:
+    last_touch: dict[str, int] = {}
+    for index, action in enumerate(actions):
         if action.status != "ok" or action.effect not in _LASTING_EFFECTS:
             continue
         if action.id is None:
-            entries.append(action)
+            loose.append((index, action))
             continue
-        if action.id not in by_row:
-            by_row[action.id] = []
-            entries.append(action.id)
-        by_row[action.id].append(action)
-    net = [_net_effect(by_row[entry]) if isinstance(entry, str) else entry for entry in entries]
-    return [action for action in net if action is not None][-CARRIED_ACTIONS_MAX:]
+        by_row.setdefault(action.id, []).append(action)
+        last_touch[action.id] = index
+    netted = [(last_touch[row], _net_effect(row_actions)) for row, row_actions in by_row.items()]
+    ordered = sorted([*loose, *netted], key=lambda pair: pair[0])
+    return [action for _, action in ordered if action is not None][-CARRIED_ACTIONS_MAX:]
 
 
 def render_replaced_actions_line(actions: Sequence[TurnAction]) -> str | None:
