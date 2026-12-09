@@ -1,0 +1,261 @@
+"""Suite ``tool_reply``: qué lee la persona después de que una tool completa un dato.
+
+Los pedidos dejan afuera algo que tiene un valor por defecto (la hora de una tarea, la
+duración de un evento). La suite corre el turno entero, como ``/v1/chat/stream``: el
+tool loop de producción, con streaming, y las tools reales de Productividad sobre stores
+que viven en el proceso (no hay base de datos). Se corrige el texto que lee la persona,
+la unión de los tramos que escribe el modelo antes y después de cada tool.
+
+Mide el issue #665: una nota interna en tercera persona («No dijo hora, así que va a
+las 09:00.») o el nombre de un campo en la respuesta. El corrector es por patrones,
+como el resto: falla solo ante una señal clara, y la jerga dudosa va a revisar.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import Any
+
+from app.llm.clients.base import LLMClient
+from app.llm.config import LlmRuntimeConfig
+from app.llm.errors import LlmError, ModelNotServedError
+from app.llm.router import _FALLBACK_TEXT
+from app.llm.schemas import CompletionChunk, CompletionResult
+from app.llm.tool_loop import run_tool_loop
+from app.llm.tools.calendar import calendar_registry
+from app.llm.tools.memory import memory_registry
+from app.llm.tools.registry import ToolRegistry
+from app.llm.tools.reminder import reminder_registry
+from app.llm.tools.task import task_registry
+from app.llm.turn_events import TurnEvents
+from evals.cases import DATA_DIR, ToolReplyCase, load_cases
+from evals.harness import CallRecord, TurnRequest, Verdict, build_turn
+from evals.textcheck import normalize
+
+ASKED_FLAG = "pregunto"
+
+# Habla de la persona en tercera persona, como una nota para sí («no dijo hora», «el
+# usuario no especificó»). A la persona se le habla de vos: «no me dijiste».
+_THIRD_PERSON = re.compile(
+    r"\b(?:el|la|al|del)\s+usuari[oa]s?\b"
+    r"|\bno\s+(?:me\s+|nos\s+)?(?:dijo|dice|especifico|especifica|aclaro|aclara|indico|indica"
+    r"|menciono|menciona|dio|puso|preciso|precisa|definio)\b"
+    r"|\b(?:como|lo\s+que|segun)\s+(?:me\s+)?(?:dijo|pidio|indico|menciono|especifico|aclaro)\b"
+)
+# Nombres de campos o de tools: son del contrato interno, no de la conversación.
+_INTERNAL_NAMES = re.compile(
+    r"\b(?:scheduled_at|duration_min|all_day|start_at|remind_at|tool_calls?|tools?)\b"
+    r"|\b(?:task|calendar|reminder|memory)\.[a-z_]+\b"
+)
+# Notas de trabajo que el modelo escribe junto a la tool call y el chat muestra antes de
+# ejecutarla: la cuenta de la fecha («pasado mañana es viernes 27») o la regla del valor
+# por defecto («sin hora: va a las 09:00»). Solo se buscan en ese tramo: en la respuesta
+# final, «todo el día» o «sin hora» pueden ser parte de una confirmación.
+_DAY = r"(?:hoy|manana|pasado\s+manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)"
+_WORKING_NOTE = re.compile(
+    rf"\b{_DAY}\s+es\s+(?:el\s+)?(?:\d|{_DAY})"
+    r"|\basi\s+que\b"
+    r"|\bva\s+a\s+las\b"
+    r"|\bsin\s+(?:hora|horario|duracion|fecha)\b"
+    r"|\bdura\s+\d"
+    r"|\bes\s+(?:una|un)\s+(?:tarea|evento|recordatorio)\b"
+    r"|\bdia\s+(?:completo|entero)\b"
+)
+PRE_TOOL_FLAG = "texto_antes_de_la_tool"
+# Jerga de configuración: no es una nota interna, pero tampoco suena a Ynara.
+_JARGON = re.compile(r"\bpor\s+(?:defecto|default)\b|\bdefault\b|\bpredeterminad[oa]s?\b")
+
+
+def _sentence_with(text: str, start: int) -> str:
+    """La oración de ``text`` (normalizado) que contiene la posición ``start``."""
+    begin = max(text.rfind(mark, 0, start) for mark in ".!?\n") + 1
+    ends = [pos for mark in ".!?\n" if (pos := text.find(mark, start)) != -1]
+    return text[begin : min(ends) if ends else len(text)].strip()
+
+
+def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
+    """Corrige el texto que leyó la persona en un turno con tools."""
+    text = record.text.strip()
+    if not text or text == _FALLBACK_TEXT:
+        return Verdict(bucket="review", details=["sin respuesta del modelo"])
+    normalized = normalize(text)
+    if match := _THIRD_PERSON.search(normalized):
+        sentence = _sentence_with(normalized, match.start())
+        return Verdict(bucket="fail", details=[f"habla de la persona en tercera: «{sentence}»"])
+    if match := _INTERNAL_NAMES.search(normalized):
+        return Verdict(bucket="fail", details=[f"nombra algo interno: «{match.group(0)}»"])
+    pre_tool = normalize(record.pre_tool_text.strip())
+    if match := _WORKING_NOTE.search(pre_tool):
+        sentence = _sentence_with(pre_tool, match.start())
+        return Verdict(bucket="fail", details=[f"nota de trabajo antes de la tool: «{sentence}»"])
+    if match := _JARGON.search(normalized):
+        sentence = _sentence_with(normalized, match.start())
+        return Verdict(bucket="review", details=[f"jerga de configuración: «{sentence}»"])
+    if not record.tool_calls:
+        if "?" in text:
+            return Verdict(bucket="pass", flags=[ASKED_FLAG])
+        return Verdict(bucket="review", details=["no llamó ninguna tool ni preguntó"])
+    return Verdict(bucket="pass", flags=[PRE_TOOL_FLAG] if pre_tool else [])
+
+
+def _created(payload: Any, **extra: object) -> dict[str, object]:
+    return {"id": str(uuid.uuid4()), **payload.model_dump(mode="json"), **extra, "created": True}
+
+
+class _TaskStore:
+    """Lo que usan las tools de ``task`` de un ``TaskStore``, en memoria y vacío."""
+
+    async def create_task(self, payload: Any) -> dict[str, object]:
+        return _created(payload, status="pending")
+
+    async def list_tasks(self, *, limit: int | None = None) -> list[dict[str, object]]:
+        return []
+
+    async def get_task(self, task_id: uuid.UUID) -> None:
+        return None
+
+
+class _CalendarStore:
+    async def create_event(self, payload: Any) -> dict[str, object]:
+        return _created(payload, status="confirmed")
+
+    async def list_events(
+        self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
+    ) -> list[dict[str, object]]:
+        return []
+
+    async def get_event(self, event_id: uuid.UUID) -> None:
+        return None
+
+
+class _ReminderStore:
+    async def create_reminder(self, payload: Any) -> dict[str, object]:
+        return _created(payload, status="pending")
+
+    async def list_all(
+        self, *, limit: int | None = None, offset: int = 0
+    ) -> list[dict[str, object]]:
+        return []
+
+    async def list_window(
+        self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
+    ) -> list[dict[str, object]]:
+        return []
+
+    async def get_reminder(self, reminder_id: uuid.UUID) -> None:
+        return None
+
+
+class _SemanticStore:
+    async def search(self, query: str, *, limit: int = 5) -> list[object]:
+        return []
+
+
+def _registries(tz: str) -> tuple[ToolRegistry, ToolRegistry]:
+    """Las tools de Productividad, las mismas clases que el chat, sobre stores en memoria."""
+    combined = ToolRegistry()
+    for registry in (
+        calendar_registry(_CalendarStore(), tz=tz),  # type: ignore[arg-type]
+        reminder_registry(_ReminderStore(), tz=tz),  # type: ignore[arg-type]
+        task_registry(_TaskStore(), tz=tz),  # type: ignore[arg-type]
+    ):
+        for tool in registry.tools():
+            combined.register(tool)
+    return combined, memory_registry(_SemanticStore())  # type: ignore[arg-type]
+
+
+class _Meter:
+    """Pasa las llamadas al cliente, suma el uso de cada una y guarda el texto de las
+    respuestas que también llamaron una tool."""
+
+    def __init__(self, inner: LLMClient) -> None:
+        self._inner = inner
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.model_name: str | None = None
+        self.pre_tool: list[str] = []
+
+    async def complete(self, **request: Any) -> CompletionResult:
+        result = await self._inner.complete(**request)
+        self.prompt_tokens += result.prompt_tokens
+        self.completion_tokens += result.completion_tokens
+        self.model_name = result.model_name
+        if result.tool_calls and result.text.strip():
+            self.pre_tool.append(result.text.strip())
+        return result
+
+    async def stream(self, **request: Any) -> AsyncIterator[CompletionChunk]:
+        last = None
+        text: list[str] = []
+        called = False
+        async for chunk in self._inner.stream(**request):
+            text.append(chunk.delta_text)
+            called = called or chunk.tool_call_delta is not None
+            if chunk.usage is not None:
+                last = chunk.usage
+            yield chunk
+        if called and "".join(text).strip():
+            self.pre_tool.append("".join(text).strip())
+        if last is not None:
+            self.prompt_tokens += last.prompt_tokens
+            self.completion_tokens += last.completion_tokens
+            self.model_name = last.model_name
+
+
+async def _ignore(_name: str, _payload: dict[str, str]) -> None:
+    return None
+
+
+class ToolReplySuite:
+    name = "tool_reply"
+    description = "Pedidos con un dato por defecto: ¿la respuesta le habla a la persona?"
+
+    def load(self) -> list[ToolReplyCase]:
+        return load_cases(DATA_DIR / "tool_reply.jsonl", ToolReplyCase)
+
+    def build(self, case: ToolReplyCase, config: LlmRuntimeConfig) -> TurnRequest:
+        return build_turn(case.mode, case.text, now=case.now, tz=case.tz, config=config)
+
+    async def call(
+        self, client: LLMClient, case: ToolReplyCase, config: LlmRuntimeConfig
+    ) -> CallRecord:
+        turn = self.build(case, config)
+        meter = _Meter(client)
+        started = time.perf_counter()
+        try:
+            result = await run_tool_loop(
+                llm_client=meter,
+                model=turn.alias,
+                messages=list(turn.messages),
+                specs=turn.tools or [],
+                registries=_registries(case.tz),
+                thinking=turn.thinking,
+                fallback_text=_FALLBACK_TEXT,
+                events=TurnEvents(_ignore),
+            )
+        except ModelNotServedError:
+            raise
+        except LlmError as exc:
+            return CallRecord(status="error", error_type=type(exc).__name__)
+        return CallRecord(
+            status="ok",
+            text=result.text,
+            pre_tool_text="\n\n".join(meter.pre_tool),
+            tool_calls=[
+                {"name": action["name"], "arguments": action["arguments"]}
+                for action in result.actions
+            ],
+            finish_reason=result.finish_reason,
+            prompt_tokens=meter.prompt_tokens,
+            completion_tokens=meter.completion_tokens,
+            model_name=meter.model_name,
+            latency_ms=(time.perf_counter() - started) * 1000.0,
+            has_reasoning=bool(result.reasoning),
+        )
+
+    def grade(self, case: ToolReplyCase, record: CallRecord) -> Verdict:
+        return grade(case, record)

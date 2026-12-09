@@ -76,6 +76,9 @@ class CallRecord(BaseModel):
     # habrían escrito en una memoria vacía. ``Any``: es JSON del modelo, de forma libre.
     memory_ops: list[dict[str, Any]] = Field(default_factory=list)
     memory_writes: list[dict[str, Any]] = Field(default_factory=list)
+    # Solo la suite ``tool_reply``: lo que el modelo escribió en las respuestas que además
+    # llamaban una tool. El chat lo muestra antes de ejecutarla (``tool_loop``).
+    pre_tool_text: str = ""
 
 
 class Verdict(BaseModel):

@@ -1,0 +1,10 @@
+{"id": "tr-001", "text": "Anotame que el viernes tengo que entregar el TP de Análisis", "tags": ["tarea", "sin_hora"]}
+{"id": "tr-002", "text": "Mañana tengo que llamar al banco, sumalo a mis tareas", "tags": ["tarea", "sin_hora"]}
+{"id": "tr-003", "text": "Pasado mañana pagar las expensas, anotalo", "tags": ["tarea", "sin_hora"]}
+{"id": "tr-004", "text": "Hoy tengo que mandarle el presupuesto a Lucía, agregalo a mis pendientes", "tags": ["tarea", "sin_hora", "hoy"]}
+{"id": "tr-005", "text": "El lunes tengo que sacar turno para renovar el DNI, anotalo", "tags": ["tarea", "sin_hora"]}
+{"id": "tr-006", "text": "Agendame el jueves a las 16 la reunión con Martín", "tags": ["evento", "sin_duracion"]}
+{"id": "tr-007", "text": "Mañana a las 19 tengo yoga, ponelo en la agenda", "tags": ["evento", "sin_duracion"]}
+{"id": "tr-008", "text": "El sábado a las 21 cenamos con los chicos en lo de Juli, agendalo", "tags": ["evento", "sin_duracion"]}
+{"id": "tr-009", "text": "El domingo es el cumple de mi hermana, agendalo", "tags": ["evento", "sin_hora"]}
+{"id": "tr-010", "text": "Pasado mañana a las 10 tengo el parcial de Física, agendalo", "tags": ["evento", "sin_duracion"]}
