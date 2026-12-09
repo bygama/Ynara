@@ -596,10 +596,12 @@ html.theme-dark {
   --color-on-error: #242c3f;
 
   /* Elevación: el filete (anillo de 1 px en la sombra, no un borde) sube de
-     intensidad por escalón. Solo lo que flota suma una caída oscura, teñida
-     de Noche profunda, para despegarse del contenido que tapa. */
+     intensidad por escalón. Desde el escalón 2 (una card, el campo de
+     escritura) se suma una caída oscura, teñida de Noche profunda: con el
+     filete solo, al 8 %, el campo no tenía borde visible sobre el lienzo. Lo
+     que flota cae más, para despegarse del contenido que tapa. */
   --elev-1: 0 0 0 1px rgb(243 240 234 / 0.06);
-  --elev-2: 0 0 0 1px rgb(243 240 234 / 0.08);
+  --elev-2: 0 0 0 1px rgb(243 240 234 / 0.12), 0 8px 24px -12px rgb(15 19 30 / 0.4);
   --elev-3: 0 0 0 1px rgb(243 240 234 / 0.14), 0 16px 32px -12px rgb(15 19 30 / 0.5);
   --shadow-soft: var(--elev-2);
   --shadow-lifted: var(--elev-3);

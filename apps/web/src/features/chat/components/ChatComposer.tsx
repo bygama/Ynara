@@ -23,7 +23,8 @@ import { DISC_BUTTON } from "./disc";
 import { VoiceButton, voiceStatusText } from "./VoiceButton";
 
 /**
- * Composer del chat: una sola caja (borde, sin sombra ni vidrio) con el texto
+ * Composer del chat: una sola caja (escalón 2 de elevación: sombra en claro,
+ * filete y caída en Noche; sin borde ni vidrio) con el texto
  * arriba y una fila de herramientas abajo: el selector de modo (`modeControl`)
  * a la izquierda; el contador (cerca del límite), el diamante de la voz y el
  * botón redondo de enviar a la derecha. «Ver razonamiento» vive en Tú ›
