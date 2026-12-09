@@ -114,59 +114,62 @@ export function PrioritiesSection({ now }: { now: Date }) {
     </>
   );
 
-  if (!isPending && !isError && tasks?.length === 0) {
-    return (
-      <>
-        <HoyEmptyState />
-        {overlays}
-      </>
+  // Los avisos y la hoja van en el mismo lugar con y sin tareas: si cambiaran
+  // de lugar, se remontarían cuando la lista se vacía o vuelve, y el aviso se
+  // iría de golpe, sin su salida y con el foco adentro.
+  const content =
+    !isPending && !isError && tasks?.length === 0 ? (
+      <HoyEmptyState />
+    ) : (
+      <section className="flex flex-col gap-3" aria-busy={isPending}>
+        <h2
+          tabIndex={-1}
+          {...{ [HEADING_ATTRIBUTE]: "" }}
+          className="text-caption text-[var(--color-ink-soft)] focus:outline-none"
+        >
+          Prioridades del día
+        </h2>
+
+        {isPending ? (
+          <PrioritiesSkeleton />
+        ) : isError ? (
+          <EmptyStateCard
+            title="No pudimos traer tus prioridades"
+            hint="Puede ser un problema de conexión. Probá de nuevo."
+            action={
+              <button
+                type="button"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                className="text-button text-[var(--color-ink)] underline underline-offset-4 disabled:opacity-50"
+              >
+                Reintentar
+              </button>
+            }
+          />
+        ) : (
+          <ul className="flex flex-col divide-y divide-[var(--color-border)]">
+            {tasks?.map((task, index) => (
+              <PriorityRow
+                key={task.id}
+                task={task}
+                now={now}
+                index={index}
+                enter={!listShown.current}
+                onToggle={toggle.mutate}
+                optionsOpen={menu?.task.id === task.id}
+                onOptions={(t, byKeyboard) => setMenu({ task: t, instant: byKeyboard })}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
     );
-  }
 
   return (
-    <section className="flex flex-col gap-3" aria-busy={isPending}>
-      <h2
-        tabIndex={-1}
-        {...{ [HEADING_ATTRIBUTE]: "" }}
-        className="text-caption text-[var(--color-ink-soft)] focus:outline-none"
-      >
-        Prioridades del día
-      </h2>
-
-      {isPending ? (
-        <PrioritiesSkeleton />
-      ) : isError ? (
-        <EmptyStateCard
-          title="No pudimos traer tus prioridades"
-          hint="Puede ser un problema de conexión. Probá de nuevo."
-          action={
-            <button
-              type="button"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="text-button text-[var(--color-ink)] underline underline-offset-4 disabled:opacity-50"
-            >
-              Reintentar
-            </button>
-          }
-        />
-      ) : (
-        <ul className="flex flex-col divide-y divide-[var(--color-border)]">
-          {tasks?.map((task, index) => (
-            <PriorityRow
-              key={task.id}
-              task={task}
-              now={now}
-              index={index}
-              enter={!listShown.current}
-              onToggle={toggle.mutate}
-              optionsOpen={menu?.task.id === task.id}
-              onOptions={(t, byKeyboard) => setMenu({ task: t, instant: byKeyboard })}
-            />
-          ))}
-        </ul>
-      )}
+    <>
+      {content}
       {overlays}
-    </section>
+    </>
   );
 }
