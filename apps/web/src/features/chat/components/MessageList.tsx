@@ -336,7 +336,11 @@ export function MessageList({
         //
         // El borde de abajo se funde solo cuando hay contenido debajo
         // (`thread-fade` en globals.css, que sigue a `--thread-under`).
-        className="thread-fade flex-1 overflow-y-auto px-4 pt-10 pb-4"
+        //
+        // `relative`: lo absoluto del hilo (las regiones vivas `sr-only` del
+        // pie de cada respuesta) se ancla acá y queda dentro del recorte del
+        // scroll; anclado al wrapper, se salía y volvía scrolleable al `<main>`.
+        className="thread-fade relative flex-1 overflow-y-auto px-4 pt-10 pb-4"
         aria-busy={streaming}
         data-lenis-prevent
         data-thread=""
