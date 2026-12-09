@@ -11,18 +11,25 @@ import { useChatStore } from "./store";
  * Lo que un arranque deja para mandar al abrir su conversación (`send`), por
  * id de sesión. En memoria y de un solo uso: un enlace con `?q=` precarga el
  * campo pero nunca manda nada por la persona.
+ *
+ * Vence a los `FIRST_MESSAGE_TTL_MS`: la pantalla lo toma un tick después de
+ * montar, así que lo que sigue ahí pasado ese rato quedó huérfano (la
+ * pantalla se desmontó antes, o no hubo sesión) y no debe mandarse al reabrir
+ * la conversación mucho después.
  */
-const firstMessages = new Map<string, string>();
+const firstMessages = new Map<string, { text: string; expiresAt: number }>();
+
+export const FIRST_MESSAGE_TTL_MS = 5000;
 
 export function queueFirstMessage(sessionId: string, text: string) {
-  firstMessages.set(sessionId, text);
+  firstMessages.set(sessionId, { text, expiresAt: Date.now() + FIRST_MESSAGE_TTL_MS });
 }
 
-/** El mensaje que espera la sesión, una sola vez. */
+/** El mensaje que espera la sesión, una sola vez y solo si no venció. */
 export function takeFirstMessage(sessionId: string): string | undefined {
-  const text = firstMessages.get(sessionId);
+  const entry = firstMessages.get(sessionId);
   firstMessages.delete(sessionId);
-  return text;
+  return entry && entry.expiresAt > Date.now() ? entry.text : undefined;
 }
 
 /**

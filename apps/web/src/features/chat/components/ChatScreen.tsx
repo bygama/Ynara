@@ -235,13 +235,17 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   // Un arranque tocado en la tab Chat vacía (`useStartChat` con `send`) se
   // manda al abrir. Un tick después: el montaje doble de StrictMode desmonta
   // (y el unmount aborta el stream) antes del segundo montaje, que es el que
-  // manda; el primero se cancela con su timer. Va antes del `return`
-  // temprano (regla de hooks) y llama a `handleSend` por ref.
+  // manda; el primero se cancela con su timer. Solo se toma de la cola cuando
+  // hay con qué mandarlo (`sendFirstRef`, que existe con sesión): si no, queda
+  // y vence solo (`FIRST_MESSAGE_TTL_MS`), no se pierde en silencio. Va antes
+  // del `return` temprano (regla de hooks) y llama a `handleSend` por ref.
   const sendFirstRef = useRef<((text: string) => void) | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => {
+      const send = sendFirstRef.current;
+      if (!send) return;
       const text = takeFirstMessage(sessionId);
-      if (text) sendFirstRef.current?.(text);
+      if (text) send(text);
     }, 0);
     return () => clearTimeout(timer);
   }, [sessionId]);
