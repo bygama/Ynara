@@ -134,6 +134,9 @@
   /* Texto sobre un relleno de error (toast, botón destructivo): blanco sobre
      el ladrillo da 6.3:1. En Noche el error es coral claro y lleva Noche. */
   --color-on-error: var(--color-on-dark);
+  /* Texto sobre un relleno de tinta (toast info): blanco sobre la tinta Noche.
+     En Noche la tinta es marfil y lleva Noche encima (≈12:1). */
+  --color-on-ink: var(--color-on-dark);
 
   /* Overlay para modales/dialogs (backdrop). */
   --color-overlay: rgb(36 44 63 / 0.4);
@@ -609,6 +612,7 @@ html.theme-dark {
   --color-error: #ff8f8f;
   --color-error-soft: rgb(255 143 143 / 0.15);
   --color-on-error: #242c3f;
+  --color-on-ink: #242c3f;
 
   /* Overlay (§2.6): el azul-noche del claro casi no se distingue sobre las
      superficies de Noche. Se oscurece a la noche profunda con más alpha para
