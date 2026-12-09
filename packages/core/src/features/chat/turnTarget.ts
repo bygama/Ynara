@@ -13,6 +13,9 @@ import type { ChatSessionMeta } from "./store";
  *   proveedor y dice otra cosa ante un pedido de agendar, ADR-038 D3). Un
  *   reemplazo (`drop_last_turns`) con `session_id` sigue en el modo de esa
  *   sesión sin clasificar; un turno nuevo se clasifica como cualquier otro.
+ *   La excepción es `pinned` («Seguir»): sale en `mode`, el de la respuesta
+ *   que sigue, porque el clasificador vería solo «Seguí» y podría llevarlo a
+ *   otro modo sin la respuesta (una de Bienestar, sin su contexto).
  * - Con «Automático» apagado (`autoEnabled: false`), una conversación que
  *   estaba en «Automático» sale en el modo de su última respuesta, o en `mode`.
  * - Fuera de «Automático», con `mode` (repetir, editar, seguir una respuesta)
@@ -26,9 +29,10 @@ import type { ChatSessionMeta } from "./store";
 export function chatTurnTarget(
   session: Pick<ChatSessionMeta, "mode" | "requestMode">,
   backendSessionId: string | null,
-  opts: { autoEnabled: boolean; mode?: Mode | undefined },
+  opts: { autoEnabled: boolean; mode?: Mode | undefined; pinned?: boolean },
 ): Pick<ChatRequest, "mode" | "session_id"> {
-  if (session.requestMode === AUTO_MODE && opts.autoEnabled) {
+  const pinned = opts.pinned === true && opts.mode !== undefined;
+  if (session.requestMode === AUTO_MODE && opts.autoEnabled && !pinned) {
     return { mode: AUTO_MODE, session_id: backendSessionId };
   }
   const wanted = opts.mode ?? session.requestMode ?? session.mode;
