@@ -22,6 +22,7 @@ const { ApiError } = await import("@/lib/api");
 const { useUserStore } = await import("@/stores/user");
 const { useActiveModeStore } = await import("@/stores/mode");
 const { useOnboardingStore } = await import("../store");
+const { useCelebrationStore } = await import("../celebration");
 const { useCompleteOnboarding } = await import("./useCompleteOnboarding");
 
 function wrapper({ children }: { children: React.ReactNode }) {
@@ -55,6 +56,7 @@ beforeEach(() => {
   useUserStore.getState().reset();
   useActiveModeStore.getState().reset();
   useOnboardingStore.getState().reset();
+  useCelebrationStore.getState().end();
 });
 
 describe("useCompleteOnboarding", () => {
@@ -68,6 +70,8 @@ describe("useCompleteOnboarding", () => {
     await waitFor(() => expect(result.current.isCelebrating).toBe(true));
     expect(submitOnboarding).toHaveBeenCalledTimes(1);
     expect(useUserStore.getState().onboardingCompleted).toBe(true);
+    // La ventana del outro vive en un store que el layout de /onboarding lee (#180).
+    expect(useCelebrationStore.getState().celebrating).toBe(true);
     expect(result.current.error).toBeNull();
   });
 

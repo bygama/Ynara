@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
 import { LivingField } from "@/components/ui/LivingField";
+import { useCelebrationStore } from "@/features/onboarding/celebration";
 import { OnboardingHeader } from "@/features/onboarding/components/OnboardingHeader";
 import { ONBOARDING_STEPS, STEP_INDEX } from "@/features/onboarding/constants";
 import { useOnboardingStore } from "@/features/onboarding/store";
@@ -14,6 +15,9 @@ import { useUserStore } from "@/stores/user";
  * - Si el user ya completó onboarding → redirect a `/hoy` (la tab Hoy del
  *   app shell). Sin esto, un user con `onboardingCompleted=true` que tipea
  *   `/onboarding/*` cae en un 404 muerto.
+ * - Excepción: durante el outro (`useCelebrationStore`) el user ya está completo
+ *   pero el layout sigue renderizando, y es el outro el que navega a
+ *   `/hoy?welcome=true`. La ventana se cierra cuando el layout se desmonta.
  * - Header sticky con ProgressDots.
  * - El [step]/page renderiza el step actual; la prop `total/current`
  *   del ProgressDots las pasa cada step que usa StepShell (no las
@@ -24,16 +28,22 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
   const router = useRouter();
   const completed = useUserStore((s) => s.onboardingCompleted);
   const token = useUserStore((s) => s.token);
-  const hasActiveSession = completed && token !== null;
+  const celebrating = useCelebrationStore((s) => s.celebrating);
+  const redirectHome = completed && token !== null && !celebrating;
 
   useEffect(() => {
     // Completo y con sesión activa → directo a `/hoy` (misma condición que
     // `(app)/layout.tsx`, evitando loops si `token` se limpió).
     // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
-    if (hasActiveSession) router.replace("/hoy");
-  }, [hasActiveSession, router]);
+    if (redirectHome) router.replace("/hoy");
+  }, [redirectHome, router]);
 
-  if (hasActiveSession) return null;
+  // La ventana del outro termina con el layout (la navegación a `/hoy` lo
+  // desmonta). Cerrarla antes re-dispararía el redirect de arriba, que pisaría
+  // la navegación del outro y perdería el `?welcome=true`.
+  useEffect(() => () => useCelebrationStore.getState().end(), []);
+
+  if (redirectHome) return null;
 
   return (
     <div className="relative isolate flex min-h-screen flex-col">
@@ -55,7 +65,10 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
  */
 function OnboardingHeaderWithProgress() {
   const current = useOnboardingStore((s) => s.currentStep);
-  const index = STEP_INDEX[current] ?? 0;
+  const celebrating = useCelebrationStore((s) => s.celebrating);
+  // El cierre resetea el draft (vuelve a `auth`) antes del outro: durante la
+  // celebración el progreso queda en el último paso.
+  const index = celebrating ? ONBOARDING_STEPS.length - 1 : (STEP_INDEX[current] ?? 0);
 
   return <OnboardingHeader total={ONBOARDING_STEPS.length} current={index} />;
 }
