@@ -16,8 +16,8 @@ import { cn } from "@/lib/cn";
  * se funde a transparente, así toma la superficie que tenga detrás (panel,
  * card u hoja) sin dejar un disco de otro color. El nivel se regula con
  * `glow`: `quiet` (default, typing y cards), `ambient` (showcases como el
- * Paywall), `halo` (la cabecera de Hoy y de una conversación: una luz amplia y
- * suave del modo activo detrás del diamante) o `none`. §2.5 lista los portadores
+ * Paywall), `halo` (la cabecera de Hoy y de una conversación: una luz suave del
+ * modo activo detrás del diamante, que termina antes del texto vecino) o `none`. §2.5 lista los portadores
  * legítimos de gradiente (el fondo vivo, el logo y el halo del diamante) y el
  * guard anti-gradiente allowlistea este archivo. Decorativo puro: `aria-hidden` — el estado "pensando" lo anuncia el
  * contexto (p. ej. el indicador del chat), no el orbe.
@@ -27,13 +27,20 @@ type GlowLevel = "halo" | "ambient" | "quiet" | "none";
 
 /** Receta del glow por nivel: `mix` = cuánto acento hay en el centro (el
  *  resto es transparente; el halo lo toma del token `--halo-mix`, que sube en
- *  Noche), `inset` = cuánto se derrama (fracción del tamaño), `stop` =
- *  dónde se apaga, en % del radio (`closest-side`: 100 es el borde, así el
- *  fundido nunca se corta contra el contorno). */
-const GLOW: Record<Exclude<GlowLevel, "none">, { mix: string; inset: number; stop: number }> = {
-  halo: { mix: "var(--halo-mix)", inset: 0.7, stop: 100 },
-  ambient: { mix: "34%", inset: 0.2, stop: 70 },
-  quiet: { mix: "20%", inset: 0.1, stop: 62 },
+ *  Noche), `inset` = cuánto se derrama (fracción del tamaño), `hold` = hasta
+ *  dónde se sostiene el color, y `stop` = dónde se apaga, en % del radio
+ *  (`closest-side`: 100 es el borde, así el fundido nunca se corta contra el
+ *  contorno). */
+const GLOW: Record<
+  Exclude<GlowLevel, "none">,
+  { mix: string; inset: number; hold: number; stop: number }
+> = {
+  // El halo no pasa el aire que separa al diamante de su texto (16 px en Hoy
+  // con 56, 8 en la cabecera con 34): el texto va sobre el plano (DESIGN.md §2.7).
+  // Se sostiene hasta cerca del anillo y se funde en el aire que queda.
+  halo: { mix: "var(--halo-mix)", inset: 0.22, hold: 60, stop: 100 },
+  ambient: { mix: "34%", inset: 0.2, hold: 0, stop: 70 },
+  quiet: { mix: "20%", inset: 0.1, hold: 0, stop: 62 },
 };
 
 type Props = {
@@ -82,15 +89,15 @@ export function YnaraOrb({
       {/* Glow: luz del modo que se funde a transparente detrás del diamante. */}
       {g ? (
         <div
-          // El halo se derrama sobre el título vecino: va detrás del contenido
-          // en flujo (`-z-10`), dentro del contexto `isolate` de la pantalla.
+          // El halo va detrás del contenido en flujo (`-z-10`), dentro del
+          // contexto `isolate` de la pantalla, y no llega al texto vecino.
           className={cn(
             "pointer-events-none absolute rounded-[var(--radius-pill)]",
             glow === "halo" && "-z-10",
           )}
           style={{
             inset: -size * g.inset,
-            background: `radial-gradient(closest-side, color-mix(in srgb, ${accent} ${g.mix}, transparent) 0%, transparent ${g.stop}%)`,
+            background: `radial-gradient(closest-side, color-mix(in srgb, ${accent} ${g.mix}, transparent) ${g.hold}%, transparent ${g.stop}%)`,
           }}
         />
       ) : null}
