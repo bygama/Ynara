@@ -81,6 +81,7 @@ from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
+from app.llm.tool_loop import _ACTIONS_DONE_TEXT
 from app.llm.turn_events import TurnEvents
 from app.llm.usage import MeteredClient, UsageTally
 from app.memory.conversation_turns import ConversationTurnStore
@@ -490,6 +491,17 @@ class ChatService:
         # Si el modelo imitó la línea del registro de su historial, no se muestra ni se guarda.
         # El tool loop ya la saca de cada llamada; esto es el respaldo.
         resp = resp.model_copy(update={"text": strip_actions_lines(resp.text)})
+        if (
+            resp.finish_reason != "degraded"
+            and not resp.text
+            and lasting_actions(compact_actions(resp.actions) or ())
+        ):
+            # Sin texto pero con un efecto que queda (#650): el efecto se commitea igual,
+            # así que el turno se guarda con su registro y el acuse del tool loop, que la
+            # persona también ve (en el stream sale como un tramo más).
+            resp = resp.model_copy(update={"text": _ACTIONS_DONE_TEXT})
+            if events is not None:
+                await events.text_block(_ACTIONS_DONE_TEXT)
         if resp.finish_reason == "degraded":
             # Turno degradado: descartar las escrituras de tools flusheadas dentro del
             # savepoint (evita el evento/tarea fantasma sin turno que lo confirme).
@@ -754,7 +766,8 @@ class ChatService:
         sesión para resumir (issue #209). El content viaja cifrado per-user (regla #4) vía
         ``ConversationTurnStore``. NO se llama si el turno DEGRADÓ o si la respuesta del
         modelo quedó vacía (el caller ya chequea ``finish_reason != 'degraded' and resp.text``):
-        un turno degradado/vacío no tiene una respuesta útil que valga la pena resumir.
+        un turno degradado/vacío no tiene una respuesta útil que valga la pena resumir. Un
+        turno vacío cuyas tools dejaron un efecto llega con el acuse (#650), no vacío.
 
         ``seq`` POR SESIÓN (no hardcodeado): el próximo libre es ``MAX(seq)+1`` de la
         sesión (0 si está vacía). El turno user va en ``base`` y el del modelo en
