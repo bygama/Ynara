@@ -1174,11 +1174,13 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
       "Respondí en Estudio",
     ]);
     expect(chips.map((c) => c.className.includes("opacity-0"))).toEqual([false, true, false]);
-    // Sin hover no hay cómo revelarlo: el que espera tampoco guarda su ancho.
-    expect(chips.map((c) => c.className.includes("[@media(hover:none)]:hidden"))).toEqual([
+    // Sin hover no hay cómo revelarlo: el que espera tampoco guarda su ancho, pero
+    // sigue al alcance de un lector de pantalla y del teclado (no `display: none`).
+    expect(chips.map((c) => c.className.includes("[@media(hover:none)]:sr-only"))).toEqual([
       false,
       true,
       false,
     ]);
+    expect(chips.some((c) => c.className.includes("[@media(hover:none)]:hidden"))).toBe(false);
   });
 });
