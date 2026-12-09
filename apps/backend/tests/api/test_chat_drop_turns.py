@@ -45,11 +45,13 @@ from app.main import app
 from app.memory.conversation_turns import ConversationTurnStore
 from app.models.session import ChatSession
 from app.models.user import User
-from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
+from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut, TurnAction
 from app.services.chat import ReplacedTurns, split_last_exchanges, split_stopped_exchange
 from app.workflows._turn_marker import TurnClaim, claim_turn, load_turn_pair
 
 _ENDPOINTS = ["/v1/chat", "/v1/chat/stream"]
+_ID_A = str(uuid.UUID(int=1))
+_ID_B = str(uuid.UUID(int=2))
 
 
 def _completion(answer: str) -> CompletionResult:
@@ -182,6 +184,39 @@ def test_split_last_exchanges() -> None:
     assert split_last_exchanges(history, 2)[1] == ReplacedTurns(start=6, stop=10)
     assert kept(3) == []
     assert split_last_exchanges(history, 50) == ([], ReplacedTurns(start=None, stop=10))
+
+
+def test_split_last_exchanges_carries_the_effects_of_the_replaced_turns() -> None:
+    """Lo reemplazado lleva lo que ejecutaron sus tools con efecto, en orden (#632)."""
+    created = TurnAction(name="calendar.create_event", status="ok", id=_ID_A, effect="created")
+    changed = TurnAction(name="task.update_task", status="ok", id=_ID_B, effect="changed")
+    deleted = TurnAction(name="calendar.delete_event", status="ok", id=_ID_A, effect="deleted")
+    history = _turns("q1", "r1", "q2", "r2", "q3", "r3")
+    history[1] = history[1].model_copy(update={"actions": [created]})
+    history[3] = history[3].model_copy(
+        update={
+            "actions": [
+                changed,
+                # Sin efecto: no se arrastra.
+                TurnAction(name="task.update_task", status="ok", id=_ID_B, effect="unchanged"),
+                TurnAction(name="calendar.delete_event", status="error", code="not_found"),
+                TurnAction(name="calendar.delete_event", status="confirmation_required"),
+                TurnAction(name="memory.add", status="ok"),
+            ]
+        }
+    )
+    history[5] = history[5].model_copy(update={"actions": [deleted]})
+
+    assert split_last_exchanges(history, 1)[1] == ReplacedTurns(start=4, stop=6, actions=(deleted,))
+    assert split_last_exchanges(history, 2)[1] == ReplacedTurns(
+        start=2, stop=6, actions=(changed, deleted)
+    )
+    assert split_last_exchanges(history, 50)[1] == ReplacedTurns(
+        start=None, stop=6, actions=(created, changed, deleted)
+    )
+    assert split_stopped_exchange(history, "q3")[1] == ReplacedTurns(
+        start=4, stop=6, actions=(deleted,)
+    )
 
 
 def test_split_stopped_exchange() -> None:

@@ -88,8 +88,13 @@ from app.models.conversation_turn import ConversationTurn
 from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import ChatHttpRequest
-from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut
-from app.services.turn_actions import compact_actions, with_actions_line
+from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut, TurnAction
+from app.services.turn_actions import (
+    compact_actions,
+    lasting_actions,
+    render_replaced_actions_line,
+    with_actions_line,
+)
 from app.services.turn_trace import TurnTiming, log_turn_trace
 from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.consolidation import consolidate_turn
@@ -105,10 +110,26 @@ class ReplacedTurns:
     menos intercambios que los pedidos). ``stop`` es además el piso del ``seq`` del turno
     nuevo: los ``seq`` de una sesión nunca se reusan, así un ``consolidate_turn`` en cola
     de un turno borrado no puede tomar la fila del que lo reemplaza.
+
+    ``actions`` es lo que ejecutaron las tools de los turnos reemplazados y sigue en pie
+    (``lasting_actions``, #632): el registro se borra con los turnos, los efectos no. El
+    turno nuevo se lo dice al modelo y lo guarda junto con lo suyo.
     """
 
     start: int | None
     stop: int
+    actions: tuple[TurnAction, ...] = ()
+
+
+def _replaced(replaced_turns: list[ConversationTurnOut], start: int | None) -> ReplacedTurns:
+    """El rango de ``replaced_turns`` (no vacío) con lo que dejaron hecho sus tools."""
+    return ReplacedTurns(
+        start=start,
+        stop=replaced_turns[-1].seq + 1,
+        actions=tuple(
+            lasting_actions(action for turn in replaced_turns for action in turn.actions or ())
+        ),
+    )
 
 
 def split_last_exchanges(
@@ -123,14 +144,13 @@ def split_last_exchanges(
     """
     if count <= 0 or not turns:
         return turns, None
-    stop = turns[-1].seq + 1
     seen = 0
     for index in range(len(turns) - 1, -1, -1):
         if turns[index].role == TurnRole.USER:
             seen += 1
             if seen == count:
-                return turns[:index], ReplacedTurns(start=turns[index].seq, stop=stop)
-    return [], ReplacedTurns(start=None, stop=stop)
+                return turns[:index], _replaced(turns[index:], turns[index].seq)
+    return [], _replaced(turns, None)
 
 
 def split_stopped_exchange(
@@ -405,16 +425,6 @@ class ChatService:
             return await self.crisis_turn(chat_session, body)
         started = time.monotonic()
 
-        # Traducir al contrato de dominio del router. session_id va como str del UUID
-        # real de la ChatSession (el router lo trata opaco).
-        domain_req = ChatRequest(
-            text=body.text,
-            mode=body.mode,
-            session_id=str(chat_session.id),
-            auto_routed=auto_routed,
-            instruction=instruction_text(body.instruction, body.continue_after),
-        )
-
         # Router LLM. No propaga los errores del modelo ni los de los embeddings de la
         # búsqueda de memoria (devuelve el turno degradado), por eso es seguro commitear
         # después. La excepción es ModelNotServedError (deploy roto): propaga como 500 y
@@ -443,6 +453,19 @@ class ChatService:
         )
         if not history and carry_from is not None:
             history = await self._carried_history(carry_from, mode=body.mode)
+
+        # Traducir al contrato de dominio del router. session_id va como str del UUID
+        # real de la ChatSession (el router lo trata opaco). ``replaced_actions`` (#632):
+        # lo que ya ejecutaron los intercambios que este turno reemplaza, que el modelo ya
+        # no ve en el historial pero cuyos efectos siguen (un evento creado sigue creado).
+        domain_req = ChatRequest(
+            text=body.text,
+            mode=body.mode,
+            session_id=str(chat_session.id),
+            auto_routed=auto_routed,
+            replaced_actions=render_replaced_actions_line(replaced.actions if replaced else ()),
+            instruction=instruction_text(body.instruction, body.continue_after),
+        )
 
         # Huso del usuario para el preámbulo de fecha/hora (resuelve "mañana"/"el lunes"
         # contra SU huso, no el de la app). Se lee de ``users.time_zone``; si la fila no
@@ -756,7 +779,11 @@ class ChatService:
         el INSERT, así una tentativa que colisiona revierte también el borrado y, si se
         agotan los intentos, no se pierde ningún intercambio. El ``seq`` nuevo arranca en
         ``replaced.stop`` como mínimo: un ``seq`` borrado nunca se reusa, porque la
-        consolidación encolada de un turno borrado busca su fila por ``seq``.
+        consolidación encolada de un turno borrado busca su fila por ``seq``. Lo que dejaron
+        hecho las tools de los turnos borrados (``replaced.actions``, #632) se guarda
+        adelante de las acciones del turno nuevo: el registro sigue a los efectos, que no
+        se borran, así un segundo «Repetir» lo vuelve a encontrar y los turnos siguientes
+        lo ven en el historial.
 
         Returns:
             El ``seq`` del turno del usuario (el del modelo es ``seq + 1``), o ``None`` si
@@ -764,6 +791,8 @@ class ChatService:
             consolidado y que una re-entrega del broker no duplique memoria.
         """
         turns_store = ConversationTurnStore(self._session, self._user_id)
+        carried = replaced.actions if replaced is not None else ()
+        actions = [*carried, *(compact_actions(resp.actions) or ())] or None
         for attempt in range(_PERSIST_MAX_ATTEMPTS):
             try:
                 # Savepoint: aísla el INSERT de los 2 turnos para poder revertir SOLO esta
@@ -788,7 +817,7 @@ class ChatService:
                             role=TurnRole.MODEL,
                             content=resp.text,
                             seq=base + 1,
-                            actions=compact_actions(resp.actions),
+                            actions=actions,
                         )
                     )
                 return base

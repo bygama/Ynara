@@ -11,6 +11,9 @@ ejecutó». Con este registro, el historial dice qué se ejecutó de verdad.
 - ``render_actions_line``: la línea que se agrega al mensaje del modelo en el
   historial. Determinista (sale solo de lo guardado), para que el historial sea el
   mismo byte a byte de un turno al otro y el prefijo cacheado siga sirviendo.
+- ``lasting_actions`` y ``render_replaced_actions_line``: al reemplazar intercambios
+  (regenerar o editar, #632) se borra su registro pero no sus efectos; el turno nuevo
+  lleva en su contexto lo que ya quedó hecho y lo guarda junto con lo suyo.
 
 Sin contenido del usuario (regla #4a): ni títulos, ni textos, ni horarios. El texto de
 la respuesta, que va al lado en el historial, ya nombra la cosa en palabras.
@@ -19,14 +22,17 @@ la respuesta, que va al lado en el historial, ya nombra la cosa en palabras.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from uuid import UUID
 
 from app.llm.actions_line import ACTIONS_LINE_PREFIX
+from app.llm.prompts.instructions import REPLACED_ACTIONS_PREFIX
 from app.schemas.conversation_turn import TurnAction
 
 # Acciones de alta: el resto de las tools con ``id`` en el resultado editan una fila.
 _CREATE_VERBS = frozenset({"create_event", "create_task", "set"})
+# Efectos que siguen en pie después de borrar el turno que los hizo (``lasting_actions``).
+_LASTING_EFFECTS = frozenset({"created", "changed", "deleted"})
 
 _NAME_MAX = 64
 
@@ -159,13 +165,41 @@ def _render(action: TurnAction) -> str:
     return ", ".join(parts)
 
 
+def _render_all(actions: Iterable[TurnAction]) -> str:
+    return "; ".join(_render(action) for action in actions)
+
+
 def render_actions_line(actions: Sequence[TurnAction]) -> str:
     """La línea del registro, en el orden en que corrieron las tools.
 
     Ejemplo: ``[Registro interno de las tools de este turno, no lo repitas:
     calendar.create_event, ok, creado, id=…; calendar.delete_event, ok, borrado, id=…]``.
     """
-    return ACTIONS_LINE_PREFIX + "; ".join(_render(action) for action in actions) + "]"
+    return f"{ACTIONS_LINE_PREFIX}{_render_all(actions)}]"
+
+
+def lasting_actions(actions: Iterable[TurnAction]) -> list[TurnAction]:
+    """Las acciones que dejaron un efecto que sigue en pie: altas, cambios y bajas.
+
+    Es lo que un turno reemplazado (``drop_last_turns``, #632) deja hecho aunque se borre
+    su registro. Fuera quedan los errores, las confirmaciones pendientes, lo que no está
+    disponible, lo que no cambió nada y el acuse de ``memory.add`` (la escritura la hace
+    después la consolidación del turno, que no escribe nada si la fila ya se borró).
+    """
+    return [
+        action for action in actions if action.status == "ok" and action.effect in _LASTING_EFFECTS
+    ]
+
+
+def render_replaced_actions_line(actions: Sequence[TurnAction]) -> str | None:
+    """La línea con lo que ya ejecutaron los turnos que este reemplaza, o ``None``.
+
+    Va en el contexto del turno actual (``build_turn_text``), no en el historial: así
+    no cambia el prefijo que se cachea ni se guarda como palabras de la persona.
+    """
+    if not actions:
+        return None
+    return f"{REPLACED_ACTIONS_PREFIX}{_render_all(actions)}]"
 
 
 def with_actions_line(content: str, actions: Sequence[TurnAction] | None) -> str:

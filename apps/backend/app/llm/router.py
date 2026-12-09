@@ -173,7 +173,12 @@ _TURN_CONTEXT_NOTE = (
 
 
 def build_turn_text(
-    now_preamble: str, context_block: str, user_text: str, *, instruction: str | None = None
+    now_preamble: str,
+    context_block: str,
+    user_text: str,
+    *,
+    replaced_actions: str | None = None,
+    instruction: str | None = None,
 ) -> str:
     """El mensaje actual: el contexto del turno (fecha y memoria) y después el texto.
 
@@ -188,10 +193,16 @@ def build_turn_text(
     ``instruction`` (el pedido de un botón, #633) cierra el bloque: es de este turno y no
     de la persona, así que no va en su texto ni en el historial que se guarda. Lleva
     palabras citadas de una respuesta, por eso se neutralizan sus etiquetas igual.
+
+    ``replaced_actions`` (#632) va antes: lo que ya ejecutaron los turnos que este
+    reemplaza (regenerar o editar), cuyo registro se borra con ellos. Es de este turno y
+    no del historial, así el prefijo cacheado no cambia.
     """
     parts = [_TURN_CONTEXT_NOTE, now_preamble]
     if context_block:
         parts.append(_TURN_CONTEXT_TAG.sub("[turn_context]", context_block))
+    if replaced_actions:
+        parts.append(replaced_actions)
     if instruction:
         parts.append(_neutralise_tags(instruction))
     body = "\n\n".join(parts)
@@ -363,7 +374,11 @@ async def route(
 
     specs = mem_ctx.tool_specs(mode_cfg.tools_enabled)
     turn_text = build_turn_text(
-        now_preamble, context_block, request.text, instruction=request.instruction
+        now_preamble,
+        context_block,
+        request.text,
+        replaced_actions=request.replaced_actions,
+        instruction=request.instruction,
     )
 
     # Historial multi-turno: los turnos previos de la sesión (user/assistant alternados)

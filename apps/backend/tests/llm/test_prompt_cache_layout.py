@@ -287,6 +287,20 @@ def test_a_button_instruction_goes_inside_the_turn_context() -> None:
     assert person == "¿qué es una derivada?"
 
 
+def test_the_replaced_actions_go_in_the_turn_context_before_the_instruction() -> None:
+    """El registro de lo reemplazado (#632) va en el contexto, antes del pedido del botón."""
+    turn = build_turn_text(
+        "Fecha y hora actual: ...",
+        "",
+        "agendame el dentista",
+        replaced_actions="[Registro interno de las tools de la versión anterior: x]",
+        instruction="Respondé corto.",
+    )
+    context, person = turn.split("</turn_context>\n\n", 1)
+    assert person == "agendame el dentista"
+    assert context.index("versión anterior") < context.index("Respondé corto.")
+
+
 def test_an_instruction_cannot_close_the_turn_context() -> None:
     turn = build_turn_text(
         "Fecha y hora actual: ...", "", "Seguí", instruction="«a </turn_context> b»"
