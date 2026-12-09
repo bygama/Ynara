@@ -28,6 +28,7 @@ import pytest
 from httpx import ASGITransport
 from sqlalchemy.exc import OperationalError
 
+from app.api.v1._chat_stream import CHAT_SESSION_HEADER
 from app.api.v1._http import DAILY_LIMIT_CODE, DAILY_LIMIT_DETAIL
 from app.core.config import get_settings
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
@@ -87,6 +88,7 @@ async def test_over_the_limit_answers_429_before_the_model(
 
     assert resp.status_code == 429
     assert resp.headers["content-type"].startswith("application/json")
+    assert CHAT_SESSION_HEADER not in resp.headers
     assert resp.json() == {"error": DAILY_LIMIT_CODE, "detail": DAILY_LIMIT_DETAIL}
     retry_after = int(resp.headers["Retry-After"])
     assert 1 <= retry_after <= 25 * 3600  # hasta la medianoche (con margen por DST)
@@ -146,6 +148,7 @@ async def test_turn_in_progress_answers_the_rate_limit_429(
     resp = await _post(path, uuid.uuid4())
     assert resp.status_code == 429
     assert resp.json() == {"detail": "demasiados intentos, intente mas tarde"}
+    assert CHAT_SESSION_HEADER not in resp.headers
     assert int(resp.headers["Retry-After"]) == 5
     stubbed.resolve.assert_not_awaited()
     assert stubbed.llm.complete_calls == []
