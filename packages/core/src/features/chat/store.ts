@@ -107,10 +107,11 @@ export type ChatUiMessage = {
   /**
    * Una pregunta detenida antes de que llegara la respuesta, con el pedido ya
    * aceptado por el backend: el turno sigue allá y se guarda (`_chat_stream.py`,
-   * decisión 3). Mandarla de nuevo tiene que reemplazarlo (`drop_last_turns: 1`)
-   * en vez de duplicarlo.
+   * decisión 3). Es el id de la sesión del backend donde queda (la cabecera
+   * `X-Chat-Session-Id` del 200). Mandarla de nuevo a esa sesión tiene que
+   * reemplazarlo (`drop_last_turns: 1`) en vez de duplicarlo.
    */
-  replaceOnResend?: true;
+  replaceOnResend?: string;
   /**
    * Una respuesta que se cortó porque la persona se fue de la pantalla (no la
    * detuvo): el backend la termina igual. Va con `status: "canceled"`.
@@ -284,15 +285,15 @@ type ChatActions = {
    * `streamStatus:"idle"`.
    *
    * Sin texto, la pregunta del turno queda en el hilo como detenida (error
-   * `stopped`, para mandarla de nuevo), no huérfana. `saved`: el backend ya
-   * aceptó el pedido, así que guarda el turno igual; la pregunta queda con
-   * `replaceOnResend`. `left`: se cortó porque la persona se fue de la
+   * `stopped`, para mandarla de nuevo), no huérfana. `savedIn`: el backend ya
+   * aceptó el pedido y guarda el turno igual, en esa sesión; la pregunta queda
+   * con `replaceOnResend`. `left`: se cortó porque la persona se fue de la
    * pantalla; el parcial queda con `leftScreen`.
    */
   cancelAssistantStream: (
     sessionId: string,
     assistantId: string,
-    opts?: { saved?: boolean; left?: boolean },
+    opts?: { savedIn?: string | null; left?: boolean },
   ) => void;
   /**
    * Vuelve a preguntar desde un mensaje del usuario: descarta todo lo que vino
@@ -733,7 +734,7 @@ export function createChatStore(storage: StateStorage) {
                           status: "error" as const,
                           errorCode: CHAT_STOPPED_CODE,
                           retryAt: undefined,
-                          ...(opts?.saved ? { replaceOnResend: true as const } : {}),
+                          ...(opts?.savedIn ? { replaceOnResend: opts.savedIn } : {}),
                         }
                       : m,
                   );

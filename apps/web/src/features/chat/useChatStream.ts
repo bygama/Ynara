@@ -5,6 +5,7 @@ import { savedTextAfterRefusal } from "@ynara/core/features/chat";
 import {
   AUTO_MODE,
   CHAT_RATE_LIMITED_CODE,
+  CHAT_SESSION_HEADER,
   type ChatRequest,
   createSseParser,
   SseParseError,
@@ -57,6 +58,14 @@ export type ChatStreamOutcome = { started: boolean; finishReason: string | null 
 
 const NOT_STARTED: ChatStreamOutcome = { started: false, finishReason: null };
 
+/** El stream en vuelo (ver `inflightRef` en `useChatStream`). */
+type InflightStream = {
+  controller: AbortController;
+  assistantId: string;
+  accepted: boolean;
+  savedIn: string | null;
+};
+
 export type UseChatStream = {
   /**
    * Abre un stream para `req`. `userMessageId` es el id del mensaje optimista
@@ -68,7 +77,8 @@ export type UseChatStream = {
    * Aborta el stream en curso (path "canceled"). No-op si no hay ninguno. Sin
    * texto, la pregunta queda detenida en el hilo y, si el backend ya había
    * aceptado el pedido, marcada para reemplazar el turno que él guarda (ver
-   * `cancelAssistantStream`). `left`: se corta porque la persona se fue.
+   * `cancelAssistantStream`), y la conversación sigue en la sesión donde lo
+   * guarda. `left`: se corta porque la persona se fue.
    */
   cancel: (opts?: { left?: boolean }) => void;
   /** True mientras hay un stream abierto (para el `busy` del composer). */
@@ -94,15 +104,11 @@ export function useChatStream(sessionId: string): UseChatStream {
   //
   // `accepted`: el backend contestó 200 y abrió el stream. Desde ahí el turno
   // sigue y se guarda aunque el cliente corte (`_chat_stream.py`, decisión 3).
-  // `fixedMode`: el pedido no salió en «Automático». Solo así se sabe en qué
-  // sesión del backend quedó el turno: en «Automático» el clasificador puede
-  // abrir otra, y el `done` que lo diría se perdió con el corte.
-  const inflightRef = useRef<{
-    controller: AbortController;
-    assistantId: string;
-    accepted: boolean;
-    fixedMode: boolean;
-  } | null>(null);
+  // `savedIn`: la sesión del backend donde queda, de la cabecera del 200
+  // (`X-Chat-Session-Id`). En «Automático» el clasificador puede abrir otra
+  // sesión y en un chat nuevo todavía no hay: si se corta antes del `done`,
+  // es lo único que dice dónde quedó. `null` si el backend no la mandó.
+  const inflightRef = useRef<InflightStream | null>(null);
 
   const send = useCallback(
     async (req: ChatRequest, userMessageId: string): Promise<ChatStreamOutcome> => {
@@ -117,11 +123,11 @@ export function useChatStream(sessionId: string): UseChatStream {
       // este tramo es sincrónico (no hay await hasta el fetch), así que el id
       // queda en el ref antes de cualquier punto de cancel.
       const assistantId = startAssistantStream(sessionId, userMessageId);
-      const inflight = {
+      const inflight: InflightStream = {
         controller,
         assistantId,
         accepted: false,
-        fixedMode: req.mode !== AUTO_MODE,
+        savedIn: null,
       };
       inflightRef.current = inflight;
       setIsStreaming(true);
@@ -179,6 +185,7 @@ export function useChatStream(sessionId: string): UseChatStream {
         }
 
         inflight.accepted = true;
+        inflight.savedIn = response.headers.get(CHAT_SESSION_HEADER) || null;
         reader = response.body.getReader();
         const decoder = new TextDecoder();
         let failed = false;
@@ -337,13 +344,18 @@ export function useChatStream(sessionId: string): UseChatStream {
       // que lo traga, así el status "canceled" no se pisa. Targeteamos el assistant
       // exacto de ESTE stream por id (no por escaneo de status), para no tocar un
       // placeholder colgado de un stream anterior de la misma sesión.
+      const savedIn = inflight.accepted ? inflight.savedIn : null;
       cancelAssistantStream(sessionId, inflight.assistantId, {
-        saved: inflight.accepted && inflight.fixedMode,
+        savedIn,
         left: opts?.left ?? false,
       });
+      // Lo que haría el `done` que no va a llegar: la conversación sigue en la
+      // sesión donde quedó el turno (la nueva de un chat nuevo o de un cambio
+      // de modo en «Automático»), así mandarla de nuevo va ahí y lo reemplaza.
+      if (savedIn !== null) setBackendSessionId(sessionId, savedIn);
       inflight.controller.abort();
     },
-    [sessionId, cancelAssistantStream],
+    [sessionId, cancelAssistantStream, setBackendSessionId],
   );
 
   // Cleanup: al desmontar (navegar fuera) con un stream en vuelo, lo cancelamos

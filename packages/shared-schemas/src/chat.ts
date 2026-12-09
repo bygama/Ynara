@@ -57,6 +57,14 @@ export const CHAT_SESSION_ENDED_CODE = "session_ended";
 export const CHAT_TURN_NOT_REPLACEABLE_CODE = "turn_not_replaceable";
 
 /**
+ * Cabecera del 200 de `POST /v1/chat/stream` con el id de la sesión donde queda el
+ * turno, el mismo `session_id` que traerá el `done` (#634). Con `"auto"` o en un chat
+ * nuevo es lo único que dice dónde quedó un turno detenido antes del `done`. Mismo
+ * valor que `CHAT_SESSION_HEADER` de `apps/backend/app/api/v1/_chat_stream.py`.
+ */
+export const CHAT_SESSION_HEADER = "X-Chat-Session-Id";
+
+/**
  * Request a `POST /v1/chat` y `POST /v1/chat/stream`.
  *
  * `min(1)` y `max(CHAT_TEXT_MAX_LENGTH)` espejan el Pydantic

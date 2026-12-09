@@ -430,7 +430,10 @@ describe("ChatScreen — detener y reintentar", () => {
     expect(screen.getByLabelText("Escribí tu mensaje")).toHaveValue("y el jueves");
   });
 
-  /** Una pregunta detenida antes de la respuesta, en una conversación con sesión del backend. */
+  /**
+   * Una pregunta detenida antes de la respuesta, en una conversación con sesión
+   * del backend. `saved`: el backend la aceptó y la guarda en esa sesión.
+   */
   function seedStopped(saved: boolean) {
     streamMock.send = vi.fn(
       async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
@@ -442,7 +445,9 @@ describe("ChatScreen — detener y reintentar", () => {
     store.finishAssistantStream(sessionId, a0, { finishReason: "stop", backendSessionId: "b-1" });
     useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-1");
     const q = store.appendUserMessage(sessionId, "¿qué tengo mañana?");
-    store.cancelAssistantStream(sessionId, store.startAssistantStream(sessionId, q), { saved });
+    store.cancelAssistantStream(sessionId, store.startAssistantStream(sessionId, q), {
+      savedIn: saved ? "b-1" : null,
+    });
     return q;
   }
 
@@ -526,6 +531,21 @@ describe("ChatScreen — detener y reintentar", () => {
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
 
     expect(streamMock.send.mock.lastCall?.[0]).not.toHaveProperty("drop_last_turns");
+  });
+
+  it("si el reenvío sale a otra sesión, no reemplaza nada", async () => {
+    const user = userEvent.setup();
+    const q = seedStopped(true);
+    // La persona eligió otro modo para lo que sigue: el turno sale sin la sesión.
+    useChatStore.getState().setSessionMode(sessionId, "estudio");
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
+
+    const [req, id] = streamMock.send.mock.lastCall ?? [];
+    expect(id).toBe(q);
+    expect(req).toMatchObject({ mode: "estudio", session_id: null });
+    expect(req).not.toHaveProperty("drop_last_turns");
   });
 
   it("no reintenta antes del plazo de un 429", () => {
@@ -839,6 +859,46 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
         drop_last_turns: 1,
       },
       second.q1,
+    );
+  });
+
+  /**
+   * Una pregunta detenida que el backend guarda en `savedIn` (la cabecera del
+   * 200). Como `useChatStream` al cortar, la conversación pasa a esa sesión.
+   */
+  function stop(id: string, question: string, savedIn: string) {
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(id, question);
+    store.cancelAssistantStream(id, store.startAssistantStream(id, q), { savedIn });
+    useBackendSessionStore.getState().setBackendSessionId(id, savedIn);
+    return q;
+  }
+
+  it("una pregunta detenida que el clasificador llevó a otra sesión se reemplaza ahí", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { id } = seedAuto("bienestar");
+    const q = stop(id, "explicame derivadas", "b-estudio");
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
+
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      { text: "explicame derivadas", mode: "auto", session_id: "b-estudio", drop_last_turns: 1 },
+      q,
+    );
+  });
+
+  it("en un chat nuevo, la pregunta detenida se reemplaza en la sesión que abrió", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const id = useChatStore.getState().createSession("vida", { auto: true });
+    const q = stop(id, "hola", "b-nueva");
+    render(<ChatScreen sessionId={id} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mandar de nuevo" }));
+
+    expect(streamMock.send).toHaveBeenLastCalledWith(
+      { text: "hola", mode: "auto", session_id: "b-nueva", drop_last_turns: 1 },
+      q,
     );
   });
 

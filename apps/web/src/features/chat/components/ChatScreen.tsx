@@ -405,26 +405,25 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (!msg || (msg.retryAt !== undefined && msg.retryAt > Date.now())) return;
     // Igual que un envío escrito: corta la lectura y cancela el pedido de permiso.
     voice.dismiss();
-    // Detenida con el pedido aceptado en un modo fijo (`replaceOnResend`): el
-    // backend guardó ese turno en esta sesión. Mandarla de nuevo lo reemplaza
-    // (`drop_last_turns: 1`) solo si nada vino después: si la persona mandó
-    // otra cosa, olvidar el último turno borraría ese. Se mira la marca y no
-    // el `errorCode`: un reintento que chocó con el 429 del lock cambia el
-    // código, pero el turno guardado sigue ahí. Si el backend rechaza el
-    // reemplazo (409), el hilo vuelve como estaba y queda como mensaje nuevo.
+    // Detenida con el pedido aceptado (`replaceOnResend`): el backend guardó
+    // ese turno en la sesión que dice la marca (la cabecera del 200, #634), en
+    // cualquier modo y también en un chat nuevo. Mandarla de nuevo lo
+    // reemplaza (`drop_last_turns: 1`) solo si sale a esa misma sesión y nada
+    // vino después: si la persona mandó otra cosa, olvidar el último turno
+    // borraría ese. Se mira la marca y no el `errorCode`: un reintento que
+    // chocó con el 429 del lock cambia el código, pero el turno guardado sigue
+    // ahí. Si el backend rechaza el reemplazo (409), el hilo vuelve como estaba
+    // y queda como mensaje nuevo.
     //
     // Límites aceptados: una pregunta detenida que nunca se manda de nuevo
     // queda guardada en el backend; reemplazar no deshace lo que hicieron sus
     // tools (agenda, tareas); irse de la pantalla antes del primer evento la
-    // deja «Detenida» igual. Una detenida en «Automático» sale como mensaje
-    // nuevo: no se sabe en qué sesión quedó (#634).
+    // deja «Detenida» igual.
     const list = messages ?? [];
-    const backendId = getBackendSessionId(sessionId);
     const replace =
-      msg.replaceOnResend === true &&
+      msg.replaceOnResend !== undefined &&
       list.at(-1)?.id === messageId &&
-      backendId !== null &&
-      turnTarget().session_id === backendId;
+      turnTarget().session_id === msg.replaceOnResend;
     setMessageStatus(sessionId, messageId, "sending");
     // Una variante de «Repetir» se reintenta con su instrucción.
     sendTurn(msg.requestText ?? msg.text, messageId, {

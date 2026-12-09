@@ -30,6 +30,7 @@ function okResponse(chunks: string[]): Response {
   return {
     ok: true,
     body: streamFromChunks(chunks),
+    headers: new Headers(),
   } as unknown as Response;
 }
 
@@ -398,9 +399,10 @@ describe("useChatStream", () => {
   });
 
   it.each([
-    ["en un modo fijo, se marca para reemplazar", "vida", true],
-    ["en «Automático», no (el turno pudo quedar en otra sesión)", "auto", undefined],
-  ] as const)("detenida con el stream abierto y sin eventos: %s", async (_name, mode, replace) => {
+    ["en un modo fijo", "vida", "b-1", "b-1"],
+    ["en «Automático», en un chat nuevo", "auto", "b-nueva", "b-nueva"],
+    ["sin la cabecera (un backend anterior), no se marca", "auto", null, undefined],
+  ] as const)("detenida con el stream abierto y sin eventos, se marca con la sesión de la cabecera: %s", async (_name, mode, header, replace) => {
     // El backend aceptó (200 con body) pero todavía no mandó nada; el abort
     // corta el body, como en un fetch real.
     vi.stubGlobal(
@@ -413,7 +415,8 @@ describe("useChatStream", () => {
             );
           },
         });
-        return { ok: true, body } as unknown as Response;
+        const headers = new Headers(header === null ? {} : { "X-Chat-Session-Id": header });
+        return { ok: true, body, headers } as unknown as Response;
       }),
     );
 
@@ -421,10 +424,7 @@ describe("useChatStream", () => {
     const { result } = renderHook(() => useChatStream(sessionId));
     let sendPromise: Promise<unknown> = Promise.resolve();
     await act(async () => {
-      sendPromise = result.current.send(
-        { text: "hola", mode, session_id: sessionId },
-        userMessageId,
-      );
+      sendPromise = result.current.send({ text: "hola", mode, session_id: null }, userMessageId);
       await new Promise((r) => setTimeout(r, 0));
     });
     await act(async () => {
@@ -435,6 +435,8 @@ describe("useChatStream", () => {
     const user = useChatStore.getState().messages[sessionId]?.[0];
     expect(user).toMatchObject({ status: "error", errorCode: "stopped" });
     expect(user?.replaceOnResend).toBe(replace);
+    // La conversación sigue en la sesión donde quedó el turno, como con el `done`.
+    expect(useBackendSessionStore.getState().getBackendSessionId(sessionId)).toBe(replace ?? null);
   });
 
   it("cancel() aborta un stream colgado y marca canceled", async () => {
@@ -459,7 +461,7 @@ describe("useChatStream", () => {
           });
         },
       });
-      return Promise.resolve({ ok: true, body } as unknown as Response);
+      return Promise.resolve({ ok: true, body, headers: new Headers() } as unknown as Response);
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -506,7 +508,7 @@ describe("useChatStream", () => {
           });
         },
       });
-      return Promise.resolve({ ok: true, body } as unknown as Response);
+      return Promise.resolve({ ok: true, body, headers: new Headers() } as unknown as Response);
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -610,7 +612,7 @@ describe("useChatStream", () => {
           });
         },
       });
-      return Promise.resolve({ ok: true, body } as unknown as Response);
+      return Promise.resolve({ ok: true, body, headers: new Headers() } as unknown as Response);
     });
     vi.stubGlobal("fetch", fetchMock);
 
