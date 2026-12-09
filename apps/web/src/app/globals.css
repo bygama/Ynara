@@ -218,17 +218,22 @@
    * ---- Elevación (sombras) ----
    * Tres escalones en capas (contacto + cuerpo + ambiente), teñidos con Noche,
    * nunca gris ni negro. Una superficie lleva sombra O borde, nunca los dos.
+   * La primera capa es un filete de 1 px (en la sombra, no un borde), como en
+   * Noche: blanco sobre marfil da 1.1:1 y, con la caída sola, el campo de
+   * escritura y el botón de bajar no tenían canto. Sube por escalón (6, 12 y
+   * 14 %): desde el 2 iguala al filete de `--color-border`.
    *   1 · el panel sobre el lienzo.
    *   2 · una card en reposo (y el campo de escritura).
    *   3 · lo que flota: hojas, menús, el peek, y una card en hover.
    * `--shadow-soft` y `--shadow-lifted` son los nombres de antes (escalón 2 y
    * 3); quedan como alias para no reescribir cada consumidor.
    */
-  --elev-1: 0 1px 2px rgb(36 44 63 / 0.05), 0 6px 20px -6px rgb(36 44 63 / 0.1);
-  --elev-2: 0 1px 2px rgb(36 44 63 / 0.08), 0 4px 12px -2px rgb(36 44 63 / 0.1),
-    0 18px 36px -12px rgb(36 44 63 / 0.2);
-  --elev-3: 0 2px 4px rgb(36 44 63 / 0.08), 0 12px 24px -6px rgb(36 44 63 / 0.16),
-    0 32px 64px -16px rgb(36 44 63 / 0.26);
+  --elev-1: 0 0 0 1px rgb(36 44 63 / 0.06), 0 1px 2px rgb(36 44 63 / 0.05),
+    0 6px 20px -6px rgb(36 44 63 / 0.1);
+  --elev-2: 0 0 0 1px rgb(36 44 63 / 0.12), 0 1px 2px rgb(36 44 63 / 0.08),
+    0 4px 12px -2px rgb(36 44 63 / 0.1), 0 18px 36px -12px rgb(36 44 63 / 0.2);
+  --elev-3: 0 0 0 1px rgb(36 44 63 / 0.14), 0 2px 4px rgb(36 44 63 / 0.08),
+    0 12px 24px -6px rgb(36 44 63 / 0.16), 0 32px 64px -16px rgb(36 44 63 / 0.26);
   --shadow-soft: var(--elev-2);
   --shadow-lifted: var(--elev-3);
 
