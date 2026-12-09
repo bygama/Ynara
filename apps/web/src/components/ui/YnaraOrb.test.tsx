@@ -60,6 +60,17 @@ describe("YnaraOrb · halo", () => {
     expect(halo?.style.background).not.toContain("var(--color-bg)");
   });
 
+  it.each([
+    [56, 16], // Hoy: el saludo va a `gap-4`
+    [34, 8], // la cabecera de una conversación: «Ynara» va a `gap-2`
+  ])("con %i px, el halo no pasa los %i px de aire que lo separan del texto vecino", (size, gap) => {
+    const { container } = render(<YnaraOrb size={size} glow="halo" />);
+    const halo = container.querySelector<HTMLElement>(".-z-10");
+    const spill = -Number.parseFloat(halo?.style.inset ?? "");
+    expect(spill).toBeGreaterThan(0);
+    expect(spill).toBeLessThanOrEqual(gap);
+  });
+
   it("los otros niveles no se mandan atrás (dentro de una card quedarían tapados)", () => {
     const { container } = render(<YnaraOrb modeId="vida" />);
     expect(container.querySelector(".-z-10")).not.toBeInTheDocument();
