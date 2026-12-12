@@ -1,7 +1,7 @@
 // Estado único de la demo, persistido en localStorage. Los cambios se hacen con
 // `update(fn)`, que guarda y avisa a los suscriptores.
 
-import { seed } from "./data.js";
+import { seed, SEED_VERSION } from "./data.js";
 
 const KEY = "ynara.demo.v2";
 const subs = new Set();
@@ -13,7 +13,10 @@ function load() {
       const base = seed();
       // v5: la demo pasa al tema de la guía de marca (marfil). Se aplica una sola vez.
       const fresh = !raw.settings?.v5;
-      return { ...base, ...raw, user: { ...base.user, ...raw.user }, settings: { ...base.settings, ...raw.settings, ...(fresh ? { theme: "light", v5: true } : {}) } };
+      const settings = { ...base.settings, ...raw.settings, ...(fresh ? { theme: "light", v5: true } : {}) };
+      // Semilla nueva: los datos de ejemplo se reemplazan; la persona, los ajustes y el modo quedan.
+      if (raw.seedVersion !== SEED_VERSION) return { ...base, user: { ...base.user, ...raw.user }, settings, mode: raw.mode || base.mode };
+      return { ...base, ...raw, user: { ...base.user, ...raw.user }, settings };
     }
   } catch { /* estado corrupto: se reinicia */ }
   return seed();

@@ -1,0 +1,279 @@
+/* Ynara — demo. Chat y Voz (pulido premium).
+   Mudado de app.css y resuelto en un solo lugar: lo que acá se declara ya es el
+   valor final (no hace falta buscar ajustes de revisiones viejas).
+   Movimiento, sombras y entradas: los de tokens.css (resortes, --rise, --elev-*). */
+
+/* ═════════════════ Chat ═════════════════ */
+/* El margen y el relleno superior los pone «Estructura de aplicación» en app.css. */
+/* min-width y clip: nada del chat puede ensanchar la página (correría todo, cabecera incluida, hacia un costado). */
+.chat-wrap { height: 100dvh; min-width: 0; overflow-x: clip; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+/* El compositor flota sobre el pie del hilo (misma fila de la grilla, abajo). */
+.chat { --composer-h: 76px; width: min(var(--col), 100% - 2 * var(--s3)); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+/* Escritorio: la columna de lectura ancha (.col-wide, 760 px) con el compositor alineado a ella. */
+@media (min-width: 900px) { .chat.col-wide { width: min(760px, 100% - 2 * var(--s3)); } }
+.chat-head { display: flex; align-items: center; gap: var(--s1); min-height: 48px; }
+.chat-head h1 { flex: 1; min-width: 0; font: 400 var(--fs-body) var(--font-body); letter-spacing: 0; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head h1:empty { visibility: hidden; }
+.mode-chip { display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); font-size: var(--fs-small); color: var(--ink-soft); }
+.mode-chip b { font-weight: 400; }
+/* El modo ya está en el campo: no se repite en la cabecera del chat. */
+.chat-head .mode-chip { display: none; }
+
+.thread { grid-row: 2; grid-column: 1; overflow-y: auto; overflow-x: clip; overscroll-behavior: contain; padding: var(--s3) 0 calc(var(--composer-h) + var(--s3)); display: flex; flex-direction: column; gap: var(--s4); scrollbar-width: thin; scrollbar-color: var(--ink-faint) transparent; }
+.thread:focus-visible { box-shadow: none; }
+
+/* Inicio: el titular entra por palabra y las sugerencias, escalonadas (chat.js → staggerIn). */
+.chat-empty { margin-block: auto; display: grid; gap: var(--s5); padding-block: var(--s4); }
+.chat-empty h1 em { color: inherit; }
+.chat-empty .section { display: grid; gap: var(--s1); }
+.prompt { justify-content: space-between; color: var(--ink-deep); }
+.prompt small, .prompt:nth-child(n + 5) { display: none; }
+
+/* Mensajes: solo los nuevos aparecen desde abajo (micro.js → appear), una vez. */
+.msg { display: grid; gap: var(--s1); }
+.msg.user { justify-items: end; }
+.msg.user .bubble { max-width: 85%; padding: 10px 16px; background: var(--soft); border-radius: 18px 18px 4px 18px; color: var(--ink-deep); }
+.msg.ai { grid-template-columns: 28px minmax(0, 1fr); gap: var(--s2); align-items: start; }
+.msg.ai > .ydia { margin-top: -2px; }
+.msg-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; }
+/* El diamante del mensaje queda quieto («rest»); solo se mueve mientras escribe. */
+.msg.ai > .ydia[data-state="rest"] .ydia-halo { opacity: 0; }
+.via { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-small); color: var(--ink-soft); }
+.via .icon { width: 14px; height: 14px; }
+.mode-note { font-size: var(--fs-small); color: var(--ink-soft); }
+.mode-note .link-btn { font-size: var(--fs-small); min-height: 32px; }
+
+.prose { display: grid; gap: var(--s2); max-width: 62ch; }
+.prose p, .prose ul { margin: 0; }
+.prose ul { padding-left: 1.2em; display: grid; gap: var(--s1); }
+.prose strong { font-weight: 600; color: var(--ink-deep); }
+.prose blockquote { margin: 0; padding: 0; border: 0; font-weight: 600; color: var(--ink-deep); }
+
+/* Escribiendo: el texto ya ocupa su lugar y cada palabra aparece con un fundido.
+   Al saltar (o terminar) se quita .writing y lo que faltaba se funde de una vez. */
+.tok { transition: opacity var(--d-fade) var(--ease-out); }
+.msg.writing .tok { opacity: 0; }
+.msg.writing .tok.on { opacity: 1; }
+.msg.writing li:not(.on)::marker { color: transparent; }
+.msg.writing .msg-body { cursor: pointer; }
+
+/* Herramientas: 40 px (44 al tacto), con aire entre sí y el ícono en tinta suave (≥ 3:1). */
+.msg-tools { display: flex; gap: var(--s1); margin-left: -10px; }
+.msg-tools .icon-btn.sm { width: 40px; height: 40px; color: var(--ink-soft); }
+@media (pointer: coarse) { .msg-tools .icon-btn.sm { width: 44px; height: 44px; } }
+
+/* ───────── Tarjetas de acción ───────── */
+.act { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--surface); border: 0; border-radius: var(--r); box-shadow: var(--elev-1); transition: opacity var(--d-fade) var(--ease-out); }
+.act:focus-visible { box-shadow: var(--elev-1), 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-text); border-radius: var(--r); }
+.act > div:nth-child(2) { flex: 1; min-width: 0; }
+.act-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--soft); color: var(--accent-text); flex: none; }
+.act-ico .icon { width: 16px; height: 16px; }
+.act-kind, .act-sub { font-size: var(--fs-small); color: var(--ink-soft); }
+.act-title { color: var(--ink-deep); font-weight: 600; }
+.act-btns { display: flex; gap: var(--s1); }
+/* Recién hecha: se estampa con el resorte rápido, una vez (convo.js → renderCard({ fresh })). */
+.act.stamp { animation: pop-in var(--d-snappy) var(--spring-snappy) backwards, rise-fade var(--d-fade) var(--ease-out) backwards; }
+/* Deshecha: el título se tacha (la línea se dibuja) y la tarjeta se apaga. */
+.act-title > span { position: relative; display: inline-block; max-width: 100%; vertical-align: top; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-title > span::after { content: ""; position: absolute; left: 0; right: 0; top: 55%; height: 1.5px; border-radius: 1px; background: currentColor; transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--d-smooth) var(--spring-smooth); }
+.act.undone { opacity: 0.6; }
+.act.undone .act-title > span::after { transform: scaleX(1); }
+@media (max-width: 640px) {
+  .act { flex-wrap: wrap; }
+  .act-btns { width: 100%; justify-content: flex-end; margin-top: calc(-1 * var(--s1)); }
+}
+
+.act-list { display: grid; }
+/* El día como hilo (igual que en Hoy y en la Agenda): los nodos van unidos por un vínculo. */
+.tl-item { position: relative; display: grid; grid-template-columns: 48px 12px minmax(0, 1fr); gap: var(--s2); align-items: start; padding: 6px 0; }
+.tl-item:has(+ .tl-item)::before { content: ""; position: absolute; left: 61.5px; top: calc(6px + 0.75em); height: 100%; width: 1px; background: var(--rule-strong); }
+.tl-time { line-height: 1.5rem; }
+.tl-time, .tl-sub { font-size: var(--fs-small); color: var(--ink-soft); }
+.tl-dot { position: relative; z-index: 1; width: 8px; height: 8px; margin: calc(0.75rem - 4px) 0 0 2px; border-radius: 50%; background: var(--c, var(--accent)); }
+.tl-more { padding: 6px 0 0 64px; font-size: var(--fs-small); color: var(--ink-soft); }
+.help-card { display: grid; gap: var(--s2); padding: var(--s3); background: var(--soft); border-radius: var(--r); }
+
+/* ───────── «Usé N recuerdos»: la única forma de mostrar la memoria usada ───────── */
+.why-wrap { display: grid; justify-items: start; }
+.why-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 32px; color: var(--ink-soft); font-size: var(--fs-small); transition: color var(--d-fast) var(--ease-out); }
+.why-btn .dia { --d: 8px; margin-left: 2px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--mode-vis); transition: background-color var(--d-fast) var(--ease-out); }
+.why-btn .dia::after { content: none; }
+.why-btn[aria-expanded="true"] .dia { background: var(--mode-vis); }
+.why-list .rel-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.why-list { width: 100%; margin-top: var(--s1); border-top: 1px solid var(--rule); animation: var(--rise); }
+@media (hover: hover) and (pointer: fine) { .why-btn:hover { color: var(--ink-deep); } }
+@media (max-width: 640px) { .why-btn { min-height: 44px; } }
+
+/* ───────── Campo del chat ───────── */
+/* El relleno de abajo lo pone app.css (deja lugar a la barra en móvil). */
+/* El relleno de abajo lo pone app.css (en móvil deja lugar a la barra). El envoltorio
+   no toma clics: solo el compositor; lo de atrás se sigue pudiendo tocar en el velo. */
+.composer-wrap { grid-row: 2; grid-column: 1; align-self: end; position: relative; z-index: 2; padding-top: var(--s2); pointer-events: none; }
+.composer-wrap > .composer { z-index: 2; pointer-events: auto; }
+/* El velo: arranca un poco arriba del compositor y llega al pie; desborda la columna
+   para que el desenfoque no corte en sus bordes. Toma --panel en el marco y --bg en móvil. */
+.composer-wrap > .fade-floor { left: calc(-1 * var(--s3)); right: calc(-1 * var(--s3)); --floor-h: calc(var(--composer-h) + var(--s5)); }
+.composer { position: relative; display: flex; align-items: center; gap: var(--s1); min-height: var(--dock-h); padding: 5px 6px 5px 8px; background: var(--surface); border: 0; border-radius: 26px; box-shadow: var(--elev-2); }
+.composer:focus-within, html.theme-dark .composer:focus-within { box-shadow: var(--elev-focus); }
+.composer textarea { flex: 1; min-width: 0; resize: none; background: none; border: 0; padding: 8px 0 8px 4px; max-height: 180px; line-height: 1.5; }
+
+/* ═════════════════ Voz ═════════════════
+   La pantalla desaparece y queda Ynara sobre la red. El diamante es el control:
+   crece desde el de la barra al abrir y vuelve a su lugar al cerrar (voice.js
+   pone --ox, --oy y --os). Una salida arriba; el teclado, como secundario. */
+dialog.voice { width: 100%; height: 100dvh; margin: 0; }
+dialog.voice::backdrop { background: transparent; }
+#app { transition: opacity var(--d-fade) var(--ease-out); }
+html.voice-open #app { opacity: 0; }
+html.voice-open:has(dialog.voice.leaving) #app { opacity: 1; }
+/* El diamante de origen se aparta mientras su copia está en la voz. */
+.voice-src { opacity: 0; }
+
+.voice-in { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: transparent; }
+.voice-top { display: flex; justify-content: flex-end; align-items: center; padding: var(--s2) var(--s3); min-height: var(--top-h); }
+.voice-stage { display: grid; justify-items: center; align-content: safe center; gap: var(--s4); padding: var(--s3) var(--s3) 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.voice-orb { --press-scale: 0.985; position: relative; display: grid; place-items: center; width: 168px; height: 168px; flex: none; border-radius: 50%; }
+.voice-orb::before, .voice-orb::after { content: none; }
+.voice-orb .ydia { --size: 100%; }
+.voice-orb:focus-visible { border-radius: 50%; }
+
+/* Entrada: el diamante viaja desde su origen; lo demás solo se funde. */
+dialog.voice.grow .voice-orb .ydia { animation: voice-grow var(--d-smooth) var(--spring-smooth) backwards; }
+dialog.voice.fade .voice-orb .ydia { animation: var(--rise); }
+@keyframes voice-grow { from { transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(var(--os, 1)); } }
+.voice-top, .voice-copy, .voice-bottom { animation: var(--fade-in); }
+/* Salida: lo demás se va primero; el diamante vuelve a su lugar (o se funde). */
+dialog.voice.leaving .voice-in { animation: voice-hold calc(var(--d-smooth) * 0.6) linear forwards; }
+dialog.voice.leaving :is(.voice-top, .voice-copy, .voice-bottom) { animation: velo-out var(--d-exit) var(--ease-out) forwards; }
+dialog.voice.leaving:not(.grow) .voice-orb .ydia { animation: velo-out calc(var(--d-smooth) * 0.6) var(--ease-out) forwards; }
+dialog.voice.leaving.home:not(.grow) .voice-orb .ydia { animation: voice-home calc(var(--d-smooth) * 0.6) var(--ease-out) forwards; }
+@keyframes voice-hold { to { opacity: 1; } }
+@keyframes voice-home { to { transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(var(--os, 1)); } }
+/* Interrumpida: el diamante se pliega en una línea, una vez. */
+.voice-orb.cut .ydia { animation: voice-cut var(--d-snappy) var(--ease-out); }
+@keyframes voice-cut { 30% { transform: scaleY(0.06); } }
+
+.voice-copy { display: grid; justify-items: center; gap: var(--s3); width: min(var(--col), 100%); text-align: center; }
+.voice-state { min-height: 1.5em; font-size: var(--fs-small); color: var(--ink-soft); }
+/* Alineados al inicio: la frase se reserva entera y crece de izquierda a derecha sin re-centrarse. */
+.captions { display: grid; gap: var(--s2); width: 100%; min-height: 5.5rem; align-content: start; text-align: start; }
+.cap-user { color: var(--ink-soft); }
+.cap-ai { font: 400 var(--fs-sub)/1.4 var(--font-body); color: var(--ink-deep); text-wrap: pretty; }
+/* Subtítulos: cada palabra aparece cuando se dice; el lugar ya está reservado. */
+.cap-ai .vw { opacity: 0; transition: opacity var(--d-fade) var(--ease-out); }
+.cap-ai .vw.said, .cap-ai.all .vw { opacity: 1; }
+.voice-cards { display: grid; gap: var(--s2); width: 100%; text-align: left; }
+
+.voice-bottom { display: grid; justify-items: center; gap: var(--s3); padding: var(--s3) var(--s3) calc(var(--s4) + env(safe-area-inset-bottom)); }
+.voice-type { display: flex; gap: var(--s2); width: min(var(--col), 100%); }
+.voice-type .input { flex: 1; min-width: 0; }
+.voice-ctrls { display: flex; justify-content: center; }
+.vbtn { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rule-strong); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.vbtn[aria-expanded="true"] { background: var(--press-tint); color: var(--ink-deep); box-shadow: none; }
+.voice-hint { max-width: 44ch; min-height: 1.5em; text-align: center; font-size: var(--fs-small); color: var(--ink-soft); text-wrap: pretty; }
+.voice-hint .link-btn { display: inline-flex; align-items: center; min-height: 44px; }
+
+@media (max-width: 640px) {
+  .voice-orb { width: 136px; height: 136px; }
+  .voice-stage { gap: var(--s3); }
+}
+
+/* ═════════════════ Segunda vuelta: identidad completa ═════════════════
+   Superficie de marca, ondas del territorio y --tint por modo (tokens.css). El texto
+   blanco va solo sobre --tint / --grad-brand (AA); nunca sobre --m-* ni --mode-vis. */
+
+/* ───────── Chat ───────── */
+/* El inicio se apoya en las ondas del territorio (siguen al tema), que se desvanecen hacia el texto. */
+.chat-hero { position: relative; isolation: isolate; padding-block: var(--s5) var(--s3); }
+.chat-hero-waves { inset: calc(-1 * var(--s5)) 0 calc(-1 * var(--s4)) 8%; z-index: -1; -webkit-mask: radial-gradient(closest-side, #000 30%, transparent 100%); mask: radial-gradient(closest-side, #000 30%, transparent 100%); }
+/* Con la columna derecha, las recientes ya están en la pila: no se repiten acá. */
+html.has-side .chat-empty .section { display: none; }
+/* El tinte del modo da el color de la charla: la burbuja propia, el envío y las acciones. */
+.msg.user .bubble { background: color-mix(in srgb, var(--tint) 12%, var(--soft)); }
+.composer .send:not(:disabled) { background: var(--tint); color: var(--on-brand); }
+.act-ico { background: var(--grad-brand); color: var(--on-brand); }
+@media (hover: hover) and (pointer: fine) { .composer .send:not(:disabled):hover { background: color-mix(in srgb, var(--tint) 82%, #000); } }
+
+/* ───────── Voz: el póster tipográfico a pantalla completa ─────────
+   Fondo en superficie de marca (capa propia, para fundirla sola), letras blancas y
+   el diamante blanco dentro de un cuadrado redondeado con contorno blanco. Las ondas
+   y los destellos se encienden con la voz (--level); el tinte sigue al modo. */
+dialog.voice .voice-in { border-radius: 0; background: none; color: var(--on-brand); }
+dialog.voice .voice-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: var(--grad-brand); animation: var(--fade-in); }
+dialog.voice .voice-bg .waves { transform-origin: 75% 50%; opacity: calc(0.38 + var(--level, 0) * 0.5); scale: calc(1 + var(--level, 0) * 0.035); }
+dialog.voice.leaving .voice-bg { animation: velo-out calc(var(--d-smooth) * 0.6) var(--ease-out) forwards; }
+
+/* El diamante en blanco. Mientras viaja (al abrir y al cerrar) conserva el color de
+   su origen y recién al llegar se aclara: el mismo diamante, no otro. */
+.voice-orb { --mode-vis: var(--on-brand); }
+dialog.voice.grow .voice-orb, dialog.voice.leaving .voice-orb { --mode-vis: inherit; }
+.voice-frame { position: absolute; inset: 17%; border-radius: 22%; rotate: 45deg; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.78); pointer-events: none; }
+dialog.voice.grow .voice-frame { animation: var(--fade-in); animation-delay: var(--d-fade); }
+dialog.voice.leaving .voice-frame { opacity: 0; }
+
+/* Destellos: cruces y diamantes chicos, quietos en reposo; con la voz se encienden. */
+.voice-glints { --gs: 1; position: absolute; inset: 0; pointer-events: none; }
+.vg { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; translate: calc(var(--gx) * var(--gs)) calc(var(--gy) * var(--gs)); opacity: calc(0.2 + var(--level, 0) * var(--w, 0.7)); }
+.vg-x::before, .vg-x::after { content: ""; position: absolute; left: 50%; top: 0; width: 1.5px; height: 100%; margin-left: -0.75px; border-radius: 1px; background: var(--on-brand); }
+.vg-x::after { rotate: 90deg; }
+.vg-d::before { content: ""; position: absolute; inset: 3px; border-radius: 22%; rotate: 45deg; background: var(--on-brand); }
+.vg:nth-child(1) { --gx: -150px; --gy: -46px; --w: 0.8; }
+.vg:nth-child(2) { --gx: 132px; --gy: -96px; --w: 0.55; }
+.vg:nth-child(3) { --gx: -118px; --gy: 92px; --w: 0.65; }
+.vg:nth-child(4) { --gx: 160px; --gy: 52px; --w: 0.9; }
+.vg:nth-child(5) { --gx: -40px; --gy: -138px; --w: 0.5; }
+.vg:nth-child(6) { --gx: 74px; --gy: 128px; --w: 0.75; }
+dialog.voice.grow .voice-glints { animation: var(--fade-in); animation-delay: var(--d-fade); }
+dialog.voice.leaving .voice-glints { opacity: 0; }
+
+/* Letras blancas (las suaves, a .85: AA sobre el tinte). */
+dialog.voice :is(.voice-state, .cap-user, .voice-hint) { color: var(--on-brand-soft); }
+dialog.voice .cap-ai { color: var(--on-brand); }
+dialog.voice .voice-top .icon-btn { color: var(--on-brand); }
+dialog.voice .vbtn { color: var(--on-brand); box-shadow: inset 0 0 0 1px var(--on-brand-rule); }
+dialog.voice .vbtn[aria-expanded="true"] { background: rgb(255 255 255 / 0.16); box-shadow: none; }
+dialog.voice .voice-hint .link-btn { color: var(--on-brand); text-decoration: underline; text-underline-offset: 3px; }
+dialog.voice :is(.tl-time, .tl-sub) { color: var(--on-brand-soft); }
+dialog.voice .tl-title { color: var(--on-brand); }
+dialog.voice .tl-dot { background: var(--on-brand); }
+@media (hover: hover) and (pointer: fine) { dialog.voice :is(.vbtn, .icon-btn):hover { background: rgb(255 255 255 / 0.14); } }
+@media (max-width: 640px) { .voice-glints { --gs: 0.8; } }
+
+/* ───────── Auditoría (12/12) ───────── */
+/* B1: el campo de la voz, sobre la superficie de marca en los dos temas: vidrio blanco,
+   letras blancas y radio de pastilla, como «Enviar». */
+dialog.voice .voice-type .input { min-height: 44px; padding: 0 var(--s3); border: 0; border-radius: var(--r-pill); background: rgb(255 255 255 / 0.14); box-shadow: inset 0 0 0 1px var(--on-brand-rule); color: var(--on-brand); caret-color: var(--on-brand); }
+dialog.voice .voice-type .input::placeholder { color: var(--on-brand-soft); opacity: 1; }
+dialog.voice .voice-type .input:focus-visible { box-shadow: inset 0 0 0 1px var(--on-brand), 0 0 0 2px var(--tint), 0 0 0 4px var(--on-brand); }
+dialog.voice .voice-type .btn { min-height: 44px; }
+/* Menor 13: sin micrófono, la demo guiada es la acción principal (en su línea). */
+.voice-hint .vh-act { display: block; margin-top: var(--s2); }
+dialog.voice .voice-hint .btn-ghost { color: var(--on-brand); box-shadow: inset 0 0 0 1px var(--on-brand-rule); }
+@media (hover: hover) and (pointer: fine) { dialog.voice .voice-hint .btn-ghost:hover { background: rgb(255 255 255 / 0.14); } }
+dialog.voice .tl-item::before { background: var(--on-brand-rule); }
+dialog.voice .tl-more { color: var(--on-brand-soft); }
+
+/* ───────── Tercera vuelta: escritorio a la altura del móvil ───────── */
+/* El inicio en la columna ancha: las sugerencias en dos columnas, sin aire muerto. */
+@media (min-width: 900px) {
+  .chat.col-wide .prompt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s5); }
+  /* Con dos columnas entran las seis sugerencias (en móvil se ven cuatro); la última fila sin filete. */
+  .chat.col-wide .prompt-grid > :nth-child(3), .chat.col-wide .prompt-grid > :nth-child(4) { border-bottom: 1px solid var(--rule); }
+  .chat.col-wide .prompt-grid > :nth-last-child(-n + 2) { border-bottom: 0; }
+  .chat.col-wide .prompt small { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-small); color: var(--ink-soft); }
+  .chat.col-wide .prompt { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--s2); row-gap: 2px; align-items: center; }
+  .chat.col-wide .prompt > small { grid-column: 1; grid-row: 1; }
+  .chat.col-wide .prompt > span:not(.arrow) { grid-column: 1; grid-row: 2; }
+  .chat.col-wide .prompt > .arrow { grid-column: 2; grid-row: 1 / span 2; }
+}
+/* Móvil: el selector de modo (con «Auto · …») no se come el campo. El nombre se corta
+   antes y el chevrón se va: el botón entero sigue abriendo el menú. El texto de ayuda no
+   parte en dos renglones ni muestra una barra de scroll en un campo de un renglón. */
+@media (max-width: 640px) {
+  .composer .mode-pick { flex: 0 1 auto; min-width: 0; }
+  .composer .mode-pick .mode-name { max-width: 5em; }
+  .composer .mode-pick .icon { display: none; }
+}
+.composer textarea { overflow-y: hidden; }
+.composer textarea.is-tall { overflow-y: auto; }
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

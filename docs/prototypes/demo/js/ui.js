@@ -1,5 +1,7 @@
-// Utilidades de interfaz: creación de nodos, íconos de marca, logo, orbe,
-// toasts, diálogos y formato de fechas. Sin dependencias.
+// Utilidades de interfaz: creación de nodos, íconos de marca, logo, diamante,
+// avisos, diálogos y formato de fechas. Solo depende del estado (menos movimiento).
+
+import { reducedMotion } from "./state.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -120,34 +122,67 @@ export function logo(size = 28, variant = "auto") {
   return svg;
 }
 
-export function orb(size, thinking) {
-  const el = h("span", { class: `orb${thinking ? " thinking" : ""}`, "aria-hidden": "true" }, h("i"), h("i"), h("b"));
-  if (size) el.style.setProperty("--size", `${size}px`);
+/* ── El diamante con estados: la presencia de Ynara ──
+   diamond({ size, state, follow }) → <span class="ydia" data-state="idle">
+   Estados: "idle" (respira), "rest" (quieto: presente pero sin moverse, p. ej. el
+   diamante de un mensaje ya escrito), "listening" (anillos con la voz), "thinking"
+   (gira de a un cuarto), "speaking" (late con la palabra). `follow: true` lo engancha a
+   setOrb() de field.js: toma el estado y el nivel global de Ynara.
+   El elemento trae d.setState(s) y d.setLevel(0..1). Sin nivel, «hablando» late solo. */
+export function diamond({ size = 28, state = "idle", follow = false, label } = {}) {
+  const el = h("span", { class: "ydia", dataset: { state }, style: { "--size": `${size}px` }, ...(label ? { role: "img", "aria-label": label } : { "aria-hidden": "true" }) },
+    h("i", { class: "ydia-halo" }), h("i", { class: "ydia-ring" }), h("i", { class: "ydia-ring" }), h("i", { class: "ydia-core" }));
+  if (follow) el.dataset.follow = "";
+  el.setState = (s) => { if (el.dataset.state !== s) el.dataset.state = s; return el; };
+  el.setLevel = (v) => {
+    const lv = reducedMotion() ? 0 : Math.max(0, Math.min(1, +v || 0));
+    el.dataset.live = "";
+    el.style.setProperty("--level", lv.toFixed(3));
+    return el;
+  };
   return el;
 }
 
-// ── Toasts ──
+// ── Avisos ──
+// Entran con el resorte rápido desde abajo y se apilan (hasta 3 a la vista): el
+// más nuevo adelante, los anteriores un poco más arriba y más chicos. Con
+// deshacer, un filete se consume hasta que el aviso se va; al pasar el puntero,
+// el tiempo se detiene.
+const STACK = 3;
+function restack(root) {
+  const live = [...root.children].filter((t) => !t.classList.contains("out")).reverse();
+  live.forEach((t, k) => {
+    t.style.setProperty("--k", k);
+    t.toggleAttribute("inert", k > 0);
+    if (k >= STACK) t._close?.();
+  });
+}
 export function toast(text, action) {
-  const root = document.getElementById("toasts");
+  // Con una hoja o un diálogo abierto (capa superior, lo de afuera queda inerte),
+  // el aviso va adentro del diálogo; si no, al contenedor de siempre.
+  const host = [...document.querySelectorAll("dialog[open]:not(.leaving)")].pop();
+  const root = host ? (host.querySelector(":scope > .toasts-in") || host.appendChild(h("div", { class: "toasts-in", "aria-live": "polite" }))) : document.getElementById("toasts");
   const life = action ? 6000 : 3200;
   const el = h("div", { class: "toast", role: "status" }, h("span", null, text));
   if (action) el.append(h("button", { onClick: () => { action.run(); close(); } }, action.label));
-  // El filete inferior muestra cuánto queda; al pasar el puntero, el tiempo se detiene.
-  if (action) el.append(h("i", { class: "life", style: { "--life": `${life}ms` } }));
+  if (action) el.append(h("i", { class: "life", "aria-hidden": "true", style: { "--life": `${life}ms` } }));
   let done = false, timer = 0, left = life, since = Date.now();
   function close() {
     if (done) return;
     done = true;
+    clearTimeout(timer);
     el.classList.add("out");
-    setTimeout(() => el.remove(), 220);
+    restack(root);
+    setTimeout(() => el.remove(), reducedMotion() ? 0 : 220);
   }
-  const run = () => { since = Date.now(); timer = setTimeout(close, left); };
-  el.addEventListener("pointerenter", () => { clearTimeout(timer); left = Math.max(600, left - (Date.now() - since)); });
-  el.addEventListener("pointerleave", run);
-  // Solo queda a la vista el último aviso.
-  for (const old of root.children) old.classList.add("out"), setTimeout(() => old.remove(), 220);
+  el._close = close;
+  const run = () => { since = Date.now(); clearTimeout(timer); timer = setTimeout(close, left); };
+  el.addEventListener("pointerenter", () => { clearTimeout(timer); left = Math.max(600, left - (Date.now() - since)); el.classList.add("hold"); });
+  el.addEventListener("pointerleave", () => { el.classList.remove("hold"); run(); });
   root.append(el);
+  restack(root);
   run();
+  return { close };
 }
 
 /** Confirmación en el lugar: el ícono del botón pasa a un check y vuelve. */
@@ -156,39 +191,117 @@ export function flash(btn, name, size = 17) {
   const prev = [...btn.childNodes];
   btn._flash = true;
   btn.classList.add("done");
-  btn.replaceChildren(icon("check", size));
-  setTimeout(() => { btn.classList.remove("done"); btn.replaceChildren(...prev); btn._flash = false; }, 1400);
+  const ok = icon("check", size);
+  ok.classList.add("icon-in");
+  btn.replaceChildren(ok);
+  setTimeout(() => { btn.classList.remove("done"); for (const n of prev) n.classList?.add("icon-in"); btn.replaceChildren(...prev); btn._flash = false; }, 1400);
 }
 
 // ── Diálogos (nativos: foco atrapado, Escape y backdrop gratis) ──
-export function openDialog(cls, build) {
-  const dlg = h("dialog", { class: cls });
-  const close = () => dlg.close();
-  dlg.append(build(close));
-  dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });
-  dlg.addEventListener("close", () => setTimeout(() => dlg.remove(), 320));
+// Hojas y modales entran con resorte y salen con la inversa, más rápida. Mientras
+// hay una abierta, el contenido de atrás se achica apenas (html.behind). En
+// angosto la hoja sube desde abajo y se cierra arrastrándola hacia abajo desde la
+// cabecera o el asa, con resistencia elástica hacia arriba.
+// openDialog(cls, build, { exit }) → el <dialog>. `build(close)` recibe el cierre
+// animado; `dlg.dismiss()` es lo mismo desde afuera. `dlg.close()` cierra al instante.
+let behind = 0;
+function setBehind(delta) {
+  behind = Math.max(0, behind + delta);
+  const root = document.documentElement;
+  if (delta > 0 && behind === 1) root.style.setProperty("--behind-y", `${Math.round(scrollY + innerHeight / 2)}px`);
+  root.classList.toggle("behind", behind > 0);
+}
+const narrow = () => matchMedia("(max-width: 640px)").matches;
+
+export function openDialog(cls, build, opts = {}) {
+  const dlg = h("dialog", { class: cls, "aria-labelledby": opts.labelledby || null, "aria-describedby": opts.describedby || null, "aria-label": opts.label || null, role: opts.role || null });
+  const animated = opts.exit ?? /\b(sheet|modal)\b/.test(cls);
+  const stacks = opts.behind ?? /\b(sheet|modal)\b/.test(cls);
+  let leaving = false, held = false;
+  const hold = () => { if (stacks && !held) { held = true; setBehind(1); } };
+  const release = () => { if (held) { held = false; setBehind(-1); } };
+  function dismiss() {
+    if (leaving || !dlg.open) return;
+    leaving = true;
+    release();
+    if (!animated || reducedMotion()) { dlg.close(); return; }
+    const panel = dlg.firstElementChild;
+    // Si se cierra a mitad de la entrada, la salida parte de donde está (no salta al final).
+    if (panel) { const cs = getComputedStyle(panel); if (cs.transform !== "none") panel.style.transform = cs.transform; panel.style.opacity = cs.opacity; }
+    dlg.classList.add("leaving");
+    if (panel) panel.inert = true;               // mientras se va, no recibe un segundo toque
+    let finished = false;
+    const done = () => { if (finished) return; finished = true; if (dlg.open) dlg.close(); };
+    panel?.addEventListener("animationend", (e) => { if (e.target === panel) done(); });
+    setTimeout(done, 420);
+  }
+  dlg.dismiss = dismiss;
+  dlg.append(build(dismiss));
+  // Mientras se va, ningún clic llega a sus botones (evita un «Guardar» doble).
+  dlg.addEventListener("click", (e) => { if (leaving) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dismiss(); });
+  dlg.addEventListener("cancel", (e) => { if (animated && !reducedMotion()) { e.preventDefault(); dismiss(); } });
+  dlg.addEventListener("close", () => { release(); setTimeout(() => dlg.remove(), 320); });
   document.body.append(dlg);
   dlg.showModal();
+  hold();
+  if (/\bsheet\b/.test(cls)) dragToClose(dlg, dlg.firstElementChild, dismiss);
   return dlg;
 }
 
+/** Arrastrar hacia abajo para cerrar la hoja (solo cuando sube desde abajo). */
+function dragToClose(dlg, panel, dismiss) {
+  if (!panel) return;
+  let id = null, y0 = 0, dy = 0, hgt = 1, last = [];
+  const grab = (e) => e.target.closest(".sheet-grip, .sheet-head") && !e.target.closest("button, a, input, select, textarea, [contenteditable]");
+  panel.addEventListener("pointerdown", (e) => {
+    if (id != null || e.button !== 0 || !narrow() || !grab(e)) return;
+    id = e.pointerId; y0 = e.clientY; dy = 0; hgt = panel.offsetHeight || 1; last = [[performance.now(), 0]];
+    try { panel.setPointerCapture(id); } catch { /* puntero sintético: sigue igual */ }
+    panel.classList.add("dragging");
+  });
+  panel.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    const raw = e.clientY - y0;
+    // Hacia abajo sigue al dedo; hacia arriba, resistencia elástica.
+    dy = raw >= 0 ? raw : -18 * Math.log1p(-raw / 18);
+    panel.style.translate = `0 ${dy.toFixed(1)}px`;
+    dlg.style.setProperty("--drag", Math.max(0, Math.min(1, dy / hgt)).toFixed(3));
+    last.push([performance.now(), dy]); if (last.length > 5) last.shift();
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    panel.classList.remove("dragging");
+    const [t0, d0] = last[0], [t1, d1] = last[last.length - 1];
+    const v = (d1 - d0) / Math.max(1, t1 - t0);          // px por ms
+    if (dy > hgt * 0.3 || (v > 0.5 && dy > 24)) dismiss();
+    else { panel.style.translate = ""; dlg.style.removeProperty("--drag"); }
+  };
+  panel.addEventListener("pointerup", end);
+  panel.addEventListener("pointercancel", end);
+}
+
 export function sheet({ title, eyebrow, body, foot }) {
+  const tid = `sh-${uid()}`;
   return openDialog("sheet", (close) =>
     h("div", { class: "sheet-in" },
+      h("i", { class: "sheet-grip", "aria-hidden": "true" }),
       h("div", { class: "sheet-head" },
-        h("div", null, eyebrow ? h("div", { class: "eyebrow" }, eyebrow) : null, h("h2", null, title)),
+        h("div", null, eyebrow ? h("div", { class: "eyebrow" }, eyebrow) : null, h("h2", { id: tid }, title)),
         h("button", { class: "icon-btn", "aria-label": "Cerrar", onClick: close }, icon("cerrar"))),
       h("div", { class: "sheet-body" }, body(close)),
-      foot ? h("div", { class: "sheet-foot" }, foot(close)) : null));
+      foot ? h("div", { class: "sheet-foot" }, foot(close)) : null), { labelledby: tid });
 }
 
 export function confirmModal({ title, text, confirm, danger, onConfirm }) {
+  const tid = `md-${uid()}`;
   return openDialog("modal", (close) =>
     h("div", { class: "sheet-in" },
-      h("div", { class: "sheet-body", style: { paddingTop: "22px" } }, h("h2", null, title), h("p", { class: "muted" }, text)),
+      h("div", { class: "sheet-body", style: { paddingTop: "22px" } }, h("h2", { id: tid }, title), h("p", { class: "muted", id: `${tid}-d` }, text)),
       h("div", { class: "sheet-foot" },
         h("button", { class: "btn btn-ghost", onClick: close }, "Cancelar"),
-        h("button", { class: `btn ${danger ? "btn-danger" : "btn-primary"}`, onClick: () => { onConfirm(); close(); } }, confirm))));
+        h("button", { class: `btn ${danger ? "btn-danger" : "btn-primary"}`, onClick: () => { onConfirm(); close(); } }, confirm))), { labelledby: tid, describedby: `${tid}-d`, role: "alertdialog" });
 }
 
 // ── Texto enriquecido mínimo y seguro (sin innerHTML) ──
@@ -248,3 +361,135 @@ export function haceCuanto(d, now = new Date()) {
   return `en ${MESES[d.getMonth()]}`;
 }
 export const uid = () => Math.random().toString(36).slice(2, 10);
+
+/* ═════════ Identidad: superficies, texturas y cartas (segunda vuelta) ═════════
+   Las texturas son copias de la guía «Universo de marca» (assets/*.svg). Todo
+   responde al tema y al modo sin JS: el color lo ponen los tokens. */
+
+/** Ondas del territorio. tone: "auto" (claro en Marfil, nocturno en Noche) | "claro" | "noche" | "luz" (blancas, sobre la superficie de marca). */
+export const waves = ({ tone = "auto", cls = "" } = {}) => h("i", { class: `waves waves-${tone} ${cls}`.trim(), "aria-hidden": "true" });
+/** Trama «Continuidad»: líneas de flujo paralelas, en el color actual (currentColor). */
+export const trama = (cls = "") => h("i", { class: `trama ${cls}`.trim(), "aria-hidden": "true" });
+/** Textura «Campo de nodos», en el color actual. */
+export const nodeField = (cls = "") => h("i", { class: `node-field ${cls}`.trim(), "aria-hidden": "true" });
+/** Patrón «Red de memoria». density: "dispersa" | "media" | "densa". */
+export const redPattern = ({ density = "media", cls = "" } = {}) => h("i", { class: `red-pattern red-${density} ${cls}`.trim(), "aria-hidden": "true" });
+
+/** Superficie de marca: tinte del modo en gradiente, letras blancas y ondas suaves.
+    brandSurface([hijos], { tag, cls, waves: true, ...atributos }) */
+export function brandSurface(kids, { tag = "div", cls = "", waves: withWaves = true, ...props } = {}) {
+  return h(tag, { class: `brand-surface ${cls}`.trim(), ...props }, withWaves ? waves({ tone: "luz" }) : null, kids);
+}
+
+/* ── Cartas apiladas ──
+   stackCards({ key, label, cards: [{ id, title, sub, meta, onClick }] })
+   Hasta 3. La de adelante va en superficie de marca. Al pasar el puntero (o con
+   foco adentro) la pila se abre; tocar una de atrás la trae adelante; tocar la de
+   adelante corre su onClick. Recuerda cuál estaba adelante por `key`. */
+const stackFront = {};
+export function stackCards({ key, label = "", cards = [] } = {}) {
+  const list = cards.slice(0, 3);
+  const k = key || label || "stack";
+  const root = h("div", { class: "stack", role: "group", "aria-label": label || null, style: { "--n": list.length } });
+  let order = list.map((c) => c.id ?? c.title);
+  const first = stackFront[k];
+  if (first != null && order.includes(first)) order = [first, ...order.filter((x) => x !== first)];
+  const els = list.map((c) => {
+    const id = c.id ?? c.title;
+    const b = h("button", { type: "button", class: "scard", dataset: { id: String(id) } },
+      h("span", { class: "scard-brand", "aria-hidden": "true" }, waves({ tone: "luz" })),
+      // Lo que se lee en la franja que asoma cuando la carta está atrás.
+      h("span", { class: "scard-tab", "aria-hidden": "true" }, h("b", null, c.title), c.meta ? h("span", null, c.meta) : null),
+      h("span", { class: "scard-body" },
+        c.meta ? h("span", { class: "scard-meta" }, c.meta) : null,
+        h("span", { class: "scard-title" }, c.title),
+        c.sub ? h("span", { class: "scard-sub" }, c.sub) : null));
+    b.addEventListener("click", () => {
+      if (order[0] === id) { c.onClick?.(); return; }
+      order = [id, ...order.filter((x) => x !== id)];
+      stackFront[k] = id;
+      paint();
+    });
+    return [id, b];
+  });
+  const paint = () => {
+    for (const [id, b] of els) {
+      const pos = order.indexOf(id);
+      b.style.setProperty("--k", pos);
+      b.classList.toggle("is-front", pos === 0);
+      if (pos === 0) b.removeAttribute("aria-label"); else b.setAttribute("aria-label", `Traer adelante: ${b.querySelector(".scard-title").textContent}`);
+    }
+  };
+  paint();
+  root.append(...els.map(([, b]) => b));
+  return root;
+}
+
+/* ── Cartas en abanico ──
+   fanCards({ title, action: { label, icon, onClick }, cards: [{ id, title, sub, onClick }] })
+   Hasta 4 cartas abiertas en abanico desde abajo a la izquierda; se abren un
+   poco más al pasar el puntero. El botón circular es la acción del panel. */
+export function fanCards({ title = "", action, cards = [] } = {}) {
+  const list = cards.slice(0, 4);
+  return h("section", { class: "fan", "aria-label": title || null },
+    h("div", { class: "fan-head" },
+      title ? h("h2", { class: "fan-title" }, title) : h("span"),
+      action ? h("button", { type: "button", class: "fan-act", "aria-label": action.label, title: action.label, onClick: action.onClick }, icon(action.icon || "mas", 18)) : null),
+    h("div", { class: "fan-cards", style: { "--n": list.length } },
+      list.map((c, i) => h("button", { type: "button", class: "fcard", style: { "--k": list.length - 1 - i }, onClick: c.onClick },
+        h("span", { class: "fcard-title" }, c.title), c.sub ? h("span", { class: "fcard-sub" }, c.sub) : null))));
+}
+
+/* ── Chips del rincón, con paginado ──
+   cornerChips({ title, chips: [{ label, onClick, pressed, primary }], perPage = 6 })
+   pressed: true|false marca un filtro (aria-pressed); primary: chip lleno.
+   Si hay más de una página, puntitos (segmentos) para pasar; las páginas se
+   deslizan con el resorte suave. */
+export function cornerChips({ title = "", chips = [], perPage = Infinity } = {}) {
+  const btns = chips.map((c) => h("button", { type: "button", class: `cchip${c.primary ? " primary" : ""}`, "aria-pressed": c.pressed == null ? null : String(!!c.pressed), onClick: c.onClick }, c.label));
+  const track = h("div", { class: "cc-track" });
+  const view = h("div", { class: "cc-view" }, track);
+  const dots = h("div", { class: "cc-pager", role: "group", "aria-label": "Páginas", hidden: true });
+  let page = 0, shape = "";
+  function go(i) {
+    page = i;
+    track.style.setProperty("--page", i);
+    [...track.children].forEach((p, pi) => { p.inert = pi !== i; p.setAttribute("aria-hidden", String(pi !== i)); });
+    [...dots.children].forEach((d, di) => (di === i ? d.setAttribute("aria-current", "true") : d.removeAttribute("aria-current")));
+  }
+  const build = (groups) => {
+    const key = groups.map((g) => g.length).join(",");
+    if (key === shape && track.children.length === groups.length) return;
+    shape = key;
+    track.replaceChildren(...groups.map((g) => h("div", { class: "cc-page" }, g)));
+    dots.replaceChildren(...groups.map((_, i) => h("button", { type: "button", "aria-label": `Página ${i + 1} de ${groups.length}`, onClick: () => go(i) })));
+    dots.hidden = groups.length < 2;
+    go(Math.min(page, groups.length - 1));
+  };
+  // Pagina según lo que entra en la vista: mide las filas con todo en una página
+  // y corta donde la fila siguiente quedaría debajo del recorte.
+  const fit = () => {
+    // El tope es el max-height de la vista (2–3 filas); si no tiene, lo que mide.
+    const cap = parseFloat(getComputedStyle(view).maxHeight);
+    const vh = Number.isFinite(cap) ? cap : view.clientHeight;
+    if (!vh || !view.isConnected || !view.getClientRects().length || !btns.length) return;
+    const probe = h("div", { class: "cc-page" }, btns);
+    track.replaceChildren(probe); shape = "";
+    const pad = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+    const groups = []; let cur = [], base = null;
+    for (const b of btns) {
+      if (base === null) base = b.offsetTop - pad;
+      const bottom = b.offsetTop - base + b.offsetHeight;   // el relleno de abajo puede quedar justo
+      if (cur.length && (bottom > vh || cur.length >= perPage)) { groups.push(cur); cur = []; base = b.offsetTop - pad; }
+      cur.push(b);
+    }
+    if (cur.length) groups.push(cur);
+    build(groups);
+  };
+  const chunk = []; for (let i = 0; i < btns.length; i += Math.min(perPage, btns.length || 1)) chunk.push(btns.slice(i, i + perPage));
+  build(chunk.length ? chunk : [[]]);
+  let raf = 0;
+  if (window.ResizeObserver) new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fit); }).observe(view);
+  return h("section", { class: "corner-chips", "aria-label": title || null },
+    title ? h("h2", { class: "cc-title" }, title) : null, view, dots);
+}

@@ -157,6 +157,10 @@ Para reiniciar la demo: **Tú → Borrar todo**.
 
 ## Identidad: qué se conserva y qué evoluciona
 
+> **Histórico.** Esta sección describe una dirección anterior de la demo (Noche
+> por defecto, mayúsculas espaciadas, el acento Alba) y ya no vale. La dirección
+> vigente es la de [`DESIGN.md`](../../../DESIGN.md) v6.
+
 Se conserva el isotipo, el nombre, los íconos de la guía y la familia
 azul → violeta. Evoluciona:
 

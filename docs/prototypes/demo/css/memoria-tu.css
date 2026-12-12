@@ -1,0 +1,196 @@
+/* Ynara — demo. Estilos propios de la sección (pulido premium). */
+
+/* ══════════ Memoria: una red que se lee ══════════
+   Cada punto es un recuerdo; un vínculo une los que salieron de la misma
+   conversación o hablan de lo mismo. El elegido se vuelve diamante.
+   Los nodos se ubican con transform (views.js → place), así se reacomodan
+   con el resorte suave al filtrar; los vínculos se apagan y vuelven a trazarse. */
+.red-wrap { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); }
+.red { width: 100%; height: auto; display: block; overflow: visible; }
+.red line { stroke: rgb(var(--net) / 0.3); stroke-width: 1; opacity: 0.55; transition: opacity var(--d-fade) var(--ease-out), stroke var(--d-fast) var(--ease-out); }
+.red line.on { stroke: var(--accent-text); stroke-width: 1.5; opacity: 1; }
+.red line.off { opacity: 0; }
+.red .n { cursor: pointer; outline: none; transition: transform var(--d-smooth) var(--spring-smooth), opacity var(--d-fade) var(--ease-out); }
+.red .n.off { opacity: 0; pointer-events: none; }
+.red .n circle.hit { fill: transparent; }
+.red .n .p { fill: var(--c); stroke: var(--c); stroke-width: 1.5; rx: 5px; transform-box: fill-box; transform-origin: center; transition: transform var(--d-smooth) var(--spring-smooth), fill var(--d-fast) var(--ease-out); }
+.red .n.rel .p { transform: scale(1.3); }
+.red .n.sel .p { rx: 2px; transform: rotate(45deg) scale(1.7); }
+/* Autoría: lo inferido va hueco hasta que se confirma, y se distingue aunque esté atenuado. */
+.red .n.inf .p { fill: var(--bg); stroke-width: 2; }
+.red .halo { fill: var(--c); opacity: 0; transform-box: fill-box; transform-origin: center; transform: scale(0.4); transition: opacity var(--d-fade) var(--ease-out), transform var(--d-smooth) var(--spring-smooth); }
+.red .n.sel .halo { opacity: 0.16; transform: none; }
+.red.has-sel .n:not(.sel, .rel, .off, :focus-visible) { opacity: 0.6; }
+.red.has-sel .n.inf:not(.sel, .rel, .off, :focus-visible) { opacity: 0.85; }
+/* Foco visible en los nodos de la red. */
+.red .n:focus-visible .halo { fill: none; stroke: var(--accent-text); stroke-width: 2; opacity: 1; transform: none; }
+.red .isla { font: 400 var(--fs-small) var(--font-body); fill: var(--ink-soft); transition: fill var(--d-fast) var(--ease-out); }
+.red .isla-g.on .isla { fill: var(--ink-deep); }
+.red .isla-dia { fill: var(--m-bienestar); transform-box: fill-box; transform-origin: center; transform: rotate(45deg); }
+.red .islas { transition: opacity var(--d-fade) var(--ease-out); }
+/* Al filtrar: vínculos y nombres se van rápido mientras los nodos viajan. */
+.red.moving line, .red.moving line.on, .red.moving .islas { opacity: 0; transition: opacity var(--d-exit) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .red.has-sel .n:not(.sel, .off):hover { opacity: 1; }
+  .red .n:not(.sel):hover .p { transform: scale(1.5); }
+}
+
+/* La red se teje la primera vez de la sesión (.weave): los vínculos y los nodos aparecen
+   escalonados, solo con opacidad (sin trazo ni escala que no van al compositor).
+   El escalonado tiene tope: todo queda quieto antes de los 600 ms. */
+main.enter .weave .red line { animation: var(--fade-in); animation-delay: calc(min(var(--i, 0), 8) * var(--stagger)); }
+main.enter .weave .red .n .p { animation: var(--fade-in); animation-delay: calc((min(var(--i, 0), 8) + 2) * var(--stagger)); }
+main.enter .weave .red .islas { animation: var(--fade-in); animation-delay: calc(10 * var(--stagger)); }
+
+/* Pestañas: columnas iguales y un marcador que se desliza (como la barra). */
+.tabs { position: relative; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); }
+.tabs button { position: relative; z-index: 1; min-height: 40px; padding: 0 var(--s1); border-radius: var(--r-pill); color: var(--ink-soft); text-align: center; white-space: nowrap; transition: color var(--d-fast) var(--ease-out); }
+.tabs button[aria-pressed="true"] { color: var(--ink-deep); background: none; }
+.tabs .seg-ind { position: absolute; inset-block: 0; left: 0; width: calc(100% / var(--n, 4)); pointer-events: none; transform: translateX(calc(var(--i, 0) * 100%)); transition: transform var(--d-smooth) var(--spring-smooth); }
+.tabs .seg-ind::before { content: ""; position: absolute; inset: 0 2px; border-radius: var(--r-pill); background: var(--press-tint); }
+.tabs button { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) { .tabs button { font-size: var(--fs-small); padding: 0 2px; } }
+
+/* La tarjeta del recuerdo elegido. Entra con .rise (views.js → appear). */
+.mem-card { display: grid; gap: var(--s3); align-content: start; justify-items: start; grid-template-columns: minmax(0, 1fr); }
+.mem-card .quote { font: 600 var(--fs-body)/1.5 var(--font-body); color: var(--ink-deep); min-height: 3em; transition: color var(--d-fast) var(--ease-out); }
+.mem-card .quote.inf { color: var(--ink-soft); font-weight: 400; }
+.mem-card .acts { display: flex; gap: var(--s4); }
+/* La cita primero; la fecha, la fuente y los vínculos debajo (sin rótulo sobre el título). */
+.mem-card > .eyebrow { order: 2; }
+.mem-card > .row-sub { order: 3; }
+.mem-card > .rel { order: 4; }
+.mem-card > .acts { order: 5; }
+.rel { display: grid; border-top: 1px solid var(--rule); }
+.mem-card .rel { gap: var(--s2); width: 100%; grid-template-columns: minmax(0, 1fr); }
+.mem-card .rel-row { grid-template-columns: 20px 96px minmax(0, 1fr); }
+/* Bifurcación: lo vinculado se ramifica desde el recuerdo (un tronco y una curva por fila). */
+.mem-card .rel { border-top: 0; }
+.branch { position: relative; align-self: stretch; margin-block: -10px; color: var(--accent-text); }
+.branch::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 1.5px solid currentColor; opacity: 0.45; }
+.rel-row:last-child .branch::before { bottom: 50%; }
+.branch::after { content: ""; position: absolute; left: 6px; top: calc(50% - 9px); width: 10px; height: 9px; border-left: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; border-bottom-left-radius: 9px; opacity: 0.45; }
+
+/* La hoja del recuerdo: el nodo de la red aterriza al lado de la cita. */
+.quote { font: 400 var(--fs-sub)/1.4 var(--font-body); color: var(--ink-deep); }
+.quote.inf { color: var(--ink-soft); }
+.source { display: grid; gap: 2px; }
+.mem-sheet { display: grid; gap: var(--s4); }
+.mem-sheet-q { display: flex; align-items: flex-start; gap: var(--s3); }
+.mem-sheet-q > :last-child { flex: 1; min-width: 0; }
+/* En edición: error en línea (no se confirma un guardado que no pasó) y confirmación adentro de la hoja. */
+.field-err { color: var(--error); font-size: var(--fs-small); }
+.textarea[aria-invalid="true"] { border-color: var(--error); }
+.mem-saved { color: var(--accent-text); font-size: var(--fs-small); font-weight: 600; }
+.mem-node { flex: none; width: 12px; height: 12px; margin: calc(0.7em - 6px) 2px 0; border-radius: 2px; background: var(--c); transform: rotate(45deg); }
+.mem-node.inf, .mem-fly.inf { background: var(--bg); box-shadow: inset 0 0 0 2px var(--c); }
+.mem-fly { position: fixed; z-index: 96; border-radius: 2px; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); pointer-events: none; }
+/* Abierta desde la red, la hoja no usa su keyframe: la desliza la transición de vista. */
+dialog.sheet.via-node:not(.leaving) .sheet-in { animation: none; }
+::view-transition-new(mem-sheet) { animation: sheet-in-x var(--d-smooth) var(--spring-smooth) both; }
+@media (max-width: 640px) { ::view-transition-new(mem-sheet) { animation-name: sheet-in-y; } }
+
+/* ══════════ Tú ══════════ */
+.set { justify-content: space-between; min-height: 56px; }
+.set > :first-child { min-width: 0; }
+.set .input { width: auto; max-width: 220px; min-height: 40px; }
+/* Un interruptor nunca baja de renglón: queda a la derecha de su rótulo. */
+.set:has(> .switch) { flex-wrap: nowrap; }
+/* Zona de toque de 44 px en todo lo que no es escritorio con puntero fino. */
+@media (max-width: 899.98px), (pointer: coarse) { .seg button, .tabs button { min-height: 44px; } }
+
+/* Selector: un marcador que se desliza con el resorte rápido; las opciones no cambian de fondo. */
+.seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: var(--r-pill); background: var(--soft); }
+.seg button { position: relative; z-index: 1; text-align: center; white-space: nowrap; transition: color var(--d-fast) var(--ease-out); }
+.seg button[aria-pressed="true"] { background: none; box-shadow: none; color: var(--ink-deep); }
+.seg .seg-ind { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 3)); border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--elev-1); pointer-events: none; transform: translateX(calc(var(--i, 0) * 100%)); transition: transform var(--d-snappy) var(--spring-snappy); }
+html.theme-dark .seg .seg-ind { background: var(--press-tint); }
+
+/* Interruptor: la perilla con el resorte rápido, el fondo con un fundido de color. Toque de 44 px. */
+.switch { transition: background-color var(--d-fast) var(--ease-out); }
+.switch::before { content: ""; position: absolute; inset: -9px 0; }
+
+/* Marfil ↔ Noche: un fundido de toda la pantalla, un poco más lento que el de siempre. */
+html.theme-vt::view-transition-old(root), html.theme-vt::view-transition-new(root) { animation-duration: var(--d-smooth); }
+
+/* ══════════ Segunda vuelta: identidad ══════════ */
+
+/* La red sobre Noche profundo: en móvil, una banda de marca; en el marco, todo el panel.
+   Adentro valen los colores de Noche (nodos claros, tinta clara), sea cual sea el tema. */
+.mem-band, html.framed .mem-view {
+  --bg: #1d2335; --surface: #2b3346; --soft: #313a52;
+  --ink-deep: #ffffff; --ink: #f3f0ea; --ink-soft: rgb(243 240 234 / 0.74); --ink-muted: rgb(243 240 234 / 0.46); --ink-faint: rgb(243 240 234 / 0.18);
+  --rule: rgb(243 240 234 / 0.1); --rule-strong: rgb(243 240 234 / 0.2);
+  --accent-text: #a9b9e6; --error: #ff8585; --press-tint: rgb(255 255 255 / 0.1);
+  --net: 139 154 208;
+  --m-productividad: #7d9fd6; --m-estudio: #8b9ad0; --m-bienestar: #b29acb; --m-vida: #95a3d6; --m-memoria: #a3abc7;
+  color: var(--ink);
+}
+/* El tinte del modo enciende una esquina de la niebla (cambia con un fundido, como --tint). */
+.mem-band { position: relative; isolation: isolate; overflow: hidden; gap: var(--s3); padding: var(--s2) var(--s2) var(--s3); border-radius: var(--r-brand, 24px); background: radial-gradient(70% 55% at 100% 0%, color-mix(in srgb, var(--tint) 55%, transparent), transparent 70%), var(--grad-noche); box-shadow: var(--elev-2); }
+.mem-band > :not(.mem-tex) { position: relative; z-index: 1; }
+.mem-tex { background-image: url("../assets/red-noche.svg"); opacity: 0.16; -webkit-mask: radial-gradient(closest-side, transparent 55%, #000); mask: radial-gradient(closest-side, transparent 55%, #000); }
+html.theme-dark .mem-tex { background-image: url("../assets/red-noche.svg"); }
+.mem-band .tabs { margin-inline: 0; }
+
+/* En el marco, el panel entero es la superficie de la red; los filtros viven en el rincón. */
+html.framed .panel:has(> main > .mem-view) { background: radial-gradient(60% 50% at 100% 0%, color-mix(in srgb, var(--tint) 50%, transparent), transparent 70%), var(--grad-noche); }
+html.framed .panel:has(> main > .mem-view)::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: url("../assets/red-noche.svg") 0 0 / 410px repeat; opacity: 0.1; -webkit-mask: radial-gradient(65% 60% at 50% 40%, transparent 50%, #000); mask: radial-gradient(65% 60% at 50% 40%, transparent 50%, #000); }
+html.framed .mem-band { padding: 0; overflow: visible; border-radius: 0; background: none; box-shadow: none; }
+html.framed .mem-band .mem-tex, html.framed .mem-band .tabs { display: none; }
+
+/* ══════════ Tú: la cabecera es una superficie de marca ══════════ */
+.tu-hero { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); min-height: 136px; box-shadow: var(--elev-2); }
+.tu-hero-txt { display: grid; gap: var(--s1); min-width: 0; }
+.tu-hero h1 { overflow-wrap: anywhere; }
+/* La insignia del póster tipográfico: el isotipo dentro de un cuadrado redondeado con contorno blanco. */
+.tu-badge { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--on-brand); }
+.tu-badge svg { color: var(--on-brand) !important; }
+
+/* ══════════ Todos tus recuerdos: la lista que se recorre ══════════ */
+.mem-q { margin-bottom: var(--s1); }
+.mem-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 10px 0; border-bottom: 1px solid var(--rule); text-align: left; --press-scale: 0.985; }
+.mem-list > :last-child { border-bottom: 0; }
+.mem-row-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.mem-row .row-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; transition: color var(--d-fast) var(--ease-out); }
+.mem-row[aria-current="true"] .row-title { color: var(--accent-text); }
+.mem-dot { flex: none; width: 8px; height: 8px; margin-top: 8px; border-radius: 2px; background: var(--c); transform: rotate(45deg); }
+.mem-dot.inf { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+@media (hover: hover) and (pointer: fine) { .mem-row:hover .row-title { color: var(--accent-text); } }
+
+/* En Noche la banda se despega del fondo: niebla más honda, tinte más vivo y filete con luz. */
+html.theme-dark .mem-band { background: radial-gradient(75% 60% at 100% 0%, color-mix(in srgb, var(--tint) 70%, transparent), transparent 72%), radial-gradient(60% 50% at 0% 100%, rgb(129 101 163 / 0.3), transparent 70%), #141a29; box-shadow: var(--elev-3); }
+html.theme-dark.framed .panel:has(> main > .mem-view) { background: radial-gradient(60% 50% at 100% 0%, color-mix(in srgb, var(--tint) 65%, transparent), transparent 70%), radial-gradient(60% 50% at 0% 100%, rgb(129 101 163 / 0.28), transparent 70%), #141a29; }
+
+/* Alto contraste de Windows: el foco de los nodos usa el color del sistema. */
+@media (forced-colors: active) { .red .n:focus-visible .halo { stroke: Highlight; } }
+
+/* ══════════ Tercera vuelta: el escritorio a la altura del móvil ══════════ */
+/* Memoria: composición propia sobre .duo. En una columna (móvil y marco angosto):
+   titular, red, tarjeta y lista. En dos columnas: la red ancha a la izquierda, la
+   tarjeta al costado (pegada arriba mientras se recorre la lista) y la lista debajo de la red. */
+.mem-view { grid-template-areas: "head" "band" "card" "list"; }
+.mem-view > .head { grid-area: head; }
+.mem-view > .mem-band { grid-area: band; }
+.mem-view > .mem-card { grid-area: card; }
+.mem-view > .mem-all { grid-area: list; }
+@media (min-width: 1006px) {
+  .duo.mem-view { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "head head" "band card" "list card"; grid-template-rows: auto auto 1fr; }
+  .mem-view > .mem-card { position: sticky; top: 0; align-self: start; }
+}
+/* En el marco la tarjeta es una superficie: un vidrio apenas más claro sobre la niebla. */
+html.framed .mem-view > .mem-card { padding: var(--s4); border-radius: var(--r-brand, 24px); background: rgb(255 255 255 / 0.05); box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 16px 36px -12px rgb(0 0 0 / 0.35); }
+html.framed .mem-view > .mem-card .rel-row { padding-block: 8px; }
+/* La lista, en el marco, sin el buscador estirado de lado a lado. */
+html.framed .mem-all .mem-q { max-width: 420px; }
+
+/* Tú: la cabecera de marca arriba y los grupos en dos columnas (cuenta y apariencia; voz y datos). */
+@media (min-width: 1006px) {
+  .duo.tu-view .tu-hero { min-height: 160px; padding: var(--s5); }
+}
+/* En la tarjeta del costado, cada vínculo en dos renglones: por qué, y el recuerdo entero (hasta dos líneas). */
+@media (min-width: 1006px) {
+  .mem-view > .mem-card .rel-row { grid-template-columns: 20px minmax(0, 1fr); row-gap: 2px; align-items: start; }
+  .mem-view > .mem-card .rel-row .branch { grid-row: span 2; }
+  .mem-view > .mem-card .rel-row .rel-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+}
