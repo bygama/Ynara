@@ -14,7 +14,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; }
 a { color: inherit; text-decoration: none; }
 :focus { outline: none; }
-:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-text); border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -33,11 +33,6 @@ a { color: inherit; text-decoration: none; }
 .dia { --d: 12px; position: relative; display: inline-block; flex: none; width: var(--d); height: var(--d); border-radius: 22%; background: var(--mode-vis); transform: rotate(45deg); transition: background-color 400ms var(--ease); }
 .dia::after { content: ""; position: absolute; inset: -90%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--mode-vis) 34%, transparent), transparent); animation: late 4.2s ease-in-out infinite; }
 @keyframes late { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.15); } }
-.orb { --size: 28px; display: grid; place-items: center; width: var(--size); height: var(--size); flex: none; }
-.orb i { display: none; }
-.orb b { width: 38%; height: 38%; border-radius: 22%; background: var(--mode-vis); transform: rotate(45deg); }
-.orb.thinking b { animation: piensa 1.5s ease-in-out infinite; }
-@keyframes piensa { 0%, 100% { transform: rotate(45deg) scale(0.8); opacity: 0.5; } 50% { transform: rotate(45deg) scale(1.15); opacity: 1; } }
 
 /* ───────── Cabecera ───────── */
 .top { position: fixed; inset: 0 0 auto; z-index: 20; height: var(--top-h); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 var(--s4); background: var(--bg); }
@@ -53,20 +48,21 @@ a { color: inherit; text-decoration: none; }
 
 /* ───────── Página ───────── */
 main { padding: calc(var(--top-h) + var(--s5)) 0 calc(var(--dock-h) + var(--s6) + var(--s4)); }
-.col { width: min(var(--col), 100% - 2 * var(--s3)); margin-inline: auto; display: grid; gap: var(--s5); }
+.col { width: min(var(--col), 100% - 2 * var(--s3)); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 .head { display: grid; gap: var(--s2); }
 .block { display: grid; gap: var(--s2); }
 .block > .eyebrow { margin-bottom: var(--s1); }
-main.enter .col > * { animation: fundido var(--t-screen) var(--ease) both; }
-main.enter .col > :nth-child(2) { animation-delay: 40ms; }
-main.enter .col > :nth-child(3) { animation-delay: 80ms; }
-main.enter .col > :nth-child(4) { animation-delay: 120ms; }
-main.enter .col > :nth-child(n + 5) { animation-delay: 160ms; }
-@keyframes entra { from { opacity: 0; transform: translateY(8px); } }
+/* Cambiar de pantalla: solo entra el contenido, con fundido escalonado (tokens). */
+main.enter .col > * { animation: var(--fade-in); animation-delay: calc(var(--si, 0) * var(--stagger)); }
+main.enter .col > :nth-child(2) { --si: 1; }
+main.enter .col > :nth-child(3) { --si: 2; }
+main.enter .col > :nth-child(4) { --si: 3; }
+main.enter .col > :nth-child(n + 5) { --si: 4; }
+/* «entra» queda como alias del aparece-desde-abajo compartido (usá .rise o var(--rise)). */
+@keyframes entra { from { opacity: 0; transform: translateY(var(--rise-y, 8px)); } }
 
 /* ───────── Botones y campos ───────── */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 40px; padding: 0 18px; border-radius: var(--r-pill); font-weight: 600; white-space: nowrap; transition: transform 100ms var(--ease), background-color var(--t-fast) var(--ease); }
-.btn:active, .icon-btn:active, .send:active, .vbtn:active, .talk:active { transform: scale(0.96); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 40px; padding: 0 18px; border-radius: var(--r-pill); font-weight: 600; white-space: nowrap; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .btn-primary { background: var(--accent); color: var(--on-accent); }
 .btn-ghost { box-shadow: inset 0 0 0 1px var(--rule-strong); color: var(--ink-deep); }
 .btn-quiet { padding: 0 var(--s2); color: var(--ink-soft); }
@@ -75,7 +71,7 @@ main.enter .col > :nth-child(n + 5) { animation-delay: 160ms; }
 .btn-quiet.btn-sm { padding: 0 var(--s2); }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .link-btn { color: var(--accent-text); font-weight: 600; min-height: 32px; }
-.icon-btn { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--ink-soft); flex: none; transition: transform 100ms var(--ease), background-color var(--t-fast) var(--ease); }
+.icon-btn { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--ink-soft); flex: none; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .icon-btn.sm { width: 32px; height: 32px; }
 .icon-btn.sm .icon { width: 16px; height: 16px; }
 .icon-btn[aria-pressed="true"], .icon-btn.done { color: var(--accent-text); }
@@ -91,7 +87,7 @@ select.input { padding-right: 8px; }
 .tag { font-size: var(--fs-small); color: var(--ink-soft); }
 .tag + .tag::before { content: "· "; }
 .switch { position: relative; width: 44px; height: 26px; border-radius: var(--r-pill); background: var(--ink-faint); flex: none; transition: background-color var(--t) var(--ease); }
-.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); transition: transform var(--t) var(--ease); }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.08); transition: transform var(--d-snappy) var(--spring-snappy); }
 .switch[aria-checked="true"] { background: var(--accent); }
 .switch[aria-checked="true"]::after { transform: translateX(18px); }
 .seg { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--soft); }
@@ -101,25 +97,10 @@ input[type="range"] { accent-color: var(--accent); width: 140px; }
 .empty { display: grid; gap: var(--s1); padding: var(--s3) 0; color: var(--ink-soft); }
 .empty b { color: var(--ink-deep); font-weight: 600; }
 
-/* ───────── El hilo: el día como vínculo con nodos ───────── */
-.hilo { position: relative; display: grid; }
-.hilo::before { content: ""; position: absolute; left: 65.5px; top: 24px; bottom: 24px; width: 1px; background: var(--rule-strong); }
-.knot { position: relative; display: grid; grid-template-columns: 48px 20px minmax(0, 1fr); column-gap: var(--s2); align-items: start; width: calc(100% + 16px); margin-inline: -8px; padding: 10px 8px; min-height: 44px; border-radius: 10px; }
-.knot time { color: var(--ink-soft); font-size: var(--fs-small); line-height: 1.5rem; }
-.knot i { justify-self: center; margin-top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); border: 1.5px solid var(--c, var(--ink-soft)); transition: transform var(--t) var(--ease), background-color var(--t) var(--ease); }
-.knot .what { display: grid; }
-.knot .what span { color: var(--ink-soft); font-size: var(--fs-small); }
-.knot.past time, .knot.past .what { opacity: 0.5; }
-.knot.past i { background: var(--ink-faint); border-color: transparent; }
-.knot.live i { background: var(--c, var(--accent)); }
-.knot.now { align-items: start; }
-.knot.now .dia { justify-self: center; margin-top: 6px; z-index: 1; box-shadow: 0 0 0 5px var(--bg); }
-.knot.now time { color: var(--mode-vis); font-weight: 600; }
-.knot.now p { color: var(--ink-deep); }
-.knot .acts { display: flex; gap: var(--s3); margin-top: var(--s1); }
+/* El hilo y el «Ahora»: ver css/hoy-agenda.css. */
 
 /* ───────── Listas ───────── */
-.rows { display: grid; }
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); }
 .row, .task, .mem, .set, .prompt { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 0; border-bottom: 1px solid var(--rule); width: 100%; }
 .rows > :last-child, .mems > :last-child, .prompt-grid > :last-child { border-bottom: 0; }
 .row-main { flex: 1; min-width: 0; display: grid; }
@@ -127,10 +108,10 @@ input[type="range"] { accent-color: var(--accent); width: 140px; }
 .arrow { color: var(--ink-muted); display: grid; opacity: 0; transform: translateX(-4px); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
 .check { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--ink-muted); flex: none; transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform 100ms var(--ease); }
 .check .icon { width: 12px; height: 12px; color: var(--on-accent); opacity: 0; transform: scale(0.6); transition: opacity var(--t-fast) var(--ease), transform var(--t) var(--ease); }
-.task:active .check { transform: scale(0.96); }
+.task:active .check { scale: 0.92; transition: scale 110ms var(--ease-out); }
 .task[aria-pressed="true"] .check { background: var(--accent); border-color: var(--accent); }
 .task[aria-pressed="true"] .check .icon { opacity: 1; transform: none; }
-.task .row-title { position: relative; flex: 0 1 auto; transition: color var(--t) var(--ease); }
+.task .row-title { position: relative; flex: 0 1 auto; min-width: 0; transition: color var(--d-fade) var(--ease-out); }
 .task .row-title::after { content: ""; position: absolute; left: 0; right: 0; top: 52%; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: 0 50%; transition: transform 250ms var(--ease); }
 .task[aria-pressed="true"] .row-title { color: var(--ink-muted); }
 .task[aria-pressed="true"] .row-title::after { transform: scaleX(1); }
@@ -139,40 +120,8 @@ input[type="range"] { accent-color: var(--accent); width: 140px; }
 .add input::placeholder, .dock input::placeholder, .composer textarea::placeholder, .input::placeholder { color: var(--ink-soft); opacity: 1; }
 .add .icon { width: 20px; height: 20px; }
 
-/* ───────── Semana ───────── */
-.week { display: grid; grid-template-columns: repeat(7, 1fr); }
-.day { display: grid; justify-items: center; gap: var(--s1); padding: var(--s2) 0; color: var(--ink-soft); font-size: var(--fs-small); }
-.day b { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font: 400 1rem var(--font-body); color: var(--ink-deep); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform 100ms var(--ease); }
-.day:active b { transform: scale(0.96); }
-.day[aria-pressed="true"] b { background: var(--ink-deep); color: var(--bg); }
-.day em { width: 4px; height: 4px; border-radius: 50%; }
-.day.has em { background: var(--ink-muted); }
+/* Semana: ver css/hoy-agenda.css. */
 
-/* ───────── Memoria ───────── */
-.red { width: 100%; height: auto; display: block; overflow: visible; }
-.red line { stroke: rgb(var(--net) / 0.3); stroke-width: 1; transition: opacity var(--t) var(--ease); }
-.red .n { cursor: pointer; transition: opacity var(--t) var(--ease); }
-.red .n circle.hit { fill: transparent; }
-.red .n .p { fill: var(--c); transform-box: fill-box; transform-origin: center; transition: transform var(--t) var(--ease); }
-.red .n.on .p, .red .n:focus-visible .p { transform: scale(1.7); }
-.red .off { opacity: 0.15; }
-.tabs { display: flex; gap: var(--s1); margin-inline: -12px; }
-.tabs button { min-height: 40px; padding: 0 12px; border-radius: var(--r-pill); color: var(--ink-soft); }
-.tabs button[aria-pressed="true"] { color: var(--ink-deep); background: var(--soft); }
-.mems { display: grid; }
-.mem { align-items: flex-start; }
-.mem-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.mem-text { color: var(--ink-deep); }
-.mem .dot { margin-top: 8px; background: var(--c); transition: transform var(--t) var(--ease); }
-.mem.on .dot { transform: scale(1.7); }
-.quote { font: 400 var(--fs-sub)/1.4 var(--font-body); color: var(--ink-deep); }
-.source { display: grid; gap: 2px; }
-.banner { display: flex; align-items: center; gap: var(--s2); color: var(--ink-soft); font-size: var(--fs-small); }
-
-/* ───────── Tú ───────── */
-.set { justify-content: space-between; min-height: 56px; }
-.set > :first-child { min-width: 0; }
-.set .input { width: auto; max-width: 220px; min-height: 40px; }
 
 /* ───────── Campo inferior ───────── */
 .dock { position: fixed; left: 50%; bottom: var(--s4); z-index: 20; translate: -50% 0; display: flex; align-items: center; gap: var(--s1); width: min(var(--col), 100% - 2 * var(--s3)); height: var(--dock-h); padding: 0 6px 0 20px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-pill); box-shadow: var(--shadow); transition: border-color var(--t-fast) var(--ease); }
@@ -187,55 +136,11 @@ input[type="range"] { accent-color: var(--accent); width: 140px; }
 html.route-chat .dock { visibility: hidden; }
 
 /* ───────── Chat ───────── */
-.chat-wrap { height: 100dvh; margin: calc(-1 * (var(--top-h) + var(--s5))) 0 calc(-1 * (var(--dock-h) + var(--s6) + var(--s4))); padding-top: var(--top-h); display: grid; grid-template-rows: minmax(0, 1fr); }
-.chat { width: min(var(--col), 100% - 2 * var(--s3)); margin-inline: auto; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
-.chat-head { display: flex; align-items: center; gap: var(--s1); min-height: 48px; }
-.chat-head h1 { flex: 1; min-width: 0; font: 400 var(--fs-body) var(--font-body); letter-spacing: 0; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mode-chip { display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); font-size: var(--fs-small); color: var(--ink-soft); }
-.mode-chip b { font-weight: 400; }
-.thread { overflow-y: auto; padding: var(--s3) 0 var(--s4); display: flex; flex-direction: column; gap: var(--s4); scrollbar-width: thin; scrollbar-color: var(--ink-faint) transparent; }
-.thread:focus-visible { box-shadow: none; }
-.chat-empty { margin-block: auto; display: grid; gap: var(--s5); padding-block: var(--s4); }
-.chat-empty .eyebrow, .chat-empty .lede, .composer-hint, .prompt small, .prompt:nth-child(n + 5) { display: none; }
-.chat-empty .section { display: grid; gap: var(--s1); }
-.chat-empty .section > .eyebrow { display: block; }
-.prompt { justify-content: space-between; color: var(--ink-deep); }
-.msg { display: grid; gap: var(--s1); animation: entra var(--t-screen) var(--ease) both; }
-.msg.user { justify-items: end; }
-.msg.user .bubble { max-width: 85%; padding: 10px 16px; background: var(--soft); border-radius: 18px 18px 4px 18px; color: var(--ink-deep); }
-.msg.ai { grid-template-columns: 28px minmax(0, 1fr); gap: var(--s2); align-items: start; }
-.msg.ai .orb { margin-top: -2px; }
-.via { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-small); color: var(--ink-muted); }
-.via .icon { width: 14px; height: 14px; }
-.prose { display: grid; gap: var(--s2); max-width: 62ch; }
-.prose p, .prose ul { margin: 0; }
-.prose ul { padding-left: 1.2em; display: grid; gap: var(--s1); }
-.prose strong { font-weight: 600; color: var(--ink-deep); }
-.prose blockquote { margin: 0; padding-left: var(--s3); border-left: 2px solid var(--mode-vis); color: var(--ink-deep); }
-.caret::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 22%; background: var(--mode-vis); transform: rotate(45deg); }
-.mode-note { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-small); color: var(--ink-soft); }
-.act { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); }
-.act > div:nth-child(2) { flex: 1; min-width: 0; }
-.act-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--soft); color: var(--accent-text); flex: none; }
-.act-ico .icon { width: 16px; height: 16px; }
-.act-kind, .act-sub { font-size: var(--fs-small); color: var(--ink-soft); }
-.act-title { color: var(--ink-deep); font-weight: 600; }
-.act-btns { display: flex; gap: var(--s1); }
-.act.undone { opacity: 0.55; }
-.act.undone .act-title { text-decoration: line-through; }
-.act-list { display: grid; }
-.tl-item { display: grid; grid-template-columns: 48px 12px minmax(0, 1fr); gap: var(--s2); align-items: baseline; padding: 6px 0; }
-.tl-time, .tl-sub { font-size: var(--fs-small); color: var(--ink-soft); }
-.tl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); }
-.help-card { display: grid; gap: var(--s2); padding: var(--s3); background: var(--soft); border-radius: var(--r); }
+/* Mudado a css/chat-voz.css (pulido premium). Quedan .cites y .cite: el chat ya no las usa. */
 .cites { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .cite { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 12px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--rule-strong); font-size: var(--fs-small); color: var(--ink-soft); }
 .cite span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cite .icon { width: 14px; height: 14px; }
-.msg-tools { display: flex; margin-left: -8px; opacity: 0.55; transition: opacity var(--t-fast) var(--ease); }
-.composer-wrap { padding: var(--s2) 0 var(--s4); }
-.composer { display: flex; align-items: flex-end; gap: var(--s1); padding: 5px 6px 5px 20px; background: var(--surface); border: 1px solid var(--rule); border-radius: 26px; box-shadow: var(--shadow); }
-.composer textarea { flex: 1; min-width: 0; resize: none; background: none; border: 0; padding: 8px 0; max-height: 180px; line-height: 1.5; }
 
 /* ───────── Hojas, avisos, paleta ───────── */
 dialog { border: 0; padding: 0; background: none; color: inherit; max-width: none; max-height: none; }
@@ -259,7 +164,7 @@ dialog.modal .sheet-body { gap: var(--s2); }
 .opt > span:nth-child(2) span { font-size: var(--fs-small); color: var(--ink-soft); }
 .opt .dia { --d: 10px; background: var(--c); margin-inline: 5px; }
 .opt .dia::after { content: none; }
-.opt .check { border-color: transparent; }
+.opt .check { border-color: var(--ink-muted); }
 .opt[aria-pressed="true"] .check { background: var(--accent); }
 .opt[aria-pressed="true"] .check .icon { opacity: 1; transform: none; }
 #toasts { position: fixed; left: 0; right: 0; bottom: calc(var(--dock-h) + var(--s4) + var(--s3)); z-index: 60; display: grid; justify-items: center; pointer-events: none; }
@@ -282,37 +187,11 @@ kbd { font: 400 var(--fs-small) var(--font-body); color: var(--ink-muted); paddi
 .cmd[aria-selected="true"] { background: var(--soft); color: var(--ink-deep); }
 
 /* ───────── Voz: solo el diamante y la frase ───────── */
-dialog.voice { width: 100%; height: 100dvh; margin: 0; }
-dialog.voice::backdrop { background: var(--bg); }
-.voice-in { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); animation: velo var(--t-screen) var(--ease) both; }
-.voice-top { display: flex; justify-content: flex-end; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); min-height: var(--top-h); }
-.voice-top .btn:first-child { margin-right: auto; }
-.voice-stage { display: grid; justify-items: center; align-content: center; gap: var(--s4); padding: 0 var(--s3); min-height: 0; overflow: hidden; }
-.voice-orb { --level: 0; position: relative; width: 168px; height: 168px; border-radius: 50%; flex: none; }
-.voice-orb::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--mode-vis) 30%, transparent), transparent); transform: scale(calc(0.6 + var(--level) * 0.9)); opacity: calc(0.5 + var(--level)); }
-.voice-orb::after { content: ""; position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 22%; background: var(--mode-vis); transform: rotate(45deg) scale(calc(1 + var(--level) * 0.35)); transition: background-color 400ms var(--ease); }
-html[data-orb="idle"] .voice-orb::before { animation: late 4.2s ease-in-out infinite; }
-html[data-orb="thinking"] .voice-orb::after { animation: piensa 1.5s ease-in-out infinite; }
-.voice-copy { display: grid; justify-items: center; gap: var(--s3); width: min(var(--col), 100%); text-align: center; }
-.voice-state { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-small); color: var(--ink-soft); }
-.captions { display: grid; gap: var(--s2); min-height: 5.5rem; align-content: start; }
-.cap-user { color: var(--ink-soft); }
-.cap-ai { font: 400 var(--fs-sub)/1.4 var(--font-body); color: var(--ink-deep); }
-.cap-ai .w { opacity: 0.3; transition: opacity var(--t) var(--ease); }
-.cap-ai .w.said { opacity: 1; }
-.voice-cards { display: grid; gap: var(--s2); width: 100%; text-align: left; }
-.voice-bottom { display: grid; justify-items: center; gap: var(--s3); padding: var(--s3) var(--s3) var(--s4); }
-.voice-type { display: flex; gap: var(--s2); width: min(var(--col), 100%); }
-.voice-ctrls { display: flex; align-items: center; gap: var(--s4); }
-.vbtn { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rule-strong); transition: transform 100ms var(--ease), background-color var(--t-fast) var(--ease); }
-.vbtn.main { width: 64px; height: 64px; background: var(--accent); color: var(--on-accent); box-shadow: none; }
-.vbtn.main[data-on="true"] { background: var(--ink-deep); color: var(--bg); }
-.voice-hint { max-width: 44ch; text-align: center; font-size: var(--fs-small); color: var(--ink-soft); min-height: 1.5em; }
+/* Mudado a css/chat-voz.css (pulido premium). */
 
 /* ───────── Bienvenida ───────── */
 .onb { min-height: 100dvh; display: grid; place-items: center; padding: var(--s4) var(--s3); }
 .onb-card { width: min(440px, 100%); display: grid; gap: var(--s4); justify-items: start; }
-.onb-card > * { animation: entra var(--t-screen) var(--ease) both; }
 .onb-card > .onb-step { color: var(--ink-soft); font-size: var(--fs-small); }
 .onb-card .opts, .onb-card .input { width: 100%; }
 .onb-actions { display: flex; justify-content: space-between; width: 100%; margin-top: var(--s2); }
@@ -346,14 +225,11 @@ html[data-orb="thinking"] .voice-orb::after { animation: piensa 1.5s ease-in-out
   dialog.sheet { margin: auto 0 0; width: 100%; height: auto; max-height: 92dvh; }
   dialog.sheet .sheet-in { border-radius: 20px 20px 0 0; max-height: 92dvh; animation-name: hoja-sube; }
   .set { flex-wrap: wrap; }
-  .voice-orb { width: 136px; height: 136px; }
+  .set:has(.switch) { flex-wrap: nowrap; }
 }
 @keyframes hoja-sube { from { transform: translateY(100%); } }
 
 /* ───────── Menos movimiento ───────── */
-
-/* El modo ya está en la cabecera: no se repite en el chat. */
-.chat-head .mode-chip { display: none; }
 
 /* ───────── Ajustes tras la revisión del crítico ───────── */
 /* El halo late solo donde Ynara está presente: el ahora del hilo y la voz. */
@@ -361,12 +237,10 @@ html[data-orb="thinking"] .voice-orb::after { animation: piensa 1.5s ease-in-out
 /* El compositor del chat ocupa el lugar exacto del campo inferior. */
 .composer { min-height: var(--dock-h); align-items: center; }
 /* Foco en campos sin borde: el anillo lo lleva el contenedor. */
-.add input:focus-visible, .dock input:focus-visible, .composer textarea:focus-visible, .palette-input input:focus-visible { box-shadow: none; }
+.add input:focus-visible, .dock input:focus-visible, .composer textarea:focus-visible, .palette-input input:focus-visible { outline: none; box-shadow: none; }
 .dock:focus-within, .composer:focus-within { border-color: var(--accent-text); }
 .add:focus-within { box-shadow: 0 1px 0 var(--accent-text); }
 dialog.palette::backdrop { animation: none; }
-/* Voz: el diamante, la frase y una sola salida. */
-.voice-ctrls .vbtn.end { display: none; }
 @media (max-width: 640px) {
   dialog.sheet .sheet-in { height: auto; }
   .link-btn, .seg button, .chip, .tabs button { min-height: 44px; }
@@ -383,114 +257,39 @@ dialog.palette::backdrop { animation: none; }
 .w { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: 0.1em; margin-bottom: -0.1em; }
 .w > span { display: inline-block; }
 .w > .em { color: var(--accent-text); }
-main.enter .w > span, .onb-card .w > span { animation: sube 450ms var(--ease) both; animation-delay: calc(var(--wi, 0) * 30ms); }
-@keyframes sube { from { transform: translateY(110%); } }
+main.enter .w > span, .onb-card .w > span { animation: sube var(--d-gentle) var(--spring-gentle) backwards, rise-fade var(--d-fade) var(--ease-out) backwards; animation-delay: calc(min(var(--wi, 0), 8) * 28ms); }
+@keyframes sube { from { transform: translateY(72%); } }
 
 /* Cabecera: un filete aparece cuando el contenido pasa por debajo. */
 .top::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--rule); opacity: 0; }
 @supports (animation-timeline: scroll()) { .top::after { animation: asoma linear both; animation-timeline: scroll(); animation-range: 0 64px; } }
 @keyframes asoma { to { opacity: 1; } }
 
-/* El hilo se teje: cada tramo baja hasta el nodo siguiente, que recién ahí brota.
-   Lo que ya pasó queda en trazo firme; lo que viene, en trazo leve. */
-.hilo::before { content: none; }
-.knot:not(:last-child)::before { content: ""; position: absolute; left: 73.5px; top: 26px; bottom: -18px; width: 1px; background: var(--rule-strong); transform-origin: 50% 0; }
-.knot.past:not(:last-child)::before { background: var(--ink-muted); }
-.knot i, .knot.now .dia { position: relative; z-index: 1; }
-main.enter .knot::before { animation: teje 300ms var(--ease) both; animation-delay: calc(160ms + var(--i, 0) * 70ms); }
-main.enter .knot i { animation: nace 300ms var(--ease) both; animation-delay: calc(100ms + var(--i, 0) * 70ms); }
-main.enter .knot.now .dia:not(.yay) { animation: brota-dia 360ms var(--ease) both; animation-delay: calc(100ms + var(--i, 0) * 70ms); }
-main.enter .knot time, main.enter .knot .what { animation: entra 300ms var(--ease) both; animation-delay: calc(120ms + var(--i, 0) * 70ms); }
-@keyframes teje { from { transform: scaleY(0); } }
+/* El hilo se teje: ver css/hoy-agenda.css. «nace» queda acá porque lo usa la red de Memoria. */
 @keyframes nace { from { opacity: 0; transform: scale(0.5); } }
-@keyframes brota-dia { from { opacity: 0; transform: rotate(-45deg) scale(0.5); } }
-.dia.yay { animation: festeja 900ms var(--ease) both; }
-@keyframes festeja { 40% { transform: rotate(225deg) scale(1.7); } to { transform: rotate(405deg) scale(1); } }
 
 /* Tareas: el tilde se dibuja. */
 .check .icon path { stroke-dasharray: 60; stroke-dashoffset: 60; transition: stroke-dashoffset 280ms var(--ease) 60ms; }
 .task[aria-pressed="true"] .check .icon path, .opt[aria-pressed="true"] .check .icon path { stroke-dashoffset: 0; }
 
-/* Agenda: el día entra desde el lado hacia el que te movés. */
-.from-r { animation: de-der 260ms var(--ease) both; }
-.from-l { animation: de-izq 260ms var(--ease) both; }
-@keyframes de-der { from { opacity: 0; transform: translateX(20px); } }
-@keyframes de-izq { from { opacity: 0; transform: translateX(-20px); } }
 
-/* Memoria: la red se teje al entrar; un nodo enciende sus vínculos y dice qué guarda. */
-.red-wrap { display: grid; gap: var(--s2); }
-.red line.on { stroke: var(--accent-text); stroke-width: 1.5; }
-.red-cap { min-height: 3em; color: var(--ink-deep); text-align: center; opacity: 0; transform: translateY(4px); transition: opacity var(--t) var(--ease), transform var(--t) var(--ease); }
-.red-cap.show { opacity: 1; transform: none; }
-main.enter .red line { stroke-dasharray: 1; animation: traza 380ms var(--ease) both; animation-delay: calc(80ms + var(--i, 0) * 18ms); }
-main.enter .red .n .p { animation: nace 300ms var(--ease) both; animation-delay: calc(180ms + var(--i, 0) * 18ms); }
-@keyframes traza { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 
 /* Campo inferior: se levanta al escribir; el diamante sigue al puntero. */
 .dock { transition: border-color var(--t-fast) var(--ease), transform var(--t) var(--ease); }
 .dock:focus-within { transform: translateY(-3px); }
 .talk { transform: translate(var(--mx, 0px), var(--my, 0px)); transition: transform 260ms var(--ease), background-color var(--t-fast) var(--ease); }
-.talk:active { transform: translate(var(--mx, 0px), var(--my, 0px)) scale(0.96); }
 
 /* Cambio de modo: una onda del color nuevo sale del diamante. */
 .ripple { position: fixed; z-index: 90; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: var(--mode-vis); pointer-events: none; animation: onda 480ms var(--ease) both; }
 @keyframes onda { from { opacity: 0.22; transform: scale(0.2); } to { opacity: 0; transform: scale(8); } }
 
-/* Voz: la pantalla desaparece y queda Ynara sobre la red, que responde a lo que se dice. */
-#app { transition: opacity var(--t-screen) var(--ease); }
-html.voice-open #app { opacity: 0; }
-dialog.voice::backdrop, .voice-in { background: transparent; }
-.voice-orb { animation: llega 450ms var(--ease) both; }
-@keyframes llega { from { opacity: 0; transform: scale(0.85); } }
-.voice-copy, .voice-bottom, .voice-top { animation: entra 300ms var(--ease) 120ms both; }
-.cap-ai .w { display: inline; overflow: visible; padding: 0; margin: 0; }
+/* Bienvenida: el isotipo llega primero (ver «Pulido premium»). */
 
-/* Bienvenida: el isotipo llega primero. */
-.onb-card > svg { animation: llega 800ms var(--ease) both; }
-
-/* ══════════ Memoria: una red que se lee ══════════
-   Cada punto es un recuerdo; un vínculo une los que salieron de la misma
-   conversación o hablan de lo mismo. El elegido se vuelve diamante. */
-.red-wrap { gap: var(--s4); }
-.red line { opacity: 0.55; transition: opacity var(--t) var(--ease), stroke var(--t) var(--ease); }
-.red line.on { opacity: 1; }
-.red .n { outline: none; }
-.red .n .p { rx: 5px; transition: transform 320ms var(--ease), rx 320ms var(--ease); }
-.red .n.on .p { transform: none; }
-.red .n.rel .p { transform: scale(1.3); }
-.red .n.sel .p, .red .n.sel:focus-visible .p { rx: 2px; transform: rotate(45deg) scale(1.7); }
-.red .halo { fill: var(--c); opacity: 0; transform-box: fill-box; transform-origin: center; transform: scale(0.4); transition: opacity 320ms var(--ease), transform 320ms var(--ease); }
-.red .n.sel .halo { opacity: 0.16; transform: none; }
-.red .n:focus-visible .halo { opacity: 0.28; transform: none; }
-.red.has-sel .n:not(.sel):not(.rel) { opacity: 0.45; }
-.red .n.off, .red line.off { opacity: 0.12; }
-.mem-card { display: grid; gap: var(--s3); align-content: start; justify-items: start; min-height: 15rem; }
-.mem-card .rel { display: grid; gap: var(--s2); width: 100%; }
-.mem-card .cite { max-width: 100%; }
-.mem-card.swap > * { animation: entra 260ms var(--ease) both; }
-.mem-card.swap > :nth-child(2) { animation-delay: 30ms; }
-.mem-card.swap > :nth-child(n + 3) { animation-delay: 60ms; }
-main.enter .red .halo { transition-delay: 500ms; }
-@media (hover: hover) and (pointer: fine) { .red .n:not(.sel):hover { opacity: 1; } .red .n:not(.sel):hover .p { transform: scale(1.5); } }
 
 /* ══════════ Segunda revisión del crítico ══════════ */
 /* Tilde: se mueve una sola cosa, el trazo. */
 .check { transition: transform 100ms var(--ease); }
 .check .icon { opacity: 1; transform: none; transition: none; }
-/* Voz: el diamante es el único protagonista; el micrófono queda como control secundario. */
-.vbtn.main { width: 48px; height: 48px; background: transparent; color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rule-strong); }
-.vbtn.main[data-on="true"] { background: var(--ink-deep); color: var(--bg); box-shadow: none; }
-/* Memoria */
-.red-wrap, .mem-card, .mem-card .rel { grid-template-columns: minmax(0, 1fr); }
-.red-wrap { gap: var(--s2); }
-.red .isla { font: 400 var(--fs-small) var(--font-body); fill: var(--ink-muted); transition: fill var(--t) var(--ease); }
-.red .isla.on { fill: var(--ink-deep); }
-.red.has-sel .n:not(.sel):not(.rel) { opacity: 0.6; }
-.red .n.off { opacity: 0.14 !important; }
-main.enter .red .isla { animation: entra 300ms var(--ease) 420ms both; }
-.mem-card { min-height: 0; gap: var(--s3); }
-.mem-card .quote { font: 600 var(--fs-body)/1.5 var(--font-body); color: var(--ink-deep); min-height: 3em; }
-.rel { display: grid; border-top: 1px solid var(--rule); }
 .rel-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s3); align-items: baseline; min-height: 44px; padding: 10px 0; border-bottom: 1px solid var(--rule); width: 100%; }
 .rel-row .why { font-size: var(--fs-small); color: var(--ink-soft); }
 .rel-row .rel-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
@@ -508,79 +307,48 @@ select.input { background-color: var(--surface); color: var(--ink); }
 .dock, .composer, .palette-in { border: 0; box-shadow: 0 0 0 1px var(--rule), 0 1px 2px -1px rgb(36 44 63 / 0.08), 0 8px 24px rgb(36 44 63 / 0.07); }
 .dock:focus-within, .composer:focus-within { box-shadow: 0 0 0 1px var(--accent-text), 0 1px 2px -1px rgb(36 44 63 / 0.08), 0 8px 24px rgb(36 44 63 / 0.07); }
 html.theme-dark .dock, html.theme-dark .composer, html.theme-dark .palette-in { box-shadow: 0 0 0 1px var(--rule-strong); }
-.act { border: 0; box-shadow: 0 0 0 1px var(--rule); }
 /* Zona de toque de 44 px aunque el control se vea más chico. */
 .icon-btn, .link-btn, .avatar, .tabs button, .seg button { position: relative; }
 .icon-btn::after, .link-btn::after, .avatar::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); translate: -50% -50%; }
-/* El acento en titulares queda para el nombre y el lema. */
-.chat-empty h1 em { color: inherit; }
 
 /* Hoy es finito: una línea de cierre. */
 .fin { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--ink-soft); font-size: var(--fs-small); padding-top: var(--s3); }
 .fin .dia { --d: 7px; background: var(--ink-muted); }
 .fin .dia::after { content: none; }
 
-/* «Usé un recuerdo»: la memoria se muestra cuando se usa, plegada. */
-.why-wrap { display: grid; justify-items: start; }
-.why-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 32px; color: var(--ink-soft); font-size: var(--fs-small); }
-.why-btn .dia { --d: 8px; transition: transform var(--t) var(--ease); }
-.why-btn .dia::after { content: none; }
-.why-btn[aria-expanded="true"] .dia { transform: rotate(135deg); }
-.why-list { width: 100%; margin-top: var(--s1); border-top: 1px solid var(--rule); animation: entra 200ms var(--ease) both; }
-@media (hover: hover) and (pointer: fine) { .why-btn:hover { color: var(--ink-deep); } }
 
-/* Autoría: lo inferido va hueco y en tinta suave hasta que se confirma. */
-.red .n .p { stroke: var(--c); stroke-width: 1.5; transition: transform 320ms var(--ease), rx 320ms var(--ease), fill 400ms var(--ease); }
-.red .n.inf .p { fill: var(--bg); }
-.mem-card .quote { transition: color 400ms var(--ease); }
-.mem-card .quote.inf { color: var(--ink-soft); font-weight: 400; }
-.mem-card .acts { display: flex; gap: var(--s4); }
 
 /* Guardar por primera vez: el dato viaja hasta Memoria. */
 .fly { position: fixed; z-index: 95; width: 12px; height: 12px; margin: -6px; border-radius: 22%; background: var(--mode-vis); transform: rotate(45deg); transition: transform 700ms var(--ease-sheet), opacity 300ms var(--ease) 420ms; pointer-events: none; }
 .nav a.bump { animation: toca 500ms var(--ease) both; }
 @keyframes toca { 30% { transform: translateY(-3px); color: var(--accent-text); } }
 
-/* Voz: cada estado mueve una sola cosa. La interrupción pliega el diamante en una línea. */
-html[data-orb="listening"] .voice-orb::before { opacity: 0.9; }
-.voice-orb.cut::after { animation: corta 380ms var(--ease) both; }
-@keyframes corta { 30% { transform: scaleY(0.06) rotate(45deg); } }
-
 .rel-row { grid-template-columns: 116px minmax(0, 1fr); }
 .rel-row .why { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) { .rel-row { grid-template-columns: 96px minmax(0, 1fr); gap: var(--s2); } }
 
 /* ══════════ Tercera revisión del crítico ══════════ */
-/* Menos movimiento: sin traslación ni escala; quedan los fundidos de 200 ms. */
+/* Menos movimiento (sistema, o «menos movimiento» de la demo): todo llega al
+   estado final sin animar. El ajuste «Sí» de la demo (motion-on) gana sobre el sistema. */
 @keyframes fundido { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  html:not(.motion-on) *, html:not(.motion-on) *::before, html:not(.motion-on) *::after { animation-name: fundido !important; animation-duration: 200ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-property: opacity, color, background-color, fill, stroke !important; transition-duration: 200ms !important; }
+  html:not(.motion-on) *, html:not(.motion-on) *::before, html:not(.motion-on) *::after, html:not(.motion-on) ::backdrop { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important; }
+  html:not(.motion-on)::view-transition-group(*), html:not(.motion-on)::view-transition-old(*), html:not(.motion-on)::view-transition-new(*) { animation: none !important; }
+  html:not(.motion-on) .toast .life { display: none; }
+  html:not(.motion-on) main, html:not(.motion-on) .panel, html:not(.motion-on) .check { scale: none !important; }
 }
-html.motion-off *, html.motion-off *::before, html.motion-off *::after { animation-name: fundido !important; animation-duration: 200ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-property: opacity, color, background-color, fill, stroke !important; transition-duration: 200ms !important; }
+html.motion-off *, html.motion-off *::before, html.motion-off *::after, html.motion-off ::backdrop { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important; }
+html.motion-off::view-transition-group(*), html.motion-off::view-transition-old(*), html.motion-off::view-transition-new(*) { animation: none !important; }
+html.motion-off .toast .life { display: none; }
+html.motion-off main, html.motion-off .panel, html.motion-off .check { scale: none !important; }
 
-/* Foco visible en los nodos de la red. */
-.red .n:focus-visible { opacity: 1 !important; }
-.red .n:focus-visible .halo { fill: none; stroke: var(--accent-text); stroke-width: 2; opacity: 1; transform: none; }
-/* Lo inferido se distingue aunque esté atenuado. */
-.red .n.inf .p { stroke-width: 2; }
-.red.has-sel .n.inf:not(.sel):not(.rel) { opacity: 0.85; }
-.red .n .p { transition: transform 320ms var(--ease), rx 320ms var(--ease), fill 150ms var(--ease); }
-.mem-card .quote { transition: color 150ms var(--ease); }
 /* La fecha de un recuerdo nunca se corta. */
 .rel-row { grid-template-columns: max-content minmax(0, 1fr); }
 .rel-row .why { overflow: visible; }
-.mem-card .rel-row { grid-template-columns: 96px minmax(0, 1fr); }
-/* «Usé un recuerdo»: el diamante se llena al abrir. */
-.why-btn .dia { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mode-vis); transition: background-color var(--t-fast) var(--ease); margin-left: 2px; }
-.why-btn[aria-expanded="true"] .dia { background: var(--mode-vis); transform: rotate(45deg); }
 /* Las herramientas del mensaje son chicas y van juntas: sin extensor que las solape. */
 .icon-btn.sm::after { content: none; }
-/* Cita sin borde lateral. */
-.prose blockquote { border-left: 0; padding-left: 0; font-weight: 600; }
 .fin { justify-content: flex-start; padding-top: 0; }
-.chat-head h1:empty { visibility: hidden; }
 @media (max-width: 640px) {
-  .why-btn { min-height: 44px; }
   dialog.sheet { inset: auto 0 0 0; margin: 0; }
 }
 
@@ -601,13 +369,11 @@ main { padding: var(--pad-top) 0 var(--pad-bottom); }
 .bar { position: fixed; left: var(--s3); right: var(--s3); bottom: var(--bar-gap); z-index: 20; height: var(--bar-h); border-radius: 22px; background: var(--surface); box-shadow: 0 0 0 1px var(--rule), 0 1px 2px -1px rgb(36 44 63 / 0.08), 0 10px 28px rgb(36 44 63 / 0.1); }
 html.theme-dark .bar { box-shadow: 0 0 0 1px var(--rule-strong); }
 .tabbar { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); align-items: stretch; padding: 0 var(--s1); transition: opacity 160ms var(--ease), transform 200ms var(--ease), visibility 0s; }
-.tabbar a { display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--ink-soft); font-size: 0.6875rem; transition: color var(--t-fast) var(--ease), transform 100ms var(--ease); }
+.tabbar a { display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--ink-soft); font-size: var(--fs-tab); transition: color var(--t-fast) var(--ease), transform 100ms var(--ease); }
 .tabbar a .icon { width: 22px; height: 22px; }
 .tabbar a[aria-current="page"] { color: var(--ink-deep); }
 .tabbar a[aria-current="page"] .icon { color: var(--accent-text); }
-.tabbar a:active { transform: scale(0.96); }
 .ask-btn { justify-self: center; align-self: center; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--soft); transition: transform 100ms var(--ease); }
-.ask-btn:active { transform: scale(0.96); }
 .ask-btn .dia { --d: 15px; }
 .ask-btn .dia::after { animation: none; opacity: 0.45; }
 .bar .dock { position: absolute; inset: 0; left: 0; bottom: 0; width: auto; height: auto; translate: none; padding: 0 6px 0 8px; background: none; box-shadow: none; border-radius: inherit; opacity: 0; visibility: hidden; transform: scale(0.98); transition: opacity 160ms var(--ease), transform 200ms var(--ease), visibility 0s 160ms; }
@@ -624,7 +390,6 @@ html.route-chat .bar .dock { visibility: hidden; }
 .mode-pick .icon { width: 14px; height: 14px; transition: transform var(--t) var(--ease); }
 .mode-pick[aria-expanded="true"] { background: var(--soft); color: var(--ink-deep); }
 .mode-pick[aria-expanded="true"] .icon { transform: rotate(180deg); }
-.mode-pick:active { transform: scale(0.96); }
 .mode-pick .dot { transition: background-color 300ms var(--ease); }
 .mode-pick .mode-name, .mode-pick .icon { display: none; }
 .menu { position: absolute; left: 0; bottom: calc(100% + var(--s2)); z-index: 30; width: 300px; padding: 6px; display: grid; gap: 2px; background: var(--surface); border-radius: 16px; box-shadow: 0 0 0 1px var(--rule), 0 2px 6px -2px rgb(36 44 63 / 0.1), 0 16px 40px rgb(36 44 63 / 0.14); transform-origin: 24px 100%; animation: brota 160ms var(--ease) both; }
@@ -645,7 +410,6 @@ html.theme-dark .menu { box-shadow: 0 0 0 1px var(--rule-strong), 0 16px 40px rg
   .rail-nav a .icon, .rail-search .icon { width: 20px; height: 20px; }
   .rail-nav a[aria-current="page"] { color: var(--ink-deep); }
   .rail-nav a[aria-current="page"] .icon { color: var(--accent-text); }
-  .rail-nav a:active, .rail-search:active, .me:active { transform: scale(0.98); }
   .rail-ind { position: absolute; left: 0; right: 0; top: 0; height: 40px; border-radius: 10px; background: var(--soft); opacity: var(--o, 0); transform: translateY(var(--y, 0px)); transition: transform 300ms var(--ease), opacity var(--t-fast) var(--ease); }
   .rail-search kbd { margin-left: auto; }
   .me { margin-top: auto; height: 48px; color: var(--ink); }
@@ -679,10 +443,6 @@ html.theme-dark .menu { box-shadow: 0 0 0 1px var(--rule-strong), 0 16px 40px rg
 /* Sin rótulo sobre el título (prohibición de impeccable): el dato va debajo, como bajada. */
 .head .eyebrow { order: 2; font-size: var(--fs-body); }
 .sheet-head > div > .eyebrow { order: 2; }
-.mem-card > .eyebrow { order: 2; }
-.mem-card > .row-sub { order: 3; }
-.mem-card > .rel { order: 4; }
-.mem-card > .acts { order: 5; }
 
 /* Íconos: trazo de 1.5 px reales junto a texto regular, a cualquier tamaño. */
 .icon { stroke-width: 1.5px; }
@@ -714,6 +474,570 @@ html.theme-dark .bar, html.theme-dark .composer, html.theme-dark .palette-in, ht
 .dock.has-text .send { transform: none; filter: none; }
 
 /* Texto secundario que se lee: nunca por debajo de 4.5:1. */
-.red .isla { fill: var(--ink-soft); }
 .cmd small, kbd, .via { color: var(--ink-soft); }
 .task[aria-pressed="true"] .row-title { color: var(--ink-soft); }
+
+/* ══════════ Pulido premium (ola 1): sistema compartido ══════════
+   Resortes y duraciones de tokens.css. Una sola cosa se mueve por estado.
+   Las secciones usan esto; no redefinen curvas, sombras ni el aparece-desde-abajo. */
+
+/* Profundidad: la elevación vieja (--lift) pasa a las capas de tokens. */
+:root, html.theme-dark { --lift: var(--elev-2); --lift-focus: var(--elev-focus); }
+
+/* Material: grano muy leve sobre el lienzo (debajo del contenido, estático). */
+body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: var(--grain-a); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .14 0 0 0 0 .17 0 0 0 0 .25 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"); }
+html.theme-dark body::before { filter: invert(1); }
+
+/* ───────── Presión táctil ─────────
+   La aplica micro.js (initPress) con la propiedad `scale`: nadie declara
+   :active { transform: scale() }. Las filas anchas bajan menos; en el pendiente
+   baja el círculo, no la fila. */
+.row, .knot, .mem, .set, .prompt, .opt, .rel-row, .rail-nav a, .rail-search, .me, .menu button, .cmd, .why-btn { --press-scale: 0.985; }
+.task { --press-scale: 1; }
+
+/* ───────── Tilde: el trazo se dibuja y el círculo da un rebote chico ─────────
+   Funciona con .task[aria-pressed], .opt[aria-pressed] o .check.on. */
+.check { transition: scale var(--d-pop) var(--spring-pop), background-color var(--d-fast) var(--ease-out), border-color var(--d-fast) var(--ease-out); }
+.check .icon path { transition: stroke-dashoffset 320ms var(--ease-out) 40ms; }
+.check.on { background: var(--accent); border-color: var(--accent); }
+.check.on .icon path { stroke-dashoffset: 0; }
+
+/* Íconos que cambian en el lugar: opacidad y escala desde .25, sin rebote. */
+.icon-in { animation: icon-in var(--d-fade) cubic-bezier(0.2, 0, 0, 1) backwards; }
+@keyframes icon-in { from { opacity: 0; transform: scale(0.25); } }
+.dock .send { filter: none; transition: opacity var(--d-fade) var(--ease-out), transform var(--d-snappy) var(--spring-snappy), background-color var(--d-fast) var(--ease-out); }
+
+/* Destello de cierre (micro.js → glint): sobrio, en el color del modo. */
+.glint { position: fixed; z-index: 90; width: 180px; height: 180px; margin: -90px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--mode-vis) 36%, transparent), transparent); pointer-events: none; animation: glint 900ms var(--ease-out) forwards; }
+@keyframes glint { from { opacity: 0; transform: scale(0.4); } 25% { opacity: 1; } to { opacity: 0; transform: scale(1.35); } }
+
+/* ───────── El diamante con estados (ui.js → diamond) ─────────
+   Una sola propiedad por estado. --level (0..1) lo pone setLevel o setOrb. */
+.ydia { --size: 28px; --level: 0; position: relative; display: inline-grid; place-items: center; width: var(--size); height: var(--size); flex: none; pointer-events: none; }
+.ydia > i { grid-area: 1 / 1; display: block; }
+.ydia-halo { width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--mode-vis) 30%, transparent), transparent); opacity: 0.45; scale: 0.8; transition: opacity var(--d-smooth) var(--ease-out), scale var(--d-smooth) var(--spring-smooth); }
+.ydia-ring { width: 40%; height: 40%; border-radius: 22%; box-shadow: inset 0 0 0 1.5px var(--mode-vis); rotate: 45deg; opacity: 0; transition: opacity var(--d-fade) var(--ease-out); }
+.ydia-core { width: 34%; height: 34%; border-radius: 22%; background: var(--mode-vis); rotate: 45deg; transition: background-color 400ms var(--ease-out), scale var(--d-snappy) var(--spring-snappy); }
+/* Reposo: respira lento. */
+.ydia[data-state="idle"] .ydia-core { animation: ydia-breathe 5.2s ease-in-out infinite; }
+.ydia[data-state="idle"] .ydia-halo { animation: ydia-halo 5.2s ease-in-out infinite; }
+@keyframes ydia-breathe { 50% { scale: 1.08; } }
+@keyframes ydia-halo { 50% { opacity: 0.85; scale: 1; } }
+/* Quieto: presente, sin moverse (el halo apenas). */
+.ydia[data-state="rest"] .ydia-halo { opacity: 0.3; }
+/* Escuchando: dos anillos que pulsan con la voz. */
+/* Los anillos crecen hasta el borde de la caja (--size), nunca afuera. */
+.ydia[data-state="listening"] .ydia-ring { opacity: calc(0.3 + var(--level) * 0.7); scale: calc(1.25 + var(--level) * 0.55); transition: opacity var(--d-fade) var(--ease-out); }
+.ydia[data-state="listening"] .ydia-ring + .ydia-ring { opacity: calc(var(--level) * 0.55); scale: calc(1.6 + var(--level) * 0.8); }
+/* Pensando: gira de a un cuarto de vuelta, con el resorte suave. */
+.ydia[data-state="thinking"] .ydia-core { animation: ydia-ponder 1.1s var(--spring-smooth) infinite; }
+@keyframes ydia-ponder { from { rotate: 45deg; } to { rotate: 135deg; } }
+/* Hablando: late con la palabra (sin nivel, late solo). */
+.ydia[data-state="speaking"] .ydia-core { scale: calc(1 + var(--level) * 0.35); }
+.ydia[data-state="speaking"] .ydia-halo { opacity: calc(0.45 + var(--level) * 0.55); scale: calc(0.85 + var(--level) * 0.4); }
+.ydia[data-state="speaking"]:not([data-live]) .ydia-core { animation: ydia-beat 0.9s ease-in-out infinite; }
+@keyframes ydia-beat { 40% { scale: 1.18; } }
+/* Con nivel en vivo no hay transición: el nivel ya viene suave cuadro a cuadro. */
+.ydia[data-live] .ydia-core, .ydia[data-live] .ydia-halo, .ydia[data-live] .ydia-ring { transition: background-color 400ms var(--ease-out); }
+
+/* ───────── Cabecera de vidrio (móvil) ───────── */
+.top { background: var(--glass-top); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
+
+/* ───────── Barra inferior de vidrio ───────── */
+.bar { background: var(--glass); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
+.bar, html.theme-dark .bar { box-shadow: var(--glass-light), var(--elev-2); }
+.bar.asking, html.theme-dark .bar.asking { box-shadow: var(--glass-light), var(--elev-focus); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .top { background: var(--bg); }
+  .bar { background: var(--surface); }
+}
+.tabbar, .bar.asking .tabbar { opacity: 1; visibility: visible; transform: none; }
+.tabbar a { position: relative; transition: color var(--d-fast) var(--ease-out), opacity var(--d-fade) var(--ease-out) 80ms, scale var(--d-smooth) var(--spring-smooth) 80ms, visibility 0s; }
+/* El marcador: una pastilla que se desliza de columna en columna. */
+.tab-ind { position: absolute; top: 6px; bottom: 6px; left: var(--s1); width: calc((100% - 2 * var(--s1)) / 5); pointer-events: none; transform: translateX(calc(var(--tab, 0) * 100%)); }
+.tab-ind::before { content: ""; position: absolute; inset: 0 4px; border-radius: 16px; background: var(--press-tint); }
+.tabbar.ready .tab-ind { transition: transform var(--d-smooth) var(--spring-smooth), opacity var(--d-fade) var(--ease-out); }
+.tabbar.no-tab .tab-ind { opacity: 0; }
+/* Al volver de Tú, el marcador aparece en su columna: solo fundido, sin deslizar. */
+.tabbar.ready.jump .tab-ind, .rail-nav.ready.jump .rail-ind { transition: opacity var(--d-fade) var(--ease-out); }
+/* El diamante del centro: respira; al tocarlo viaja hasta el botón de voz del campo. */
+.ask-btn { position: relative; z-index: 2; background: none; transition: translate var(--d-smooth) var(--spring-smooth), opacity 0ms; }
+.ask-btn::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--soft); transition: opacity var(--d-fade) var(--ease-out); }
+.ask-btn .ydia { position: relative; }
+@media (max-width: 899.98px) {
+  .bar.asking .tabbar a, .bar.asking .tab-ind { opacity: 0; scale: 0.96; visibility: hidden; transition: opacity var(--d-exit) var(--ease-out), scale var(--d-exit) var(--ease-out), visibility 0s var(--d-exit); }
+  .bar.asking .ask-btn { translate: var(--ask-dx, 0px) 0; opacity: 0; visibility: hidden; pointer-events: none; transition: translate var(--d-smooth) var(--spring-smooth), opacity 120ms var(--ease-out) 300ms, visibility 0s 420ms; }
+  .bar.asking .ask-btn::before { opacity: 0; }
+  .bar .dock, .bar .dock:focus-within { z-index: 1; transform: none; transition: opacity var(--d-exit) var(--ease-out), visibility 0s var(--d-exit); }
+  .bar.asking .dock, .bar.asking .dock:focus-within { opacity: 1; visibility: visible; transform: none; transition: opacity var(--d-fade) var(--ease-out) 60ms, visibility 0s; }
+  .bar .dock .talk { opacity: 0; transition: opacity 0ms; }
+  .bar.asking .dock .talk { opacity: 1; transition: opacity 120ms var(--ease-out) 300ms, transform 260ms var(--ease-out), background-color var(--d-fast) var(--ease-out); }
+}
+@media (min-width: 900px) {
+  .bar .dock, .bar .dock:focus-within { transition: transform var(--d-smooth) var(--spring-smooth); }
+}
+/* Barra lateral: el mismo marcador con resorte. */
+.rail-ind { transition: none; }
+.rail-nav.ready .rail-ind { transition: transform var(--d-smooth) var(--spring-smooth), opacity var(--d-fade) var(--ease-out); }
+
+/* El contenido no pasa debajo del vidrio sin aire. */
+.menu { animation: pop-in var(--d-snappy) var(--spring-snappy) both, rise-fade var(--d-fade) var(--ease-out) both; }
+@keyframes pop-in { from { transform: scale(0.96); } }
+
+/* ───────── Hojas y modales ─────────
+   Entran con el resorte suave y salen con la inversa, más rápida (ui.js agrega
+   .leaving). El fondo se funde y lo de atrás se achica apenas (html.behind).
+   En escritorio entran desde la derecha; en angosto suben y se arrastran. */
+dialog.sheet .sheet-in { position: relative; box-shadow: var(--elev-3); animation: sheet-in-x var(--d-smooth) var(--spring-smooth) both; transition: translate var(--d-smooth) var(--spring-smooth); }
+dialog.sheet.leaving .sheet-in { animation: sheet-out-x calc(var(--d-smooth) * 0.6) var(--ease-out) forwards; }
+@keyframes sheet-in-x { from { transform: translateX(100%); } }
+@keyframes sheet-out-x { to { transform: translateX(100%); } }
+@keyframes sheet-in-y { from { transform: translateY(100%); } }
+@keyframes sheet-out-y { to { transform: translateY(100%); } }
+dialog::backdrop { animation: rise-fade var(--d-fade) var(--ease-out) both; }
+dialog.sheet::backdrop { opacity: calc(1 - var(--drag, 0) * 0.9); }
+dialog.leaving::backdrop { animation: velo-out calc(var(--d-smooth) * 0.6) var(--ease-out) forwards; }
+@keyframes velo-out { to { opacity: 0; } }
+.sheet-grip { display: none; }
+dialog.leaving { pointer-events: none; }
+/* La pestaña de Memoria salta cuando le llega el primer recuerdo. */
+.tabbar a.bump, .rail-nav a.bump { animation: toca 500ms var(--ease-out) both; }
+dialog.sheet .sheet-in.dragging { transition: none; }
+dialog.modal .sheet-in { box-shadow: var(--elev-3); animation: pop-in var(--d-snappy) var(--spring-snappy) both, rise-fade var(--d-fade) var(--ease-out) both; }
+dialog.modal.leaving .sheet-in { animation: modal-out var(--d-exit) var(--ease-out) forwards; }
+@keyframes modal-out { to { opacity: 0; transform: scale(0.98); } }
+/* Lo de atrás: se achica apenas, con el origen en el centro de lo que se ve. */
+main { transform-origin: 50% var(--behind-y, 50vh); transition: scale var(--d-smooth) var(--spring-smooth); }
+html.behind main { scale: 0.985; }
+@media (max-width: 640px) {
+  dialog.sheet .sheet-in { animation-name: sheet-in-y; }
+  dialog.sheet.leaving .sheet-in { animation-name: sheet-out-y; }
+  .sheet-grip { display: block; position: absolute; top: 8px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--ink-faint); }
+  .sheet-head { touch-action: none; cursor: grab; }
+  html.behind main { scale: 0.97; }
+}
+
+/* ───────── Avisos: resorte rápido desde abajo, apilados ───────── */
+.toast { position: relative; box-shadow: var(--elev-3); transform-origin: 50% 100%; translate: 0 calc(var(--k, 0) * -10px); scale: calc(1 - var(--k, 0) * 0.05); opacity: calc(1 - var(--k, 0) * 0.3); animation: toast-in var(--d-snappy) var(--spring-snappy) backwards, rise-fade var(--d-fade) var(--ease-out) backwards; transition: translate var(--d-smooth) var(--spring-smooth), scale var(--d-smooth) var(--spring-smooth), opacity var(--d-fade) var(--ease-out), transform var(--d-exit) var(--ease-out); }
+@keyframes toast-in { from { transform: translateY(24px) scale(0.96); } }
+.toast.out { opacity: 0; transform: translateY(8px) scale(0.96); }
+/* Los de atrás se ven como capas: sin texto que asome. */
+.toast > span, .toast > button { transition: opacity var(--d-fade) var(--ease-out); }
+.toast[inert] > span, .toast[inert] > button { opacity: 0; }
+/* El filete de tiempo para deshacer se consume. */
+.toast .life { display: block; position: absolute; left: 18px; right: 18px; bottom: 5px; height: 1.5px; border-radius: 1px; background: currentColor; opacity: 0.35; transform-origin: 0 50%; animation: consume var(--life, 6000ms) linear forwards; }
+.toast.hold .life { animation-play-state: paused; }
+@keyframes consume { to { transform: scaleX(0); } }
+
+/* ───────── Transiciones de vista (micro.js → viewTransition) ───────── */
+::view-transition-group(*) { animation-duration: var(--d-smooth); animation-timing-function: var(--spring-smooth); }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--d-fade); animation-timing-function: var(--ease-out); }
+
+/* ───────── Bienvenida: el mismo lenguaje ───────── */
+.onb-logo { display: grid; animation: onb-logo var(--d-gentle) var(--spring-gentle) backwards, rise-fade var(--d-fade) var(--ease-out) backwards; }
+@keyframes onb-logo { from { transform: scale(0.9); } }
+
+/* ══════════ Segunda vuelta (ola 1): identidad completa y escritorio en paneles ══════════
+   La disciplina de gradiente queda suspendida para la demo (decisión de Mateo).
+   Texturas copiadas de la guía «Universo de marca» (assets/*.svg). */
+
+/* ───────── Componentes de identidad (ui.js) ───────── */
+/* Ondas del territorio: capa absoluta que cubre a su contenedor (position: relative). */
+.waves { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: url("../assets/territorio-claro.svg") no-repeat 100% 50% / cover; }
+html.theme-dark .waves-auto, .waves-noche { background-image: url("../assets/territorio-noche.svg"); }
+.waves-claro { background-image: url("../assets/territorio-claro.svg"); }
+/* Sobre la superficie de marca: ondas blancas, muy suaves (la forma, sin el color). */
+.waves-luz { background: rgb(255 255 255 / 0.6); -webkit-mask: url("../assets/territorio-noche.svg") no-repeat 100% 50% / cover; mask: url("../assets/territorio-noche.svg") no-repeat 100% 50% / cover; opacity: 0.55; }
+/* Trama «Continuidad» y «Campo de nodos»: en currentColor (por defecto, el azul de texto). */
+.trama, .node-field { position: absolute; inset: 0; z-index: 0; pointer-events: none; color: var(--accent-text); background: currentColor; opacity: 0.22; }
+.trama { -webkit-mask: url("../assets/trama.svg") center / 100% 100% no-repeat; mask: url("../assets/trama.svg") center / 100% 100% no-repeat; }
+.node-field { -webkit-mask: url("../assets/campo-nodos.svg") center / cover no-repeat; mask: url("../assets/campo-nodos.svg") center / cover no-repeat; opacity: 0.35; }
+/* Patrón «Red de memoria»: módulo de 320 px; azul y violeta en Marfil, claro en Noche. */
+.red-pattern { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: url("../assets/red.svg") 0 0 / var(--red-size, 320px) repeat; opacity: 0.5; }
+html.theme-dark .red-pattern { background-image: url("../assets/red-noche.svg"); }
+.red-dispersa { --red-size: 410px; } .red-densa { --red-size: 186px; }
+
+/* Superficie de marca: tinte del modo en gradiente (fundido al cambiar de modo), letras blancas. */
+.brand-surface { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--r-brand, 24px); background: var(--grad-brand); color: var(--on-brand); }
+.brand-surface > :not(.waves) { position: relative; z-index: 1; }
+.brand-surface :is(h1, h2, h3, b, strong, .row-title, .mem-text) { color: var(--on-brand); }
+.brand-surface :is(.muted, .eyebrow, .note, .row-sub, .small, time, small) { color: var(--on-brand-soft); }
+.brand-surface :focus-visible { outline-color: #fff; }
+.brand-surface .btn-primary { background: #fff; color: var(--tint); }
+.brand-surface .btn-ghost { box-shadow: inset 0 0 0 1px var(--on-brand-rule); color: var(--on-brand); }
+
+/* ───────── Cartas apiladas (ui.js → stackCards) ───────── */
+.stack { --peek: 44px; --peek-open: 62px; --card-h: 168px; position: relative; height: calc(var(--card-h) + (var(--n, 3) - 1) * var(--peek-open)); }
+.scard { position: absolute; left: 0; right: 0; bottom: 0; z-index: calc(10 - var(--k, 0)); height: var(--card-h); display: block; overflow: hidden; border-radius: 24px; text-align: left; color: var(--ink); background: var(--soft); box-shadow: var(--elev-2); transform-origin: 50% 0; transform: translateY(calc(var(--k, 0) * var(--peek) * -1)) scale(calc(1 - var(--k, 0) * 0.045)); transition: transform var(--d-smooth) var(--spring-smooth), color var(--d-fade) var(--ease-out); --press-scale: 0.985; }
+.scard[style*="--k: 1"] { background: color-mix(in srgb, var(--tint) 10%, var(--soft)); }
+.scard-brand { position: absolute; inset: 0; border-radius: inherit; background: var(--grad-brand); opacity: 0; transition: opacity var(--d-smooth) var(--ease-out); }
+.scard.is-front { color: var(--on-brand); }
+.scard.is-front .scard-brand { opacity: 1; }
+.scard-body { position: relative; z-index: 1; display: grid; gap: 2px; padding: 16px 20px; transition: opacity var(--d-fade) var(--ease-out); }
+/* Atrás solo se ve la franja de arriba: ahí va una línea con el título (y la meta),
+   centrada en la franja; el cuerpo completo queda para la de adelante. */
+.scard-tab { position: absolute; left: 0; right: 0; top: 0; z-index: 1; height: var(--peek); display: flex; align-items: center; gap: var(--s2); padding: 0 20px; font-size: var(--fs-small); white-space: nowrap; overflow: hidden; opacity: 0; transition: opacity var(--d-fade) var(--ease-out); }
+.scard-tab b { flex: 1 1 auto; min-width: 40%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--ink-deep); }
+.scard-tab span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); }
+.scard:not(.is-front) .scard-tab { opacity: 1; }
+.scard:not(.is-front) .scard-body { opacity: 0; }
+.scard-meta { font-size: var(--fs-small); opacity: 0.85; }
+.scard-title { font: 600 var(--fs-sub)/1.25 var(--font-display); letter-spacing: -0.02em; }
+.scard-sub { font-size: var(--fs-small); opacity: 0.85; margin-top: var(--s1); }
+.scard.is-front:focus-visible { outline-color: var(--accent-text); }
+@media (hover: hover) and (pointer: fine) { .stack:hover { --peek: var(--peek-open); } }
+.stack:focus-within { --peek: var(--peek-open); }
+
+/* ───────── Cartas en abanico (ui.js → fanCards) ───────── */
+.fan { position: relative; isolation: isolate; height: 214px; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); padding: var(--s3) var(--s3) 0 20px; border-radius: var(--panel-r); background: var(--panel-2); box-shadow: var(--glass-light), var(--elev-1); }
+.fan-head { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.fan-title { font: 600 var(--fs-body)/1.3 var(--font-display); letter-spacing: -0.01em; color: var(--ink-deep); }
+.fan-act { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--ink-deep); box-shadow: inset 0 0 0 1px var(--rule-strong); transition: background-color var(--d-fast) var(--ease-out); }
+.fan-cards { position: relative; }
+.fcard { position: absolute; right: 6px; bottom: -40px; width: 178px; height: 156px; display: grid; align-content: start; gap: 2px; padding: 14px 16px; border-radius: 20px; text-align: left; color: var(--ink-deep); background: color-mix(in srgb, var(--tint) calc(var(--k, 0) * 14%), var(--soft)); box-shadow: var(--elev-2); transform-origin: 100% 100%; rotate: calc(var(--k, 0) * -12deg); translate: calc(var(--k, 0) * -10px) 0; transition: rotate var(--d-smooth) var(--spring-smooth), translate var(--d-smooth) var(--spring-smooth); }
+.fcard[style*="--k: 0"] { background: var(--soft); }
+/* Las de atrás se leen como capas: el texto queda para la de adelante (y con foco). */
+.fcard:not([style*="--k: 0"]) > * { opacity: 0; transition: opacity var(--d-fade) var(--ease-out); }
+.fcard:focus-visible > * { opacity: 1; }
+.fcard-title { font-weight: 600; font-size: var(--fs-small); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fcard-sub { font-size: var(--fs-small); color: var(--ink-soft); }
+@media (hover: hover) and (pointer: fine) {
+  .fan:hover .fcard { rotate: calc(var(--k, 0) * -17deg); }
+  .fcard:hover { translate: calc(var(--k, 0) * -10px) -8px; }
+  .fan-act:hover { background: var(--soft); }
+}
+.fan:focus-within .fcard { rotate: calc(var(--k, 0) * -17deg); }
+
+/* ───────── Chips del rincón (ui.js → cornerChips) ───────── */
+.corner-chips { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; }
+.cc-title { font: 600 var(--fs-body)/1.3 var(--font-display); letter-spacing: -0.01em; color: var(--ink-deep); }
+.cc-view { overflow: hidden; margin-inline: -4px; }
+.cc-track { display: flex; transform: translateX(calc(var(--page, 0) * -100%)); transition: transform var(--d-smooth) var(--spring-smooth); }
+.cc-page { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-content: start; gap: var(--s2); padding: 4px; }
+.cchip { min-height: 34px; padding: 0 14px; border-radius: var(--r-pill); font-size: var(--fs-small); color: var(--ink-deep); box-shadow: inset 0 0 0 1px var(--rule-strong); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.cchip.primary, .cchip[aria-pressed="true"] { background: var(--grad-brand); color: var(--on-brand); box-shadow: none; }
+.cc-pager { display: flex; gap: 2px; margin-left: -4px; }
+.cc-pager button { position: relative; width: 28px; height: 24px; }
+.cc-pager button::after { content: ""; position: absolute; left: 4px; right: 4px; top: 11px; height: 2px; border-radius: 1px; background: var(--ink-faint); transition: background-color var(--d-fast) var(--ease-out); }
+.cc-pager button[aria-current]::after { background: var(--ink-deep); }
+@media (hover: hover) and (pointer: fine) { .cchip:not(.primary):not([aria-pressed="true"]):hover { background: var(--soft); } }
+
+/* ───────── El marco de escritorio (≥ 900 px) ─────────
+   Un dispositivo de bordes muy redondeados: riel, panel principal con la muesca
+   y el rincón, y (≥ 1320 px) la columna derecha. Por debajo de 900 px el marco y
+   el panel son display: contents y la estructura móvil queda igual que antes. */
+.frame, .panel { display: contents; }
+.notch, .corner, .side, .rail-find { display: none; }
+@media (min-width: 900px) {
+  :root { --rail: 0px; --corner-w: 300px; --corner-h: 184px; }
+  html, body { height: 100%; overflow: hidden; }
+  body { background: var(--frame-out); }
+  /* Afuera del dispositivo: el territorio, muy tenue, sobre el grano. */
+  #app::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url("../assets/territorio-claro.svg") no-repeat 100% 100% / min(1300px, 90vw) auto; opacity: 0.45; }
+  html.theme-dark #app::before { background-image: url("../assets/territorio-noche.svg"); opacity: 0.5; }
+
+  .frame { position: fixed; inset: 16px; z-index: 1; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--side-w); grid-template-rows: minmax(0, 1fr); gap: var(--gap); padding: var(--gap); border-radius: var(--frame-r); background: var(--canal); box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.8), 0 0 0 0.5px rgb(36 44 63 / 0.14), 0 2px 6px -2px rgb(36 44 63 / 0.12), 0 40px 90px -24px rgb(36 44 63 / 0.35); }
+  html.theme-dark .frame { box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.12), 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 40px 90px -24px rgb(0 0 0 / 0.65); }
+
+  /* Riel: la insignia con gradiente y la píldora de íconos. */
+  .rail { position: static; inset: auto; z-index: auto; width: auto; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--gap); padding: 0; background: none; border: 0; }
+  .badge { display: grid; place-items: center; width: var(--rail-w); height: var(--rail-w); border-radius: 50%; background: var(--grad-isotipo); box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.4), var(--elev-2); }
+  .badge svg { width: 30px; height: 30px; color: #fff !important; }
+  .rail-nav { position: relative; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0; border-radius: 36px; background: var(--panel-2); box-shadow: var(--glass-light), var(--elev-1); }
+  .rail-nav a, .rail-find { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; color: var(--ink-soft); transition: color var(--d-fast) var(--ease-out), background-color var(--d-fast) var(--ease-out); }
+  .rail-nav a .icon, .rail-find .icon { width: 22px; height: 22px; }
+  .rail-nav a:not(.avatar)[aria-current="page"], .rail-nav a:not(.avatar)[aria-current="page"] .icon { color: var(--on-brand); }
+  .rail-nav a[aria-current="page"] .icon { fill: none; }
+  .rail-gap { flex: 1; }
+  .rail-ind { left: 50%; right: auto; top: 0; width: 44px; height: 44px; margin-left: -22px; border-radius: 50%; background: var(--grad-brand); box-shadow: var(--elev-1); }
+  .rail-me { width: 40px; height: 40px; margin-top: 6px; font-size: 0.9375rem; box-shadow: none; }
+  .rail-nav a.rail-me[aria-current="page"] { background: var(--ink-deep); color: var(--bg); }
+  .rail-find { display: grid; }
+
+  /* Panel principal: el contenido de la sección scrollea adentro. */
+  .panel { position: relative; display: block; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--panel-r); background: var(--panel); box-shadow: var(--glass-light), var(--elev-2); transform-origin: 50% 50%; transition: scale var(--d-smooth) var(--spring-smooth); }
+  .panel > main { --pb: var(--pad-bottom); position: absolute; inset: 0; margin: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--pad-top) var(--s4) var(--pb); scrollbar-width: thin; }
+  .panel:not(.no-corner) > main { --pb: calc(var(--corner-h) + var(--gap) + var(--s5)); }
+  .panel > main .chat-wrap { height: calc(100% + var(--pad-top) + var(--pb)); margin: calc(-1 * var(--pad-top)) 0 calc(-1 * var(--pb)); padding-top: 0; }
+  html.behind main { scale: none; }
+  html.behind .panel { scale: 0.985; }
+
+  /* El campo global, flotando abajo a la izquierda del panel. La voz vive en la muesca. */
+  .panel .bar { display: contents; }
+  .panel .bar .dock, .panel .bar .dock:focus-within { position: absolute; inset: auto auto var(--s4) var(--s4); z-index: 2; width: min(460px, 100% - var(--corner-w) - var(--gap) - 2 * var(--s4)); height: var(--dock-h); translate: none; background: var(--panel-2); box-shadow: var(--elev-2); }
+  .panel .bar .dock:focus-within { box-shadow: var(--elev-focus); }
+  .panel.no-corner .bar .dock, .panel.no-corner .bar .dock:focus-within { left: 50%; width: min(var(--col), 100% - 2 * var(--s4)); translate: -50% 0; }
+  .panel .bar .dock .talk { display: none; }
+  .panel .bar .dock .mode-pick .dot { border-radius: 22%; rotate: 45deg; }
+
+  /* La muesca: un mordisco del color del canal sobre el borde izquierdo del panel,
+     con el diamante adentro. Sigue a la sección (--notch-y, lo pone main.js). */
+  .notch { display: block; position: absolute; left: 0; top: 0; z-index: 3; width: 0; height: 0; translate: calc(var(--notch-x, 100px) + 20px) var(--notch-y, 120px); }
+  .frame.ready .notch { transition: translate var(--d-smooth) var(--spring-smooth); }
+  .notch-bite { position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; border-radius: 50%; background: var(--canal); }
+  .notch-btn { position: absolute; left: -24px; top: -24px; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--panel-2); box-shadow: var(--glass-light), var(--elev-2); }
+
+  /* El rincón: el ángulo inferior derecho se recorta con esquina invertida. */
+  .corner { display: block; position: absolute; right: 0; bottom: 0; z-index: 2; width: calc(var(--corner-w) + var(--gap)); height: calc(var(--corner-h) + var(--gap)); background: var(--canal); border-top-left-radius: calc(var(--panel-r) + var(--gap)); }
+  .corner::before, .corner::after { content: ""; position: absolute; width: var(--panel-r); height: var(--panel-r); background: radial-gradient(circle at 0 0, transparent calc(var(--panel-r) - 0.5px), var(--canal) var(--panel-r)); }
+  .corner::before { right: 0; top: calc(-1 * var(--panel-r)); }
+  .corner::after { left: calc(-1 * var(--panel-r)); bottom: 0; }
+  .corner-in { position: absolute; right: 0; bottom: 0; width: var(--corner-w); height: var(--corner-h); overflow: hidden; padding: var(--s3) var(--s3) 12px 20px; border-radius: var(--panel-r); background: var(--panel-2); box-shadow: var(--glass-light), var(--elev-1); }
+  .panel.no-corner .corner { display: none; }
+
+  #toasts { left: calc(16px + 2 * var(--gap) + var(--rail-w)); right: calc(16px + 2 * var(--gap) + var(--side-w)); bottom: calc(16px + var(--gap) + var(--s4) + var(--dock-h) + var(--s3)); }
+}
+/* Columna derecha (≥ 1320 px; antes 1180): búsqueda, cartas apiladas y abanico.
+   Entre 900 y 1319 px el panel se queda con ese ancho (columnas que no se aprietan). */
+@media (min-width: 1320px) {
+  .side { position: relative; z-index: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--gap); }
+  .rail-find { display: none !important; }
+  .side-find { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 20px; border-radius: var(--r-pill); background: var(--panel-2); color: var(--ink-soft); box-shadow: var(--glass-light), var(--elev-1); transition: color var(--d-fast) var(--ease-out); }
+  .side-find kbd { margin-left: auto; }
+  .stack-slot { min-height: 0; display: grid; align-content: start; padding-inline: 2px; }
+  .stack-slot.is-empty, .fan-slot.is-empty { display: none; }
+}
+@media (min-width: 900px) and (max-width: 1319.98px) {
+  .frame { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+  :root { --corner-w: 280px; }
+  #toasts { right: calc(16px + var(--gap)); }
+}
+/* Alturas cortas: el abanico se pliega primero. */
+@media (min-width: 1320px) and (max-height: 760px) { .fan-slot { display: none; } }
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) {
+  .rail-nav a:not([aria-current]):not(.avatar):hover, .rail-find:hover { color: var(--ink-deep); background: var(--soft); }
+  .side-find:hover { color: var(--ink-deep); }
+}
+
+/* ───────── Bienvenida: póster del territorio ───────── */
+.onb.poster { position: relative; isolation: isolate; height: 100dvh; min-height: 0; overflow-x: hidden; overflow-y: auto; display: grid; grid-template-rows: auto minmax(0, 1fr); place-items: initial; align-items: end; padding: var(--s5) clamp(var(--s4), 8vw, 128px) clamp(var(--s5), 9vh, 96px); background: var(--bg); }
+html.theme-dark .onb.poster { background: var(--grad-noche); }
+.poster-waves { position: fixed; inset: 0; z-index: -1; background-size: max(1200px, 120vw) auto; background-position: 72% -160px; }
+@media (min-width: 900px) { .poster-waves { background-size: min(1500px, 95vw) auto; background-position: 100% 40%; } }
+.poster-brand { align-self: start; display: inline-flex; align-items: center; gap: 10px; font: 600 1.25rem var(--font-display); letter-spacing: -0.02em; color: var(--ink-deep); }
+.poster .onb-card { width: min(480px, 100%); }
+.poster .onb-card h1 { font-size: clamp(2.5rem, 1.8rem + 3vw, 4rem); line-height: 1.02; }
+.poster .onb-card > .onb-step { color: var(--ink-soft); }
+.poster .opts { background: color-mix(in srgb, var(--bg) 70%, transparent); border-radius: var(--r); }
+
+/* Menos movimiento: el tinte de modo cambia sin fundido. */
+@media (prefers-reduced-motion: reduce) { html:not(.motion-on) { transition: none !important; } }
+html.motion-off { transition: none !important; }
+
+/* ══════════ Auditoría del 12/12 (ola 1): arreglos de lo compartido ══════════ */
+
+/* M1 · Foco: un contorno que ninguna sombra pisa; en alto contraste, el del sistema. */
+@media (forced-colors: active) { :focus-visible { outline: 2px solid Highlight; } }
+.cc-view :focus-visible, .rail-nav :focus-visible { outline-offset: 1px; }
+
+/* B1 · Campos sobre la superficie de marca (la voz, el póster tipográfico). */
+:is(.brand-surface, .voice-in) .input { background: rgb(255 255 255 / 0.14); border-color: var(--on-brand-rule); border-radius: var(--r-pill); color: var(--on-brand); padding-inline: 18px; }
+:is(.brand-surface, .voice-in) .input::placeholder { color: var(--on-brand-soft); }
+:is(.brand-surface, .voice-in) .input:focus { border-color: #fff; }
+:is(.brand-surface, .voice-in) :focus-visible { outline-color: #fff; }
+
+/* m7 · Las visitas siguientes a una sección entran con un solo fundido corto. */
+main.enter-quick > * { animation: rise-fade var(--d-fade) var(--ease-out) backwards; }
+
+/* m11 · Zonas de toque de 44 px en táctil y hasta 899 px (antes solo hasta 640). */
+@media (max-width: 899.98px), (pointer: coarse) {
+  .link-btn, .seg button, .chip, .tabs button, .cchip { min-height: 44px; }
+}
+
+/* m12 · El selector de modo del campo móvil muestra el nombre y mide 44 px. */
+@media (max-width: 899.98px) {
+  .mode-pick { height: 44px; }
+  .mode-pick .mode-name, .mode-pick .icon { display: inline-block; }
+  .composer .mode-pick .mode-name { max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* m34 · El modo es un diamante en todos lados. */
+.mode-pick .dot, .menu .dot { border-radius: 22%; rotate: 45deg; width: 9px; height: 9px; }
+
+/* m32 · Pila: la carta que pasa adelante sube de capa a mitad del viaje y el texto
+   cambia de color con el mismo tiempo que el gradiente. */
+.scard { transition: transform var(--d-smooth) var(--spring-smooth), color var(--d-smooth) var(--ease-out), z-index 0s linear calc(var(--d-smooth) * 0.3); }
+
+/* p4 · Abanico: las de atrás llevan el tinte del modo, no un gris. */
+.fcard:not([style*="--k: 0"]) { background: linear-gradient(150deg, color-mix(in srgb, var(--tint) calc(18% + var(--k, 1) * 14%), var(--soft)), color-mix(in srgb, var(--tint) calc(8% + var(--k, 1) * 12%), var(--soft))); }
+
+/* p3 · La paleta con el radio de los paneles y el filete de marca arriba. */
+.palette-in { border-radius: var(--panel-r); box-shadow: var(--glass-light), var(--elev-3); }
+.palette-in::before { content: ""; display: block; height: 3px; background: var(--grad-brand); }
+@media (max-width: 640px) { .palette-input kbd { display: none; } }
+
+/* p8 · Enviar sale con fundido (la visibilidad espera a que termine) y entra sin rebote. */
+.dock .send { transition: opacity var(--d-fade) var(--ease-out), transform var(--d-fade) var(--ease-out), background-color var(--d-fast) var(--ease-out), visibility 0s linear var(--d-fade); }
+.dock.has-text .send { transition: opacity var(--d-fade) var(--ease-out), transform var(--d-fade) var(--ease-out), background-color var(--d-fast) var(--ease-out), visibility 0s; }
+
+/* M9 · Avisos dentro de la hoja abierta (la capa superior): mismo lugar y mismas reglas. */
+.toasts-in { position: fixed; left: 0; right: 0; bottom: calc(var(--s4) + env(safe-area-inset-bottom)); z-index: 5; display: grid; justify-items: center; pointer-events: none; }
+
+/* M17 · Las ondas del territorio se desvanecen en sus cuatro bordes (nada de cortes rectos). */
+.waves:not(.waves-luz):not(.poster-waves) { -webkit-mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent), linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent), linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent); mask-composite: intersect; }
+.waves-luz { -webkit-mask: url("../assets/territorio-noche.svg") no-repeat 100% 50% / cover, linear-gradient(90deg, transparent, #000 25%); -webkit-mask-composite: source-in; mask: url("../assets/territorio-noche.svg") no-repeat 100% 50% / cover, linear-gradient(90deg, transparent, #000 25%); mask-composite: intersect; }
+
+/* M16 · Bienvenida: la tarjeta baja al pie si entra; si no, todo scrollea (nada queda cortado arriba). */
+.onb.poster { display: flex; flex-direction: column; gap: var(--s5); align-items: stretch; }
+.onb.poster > .onb-card { margin-top: auto; }
+/* m20 · En los pasos con opciones las ondas quedan detrás y más tenues. */
+.onb.poster.has-opts .poster-waves { opacity: 0.35; }
+
+/* M3 · Con rincón, la columna se corre a la izquierda y nunca pasa por debajo de él. */
+@media (min-width: 900px) {
+  .panel:not(.no-corner) > main { padding-right: calc(var(--corner-w) + var(--gap) + var(--s3)); }
+}
+@media (min-width: 1320px) { :root { --corner-w: clamp(250px, 21vw, 300px); } }
+/* 900–1005 px: el rincón un poco más angosto, para que la columna no se apriete. */
+@media (min-width: 900px) and (max-width: 1005.98px) { :root { --corner-w: 240px; } }
+
+/* p7 · Teléfono en horizontal: cabecera y barra más bajas, para que al chat le quede aire. */
+@media (max-width: 899.98px) and (max-height: 480px) {
+  :root { --top-h: 44px; --bar-h: 52px; --bar-gap: 6px; }
+  .tabbar a span { display: none; }
+}
+
+/* m2 · El riel: la píldora mide lo que sus íconos y el avatar queda al pie. */
+@media (min-width: 900px) {
+  .rail { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .rail-gap { display: none; }
+  .rail > .rail-me { grid-row: 4; justify-self: center; width: 52px; height: 52px; margin: 0; font-size: 1.0625rem; background: var(--panel-2); color: var(--ink-deep); box-shadow: var(--glass-light), var(--elev-1); }
+  .rail > .rail-me[aria-current="page"] { background: var(--grad-brand); color: var(--on-brand); }
+}
+
+/* M8 · «Auto» en el selector de modo: el diamante va hueco mientras Ynara elige. */
+.menu .dot-auto { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mode-vis); }
+.mode-pick.is-auto .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mode-vis); }
+
+/* La muesca (mordisco de 32 px de radio, centrado 20 px adentro del borde) nunca pisa
+   el contenido: el panel deja ese aire a la izquierda en todo el marco. */
+@media (min-width: 900px) {
+  .panel > main { padding-left: calc(20px + 32px + var(--s2)); }
+}
+
+/* ══════════ Tercera vuelta (ola 1): escritorio a la altura del móvil ══════════ */
+
+/* ───────── Velo bajo los campos flotantes (.fade-floor) ─────────
+   Una franja al pie de un contenedor posicionado: lo que pasa por debajo del campo
+   se desenfoca y se desvanece, sin línea dura. Alto con --floor-h. Sirve para el
+   panel (campo global) y para el compositor del chat. */
+.fade-floor { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: var(--floor-h, 128px); pointer-events: none;
+  background: linear-gradient(to top, color-mix(in srgb, var(--floor-bg, var(--panel, var(--bg))) 88%, transparent) 0%, color-mix(in srgb, var(--floor-bg, var(--panel, var(--bg))) 55%, transparent) 55%, transparent 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%); backdrop-filter: blur(10px) saturate(140%);
+  -webkit-mask: linear-gradient(to top, #000 45%, transparent); mask: linear-gradient(to top, #000 45%, transparent); }
+.panel-floor { display: none; }
+@media (min-width: 900px) {
+  .panel-floor { display: block; --floor-h: calc(var(--dock-h) + 2 * var(--s4) + var(--s5)); }
+  html.route-chat .panel-floor { display: none; }
+  /* El contenido puede quedar entero arriba del campo. */
+  .panel > main { --pb: calc(var(--dock-h) + 2 * var(--s4) + var(--s5)); }
+}
+
+/* ───────── Grilla de dos columnas (.duo) ─────────
+   <div class="duo"><div class="duo-main">…</div><div class="duo-side">…</div></div>
+   En el marco, cuando el panel da el ancho, principal + secundaria lado a lado; si
+   no, una columna (como .col). .duo-full ocupa las dos (un titular). La secundaria
+   va arriba a la derecha: el rincón vive abajo a la derecha, así que tenela corta.
+   .col-wide: una sola columna de lectura más ancha (Chat). */
+.duo { width: min(var(--col), 100% - 2 * var(--s3)); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: start; }
+.duo > .duo-main, .duo > .duo-side { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-content: start; }
+.duo > .duo-full { grid-column: 1 / -1; }
+@media (min-width: 900px) { .col-wide { width: min(760px, 100% - 2 * var(--s3)); } }
+/* Desde 1006 px el panel siempre da para dos columnas (la columna derecha recién
+   aparece en 1320 px, así que entre 1180 y 1319 el panel es ancho). */
+@media (min-width: 1006px) {
+  .duo { width: min(1120px, 100%); grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); column-gap: var(--s6); }
+  /* Con dos columnas la secundaria ya no pasa por el rincón: se usa todo el ancho. */
+  .panel:not(.no-corner) > main:has(> .duo) { padding-right: var(--s5); }
+}
+
+/* ───────── Rincón a medida del contenido ─────────
+   El recorte toma el alto real del panel chico (main.js lo pone en --corner-h). Las
+   chips llenan hasta tres filas y el paginado aparece solo si no entran. */
+@media (min-width: 900px) {
+  .corner { height: auto; padding: var(--gap) 0 0 var(--gap); }
+  .corner-in { position: relative; inset: auto; height: auto; min-height: 112px; }
+  .corner-chips { height: auto; }
+  .cc-view { max-height: calc(3 * 34px + 2 * var(--s2) + 8px); }
+  .cc-pager[hidden] { display: none; }
+}
+
+/* ───────── Columna derecha con ritmo ─────────
+   Búsqueda, pila y abanico con el mismo canal; la pila arriba; el abanico ocupa lo
+   que sobra. Con poco alto, el abanico pasa a lista. */
+@media (min-width: 1320px) {
+  .side { grid-template-rows: auto auto minmax(0, 1fr); }
+  .stack-slot { align-content: start; }
+  .fan-slot { min-height: 0; display: grid; container: fanslot / size; }
+  .fan-slot .fan { height: 100%; }
+}
+@media (min-width: 1320px) and (max-height: 760px) { .fan-slot { display: grid; } }
+.fan-cards { min-height: 0; }
+.fan .fcard { bottom: var(--s3); right: var(--s3); }
+@container fanslot (min-height: 300px) {
+  .fan .fcard { width: min(210px, 68%); height: min(200px, calc(100cqh - 110px)); bottom: var(--s4); }
+  .fan .fcard-title { font-size: var(--fs-body); }
+}
+/* Poco alto: lista legible en vez de cartas. */
+@container fanslot (max-height: 299px) {
+  .fan { grid-template-rows: auto minmax(0, 1fr); padding-bottom: var(--s3); }
+  /* La de adelante (la última) encabeza la lista. */
+  .fan .fan-cards { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--s1); overflow-y: auto; margin-top: var(--s2); }
+  .fan .fcard { position: static; width: auto; height: auto; min-height: 44px; rotate: none; translate: none; padding: 10px 12px; border-radius: 12px; box-shadow: none; background: var(--soft); }
+  .fan .fcard > * { opacity: 1 !important; }
+  .fan .fan-cards { overflow-x: hidden; }
+  .fan .fcard { display: block; flex: none; min-width: 0; overflow: hidden; }
+  .fan .fcard-title, .fan .fcard-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fan .fan-cards > .fcard { grid-row: auto; }
+}
+
+/* ───────── La muesca integrada al panel ─────────
+   El mordisco es una sola curva suave (SVG, color del canal) y el botón del diamante
+   es del mismo material que el panel, sin sombra propia. */
+@media (min-width: 900px) {
+  .notch-bite { position: absolute; left: -34px; top: -56px; width: 70px; height: 112px; border-radius: 0; background: none; fill: var(--canal); overflow: visible; }
+  .notch-btn { background: var(--panel); box-shadow: var(--glass-light), inset 0 0 0 0.5px var(--rule); }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) { .notch-btn:hover { background: var(--panel-2); } }
+
+/* ══════════ Tercera vuelta: cruces de las secciones ══════════ */
+
+/* Entrada de pantalla también para .duo (y .col-wide, que es una .col). */
+main.enter :is(.duo-main, .duo-side) > *, main.enter .duo > .duo-full { animation: var(--fade-in); animation-delay: calc(var(--si, 0) * var(--stagger)); }
+main.enter :is(.duo-main, .duo-side) > :nth-child(2) { --si: 1; }
+main.enter :is(.duo-main, .duo-side) > :nth-child(3) { --si: 2; }
+main.enter :is(.duo-main, .duo-side) > :nth-child(n + 4) { --si: 3; }
+main.enter .duo-side > * { animation-delay: calc((var(--si, 0) + 2) * var(--stagger)); }
+
+/* Selector de modo del campo global en móvil: corto, sin chevrón (como el del chat). */
+@media (max-width: 899.98px) {
+  .bar .dock .mode-pick { flex: 0 1 auto; min-width: 0; }
+  .bar .dock .mode-pick .mode-name { max-width: 5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar .dock .mode-pick .icon { display: none; }
+}
+
+/* Abanico con mucho alto: las cartas se escalonan hacia arriba y cada una deja ver
+   su título; la de adelante, abajo, entera. */
+@container fanslot (min-height: 380px) {
+  /* El escalón queda centrado en el alto que hay (sin aire muerto arriba). */
+  .fan .fcard { left: var(--s3); right: var(--s3); bottom: max(var(--s3), (100% - 150px - (var(--n, 3) - 1) * 58px) / 2); width: auto; height: 150px; rotate: calc(var(--k, 0) * -2deg); translate: 0 calc(var(--k, 0) * -58px); transform-origin: 50% 100%; }
+  .fan .fcard:not([style*="--k: 0"]) { background: color-mix(in srgb, var(--tint) calc(var(--k, 1) * 9%), var(--soft)); }
+  .fan .fcard > * { opacity: 1 !important; }
+  .fan .fcard-title { font-size: var(--fs-body); -webkit-line-clamp: 2; }
+  .fan:hover .fcard, .fan:focus-within .fcard { rotate: calc(var(--k, 0) * -2deg); translate: 0 calc(var(--k, 0) * -62px); }
+  .fan .fcard:hover { translate: 0 calc(var(--k, 0) * -62px - 6px); }
+}
+
+/* El velo toma el color del panel; sobre un panel propio (Memoria en Noche
+   profundo) se queda solo con el desenfoque. --floor-bg lo cambia. */
+html.framed .panel:has(> main > .mem-view) > .panel-floor { --floor-bg: #1d2335; }
+
+/* Revisión final · Móvil: el velo va detrás de la barra inferior (y del campo cuando
+   está abierto), a la medida de la barra. En Chat no: el compositor trae el suyo. */
+@media (max-width: 899.98px) {
+  .panel-floor { display: block; position: fixed; z-index: 19; --floor-bg: var(--bg); --floor-h: calc(var(--bar-h) + var(--bar-gap) + var(--s5)); }
+  html.route-chat .panel-floor { display: none; }
+}
+/* El campo global va siempre abajo a la izquierda, con rincón o sin él (Tú). */
+@media (min-width: 900px) {
+  .panel.no-corner .bar .dock, .panel.no-corner .bar .dock:focus-within { left: var(--s4); width: min(460px, 100% - 2 * var(--s4)); translate: none; }
+}

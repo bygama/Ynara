@@ -68,9 +68,18 @@ function draw(t) {
   }
 }
 
-function loop(t) { draw(t); raf = reducedMotion() || document.hidden || !nodes.length ? 0 : requestAnimationFrame(loop); }
+/* La red solo se anima donde se ve: en la voz (la pantalla se funde y queda la red).
+   En el marco de escritorio y en la bienvenida la tapan los paneles o el póster:
+   ahí se dibuja un cuadro y se queda quieta. El movimiento ambiente va a ~30 fps. */
+const alive = () => view === "voice" && !reducedMotion() && !document.hidden && nodes.length > 0;
+let lastDraw = -1e9;
+function loop(t) {
+  if (t - lastDraw >= 30) { draw(t); lastDraw = t; }
+  raf = alive() ? requestAnimationFrame(loop) : 0;
+}
 function start() { cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); }
 
+let resizeRaf = 0;
 function resize() {
   const dpr = Math.min(2, devicePixelRatio || 1);
   W = innerWidth; H = innerHeight;
@@ -97,24 +106,31 @@ export function pulse(x = mid(), y = H * 0.4) {
 export function initField() {
   cv = document.getElementById("field");
   ctx = cv.getContext("2d");
-  addEventListener("resize", resize);
+  addEventListener("resize", () => { cancelAnimationFrame(resizeRaf); resizeRaf = requestAnimationFrame(resize); });
   addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { mx = e.clientX; my = e.clientY; } }, { passive: true });
   document.addEventListener("pointerleave", () => { mx = my = -9999; });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) start(); });
   resize(); refreshField();
 }
 
-/** Estado del diamante de la voz y del chat: lo leen los estilos y la red. */
+/** Estado global de Ynara: lo leen los estilos (html[data-orb]), la red y los
+    diamantes que siguen el estado (diamond({ follow: true }) de ui.js).
+    setOrb({ state: "idle" | "listening" | "thinking" | "speaking", level: 0..1 }) */
 let orbEl = null;
 export function setOrb(next) {
+  const followers = document.querySelectorAll(".ydia[data-follow]");
   if (next.state) {
     if (next.state === "thinking" && document.documentElement.dataset.orb !== "thinking") pulse(...(view === "voice" ? [W / 2, H * 0.36] : []));
     document.documentElement.dataset.orb = next.state;
+    for (const d of followers) if (d.dataset.state !== next.state) d.dataset.state = next.state;
   }
   if (next.level != null) {
-    level = next.level;
+    const lv = reducedMotion() ? 0 : next.level;
+    if (Math.abs(lv - level) < 0.001 && orbEl?.isConnected) return;   // en reposo no se escribe cada cuadro
+    level = lv;
     if (!orbEl?.isConnected) orbEl = document.querySelector(".voice-orb");
-    orbEl?.style.setProperty("--level", next.level.toFixed(3));
+    orbEl?.style.setProperty("--level", lv.toFixed(3));
+    for (const d of followers) d.setLevel ? d.setLevel(lv) : d.style.setProperty("--level", lv.toFixed(3));
   }
 }
 export function relayout() { if (cv) resize(); }

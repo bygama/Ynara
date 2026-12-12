@@ -1,0 +1,174 @@
+/* Ynara — demo. Hoy y Agenda (pulido premium).
+   El día es un hilo: un vínculo vertical con nodos y el diamante donde cae el ahora.
+   Movimiento: solo los pares de tokens.css (resorte + duración). Menos movimiento
+   ya lo resuelve app.css para todo. */
+
+/* ───────── El hilo: el día como vínculo con nodos ───────── */
+.hilo { position: relative; display: grid; }
+.knot { --k: calc(min(var(--i, 0), 6) * var(--stagger) * 2); position: relative; display: grid; grid-template-columns: 48px 20px minmax(0, 1fr); column-gap: var(--s2); align-items: start; width: calc(100% + 16px); margin-inline: -8px; padding: 10px 8px; min-height: 44px; border-radius: 10px; }
+.knot time { color: var(--ink-soft); font-size: var(--fs-small); line-height: 1.5rem; }
+.knot > i { position: relative; z-index: 1; justify-self: center; margin-top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); border: 1.5px solid var(--c, var(--ink-soft)); transition: transform var(--d-fast) var(--ease-out), background-color var(--d-fast) var(--ease-out); }
+.knot .what { display: grid; min-width: 0; }
+.knot .what span { color: var(--ink-soft); font-size: var(--fs-small); }
+.knot .what .ev-t { color: var(--ink-deep); font-size: var(--fs-body); transition: color var(--d-fast) var(--ease-out); }
+/* Lo que ya pasó se atenúa con color, no con opacidad: la hora y el lugar siguen en
+   tinta suave (AA) y el título baja de tinta plena a suave. El nodo lleno lo marca. */
+.knot.past .what .ev-t { color: var(--ink-soft); }
+.knot.past > i { background: var(--ink-faint); border-color: transparent; }
+.knot.live > i { background: var(--c, var(--accent)); }
+.knot .acts { display: flex; gap: var(--s3); margin-top: var(--s1); }
+/* El vínculo: cada tramo baja desde su nodo hasta el siguiente. Lo que ya pasó, en trazo firme. */
+.knot:not(:last-child)::before { content: ""; position: absolute; left: 73.5px; top: 26px; bottom: -18px; width: 1px; background: var(--rule-strong); transform-origin: 50% 0; }
+.knot.past:not(:last-child)::before { background: var(--ink-muted); }
+@media (hover: hover) and (pointer: fine) {
+  button.knot:hover > i { transform: scale(1.35); }
+}
+
+/* El ahora: el diamante de Ynara (ui.js → diamond), centrado sobre el vínculo.
+   Mide 32 px (núcleo ≈ 11 px) en la columna de 20: los márgenes lo devuelven a su lugar. */
+.knot.now time { color: var(--mode-vis); font-weight: 600; }
+.knot.now p { color: var(--ink-deep); }
+.knot.now .ydia { position: relative; z-index: 1; justify-self: center; margin: -4px -6px 0; }
+.knot.now .ydia-core { box-shadow: 0 0 0 4px var(--bg); }
+
+/* El hilo se teje al entrar: cada nodo brota y su tramo baja hasta el siguiente con
+   el resorte suave. Escalonado de a dos pasos de --stagger, hasta el 6.º nodo. */
+main.enter .hilo.weave .knot > i, main.enter .hilo.weave .knot.now .ydia { animation: hilo-nace var(--d-snappy) var(--spring-snappy) backwards, rise-fade var(--d-fade) var(--ease-out) backwards; animation-delay: calc(var(--stagger) * 3 + var(--k)); }
+main.enter .hilo.weave .knot::before { animation: hilo-teje var(--d-smooth) var(--spring-smooth) backwards; animation-delay: calc(var(--stagger) * 4 + var(--k)); }
+main.enter .hilo.weave .knot time, main.enter .hilo.weave .knot .what { animation: var(--fade-in); animation-delay: calc(var(--stagger) * 3 + var(--k)); }
+@keyframes hilo-teje { from { transform: scaleY(0); } }
+@keyframes hilo-nace { from { transform: scale(0.5); } }
+
+/* ───────── Semana ───────── */
+.week { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); }
+.day { display: grid; justify-items: center; gap: var(--s1); padding: var(--s2) 0; color: var(--ink-soft); font-size: var(--fs-small); }
+.day b { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font: 400 1rem var(--font-body); color: var(--ink-deep); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fade) var(--ease-out); }
+.day[aria-pressed="true"] b { color: var(--bg); }
+.day em { width: 4px; height: 4px; border-radius: 50%; }
+.day.has em { background: var(--ink-muted); }
+/* El marcador del día: uno solo, que se desliza de columna en columna con resorte.
+   Vive en la celda de la primera columna (grid-area) y se traslada --day columnas;
+   abajo deja el lugar del punto (4 px) y su separación, como el número. */
+.day-ind { position: absolute; grid-area: 1 / 1 / 2 / 2; left: 0; right: 0; bottom: calc(var(--s2) + 4px + var(--s1)); height: 36px; pointer-events: none; transform: translateX(calc(var(--day, 0) * 100%)); transition: transform var(--d-smooth) var(--spring-smooth); }
+.day-ind::before { content: ""; position: absolute; top: 0; left: 50%; width: 36px; height: 36px; margin-left: -18px; border-radius: 50%; background: var(--ink-deep); }
+
+/* El día entra desde el lado hacia el que te movés. */
+.day-body { display: grid; gap: var(--s2); }
+.from-r { animation: dia-der var(--d-smooth) var(--spring-smooth) backwards, rise-fade var(--d-fade) var(--ease-out) backwards; }
+.from-l { animation: dia-izq var(--d-smooth) var(--spring-smooth) backwards, rise-fade var(--d-fade) var(--ease-out) backwards; }
+@keyframes dia-der { from { transform: translateX(20px); } }
+@keyframes dia-izq { from { transform: translateX(-20px); } }
+
+/* ───────── Hoja de evento: lectura primero, editar con un toque ───────── */
+.sheet-head h2 .ev-node { display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 50%; background: var(--c, var(--accent)); vertical-align: 0.1em; transition: background-color var(--d-fast) var(--ease-out); }
+.ev-body { display: grid; gap: var(--s4); }
+.ev-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: baseline; gap: var(--s2); width: 100%; min-height: 48px; padding: 12px 0; border-bottom: 1px solid var(--rule); text-align: left; --press-scale: 0.985; }
+.ev-row span { color: var(--ink-soft); font-size: var(--fs-small); }
+.ev-row b { font-weight: 400; color: var(--ink-deep); overflow-wrap: anywhere; transition: color var(--d-fast) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .ev-row:hover b { color: var(--accent-text); } }
+/* Abierta desde el hilo (View Transitions): la hoja no se desliza; la fila crece
+   hasta ser la hoja (recortada, anclada arriba) y el nodo y el título viajan con ella. */
+dialog.sheet.vt-in:not(.leaving) .sheet-in { animation: none; }
+::view-transition-group(ev-sheet) { overflow: clip; border-radius: 20px; }
+::view-transition-old(ev-sheet), ::view-transition-new(ev-sheet) { height: 100%; object-fit: cover; object-position: 50% 0; }
+::view-transition-old(ev-sheet) { animation-duration: var(--d-exit); }
+
+/* ══════════ Segunda vuelta: identidad completa ══════════ */
+
+/* Hoy: el territorio detrás del saludo (ondas en la esquina) y el campo de nodos, muy tenues. */
+.hoy-head { position: relative; isolation: isolate; }
+.hoy-head > .head { position: relative; z-index: 1; }
+/* La máscara se desvanece hacia los cuatro lados: el parche nunca termina en un borde recto. */
+.hoy-waves { inset: -12px 0 -32px 16%; opacity: 0.75; -webkit-mask-image: radial-gradient(closest-side at 60% 50%, #000 35%, transparent); mask-image: radial-gradient(closest-side at 60% 50%, #000 35%, transparent); }
+.hoy-field { inset: -24px 0 -16px; opacity: 0.12; }
+
+/* «Lo próximo»: superficie de marca con el tinte del modo del evento (--tint, en
+   línea), la cuenta regresiva grande y el evento debajo. Blanco sobre el tinte: AA. */
+.hoy-next { display: grid; gap: 2px; width: 100%; padding: var(--s3) var(--s4) var(--s4); text-align: left; box-shadow: var(--elev-2); --press-scale: 0.985; }
+.hoy-next[hidden] { display: none; }
+.hoy-next .eyebrow { margin-bottom: var(--s1); }
+.hoy-count { font: 600 var(--fs-title)/1.05 var(--font-display); letter-spacing: -0.03em; color: var(--on-brand); }
+.hoy-next-title { margin-top: var(--s2); color: var(--on-brand); }
+.hoy-next:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-text), var(--elev-2); }
+/* Desde 1180 px «Lo próximo» es la carta de adelante de la pila: no se repite en la columna. */
+html.has-side .hoy-next { display: none; }
+
+/* Agenda: la semana toma el tinte del modo; el punto de cada día, el de su primer evento. */
+.day-ind::before { background: var(--tint); }
+.day[aria-pressed="true"] b { color: var(--on-brand); }
+.day.has em { background: var(--c, var(--ink-muted)); }
+/* La trama «Continuidad» como textura del día, en el tinte, detrás del hilo. */
+.agenda-day { position: relative; isolation: isolate; }
+.agenda-day > :not(.trama) { position: relative; z-index: 1; }
+.agenda-trama { inset: -8px 0; color: var(--tint); opacity: 0.07; }
+html.theme-dark .agenda-trama { color: var(--c-lavanda); opacity: 0.12; }
+
+/* ══════════ Auditoría del 12/12 ══════════ */
+
+/* El hilo se teje solo la primera vez que se ve cada pantalla (.weave); después
+   entra con el fundido de la sección (menor 7). */
+
+/* Recordatorios en el hilo, a su hora (M7): el nodo es un rombo hueco; hecho, lleno y tachado. */
+.knot.rem > i { width: 9px; height: 9px; margin-top: 7.5px; border-radius: 2px; rotate: 45deg; border-color: var(--c, var(--accent-text)); }
+.knot.rem.done > i { background: var(--ink-faint); border-color: transparent; }
+.knot.rem.done .what .ev-t { color: var(--ink-soft); text-decoration: line-through; text-decoration-color: var(--ink-muted); }
+
+/* Pendientes: la fila y su lápiz. La fila nunca agranda la columna (B2, de mi lado). */
+.task-line { display: flex; align-items: center; gap: var(--s1); min-width: 0; border-bottom: 1px solid var(--rule); }
+.rows > .task-line:last-child { border-bottom: 0; }
+.task-line .task { flex: 1; min-width: 0; border-bottom: 0; }
+.task-line .task .row-title { min-width: 0; }
+.task-edit { color: var(--ink-soft); }
+@media (hover: hover) and (pointer: fine) {
+  .task-edit { opacity: 0; transition: opacity var(--d-fast) var(--ease-out); }
+  .task-line:hover .task-edit, .task-edit:focus-visible { opacity: 1; }
+}
+.more-btn { justify-self: start; min-height: 44px; color: var(--ink-soft); }
+
+/* Agenda: título y navegación de semanas en la misma fila. */
+.agenda-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s2); min-width: 0; }
+.agenda-head > .head { min-width: 0; }
+.week-nav { display: flex; align-items: center; gap: var(--s1); flex: none; }
+.week-nav .btn[hidden] { display: none; }
+.wk-next .icon { transform: scaleX(-1); }
+/* Al cambiar de semana la tira se rearma y el marcador salta, sin deslizar. */
+.week.jump .day-ind { transition: none; }
+
+/* Errores en línea, al lado del campo que los causó (menor 18 y 19). */
+.field-error { color: var(--error); font-size: var(--fs-small); }
+.field-error:empty { display: none; }
+.field-error .link-btn { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.quick-err { margin-top: calc(-1 * var(--s1)); }
+.input[aria-invalid="true"] { box-shadow: 0 0 0 1px var(--error); }
+
+/* Hoja de evento: la confirmación de un cambio, adentro de la hoja (M9). */
+.ev-saved { display: flex; align-items: center; gap: var(--s2); color: var(--ink-soft); font-size: var(--fs-small); }
+.ev-saved .icon { color: var(--accent-text); }
+.ev-form { display: grid; gap: var(--s4); }
+
+/* ══════════ Tercera vuelta: escritorio en dos columnas (.duo) ══════════ */
+
+/* La entrada de .duo es compartida (app.css). */
+
+/* Agenda: el título, la navegación y la semana van juntos arriba. */
+.agenda-top { display: grid; gap: var(--s4); min-width: 0; }
+
+/* La secundaria de la Agenda: el resumen del día elegido. */
+.sum-big { font: 600 var(--fs-sub)/1.25 var(--font-display); letter-spacing: -0.02em; color: var(--ink-deep); text-wrap: balance; }
+.sum-free { display: grid; gap: 2px; margin-top: var(--s2); }
+.sum-free b { font-weight: 400; color: var(--ink-deep); }
+.sum-modes { display: grid; gap: var(--s2); margin-top: var(--s2); }
+.sum-bar { display: flex; gap: 3px; height: 6px; }
+.sum-bar i { min-width: 6px; border-radius: 3px; }
+/* Lo que viene: día, primer evento y cuántos más. Desde 1180 px lo dice la pila. */
+.ahead-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: var(--s2); align-items: baseline; text-align: left; }
+.ahead-day { color: var(--ink-soft); font-size: var(--fs-small); }
+.ahead-row .row-sub { white-space: nowrap; }
+html.has-side .agenda-ahead { display: none; }
+@media (hover: hover) and (pointer: fine) { .ahead-row:hover .row-title { color: var(--accent-text); } }
+
+/* Con dos columnas, la secundaria se lee como un panel tranquilo, sin competir con el hilo. */
+@media (min-width: 1006px) {
+  .duo-side > .block:first-child { padding-top: var(--s1); }
+  .hoy-duo .hoy-waves { left: 40%; }
+}

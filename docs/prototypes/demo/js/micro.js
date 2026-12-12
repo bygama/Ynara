@@ -1,17 +1,15 @@
 // Microinteracciones: el detalle chico que hace que la interfaz se sienta viva.
 //  · split()      titulares que entran palabra por palabra, detrás de una máscara
-//  · num()        cifras que ruedan dígito a dígito (odómetro)
-//  · indicator()  un único marcador que se desliza entre pestañas
-//  · roll()       texto que rueda al pasar el puntero
-//  · scramble()   etiquetas mono que se resuelven de izquierda a derecha
-//  · rotator()    sugerencias que rotan en el campo de texto
-//  · imán, cursor con etiqueta, sonidos y vibración
+//  · sfx() / haptic()   sonido y vibración (opcionales)
+//  · motion()       los resortes de tokens.css, listos para Web Animations
+//  · initPress()    presión táctil en todo lo tocable (scale .97 y vuelta con resorte)
+//  · appear() / staggerIn()   aparece desde abajo y escalonado de listas, una vez
+//  · pop() / glint()          rebote chico y destello en el color del modo
+//  · viewTransition() / vtName()   View Transitions API, sin animar si no existe
 // Todo respeta «menos movimiento»: sin animación, el resultado final aparece igual.
 
 import { state, reducedMotion } from "./state.js";
 import { h } from "./ui.js";
-
-const fine = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 /* ───────────── Titulares por palabra ─────────────
    split("Buen día, ", ["em", "Mateo."]) → cada palabra sube desde su máscara. */
@@ -30,120 +28,6 @@ export function split(...parts) {
   return h("span", { class: "split" }, out);
 }
 
-/* ───────────── Cifras que ruedan ─────────────
-   num("15:30", "proximo") recuerda el valor anterior de esa clave y rueda desde ahí. */
-const lastNum = {};
-export function num(value, key) {
-  const el = h("span", { class: "num", role: "img" });
-  let cols = [];
-  const build = (str, from) => {
-    cols = [];
-    el.replaceChildren(...[...str].map((ch, i) => {
-      if (!/\d/.test(ch)) return h("span", { class: "nx", "aria-hidden": "true" }, ch);
-      const strip = h("span", { class: "ns", style: { "--n": from?.[i] ?? 0, "--di": i } }, [..."0123456789"].map((d) => h("b", null, d)));
-      cols.push([i, strip]);
-      return h("span", { class: "nd", "aria-hidden": "true" }, strip);
-    }));
-  };
-  el.set = (v) => {
-    const str = String(v);
-    el.setAttribute("aria-label", str);
-    const prev = el.dataset.v;
-    if (prev == null || prev.length !== str.length) {
-      const from = key && lastNum[key]?.length === str.length ? lastNum[key] : null;
-      build(str, from && !reducedMotion() ? from : reducedMotion() ? str : null);
-    }
-    el.dataset.v = str;
-    if (key) lastNum[key] = str;
-    const apply = () => { for (const [i, strip] of cols) strip.style.setProperty("--n", str[i]); };
-    if (prev == null && !reducedMotion()) requestAnimationFrame(() => requestAnimationFrame(apply)); else apply();
-  };
-  el.set(value);
-  return el;
-}
-
-/* ───────────── Marcador deslizante ─────────────
-   Un solo elemento que viaja hasta la opción activa. Como las pantallas se
-   reconstruyen, recuerda la última posición por clave y parte desde ahí. */
-const lastPos = {};
-export function indicator(container, active, key) {
-  const bar = h("i", { class: "ind", "aria-hidden": "true" });
-  container.append(bar);
-  const measure = (el) => {
-    if (!el || !el.isConnected) return null;
-    const c = container.getBoundingClientRect(), a = el.getBoundingClientRect();
-    if (!a.width) return null;
-    return { x: a.left - c.left - container.clientLeft, y: a.top - c.top - container.clientTop, w: a.width, hh: a.height };
-  };
-  const put = (p, animate) => {
-    bar.classList.toggle("go", animate);
-    bar.style.setProperty("--x", `${p.x}px`); bar.style.setProperty("--y", `${p.y}px`);
-    bar.style.setProperty("--w", `${p.w}px`); bar.style.setProperty("--hh", `${p.hh}px`);
-    bar.style.opacity = "1";
-  };
-  const to = (el) => {
-    const p = measure(el);
-    if (!p) { bar.style.opacity = "0"; delete lastPos[key]; return; }
-    const from = lastPos[key];
-    lastPos[key] = p;
-    if (from && !reducedMotion()) { put(from, false); bar.getBoundingClientRect(); put(p, true); } else put(p, false);
-  };
-  let current = active;
-  const move = (el) => { current = el; to(el); };
-  // Si cambia el ancho (tipografías que terminan de cargar, giro del teléfono), se reubica sin animar.
-  const settle = () => { if (!bar.isConnected) return; const p = measure(current); if (p) { lastPos[key] = p; put(p, false); } };
-  requestAnimationFrame(() => to(active));
-  document.fonts?.ready.then(settle);
-  if (window.ResizeObserver) new ResizeObserver(settle).observe(container);
-  return { to: move };
-}
-
-/* ───────────── Texto que rueda al pasar ───────────── */
-export const roll = (text) => h("span", { class: "roll", "data-t": text }, h("span", null, text));
-
-/* ───────────── Etiqueta que se resuelve ───────────── */
-const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789·—/";
-export function scramble(el, text) {
-  if (reducedMotion() || el.textContent === text) { el.textContent = text; return; }
-  const total = 14;
-  let tick = 0;
-  clearInterval(el._scr);
-  el._scr = setInterval(() => {
-    tick++;
-    const solved = Math.floor((tick / total) * text.length);
-    el.textContent = [...text].map((ch, i) => (i < solved || ch === " " ? ch : GLYPHS[(Math.random() * GLYPHS.length) | 0])).join("");
-    if (tick >= total || !el.isConnected) { clearInterval(el._scr); el.textContent = text; }
-  }, 32);
-}
-
-/* ───────────── Sugerencias que rotan ───────────── */
-export function rotator(texts, ms = 3800) {
-  let i = 0;
-  const el = h("span", { class: "rot", "aria-hidden": "true" }, h("span", null, texts[0]));
-  el.current = () => texts[i];
-  if (texts.length < 2) return el;
-  const timer = setInterval(() => {
-    if (!el.isConnected) { clearInterval(timer); return; }
-    if (document.hidden || el.dataset.hold) return;
-    i = (i + 1) % texts.length;
-    const old = el.firstElementChild, next = h("span", { class: "in" }, texts[i]);
-    if (reducedMotion()) { el.replaceChildren(next); next.classList.remove("in"); return; }
-    old?.classList.add("out");
-    el.append(next);
-    requestAnimationFrame(() => requestAnimationFrame(() => next.classList.remove("in")));
-    setTimeout(() => old?.remove(), 460);
-  }, ms);
-  return el;
-}
-
-/* ───────────── Reloj vivo ───────────── */
-export function clock() {
-  const fmt = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-  const el = num(fmt(), "clock");
-  const timer = setInterval(() => { if (!el.isConnected) { clearInterval(timer); return; } const v = fmt(); if (v !== el.dataset.v) el.set(v); }, 5000);
-  return el;
-}
-
 /* ───────────── Sonido y vibración (opcionales) ───────────── */
 let ac = null;
 export function sfx(kind = "tick") {
@@ -157,51 +41,129 @@ export function sfx(kind = "tick") {
     o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
   } catch { /* sin audio: no pasa nada */ }
 }
-export const haptic = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* no soportado */ } };
+export const haptic = (ms = 8) => { try { if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; navigator.vibrate?.(ms); } catch { /* no soportado */ } };
 
-/* ───────────── Cursor con etiqueta ─────────────
-   Aparece solo sobre lo que se puede tocar en el lienzo (y sobre [data-cursor]):
-   un aro que dice qué va a pasar. */
-let fieldLabel = null, domLabel = null, cx = 0, cy = 0, tx = 0, ty = 0, moving = false;
-const cursorEl = document.getElementById("cursor");
-function paintCursor() {
-  const label = domLabel ?? fieldLabel;
-  if (!cursorEl) return;
-  const on = !!label && fine() && !reducedMotion();
-  cursorEl.classList.toggle("on", on);
-  document.documentElement.classList.toggle("cur-on", on && !domLabel);
-  if (label) cursorEl.firstElementChild.textContent = label;
-}
-export function cursorLabel(label) { fieldLabel = label; paintCursor(); }
-function cursorLoop() {
-  cx += (tx - cx) * 0.24; cy += (ty - cy) * 0.24;
-  cursorEl.style.translate = `${cx.toFixed(1)}px ${cy.toFixed(1)}px`;
-  if (Math.abs(tx - cx) + Math.abs(ty - cy) > 0.3) requestAnimationFrame(cursorLoop); else moving = false;
+/* ───────────── Resortes para Web Animations ─────────────
+   motion("smooth") → { duration: 450, easing: "linear(…)" }, leído de tokens.css.
+   Nombres: "snappy", "smooth", "gentle", "pop", y "out" (ease-out). */
+const motionCache = {};
+export function motion(name = "smooth") {
+  if (motionCache[name]) return motionCache[name];
+  const cs = getComputedStyle(document.documentElement);
+  const easing = cs.getPropertyValue(name === "out" ? "--ease-out" : `--spring-${name}`).trim() || "cubic-bezier(0.22, 1, 0.36, 1)";
+  const duration = parseFloat(cs.getPropertyValue(name === "out" ? "--d-fade" : `--d-${name}`)) || 300;
+  let ok = easing;
+  try { document.documentElement.animate([], { duration: 1, easing }).cancel(); } catch { ok = "cubic-bezier(0.22, 1, 0.36, 1)"; }
+  return (motionCache[name] = { duration, easing: ok });
 }
 
-/* ───────────── Arranque: imán, cursor y presión ───────────── */
-export function initMicro() {
-  let magnet = null;
-  const release = () => { if (!magnet) return; magnet.classList.remove("pull"); magnet.style.removeProperty("--mx"); magnet.style.removeProperty("--my"); magnet = null; };
-  addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "mouse") return;
-    tx = e.clientX; ty = e.clientY;
-    if (cursorEl && !moving) { moving = true; if (!cursorEl.classList.contains("on")) { cx = tx; cy = ty; } requestAnimationFrame(cursorLoop); }
-    const t = e.target instanceof Element ? e.target : null;
-    const d = t?.closest("[data-cursor]")?.dataset.cursor ?? null;
-    if (d !== domLabel) { domLabel = d; paintCursor(); }
-    if (reducedMotion()) return;
-    const m = t?.closest("[data-magnet]") ?? null;
-    if (m !== magnet) release();
-    if (m && !m.disabled) {
-      magnet = m;
-      const r = m.getBoundingClientRect(), k = +m.dataset.magnet || 0.3;
-      m.classList.add("pull");
-      m.style.setProperty("--mx", `${((e.clientX - (r.left + r.width / 2)) * k).toFixed(1)}px`);
-      m.style.setProperty("--my", `${((e.clientY - (r.top + r.height / 2)) * k).toFixed(1)}px`);
-    }
-  }, { passive: true });
-  document.addEventListener("pointerleave", () => { release(); domLabel = null; fieldLabel = null; paintCursor(); });
-  addEventListener("pointerdown", () => cursorEl?.classList.add("down"));
-  addEventListener("pointerup", () => cursorEl?.classList.remove("down"));
+/* ───────────── Presión táctil ─────────────
+   Todo control tocable baja a scale(var(--press-scale, .97)) al apoyar el dedo y
+   vuelve con el resorte rápido. Usa la propiedad `scale` (no `transform`), así no
+   pisa traslaciones ni rotaciones propias. Se apaga con --press-scale: 1 o con
+   data-press="off". Por teclado no se anima. */
+const PRESSABLE = 'button, a[href], summary, [role="button"], [role="switch"], [role="tab"], [role="option"], [role="menuitemradio"]';
+export function initPress() {
+  let el = null;
+  const run = (target, to, spec) => {
+    const from = getComputedStyle(target).scale;
+    for (const a of target.getAnimations()) if (a.id === "press") a.cancel();
+    const a = target.animate({ scale: [from === "none" ? "1" : from, to] }, { ...spec, fill: "forwards" });
+    a.id = "press";
+    return a;
+  };
+  const down = (e) => {
+    if (e.button !== 0 || reducedMotion()) return;
+    const t = e.target instanceof Element ? e.target.closest(PRESSABLE) : null;
+    if (!t || t.disabled || t instanceof SVGElement || t.closest('[data-press="off"], dialog.palette')) return;
+    const s = parseFloat(getComputedStyle(t).getPropertyValue("--press-scale"));
+    const to = Number.isFinite(s) ? s : 0.97;
+    if (to >= 1) return;
+    el = t;
+    run(t, String(to), { duration: 110, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  };
+  const up = () => {
+    if (!el) return;
+    const t = el; el = null;
+    const a = run(t, "1", motion("snappy"));
+    a.finished.then(() => a.cancel(), () => {});
+  };
+  addEventListener("pointerdown", down, { passive: true });
+  addEventListener("pointerup", up, { passive: true });
+  addEventListener("pointercancel", up, { passive: true });
+  addEventListener("dragstart", up, { passive: true });
+  document.addEventListener("pointerleave", up);
+  // iOS: sin un listener táctil, :active no se aplica (lo usa el tilde).
+  document.addEventListener("touchstart", () => {}, { passive: true });
+}
+
+/* ───────────── Entradas ─────────────
+   appear(el, delay?)   aparece desde abajo una vez (para una fila o un mensaje nuevo).
+   staggerIn(list, { fade })   los hijos entran escalonados (35 ms, hasta 6) una vez.
+   Las dos sacan la clase al terminar, así un repintado no vuelve a animar. */
+export function appear(el, delay = 0, { fade = false } = {}) {
+  if (!el || reducedMotion()) return el;
+  const cls = fade ? "fade-in" : "rise";
+  if (delay) el.style.setProperty("--delay", `${delay}ms`);
+  el.classList.add(cls);
+  el.addEventListener("animationend", function off(e) {
+    if (e.target !== el || e.animationName === "rise-fade" && !fade) return;
+    el.classList.remove(cls); el.style.removeProperty("--delay"); el.removeEventListener("animationend", off);
+  });
+  return el;
+}
+export function staggerIn(list, { fade = false } = {}) {
+  if (!list || reducedMotion()) return list;
+  const cls = fade ? "stagger-fade" : "stagger";
+  list.classList.add(cls);
+  setTimeout(() => list.classList.remove(cls), 5 * 35 + (fade ? 200 : 450) + 60);
+  return list;
+}
+
+/** Rebote chico en un elemento (éxito, el círculo del tilde fuera de una lista). */
+export function pop(el) {
+  if (!el || reducedMotion()) return el;
+  el.animate({ scale: [0.85, 1] }, motion("pop"));
+  return el;
+}
+
+/** Destello sobrio en el color del modo, desde el centro de un elemento. Para
+    momentos raros: cerrar el último pendiente, guardar el primer recuerdo. */
+export function glint(el) {
+  if (!el || reducedMotion()) return;
+  const r = el.getBoundingClientRect();
+  const g = h("i", { class: "glint", "aria-hidden": "true", style: { left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px` } });
+  document.body.append(g);
+  g.addEventListener("animationend", () => g.remove());
+  setTimeout(() => g.remove(), 1200);
+}
+
+/* ───────────── Transición de vista ─────────────
+   viewTransition(update) corre `update` dentro de document.startViewTransition;
+   si la API no existe o hay «menos movimiento», corre `update` sin animar.
+   Devuelve siempre { finished, ready, updateCallbackDone } (promesas que no fallan).
+   vtName(el, "nombre") pone view-transition-name y lo saca al terminar la próxima
+   transición: llamalo sobre el elemento viejo antes, y sobre el nuevo dentro de update. */
+const named = new Set();
+export function vtName(el, name) {
+  if (!el) return el;
+  el.style.viewTransitionName = name;
+  named.add(el);
+  return el;
+}
+const clearNames = () => { for (const el of named) el.style.viewTransitionName = ""; named.clear(); };
+let vtBusy = null;
+export function viewTransition(update) {
+  const quiet = (p) => Promise.resolve(p).then(() => {}, () => {});
+  if (!document.startViewTransition || reducedMotion() || document.hidden) {
+    let out;
+    try { out = update(); } finally { clearNames(); }
+    const p = quiet(out);
+    return { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} };
+  }
+  vtBusy?.skipTransition();
+  const vt = document.startViewTransition(update);
+  vtBusy = vt;
+  const finished = quiet(vt.finished).then(() => { if (vtBusy === vt) vtBusy = null; clearNames(); });
+  return { finished, ready: quiet(vt.ready), updateCallbackDone: quiet(vt.updateCallbackDone), skipTransition: () => vt.skipTransition() };
 }
