@@ -1,6 +1,7 @@
 import type {
   EpisodicMemoryOut,
   MemoryList,
+  MemoryRef,
   MemorySearchHit,
   MemorySearchResponse,
   MemoryWipeConfirm,
@@ -154,6 +155,11 @@ function getStore(): MemoryList {
   return store;
 }
 
+/** Vuelve la memoria al estado inicial (tests que no dependen del orden). */
+export function resetMemoryMocks(): void {
+  store = null;
+}
+
 /** Busca un ítem por capa + referencia (UUID en sem/epi, `key` en procedural). */
 function findMemoryItem(layer: string, ref: string) {
   const list = getStore();
@@ -161,6 +167,21 @@ function findMemoryItem(layer: string, ref: string) {
   if (layer === "episodic") return list.episodic.items.find((i) => i.id === ref);
   if (layer === "procedural") return list.procedural.items.find((i) => i.key === ref);
   return undefined;
+}
+
+/**
+ * Los recuerdos que el mock de chat dice haber tenido a mano en un turno
+ * (`memory_refs` del `done`): un hecho y una costumbre del store, solo capa y
+ * referencia. El texto se pide aparte (`GET /v1/memory/{layer}/{ref}`).
+ */
+export function sampleMemoryRefs(): MemoryRef[] {
+  const list = getStore();
+  const refs: MemoryRef[] = [];
+  const fact = list.semantic.items[0];
+  const habit = list.procedural.items[0];
+  if (fact) refs.push({ layer: "semantic", ref: fact.id });
+  if (habit) refs.push({ layer: "procedural", ref: habit.key });
+  return refs;
 }
 
 /**

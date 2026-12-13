@@ -1,11 +1,14 @@
 import {
   type ApiErrorBody,
   type Recap,
+  type ReminderOut,
+  ReminderPatchSchema,
   type Suggestion,
   type SuggestionsResponse,
   type Task,
-  TaskPatchSchema,
+  TaskCreateSchema,
   type TasksResponse,
+  TaskUpdateSchema,
 } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
 import { env } from "@/lib/env";
@@ -141,7 +144,85 @@ function buildRecap(now: Date): Recap {
   };
 }
 
+/** 422 con el primer problema de validación, como el backend. */
+function validation(issues: ReadonlyArray<{ message: string; path: PropertyKey[] }>) {
+  const first = issues[0];
+  return errorResponse(
+    {
+      error: "validation",
+      detail: first?.message ?? "body inválido",
+      field: first?.path[0] !== undefined ? String(first.path[0]) : undefined,
+    },
+    422,
+  );
+}
+
+/**
+ * Recordatorios de ejemplo: dos para hoy, uno para mañana y uno ya cerrado cuya
+ * hora pasó (deshacerlo devuelve `sent`, como el backend).
+ */
+function buildReminders(now: Date): ReminderOut[] {
+  const at = (hours: number) => new Date(now.getTime() + hours * 60 * 60 * 1000).toISOString();
+  return [
+    {
+      id: "0193f040-0000-7000-8000-000000000001",
+      text: "Llamar a Sofi por el cumple",
+      remind_at: at(2),
+      status: "pending",
+    },
+    {
+      id: "0193f040-0000-7000-8000-000000000002",
+      text: "Sacar turno con el dentista",
+      remind_at: at(5),
+      status: "pending",
+    },
+    {
+      id: "0193f040-0000-7000-8000-000000000003",
+      text: "Mandar el capítulo 3 a la profesora Ruiz",
+      remind_at: at(26),
+      status: "pending",
+    },
+    {
+      id: "0193f040-0000-7000-8000-000000000004",
+      text: "Regar las plantas",
+      remind_at: at(-3),
+      status: "done",
+    },
+  ];
+}
+
+let remindersStore: ReminderOut[] | null = null;
+function getReminders(): ReminderOut[] {
+  if (!remindersStore) remindersStore = buildReminders(new Date());
+  return remindersStore;
+}
+
+/** Vuelve los datos de Hoy al estado inicial (tests que no dependen del orden). */
+export function resetTodayMocks(): void {
+  store = null;
+  suggestionsStore = null;
+  remindersStore = null;
+}
+
 export const todayHandlers = [
+  // POST /v1/tasks — «Sumar un pendiente». 201 con el Task (sin la clave `created`).
+  http.post(apiUrl("/v1/tasks"), async ({ request }) => {
+    const json = await request.json().catch(() => null);
+    const parsed = TaskCreateSchema.safeParse(json);
+    if (!parsed.success) return validation(parsed.error.issues);
+    const created: Task = {
+      id: crypto.randomUUID(),
+      title: parsed.data.title,
+      status: "pending",
+      scheduled_at: parsed.data.scheduled_at ?? null,
+      duration_min: parsed.data.duration_min ?? null,
+      mode: parsed.data.mode ?? null,
+      priority: parsed.data.priority ?? "normal",
+    };
+    getStore().push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
   // GET /v1/tasks — prioridades del día.
   http.get(apiUrl("/v1/tasks"), () => {
     const items = getStore();
@@ -149,26 +230,19 @@ export const todayHandlers = [
     return HttpResponse.json(body);
   }),
 
-  // PATCH /v1/tasks/:id — toggle de estado (marcar hecha / re-abrir).
+  // PATCH /v1/tasks/:id — cambio parcial (el toggle de estado es el caso `{ status }`).
+  // Solo se aplica lo que viene; `null` limpia `scheduled_at` y `mode`.
   http.patch(apiUrl("/v1/tasks/:id"), async ({ params, request }) => {
     const json = await request.json().catch(() => null);
-    const parsed = TaskPatchSchema.safeParse(json);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0];
-      return errorResponse(
-        {
-          error: "validation",
-          detail: first?.message ?? "body inválido",
-          field: first?.path[0] !== undefined ? String(first.path[0]) : undefined,
-        },
-        422,
-      );
-    }
+    const parsed = TaskUpdateSchema.safeParse(json);
+    if (!parsed.success) return validation(parsed.error.issues);
     const task = getStore().find((t) => t.id === params.id);
     if (!task) {
       return errorResponse({ error: "not_found", detail: "tarea inexistente" }, 404);
     }
-    task.status = parsed.data.status;
+    for (const [key, value] of Object.entries(parsed.data)) {
+      if (value !== undefined) Object.assign(task, { [key]: value });
+    }
     return HttpResponse.json(task);
   }),
 
@@ -181,6 +255,41 @@ export const todayHandlers = [
     }
     tasks.splice(index, 1);
     return new HttpResponse(null, { status: 204 });
+  }),
+
+  // GET /v1/reminders — los recordatorios, por `remind_at` ascendente.
+  http.get(apiUrl("/v1/reminders"), () => {
+    const items = [...getReminders()].sort((a, b) => a.remind_at.localeCompare(b.remind_at));
+    return HttpResponse.json({ items, total: items.length });
+  }),
+
+  // PATCH /v1/reminders/:id — cerrarlo (`done`) o deshacer (`pending`). `sent` es
+  // solo del scheduler: 422, como el backend.
+  http.patch(apiUrl("/v1/reminders/:id"), async ({ params, request }) => {
+    const json = await request.json().catch(() => null);
+    const parsed = ReminderPatchSchema.safeParse(json);
+    if (!parsed.success) return validation(parsed.error.issues);
+    const reminder = getReminders().find((r) => r.id === params.id);
+    if (!reminder) {
+      return errorResponse({ error: "not_found", detail: "recordatorio no encontrado" }, 404);
+    }
+    const changes = { ...parsed.data };
+    // Como el backend (`services/reminders.py`): deshacer un `done` cuya hora ya pasó
+    // (la nueva, si viene en el mismo cambio) lo deja en `sent`, no en `pending`,
+    // para que el scheduler no lo despache de nuevo.
+    const remindAt = changes.remind_at ?? reminder.remind_at;
+    if (
+      changes.status === "pending" &&
+      reminder.status === "done" &&
+      Date.parse(remindAt) <= Date.now()
+    ) {
+      Object.assign(reminder, { ...changes, status: "sent" });
+      return HttpResponse.json(reminder);
+    }
+    for (const [key, value] of Object.entries(changes)) {
+      if (value !== undefined) Object.assign(reminder, { [key]: value });
+    }
+    return HttpResponse.json(reminder);
   }),
 
   // GET /v1/suggestions — "Ynara sugiere".
