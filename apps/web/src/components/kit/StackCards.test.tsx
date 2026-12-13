@@ -42,6 +42,24 @@ describe("StackCards", () => {
     expect(front.style.getPropertyValue("--k")).toBe("0");
   });
 
+  it("sin tinte no pone `--tint` en línea; con tinte, la carta lo lleva", () => {
+    render(
+      <StackCards
+        memoryKey="t5"
+        label="Pila"
+        cards={[
+          { id: "a", title: "Dentista", tint: "var(--tint-vida)" },
+          { id: "b", title: "Yoga" },
+        ]}
+      />,
+    );
+    const front = document.querySelector(".y-scard.is-front") as HTMLElement;
+    expect(front.style.getPropertyValue("--tint")).toBe("var(--tint-vida)");
+    expect(front.style.getPropertyValue("--k")).toBe("0");
+    const back = screen.getByRole("button", { name: "Traer adelante: Yoga" });
+    expect(back.style.getPropertyValue("--tint")).toBe("");
+  });
+
   it("recuerda cuál quedó adelante entre montajes, por clave", async () => {
     const { unmount } = render(<StackCards memoryKey="t4" label="Pila" cards={cards()} />);
     await userEvent.click(screen.getByRole("button", { name: "Traer adelante: Cena con Juli" }));

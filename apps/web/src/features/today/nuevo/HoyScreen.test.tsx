@@ -221,6 +221,26 @@ describe("Hoy (diseño nuevo)", () => {
     corner.remove();
   });
 
+  it("en la pila, «Lo próximo» lleva el tinte del modo del evento", async () => {
+    seed();
+    const stack = document.createElement("div");
+    document.body.append(stack);
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner: null, stack, fan: null }, claim: () => () => {} }}
+      >
+        <Providers>
+          <HoyScreen />
+        </Providers>
+      </FrameSlotsContext.Provider>,
+    );
+    await within(stack).findByText("Clase de Sistemas", { selector: ".y-scard-title" });
+    const front = stack.querySelector(".y-scard.is-front") as HTMLElement;
+    expect(front).toHaveTextContent("Clase de Sistemas");
+    expect(front.style.getPropertyValue("--tint")).toBe("var(--tint-estudio)");
+    stack.remove();
+  });
+
   it("pendientes: lo importante primero, el tinte del modo y «Para después» aparte", async () => {
     seed();
     renderHoy();

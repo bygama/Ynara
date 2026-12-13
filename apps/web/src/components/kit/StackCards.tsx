@@ -11,6 +11,11 @@ export type StackCard = {
   sub?: string;
   /** Lo que corre al tocar la carta cuando está adelante. */
   onClick?: () => void;
+  /**
+   * Tinte de la carta (uno de los `--tint-*`, con el AA medido con blanco encima:
+   * `"var(--tint-vida)"`). Sin tinte, el del modo activo.
+   */
+  tint?: string;
 };
 
 type Props = {
@@ -69,7 +74,7 @@ export function StackCards({ memoryKey, label, cards, className }: Props) {
             key={card.id}
             type="button"
             className={cn("y-scard", front && "is-front", k === 1 && "is-second")}
-            style={{ "--k": k } as CSSProperties}
+            style={{ "--k": k, ...(card.tint ? { "--tint": card.tint } : null) } as CSSProperties}
             aria-label={front ? undefined : `Traer adelante: ${card.title}`}
             onClick={() => (front ? card.onClick?.() : bringFront(card.id))}
           >
