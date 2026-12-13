@@ -257,10 +257,27 @@ export const todayHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  // GET /v1/reminders — los recordatorios, por `remind_at` ascendente.
-  http.get(apiUrl("/v1/reminders"), () => {
-    const items = [...getReminders()].sort((a, b) => a.remind_at.localeCompare(b.remind_at));
-    return HttpResponse.json({ items, total: items.length });
+  // GET /v1/reminders — los recordatorios, por `remind_at` ascendente, paginados
+  // como el backend: `limit` de 1 a 200 (default 100), `offset` ≥ 0; 422 fuera de
+  // rango. `total` es el conteo completo.
+  http.get(apiUrl("/v1/reminders"), ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    const limit = Number(params.get("limit") ?? 100);
+    const offset = Number(params.get("offset") ?? 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      return errorResponse(
+        { error: "validation", detail: "limit fuera de rango", field: "limit" },
+        422,
+      );
+    }
+    if (!Number.isInteger(offset) || offset < 0) {
+      return errorResponse(
+        { error: "validation", detail: "offset fuera de rango", field: "offset" },
+        422,
+      );
+    }
+    const all = [...getReminders()].sort((a, b) => a.remind_at.localeCompare(b.remind_at));
+    return HttpResponse.json({ items: all.slice(offset, offset + limit), total: all.length });
   }),
 
   // PATCH /v1/reminders/:id — cerrarlo (`done`) o deshacer (`pending`). `sent` es
