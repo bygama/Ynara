@@ -1,6 +1,7 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { TOAST_ACTION_LIFE_MS } from "@/components/kit/ToastStack";
 import { type Call, emptyDb, type FakeDb, fakeApi, Providers } from "./testing";
 
 // Domingo 13 de diciembre de 2026, 10:00. Solo se fija la fecha; los timers son reales.
@@ -28,12 +29,6 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/chat/useStartChat", () => ({ useStartChat: () => vi.fn() }));
 vi.mock("@/features/chat/autoMode", () => ({ useNewChatMode: () => "productividad" }));
-
-// La ventana de deshacer, corta: el test espera a que venza de verdad.
-vi.mock("@/components/kit/ToastStack", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/components/kit/ToastStack")>()),
-  TOAST_ACTION_LIFE_MS: 300,
-}));
 
 const { AgendaScreen } = await import("./AgendaScreen");
 
@@ -192,21 +187,55 @@ describe("Agenda (diseño nuevo)", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 
+  // Espera el vencimiento real del aviso (`TOAST_ACTION_LIFE_MS`, 6 s): el reloj vive
+  // en el kit y es el que dispara `onExpire`.
   it("si nadie deshace, el DELETE sale al vencer el aviso y el evento no vuelve", async () => {
+    // Timers falsos que igual avanzan solos (react-query sigue andando); el vencimiento
+    // del aviso se adelanta a mano, sin esperar los 6 s.
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
     seed();
     search.value = `evento=${CLASE}`;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderAgenda();
     const sheet = await screen.findByRole("dialog", { name: "Clase de Sistemas" });
     await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await act(async () => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS + 100);
+    });
     await waitFor(() =>
       expect(calls).toContainEqual({ method: "DELETE", path: `/v1/events/${CLASE}` }),
     );
     // Pasado el borrado (y su refetch), el evento no vuelve.
-    await new Promise((r) => setTimeout(r, 100));
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
     expect(
       within(screen.getByRole("list", { name: "Lo de hoy" })).queryByText("Clase de Sistemas"),
     ).not.toBeInTheDocument();
+  });
+
+  it("mientras llega la semana nueva, lo que se ve queda marcado como cargando", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderAgenda();
+    await screen.findByText("Clase de Sistemas");
+    let release: () => void = () => {};
+    db.eventsGate = new Promise<void>((r) => {
+      release = r;
+    });
+    await user.click(screen.getByRole("button", { name: "Semana anterior" }));
+    // Se anuncia (`role="status"`).
+    expect(await screen.findByText("Trayendo la semana…")).toHaveAttribute("role", "status");
+    expect(screen.getByRole("group", { name: /Semana del/ })).toHaveAttribute("aria-busy", "true");
+    expect(document.querySelector(".y-agenda-day-body")).toHaveAttribute("aria-busy", "true");
+    // Sin el «Nada agendado» engañoso mientras tanto.
+    expect(screen.queryByText(/Nada agendado/)).not.toBeInTheDocument();
+    db.eventsGate = undefined;
+    act(() => release());
+    await waitFor(() => expect(screen.queryByText("Trayendo la semana…")).not.toBeInTheDocument());
+    expect(screen.getByRole("group", { name: /Semana del/ })).not.toHaveAttribute("aria-busy");
   });
 
   it("?evento=<id> que ya no está: lo avisa y limpia el enlace", async () => {

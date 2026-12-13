@@ -1,7 +1,12 @@
-import { act, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TOAST_ACTION_LIFE_MS, ToastProvider } from "@/components/kit/ToastStack";
+import {
+  TOAST_ACTION_LIFE_MS,
+  TOAST_STACK,
+  ToastProvider,
+  useToast,
+} from "@/components/kit/ToastStack";
 import { useDeferredDelete } from "./useDeferredDelete";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -81,22 +86,58 @@ describe("useDeferredDelete", () => {
     expect(result.current.hidden.has("a")).toBe(false);
   });
 
-  it("comportamiento actual (ver PR del kit: onExpire): con el aviso pausado, el borrado sale igual a su hora", async () => {
+  it("con el puntero encima del aviso, el borrado espera: sale recién cuando el aviso vence", async () => {
     vi.useFakeTimers();
     const remove = vi.fn().mockResolvedValue(undefined);
     const { result } = renderHook(() => useDeferredDelete(remove, texts), { wrapper });
     act(() => result.current.start({ id: "a" }));
     const toast = document.querySelector(".y-toast");
     expect(toast).not.toBeNull();
-    // Puntero encima: el aviso pausa su filete de tiempo…
+    // Puntero encima: el aviso pausa su reloj (`onExpire` del kit) y el borrado con él.
     act(() => {
-      toast?.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true }));
-      toast?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      if (toast) fireEvent.pointerEnter(toast);
     });
-    // …pero el timer del borrado no: al vencer, el DELETE sale y el aviso se va.
+    await act(async () => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS * 2);
+    });
+    expect(remove).not.toHaveBeenCalled();
+    // Sale el puntero: el reloj sigue desde donde quedó y, al vencer, sale el DELETE.
+    act(() => {
+      if (toast) fireEvent.pointerLeave(toast);
+    });
     await act(async () => {
       vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS);
     });
+    expect(remove).toHaveBeenCalledWith({ id: "a" });
+  });
+
+  it("sin ToastProvider avisa en desarrollo (sin datos del ítem); con él, no", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const bare = renderHook(() => useDeferredDelete(remove, texts));
+    act(() => bare.result.current.start({ id: "secreto" }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain("secreto");
+    bare.unmount();
+    warn.mockClear();
+    const { result } = renderHook(() => useDeferredDelete(remove, texts), { wrapper });
+    act(() => result.current.start({ id: "a" }));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("si un aviso nuevo saca al de deshacer de la pila, el borrado sale", () => {
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(
+      () => ({ del: useDeferredDelete(remove, texts), toast: useToast() }),
+      { wrapper },
+    );
+    act(() => result.current.del.start({ id: "a" }));
+    // Uno por vez (como llegan de verdad): el que queda cuarto en la pila sale.
+    for (let i = 0; i < TOAST_STACK; i++) {
+      act(() => {
+        result.current.toast(`Otro ${i}`);
+      });
+    }
     expect(remove).toHaveBeenCalledWith({ id: "a" });
   });
 });
