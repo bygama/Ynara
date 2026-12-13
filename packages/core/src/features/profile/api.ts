@@ -8,6 +8,8 @@ import {
   AccountExportSchema,
   type DeleteChallengeOut,
   DeleteChallengeOutSchema,
+  type PreferencesPatch,
+  PreferencesPatchSchema,
   type UserOut,
   UserOutSchema,
   type UserUpdate,
@@ -59,6 +61,35 @@ export function useUpdateMe() {
     // acordarse (pit-of-failure que marcó la auditoría). Un caller puede sumar su
     // propio `onSuccess` en `.mutate()`; react-query corre ambos.
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.profile.me() });
+    },
+  });
+}
+
+/**
+ * Cambia ajustes de «Vos» (`PATCH /v1/users/me` con `preferences`). El servidor
+ * los MERGEA sobre lo guardado: cambia solo lo que viene (`a11y` campo por campo)
+ * y `null` es «no tocar». Valida antes de salir (sin claves de más; `voice_speed`
+ * de 0.8 a 1.3).
+ */
+export async function updatePreferences(patch: PreferencesPatch): Promise<UserOut> {
+  const raw = await api.patch<unknown>("/v1/users/me", {
+    preferences: PreferencesPatchSchema.parse(patch),
+  });
+  return UserOutSchema.parse(raw);
+}
+
+/**
+ * Los ajustes que viajan con la cuenta (tema, letra, contraste, movimiento, manos
+ * libres, leer respuestas, velocidad de la voz, pausar la memoria). Deja el
+ * `UserOut` nuevo en `me` en el acto y además lo invalida.
+ */
+export function useUpdatePreferences() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updatePreferences,
+    onSuccess: (user) => {
+      queryClient.setQueryData(qk.profile.me(), user);
       queryClient.invalidateQueries({ queryKey: qk.profile.me() });
     },
   });
