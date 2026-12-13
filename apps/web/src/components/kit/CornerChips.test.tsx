@@ -34,6 +34,27 @@ describe("CornerChips", () => {
     expect(screen.getByRole("button", { name: "Sin estado" })).not.toHaveAttribute("aria-pressed");
   });
 
+  it("el subtítulo describe al chip sin cambiarle el nombre", () => {
+    render(
+      <CornerChips
+        title="Sugerencias"
+        chips={[
+          { id: "a", label: "Ordenar la semana", sub: "Tenés 3 cosas sin hora", onClick: vi.fn() },
+          { id: "b", label: "Hablar", primary: true, sub: "Por voz", onClick: vi.fn() },
+          { id: "c", label: "Buscar", onClick: vi.fn() },
+        ]}
+      />,
+    );
+    const chip = screen.getByRole("button", { name: "Ordenar la semana" });
+    expect(chip).toHaveAccessibleDescription("Tenés 3 cosas sin hora");
+    expect(chip).toHaveClass("has-sub");
+    expect(chip.querySelector(".y-cchip-sub")).toHaveTextContent("Tenés 3 cosas sin hora");
+    expect(screen.getByRole("button", { name: "Hablar" })).toHaveAccessibleDescription("Por voz");
+    const plain = screen.getByRole("button", { name: "Buscar" });
+    expect(plain).not.toHaveAttribute("aria-describedby");
+    expect(plain).not.toHaveClass("has-sub");
+  });
+
   it("tocar un chip corre su acción", async () => {
     const onClick = vi.fn();
     render(<CornerChips title="Atajos" chips={[{ id: "a", label: "Buscar", onClick }]} />);
