@@ -273,6 +273,7 @@ async def route(
     config: LlmRuntimeConfig | None = None,
     tz: str = APP_TIMEZONE,
     events: TurnEvents | None = None,
+    memory_paused: bool = False,
 ) -> ChatResponse:
     """Punto de entrada unico al LLM: ensambla contexto + tool loop y responde.
 
@@ -296,6 +297,8 @@ async def route(
             loop va por ``stream`` y emite texto, razonamiento y ``step`` a medida que
             pasan; un turno degradado emite su fallback como un tramo mas. ``None``
             (``/v1/chat``): sin eventos, como siempre.
+        memory_paused: La persona pauso la memoria (B9): las tools ``memory.add`` y
+            ``memory.update`` responden «en pausa». La lectura de memoria sigue igual.
 
     Returns:
         ``ChatResponse`` con:
@@ -337,6 +340,7 @@ async def route(
         reranker=reranker,
         mode_cfg=mode_cfg,
         tz=tz,
+        memory_paused=memory_paused,
     )
     # Preambulo de fecha/hora actual (timezone-aware, huso de la app). Cierra el gap
     # E2E: sin esto el modelo NO podia resolver fechas relativas ("mañana", "el lunes")

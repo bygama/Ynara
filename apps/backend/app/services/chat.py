@@ -380,6 +380,7 @@ class ChatService:
         events: TurnEvents | None = None,
         carry_from: ChatSession | None = None,
         auto_routed: bool = False,
+        memory_paused: bool = False,
     ) -> ChatResponse:
         """Ejecuta el trabajo transaccional de un turno y devuelve el ``ChatResponse`` crudo.
 
@@ -416,6 +417,10 @@ class ChatService:
         ``auto_routed`` llega al router (``ChatRequest.auto_routed``): el turno vino de
         «Automático» con el clasificador y sin retención por crisis, y elige qué dicen los
         modos sin agenda ante un pedido de agendar (ADR-038 D3).
+
+        ``memory_paused`` (B9) lo resuelve el endpoint desde ``preferences.memory_paused``:
+        con la memoria en pausa el turno se responde y se guarda igual, pero no se encola
+        su consolidación y ``memory.add`` / ``memory.update`` responden «en pausa».
 
         Returns:
             El ``ChatResponse`` crudo del router. NO arma ``ChatHttpResponse`` ni SSE.
@@ -488,6 +493,7 @@ class ChatService:
             history=history,
             tz=tz,
             events=events,
+            memory_paused=memory_paused,
         )
         # Si el modelo imitó la línea del registro de su historial, no se muestra ni se guarda.
         # El tool loop ya la saca de cada llamada; esto es el respaldo.
@@ -546,7 +552,8 @@ class ChatService:
         # tool-loop de producción usa el registry real vía ``build_chat_tool_registry``)
         # y se commitearon atómicas con el turno arriba. Seguir encolando la pasada async
         # dispararía al agente DOS veces por turno. La consolidación de memoria SÍ sigue async.
-        await self._enqueue_consolidation(chat_session, body=body, resp=resp, turn_seq=turn_seq)
+        if not memory_paused:
+            await self._enqueue_consolidation(chat_session, body=body, resp=resp, turn_seq=turn_seq)
 
         # Traza del turno (ids y números, regla #4a): una línea de log, ya commiteado.
         log_turn_trace(

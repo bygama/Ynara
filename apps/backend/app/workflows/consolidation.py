@@ -66,6 +66,7 @@ from app.memory.config import MemoryConfigError, RetentionConfig, load_retention
 from app.memory.episodic import EpisodicMemoryStore  # noqa: F401 -- target de patch en tests
 from app.memory.procedural import ProceduralMemoryStore
 from app.memory.semantic import SemanticMemoryStore
+from app.services.preferences import paused_users
 from app.services.usage import usage_day
 from app.workers.celery_app import celery_app
 from app.workflows._consolidation_helpers import (
@@ -349,6 +350,18 @@ def consolidate_turn(
 # ===========================================================================
 
 
+async def _session_consolidation_paused(session: AsyncSession, user_id: UUID) -> bool:
+    """``True`` si la persona tiene la memoria en pausa o si no se pudo leer (fail-closed).
+
+    Se loguea solo el tipo del error (regla #4).
+    """
+    try:
+        return user_id in await paused_users(session, [user_id])
+    except Exception as exc:
+        logger.warning("consolidate_session: no se pudo leer la pausa: %s", type(exc).__name__)
+        return True
+
+
 async def _async_consolidate_session(
     *,
     user_id: str,
@@ -382,6 +395,15 @@ async def _async_consolidate_session(
         effective_reranker = reranker or _owned(owned, _build_reranker())
 
         async def _run(db_session: AsyncSession) -> int:
+            # Defensa (B9): la pausa pudo prenderse entre el cierre y la ejecución. Con la
+            # memoria en pausa, o si no se puede leer, no se consolida.
+            if await _session_consolidation_paused(db_session, uid):
+                logger.info(
+                    "consolidate_session skipped: memoria en pausa user=%s session=%s",
+                    uid,
+                    source_session_id,
+                )
+                return 0
             return await _consolidate_session_in_db(
                 session=db_session,
                 user_id=uid,
