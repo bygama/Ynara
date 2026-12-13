@@ -1,0 +1,545 @@
+/* ============================================================
+ * Chat del diseño nuevo (`FEATURES.newDesign`, PR 5). Porta lo del Chat de
+ * `docs/prototypes/demo/css/chat-voz.css`: la columna ancha, el compositor que
+ * flota sobre el pie del hilo con el velo debajo, el inicio sobre el territorio
+ * con las sugerencias por modo, «Tenía a mano N recuerdos» y el historial.
+ *
+ * Convención (kit.css): todo en `@layer components`, prefijo `y-chat-`, sin
+ * gradientes propios (el velo es `.y-fade-floor` del kit) y los cortes de
+ * `BREAKPOINTS`. Las piezas de siempre que se reusan (el hilo, las respuestas)
+ * siguen con sus utilities.
+ * ============================================================ */
+
+@layer components {
+  /* ───────── Estructura ───────── */
+  /* Llena el panel: el hilo scrollea adentro y el compositor flota abajo. Nada
+     del chat puede ensanchar la página (auditoría M2): todo con `minmax(0, 1fr)`
+     y sin scroll horizontal. */
+  .y-chat {
+    --composer-h: 76px;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow-x: clip;
+  }
+  .y-chat-head {
+    width: min(var(--col-chat), 100% - 2 * var(--s3));
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    min-height: 48px;
+    padding-top: var(--s2);
+  }
+  .y-chat-title {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+    font-size: var(--fs-body);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--ink-soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* El cuerpo: el hilo y el compositor en la misma celda; el compositor abajo. */
+  .y-chat-body {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+    min-width: 0;
+    overflow-x: clip;
+  }
+  .y-chat-body > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  /* El velo bajo el compositor (DESIGN.md §4.6): alto del compositor + s5. */
+  .y-chat-body > .y-fade-floor {
+    --floor-h: calc(var(--composer-h) + var(--s5));
+    z-index: 1;
+  }
+  /* El envoltorio no toma clics (lo de atrás se sigue tocando en el velo): solo
+     el compositor. */
+  .y-chat-dock {
+    align-self: end;
+    position: relative;
+    z-index: 2;
+    width: min(var(--col-chat), 100% - 2 * var(--s3));
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s1);
+    padding-top: var(--s2);
+    pointer-events: none;
+  }
+  .y-chat-dock > * {
+    pointer-events: auto;
+  }
+  @media (min-width: 56.25rem) {
+    .y-chat-dock {
+      padding-bottom: var(--s4);
+    }
+  }
+  /* El inicio (sin conversación todavía) scrollea solo, con aire para el compositor. */
+  .y-chat-scroll {
+    overflow-y: auto;
+    overflow-x: clip;
+    overscroll-behavior: contain;
+    padding-bottom: calc(var(--composer-h) + var(--s4));
+    display: flex;
+    flex-direction: column;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ink-faint) transparent;
+  }
+
+  /* ───────── Compositor ───────── */
+  .y-chat-composer {
+    position: relative;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    min-height: var(--dock-h);
+    padding: 5px 6px 5px 8px;
+    background: var(--surface);
+    border-radius: 26px;
+    box-shadow: var(--elev-2);
+    transition: box-shadow var(--d-fast) var(--ease-out);
+  }
+  .y-chat-composer:focus-within {
+    box-shadow: var(--elev-focus);
+  }
+  .y-chat-composer textarea {
+    flex: 1;
+    min-width: 0;
+    resize: none;
+    background: none;
+    border: 0;
+    padding: 8px 0 8px 4px;
+    max-height: 180px;
+    line-height: 1.5;
+    color: var(--ink);
+    overflow-y: hidden;
+  }
+  .y-chat-composer textarea.is-tall {
+    overflow-y: auto;
+  }
+  .y-chat-composer textarea::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .y-chat-composer textarea[aria-disabled="true"] {
+    opacity: 0.6;
+  }
+  /* El tinte del modo da el color de la charla: el envío (DESIGN.md §2.5). */
+  .y-chat-composer .y-send:not(:disabled) {
+    background: var(--tint);
+    color: var(--on-brand);
+  }
+  .y-chat-composer .y-send:disabled {
+    background: var(--soft);
+    color: var(--ink-soft);
+    cursor: not-allowed;
+  }
+  .y-chat-composer .y-send.is-stop {
+    background: var(--ink-deep);
+    color: var(--bg);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-chat-composer .y-send:not(:disabled, .is-stop):hover {
+      background: color-mix(in srgb, var(--tint) 82%, var(--c-profundo));
+    }
+  }
+  /* El modo fijo de una conversación (sin «Auto» no se cambia a mitad de charla). */
+  .y-chat-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    flex: none;
+    padding: 0 var(--s2);
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-chat-mode-name {
+    max-width: 9em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 40rem) {
+    .y-chat-mode-name {
+      max-width: 5em;
+    }
+  }
+  .y-chat-count {
+    flex: none;
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+  }
+  .y-chat-count.is-over {
+    color: var(--error);
+  }
+  /* La cita que sale con el próximo mensaje, arriba del compositor. */
+  .y-chat-quote {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    max-width: 100%;
+    min-width: 0;
+    padding-left: var(--s3);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    box-shadow: var(--elev-1);
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-chat-quote > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Un aviso breve debajo (sin conexión, copiado): solo cuando hay algo que decir. */
+  .y-chat-note {
+    text-align: center;
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+
+  /* ───────── Inicio ───────── */
+  .y-chat-start {
+    width: min(var(--col-chat), 100% - 2 * var(--s3));
+    margin: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s5);
+    padding-block: var(--s4);
+  }
+  /* El titular sobre el territorio: las ondas van del lado opuesto al texto y se
+     desvanecen en sus bordes (DESIGN.md §9.4); en angosto no hay lugar sin texto,
+     así que no van. */
+  .y-chat-hero {
+    position: relative;
+    isolation: isolate;
+    padding-block: var(--s5) var(--s3);
+  }
+  .y-chat-hero > .y-waves {
+    display: none;
+    inset: calc(-1 * var(--s4)) 0 calc(-1 * var(--s3)) 52%;
+    z-index: -1;
+    opacity: 0.75;
+  }
+  @media (min-width: 56.25rem) {
+    .y-chat-hero > .y-waves {
+      display: block;
+    }
+  }
+  .y-chat-hero > .y-title {
+    position: relative;
+    max-width: 14ch;
+  }
+  /* Sugerencias por modo: filas con su modo; en móvil cuatro, en el marco seis en
+     dos columnas. */
+  .y-chat-prompts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .y-chat-prompts > li {
+    min-width: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .y-chat-prompts > li:nth-child(n + 5) {
+    display: none;
+  }
+  .y-chat-prompts > li:nth-child(4) {
+    border-bottom: 0;
+  }
+  .y-chat-prompt {
+    --press-scale: 0.985;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    column-gap: var(--s2);
+    row-gap: 2px;
+    align-items: center;
+    width: 100%;
+    min-height: 56px;
+    padding: 10px 0;
+    text-align: left;
+    color: var(--ink-deep);
+    transition:
+      scale var(--d-snappy) var(--spring-snappy),
+      color var(--d-fast) var(--ease-out);
+  }
+  .y-chat-prompt:active:not(:disabled) {
+    scale: var(--press-scale);
+  }
+  .y-chat-prompt:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .y-chat-prompt > small {
+    grid-column: 1;
+    grid-row: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-chat-prompt > .y-chat-prompt-text {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+  }
+  .y-chat-prompt > .y-chat-arrow {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    color: var(--ink-soft);
+    opacity: 0;
+    transform: translateX(-4px);
+    transition:
+      opacity var(--d-fast) var(--ease-out),
+      transform var(--d-fast) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-chat-prompt:hover:not(:disabled) {
+      color: var(--accent-text);
+    }
+    .y-chat-prompt:hover:not(:disabled) > .y-chat-arrow {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .y-chat-prompt:focus-visible > .y-chat-arrow {
+    opacity: 1;
+    transform: none;
+  }
+  @media (min-width: 56.25rem) {
+    .y-chat-prompts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--s5);
+    }
+    .y-chat-prompts > li:nth-child(n + 5) {
+      display: block;
+    }
+    .y-chat-prompts > li:nth-child(4) {
+      border-bottom: 1px solid var(--rule);
+    }
+    .y-chat-prompts > li:nth-last-child(-n + 2) {
+      border-bottom: 0;
+    }
+  }
+  /* Con la columna derecha, las recientes ya están en la pila: no se repiten acá. */
+  @media (min-width: 82.5rem) {
+    .y-chat-recents {
+      display: none;
+    }
+  }
+  .y-chat-row-arrow {
+    flex: none;
+    color: var(--ink-soft);
+  }
+
+  /* ───────── «Tenía a mano N recuerdos» ───────── */
+  /* Plegado por defecto: una línea que dice que hubo memoria; se abre para ver
+     cuáles (cada recuerdo se pide recién ahí). */
+  .y-chat-why {
+    display: grid;
+    justify-items: start;
+    margin-top: var(--s2);
+  }
+  .y-chat-why-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    transition: color var(--d-fast) var(--ease-out);
+  }
+  .y-chat-why-btn::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+  .y-chat-why-btn > .y-dot {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--mode-vis);
+    transition: background-color var(--d-fast) var(--ease-out);
+  }
+  .y-chat-why-btn[aria-expanded="true"] > .y-dot {
+    background: var(--mode-vis);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-chat-why-btn:hover {
+      color: var(--ink-deep);
+    }
+  }
+  .y-chat-why-list {
+    width: 100%;
+    margin: var(--s1) 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--rule);
+  }
+  .y-chat-why-list > li {
+    border-bottom: 1px solid var(--rule);
+  }
+  .y-chat-why-list > li:last-child {
+    border-bottom: 0;
+  }
+  .y-chat-why-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--s2);
+    row-gap: 2px;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 0;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .y-chat-why-text {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .y-chat-why-meta {
+    grid-column: 1;
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-chat-why-row > .y-chat-row-arrow {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .y-chat-why-row.is-gone,
+  .y-chat-why-row.is-wait {
+    color: var(--ink-soft);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    a.y-chat-why-row:hover .y-chat-why-text {
+      color: var(--accent-text);
+    }
+  }
+  @media (max-width: 40rem) {
+    .y-chat-why-btn {
+      min-height: 44px;
+    }
+  }
+
+  /* ───────── Tarjetas de acción ───────── */
+  /* Una por acción: el ícono en el relleno de marca, lo que hizo y «Deshacer».
+     Deshecha, el texto se tacha y pasa a tinta suave (sin bajar la opacidad: el
+     botón tiene que seguir con AA). */
+  .y-chat-acts {
+    display: grid;
+    gap: var(--s2);
+    margin: var(--s3) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .y-chat-act {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px 14px;
+    background: var(--surface);
+    border-radius: var(--r);
+    box-shadow: var(--elev-1);
+  }
+  .y-chat-act-ico {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+  }
+  .y-chat-act.is-failed .y-chat-act-ico {
+    background: var(--soft);
+    color: var(--error);
+  }
+  .y-chat-act-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--ink-deep);
+    text-decoration-line: none;
+    text-decoration-thickness: 1.5px;
+    transition: color var(--d-fast) var(--ease-out);
+  }
+  .y-chat-act.is-undone .y-chat-act-text {
+    color: var(--ink-soft);
+    text-decoration-line: line-through;
+  }
+  .y-chat-act.is-failed .y-chat-act-text {
+    color: var(--error);
+  }
+  .y-chat-act-btns {
+    display: inline-flex;
+    flex: none;
+  }
+  @media (max-width: 40rem) {
+    .y-chat-act {
+      flex-wrap: wrap;
+    }
+    .y-chat-act-btns {
+      width: 100%;
+      justify-content: flex-end;
+      margin-top: calc(-1 * var(--s1));
+    }
+  }
+
+  /* ───────── Historial ───────── */
+  .y-chat-history .y-section + .y-section {
+    margin-top: var(--s4);
+  }
+  .y-chat-history-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    border-bottom: 1px solid var(--rule);
+  }
+  .y-rows > .y-chat-history-row:last-child {
+    border-bottom: 0;
+  }
+  .y-chat-history-row > .y-row {
+    flex: 1;
+    min-width: 0;
+    border-bottom: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .y-chat-history-row .y-row-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-deep);
+  }
+}
