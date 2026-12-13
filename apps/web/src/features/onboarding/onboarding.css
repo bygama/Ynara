@@ -38,6 +38,9 @@
   .y-onb-foot {
     width: 100%;
   }
+  .y-onb-foot > .y-onb-veil {
+    display: none;
+  }
 
   /* El titular del póster de la guía: claro en Marfil, nocturno en Noche. Los
      dos están en el DOM y el tema elige (sin esperar a hidratar). */
@@ -61,6 +64,42 @@
   }
   .y-onb-actions > :last-child {
     margin-left: auto;
+  }
+
+  /* Celular: la acción principal queda a mano. Si el paso es más largo que la pantalla
+     (el alta con el formulario y Google), el pie se pega abajo y el resto scrollea por
+     detrás; si entra entero, no cambia nada. Fondo del lienzo a medias para leer el texto
+     que pasa por debajo, y el espacio de seguridad del dispositivo. */
+  @media (max-width: 56.24rem) {
+    /* `overflow-x: hidden` del póster lo vuelve un contenedor de scroll y el pie pegado
+       se pegaría a él (que no scrollea). `clip` recorta igual sin serlo. */
+    .y-poster.y-onb-poster {
+      overflow-x: clip;
+    }
+    .y-onb-foot {
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      margin-inline: calc(var(--s4) * -1);
+      isolation: isolate;
+      padding: var(--s4) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+      width: auto;
+    }
+    /* El velo del kit (`.y-fade-floor`): cubre el pie y sube un poco más, para que el
+       último campo se desvanezca en vez de cortarse contra la acción. */
+    .y-onb-foot > .y-onb-veil {
+      --floor-h: calc(100% + var(--s6));
+      --floor-bg: var(--bg);
+      display: block;
+      z-index: -1;
+    }
+    .y-onb-actions {
+      margin-top: 0;
+    }
+    /* Un campo enfocado no queda detrás del pie. */
+    html:has(.y-onb-poster) {
+      scroll-padding-bottom: 112px;
+    }
   }
 
   /* El cierre: el isotipo arriba y la frase grande. */

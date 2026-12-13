@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
-import { ONBOARDING_STEPS, type OnboardingStep, STEP_INDEX } from "../constants";
+import { env } from "@/lib/env";
+import { CALENDAR_PATH, ONBOARDING_STEPS, type OnboardingStep, STEP_INDEX } from "../constants";
 import { useOnboardingStore } from "../store";
 
 /**
@@ -28,8 +29,14 @@ export function useOnboardingNav(currentFromUrl: OnboardingStep) {
     const nextSlug = ONBOARDING_STEPS[index + 1];
     if (!nextSlug) return;
     setStep(nextSlug);
+    // Después de crear la cuenta, «Traé tu calendario» (ADR-041): el paso mismo se salta si
+    // la integración no está disponible.
+    if (currentFromUrl === "auth" && env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) {
+      router.push(CALENDAR_PATH);
+      return;
+    }
     router.push(`/onboarding/${nextSlug}`);
-  }, [index, isLast, router, setStep]);
+  }, [currentFromUrl, index, isLast, router, setStep]);
 
   const back = useCallback(() => {
     if (isFirst) return;

@@ -7,7 +7,8 @@ import { LivingField } from "@/components/ui/LivingField";
 import { useCelebrationStore } from "@/features/onboarding/celebration";
 import { OnboardingHeader } from "@/features/onboarding/components/OnboardingHeader";
 import { PosterFrame } from "@/features/onboarding/components/PosterFrame";
-import { ONBOARDING_STEPS, STEP_INDEX } from "@/features/onboarding/constants";
+import { CALENDAR_PATH, ONBOARDING_STEPS, STEP_INDEX } from "@/features/onboarding/constants";
+import { useCalendarOffered } from "@/features/onboarding/hooks/useCalendarOffered";
 import { useOnboardingStore } from "@/features/onboarding/store";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
@@ -93,29 +94,36 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
  * el step.
  */
 function OnboardingHeaderWithProgress() {
+  const { index, total } = useStepProgress(usePathname());
+  return <OnboardingHeader total={total} current={index} />;
+}
+
+/**
+ * En qué paso va la persona y cuántos hay. «Traé tu calendario» (ADR-041) es un paso más,
+ * entre `auth` y `nombre`, solo cuando se ofrece: el contador cuenta con y sin él.
+ */
+function useStepProgress(pathname: string): { index: number; total: number } {
   const current = useOnboardingStore((s) => s.currentStep);
   const celebrating = useCelebrationStore((s) => s.celebrating);
+  const { offered } = useCalendarOffered();
+  const total = ONBOARDING_STEPS.length + (offered ? 1 : 0);
   // El cierre resetea el draft (vuelve a `auth`) antes del outro: durante la
   // celebración el progreso queda en el último paso.
-  const index = celebrating ? ONBOARDING_STEPS.length - 1 : (STEP_INDEX[current] ?? 0);
-
-  return <OnboardingHeader total={ONBOARDING_STEPS.length} current={index} />;
+  if (celebrating) return { index: total - 1, total };
+  const base = STEP_INDEX[current] ?? 0;
+  if (pathname === CALENDAR_PATH) return { index: 1, total };
+  return { index: offered && base >= 1 ? base + 1 : base, total };
 }
 
 /** Pasos cortos: entran enteros en la pantalla y las ondas no pasan por debajo. */
-const SHORT_PATHS = new Set(["/onboarding/nombre"]);
+const SHORT_PATHS = new Set(["/onboarding/nombre", CALENDAR_PATH]);
 
 /** El póster del diseño nuevo, con el paso actual (mismo cálculo que el header). */
 function OnboardingPoster({ pathname, children }: { pathname: string; children: ReactNode }) {
-  const current = useOnboardingStore((s) => s.currentStep);
+  const { index, total } = useStepProgress(pathname);
   const celebrating = useCelebrationStore((s) => s.celebrating);
-  const index = celebrating ? ONBOARDING_STEPS.length - 1 : (STEP_INDEX[current] ?? 0);
   return (
-    <PosterFrame
-      current={index}
-      total={ONBOARDING_STEPS.length}
-      short={celebrating || SHORT_PATHS.has(pathname)}
-    >
+    <PosterFrame current={index} total={total} short={celebrating || SHORT_PATHS.has(pathname)}>
       {children}
     </PosterFrame>
   );

@@ -14,6 +14,7 @@ import { HttpResponse, http } from "msw";
 import { agendaHandlers } from "@/features/agenda/mocks";
 import { cannedActions, cannedReply, isAgentMode } from "@/features/chat/constants";
 import { voiceHandlers } from "@/features/chat/voiceMocks";
+import { integrationsHandlers } from "@/features/integrations/mocks";
 import { memoryHandlers, sampleMemoryRefs } from "@/features/memory/mocks";
 import { getCurrentUser, profileHandlers } from "@/features/profile/mocks";
 import { todayHandlers } from "@/features/today/mocks";
@@ -357,4 +358,5 @@ export const handlers = [
 
   // Agenda (eventos día/semana) — Fase F. PROVISIONAL: sin backend todavía.
   ...agendaHandlers,
+  ...integrationsHandlers,
 ];

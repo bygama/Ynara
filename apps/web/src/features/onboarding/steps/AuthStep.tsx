@@ -23,6 +23,7 @@ import type { z } from "zod";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
+import { rememberGoogleLoginHint } from "@/features/integrations/useGoogleCalendarConnect";
 // Importar desde `@/lib/api` corre el side-effect que configura el cliente HTTP
 // de core (base URL + token provider) antes de la primera llamada signUp/logIn.
 import { ApiError } from "@/lib/api";
@@ -313,19 +314,21 @@ function SignupForm({
           />
         ) : null}
       </form>
-      {showInvite ? null : (
-        <div>
-          <Button variant="subtle" onClick={() => setShowInvite(true)} className="text-body-sm">
-            Tengo un código de invitación
-          </Button>
-        </div>
-      )}
-
       <GoogleSignIn mode="signup" onLinked={onLinked} />
 
-      {/* Cambio signup ↔ login, alineado a la izquierda (mismo eje que el form). */}
-      <div className="flex flex-col gap-3 pt-2">
+      {/* Cambio signup ↔ login, alineado a la izquierda (mismo eje que el form). El código
+          de invitación va al final y chico: el campo se abre solo si el backend lo exige. */}
+      <div className="flex flex-col items-start gap-1 pt-2">
         <AuthModeSwitchLink mode="signup" onChange={onSwitch} />
+        {showInvite ? null : (
+          <Button
+            variant="subtle"
+            onClick={() => setShowInvite(true)}
+            className="text-body-sm text-[var(--color-ink-soft)]"
+          >
+            Tengo un código de invitación
+          </Button>
+        )}
       </div>
     </StepShell>
   );
@@ -468,6 +471,8 @@ function useCompleteLogin(): (session: LoginResult) => void {
         router.replace("/hoy");
         return;
       }
+      // A quien entró con Google, el popup del calendario le sugiere esa misma cuenta.
+      rememberGoogleLoginHint(session.user.has_google ? session.user.email : null);
       // Login cruza el borde de identidad: limpiamos los caches por usuario para no
       // mostrar datos de otra sesión.
       setAuth({
@@ -613,6 +618,7 @@ function invalidateUserScopedQueries(queryClient: QueryClient): void {
   queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
   queryClient.invalidateQueries({ queryKey: qk.memory.all() });
   queryClient.invalidateQueries({ queryKey: qk.sessions.all() });
+  queryClient.invalidateQueries({ queryKey: qk.integrations.googleCalendar() });
 }
 
 /**

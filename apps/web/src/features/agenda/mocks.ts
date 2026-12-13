@@ -111,12 +111,89 @@ export function buildEvents(now: Date): AgendaEvent[] {
   ];
 }
 
-let store: AgendaEvent[] | null = null;
+/** Un evento del store: el contrato suma `source` (ADR-041); `google` es de solo lectura. */
+type StoredEvent = AgendaEvent & { source?: "ynara" | "google" };
+
+let store: StoredEvent[] | null = null;
 
 /** Store mutable cacheado: seedea una sola vez y persiste mutaciones en la sesión. */
-function getStore(): AgendaEvent[] {
+function getStore(): StoredEvent[] {
   if (!store) store = buildEvents(new Date());
   return store;
+}
+
+/** Ids de los eventos importados de Google (ADR-041): estables para que desconectar los saque. */
+const GOOGLE_IDS = [
+  "0193d002-0000-4000-8000-000000000001",
+  "0193d002-0000-4000-8000-000000000002",
+  "0193d002-0000-4000-8000-000000000003",
+] as const;
+
+/** Trae unos eventos «de Google» a la agenda del mock (conectar o actualizar). Idempotente. */
+export function importGoogleEventsMock(now: Date = new Date()): number {
+  const list = getStore();
+  const day = (offset: number, hour: number, minute: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + offset);
+    d.setHours(hour, minute, 0, 0);
+    return d.toISOString();
+  };
+  const imported: StoredEvent[] = [
+    {
+      id: GOOGLE_IDS[0],
+      title: "Dentista",
+      start_at: day(0, 17, 30),
+      duration_min: 45,
+      mode: null,
+      status: "confirmed",
+      location: null,
+      source: "google",
+    },
+    {
+      id: GOOGLE_IDS[1],
+      title: "Cena con Mica",
+      start_at: day(1, 21, 0),
+      duration_min: 120,
+      mode: null,
+      status: "confirmed",
+      location: null,
+      source: "google",
+    },
+    {
+      id: GOOGLE_IDS[2],
+      title: "Retiro de pasaje",
+      start_at: day(2, 11, 0),
+      duration_min: 30,
+      mode: null,
+      status: "confirmed",
+      location: null,
+      source: "google",
+    },
+  ];
+  for (const event of imported) {
+    if (!list.some((e) => e.id === event.id)) list.push(event);
+  }
+  return imported.length;
+}
+
+/** Saca los eventos importados (desconectar). */
+export function removeGoogleEventsMock(): void {
+  const list = getStore();
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i]?.source === "google") list.splice(i, 1);
+  }
+}
+
+function readOnlyResponse() {
+  return HttpResponse.json(
+    {
+      detail: {
+        code: "event_read_only",
+        message: "Este evento viene de Google Calendar y es de solo lectura.",
+      },
+    },
+    { status: 409 },
+  );
 }
 
 /** Vuelve los eventos al estado inicial (tests que no dependen del orden). */
@@ -165,7 +242,7 @@ export const agendaHandlers = [
     const json = await request.json().catch(() => null);
     const parsed = EventCreateSchema.safeParse(json);
     if (!parsed.success) return validationError(parsed.error.issues);
-    const created: AgendaEvent = {
+    const created: StoredEvent = {
       id: crypto.randomUUID(),
       title: parsed.data.title,
       start_at: parsed.data.start_at,
@@ -187,6 +264,7 @@ export const agendaHandlers = [
     if (!event) {
       return errorResponse({ error: "not_found", detail: "evento inexistente" }, 404);
     }
+    if (event.source === "google") return readOnlyResponse();
     Object.assign(event, parsed.data);
     return HttpResponse.json(event);
   }),
@@ -198,6 +276,7 @@ export const agendaHandlers = [
     if (idx === -1) {
       return errorResponse({ error: "not_found", detail: "evento inexistente" }, 404);
     }
+    if (list[idx]?.source === "google") return readOnlyResponse();
     list.splice(idx, 1);
     return new HttpResponse(null, { status: 204 });
   }),

@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { type OnboardingStep, STEP_INDEX } from "@/features/onboarding/constants";
+import { CALENDAR_STEP, STEP_INDEX, type WebOnboardingStep } from "@/features/onboarding/constants";
 import { A11yStep } from "@/features/onboarding/steps/A11yStep";
 import { AuthStep } from "@/features/onboarding/steps/AuthStep";
+import { CalendarStep } from "@/features/onboarding/steps/CalendarStep";
 import { ModesStep } from "@/features/onboarding/steps/ModesStep";
 import { MoodStep } from "@/features/onboarding/steps/MoodStep";
 import { NameStep } from "@/features/onboarding/steps/NameStep";
@@ -12,7 +13,7 @@ import { SobreVosStep } from "@/features/onboarding/steps/SobreVosStep";
 import { useOnboardingStore } from "@/features/onboarding/store";
 
 type Props = {
-  step: OnboardingStep;
+  step: WebOnboardingStep;
 };
 
 /**
@@ -34,7 +35,7 @@ type Props = {
  */
 export function StepRouter({ step }: Props) {
   const router = useRouter();
-  const lastProcessedStep = useRef<OnboardingStep | null>(null);
+  const lastProcessedStep = useRef<WebOnboardingStep | null>(null);
 
   // El effect reacciona al slug de la URL (`step`, un route segment), no a un
   // evento de UI: el disparador es la navegación de ruta, no hay handler donde
@@ -42,6 +43,9 @@ export function StepRouter({ step }: Props) {
   useEffect(() => {
     if (lastProcessedStep.current === step) return;
     lastProcessedStep.current = step;
+
+    // «Traé tu calendario» no vive en el store: se guarda sola con el token del draft.
+    if (step === CALENDAR_STEP) return;
 
     const storeStep = useOnboardingStore.getState().currentStep;
     // react-doctor-disable-next-line react-doctor/no-event-handler
@@ -62,6 +66,8 @@ export function StepRouter({ step }: Props) {
   switch (step) {
     case "auth":
       return <AuthStep />;
+    case CALENDAR_STEP:
+      return <CalendarStep />;
     case "nombre":
       return <NameStep />;
     case "dia":
