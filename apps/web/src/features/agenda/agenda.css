@@ -1,0 +1,521 @@
+/* Agenda del diseño nuevo (demo `css/hoy-agenda.css`). También el hilo, que usa Hoy.
+   Prefijo `y-agenda-`, todo en `@layer components`, sin gradientes propios: colores
+   planos y los tokens de globals.css. Movimiento solo con los pares de tokens
+   (resorte + duración); con menos movimiento, nada se desliza (abajo de todo). */
+
+@keyframes y-agenda-teje {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes y-agenda-nace {
+  from {
+    transform: scale(0.5);
+  }
+}
+@keyframes y-agenda-der {
+  from {
+    transform: translateX(20px);
+  }
+}
+@keyframes y-agenda-izq {
+  from {
+    transform: translateX(-20px);
+  }
+}
+
+@layer components {
+  /* ───────── El hilo: el día como vínculo con nodos ───────── */
+  .y-agenda-hilo {
+    position: relative;
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .y-agenda-knot {
+    --k: calc(var(--i, 0) * var(--stagger) * 2);
+    position: relative;
+  }
+  .y-agenda-knot-btn,
+  .y-agenda-knot.is-now {
+    display: grid;
+    grid-template-columns: 48px 20px minmax(0, 1fr);
+    column-gap: var(--s2);
+    align-items: start;
+    width: calc(100% + 16px);
+    margin-inline: -8px;
+    padding: 10px 8px;
+    min-height: 44px;
+    border-radius: 10px;
+    text-align: left;
+    --press-scale: 0.985;
+  }
+  .y-agenda-knot time,
+  .y-agenda-now-label {
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    line-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .y-agenda-knot-btn > i {
+    position: relative;
+    z-index: 1;
+    justify-self: center;
+    margin-top: 7px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--bg);
+    border: 1.5px solid var(--c, var(--ink-soft));
+    transition:
+      transform var(--d-fast) var(--ease-out),
+      background-color var(--d-fast) var(--ease-out);
+  }
+  .y-agenda-what {
+    display: grid;
+    min-width: 0;
+  }
+  .y-agenda-what > span {
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    overflow-wrap: anywhere;
+  }
+  .y-agenda-what > .y-agenda-knot-title {
+    color: var(--ink-deep);
+    font-size: var(--fs-body);
+    transition: color var(--d-fast) var(--ease-out);
+  }
+  /* Lo que ya pasó baja de tinta, no de opacidad: la hora y el lugar siguen en
+     tinta suave (AA). El nodo lleno lo marca. */
+  .y-agenda-knot.is-past .y-agenda-knot-title {
+    color: var(--ink-soft);
+  }
+  .y-agenda-knot.is-past .y-agenda-knot-btn > i {
+    background: var(--ink-faint);
+    border-color: transparent;
+  }
+  .y-agenda-knot.is-live .y-agenda-knot-btn > i {
+    background: var(--c, var(--accent-text));
+  }
+  /* El vínculo: cada tramo baja desde su nodo hasta el siguiente. */
+  /* El tramo cae en el centro de la columna del nodo: hora (48) + espacio + 10. El
+     «Ahora» corre 8 px (su fila lleva el margen negativo en el <li>, no en un botón). */
+  .y-agenda-knot:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: calc(48px + var(--s2) + 10px - 0.5px);
+    top: 26px;
+    bottom: -18px;
+    width: 1px;
+    background: var(--rule-strong);
+    transform-origin: 50% 0;
+  }
+  .y-agenda-knot.is-now:not(:last-child)::before {
+    left: calc(8px + 48px + var(--s2) + 10px - 0.5px);
+  }
+  .y-agenda-knot.is-past:not(:last-child)::before {
+    background: var(--ink-muted);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-agenda-knot-btn:hover > i {
+      transform: scale(1.35);
+    }
+    .y-agenda-knot-btn:hover .y-agenda-knot-title {
+      color: var(--accent-text);
+    }
+  }
+
+  /* Recordatorios: el nodo es un rombo hueco; hecho, lleno y tachado. */
+  .y-agenda-knot.is-rem .y-agenda-knot-btn > i {
+    width: 9px;
+    height: 9px;
+    margin-top: 7.5px;
+    border-radius: 2px;
+    rotate: 45deg;
+    border-color: var(--accent-text);
+  }
+  .y-agenda-knot.is-rem.is-done .y-agenda-knot-btn > i {
+    background: var(--ink-faint);
+    border-color: transparent;
+  }
+  .y-agenda-knot.is-rem.is-done .y-agenda-knot-title {
+    color: var(--ink-soft);
+    text-decoration: line-through;
+    text-decoration-color: var(--ink-muted);
+  }
+
+  /* El ahora: el diamante de Ynara centrado sobre el vínculo. */
+  .y-agenda-knot.is-now .y-agenda-now-label {
+    color: var(--ink-deep);
+    font-weight: 600;
+  }
+  .y-agenda-knot.is-now .y-diamond {
+    position: relative;
+    z-index: 1;
+    justify-self: center;
+    margin: -4px -6px 0;
+  }
+  .y-agenda-knot.is-now .y-agenda-what {
+    gap: var(--s1);
+    color: var(--ink-deep);
+  }
+
+  /* El hilo se teje al entrar: cada nodo brota y su tramo baja hasta el siguiente. */
+  .y-agenda-hilo.is-weave .y-agenda-knot-btn > i,
+  .y-agenda-hilo.is-weave .is-now .y-diamond {
+    animation:
+      y-agenda-nace var(--d-snappy) var(--spring-snappy) backwards,
+      y-rise-fade var(--d-fade) var(--ease-out) backwards;
+    animation-delay: calc(var(--stagger) * 3 + var(--k));
+  }
+  .y-agenda-hilo.is-weave .y-agenda-knot::before {
+    animation: y-agenda-teje var(--d-smooth) var(--spring-smooth) backwards;
+    animation-delay: calc(var(--stagger) * 4 + var(--k));
+  }
+  .y-agenda-hilo.is-weave :is(time, .y-agenda-what, .y-agenda-now-label) {
+    animation: var(--fade-in);
+    animation-delay: calc(var(--stagger) * 3 + var(--k));
+  }
+
+  /* ───────── Cabecera y semana ───────── */
+  .y-agenda-top {
+    display: grid;
+    gap: var(--s4);
+    min-width: 0;
+  }
+  .y-agenda-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--s2);
+    min-width: 0;
+  }
+  .y-agenda-head > .y-head {
+    min-width: 0;
+  }
+  .y-agenda-nav {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    flex: none;
+  }
+  .y-agenda-next-wk svg {
+    transform: scaleX(-1);
+  }
+
+  .y-agenda-week {
+    position: relative;
+    display: grid;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .y-agenda-day {
+    display: grid;
+    justify-items: center;
+    gap: var(--s1);
+    padding: var(--s2) 0;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  .y-agenda-day b {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    font-weight: 400;
+    font-size: 1rem;
+    color: var(--ink-deep);
+    transition: color var(--d-fade) var(--ease-out);
+  }
+  /* El elegido lleva también el tinte de fondo (el número blanco se mide sobre él):
+     aparece cuando el marcador termina de llegar, así no se ve doble. */
+  .y-agenda-day[aria-pressed="true"] b {
+    color: var(--on-brand);
+    font-weight: 600;
+    background: var(--tint);
+    transition:
+      color var(--d-fade) var(--ease-out),
+      background-color 0ms linear var(--d-smooth);
+  }
+  .y-agenda-day em {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+  }
+  .y-agenda-day.has-events em {
+    background: var(--c, var(--ink-muted));
+  }
+  /* El marcador del día: uno solo, que se desliza de columna en columna con resorte,
+     en el tinte del modo (el número va en blanco encima: AA en los cinco tintes). */
+  .y-agenda-day-ind {
+    position: absolute;
+    grid-area: 1 / 1 / 2 / 2;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--s2) + 4px + var(--s1));
+    height: 36px;
+    pointer-events: none;
+    transform: translateX(calc(var(--day, 0) * 100%));
+    transition: transform var(--d-smooth) var(--spring-smooth);
+  }
+  .y-agenda-day-ind::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 36px;
+    height: 36px;
+    margin-left: -18px;
+    border-radius: 50%;
+    background: var(--tint);
+  }
+
+  /* ───────── El día ───────── */
+  .y-agenda-day-block {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    gap: var(--s3);
+  }
+  .y-agenda-day-block > :not(.y-trama) {
+    position: relative;
+    z-index: 1;
+  }
+  /* La trama «Continuidad» detrás del hilo, muy tenue, en el tinte (DESIGN.md §9). */
+  .y-agenda-trama {
+    inset: -8px 0;
+    color: var(--tint);
+    opacity: 0.07;
+  }
+  html.theme-dark .y-agenda-trama {
+    color: var(--c-lavanda, var(--ink-soft));
+    opacity: 0.12;
+  }
+  .y-agenda-day-body {
+    display: grid;
+    gap: var(--s2);
+  }
+  .y-agenda-from-r {
+    animation:
+      y-agenda-der var(--d-smooth) var(--spring-smooth) backwards,
+      y-rise-fade var(--d-fade) var(--ease-out) backwards;
+  }
+  .y-agenda-from-l {
+    animation:
+      y-agenda-izq var(--d-smooth) var(--spring-smooth) backwards,
+      y-rise-fade var(--d-fade) var(--ease-out) backwards;
+  }
+
+  /* Alta en lenguaje natural: un campo con su «+», el error al lado. */
+  .y-agenda-add {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 48px;
+    padding: 0 var(--s3);
+    border-radius: var(--r);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--rule-strong);
+    color: var(--ink-soft);
+  }
+  .y-agenda-add:focus-within {
+    box-shadow: inset 0 0 0 1.5px var(--accent-text);
+  }
+  .y-agenda-add input {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    background: transparent;
+    color: var(--ink);
+  }
+  .y-agenda-add input::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+  }
+  .y-agenda-add input:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+  .y-agenda-add:has(input[aria-invalid="true"]) {
+    box-shadow: inset 0 0 0 1.5px var(--error);
+  }
+  .y-agenda-quick-err .y-link-btn {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* ───────── El resumen del día elegido ───────── */
+  .y-agenda-sum-big {
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--fs-sub);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--ink-deep);
+    text-wrap: balance;
+  }
+  .y-agenda-sum-free {
+    display: grid;
+    gap: 2px;
+    margin-top: var(--s2);
+  }
+  .y-agenda-sum-free b {
+    font-weight: 400;
+    color: var(--ink-deep);
+  }
+  .y-agenda-sum-modes {
+    display: grid;
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+  .y-agenda-sum-bar {
+    display: flex;
+    gap: 3px;
+    height: 6px;
+  }
+  .y-agenda-sum-bar i {
+    min-width: 6px;
+    border-radius: 3px;
+    background: var(--c, var(--ink-muted));
+  }
+  .y-agenda-ahead-row {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr) auto;
+    gap: var(--s2);
+    align-items: baseline;
+  }
+  .y-agenda-ahead-row .y-row-sub:last-child {
+    white-space: nowrap;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-agenda-ahead-row:hover .y-row-title {
+      color: var(--accent-text);
+    }
+  }
+  /* Con la columna derecha (≥ 1320 px) lo que viene lo dice la pila. */
+  @media (min-width: 82.5rem) {
+    .y-agenda-ahead {
+      display: none;
+    }
+  }
+
+  /* ───────── Hojas: el evento en lectura y la vista previa ───────── */
+  .y-agenda-ev-rows {
+    display: grid;
+    margin: 0;
+  }
+  .y-agenda-ev-row {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--s2);
+    min-height: 48px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .y-agenda-ev-row:last-child {
+    border-bottom: 0;
+  }
+  .y-agenda-ev-row dt {
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  .y-agenda-ev-row dd {
+    margin: 0;
+    color: var(--ink-deep);
+    overflow-wrap: anywhere;
+  }
+  .y-agenda-ev-row:first-child dt::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: var(--c, var(--accent-text));
+  }
+  .y-agenda-delete {
+    margin-right: auto;
+    color: var(--error);
+  }
+  .y-agenda-form {
+    display: grid;
+    gap: var(--s4);
+  }
+  .y-agenda-preview {
+    padding: var(--s3);
+    border-radius: var(--r);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--rule);
+    color: var(--ink-deep);
+    overflow-wrap: anywhere;
+  }
+  .y-agenda-past {
+    display: block;
+    margin-top: var(--s1);
+    color: var(--error);
+    font-size: var(--fs-small);
+  }
+  .y-agenda-form-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+  }
+  @media (min-width: 56.25rem) {
+    .y-agenda-form-pair {
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+      gap: var(--s3);
+    }
+  }
+  .y-agenda-modes {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .y-agenda-modes legend {
+    margin-bottom: 6px;
+    padding: 0;
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-agenda-form-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--s2);
+  }
+
+  /* Con dos columnas, la secundaria se lee como un panel tranquilo. */
+  @media (min-width: 62.875rem) {
+    .y-agenda > .y-duo-side > .y-section:first-child {
+      padding-top: var(--s1);
+    }
+  }
+
+  /* Menos movimiento (sistema o el ajuste de Vos): nada se desliza ni se teje. */
+  @media (prefers-reduced-motion: reduce) {
+    html:not(.motion-on) :is(.y-agenda-from-r, .y-agenda-from-l),
+    html:not(.motion-on) .y-agenda-hilo.is-weave :is(.y-agenda-knot-btn > i, .y-diamond, time, .y-agenda-what, .y-agenda-now-label),
+    html:not(.motion-on) .y-agenda-hilo.is-weave .y-agenda-knot::before {
+      animation: none;
+    }
+    html:not(.motion-on) :is(.y-agenda-day-ind, .y-agenda-day[aria-pressed="true"] b) {
+      transition: none;
+    }
+  }
+  html.motion-off :is(.y-agenda-from-r, .y-agenda-from-l),
+  html.motion-off .y-agenda-hilo.is-weave :is(.y-agenda-knot-btn > i, .y-diamond, time, .y-agenda-what, .y-agenda-now-label),
+  html.motion-off .y-agenda-hilo.is-weave .y-agenda-knot::before {
+    animation: none;
+  }
+  html.motion-off :is(.y-agenda-day-ind, .y-agenda-day[aria-pressed="true"] b) {
+    transition: none;
+  }
+}
