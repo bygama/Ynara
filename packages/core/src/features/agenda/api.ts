@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type PlaceholderDataFunction,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   type AgendaEvent,
   AgendaEventSchema,
@@ -61,6 +66,18 @@ export async function fetchEvents(range?: EventsRange): Promise<AgendaEvent[]> {
   return EventsResponseSchema.parse(raw).items;
 }
 
+/** Opciones de `useEvents`. */
+export type UseEventsOptions = {
+  /**
+   * Qué mostrar mientras llega un rango que todavía no está en el cache. Pasá
+   * `keepPreviousData` de TanStack para que, al cambiar de semana, la vista siga
+   * con la anterior en vez de vaciarse. Mientras `isPlaceholderData` es `true`,
+   * `data` es **del rango anterior**: si lo expandís o filtrás por día, hacelo
+   * sabiendo que todavía no es el rango pedido.
+   */
+  placeholderData?: AgendaEvent[] | PlaceholderDataFunction<AgendaEvent[]>;
+};
+
 /**
  * Hooks de data de **Agenda**, compartidos web + mobile (ADR-012). Validación
  * Zod en cliente: un contrato roto se ve en dev.
@@ -74,12 +91,13 @@ export async function fetchEvents(range?: EventsRange): Promise<AgendaEvent[]> {
  * El rango es parte de la clave del cache: pasalo estable (redondeado al día o a
  * la semana, no `new Date()` en cada render), o cada render es un pedido nuevo.
  */
-export function useEvents(range?: EventsRange) {
+export function useEvents(range?: EventsRange, options?: UseEventsOptions) {
   return useQuery({
     // Con rango, una entrada propia que cuelga de `all()`: crear, editar o borrar
     // (que invalidan `all()`) también la refrescan.
     queryKey: range ? qk.agenda.range(range.from, range.to) : qk.agenda.all(),
     queryFn: () => fetchEvents(range),
+    placeholderData: options?.placeholderData,
   });
 }
 
