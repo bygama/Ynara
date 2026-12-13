@@ -22,9 +22,9 @@ export type ToastOptions = {
   variant?: "info" | "error";
   /**
    * Se llama una sola vez cuando el aviso deja de ofrecer su acción sin que nadie
-   * la tocara: al vencer su tiempo (el reloj se pausa con el puntero encima, así
-   * que no corre mientras está pausado) o cuando un cuarto aviso lo saca de la
-   * pila. En los dos casos ya no se puede deshacer.
+   * la tocara: al vencer su tiempo (el reloj se pausa con el puntero encima o con
+   * el foco del teclado adentro, así que no corre mientras está pausado) o cuando
+   * un cuarto aviso lo saca de la pila. En los dos casos ya no se puede deshacer.
    *
    * NO se llama al tocar la acción, al cerrarlo con `close()` (quien cierra
    * decide), al desmontarse el `ToastProvider` ni fuera de él: quien dependa de
@@ -87,6 +87,19 @@ export function useToast(): ShowToast {
 }
 const noop: ShowToast = () => ({ close: () => {} });
 
+/**
+ * ¿El foco que llegó es de teclado? Solo ese pausa el aviso (el puntero ya pausa
+ * con el hover); el que deja un clic en «Deshacer», no. Si el navegador no conoce
+ * `:focus-visible`, pausa: mejor de más que de menos.
+ */
+function isKeyboardFocus(target: Element): boolean {
+  try {
+    return target.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 /** El `<dialog>` abierto de más arriba (la capa superior), o `null`. */
 function topDialog(): HTMLDialogElement | null {
   const open = document.querySelectorAll<HTMLDialogElement>("dialog[open]:not(.is-leaving)");
@@ -96,8 +109,9 @@ function topDialog(): HTMLDialogElement | null {
 /**
  * Avisos apilados (demo `ui.js → toast`): entran con el resorte rápido desde
  * abajo, se apilan hasta tres (los de atrás, más chicos y `inert`) y, con
- * deshacer, un filete de tiempo se consume y se pausa con el puntero. Con una hoja
- * abierta se dibujan adentro de ella, para no quedar debajo de la capa superior.
+ * deshacer, un filete de tiempo se consume y se pausa con el puntero o el foco.
+ * Con una hoja abierta se dibujan adentro de ella, para no quedar debajo de la
+ * capa superior.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Item[]>([]);
@@ -282,7 +296,10 @@ function ToastView({
   onExpire: () => void;
 }) {
   const [hover, setHover] = useState(false);
-  const held = hover && !item.out;
+  const [focus, setFocus] = useState(false);
+  // Pausa solo el de adelante: uno que pasa atrás (o sale) queda `inert` y puede
+  // no recibir el `pointerleave` ni el `focusout`; si no, su reloj quedaría colgado.
+  const held = (hover || focus) && k === 0 && !item.out;
   // El cleanup del reloj necesita saber si corre por una pausa (el render nuevo ya
   // dice `held`) o porque el aviso se desmonta o se muda (el último render no).
   const heldRef = useRef(held);
@@ -294,8 +311,17 @@ function ToastView({
   const onExpireRef = useRef(onExpire);
   onExpireRef.current = onExpire;
 
-  // El reloj corre mientras el puntero no está encima; al pasarlo, se detiene. Lo
-  // que le queda vive en el provider (`clocks`). Solo una pausa lo detiene ahí, con un mínimo para reanudar; si el
+  // Al pasar atrás se olvida la pausa: si vuelve adelante, arranca corriendo.
+  useEffect(() => {
+    if (k > 0) {
+      setHover(false);
+      setFocus(false);
+    }
+  }, [k]);
+
+  // El reloj corre mientras no hay puntero encima ni foco de teclado adentro; con
+  // cualquiera de los dos, se detiene. Lo que le queda vive en el provider
+  // (`clocks`). Solo una pausa lo detiene ahí, con un mínimo para reanudar; si el
   // aviso se muda (el portal cambia de contenedor), el reloj queda corriendo y la
   // instancia nueva sigue desde el mismo punto, sin regalar tiempo.
   useEffect(() => {
@@ -315,6 +341,7 @@ function ToastView({
 
   const isError = item.variant === "error";
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: el aviso no es un control; escucha el puntero y el foco de su botón (que burbujea) solo para pausar el reloj.
     <div
       data-variant={item.variant}
       // Los de atrás y el que sale (en su animación de salida) no se tocan.
@@ -323,6 +350,14 @@ function ToastView({
       style={{ "--k": k, "--life": `${item.life}ms` } as CSSProperties}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
+      // WCAG 2.2.1: con el foco del teclado adentro también se pausa. Pasar el foco
+      // entre controles del mismo aviso no reanuda.
+      onFocus={(e) => {
+        if (isKeyboardFocus(e.target)) setFocus(true);
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false);
+      }}
     >
       <span>{item.text}</span>
       {item.action ? (

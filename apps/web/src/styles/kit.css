@@ -1631,7 +1631,8 @@
   .y-toast[inert]:not(.is-out) > :is(span, button) {
     opacity: 0;
   }
-  /* El filete de tiempo para deshacer se consume (y se pausa con el puntero). */
+  /* El filete de tiempo para deshacer se consume (y se pausa con el puntero o el
+     foco). */
   .y-toast-life {
     position: absolute;
     left: 18px;
