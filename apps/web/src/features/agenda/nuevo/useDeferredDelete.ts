@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type ToastHandle, useToast } from "@/components/kit/ToastStack";
+import { type ToastHandle, useHasToastProvider, useToast } from "@/components/kit/ToastStack";
 
 type Pending<T> = { item: T; toast: ToastHandle };
 
@@ -22,6 +22,7 @@ export function useDeferredDelete<T extends { id: string }>(
   { done, failed }: { done: string; failed: string },
 ) {
   const toast = useToast();
+  const hasProvider = useHasToastProvider();
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef<Pending<T> | null>(null);
   const removeRef = useRef(remove);
@@ -65,10 +66,9 @@ export function useDeferredDelete<T extends { id: string }>(
     (item: T) => {
       flush();
       // Sin `ToastProvider` no hay aviso ni `onExpire`: el borrado saldría recién al
-      // salir de la pantalla o al ocultar la pestaña. `useToast` no dice si hay
-      // proveedor, así que se mira si su contenedor está en la página. Solo en
-      // desarrollo y sin datos del ítem.
-      if (process.env.NODE_ENV !== "production" && !document.querySelector(".y-toasts")) {
+      // salir de la pantalla o al ocultar la pestaña. Solo en desarrollo y sin datos
+      // del ítem.
+      if (process.env.NODE_ENV !== "production" && !hasProvider) {
         console.warn(
           "useDeferredDelete: no hay ToastProvider; el borrado sale recién al salir de la pantalla o al ocultar la pestaña.",
         );
@@ -80,7 +80,7 @@ export function useDeferredDelete<T extends { id: string }>(
       });
       pending.current = { item, toast: handle };
     },
-    [done, flush, toast, undo],
+    [done, flush, hasProvider, toast, undo],
   );
 
   useEffect(() => {

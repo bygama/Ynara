@@ -1,4 +1,4 @@
-import { act, fireEvent, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -123,6 +123,18 @@ describe("useDeferredDelete", () => {
     const { result } = renderHook(() => useDeferredDelete(remove, texts), { wrapper });
     act(() => result.current.start({ id: "a" }));
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("avisa aunque haya un ToastProvider en otro lado de la página (mira el contexto, no el DOM)", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Un proveedor montado aparte: su contenedor `.y-toasts` está en la página.
+    render(<ToastProvider>{null}</ToastProvider>);
+    expect(document.querySelector(".y-toasts")).not.toBeNull();
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useDeferredDelete(remove, texts));
+    act(() => result.current.start({ id: "a" }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it("si un aviso nuevo saca al de deshacer de la pila, el borrado sale", () => {
