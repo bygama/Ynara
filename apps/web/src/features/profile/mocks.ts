@@ -24,23 +24,32 @@ const apiUrl = (path: string) => `${env.NEXT_PUBLIC_API_URL}${path}`;
 // Usuario de demo seedeado. UUID estable para que los links de prueba no roten.
 // `preferences` espeja la columna JSONB operativa (modos + a11y) que el backend
 // devuelve desde G2: un usuario demo ya onboardeado tiene modos y a11y elegidos.
-let currentUser: UserOut = {
-  id: "0193f010-0000-7000-8000-000000000001",
-  email: "mateo@ynara.app",
-  display_name: "Mateo",
-  is_ephemeral: false,
-  onboarding_completed: true,
-  time_zone: "America/Argentina/Buenos_Aires",
-  retention_sensitive_days: 365,
-  preferences: {
-    interested_modes: ["productividad", "estudio"],
-    a11y: { text_size: "md", high_contrast: false, motion: "auto" },
-  },
-  created_at: "2025-01-01T00:00:00+00:00",
-  updated_at: new Date().toISOString(),
-  has_password: true,
-  has_google: false,
-};
+function initialUser(): UserOut {
+  return {
+    id: "0193f010-0000-7000-8000-000000000001",
+    email: "mateo@ynara.app",
+    display_name: "Mateo",
+    is_ephemeral: false,
+    onboarding_completed: true,
+    time_zone: "America/Argentina/Buenos_Aires",
+    retention_sensitive_days: 365,
+    preferences: {
+      interested_modes: ["productividad", "estudio"],
+      a11y: { text_size: "md", high_contrast: false, motion: "auto" },
+    },
+    created_at: "2025-01-01T00:00:00+00:00",
+    updated_at: new Date().toISOString(),
+    has_password: true,
+    has_google: false,
+  };
+}
+
+let currentUser: UserOut = initialUser();
+
+/** Vuelve el perfil al estado inicial (tests que no dependen del orden). */
+export function resetProfileMocks(): void {
+  currentUser = initialUser();
+}
 
 function errorResponse(body: ApiErrorBody, status: number) {
   return HttpResponse.json(body, { status });
@@ -129,6 +138,31 @@ export const profileHandlers = [
     }
     if (update.retention_sensitive_days !== undefined) {
       currentUser = { ...currentUser, retention_sensitive_days: update.retention_sensitive_days };
+    }
+    // `preferences` se MERGEA como en el backend: cambia solo lo que viene (`a11y`
+    // campo por campo), `null` es «no tocar» y los modos de interés no se pisan.
+    if (update.preferences) {
+      const { a11y, ...rest } = update.preferences;
+      const preferences = { ...currentUser.preferences };
+      for (const [key, value] of Object.entries(rest)) {
+        if (value !== null && value !== undefined) Object.assign(preferences, { [key]: value });
+      }
+      // `a11y` solo se toca si trae al menos un valor (`services/preferences.py`).
+      const a11yChanges = Object.entries(a11y ?? {}).filter(
+        ([, value]) => value !== null && value !== undefined,
+      );
+      if (a11yChanges.length > 0) {
+        // Sin a11y guardada, se parte de los valores por defecto.
+        const merged = {
+          text_size: "md" as const,
+          high_contrast: false,
+          motion: "auto" as const,
+          ...preferences.a11y,
+        };
+        for (const [key, value] of a11yChanges) Object.assign(merged, { [key]: value });
+        preferences.a11y = merged;
+      }
+      currentUser = { ...currentUser, preferences };
     }
     currentUser = { ...currentUser, updated_at: new Date().toISOString() };
 

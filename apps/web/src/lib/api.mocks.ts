@@ -14,7 +14,7 @@ import { HttpResponse, http } from "msw";
 import { agendaHandlers } from "@/features/agenda/mocks";
 import { cannedActions, cannedReply, isAgentMode } from "@/features/chat/constants";
 import { voiceHandlers } from "@/features/chat/voiceMocks";
-import { memoryHandlers } from "@/features/memory/mocks";
+import { memoryHandlers, sampleMemoryRefs } from "@/features/memory/mocks";
 import { profileHandlers } from "@/features/profile/mocks";
 import { todayHandlers } from "@/features/today/mocks";
 import { env } from "./env";
@@ -297,7 +297,14 @@ export const handlers = [
             encoder.encode(`event: token\ndata: ${JSON.stringify({ delta })}\n\n`),
           );
         }
-        const done = { session_id: sessionId, actions, finish_reason: "stop", mode };
+        // `memory_refs`: los recuerdos que el turno tuvo a mano (solo referencias).
+        const done = {
+          session_id: sessionId,
+          actions,
+          finish_reason: "stop",
+          mode,
+          memory_refs: sampleMemoryRefs(),
+        };
         controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify(done)}\n\n`));
         controller.close();
       },

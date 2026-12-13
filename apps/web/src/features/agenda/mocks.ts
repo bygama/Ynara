@@ -119,10 +119,43 @@ function getStore(): AgendaEvent[] {
   return store;
 }
 
+/** Vuelve los eventos al estado inicial (tests que no dependen del orden). */
+export function resetAgendaMocks(): void {
+  store = null;
+}
+
 export const agendaHandlers = [
-  // GET /v1/events — eventos de la semana (la UI filtra por día/rango).
-  http.get(apiUrl("/v1/events"), () => {
-    const items = getStore();
+  // GET /v1/events — todos, o con `from` + `to` (ISO con huso, los dos o ninguno) lo
+  // que se cruza con `[from, to)` más las series con `recurrence` que arrancan antes
+  // de `to`, como el backend.
+  http.get(apiUrl("/v1/events"), ({ request }) => {
+    const url = new URL(request.url);
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    if ((from === null) !== (to === null)) {
+      return errorResponse({ error: "validation", detail: "from y to van juntos" }, 422);
+    }
+    let items = getStore();
+    if (from !== null && to !== null) {
+      // Como el backend: ISO con huso (Z o ±hh:mm) y `from` antes que `to`.
+      const withOffset = /(Z|[+-]\d{2}:\d{2})$/;
+      const start = Date.parse(from);
+      const end = Date.parse(to);
+      if (
+        !withOffset.test(from) ||
+        !withOffset.test(to) ||
+        Number.isNaN(start) ||
+        Number.isNaN(end) ||
+        start >= end
+      ) {
+        return errorResponse({ error: "validation", detail: "rango inválido" }, 422);
+      }
+      items = items.filter((e) => {
+        const begins = Date.parse(e.start_at);
+        if (e.recurrence?.length) return begins < end;
+        return begins < end && begins + e.duration_min * 60_000 > start;
+      });
+    }
     const body: EventsResponse = { items, total: items.length };
     return HttpResponse.json(body);
   }),
