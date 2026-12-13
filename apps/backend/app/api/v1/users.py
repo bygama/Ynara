@@ -2,7 +2,8 @@
 ``POST /v1/users/me/delete-challenge``.
 
 Escritura parcial del propio perfil (``display_name``, ``onboarding_completed``,
-``time_zone``, ``retention_sensitive_days``). Es la identidad **PROPIA** (``CurrentUser`` del
+``time_zone``, ``retention_sensitive_days`` y los ajustes de ``preferences``, mergeados).
+Es la identidad **PROPIA** (``CurrentUser`` del
 JWT), no un recurso ajeno: el ``GET`` de la identidad vive en ``/v1/auth/me``;
 acá va la edición. Sin migración (las columnas ya existen) y sobre la tabla
 ``users`` (operativa, **no** sagrada — regla #3 no aplica).
@@ -29,7 +30,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.api.v1._http import service_unavailable, too_many_requests
 from app.core.config import get_settings
@@ -62,6 +63,7 @@ from app.llm.clients.reranker import Reranker
 from app.models.user import User
 from app.schemas.user import AccountDeleteRequest, DeleteChallengeOut, UserOut, UserUpdate
 from app.services.account_export import AccountExportService, AccountNotFoundError
+from app.services.preferences import merge_preferences
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +168,9 @@ async def update_me(
       un campo NOT NULL (``onboarding_completed`` / ``retention_sensitive_days``).
       Los rangos los valida ``UserUpdate`` (``display_name`` ≤40,
       ``retention_sensitive_days`` 30-365, ``time_zone`` IANA → 422 si no).
+    - ``preferences`` (``PreferencesPatch``, ``extra=forbid``) se MERGEA sobre
+      ``users.preferences``: cambia solo lo que viene (``a11y`` campo por campo) y deja
+      el resto (``interested_modes`` del onboarding incluido). Clave desconocida → 422.
     - 401 (no 404) si el ``sub`` válido ya no tiene fila: es la identidad PROPIA
       caduca, mismo criterio que ``/v1/auth/me`` (re-autenticarse).
     - **Sin rate-limit** (a diferencia de sessions/memory, que sí lo tienen): es un
@@ -177,13 +182,28 @@ async def update_me(
 
     Regla #4: ``UserOut`` nunca expone ``password_hash`` (no es campo del schema).
     """
-    user = await session.get(User, user_id)
+    if payload.preferences is None:
+        user = await session.get(User, user_id)
+    else:
+        # El merge lee y reescribe la columna: dos PATCH simultáneos (un toggle de tema y
+        # uno de voz) se pisarían. FOR UPDATE los ordena, y populate_existing hace que el
+        # segundo mergee sobre lo que dejó el primero y no sobre el identity map.
+        user = await session.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     if user is None:
         raise _unauthorized()
 
-    updates = payload.model_dump(exclude_none=True)
+    # ``preferences`` no se asigna tal cual: se MERGEA sobre la columna (solo cambia lo que
+    # viene, ``a11y`` campo por campo, y no pisa ``interested_modes``).
+    updates = payload.model_dump(exclude_none=True, exclude={"preferences"})
     for field, value in updates.items():
         setattr(user, field, value)
+    if payload.preferences is not None:
+        user.preferences = merge_preferences(user.preferences, payload.preferences)
 
     await session.commit()
     await session.refresh(user)

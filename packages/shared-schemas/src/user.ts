@@ -87,13 +87,54 @@ export type OnboardResponse = z.infer<typeof OnboardResponseSchema>;
 /** Días de retención de memoria sensible. Pydantic: `int (30..365)`. */
 export const RetentionDaysSchema = z.number().int().min(30).max(365);
 
+/** Tema de la interfaz (Marfil, Noche o el del sistema). */
+export const ThemeSchema = z.enum(["light", "dark", "system"]);
+export type Theme = z.infer<typeof ThemeSchema>;
+
+/** Velocidad de la voz guardada: el deslizador de «Vos → Voz», 0.8 a 1.3. */
+export const VoiceSpeedSchema = z.number().min(0.8).max(1.3);
+
+/**
+ * `preferences` de `PATCH /v1/users/me` — mirror de `PreferencesPatch` (Pydantic,
+ * `extra=forbid`). El backend lo MERGEA sobre lo guardado: cambia solo lo que viene,
+ * `a11y` campo por campo, y nunca pisa `interested_modes`. Como en Pydantic, `null` en
+ * un campo es lo mismo que no mandarlo («no tocar»).
+ *
+ * `memory_paused` pausa la memoria: no se guarda nada nuevo de las charlas, ni por turno
+ * ni al cerrar la sesión. Leer (`memory.search`, el contexto del chat) y olvidar
+ * (`memory.delete`) siguen andando. Borde: si la persona pausa, charla, reactiva y recién
+ * después se cierra la sesión, esa charla sí se resume. Rehacer el onboarding siembra
+ * memoria igual (lo escribe a propósito).
+ */
+export const PreferencesPatchSchema = z
+  .object({
+    theme: ThemeSchema.nullable().optional(),
+    a11y: z
+      .object({
+        text_size: z.enum(["sm", "md", "lg"]).nullable().optional(),
+        high_contrast: z.boolean().nullable().optional(),
+        motion: z.enum(["auto", "reduce", "normal"]).nullable().optional(),
+      })
+      .strict()
+      .nullable()
+      .optional(),
+    hands_free: z.boolean().nullable().optional(),
+    speak_replies: z.boolean().nullable().optional(),
+    voice_speed: VoiceSpeedSchema.nullable().optional(),
+    memory_paused: z.boolean().nullable().optional(),
+  })
+  .strict();
+export type PreferencesPatch = z.infer<typeof PreferencesPatchSchema>;
+
 /**
  * Body de `PATCH /v1/users/me` — update parcial del perfil propio. Todos los
  * campos opcionales (`exclude_none` en el backend: un PATCH sin campos es no-op).
  * `display_name` reutiliza la validación del onboarding (más estricta que el
- * `<=40` del backend: tightening de cliente sobre lo que se manda).
+ * `<=40` del backend: tightening de cliente sobre lo que se manda). `preferences`
+ * se mergea en el servidor (ver `PreferencesPatchSchema`).
  */
 export const UserUpdateSchema = z.object({
+  preferences: PreferencesPatchSchema.optional(),
   display_name: DisplayNameSchema.optional(),
   onboarding_completed: z.boolean().optional(),
   retention_sensitive_days: RetentionDaysSchema.optional(),
@@ -157,6 +198,13 @@ const A11yPrefsWireSchema = z.object({
 export const UserPreferencesSchema = z.object({
   interested_modes: z.array(ModeSchema).optional(),
   a11y: A11yPrefsWireSchema.optional(),
+  // Ajustes de «Vos» (`PreferencesPatch`): opcionales, una cuenta que nunca los tocó no
+  // los tiene. Mismos valores que acepta el PATCH.
+  theme: ThemeSchema.optional(),
+  hands_free: z.boolean().optional(),
+  speak_replies: z.boolean().optional(),
+  voice_speed: VoiceSpeedSchema.optional(),
+  memory_paused: z.boolean().optional(),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
