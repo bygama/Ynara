@@ -19,6 +19,9 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: ".",
   testMatch: "**/*.spec.ts",
+  // Los del diseño nuevo corren con su propio servidor (interruptor prendido):
+  // `playwright.diseno-nuevo.config.ts`.
+  testIgnore: "diseno-nuevo/**",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

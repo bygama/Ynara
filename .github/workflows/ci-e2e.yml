@@ -83,6 +83,12 @@ jobs:
       - name: Test (playwright)
         run: pnpm exec playwright test --config tests/e2e/playwright.config.ts --workers=1
 
+      # El diseño nuevo (FEATURES.newDesign) corre con su propio servidor, con el
+      # interruptor prendido: después del anterior, porque Next 16 no deja dos
+      # `next dev` a la vez sobre la misma carpeta.
+      - name: Test (playwright, diseño nuevo)
+        run: pnpm exec playwright test --config tests/e2e/playwright.diseno-nuevo.config.ts --workers=1
+
       # Reporte HTML (traces del retry incluidos) y adjuntos de los fallos.
       # Playwright los escribe en la raíz (cwd y dir del package.json), no
       # junto a la config.
