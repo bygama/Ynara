@@ -30,7 +30,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.enums import Mode
+from app.enums import MemoryLayer, Mode
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
@@ -49,7 +49,13 @@ from app.llm.errors import (
     ToolParsingError,
 )
 from app.llm.router import route
-from app.llm.schemas import ChatRequest, ChatResponse, CompletionResult, ToolCall
+from app.llm.schemas import (
+    ChatRequest,
+    ChatResponse,
+    CompletionResult,
+    MemoryRef,
+    ToolCall,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -173,6 +179,109 @@ async def test_route_uses_context_budget_for_render(monkeypatch: pytest.MonkeyPa
         router_mod.build_memory_context = original
 
     assert captured["budget"] == expected
+
+
+# ---------------------------------------------------------------------------
+# UNIT: recuerdos a mano (B8) y memoria en pausa (B9)
+# ---------------------------------------------------------------------------
+
+
+def _ctx_that_recalls(
+    monkeypatch: pytest.MonkeyPatch, refs: list[MemoryRef], captured: dict[str, Any]
+) -> None:
+    """``build_memory_context`` falso cuyo render deja ``refs`` en ``ctx.recalled``."""
+    from app.llm import router as router_mod
+    from app.llm.context import MemoryContext
+    from app.llm.tools.registry import default_registry
+
+    ctx = MemoryContext(
+        semantic_store=None,
+        episodic_store=None,
+        procedural_store=None,
+        _default_reg=default_registry(),
+        _memory_reg=None,
+    )
+
+    def _build(**kwargs: Any) -> MemoryContext:
+        captured.update(kwargs)
+        return ctx
+
+    async def _render(render_ctx: Any, *, query: str, budget_tokens: int) -> str:
+        render_ctx.recalled[:] = refs
+        return "bloque"
+
+    monkeypatch.setattr(router_mod, "build_memory_context", _build)
+    monkeypatch.setattr(router_mod, "render_context_block", _render)
+
+
+@pytest.mark.asyncio
+async def test_route_returns_the_recalled_refs(monkeypatch: pytest.MonkeyPatch) -> None:
+    refs = [
+        MemoryRef(layer=MemoryLayer.SEMANTIC, ref=str(uuid.uuid4())),
+        MemoryRef(layer=MemoryLayer.PROCEDURAL, ref="tono"),
+    ]
+    captured: dict[str, Any] = {}
+    _ctx_that_recalls(monkeypatch, refs, captured)
+    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    fake.queue_result(_result(text="ok", model_name="org/chat"))
+
+    resp = await route(
+        ChatRequest(text="hola", mode=Mode.VIDA, session_id="s"),
+        session=MagicMock(),
+        user_id=uuid.uuid4(),
+        llm_client=fake,
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+        config=_cfg(),
+    )
+
+    assert resp.memory_refs == refs
+    # Sin pausa, el contexto se arma como siempre.
+    assert captured["memory_paused"] is False
+
+
+@pytest.mark.asyncio
+async def test_route_degraded_turn_has_no_refs(monkeypatch: pytest.MonkeyPatch) -> None:
+    refs = [MemoryRef(layer=MemoryLayer.SEMANTIC, ref=str(uuid.uuid4()))]
+    _ctx_that_recalls(monkeypatch, refs, {})
+    fake = FakeLlmClient(models=frozenset({"conversacional"}))
+    fake.queue_error(LlmUnavailableError("caido"))
+
+    resp = await route(
+        ChatRequest(text="hola", mode=Mode.VIDA, session_id="s"),
+        session=MagicMock(),
+        user_id=uuid.uuid4(),
+        llm_client=fake,
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+        config=_cfg(),
+    )
+
+    assert resp.finish_reason == "degraded"
+    assert resp.memory_refs == []
+
+
+@pytest.mark.asyncio
+async def test_route_passes_memory_paused_to_the_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+    _ctx_that_recalls(monkeypatch, [], captured)
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(text="ok"))
+
+    await route(
+        ChatRequest(text="hola", mode=Mode.PRODUCTIVIDAD, session_id="s"),
+        session=MagicMock(),
+        user_id=uuid.uuid4(),
+        llm_client=fake,
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+        config=_cfg(),
+        memory_paused=True,
+    )
+
+    assert captured["memory_paused"] is True
 
 
 # ---------------------------------------------------------------------------

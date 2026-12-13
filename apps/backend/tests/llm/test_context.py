@@ -24,6 +24,7 @@ from uuid import UUID
 
 import pytest
 
+from app.enums import MemoryLayer
 from app.llm.config import ModeConfig
 from app.llm.context import (
     COMPLETION_RESERVE_TOKENS,
@@ -46,7 +47,7 @@ from app.llm.context import (
     render_context_block,
     trim_history_to_budget,
 )
-from app.llm.schemas import ChatMessage, ToolSpec
+from app.llm.schemas import ChatMessage, MemoryRef, ToolSpec
 from app.llm.tools.registry import ToolRegistry, default_registry
 from app.schemas.memory import EpisodicMemoryOut, ProceduralMemoryOut, SemanticMemoryOut
 
@@ -505,6 +506,72 @@ async def test_render_semantic_and_episodic() -> None:
     assert "Sesiones anteriores" in result
     assert "trabaja en IA" in result
     assert "sprint completado" in result
+
+
+# ---------------------------------------------------------------------------
+# UNIT: render_context_block - referencias de lo que entro al bloque (B8)
+# ---------------------------------------------------------------------------
+
+
+async def test_render_records_refs_of_every_layer_in_block_order() -> None:
+    sems = [_sem("trabaja en IA"), _sem("vive en Rosario")]
+    epis = [_epi("sprint completado")]
+    procs = [_proc("tono", {"estilo": "breve"})]
+    ctx = _fake_ctx(semantic=sems, episodic=epis, procedural=procs)
+
+    await render_context_block(ctx, query="q", budget_tokens=10_000)
+
+    assert ctx.recalled == [
+        MemoryRef(layer=MemoryLayer.SEMANTIC, ref=str(sems[0].id)),
+        MemoryRef(layer=MemoryLayer.SEMANTIC, ref=str(sems[1].id)),
+        MemoryRef(layer=MemoryLayer.EPISODIC, ref=str(epis[0].id)),
+        # Procedural se pide por ``key`` en ``GET /v1/memory/procedural/{ref}``.
+        MemoryRef(layer=MemoryLayer.PROCEDURAL, ref="tono"),
+    ]
+
+
+async def test_render_refs_only_carry_layer_and_ref_never_text() -> None:
+    ctx = _fake_ctx(semantic=[_sem("dato privado del usuario")])
+
+    await render_context_block(ctx, query="q", budget_tokens=10_000)
+
+    [ref] = ctx.recalled
+    dumped = ref.model_dump(mode="json")
+    assert set(dumped) == {"layer", "ref"}
+    assert "dato privado" not in json.dumps(dumped)
+
+
+async def test_render_refs_follow_the_truncation() -> None:
+    """Lo recortado por presupuesto no figura: quedan las primeras N de cada capa."""
+    sems = [_sem(f"hecho semantico numero {i} " + "x" * 200) for i in range(5)]
+    epis = [_epi(f"episodio {i} " + "y" * 200) for i in range(3)]
+    ctx = _fake_ctx(semantic=sems, episodic=epis)
+
+    # Presupuesto 0: el recorte llega a sus pisos (1 episodio, 3 hechos).
+    block = await render_context_block(ctx, query="q", budget_tokens=0)
+
+    assert ctx.recalled == [
+        *(MemoryRef(layer=MemoryLayer.SEMANTIC, ref=str(e.id)) for e in sems[:3]),
+        MemoryRef(layer=MemoryLayer.EPISODIC, ref=str(epis[0].id)),
+    ]
+    assert "hecho semantico numero 3" not in block
+    assert "episodio 1" not in block
+
+
+async def test_render_without_memory_leaves_no_refs() -> None:
+    ctx = _fake_ctx(semantic=[], episodic=[], procedural=[])
+
+    assert await render_context_block(ctx, query="q", budget_tokens=10_000) == ""
+    assert ctx.recalled == []
+
+
+async def test_render_refs_skip_stale_procedural() -> None:
+    procs = [_proc("viejo", {"a": 1}, stale=True), _proc("vigente", {"b": 2})]
+    ctx = _fake_ctx(procedural=procs)
+
+    await render_context_block(ctx, query="q", budget_tokens=10_000)
+
+    assert ctx.recalled == [MemoryRef(layer=MemoryLayer.PROCEDURAL, ref="vigente")]
 
 
 # ---------------------------------------------------------------------------

@@ -415,13 +415,16 @@ def _done_payload(resp: ChatResponse, mode: Mode) -> dict[str, Any]:
     Las ``actions`` pasan por la misma conversión defensiva que en ``/chat``. Coerción
     D4: ``finish_reason`` ``None`` -> ``"stop"``; ``"degraded"`` se preserva tal cual. El
     ``session_id`` es el de la respuesta, no el del ORM (ver ``/chat``). ``mode`` es el
-    modo que respondió (ADR-035 D1), igual que en ``/chat``.
+    modo que respondió (ADR-035 D1), igual que en ``/chat``. ``memory_refs`` son los
+    recuerdos que el turno tuvo a mano (B8): ``[{layer, ref}]``, solo referencias, nunca
+    el texto; el cliente lo pide a ``GET /v1/memory/{layer}/{ref}`` al desplegar.
     """
     return {
         "session_id": resp.session_id,
         "actions": [a.model_dump(mode="json") for a in _to_http_actions(resp.actions)],
         "finish_reason": resp.finish_reason or "stop",
         "mode": mode.value,
+        "memory_refs": [ref.model_dump(mode="json") for ref in resp.memory_refs],
     }
 
 
@@ -446,7 +449,8 @@ async def chat_stream(
         event: token       data: {"delta": "Hola"}
         event: step        data: {"tool": "calendar.create_event", "status": "running"}
         event: done        data: {"session_id": "...", "actions": [...],
-                                  "finish_reason": "stop", "mode": "vida"}
+                                  "finish_reason": "stop", "mode": "vida",
+                                  "memory_refs": [{"layer": "semantic", "ref": "..."}]}
 
     Los ``token`` y los ``reasoning`` salen a medida que el modelo los escribe, en todas
     las vueltas del tool loop; los ``step``, cuando una tool arranca y termina (solo el

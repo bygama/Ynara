@@ -76,6 +76,8 @@ def _check_stream(raw: str, *, session_id: str, mode: Mode) -> None:
         "actions": [],
         "finish_reason": "stop",
         "mode": mode.value,
+        # El protocolo no lee la memoria: sin referencias (B8).
+        "memory_refs": [],
     }
 
 

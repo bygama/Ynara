@@ -191,6 +191,8 @@ async def test_chat_stream_degrades_when_the_embeddings_fail(turn: _Turn) -> Non
         "actions": [],
         "finish_reason": "degraded",
         "mode": "memoria",
+        # Un turno degradado no usó la memoria: sin referencias (B8).
+        "memory_refs": [],
     }
     # Es una respuesta degradada válida, no un fallo: sin error ni razonamiento.
     assert "error" not in names

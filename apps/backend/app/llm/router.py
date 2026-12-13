@@ -438,10 +438,14 @@ async def route(
     # para garantizar que la ``ChatSession`` ya este persistida antes de que el
     # worker Celery (otro proceso) lea el turno. ``route()`` ya no encola NADA: la
     # condicion (``writes_memory`` + turno no-degradado) se replica en el service.
+    # Los recuerdos que tuvo a mano el turno (B8, solo referencias). Un turno degradado
+    # no los usó: sin referencias, como ``_degraded_response``.
+    memory_refs = list(mem_ctx.recalled) if loop_result.finish_reason != "degraded" else []
     return ChatResponse(
         text=loop_result.text,
         actions=loop_result.actions,
         session_id=session_id,
         finish_reason=loop_result.finish_reason,
         reasoning=loop_result.reasoning,
+        memory_refs=memory_refs,
     )
