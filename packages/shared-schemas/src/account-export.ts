@@ -115,6 +115,17 @@ export const AccountDeviceExportSchema = z.object({
 export type AccountDeviceExport = z.infer<typeof AccountDeviceExportSchema>;
 
 /**
+ * Mirror de `AccountGoogleCalendarExport` (ADR-041 D6): el estado de la conexión con Google
+ * Calendar, sin el refresh token (que nunca sale del backend).
+ */
+export const AccountGoogleCalendarExportSchema = z.object({
+  status: z.enum(["connected", "revoked", "error"]),
+  last_synced_at: z.string().datetime({ offset: true }).nullable(),
+  connected_at: z.string().datetime({ offset: true }),
+});
+export type AccountGoogleCalendarExport = z.infer<typeof AccountGoogleCalendarExportSchema>;
+
+/**
  * El `profile` del export es el `UserOut` de Pydantic, que es más laxo que
  * `UserOutSchema` en dos campos: `email` puede ser `null` (`EmailStr | None`, una
  * cuenta efímera no tiene) y `preferences` es un `dict` libre. Acá se aflojan esos
@@ -144,5 +155,7 @@ export const AccountExportSchema = z.object({
   tasks: z.array(TaskSchema),
   reminders: z.array(ReminderOutSchema),
   devices: z.array(AccountDeviceExportSchema),
+  /** `null` si nunca conectó Google Calendar (ADR-041). Opcional para exports de antes. */
+  google_calendar: AccountGoogleCalendarExportSchema.nullable().optional(),
 });
 export type AccountExport = z.infer<typeof AccountExportSchema>;

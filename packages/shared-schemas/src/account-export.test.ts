@@ -63,6 +63,21 @@ describe("AccountExportSchema", () => {
     expect(parsed.success).toBe(true);
   });
 
+  it("acepta el estado de Google Calendar sin token, o null (ADR-041)", () => {
+    const data = validExport();
+    const link = {
+      status: "connected",
+      last_synced_at: null,
+      connected_at: "2026-12-14T12:00:00Z",
+    };
+    expect(AccountExportSchema.safeParse({ ...data, google_calendar: link }).success).toBe(true);
+    expect(AccountExportSchema.safeParse({ ...data, google_calendar: null }).success).toBe(true);
+    expect(
+      AccountExportSchema.safeParse({ ...data, google_calendar: { ...link, status: "otro" } })
+        .success,
+    ).toBe(false);
+  });
+
   it("rechaza algo que no es un export (falta un bloque)", () => {
     const { devices: _devices, ...withoutDevices } = validExport();
     expect(AccountExportSchema.safeParse(withoutDevices).success).toBe(false);
