@@ -19,7 +19,8 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.enums import TaskStatus
 from app.schemas.base import YnaraBaseModel
@@ -89,15 +90,40 @@ class TaskCreate(YnaraBaseModel):
     duration_min: _DurationMinIn | None = None
 
 
-class TaskPatch(YnaraBaseModel):
-    """Body de ``PATCH /v1/tasks/{id}`` (togglear estado).
+# Campos del ``TaskPatch`` que la columna no admite en ``NULL``: mandarlos en ``null``
+# es un 422, no un 500 de la base.
+_NOT_NULL_PATCH_FIELDS = ("status", "title", "priority")
 
-    Por ahora SOLO togglea ``status`` (marcar hecha / re-abrir desde el check del
-    front, ``TaskPatchSchema`` en ``today.ts``). ``status`` es REQUERIDO (el front
-    siempre manda el estado opuesto): no es un patch parcial multi-campo como
-    ``EventPatch``, es el toggle mínimo del wireframe.
+
+class TaskPatch(YnaraBaseModel):
+    """Body de ``PATCH /v1/tasks/{id}`` (update parcial).
+
+    Cualquier subconjunto de ``status`` / ``title`` / ``scheduled_at`` / ``mode`` /
+    ``priority``; lo que no viene queda intacto (el router aplica ``exclude_unset``).
+    ``{"status": ...}`` solo es el toggle del check de siempre (``useToggleTask`` y
+    mobile). ``scheduled_at`` y ``mode`` se pueden limpiar con ``null`` (sin horario,
+    transversal); ``status``, ``title`` y ``priority`` no (422). Un body vacío es 422:
+    no hay nada que cambiar.
     """
 
     model_config = _WIRE_REQUEST_CONFIG
 
-    status: TaskStatus
+    status: TaskStatus | None = None
+    title: _TitleIn | None = None
+    scheduled_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _check_fields(self) -> TaskPatch:
+        """Al menos un campo, y ``null`` solo donde la columna lo admite.
+
+        ``PydanticCustomError`` con ``type``/``msg`` estables y sin el valor mandado
+        (regla #4; mismo patrón que ``ReminderPatch``).
+        """
+        if not self.model_fields_set:
+            raise PydanticCustomError("task_patch_empty", "el patch no trae ningún campo.")
+        for field in _NOT_NULL_PATCH_FIELDS:
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise PydanticCustomError(
+                    "task_patch_null", "status, title y priority no aceptan null."
+                )
+        return self

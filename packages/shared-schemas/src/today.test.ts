@@ -8,6 +8,7 @@ import {
   TaskPatchSchema,
   TaskSchema,
   TasksResponseSchema,
+  TaskUpdateSchema,
 } from "./today";
 
 const ISO = "2026-05-07T14:00:00+00:00";
@@ -162,3 +163,27 @@ describe("TaskCreateSchema", () => {
   });
 });
 
+describe("TaskUpdateSchema", () => {
+  it("acepta el toggle de siempre", () => {
+    expect(TaskUpdateSchema.parse({ status: "done" })).toEqual({ status: "done" });
+  });
+
+  it("acepta un cambio parcial y limpiar horario y modo con null", () => {
+    const body = { title: "Corregida", scheduled_at: null, mode: null, priority: "alta" as const };
+    expect(TaskUpdateSchema.parse(body)).toEqual(body);
+  });
+
+  it("rechaza un cambio vacío", () => {
+    expect(() => TaskUpdateSchema.parse({})).toThrow();
+  });
+
+  it("rechaza null en estado, título y prioridad", () => {
+    expect(() => TaskUpdateSchema.parse({ status: null })).toThrow();
+    expect(() => TaskUpdateSchema.parse({ title: null })).toThrow();
+    expect(() => TaskUpdateSchema.parse({ priority: null })).toThrow();
+  });
+
+  it("rechaza claves de más", () => {
+    expect(() => TaskUpdateSchema.parse({ duration_min: 5 })).toThrow();
+  });
+});

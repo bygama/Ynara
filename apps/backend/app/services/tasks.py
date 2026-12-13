@@ -15,6 +15,8 @@ Operaciones:
   del agente con la misma tarea NO duplica filas.
 - ``add_task(payload)``: alta NO idempotente del **POST REST** (``POST /v1/tasks``):
   inserta siempre y devuelve el dict del wire sin ``created``.
+- ``update_task(task_id, updates)``: update parcial (``PATCH /v1/tasks/{id}``); ``None``
+  si la tarea no existe o es ajena.
 - ``list_tasks()``: lista TODAS las tareas del usuario, pending primero y luego por
   ``scheduled_at`` ASC, como dicts serializables.
 - ``set_status(task_id, status)``: togglea el estado de UNA tarea del usuario;
@@ -101,6 +103,24 @@ class TaskStore:
         commit lo da el router.
         """
         return await self._insert(payload)
+
+    async def update_task(
+        self, task_id: UUID, updates: dict[str, object]
+    ) -> dict[str, object] | None:
+        """Update PARCIAL de una tarea del usuario; ``None`` si ajena/inexistente.
+
+        Aplica solo los campos de ``updates`` (el router los filtra con
+        ``exclude_unset``, así un ``null`` explícito en ``scheduled_at``/``mode`` limpia
+        el campo). Filtra por ``self._user_id`` (aislamiento). Solo ``flush``.
+        """
+        task = await self._get_owned(task_id)
+        if task is None:
+            return None
+        for field, value in updates.items():
+            setattr(task, field, value)
+        await self._session.flush()
+        await self._session.refresh(task)
+        return self._to_result(task)
 
     async def _insert(self, payload: TaskCreate) -> dict[str, object]:
         """INSERTA una tarea del usuario (``status=pending``) y devuelve el dict del wire."""

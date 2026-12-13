@@ -85,6 +85,29 @@ export const TaskPatchSchema = z.object({
 });
 export type TaskPatch = z.infer<typeof TaskPatchSchema>;
 
+/**
+ * Body PARCIAL de `PATCH /v1/tasks/{id}` (hoja del pendiente: corregir, pasar a
+ * mañana, retintar, marcar importante). Mirror de `TaskPatch` de Pydantic
+ * (`extra=forbid`): cualquier subconjunto, al menos un campo. `scheduled_at` y
+ * `mode` se limpian con `null`; `status`, `title` y `priority` no aceptan `null`.
+ * `TaskPatchSchema` (solo `status`) sigue siendo el toggle del check.
+ *
+ * Ojo con los nombres: este es el espejo de `TaskPatch` de Pydantic
+ * (`app/schemas/task.py`). `TaskPatchSchema` quedó con ese nombre porque ya lo usan web
+ * y mobile para el toggle, y es el caso `{ status }` de este mismo body.
+ */
+export const TaskUpdateSchema = z
+  .object({
+    status: TaskStatusSchema.optional(),
+    title: TaskTitleInSchema.optional(),
+    scheduled_at: z.string().datetime({ offset: true }).nullable().optional(),
+  })
+  .strict()
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: "El cambio no trae ningún campo",
+  });
+export type TaskUpdate = z.infer<typeof TaskUpdateSchema>;
+
 // ---------- Sugerencias (`GET /v1/suggestions`) ----------
 
 /**
