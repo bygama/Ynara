@@ -1115,9 +1115,24 @@ html[data-ui="v2"].motion-off {
   transition: none;
 }
 
+/* Foco sobre Noche profunda: el anillo de la casa lee `--color-accent-text` y
+   `--color-bg` del `<html>`, y en Marfil queda azul plano sobre fondo oscuro
+   (~2:1). Ahí va el azul aclarado de Noche (`--accent-text` del contenedor,
+   ≥ 3:1 contra el fondo y la esquina encendida) separado por la Noche profunda.
+   Va antes que el de marca: una superficie de marca adentro de Noche lleva el suyo. */
+html[data-ui="v2"] :is(.y-surface-noche, .y-panel-noche) :focus-visible {
+  box-shadow:
+    0 0 0 2px var(--noche-profunda),
+    0 0 0 4px var(--accent-text),
+    var(--focus-elev, 0 0 #0000);
+}
+
 /* Foco sobre la superficie de marca: el anillo de la casa es azul y sobre el azul
-   no se ve. Ahí va blanco, separado por el tinte (blanco sobre el tinte ≥ 5,9:1). */
+   no se ve. Ahí va blanco, separado por el tinte (blanco sobre el tinte ≥ 5,9:1).
+   También adentro del relleno de marca (`.y-brand-fill`, el fondo de la voz): los
+   controles tienen que ser descendientes de la capa para que aplique. */
 html[data-ui="v2"] .y-brand-surface :focus-visible,
+html[data-ui="v2"] .y-brand-fill :focus-visible,
 html[data-ui="v2"] .y-scard.is-front:focus-visible,
 html[data-ui="v2"] .y-badge:focus-visible,
 html[data-ui="v2"] .y-cchip.is-primary:focus-visible {
