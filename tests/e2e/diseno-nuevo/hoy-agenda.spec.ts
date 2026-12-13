@@ -1,0 +1,141 @@
+import { expect, type Page, test } from "@playwright/test";
+import { gatedViolations } from "../axe-utils";
+import { seedOnboarded, seedTheme, WIDTHS } from "./seed";
+
+/**
+ * Hoy y Agenda con el diseño nuevo (PR 4 del plan del 12/12), contra los mocks MSW.
+ * Los mocks se fechan con el reloj del navegador (la semana de hoy, ahora + 2 h): se
+ * fija la hora a un miércoles a las 10 para que lo que se ve no dependa del día en
+ * que corre. Solo la fecha: los timers siguen andando.
+ *
+ * Con esa hora, los mocks dan: «Reunión con cátedra» hoy a las 16, el recordatorio
+ * «Llamar a Sofi por el cumple» a las 12 y «Bloque de tesis» mañana a las 9.
+ */
+const MIERCOLES_10 = new Date(2026, 11, 16, 10, 0);
+const LLAMADA = "0193c001-0000-4000-8000-000000000002";
+const SISTEMAS = "0193d001-0000-4000-8000-000000000001";
+
+async function open(page: Page, path: string) {
+  await page.clock.setFixedTime(MIERCOLES_10);
+  await page.goto(path);
+  await expect(page.locator("main#contenido")).toBeVisible();
+}
+
+test.describe("Hoy — diseño nuevo", () => {
+  test.beforeEach(async ({ page }) => {
+    await seedOnboarded(page);
+    await page.setViewportSize({ width: 1024, height: 900 });
+  });
+
+  test("lo próximo, el hilo con el recordatorio y los pendientes", async ({ page }) => {
+    await open(page, "/hoy");
+    const next = page.getByRole("button", { name: /Lo próximo/ });
+    await expect(next).toContainText("Reunión con cátedra");
+    await expect(next).toContainText("en 6 h");
+    const hilo = page.getByRole("list", { name: "Tu día" });
+    await expect(hilo.getByText("Ahora", { exact: true })).toBeVisible();
+    const rem = hilo.getByRole("button", { name: /Llamar a Sofi por el cumple/ });
+    await rem.click();
+    await expect(rem).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".y-toast")).toContainText("Listo, recordatorio hecho.");
+    await expect(page.getByRole("button", { name: /^Llamada con equipo de diseño/ })).toBeVisible();
+  });
+
+  test("sumar un pendiente y abrir su hoja por enlace", async ({ page }) => {
+    await open(page, "/hoy");
+    const add = page.getByRole("textbox", { name: "Sumar un pendiente" });
+    await add.fill("Pagar la luz");
+    await add.press("Enter");
+    await expect(page.getByRole("button", { name: "Pagar la luz", exact: true })).toBeVisible();
+
+    await page.goto(`/hoy?pendiente=${LLAMADA}`);
+    const sheet = page.getByRole("dialog", { name: "Pendiente" });
+    await expect(sheet.getByRole("textbox", { name: "Qué" })).toHaveValue(
+      "Llamada con equipo de diseño",
+    );
+    await sheet.getByRole("button", { name: "Cancelar" }).click();
+    await expect(page).toHaveURL(/\/hoy$/);
+  });
+});
+
+test.describe("Agenda — diseño nuevo", () => {
+  test.beforeEach(async ({ page }) => {
+    await seedOnboarded(page);
+    await page.setViewportSize({ width: 1024, height: 900 });
+  });
+
+  test("la tira y el hilo, sin Lista, Semana ni Mes", async ({ page }) => {
+    await open(page, "/agenda");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Miércoles 16");
+    await expect(
+      page.getByRole("group", { name: /Semana del 16 al 22 de diciembre/ }),
+    ).toBeVisible();
+    await expect(page.getByRole("list", { name: "Lo de hoy" })).toContainText(
+      "Reunión con cátedra",
+    );
+    await expect(page.getByRole("radio", { name: "Lista" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Mes" })).toHaveCount(0);
+  });
+
+  test("alta en lenguaje natural con vista previa, y lleva al día", async ({ page }) => {
+    await open(page, "/agenda");
+    const quick = page.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" });
+    await quick.fill("dentista mañana 19 hs");
+    await quick.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Revisá antes de agendar" });
+    await expect(sheet).toContainText("Dentista · mañana 19 hs · 1 h");
+    await sheet.getByRole("button", { name: "Agendar" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Jueves 17");
+    await expect(page.getByRole("list", { name: "Lo de mañana" })).toContainText("Dentista");
+  });
+
+  test("/agenda?evento=<id> abre la hoja en lectura", async ({ page }) => {
+    await open(page, `/agenda?evento=${SISTEMAS}`);
+    const sheet = page.getByRole("dialog", { name: "Clase de Sistemas" });
+    await expect(sheet).toContainText("Aula Magna");
+    await sheet.getByRole("button", { name: "Listo" }).click();
+    await expect(page).toHaveURL(/\/agenda$/);
+  });
+});
+
+test.describe("Hoy y Agenda — a11y con axe", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await seedOnboarded(page);
+  });
+
+  // Con la hora fija, «Lo próximo» (superficie de marca) y el hilo tienen datos: el
+  // axe de `marco.spec.ts` corre con el reloj real y puede no verlos.
+  for (const [path, hilo] of [
+    ["/hoy", "Tu día"],
+    ["/agenda", "Lo de hoy"],
+  ] as const) {
+    for (const width of WIDTHS) {
+      for (const theme of ["light", "dark"] as const) {
+        test(`${path} a ${width} px en ${theme === "light" ? "Marfil" : "Noche"} no tiene violations que gateen`, async ({
+          page,
+        }) => {
+          await seedTheme(page, theme);
+          await page.setViewportSize({ width, height: 900 });
+          await open(page, path);
+          await expect(page.getByRole("list", { name: hilo })).toContainText("Reunión con cátedra");
+          const violations = await gatedViolations(page);
+          expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
+        });
+      }
+    }
+  }
+
+  test("la hoja del pendiente y la vista previa del evento pasan axe", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, `/hoy?pendiente=${LLAMADA}`);
+    await expect(page.getByRole("dialog", { name: "Pendiente" })).toBeVisible();
+    expect(await gatedViolations(page)).toEqual([]);
+    await open(page, "/agenda");
+    const quick = page.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" });
+    await quick.fill("cena el viernes 21 hs");
+    await quick.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Revisá antes de agendar" })).toBeVisible();
+    expect(await gatedViolations(page)).toEqual([]);
+  });
+});
