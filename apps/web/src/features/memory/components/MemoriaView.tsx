@@ -16,6 +16,7 @@ import { useMe } from "@/features/profile/api";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
 import { useUserStore } from "@/stores/user";
+import { useMemoryList } from "../api";
 import {
   islands,
   type LayoutBox,
@@ -25,6 +26,7 @@ import {
   neighbors,
   nodeKey,
   norm,
+  toNodes,
 } from "../net";
 import {
   LAYER_NODE_CLASS,
@@ -34,7 +36,6 @@ import {
   sensitiveLabel,
   sourceOf,
 } from "../present";
-import { useMemoryNodes } from "../useMemoryList";
 import { MemoryNet } from "./MemoryNet";
 import { MemorySheet, type SheetTarget } from "./MemorySheet";
 import "../memory.css";
@@ -83,13 +84,16 @@ export function MemoriaView() {
   const token = useUserStore((s) => s.token);
   const me = useMe({ enabled: Boolean(token) });
   const paused = me.data?.preferences?.memory_paused === true;
-  const nodesQuery = useMemoryNodes();
+  // La lista cruda de core (`qk.memory.all()`, con charla, lo sensible y la
+  // retención); acá se aplana a nodos. Olvidar, corregir y borrar todo la
+  // invalidan desde core.
+  const nodesQuery = useMemoryList();
   const [filter, setFilter] = useState<MemFilter>("all");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [now] = useState(() => new Date());
 
-  const all = nodesQuery.data ?? [];
+  const all = useMemo(() => (nodesQuery.data ? toNodes(nodesQuery.data) : []), [nodesQuery.data]);
   const netNodes = useMemo(() => all.slice(0, NET_MAX_NODES), [all]);
   const links = useMemo(() => memoryLinks(netNodes), [netNodes]);
   const passes = (n: MemNode) => filter === "all" || n.layer === filter;
@@ -205,9 +209,7 @@ export function MemoriaView() {
   if (nodesQuery.isPending || nodesQuery.isError || all.length === 0) {
     return (
       <>
-        <div
-          className={cn("y-col y-mem-view", framed && "is-framed y-surface-noche y-panel-noche")}
-        >
+        <div className={cn("y-col y-mem-view", framed && "is-framed y-panel-noche")}>
           <FrameSlot name="corner">{null}</FrameSlot>
           <FrameSlot name="stack">{null}</FrameSlot>
           <FrameSlot name="fan">
@@ -250,7 +252,7 @@ export function MemoriaView() {
 
   return (
     <>
-      <div className={cn("y-mem-view", framed && "is-framed y-surface-noche y-panel-noche")}>
+      <div className={cn("y-mem-view", framed && "is-framed y-panel-noche")}>
         <FrameSlot name="corner">
           <CornerChips
             title="Mostrar"
@@ -306,7 +308,7 @@ export function MemoriaView() {
                 options={MEM_FILTERS}
                 value={filter}
                 onChange={setFilter}
-                className="y-mem-tabs"
+                className="is-dark"
               />
             )}
             <MemoryNet

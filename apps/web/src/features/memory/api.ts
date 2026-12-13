@@ -8,6 +8,7 @@ export {
   useDeleteMemory,
   useMemoryDetail,
   useMemoryExport,
+  useMemoryList,
   useMemoryRef,
   useMemoryRelated,
   useMemorySearch,
