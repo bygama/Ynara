@@ -1,0 +1,49 @@
+import { formatEntryDate } from "@ynara/core/features/memory";
+import type { MemoryLayer } from "@ynara/shared-schemas";
+import type { MemNode } from "./net";
+
+/** Cómo se llama un recuerdo de cada capa, en singular (rótulos de la tarjeta y la lista). */
+export const LAYER_SINGULAR: Record<MemoryLayer, string> = {
+  semantic: "Hecho",
+  episodic: "Momento",
+  procedural: "Costumbre",
+};
+
+export type MemFilter = MemoryLayer | "all";
+
+/** Los filtros de Memoria (DESIGN.md v6 §8): Todo, Hechos, Momentos, Costumbres. */
+export const MEM_FILTERS: readonly { value: MemFilter; label: string }[] = [
+  { value: "all", label: "Todo" },
+  { value: "semantic", label: "Hechos" },
+  { value: "episodic", label: "Momentos" },
+  { value: "procedural", label: "Costumbres" },
+];
+
+/** «Sensible · se borra a los N días» (DESIGN.md v6 §12). */
+export function sensitiveLabel(node: Pick<MemNode, "sensitive" | "retentionDays">): string | null {
+  if (!node.sensitive) return null;
+  return node.retentionDays
+    ? `Sensible · se borra a los ${node.retentionDays} días`
+    : "Sensible · se borra solo";
+}
+
+/** El rótulo chico de un recuerdo: tipo y cuándo (`Hecho · hace 3 días`). */
+export function nodeMeta(node: MemNode, now: Date): string {
+  return `${LAYER_SINGULAR[node.layer]} · ${formatEntryDate(node.date, now)}`;
+}
+
+/** De dónde salió, en una línea. */
+export function sourceOf(node: Pick<MemNode, "layer" | "sessionId">): string {
+  if (node.layer === "procedural") return "Lo fui notando con el tiempo.";
+  if (node.layer === "episodic") return "Un momento de una charla.";
+  return node.sessionId
+    ? "Me lo contaste en una charla."
+    : "Lo fui aprendiendo de lo que me contás.";
+}
+
+/** La forma y el color de cada capa en la red (sobre Noche profunda). */
+export const LAYER_NODE_CLASS: Record<MemoryLayer, string> = {
+  semantic: "is-fact",
+  episodic: "is-moment",
+  procedural: "is-habit",
+};
