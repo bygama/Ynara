@@ -3,7 +3,7 @@
 import { type CSSProperties, useState } from "react";
 import { DragSheet } from "@/components/kit/DragSheet";
 import { MODE_BY_ID } from "@/components/ui/modes";
-import type { DayEvent } from "./day";
+import { type DayEvent, isGoogleEvent } from "./day";
 import { capitalize, formatDuration, hhmm, relativeDay } from "./time";
 
 type Props = {
@@ -16,13 +16,16 @@ type Props = {
 
 /**
  * La hoja de un evento, en lectura (plan del 12/12): cuándo, dónde, el modo y si se
- * repite. Cambiarlo se le pide a Ynara; desde acá se puede borrar, con deshacer.
+ * repite. Cambiarlo se le pide a Ynara; desde acá se puede borrar, con deshacer (salvo los
+ * importados de Google, que son de solo lectura).
  */
 export function EventSheet({ event: open, now, onClose, onDelete }: Props) {
   // Al cerrar, la hoja sale con lo último que mostró (no se vacía en la salida).
   const [last, setLast] = useState(open);
   if (open && open !== last) setLast(open);
   const event = open ?? last;
+  // Un evento importado de Google es de solo lectura (ADR-041 D4): sin borrar.
+  const readOnly = event ? isGoogleEvent(event.master) : false;
   const rows: [string, string][] = event
     ? [
         [
@@ -36,6 +39,12 @@ export function EventSheet({ event: open, now, onClose, onDelete }: Props) {
         ...(event.recurring
           ? ([["Se repite", "Sí, es parte de una serie"]] as [string, string][])
           : []),
+        ...(readOnly
+          ? ([["Origen", "Google Calendar. Acá es de solo lectura: se cambia en Google."]] as [
+              string,
+              string,
+            ][])
+          : []),
       ]
     : [];
   return (
@@ -47,13 +56,15 @@ export function EventSheet({ event: open, now, onClose, onDelete }: Props) {
       footer={
         event ? (
           <>
-            <button
-              type="button"
-              className="y-btn y-btn-quiet y-agenda-delete"
-              onClick={() => onDelete(event)}
-            >
-              {event.recurring ? "Borrar la serie" : "Borrar"}
-            </button>
+            {readOnly ? null : (
+              <button
+                type="button"
+                className="y-btn y-btn-quiet y-agenda-delete"
+                onClick={() => onDelete(event)}
+              >
+                {event.recurring ? "Borrar la serie" : "Borrar"}
+              </button>
+            )}
             <button type="button" className="y-btn y-btn-primary" onClick={onClose}>
               Listo
             </button>

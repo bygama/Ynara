@@ -21,6 +21,14 @@ export type DayEvent = {
   master: AgendaEvent;
 };
 
+/**
+ * ¿Es un evento importado de Google Calendar (ADR-041 D4)? Es de solo lectura en Ynara.
+ * `source` es opcional: un backend viejo no lo manda y cuenta como de Ynara.
+ */
+export function isGoogleEvent(event: AgendaEvent): boolean {
+  return event.source === "google";
+}
+
 /** Un recordatorio en el hilo, a su hora. `sent` (ya venció) cuenta como no hecho. */
 export type DayReminder = {
   id: string;

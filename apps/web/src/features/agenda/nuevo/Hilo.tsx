@@ -3,7 +3,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { cn } from "@/lib/cn";
-import type { DayEvent, DayReminder } from "./day";
+import { type DayEvent, type DayReminder, isGoogleEvent } from "./day";
 import { hhmm } from "./time";
 
 type Props = {
@@ -55,7 +55,15 @@ export function Hilo({
             <time dateTime={e.start.toISOString()}>{hhmm(e.start)}</time>
             <i aria-hidden />
             <span className="y-agenda-what">
-              <span className="y-agenda-knot-title">{e.title}</span>
+              <span className="y-agenda-knot-title">
+                {e.title}
+                {isGoogleEvent(e.master) ? (
+                  <span className="y-agenda-gmark">
+                    <span aria-hidden>G</span>
+                    <span className="sr-only"> De Google Calendar</span>
+                  </span>
+                ) : null}
+              </span>
               {e.location ? <span>{e.location}</span> : null}
             </span>
           </button>

@@ -1,5 +1,6 @@
 "use client";
 
+import { EVENT_READ_ONLY_COPY, isEventReadOnlyError } from "@ynara/core/features/integrations";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ToastHandle, useHasToastProvider, useToast } from "@/components/kit/ToastStack";
 
@@ -46,7 +47,10 @@ export function useDeferredDelete<T extends { id: string }>(
       current.toast.close();
       removeRef
         .current(current.item)
-        .catch(() => toast(failed, { variant: "error" }))
+        .catch((error: unknown) =>
+          // Un evento importado de Google es de solo lectura (ADR-041 D4): el 409 se explica.
+          toast(isEventReadOnlyError(error) ? EVENT_READ_ONLY_COPY : failed, { variant: "error" }),
+        )
         .finally(() => show(current.item.id));
     },
     [failed, show, toast],
