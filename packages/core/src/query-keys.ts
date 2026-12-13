@@ -30,6 +30,13 @@ export const qk = {
   memory: {
     all: (filters?: { layer?: string }) => ["memory", "list", filters ?? {}] as const,
     detail: (layer: string, ref: string) => ["memory", "detail", layer, ref] as const,
+    /**
+     * Un recuerdo pedido por su referencia (los «N recuerdos» de un turno). Otra
+     * forma que `detail`: distingue «ya no está» (404) de un error.
+     */
+    ref: (layer: string, ref: string) => ["memory", "ref", layer, ref] as const,
+    /** Prefijo de todos los recuerdos pedidos por referencia (para limpiarlos juntos). */
+    refs: () => ["memory", "ref"] as const,
     search: (q: string) => ["memory", "search", q] as const,
   },
   today: {

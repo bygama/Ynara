@@ -5,6 +5,7 @@ import {
   type ChatInstruction,
   type ChatRequestMode,
   type ChatResponse,
+  type MemoryRef,
   type Mode,
   type StreamStep,
 } from "@ynara/shared-schemas";
@@ -99,6 +100,15 @@ export type ChatUiMessage = {
    * que reemplaza están en la sesión actual.
    */
   backendSessionId?: string;
+  /**
+   * Los recuerdos que el turno tuvo a mano (`memory_refs` del `done`): solo capa
+   * y referencia, nunca el texto, que se pide al desplegar (`useMemoryRef`; un 404
+   * es «ya no está»). Ausente si el turno no usó memoria. Se persisten solo los de
+   * hechos y momentos, cuya referencia es un UUID opaco. Las costumbres
+   * (procedural) no se guardan: su referencia es la `key`, texto libre que el
+   * backend trata como no logueable.
+   */
+  memoryRefs?: MemoryRef[];
   /**
    * Hasta cuándo (`Date.now()`) espera el reintento de una pregunta que falló
    * con un 429 y `Retry-After`: «Reintentar» cuenta los segundos y se habilita
@@ -268,6 +278,8 @@ type ChatActions = {
       auto?: boolean;
       backendSessionId?: string;
       text?: string;
+      /** Los recuerdos del turno (`memory_refs` del `done`). */
+      memoryRefs?: MemoryRef[];
     },
   ) => void;
   /**
@@ -667,6 +679,10 @@ export function createChatStore(storage: StateStorage) {
                 stampMode(done, opts.mode, opts.auto ?? isAuto(s.sessions[sessionId]));
               }
               if (opts?.backendSessionId) done.backendSessionId = opts.backendSessionId;
+              const refs = (opts?.memoryRefs ?? [])
+                .filter(({ layer }) => layer !== "procedural")
+                .map(({ layer, ref }) => ({ layer, ref }));
+              if (refs.length > 0) done.memoryRefs = refs;
               return done;
             });
             const session = s.sessions[sessionId];
