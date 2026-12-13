@@ -1,0 +1,104 @@
+/* ============================================================
+ * «Vos» del diseño nuevo (`FEATURES.newDesign`). Solo lo propio de la pantalla,
+ * con el prefijo `y-vos-`; la superficie de marca, las filas, el segmentado y
+ * el interruptor son del kit. Sin gradientes ni `!important`.
+ * ============================================================ */
+
+@layer components {
+  .y-vos-view {
+    padding-block: var(--s4) var(--s6);
+  }
+
+  /* La cabecera es una superficie de marca: la insignia y tu nombre. */
+  .y-vos-hero {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: 136px;
+    padding: var(--s4);
+    box-shadow: var(--elev-2);
+  }
+  .y-vos-hero-txt {
+    display: grid;
+    gap: var(--s1);
+    min-width: 0;
+  }
+  .y-vos-hero h1 {
+    overflow-wrap: anywhere;
+  }
+  /* La insignia del póster tipográfico: el isotipo dentro de un cuadrado
+     redondeado con contorno blanco. */
+  .y-vos-badge {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    box-shadow: inset 0 0 0 1.5px var(--on-brand);
+  }
+  @media (min-width: 62.875rem) {
+    .y-vos-hero {
+      min-height: 160px;
+      padding: var(--s5);
+    }
+  }
+
+  /* Una fila de ajuste: rótulo y bajada a la izquierda, el control a la derecha.
+     El rótulo baja de renglón antes que cortarse; un interruptor nunca. */
+  .y-vos-set {
+    justify-content: space-between;
+    min-height: 56px;
+  }
+  .y-vos-set .y-row-title {
+    white-space: normal;
+  }
+  .y-vos-set > :last-child:not(.y-row-main) {
+    flex: none;
+  }
+  /* Filas con el control debajo (la retención, el nombre). */
+  .y-vos-stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s2);
+  }
+  .y-vos-stack .y-row-title {
+    white-space: normal;
+  }
+
+  .y-vos-name {
+    width: 100%;
+  }
+  .y-vos-name-row {
+    display: flex;
+    gap: var(--s2);
+  }
+  .y-vos-name-row > .y-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* El deslizador de la velocidad, con el acento y una zona de toque de 44 px. */
+  .y-vos-range {
+    width: min(180px, 45vw);
+    min-height: 44px;
+    accent-color: var(--accent);
+  }
+
+  /* Envuelve un control que espera a la cuenta: sin caja propia. */
+  .y-vos-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .y-vos-fieldset:disabled,
+  .y-vos-set .y-switch:disabled,
+  .y-vos-range:disabled {
+    opacity: 0.5;
+  }
+  .y-vos-retry {
+    justify-self: start;
+    margin-top: var(--s2);
+  }
+}
