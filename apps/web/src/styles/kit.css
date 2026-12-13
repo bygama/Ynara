@@ -729,8 +729,18 @@
     transition: background-color 400ms var(--ease-out);
   }
 
-  /* Superficie de marca: tinte del modo en gradiente, letras blancas, ondas suaves. */
+  /* Superficie de marca: tinte del modo en gradiente, letras blancas, ondas suaves.
+     `--grad-brand` se redeclara acá, igual que en globals.css: una variable se
+     resuelve donde se declara, y la de `<html>` ya viene con el tinte del modo
+     activo. Así un `--tint` en línea (`style={{ "--tint": "var(--tint-vida)" }}`)
+     cambia el gradiente de esta superficie. El tinte en línea tiene que ser uno de
+     los `--tint-*`: son los que tienen el AA medido con blanco encima. */
   .y-brand-surface {
+    --grad-brand: linear-gradient(
+      135deg,
+      var(--tint) 0%,
+      color-mix(in srgb, var(--tint) 62%, var(--c-profundo)) 100%
+    );
     position: relative;
     isolation: isolate;
     overflow: hidden;
@@ -802,8 +812,14 @@
   }
   /* Relleno de marca para piezas chicas (el ícono de una tarjeta de acción, el
      fondo de la voz): el gradiente del modo con letras blancas, sin las ondas ni
-     el radio de `.y-brand-surface`. */
+     el radio de `.y-brand-surface`. Redeclara `--grad-brand` por lo mismo que la
+     superficie: así un `--tint` en línea (uno de los `--tint-*`) cambia el relleno. */
   .y-brand-fill {
+    --grad-brand: linear-gradient(
+      135deg,
+      var(--tint) 0%,
+      color-mix(in srgb, var(--tint) 62%, var(--c-profundo)) 100%
+    );
     background: var(--grad-brand);
     color: var(--on-brand);
   }
