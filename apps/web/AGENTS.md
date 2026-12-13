@@ -60,7 +60,9 @@ backend. Usar **ese** cliente, no `fetch` crudo regado por la app.
 
 El marco y los componentes del diseño nuevo viven detrás del interruptor
 `FEATURES.newDesign` (`NEXT_PUBLIC_NEW_DESIGN`, apagado por defecto). Apagado,
-la app es la de siempre.
+la app es la de siempre. Es una variable de build (se inlinea al compilar, y el
+`Dockerfile.web` la recibe como `ARG`): `true` prende el diseño nuevo; `false` o vacía y
+redeployar es el rollback. Cualquier otro valor rompe el build.
 
 - **Tokens:** `src/app/globals.css`, bajo `html[data-ui="v2"]`, con los nombres
   de la demo (`--bg`, `--surface`, `--ink*`, `--s1…--s6`, `--d-*`,
