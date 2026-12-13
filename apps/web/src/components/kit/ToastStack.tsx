@@ -30,6 +30,10 @@ export type ToastOptions = {
    * decide), al desmontarse el `ToastProvider` ni fuera de él: quien dependa de
    * esto (un borrado diferido, por ejemplo) necesita su propio camino para esos
    * casos (salir de la pantalla, `pagehide`).
+   *
+   * Si lo desaloja un aviso nuevo, corre dentro de ese `toast()`, cuando el nuevo
+   * ya está en la pila: un `toast()` adentro de `onExpire` cuenta con él y la pila
+   * sigue en tres.
    */
   onExpire?: () => void;
 };
@@ -53,6 +57,22 @@ export const TOAST_LIFE_MS = 3200;
 export const TOAST_ACTION_LIFE_MS = 6000;
 /** Lo que dura la salida antes de desmontarse. */
 const EXIT_MS = 220;
+
+/** Lo mínimo que le queda a un aviso al reanudarse después de una pausa. */
+const RESUME_MIN_MS = 600;
+
+/**
+ * El reloj de un aviso: lo que le quedaba la última vez que arrancó o se pausó y,
+ * si está corriendo, desde cuándo (`since`). Por id de aviso, en el provider.
+ */
+type Clock = { left: number; since: number | null };
+type Clocks = Map<number, Clock>;
+
+/** Lo que le queda ahora a un reloj (corriendo o en pausa); sin reloj, la vida entera. */
+function leftOf(clock: Clock | undefined, life: number): number {
+  if (!clock) return life;
+  return clock.since === null ? clock.left : clock.left - (Date.now() - clock.since);
+}
 
 const ToastContext = createContext<ShowToast | null>(null);
 
@@ -86,8 +106,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const reducedRef = useRef(reduced);
   reducedRef.current = reduced;
   const seq = useRef(0);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
+  // Los avisos abiertos, en orden de llegada, al día en el acto (no espera a que
+  // React pinte): un `close()` y un `toast()` seguidos en el mismo tick cuentan
+  // bien la pila. Contarla sobre lo pintado desalojaba de más (el cerrado seguía
+  // contando) o de menos (el recién llegado todavía no estaba).
+  const open = useRef(new Map<number, Item>());
+  // El tiempo que le queda a cada reloj, fuera de `ToastView`: cuando la capa
+  // superior cambia, el portal se muda de contenedor y React remonta los avisos;
+  // sin esto el reloj volvía a empezar.
+  const clocks = useRef<Clocks>(new Map());
   // Los avisos que ya se cerraron (por lo que sea). Es la única puerta: el reloj,
   // la acción y `close()` pasan por acá, así un vencimiento y un toque en
   // «Deshacer» que caen antes de que React pinte no corren los dos. Los ids no se
@@ -116,13 +143,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const close = useCallback((id: number) => {
     if (settled.current.has(id)) return;
     settled.current.add(id);
+    open.current.delete(id);
+    // El reloj se olvida ya: `ToastView` solo lo vuelve a escribir al pausarse, y
+    // uno cerrado no se pausa. Se borra otra vez en el timeout de salida, por las
+    // dudas.
+    clocks.current.delete(id);
     setItems((list) => list.map((t) => (t.id === id ? { ...t, out: true } : t)));
     setAnnounce((a) => ({
       info: a.info?.id === id ? undefined : a.info,
       error: a.error?.id === id ? undefined : a.error,
     }));
     window.setTimeout(
-      () => setItems((list) => list.filter((t) => t.id !== id)),
+      () => {
+        clocks.current.delete(id);
+        setItems((list) => list.filter((t) => t.id !== id));
+      },
       reducedRef.current ? 0 : EXIT_MS,
     );
   }, []);
@@ -134,7 +169,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const expire = useCallback(
     (id: number) => {
       if (settled.current.has(id)) return;
-      const item = itemsRef.current.find((t) => t.id === id);
+      const item = open.current.get(id);
       close(id);
       item?.onExpire?.();
     },
@@ -145,7 +180,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const runAction = useCallback(
     (id: number) => {
       if (settled.current.has(id)) return;
-      const item = itemsRef.current.find((t) => t.id === id);
+      const item = open.current.get(id);
       close(id);
       item?.action?.run();
     },
@@ -166,18 +201,34 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         out: false,
       };
       // El que queda cuarto en la pila sale. Para quien lo mostró es lo mismo que
-      // vencer (ya no se puede deshacer): pasa por `expire`.
-      const liveNow = itemsRef.current.filter((t) => !t.out);
-      for (const t of liveNow.slice(0, Math.max(0, liveNow.length - (TOAST_STACK - 1)))) {
-        expire(t.id);
+      // vencer (ya no se puede deshacer). Se copian los ids antes (`close` los va
+      // sacando de `open`) y los `onExpire` corren al final, con el nuevo ya en la
+      // pila: si uno de ellos llama a `toast()`, ese desaloja al que sigue. Si uno
+      // tira, el error se reporta aparte y `show()` igual devuelve su handle.
+      const ids = [...open.current.keys()];
+      const evicted: Array<() => void> = [];
+      for (const old of ids.slice(0, Math.max(0, ids.length - (TOAST_STACK - 1)))) {
+        const onExpire = open.current.get(old)?.onExpire;
+        close(old);
+        if (onExpire) evicted.push(onExpire);
       }
+      open.current.set(id, item);
       setItems((list) => [...list, item]);
       setAnnounce((a) =>
         item.variant === "error" ? { ...a, error: { id, text } } : { ...a, info: { id, text } },
       );
+      for (const onExpire of evicted) {
+        try {
+          onExpire();
+        } catch (error) {
+          queueMicrotask(() => {
+            throw error;
+          });
+        }
+      }
       return { close: () => close(id) };
     },
-    [close, expire],
+    [close],
   );
 
   const live = items.filter((t) => !t.out);
@@ -202,6 +253,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       key={item.id}
                       item={item}
                       k={k}
+                      clocks={clocks.current}
                       onAction={() => runAction(item.id)}
                       onExpire={() => expire(item.id)}
                     />
@@ -219,30 +271,47 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 function ToastView({
   item,
   k,
+  clocks,
   onAction,
   onExpire,
 }: {
   item: Item;
   k: number;
+  clocks: Clocks;
   onAction: () => void;
   onExpire: () => void;
 }) {
-  const [held, setHeld] = useState(false);
-  const left = useRef(item.life);
-  const since = useRef(0);
+  const [hover, setHover] = useState(false);
+  const held = hover && !item.out;
+  // El cleanup del reloj necesita saber si corre por una pausa (el render nuevo ya
+  // dice `held`) o porque el aviso se desmonta o se muda (el último render no).
+  const heldRef = useRef(held);
+  heldRef.current = held;
+  // Lo que ya consumió el filete si el aviso se remontó (el portal se mudó). Se
+  // lee al pintar, antes de que el reloj viejo se corte: por eso el reloj guarda
+  // desde cuándo corre.
+  const [spent] = useState(() => Math.max(0, item.life - leftOf(clocks.get(item.id), item.life)));
   const onExpireRef = useRef(onExpire);
   onExpireRef.current = onExpire;
 
-  // El reloj corre mientras el puntero no está encima; al pasarlo, se detiene.
+  // El reloj corre mientras el puntero no está encima; al pasarlo, se detiene. Lo
+  // que le queda vive en el provider (`clocks`). Solo una pausa lo detiene ahí, con un mínimo para reanudar; si el
+  // aviso se muda (el portal cambia de contenedor), el reloj queda corriendo y la
+  // instancia nueva sigue desde el mismo punto, sin regalar tiempo.
   useEffect(() => {
     if (held || item.out) return;
-    since.current = Date.now();
-    const timer = window.setTimeout(() => onExpireRef.current(), left.current);
+    const left = leftOf(clocks.get(item.id), item.life);
+    const since = Date.now();
+    clocks.set(item.id, { left, since });
+    const timer = window.setTimeout(() => onExpireRef.current(), left);
     return () => {
       window.clearTimeout(timer);
-      left.current = Math.max(600, left.current - (Date.now() - since.current));
+      if (heldRef.current) {
+        const rest = Math.max(RESUME_MIN_MS, left - (Date.now() - since));
+        clocks.set(item.id, { left: rest, since: null });
+      }
     };
-  }, [held, item.out]);
+  }, [held, item.out, item.id, item.life, clocks]);
 
   const isError = item.variant === "error";
   return (
@@ -252,8 +321,8 @@ function ToastView({
       inert={k > 0 || item.out}
       className={cn("y-toast", item.out && "is-out", held && "is-held", isError && "is-error")}
       style={{ "--k": k, "--life": `${item.life}ms` } as CSSProperties}
-      onPointerEnter={() => setHeld(true)}
-      onPointerLeave={() => setHeld(false)}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
     >
       <span>{item.text}</span>
       {item.action ? (
@@ -261,7 +330,13 @@ function ToastView({
           {item.action.label}
         </button>
       ) : null}
-      {item.action ? <i className="y-toast-life" aria-hidden /> : null}
+      {item.action ? (
+        <i
+          className="y-toast-life"
+          aria-hidden
+          style={spent > 0 ? { animationDelay: `-${spent}ms` } : undefined}
+        />
+      ) : null}
     </div>
   );
 }
