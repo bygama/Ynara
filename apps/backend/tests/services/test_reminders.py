@@ -301,3 +301,50 @@ async def test_list_all_desempata_por_id_y_pagina_sin_repetir(db_session: AsyncS
     pages = [await store.list_all(limit=2, offset=offset) for offset in (0, 2, 4)]
 
     assert [UUID(str(r["id"])) for page in pages for r in page] == sorted(ids)
+
+
+# ---------------------------------------------------------------------------
+# Deshacer un ``done`` (B4): con la hora ya pasada no se vuelve a despachar
+# ---------------------------------------------------------------------------
+
+_NOW = _dt("2026-12-12T12:00:00+00:00")
+
+
+@pytest.mark.parametrize(
+    ("current", "remind_at", "patch_at", "expected"),
+    [
+        # done vencido → deshacer lo deja en sent (el scheduler no lo re-despacha).
+        (ReminderStatus.DONE, "2026-12-12T09:00:00+00:00", None, ReminderStatus.SENT),
+        # done a futuro → vuelve a pending y se despacha cuando llegue.
+        (ReminderStatus.DONE, "2026-12-13T09:00:00+00:00", None, ReminderStatus.PENDING),
+        # done vencido pero el mismo patch lo mueve al futuro → pending.
+        (
+            ReminderStatus.DONE,
+            "2026-12-12T09:00:00+00:00",
+            "2026-12-13T09:00:00+00:00",
+            ReminderStatus.PENDING,
+        ),
+        # Re-activar un cancelled no cambia: la regla es solo para deshacer un done.
+        (ReminderStatus.CANCELLED, "2026-12-12T09:00:00+00:00", None, ReminderStatus.PENDING),
+    ],
+)
+async def test_undo_done_keeps_overdue_reminders_sent(
+    db_session: AsyncSession,
+    current: ReminderStatus,
+    remind_at: str,
+    patch_at: str | None,
+    expected: ReminderStatus,
+) -> None:
+    user = await _seed_user(db_session)
+    store = ReminderStore(db_session, user.id)
+    created = await store.add_reminder(ReminderCreate(text="Pagar", remind_at=_dt(remind_at)))
+    reminder_id = UUID(str(created["id"]))
+    await store.update_reminder(reminder_id, {"status": current}, now=_NOW)
+
+    updates: dict[str, object] = {"status": ReminderStatus.PENDING}
+    if patch_at is not None:
+        updates["remind_at"] = _dt(patch_at)
+    updated = await store.update_reminder(reminder_id, updates, now=_NOW)
+
+    assert updated is not None
+    assert updated["status"] == expected.value

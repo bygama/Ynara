@@ -143,12 +143,14 @@ class ReminderStatus(StrEnum):
     explícitamente con ``create_type=False`` en la columna, mismo patrón que
     ``task_status_enum`` / ``event_status_enum``). ``pending`` es el estado inicial que
     fija el server al crear; el scheduler lo pasa a ``sent`` cuando despacha el aviso; el
-    usuario puede pasarlo a ``cancelled`` (no se despacha).
+    usuario puede pasarlo a ``cancelled`` (no se despacha) o a ``done`` (lo dio por hecho
+    desde la pantalla; tampoco se despacha). Deshacer es volver a ``pending``.
     """
 
     PENDING = "pending"
     SENT = "sent"
     CANCELLED = "cancelled"
+    DONE = "done"
 
 
 class TaskStatus(StrEnum):
