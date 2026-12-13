@@ -1585,7 +1585,9 @@
   .y-toast > :is(span, button) {
     transition: opacity var(--d-fade) var(--ease-out);
   }
-  .y-toast[inert] > :is(span, button) {
+  /* El que sale también es `inert`, pero se desvanece entero con `.is-out`: su
+     texto no se apaga antes. */
+  .y-toast[inert]:not(.is-out) > :is(span, button) {
     opacity: 0;
   }
   /* El filete de tiempo para deshacer se consume (y se pausa con el puntero). */
