@@ -24,9 +24,11 @@ type Props = {
   visible: boolean;
   /** Volver al fondo de la conversación. */
   onClick: () => void;
+  /** Ajustes de lugar (el diseño nuevo lo sube por encima del compositor flotante). */
+  className?: string;
 };
 
-export function JumpToBottomButton({ visible, onClick }: Props) {
+export function JumpToBottomButton({ visible, onClick, className }: Props) {
   return (
     <button
       type="button"
@@ -45,6 +47,7 @@ export function JumpToBottomButton({ visible, onClick }: Props) {
         visible
           ? "opacity-100 duration-[var(--duration-fade)]"
           : "pointer-events-none opacity-0 duration-[var(--duration-fast)]",
+        className,
       )}
     >
       <Icon name="chevron" size={20} />

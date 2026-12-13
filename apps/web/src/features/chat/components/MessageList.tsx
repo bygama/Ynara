@@ -1,9 +1,10 @@
 "use client";
 
 import { CHAT_STOPPED_CODE, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { useLocalDay } from "@/hooks/useLocalDay";
+import { cn } from "@/lib/cn";
 import { dayBreaks, dayLabel } from "../dayDivider";
 import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage } from "../store";
@@ -69,6 +70,14 @@ type Props = {
    * para que la cabecera no lata mientras tanto.
    */
   onTurnRunningChange?: (running: boolean) => void;
+  /**
+   * Diseño nuevo: el vacío propio (el inicio del chat) en lugar de
+   * `EmptyConversation`, y los ajustes del hilo y del botón «Ir al final» para
+   * el compositor que flota encima (`threadClassName`, `jumpClassName`).
+   */
+  emptyState?: ReactNode;
+  threadClassName?: string;
+  jumpClassName?: string;
 };
 
 /** Un pedido de editar una pregunta; `nonce` cambia en cada pedido. */
@@ -137,6 +146,9 @@ export function MessageList({
   editRequest = null,
   onModeClick,
   onTurnRunningChange,
+  emptyState,
+  threadClassName,
+  jumpClassName,
 }: Props) {
   const scrollerRef = useRef<HTMLElement>(null);
 
@@ -305,6 +317,7 @@ export function MessageList({
   if (next !== announced) setAnnounced(next);
 
   if (messages.length === 0) {
+    if (emptyState !== undefined) return emptyState;
     return <EmptyConversation mode={mode} onSend={onSend ?? (() => {})} disabled={sendDisabled} />;
   }
 
@@ -340,7 +353,10 @@ export function MessageList({
         // `relative`: lo absoluto del hilo (las regiones vivas `sr-only` del
         // pie de cada respuesta) se ancla acá y queda dentro del recorte del
         // scroll; anclado al wrapper, se salía y volvía scrolleable al `<main>`.
-        className="thread-fade relative flex-1 overflow-y-auto px-4 pt-10 pb-4"
+        className={cn(
+          "thread-fade relative flex-1 overflow-y-auto px-4 pt-10 pb-4",
+          threadClassName,
+        )}
         aria-busy={streaming}
         data-lenis-prevent
         data-thread=""
@@ -404,7 +420,11 @@ export function MessageList({
         {announced.text}
       </output>
 
-      <JumpToBottomButton visible={showJumpButton} onClick={jumpToBottom} />
+      <JumpToBottomButton
+        visible={showJumpButton}
+        onClick={jumpToBottom}
+        className={jumpClassName}
+      />
     </div>
   );
 }
