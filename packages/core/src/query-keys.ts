@@ -58,4 +58,8 @@ export const qk = {
   reminders: {
     all: () => ["reminders"] as const,
   },
+  integrations: {
+    /** Estado de Google Calendar (`GET /v1/integrations/google-calendar`, ADR-041). */
+    googleCalendar: () => ["integrations", "google-calendar"] as const,
+  },
 } as const;
