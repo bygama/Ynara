@@ -100,4 +100,66 @@ describe("deriveProfileHydration", () => {
     });
     expect(h.user.displayName).toBeUndefined();
   });
+
+  describe("ajustes de Vos (settings)", () => {
+    const withSettings = makeMe({
+      preferences: {
+        theme: "light",
+        hands_free: true,
+        speak_replies: false,
+        voice_speed: 1.15,
+        memory_paused: true,
+      },
+    });
+
+    it("dispositivo nuevo: los ajustes que solo viven en la cuenta vuelven tal cual", () => {
+      const h = deriveProfileHydration({
+        local: EMPTY_LOCAL,
+        localA11y: DEFAULT_A11Y,
+        me: withSettings,
+      });
+      expect(h.settings).toEqual({
+        handsFree: true,
+        speakReplies: false,
+        voiceSpeed: 1.15,
+        memoryPaused: true,
+      });
+    });
+
+    it("el tema se rellena solo si el local sigue en el de fábrica", () => {
+      const fresh = deriveProfileHydration({
+        local: EMPTY_LOCAL,
+        localA11y: DEFAULT_A11Y,
+        localTheme: { theme: "dark", isDefault: true },
+        me: withSettings,
+      });
+      expect(fresh.settings.theme).toBe("light");
+      const chosen = deriveProfileHydration({
+        local: EMPTY_LOCAL,
+        localA11y: DEFAULT_A11Y,
+        localTheme: { theme: "system", isDefault: false },
+        me: withSettings,
+      });
+      expect(chosen.settings).not.toHaveProperty("theme");
+    });
+
+    it("sin localTheme (quien no tiene store de tema) no propone el tema", () => {
+      const h = deriveProfileHydration({
+        local: EMPTY_LOCAL,
+        localA11y: DEFAULT_A11Y,
+        me: withSettings,
+      });
+      expect(h.settings).not.toHaveProperty("theme");
+    });
+
+    it("sin ajustes guardados (cuenta que nunca los tocó) no propone nada", () => {
+      const h = deriveProfileHydration({
+        local: EMPTY_LOCAL,
+        localA11y: DEFAULT_A11Y,
+        localTheme: { theme: "dark", isDefault: true },
+        me: makeMe(),
+      });
+      expect(h.settings).toEqual({});
+    });
+  });
 });

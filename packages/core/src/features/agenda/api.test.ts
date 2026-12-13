@@ -1,13 +1,42 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
-vi.mock("../../api", () => ({ api: { get } }));
+const del = vi.fn();
+// El `ApiError` de verdad: `deleteEventById` lo distingue con `instanceof`.
+vi.mock("../../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api")>()),
+  api: { get, delete: del },
+}));
 
-const { eventsPath, fetchEvents } = await import("./api");
+const { deleteEventById, eventsPath, fetchEvents } = await import("./api");
+const { ApiError } = await import("../../api");
 const { qk } = await import("../../query-keys");
 
 beforeEach(() => {
   get.mockReset();
+  del.mockReset();
+});
+
+describe("deleteEventById", () => {
+  const ID = "00000000-0000-4000-8000-0000000000e1";
+
+  it("DELETE /v1/events/{id} con keepalive (sale aunque se cierre la pestaña)", async () => {
+    del.mockResolvedValue("");
+    await deleteEventById(ID);
+    expect(del).toHaveBeenCalledWith(`/v1/events/${ID}`, { keepalive: true });
+  });
+
+  it("un 404 cuenta como borrado (ya no estaba)", async () => {
+    del.mockRejectedValue(new ApiError(404, { detail: "evento no encontrado" }));
+    await expect(deleteEventById(ID)).resolves.toBeUndefined();
+  });
+
+  it("otro error sí falla", async () => {
+    del.mockRejectedValue(new ApiError(500, {}));
+    await expect(deleteEventById(ID)).rejects.toMatchObject({ status: 500 });
+    del.mockRejectedValue(new TypeError("Failed to fetch"));
+    await expect(deleteEventById(ID)).rejects.toBeInstanceOf(TypeError);
+  });
 });
 
 describe("eventsPath", () => {
