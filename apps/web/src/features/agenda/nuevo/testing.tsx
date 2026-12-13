@@ -17,6 +17,8 @@ export type FakeDb = {
   recap: Recap | null;
   /** `GET /v1/events` responde 500 (la agenda no llega). */
   eventsDown?: boolean;
+  /** Si está, `GET /v1/events` espera a que se resuelva (una semana que tarda en llegar). */
+  eventsGate?: Promise<void>;
   /** `POST /v1/events` responde 500. */
   createDown?: boolean;
 };
@@ -36,6 +38,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
         case "/v1/tasks":
           return { items: db.tasks, total: db.tasks.length };
         case "/v1/events":
+          if (db.eventsGate) await db.eventsGate;
           if (db.eventsDown) throw new ApiError(500, null);
           return { items: db.events, total: db.events.length };
         case "/v1/reminders":

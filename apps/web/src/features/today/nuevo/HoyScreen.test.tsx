@@ -1,6 +1,7 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FrameSlotsContext } from "@/components/frame/FrameContext";
 import {
   type Call,
   emptyDb,
@@ -142,6 +143,8 @@ describe("Hoy (diseño nuevo)", () => {
     const next = await screen.findByRole("button", { name: /Lo próximo/ });
     expect(next).toHaveTextContent("en 1 h 30 min");
     expect(next).toHaveTextContent("Clase de Sistemas");
+    // El tinte es el del modo del evento (estudio), no el del modo activo.
+    expect(next.style.getPropertyValue("--tint")).toBe("var(--tint-estudio)");
     const hilo = screen.getByRole("list", { name: "Tu día" });
     await within(hilo).findByText("Llamar a Sofi");
     expect(within(hilo).getByText("Aula Magna")).toBeInTheDocument();
@@ -184,6 +187,38 @@ describe("Hoy (diseño nuevo)", () => {
     await waitFor(() => expect(screen.queryByText(why)).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Deshacer" }));
     expect(await screen.findByText(why)).toBeInTheDocument();
+  });
+
+  it("en el rincón, la sugerencia dice la acción y su porqué; dos toques crean un solo evento", async () => {
+    seed();
+    // El rincón del marco: un hueco donde `FrameSlot` dibuja.
+    const corner = document.createElement("div");
+    document.body.append(corner);
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner, stack: null, fan: null }, claim: () => () => {} }}
+      >
+        <Providers>
+          <HoyScreen />
+        </Providers>
+      </FrameSlotsContext.Provider>,
+    );
+    const chip = await within(corner).findByRole("button", {
+      name: "Bloquear de 10:30 a 11:30: Bloque de foco",
+    });
+    expect(chip).toHaveAccessibleDescription("Por qué: Mañana entregás el informe");
+    act(() => {
+      fireEvent.click(chip);
+      fireEvent.click(chip);
+    });
+    // También el botón del «Ahora», mientras se crea: tampoco suma otro.
+    fireEvent.click(screen.getByRole("button", { name: "Bloquear de 10:30 a 11:30" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "POST" && c.path === "/v1/events")).toHaveLength(1),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.filter((c) => c.method === "POST" && c.path === "/v1/events")).toHaveLength(1);
+    corner.remove();
   });
 
   it("pendientes: lo importante primero, el tinte del modo y «Para después» aparte", async () => {
