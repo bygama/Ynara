@@ -11,11 +11,13 @@ import { useEffect, useRef, useState } from "react";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
 import { useActiveMode } from "@/hooks/useActiveMode";
+import { FEATURES } from "@/lib/features";
 import { VoiceError } from "@/lib/voice";
 import { useAutoModeEnabled, useNewChatMode } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { withQuote } from "../quote";
 import type { RepeatVariant } from "../repeatVariants";
+import { conversationTitle } from "../sessionTitle";
 import { spokenReply } from "../spokenReply";
 import { type ChatUiMessage, useChatStore } from "../store";
 import { resendPlan } from "../turnsToDrop";
@@ -23,6 +25,13 @@ import { useChatShortcuts } from "../useChatShortcuts";
 import { useChatStream } from "../useChatStream";
 import { takeFirstMessage, useStartChat } from "../useStartChat";
 import { isVoiceTakeBusy, useVoice } from "../useVoice";
+import { ChatHead } from "../v2/ChatHead";
+import { ChatLayout } from "../v2/ChatLayout";
+import { ChatSlots } from "../v2/ChatSlots";
+import { ChatStart } from "../v2/ChatStart";
+import { Composer } from "../v2/Composer";
+import { ModeControl } from "../v2/ModeControl";
+import type { ChatSuggestion } from "../v2/suggestions";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatModeButton } from "./ChatModeButton";
@@ -463,6 +472,21 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const inAuto = autoEnabled && session.requestMode === AUTO_MODE;
   const tint = inAuto ? activeMode : displayMode(session);
 
+  /**
+   * Diseño nuevo: una sugerencia del inicio sale con su modo (en «Automático»,
+   * en `"auto"`, como el resto) y la conversación sigue en él.
+   */
+  const handleSuggestion = (suggestion: ChatSuggestion) => {
+    if (stream.isStreaming || voiceBusy) return;
+    voice.dismiss();
+    const mode = inAuto ? undefined : suggestion.mode;
+    if (mode !== undefined && mode !== (session.requestMode ?? session.mode)) {
+      setSessionMode(sessionId, mode);
+    }
+    const id = appendUserMessage(sessionId, suggestion.text);
+    sendTurn(suggestion.text, id, mode === undefined ? {} : { mode });
+  };
+
   const handleRetry = (messageId: string) => {
     // No-op si ya hay un stream en vuelo: `stream.send` lo ignoraría por el guard
     // single-in-flight, pero el mensaje ya quedaría marcado "sending" sin que nada
@@ -509,6 +533,80 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       instruction: msg.instruction,
     });
   };
+
+  // Diseño nuevo (`FEATURES.newDesign`): la columna ancha con el compositor que
+  // flota sobre el hilo, el inicio con las sugerencias por modo, la pila y el
+  // abanico. Mismo hilo, mismas acciones y mismo flujo que la pantalla de siempre.
+  if (FEATURES.newDesign) {
+    const list = messages ?? [];
+    return (
+      <>
+        <ChatLayout
+          head={
+            <ChatHead
+              title={list.length > 0 ? conversationTitle(session, list) : null}
+              sessionId={sessionId}
+            />
+          }
+          dock={
+            <Composer
+              key={sessionId}
+              draftKey={sessionId}
+              onSend={handleSend}
+              busy={stream.isStreaming}
+              onStop={handleStop}
+              initialText={initialText}
+              onEditLast={handleEditLast}
+              quote={quote}
+              onRemoveQuote={() => setQuote(null)}
+              notice={notice}
+              modeControl={<ModeControl sessionId={sessionId} />}
+              showAiNotice={list.length === 0}
+            />
+          }
+        >
+          <MessageList
+            messages={list}
+            mode={tint}
+            onRetry={handleRetry}
+            isStreaming={stream.isStreaming}
+            onSend={handleSend}
+            sendDisabled={voiceBusy}
+            onRegenerate={handleRegenerate}
+            onContinue={handleContinue}
+            onEdit={(messageId, text) => resendFrom(messageId, text)}
+            editRequest={editRequest}
+            onModeClick={autoEnabled ? () => setModesOpen(true) : undefined}
+            onTurnRunningChange={setTurnRunning}
+            threadClassName="pt-4 pb-[calc(var(--composer-h)+var(--s4))]"
+            jumpClassName="bottom-[calc(var(--composer-h)+var(--s3))] z-[3]"
+            emptyState={
+              <div className="y-chat-scroll" data-lenis-prevent>
+                <ChatStart
+                  mode={tint}
+                  onSuggestion={handleSuggestion}
+                  excludeId={sessionId}
+                  disabled={stream.isStreaming || voiceBusy}
+                />
+              </div>
+            }
+          />
+        </ChatLayout>
+        <QuoteAction onQuote={handleQuote} />
+        <ShortcutsSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        {autoEnabled ? (
+          <ModeSheet
+            open={modesOpen}
+            onClose={() => setModesOpen(false)}
+            current={session.requestMode ?? session.mode}
+            onAfterPick={(next) => setSessionMode(sessionId, next)}
+            conversationOnly
+          />
+        ) : null}
+        <ChatSlots sessionId={sessionId} />
+      </>
+    );
+  }
 
   // `h-full`: calza exacto en el área de contenido del shell (que es de
   // altura fija con scroll interno); la `MessageList` scrollea adentro y el
