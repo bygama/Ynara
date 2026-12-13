@@ -198,9 +198,157 @@ describe("diseño nuevo — contraste medido de los casos de DESIGN.md v6 §2.8"
   });
 });
 
+describe("diseño nuevo — Noche profunda sin fondo, su foco y el segmentado oscuro", () => {
+  const surface = tokens(block(kit, /\.y-surface-noche\s*\{/));
+  const panelBody = block(kit, /\.y-panel-noche\s*\{/);
+  const panel = tokens(panelBody);
+  const BASES = () => [light["noche-profunda"] as string, light["noche-profunda-2"] as string];
+
+  it("`.y-panel-noche` lleva las mismas tintas que `.y-surface-noche` y no pinta fondo", () => {
+    for (const name of [
+      "ink",
+      "ink-deep",
+      "ink-soft",
+      "ink-muted",
+      "ink-faint",
+      "accent-text",
+      "rule",
+      "rule-strong",
+    ]) {
+      expect(panel[name], name).toBeDefined();
+      expect(panel[name], name).toBe(surface[name]);
+    }
+    expect(panelBody).not.toMatch(/background/);
+  });
+
+  it("con alto contraste, adentro de Noche suben las tintas igual que en el tema Noche", () => {
+    const hc = tokens(
+      block(
+        kit,
+        /html\[data-ui="v2"\]\.theme-high-contrast :is\(\.y-surface-noche, \.y-panel-noche\)\s*\{/,
+      ),
+    );
+    for (const name of ["ink-soft", "ink-muted", "rule", "rule-strong"]) {
+      expect(hc[name], name).toBe(highContrast.dark[name]);
+    }
+    for (const base of BASES()) {
+      expect(contrast(hc["ink-soft"] as string, base)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("el anillo de foco adentro de Noche usa sus tintas y va antes que el de marca", () => {
+    const noche =
+      /html\[data-ui="v2"\] :is\(\.y-surface-noche, \.y-panel-noche\) :focus-visible\s*\{([^}]*)\}/.exec(
+        css,
+      );
+    expect(noche?.[1]).toMatch(/2px var\(--noche-profunda\)/);
+    expect(noche?.[1]).toMatch(/4px var\(--accent-text\)/);
+    expect(css.indexOf(".y-panel-noche) :focus-visible")).toBeLessThan(
+      css.indexOf(".y-brand-surface :focus-visible"),
+    );
+  });
+
+  it("el anillo de Noche pasa 3:1 (no texto) sobre el fondo y sobre la esquina encendida, con cada tinte", () => {
+    const ring = surface["accent-text"] as string;
+    const corner = Number.parseFloat(dark["corner-tint"] as string) / 100;
+    // La capa más clara de `--grad-noche` (el resplandor azul), en su centro: el peor caso.
+    const glow = /rgb\(92 111 179 \/ [\d.]+\)/.exec(light["grad-noche"] as string)?.[0];
+    expect(glow).toBeDefined();
+    const grounds = BASES().flatMap((base) => [base, flatten(glow as string, base)]);
+    for (const ground of grounds) {
+      expect(contrast(ring, ground), `anillo sobre ${ground}`).toBeGreaterThanOrEqual(3);
+      for (const mode of MODES) {
+        const lit = mix(light[`tint-${mode}`] as string, corner, ground);
+        expect(
+          contrast(ring, lit),
+          `anillo sobre la esquina de ${mode} (${ground})`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+    // El de antes (azul plano del <html> en Marfil) no pasaba: por eso este cambio.
+    expect(contrast(light.accent as string, light["noche-profunda"] as string)).toBeLessThan(3);
+  });
+
+  it("segmentado oscuro: rótulo y elegido AA sobre sus capas, en las dos Noches", () => {
+    const layer = (body: string) =>
+      Number(/color-mix\(in srgb, var\(--ink-deep\) (\d+)%, transparent\)/.exec(body)?.[1]) / 100;
+    const track = layer(block(kit, /\.y-seg\.is-dark\s*\{/));
+    const thumb = layer(block(kit, /\.y-seg\.is-dark \.y-seg-ind\s*\{/));
+    expect(track).toBeGreaterThan(0);
+    expect(thumb).toBeGreaterThan(0);
+    const white = surface["ink-deep"] as string;
+    for (const base of BASES()) {
+      const trackBg = mix(white, track, base);
+      const thumbBg = mix(white, thumb, trackBg);
+      expect(
+        contrast(surface["ink-soft"] as string, trackBg),
+        `rótulo en ${base}`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(white, thumbBg), `elegido en ${base}`).toBeGreaterThanOrEqual(4.5);
+    }
+    // En el tema Noche, fuera de Noche profunda: sobre el lienzo y el suave.
+    for (const base of [dark.bg as string, dark.soft as string]) {
+      const trackBg = mix(dark["ink-deep"] as string, track, base);
+      const thumbBg = mix(dark["ink-deep"] as string, thumb, trackBg);
+      expect(
+        contrast(dark["ink-soft"] as string, trackBg),
+        `rótulo en ${base}`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(dark["ink-deep"] as string, thumbBg),
+        `elegido en ${base}`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe("diseño nuevo — el gradiente de la superficie de marca sigue a un --tint en línea", () => {
+  /** El valor de `--grad-brand` en un bloque, sin espacios de más. */
+  const grad = (body: string) => (tokens(body)["grad-brand"] ?? "").replace(/\s+/g, " ").trim();
+
+  it("`.y-brand-surface` redeclara `--grad-brand` con la misma fórmula que globals.css", () => {
+    const surface = grad(block(kit, /\.y-brand-surface\s*\{/));
+    expect(surface).not.toBe("");
+    expect(surface).toBe(grad(block(css, /html\[data-ui="v2"\]\s*\{/)));
+    // La fórmula lee el tinte del propio elemento (no un color fijo).
+    expect(surface).toContain("var(--tint) 0%");
+  });
+
+  it("`.y-brand-fill` también la redeclara, con la misma fórmula", () => {
+    const fill = grad(block(kit, /\.y-brand-fill\s*\{/));
+    expect(fill).not.toBe("");
+    expect(fill).toBe(grad(block(css, /html\[data-ui="v2"\]\s*\{/)));
+  });
+
+  it("blanco y secundario pasan AA en las dos puntas del gradiente, con cada tinte", () => {
+    const formula = grad(block(kit, /\.y-brand-surface\s*\{/));
+    const share =
+      Number(/color-mix\(in srgb, var\(--tint\) (\d+)%, var\(--c-profundo\)\)/.exec(formula)?.[1]) /
+      100;
+    expect(share).toBeGreaterThan(0);
+    const deep = resolve("var(--c-profundo)", light);
+    for (const mode of MODES) {
+      const tint = light[`tint-${mode}`] as string;
+      for (const stop of [tint, mix(tint, share, deep)]) {
+        expect(contrast("#ffffff", stop), `blanco en ${mode} (${stop})`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+        expect(
+          contrast(light["on-brand-soft"] as string, stop),
+          `secundario en ${mode} (${stop})`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+
 describe("diseño nuevo — foco visible", () => {
   it("sobre la superficie de marca el anillo es blanco, separado por el tinte", () => {
     expect(css).toMatch(/\.y-brand-surface :focus-visible[^{]*\{[^}]*var\(--on-brand\)/);
+  });
+
+  it("adentro del relleno de marca (la voz) el anillo también es blanco", () => {
+    expect(css).toMatch(/\.y-brand-fill :focus-visible[^{]*\{[^}]*var\(--on-brand\)/);
   });
 
   it("con alto contraste forzado, el foco es el del sistema", () => {
