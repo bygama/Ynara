@@ -9,6 +9,11 @@ import { useChatStore } from "./store";
  */
 const deleted = new Set<string>();
 
+/** «Deshacer» un borrado: la conversación vuelve y deja de contar como borrada. */
+export function undelete(sessionId: string): void {
+  deleted.delete(sessionId);
+}
+
 /** Si la conversación la borró la persona en esta pestaña. */
 export function wasDeleted(sessionId: string): boolean {
   return deleted.has(sessionId);
