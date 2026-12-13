@@ -367,6 +367,115 @@ describe("ToastStack — un onExpire que tira", () => {
   });
 });
 
+describe("ToastStack — pausa con el foco del teclado", () => {
+  const undoable = (onExpire: () => void) =>
+    show("Borraste el evento.", { action: { label: "Deshacer", run: vi.fn() }, onExpire });
+  /** Foco de teclado: una tecla antes del foco y `:focus-visible` matchea (jsdom también). */
+  const keyboardFocus = () => {
+    const undo = screen.getByRole("button", { name: "Deshacer" });
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => {
+      undo.focus();
+    });
+    expect(undo).toHaveFocus();
+    expect(undo.matches(":focus-visible")).toBe(true);
+  };
+
+  it("con el foco del teclado adentro no vence; mover el foco dentro del aviso no reanuda", () => {
+    const onExpire = vi.fn();
+    act(() => {
+      undoable(onExpire);
+    });
+    const toast = document.querySelector(".y-toast") as HTMLElement;
+    const text = toast.querySelector("span") as HTMLElement;
+    keyboardFocus();
+    const undo = screen.getByRole("button", { name: "Deshacer" });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS * 3);
+    });
+    expect(onExpire).not.toHaveBeenCalled();
+    // El foco pasa a otra cosa del mismo aviso: sigue en pausa.
+    fireEvent.focusOut(undo, { relatedTarget: text });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS * 3);
+    });
+    expect(onExpire).not.toHaveBeenCalled();
+    expect(toast).toHaveClass("is-held");
+    // El foco sale del aviso: el reloj sigue y vence una vez.
+    fireEvent.focusOut(text, { relatedTarget: document.body });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS);
+    });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("el foco que deja un clic no pausa (el puntero ya pausa con el hover)", () => {
+    const onExpire = vi.fn();
+    act(() => {
+      undoable(onExpire);
+    });
+    const toast = document.querySelector(".y-toast") as HTMLElement;
+    const undo = screen.getByRole("button", { name: "Deshacer" });
+    // Foco sin teclado (como el de un clic): no matchea `:focus-visible`.
+    fireEvent.pointerDown(undo);
+    fireEvent.mouseDown(undo);
+    act(() => {
+      undo.focus();
+    });
+    expect(undo).toHaveFocus();
+    expect(undo.matches(":focus-visible")).toBe(false);
+    expect(toast).not.toHaveClass("is-held");
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS + 10);
+    });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("puntero y foco juntos: reanuda solo cuando no queda ninguno", () => {
+    const onExpire = vi.fn();
+    act(() => {
+      undoable(onExpire);
+    });
+    const toast = document.querySelector(".y-toast") as HTMLElement;
+    fireEvent.pointerEnter(toast);
+    keyboardFocus();
+    const undo = screen.getByRole("button", { name: "Deshacer" });
+    fireEvent.pointerLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS * 3);
+    });
+    expect(onExpire).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(toast);
+    fireEvent.focusOut(undo, { relatedTarget: null });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS * 3);
+    });
+    expect(onExpire).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS);
+    });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("el que pasa atrás con el foco adentro no queda en pausa para siempre", () => {
+    const onExpire = vi.fn();
+    act(() => {
+      undoable(onExpire);
+    });
+    keyboardFocus();
+    expect(document.querySelector(".y-toast")).toHaveClass("is-held");
+    // Llega otro: el de deshacer pasa atrás (inert) sin que llegue el `focusout`.
+    act(() => {
+      show("Otro");
+    });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_LIFE_MS);
+    });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("ToastStack — el portal se muda", () => {
   it("al abrirse una hoja el aviso se dibuja adentro y su reloj sigue donde estaba", async () => {
     const onExpire = vi.fn();

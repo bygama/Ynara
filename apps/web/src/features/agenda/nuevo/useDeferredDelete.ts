@@ -9,8 +9,8 @@ type Pending<T> = { item: T; toast: ToastHandle };
  * Borrar con «Deshacer» como ventana antes del `DELETE` (plan del 12/12): el ítem
  * se oculta al instante, el aviso ofrece deshacer y, si nadie lo deshace, el borrado
  * sale al servidor cuando el aviso vence (`onExpire` del kit: respeta la pausa con el
- * puntero encima y también corre si un aviso nuevo lo saca de la pila). El backend no
- * restaura lo borrado, por eso espera.
+ * puntero encima o el foco adentro y también corre si un aviso nuevo lo saca de la
+ * pila). El backend no restaura lo borrado, por eso espera.
  *
  * `onExpire` no corre al desmontarse el proveedor de avisos ni con la pestaña ida: por
  * eso borrar otro, salir de la pantalla u ocultar o cerrar la pestaña también sacan el
