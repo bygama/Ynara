@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 
 type Props = {
   title: string;
@@ -54,6 +55,41 @@ export function StepShell({
       headingRef.current?.focus();
     }
   }, []);
+
+  // Diseño nuevo: la tarjeta del póster. Mismo título (con el foco), misma
+  // bajada y los mismos hijos; en el primer paso, el titular de la guía arriba.
+  if (FEATURES.newDesign) {
+    return (
+      <div className={cn("y-poster-card y-onb-card y-rise", className)}>
+        {hero ? (
+          <p className="y-title y-onb-tagline">
+            <span className="y-onb-light">
+              Pensar mejor, <em>recordar siempre.</em>
+            </span>
+            <span className="y-onb-dark">
+              Orden que <em>te acompaña.</em>
+            </span>
+          </p>
+        ) : null}
+        <header className="y-head">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className={`${hero ? "y-subtitle" : "y-title"} outline-none focus-visible:shadow-none!`}
+          >
+            {title}
+          </h1>
+          {subtitle ? (
+            <p id={subtitleId} className="y-muted">
+              {subtitle}
+            </p>
+          ) : null}
+        </header>
+        <div className="y-onb-body">{children}</div>
+        {footer ? <div className="y-onb-foot">{footer}</div> : null}
+      </div>
+    );
+  }
 
   return (
     <div

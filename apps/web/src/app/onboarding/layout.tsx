@@ -6,8 +6,10 @@ import { KitRoot } from "@/components/frame/KitRoot";
 import { LivingField } from "@/components/ui/LivingField";
 import { useCelebrationStore } from "@/features/onboarding/celebration";
 import { OnboardingHeader } from "@/features/onboarding/components/OnboardingHeader";
+import { PosterFrame } from "@/features/onboarding/components/PosterFrame";
 import { ONBOARDING_STEPS, STEP_INDEX } from "@/features/onboarding/constants";
 import { useOnboardingStore } from "@/features/onboarding/store";
+import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
 /** Ruta del paso que muestra el outro (`A11yStep`, el último). */
@@ -59,8 +61,17 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
 
   if (redirectHome) return null;
 
-  // `KitRoot`: con el diseño nuevo, el lienzo, la tipografía, el grano y los
-  // avisos del kit para la bienvenida (PR 6); apagado no agrega nada.
+  // Diseño nuevo: el póster del territorio alrededor de los mismos pasos.
+  if (FEATURES.newDesign) {
+    return (
+      <KitRoot>
+        <OnboardingPoster pathname={pathname}>{children}</OnboardingPoster>
+      </KitRoot>
+    );
+  }
+
+  // La bienvenida de siempre (interruptor apagado): acá `KitRoot` devuelve los
+  // hijos tal cual, sin un nodo de más.
   return (
     <KitRoot>
       <div className="relative isolate flex min-h-screen flex-col">
@@ -89,4 +100,23 @@ function OnboardingHeaderWithProgress() {
   const index = celebrating ? ONBOARDING_STEPS.length - 1 : (STEP_INDEX[current] ?? 0);
 
   return <OnboardingHeader total={ONBOARDING_STEPS.length} current={index} />;
+}
+
+/** Pasos cortos: entran enteros en la pantalla y las ondas no pasan por debajo. */
+const SHORT_PATHS = new Set(["/onboarding/nombre"]);
+
+/** El póster del diseño nuevo, con el paso actual (mismo cálculo que el header). */
+function OnboardingPoster({ pathname, children }: { pathname: string; children: ReactNode }) {
+  const current = useOnboardingStore((s) => s.currentStep);
+  const celebrating = useCelebrationStore((s) => s.celebrating);
+  const index = celebrating ? ONBOARDING_STEPS.length - 1 : (STEP_INDEX[current] ?? 0);
+  return (
+    <PosterFrame
+      current={index}
+      total={ONBOARDING_STEPS.length}
+      short={celebrating || SHORT_PATHS.has(pathname)}
+    >
+      {children}
+    </PosterFrame>
+  );
 }

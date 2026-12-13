@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { YnaraMarkThemed } from "@/components/ui/YnaraMarkThemed";
+import { FEATURES } from "@/lib/features";
 import { useA11yStore } from "@/stores/a11y";
 
 type Props = {
@@ -34,6 +35,17 @@ export function CelebrationOutro({ onComplete }: Props) {
     const timer = window.setTimeout(onComplete, HOLD_MS);
     return () => window.clearTimeout(timer);
   }, [onComplete]);
+
+  // Diseño nuevo: la misma frase en la tarjeta del póster.
+  if (FEATURES.newDesign) {
+    return (
+      <div className="y-poster-card y-onb-card y-onb-outro y-rise">
+        <YnaraMarkThemed size={72} className={reduceMotion ? undefined : "anim-pulse-soft"} />
+        <p className="y-title">Listo, te estoy esperando.</p>
+        <p className="y-muted">Tu perfil queda guardado. Volvé cuando quieras.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex min-h-[80vh] w-full max-w-[480px] flex-1 flex-col items-center justify-center gap-10 px-6 py-12 text-center">

@@ -1,0 +1,70 @@
+/* ============================================================
+ * Bienvenida del diseño nuevo (`FEATURES.newDesign`): el póster del territorio
+ * (`.y-poster` del kit) alrededor de los pasos de siempre. Solo lo propio de la
+ * pantalla, con el prefijo `y-onb-`; el póster, las ondas, los botones y los
+ * campos son del kit. Sin gradientes ni `!important`.
+ * ============================================================ */
+
+@layer components {
+  /* Arriba: la marca a la izquierda; el paso y «Instalar» a la derecha. */
+  .y-onb-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+  }
+  .y-onb-top-end {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  /* El paso ocupa el alto que queda: la tarjeta baja al pie si entra y, si no,
+     todo scrollea (nada queda cortado arriba). */
+  .y-onb-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .y-onb-card {
+    --rise-y: 12px;
+  }
+  .y-onb-body {
+    display: grid;
+    gap: var(--s4);
+    width: 100%;
+  }
+  .y-onb-foot {
+    width: 100%;
+  }
+
+  /* El titular del póster de la guía: claro en Marfil, nocturno en Noche. Los
+     dos están en el DOM y el tema elige (sin esperar a hidratar). */
+  .y-onb-tagline {
+    max-width: 14ch;
+  }
+  html.theme-dark .y-onb-light,
+  html:not(.theme-dark) .y-onb-dark {
+    display: none;
+  }
+
+  /* Pie del paso: «Atrás» discreto a la izquierda y la acción a la derecha. */
+  .y-onb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    width: 100%;
+    margin-top: var(--s2);
+  }
+  .y-onb-actions > :last-child {
+    margin-left: auto;
+  }
+
+  /* El cierre: el isotipo arriba y la frase grande. */
+  .y-onb-outro {
+    gap: var(--s3);
+  }
+}
