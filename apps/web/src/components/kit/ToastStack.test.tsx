@@ -6,6 +6,7 @@ import {
   TOAST_LIFE_MS,
   type ToastHandle,
   ToastProvider,
+  useHasToastProvider,
   useToast,
 } from "./ToastStack";
 
@@ -613,6 +614,16 @@ describe("ToastStack — el portal se muda", () => {
     const life = dialog.querySelector(".y-toast-life") as HTMLElement;
     expect(life.style.animationDelay).toBe("-4000ms");
     dialog.remove();
+  });
+});
+
+describe("useHasToastProvider", () => {
+  it("dice si hay un ToastProvider arriba", () => {
+    expect(renderHook(() => useHasToastProvider()).result.current).toBe(false);
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <ToastProvider>{children}</ToastProvider>
+    );
+    expect(renderHook(() => useHasToastProvider(), { wrapper }).result.current).toBe(true);
   });
 });
 

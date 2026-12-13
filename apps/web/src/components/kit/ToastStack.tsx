@@ -88,6 +88,14 @@ export function useToast(): ShowToast {
 const noop: ShowToast = () => ({ close: () => {} });
 
 /**
+ * `true` si hay un `ToastProvider` arriba (el marco del diseño nuevo). Para quien
+ * depende de `onExpire` y necesita saber si va a llegar.
+ */
+export function useHasToastProvider(): boolean {
+  return useContext(ToastContext) !== null;
+}
+
+/**
  * ¿El foco que llegó es de teclado? Solo ese pausa el aviso (el puntero ya pausa
  * con el hover); el que deja un clic en «Deshacer», no. Si el navegador no conoce
  * `:focus-visible`, pausa: mejor de más que de menos.

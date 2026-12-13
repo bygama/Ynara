@@ -18,6 +18,7 @@ export {
   type ToastHandle,
   type ToastOptions,
   ToastProvider,
+  useHasToastProvider,
   useToast,
 } from "./ToastStack";
 export { useAnimatedDialog } from "./useAnimatedDialog";
