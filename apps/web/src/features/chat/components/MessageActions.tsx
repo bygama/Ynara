@@ -5,7 +5,9 @@ import { ApiError, api } from "@ynara/core/api";
 import { qk } from "@ynara/core/query-keys";
 import type { Action } from "@ynara/shared-schemas";
 import { useContext, useId, useState } from "react";
+import { KitIcon, type KitIconName } from "@/components/kit/KitIcon";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { isReadOnlyTool } from "../turnEffects";
 import { TEXT_ACTION } from "./textAction";
 
@@ -259,7 +261,23 @@ const UNDO_HEARD: Record<UndoState, string> = {
   failed: "No se pudo deshacer.",
 };
 
-function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) {
+/** El ícono de la tarjeta de una acción en el diseño nuevo, por la tool que la hizo. */
+function actionIcon(name: string): KitIconName {
+  if (name.startsWith("calendar.")) return "agenda";
+  if (name.startsWith("reminder.")) return "recordatorio";
+  if (name.startsWith("memory.")) return "memoria";
+  return "check";
+}
+
+function ActionRow({
+  said,
+  undoPath,
+  name,
+}: {
+  said: Said;
+  undoPath: string | null;
+  name: string;
+}) {
   const fullId = useId();
   const [undo, setUndo] = useState<UndoState>("idle");
   // Lo que dice la región viva: recién con la respuesta del borrado, así el
@@ -295,6 +313,42 @@ function ActionRow({ said, undoPath }: { said: Said; undoPath: string | null }) 
         void queryClient?.invalidateQueries({ queryKey });
     }
   };
+
+  // Diseño nuevo: una tarjeta por acción (DESIGN.md §12), con el ícono en el
+  // relleno de marca, lo que hizo y «Deshacer»; deshecha, el texto se tacha.
+  if (FEATURES.newDesign) {
+    return (
+      <li className={cn("y-chat-act", undone && "is-undone", said.failed && "is-failed")}>
+        <span className={cn("y-chat-act-ico", !said.failed && "y-brand-fill")} aria-hidden>
+          <KitIcon name={actionIcon(name)} size={16} />
+        </span>
+        <span className="y-chat-act-text">{said.text}</span>
+        {undoPath !== null ? (
+          <span className="y-chat-act-btns">
+            <output aria-live="polite" className="sr-only">
+              {heard}
+            </output>
+            {said.full !== undefined ? (
+              <span id={fullId} hidden>
+                {said.full}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="y-btn y-btn-quiet y-btn-sm"
+              onClick={undone ? undefined : onUndo}
+              aria-disabled={undone || undefined}
+              aria-label={undo === "failed" ? "No se pudo deshacer. Reintentar" : undefined}
+              aria-describedby={said.full !== undefined ? fullId : undefined}
+            >
+              {undo === "idle" ? <KitIcon name="deshacer" size={15} /> : null}
+              {UNDO_LABEL[undo]}
+            </button>
+          </span>
+        ) : null}
+      </li>
+    );
+  }
 
   return (
     <li className="flex min-h-11 min-w-0 items-center gap-2 py-1 [@media(pointer:fine)]:min-h-8">
@@ -405,13 +459,16 @@ export function MessageActions({
       aria-hidden={pending || undefined}
       inert={pending || undefined}
       className={cn(
-        "mt-2 flex list-none flex-col divide-y divide-[var(--color-border)]",
+        FEATURES.newDesign
+          ? "y-chat-acts"
+          : "mt-2 flex list-none flex-col divide-y divide-[var(--color-border)]",
         pending && "invisible",
       )}
     >
       {said.map(({ action, said: line }, i) => (
         <ActionRow
           key={action.id}
+          name={action.name}
           said={lineOf(line, i)}
           undoPath={
             typeof action.result.id === "string" && touchedLater?.has(action.result.id)

@@ -9,10 +9,12 @@ import {
 import { type ClipboardEvent, useEffect } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage, TurnActivity } from "../store";
 import { useTurnPace } from "../useTurnPace";
+import { MemoryRefs } from "../v2/MemoryRefs";
 import { AnswerFooter } from "./AnswerFooter";
 import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
@@ -275,6 +277,11 @@ export function MessageBubble({
             pending={running}
             answer={message.text}
           />
+        ) : null}
+        {/* Diseño nuevo: «Tenía a mano N recuerdos», plegado, cuando la respuesta
+            terminó de entrar (DESIGN.md §12). */}
+        {FEATURES.newDesign && !running && message.memoryRefs?.length ? (
+          <MemoryRefs refs={message.memoryRefs} />
         ) : null}
         {failed ? (
           <TurnFailure
