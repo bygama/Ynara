@@ -33,15 +33,16 @@ schemas Pydantic.
 
 | Enum | Tipo PG | Valores | Uso |
 |---|---|---|---|
-| `Mode` | `mode_enum` | productividad, estudio, bienestar, vida, memoria | `sessions.mode`, `audit_log.origin_mode` |
+| `Mode` | `mode_enum` | productividad, estudio, bienestar, vida, memoria | `sessions.mode`, `audit_log.origin_mode`, `calendar_events.mode`, `tasks.mode` |
 | `MemoryLayer` | `memory_layer_enum` | semantic, episodic, procedural | `audit_log.target_layer` |
 | `LlmModel` | `llm_model_enum` | gemma, qwen (nombres de antes de ADR-028: hoy los alias `conversacional` y `agente`) | `audit_log.origin_model`, solo en las filas viejas (el modelo va en `origin_model_id`) |
 | `AuditOperation` | `audit_operation_enum` | read, write, update, delete | `audit_log.operation` |
 | `TurnRole` | `turn_role_enum` | user, model | `conversation_turns.role` (dueño, único consumidor) |
 | `EventStatus` | `event_status_enum` | confirmed, tentative, cancelled | `calendar_events.status` (dueño, único consumidor) |
 | `TaskStatus` | `task_status_enum` | pending, done | `tasks.status` (dueño, único consumidor) |
+| `TaskPriority` | `task_priority_enum` | normal, alta | `tasks.priority` (dueño, único consumidor) |
 | `DevicePlatform` | `device_platform_enum` | ios, android, web | `device_tokens.platform` (dueño, único consumidor) |
-| `ReminderStatus` | `reminder_status_enum` | pending, sent, cancelled | `reminders.status` (dueño, único consumidor) |
+| `ReminderStatus` | `reminder_status_enum` | pending, sent, cancelled, done | `reminders.status` (dueño, único consumidor) |
 
 ## Tablas sagradas 🔴
 
@@ -212,9 +213,30 @@ familia entera vía `sid` + blocklist por `jti` — #142).
 | `is_admin` | BOOLEAN NOT NULL DEFAULT false | Gate del panel admin interno (`/v1/admin/*`). `server_default=false` para no romper filas existentes. Bootstrap inicial (antes de poblar la columna) vía `ADMIN_BOOTSTRAP_IDS` en `get_current_admin`; esta flag es la fuente de verdad persistente. Agregada en la migración `20260619_1200_add_is_admin_and_admin_audit` |
 | `time_zone` | VARCHAR(64) NOT NULL DEFAULT 'UTC' | Huso horario IANA del usuario (p.ej. `America/Argentina/Buenos_Aires`). `server_default='UTC'` para no romper filas existentes (sin backfill). Lo usa el preámbulo de fecha/hora del chat (resolver fechas relativas en SU huso) y el dashboard "Hoy" (recap del día local). Validación IANA en el boundary Pydantic (`validate_iana_tz`), no a nivel DB. Agregada en la migración `20260625_1000_users_time_zone` |
 | `retention_sensitive_days` | INTEGER NOT NULL DEFAULT 180 | TTL configurable por usuario para episódica con `is_sensitive=true`. Rango 30-365 (constraint) |
+| `preferences` | JSONB NOT NULL DEFAULT `'{}'` | Ajustes **operativos** de la cuenta (no memoria): las claves de abajo. Agregada en la migración `20260628_1200_users_preferences` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Constraint**: `retention_sensitive_days BETWEEN 30 AND 365`.
+
+**Claves de `preferences`** (todas opcionales: una cuenta nueva tiene `{}`). La forma la
+fija Pydantic, no el SQL: el onboarding escribe las dos primeras y `PATCH /v1/users/me`
+(`PreferencesPatch`, `extra=forbid`) mergea el resto, sin pisar lo que no manda. Las dos
+escrituras toman la fila con `FOR UPDATE`.
+
+| Clave | Valores | La escribe | La usa |
+|---|---|---|---|
+| `interested_modes` | lista de `Mode` (≥ 1) | `POST /v1/onboarding` | `/v1/suggestions` (orden de los modos) |
+| `a11y.text_size` | `sm` / `md` / `lg` | onboarding y `PATCH` (campo por campo) | el front |
+| `a11y.high_contrast` | bool | onboarding y `PATCH` | el front |
+| `a11y.motion` | `auto` / `reduce` / `normal` | onboarding y `PATCH` | el front |
+| `theme` | `light` / `dark` / `system` | `PATCH` | el front (Marfil, Noche o el del sistema) |
+| `hands_free` | bool | `PATCH` | el front (volver a escuchar después de responder) |
+| `speak_replies` | bool | `PATCH` | el front (leer las respuestas del chat) |
+| `voice_speed` | número 0.8–1.3 | `PATCH` | `POST /v1/voice/speech` (acotada otra vez al leerla) |
+| `memory_paused` | bool | `PATCH` | `/v1/chat` y `/v1/chat/stream`: sin `consolidate_turn` y con `memory.add` / `memory.update` en pausa |
+
+Un `PATCH` de `a11y` sobre una cuenta sin `a11y` lo completa con `md` / `false` / `auto`:
+el front valida los tres campos juntos.
 
 ### sessions
 
@@ -358,9 +380,9 @@ array de texto y se devuelve tal cual.
 
 **OPERATIVA**, no sagrada (sin 🔴): tareas/prioridades del día del usuario que el
 dashboard "Hoy" de la web consume vía `/v1/tasks` (dominio TAREAS, Fase D1, espejo de
-Agenda/ADR-023). El **alta la hace el alias `agente`** por detrás de la conversación
-(`task.create_task`, igual que agenda eventos), no un `POST` manual; el CRUD HTTP
-expone solo `GET` (listar) + `PATCH` (togglear estado). El shape espeja
+Agenda/ADR-023). Las crea el alias `agente` desde la conversación (`task.create_task`,
+idempotente) o la persona a mano desde Hoy (`POST /v1/tasks`, sin dedupe); el CRUD HTTP
+expone `GET`, `POST`, `PATCH` (parcial) y `DELETE`. El shape espeja
 `packages/shared-schemas/src/today.ts` (`TaskSchema`: "Pydantic gana, Zod sigue").
 Modelo en `app/models/task.py` (`UUIDPKMixin` + `TimestampMixin`). Agregada en la
 migración `20260622_1400_tasks_table`.
@@ -379,7 +401,13 @@ de Agenda).
 | `status` | `task_status_enum` NOT NULL | pending / done. Arranca `pending`; el `PATCH` lo togglea (el check del front) |
 | `scheduled_at` | TIMESTAMPTZ | Hora agendada (instante con offset), **nullable** (`null` si la tarea no tiene horario) |
 | `duration_min` | INTEGER | Duración estimada en minutos (> 0 en el schema), **nullable** |
+| `mode` | `mode_enum` | Modo que tinta la tarea en Hoy, **nullable** (`null` = transversal). Reusa `mode_enum` (`create_type=False`) |
+| `priority` | `task_priority_enum` NOT NULL, `server_default 'normal'` | normal / alta («lo importante» de Hoy). El default del server cubre las filas viejas y una API anterior que no la manda |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
+
+`mode` y `priority` llegan con la migración `20261212_1200_tasks_mode_priority_reminder_done`
+(B3, ver [`MIGRATIONS.md`](./MIGRATIONS.md)); el `status` del `PATCH` sigue togglando
+`pending`/`done` y el mismo `PATCH` cambia `title`, `scheduled_at`, `mode` y `priority`.
 
 **Índices**:
 - `ix_tasks_user_id` (btree, por `user_id`) — queries por usuario + cascade-delete.
@@ -436,7 +464,7 @@ loguea.
 | `user_id` | UUID FK → users.id, ON DELETE CASCADE | indexed btree |
 | `text` | VARCHAR NOT NULL | Texto del recordatorio (min 1 en el schema) |
 | `remind_at` | TIMESTAMPTZ NOT NULL | Cuándo avisar (instante con offset) |
-| `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled. Arranca `pending`; el scheduler lo pasa a `sent` al vencer, aunque el aviso no se entregue (notifier noop, sin push); el usuario puede pasarlo a `cancelled` |
+| `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled / done. Arranca `pending`; el scheduler lo pasa a `sent` al vencer, aunque el aviso no se entregue (notifier noop, sin push); el usuario puede pasarlo a `cancelled` o a `done` (lo cerró desde Hoy; deshacer es volver a `pending`). Solo se despachan los `pending` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Índices**:
