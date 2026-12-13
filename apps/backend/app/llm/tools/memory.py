@@ -16,6 +16,10 @@ turno (``app/workflows/consolidation.py``, que ``ChatService`` encola post-commi
 ``memory.search`` cablea el store real: embed → ANN → descifrar → rerank.
 ``memory.update`` / ``memory.delete`` cablean el store (solo semántica).
 
+Con la memoria en pausa (``preferences.memory_paused``, B9), ``memory.add`` y
+``memory.update`` responden ``tool_error('memory_paused', ...)`` sin escribir
+(``PausedMemoryTool``); leer y olvidar siguen andando.
+
 Errores de validación → ``tool_error('invalid_arguments', first_validation_error(exc))``.
 Nunca se propaga una excepción al modelo.
 """
@@ -29,6 +33,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from app.enums import AuditOperation, MemoryLayer, Mode
 from app.llm.tools.base import (
+    Tool,
     first_validation_error,
     tool_error,
     tool_schema,
@@ -373,22 +378,64 @@ class MemoryDeleteTool:
 # ---------------------------------------------------------------------------
 
 
+MEMORY_PAUSED_CODE = "memory_paused"
+# Para el modelo: que le diga a la persona que no se guardó y dónde se reactiva. Sin
+# datos del usuario (regla #4).
+_MEMORY_PAUSED_MESSAGE = (
+    "La memoria está en pausa: no se guardó ni se cambió nada. La persona la reactiva desde Vos."
+)
+
+
+class PausedMemoryTool:
+    """Una tool de memoria que, con la memoria en pausa (B9), no hace nada.
+
+    Conserva el nombre, la descripción y los parámetros de la tool real (el modelo la
+    sigue viendo y el prefijo cacheado del prompt no cambia), pero ``execute`` responde
+    ``memory_paused`` sin tocar el store. Se usa para las que guardan algo nuevo
+    (``memory.add`` y ``memory.update``); ``memory.search`` (leer, como el bloque de
+    memoria del turno) y ``memory.delete`` (olvidar siempre se puede) siguen andando.
+    """
+
+    def __init__(self, inner: Tool) -> None:
+        self.name = inner.name
+        self.namespace = inner.namespace
+        self.description = inner.description
+        self._inner = inner
+
+    @property
+    def parameters(self) -> dict[str, object]:
+        return self._inner.parameters
+
+    async def execute(self, arguments: dict[str, object]) -> dict[str, object]:
+        return tool_error(MEMORY_PAUSED_CODE, _MEMORY_PAUSED_MESSAGE)
+
+
 def memory_registry(
     semantic_store: SemanticMemoryStore,
     *,
     audit_store: AuditStore | None = None,
     origin_mode: Mode | None = None,
+    paused: bool = False,
 ) -> ToolRegistry:
     """Registry con las 4 memory tools ligadas a ``semantic_store``.
 
     NO toca ``default_registry()``: se construye aparte y se combina en el
     router (M8) cuando la memoria esté habilitada para el modo activo.
+
+    Con ``paused`` (``preferences.memory_paused``, B9) ``memory.add`` y ``memory.update``
+    van envueltas en ``PausedMemoryTool``: responden «en pausa» sin escribir.
     """
+    add: Tool = MemoryAddTool(semantic_store)
+    update: Tool = MemoryUpdateTool(
+        semantic_store, audit_store=audit_store, origin_mode=origin_mode
+    )
+    if paused:
+        add, update = PausedMemoryTool(add), PausedMemoryTool(update)
     return ToolRegistry(
         [
             MemorySearchTool(semantic_store),
-            MemoryAddTool(semantic_store),
-            MemoryUpdateTool(semantic_store, audit_store=audit_store, origin_mode=origin_mode),
+            add,
+            update,
             MemoryDeleteTool(semantic_store, audit_store=audit_store, origin_mode=origin_mode),
         ]
     )

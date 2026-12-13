@@ -91,8 +91,10 @@ from app.llm.mode_classifier import DEFAULT_AUTO_MODE
 from app.llm.schemas import ChatResponse
 from app.llm.turn_events import TurnEvents
 from app.models.session import ChatSession
+from app.models.user import User
 from app.schemas.chat import AUTO_MODE, Action, ChatHttpRequest, ChatHttpResponse
 from app.services.chat import ChatService, TurnNotReplaceableError, crisis_fallback
+from app.services.preferences import memory_paused
 from app.services.usage import (
     LOCK_WAIT_SECONDS,
     DailyLimitCheck,
@@ -139,6 +141,21 @@ async def _check_daily_limit(session: AsyncSession, user_id: UUID) -> DailyLimit
         )
     except TurnInProgressError:
         raise too_many_requests(math.ceil(LOCK_WAIT_SECONDS)) from None
+
+
+async def _memory_paused(session: AsyncSession, user_id: UUID) -> bool:
+    """``True`` si la persona pausó la memoria (``preferences.memory_paused``, B9).
+
+    El corte de la pausa vive acá y en las tools (``memory_registry``), no en
+    ``app/memory/``: el turno se responde y se guarda igual, pero no se encola su
+    consolidación y ``memory.add`` / ``memory.update`` responden «en pausa». El resumen al
+    cerrar la sesión lo corta ``api/v1/sessions.py`` / ``workflows/session_idle_close.py``
+    (y la tarea ``consolidate_session`` vuelve a mirar la pausa). Se lee
+    recién antes de correr el turno (el tope diario y la crisis no la necesitan); es un
+    SELECT por PK que el turno reusa del identity map (``ChatService`` lee la misma fila).
+    """
+    user = await session.get(User, user_id)
+    return user is not None and memory_paused(user.preferences)
 
 
 def _sanitize_result(result: object) -> dict[str, Any]:
@@ -321,6 +338,7 @@ async def _run_turn(
                 events=events,
                 carry_from=carry_from,
                 auto_routed=auto_routed,
+                memory_paused=await _memory_paused(session, user_id),
             )
         except TurnNotReplaceableError:
             raise HTTPException(

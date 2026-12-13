@@ -54,6 +54,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.enums import Mode
 from app.models.session import ChatSession
+from app.services.preferences import paused_users
 from app.services.session_idle import (
     CLOSE_GRACE,
     CONSOLIDATION_MAX_AGE,
@@ -101,6 +102,20 @@ async def _close_sessions(
     return list((await db.execute(stmt)).all())
 
 
+async def _paused_or_unknown(db: AsyncSession, user_ids: set[UUID]) -> set[UUID] | None:
+    """Los usuarios con la memoria en pausa, o ``None`` si no se pudo leer.
+
+    ``None`` es fail-closed: el caller no consolida a nadie de la corrida (la sesión ya
+    quedó cerrada; perder un resumen es reversible, guardar algo en pausa no). Se
+    loguea solo el tipo del error (regla #4).
+    """
+    try:
+        return await paused_users(db, user_ids)
+    except Exception as exc:
+        logger.warning("close_idle_sessions: no se pudo leer la pausa: %s", type(exc).__name__)
+        return None
+
+
 async def _async_close_idle_sessions(
     *,
     session: AsyncSession | None = None,
@@ -135,9 +150,14 @@ async def _async_close_idle_sessions(
         if commit:
             await db.commit()
 
+        paused = await _paused_or_unknown(db, {row[1] for row in closed})
         oldest_to_consolidate = current - CONSOLIDATION_MAX_AGE
         for session_id, user_id, mode, ended_at, has_turns in closed:
             if not has_turns or ended_at < oldest_to_consolidate:
+                continue
+            if paused is None or user_id in paused:
+                # Memoria en pausa (B9), o no se pudo saber: no se consolida.
+                logger.info("close_idle_sessions: memoria en pausa session=%s", session_id)
                 continue
             try:
                 # Mismos kwargs que close_session: enqueued_at = ended_at. El guard de

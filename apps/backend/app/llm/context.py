@@ -412,6 +412,7 @@ def build_memory_context(
     reranker: Reranker,
     mode_cfg: ModeConfig,
     tz: str = APP_TIMEZONE,
+    memory_paused: bool = False,
 ) -> MemoryContext:
     """Instancia los stores y registries necesarios para el modo activo.
 
@@ -437,6 +438,9 @@ def build_memory_context(
         reranker: Cliente de reranking para semantic/episodic.
         mode_cfg: Config del modo activo (determina que layers y tools estan activos).
         tz: Huso IANA del usuario; las tools de agente lo usan para una fecha sin offset.
+        memory_paused: La persona pauso la memoria (``preferences.memory_paused``, B9):
+            ``memory.add`` y ``memory.update`` siguen expuestas pero responden «en pausa»
+            (leer y olvidar siguen andando).
 
     Returns:
         MemoryContext frozen con los stores y registries listos.
@@ -460,7 +464,10 @@ def build_memory_context(
     if semantic_store is not None:
         origin_mode = Mode(mode_cfg.name) if mode_cfg.name in Mode._value2member_map_ else None
         mem_reg = memory_registry(
-            semantic_store, audit_store=AuditStore(session, user_id), origin_mode=origin_mode
+            semantic_store,
+            audit_store=AuditStore(session, user_id),
+            origin_mode=origin_mode,
+            paused=memory_paused,
         )
 
     return MemoryContext(

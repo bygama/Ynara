@@ -23,6 +23,7 @@ import pytest
 
 from app.enums import AuditOperation, MemoryLayer, Mode
 from app.llm.tools.memory import (
+    MEMORY_PAUSED_CODE,
     MemoryAddTool,
     MemoryDeleteTool,
     MemorySearchTool,
@@ -585,3 +586,57 @@ class TestMemoryRegistry:
         import re
 
         assert re.match(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$", name)
+
+
+# ---------------------------------------------------------------------------
+# memory_registry con la memoria en pausa (B9)
+# ---------------------------------------------------------------------------
+
+
+class TestPausedMemoryRegistry:
+    def test_same_specs_as_when_active(self) -> None:
+        """El modelo ve las mismas tools: el prefijo cacheado del prompt no cambia."""
+        active = memory_registry(FakeSemanticStore())  # type: ignore[arg-type]
+        paused = memory_registry(FakeSemanticStore(), paused=True)  # type: ignore[arg-type]
+
+        assert paused.specs_for(["memory"]) == active.specs_for(["memory"])
+
+    async def test_add_answers_paused_without_acking(self) -> None:
+        registry = memory_registry(FakeSemanticStore(), paused=True)  # type: ignore[arg-type]
+
+        result = await registry.execute("memory.add", {"content": "le gusta el mate"})
+
+        assert result["error"]["code"] == MEMORY_PAUSED_CODE  # type: ignore[index]
+        assert "pausa" in result["error"]["message"]  # type: ignore[index]
+        # Ni un rastro de lo que se quiso guardar (regla #4).
+        assert "mate" not in str(result)
+
+    async def test_update_answers_paused_without_touching_the_store(self) -> None:
+        store = FakeSemanticStore(update_result=_make_out("nuevo"))
+        registry = memory_registry(store, paused=True)  # type: ignore[arg-type]
+
+        result = await registry.execute(
+            "memory.update", {"id": str(uuid4()), "content": "nuevo", "confirmed": True}
+        )
+
+        assert result["error"]["code"] == MEMORY_PAUSED_CODE  # type: ignore[index]
+        assert store.update_calls == []
+
+    async def test_search_and_delete_keep_working(self) -> None:
+        """Leer (como el bloque de memoria) y olvidar siguen andando en pausa."""
+        store = FakeSemanticStore(search_results=[_make_out("dato")], delete_result=True)
+        registry = memory_registry(store, paused=True)  # type: ignore[arg-type]
+
+        found = await registry.execute("memory.search", {"query": "dato"})
+        await registry.execute("memory.delete", {"id": str(uuid4()), "confirmed": True})
+
+        assert "error" not in found
+        assert len(store.search_calls) == 1
+        assert len(store.delete_calls) == 1
+
+    async def test_not_paused_by_default(self) -> None:
+        registry = memory_registry(FakeSemanticStore())  # type: ignore[arg-type]
+
+        result = await registry.execute("memory.add", {"content": "le gusta el mate"})
+
+        assert result["status"] == "ok"

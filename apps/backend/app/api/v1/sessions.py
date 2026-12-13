@@ -56,6 +56,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._http import too_many_requests
 from app.core.config import get_settings
@@ -64,6 +65,7 @@ from app.core.ratelimit import check_sessions_rate_limit
 from app.models.session import ChatSession
 from app.schemas.session import SessionOut
 from app.schemas.session_api import SessionListPage
+from app.services.preferences import paused_users
 from app.workflows.consolidation import consolidate_session
 
 logger = logging.getLogger(__name__)
@@ -156,6 +158,19 @@ async def get_session(
     return SessionOut.model_validate(cs)
 
 
+async def _consolidation_paused(session: AsyncSession, user_id: UUID) -> bool:
+    """``True`` si la persona tiene la memoria en pausa o si no se pudo saber.
+
+    Fail-closed: con la lectura caída no se consolida (perder un resumen es reversible;
+    guardar algo con la memoria en pausa, no). Se loguea solo el tipo del error.
+    """
+    try:
+        return user_id in await paused_users(session, [user_id])
+    except Exception as exc:
+        logger.warning("consolidate_session: no se pudo leer la pausa: %s", type(exc).__name__)
+        return True
+
+
 @router.post("/sessions/{session_id}/close", response_model=SessionOut, status_code=200)
 async def close_session(
     session_id: UUID,
@@ -181,6 +196,9 @@ async def close_session(
       re-encola: el episodio ya se disparo en el primero. Best-effort fail-open: si
       Redis esta caido, el ``.delay()`` tira y se loguea SOLO ``type(exc).__name__``
       (regla #4); el close devuelve 200 igual (la consolidacion es eventual).
+    - Memoria en pausa (``preferences.memory_paused``, B9): NO se encola la
+      consolidacion (no se guarda nada nuevo de la charla). Si la pausa no se puede
+      leer, tampoco (fail-closed).
 
     Returns:
         ``SessionOut`` con el estado de la sesion cerrada (``ended_at`` no nulo).
@@ -225,7 +243,11 @@ async def close_session(
         # Enqueue de consolidacion episodica DESPUES del commit (M10 Ola 4), SOLO en
         # la rama del primer cierre real. fail-open: el broker caido NO rompe el
         # close (la consolidacion es eventual). .delay() es no-bloqueante.
-        if is_first_close:
+        if is_first_close and await _consolidation_paused(session, cs.user_id):
+            # Memoria en pausa (B9): no se guarda nada nuevo de la charla, tampoco el
+            # resumen episódico del cierre.
+            logger.info("consolidate_session skipped: memoria en pausa session=%s", cs.id)
+        elif is_first_close:
             try:
                 consolidate_session.delay(
                     user_id=enqueue_user_id,
