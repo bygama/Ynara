@@ -1,0 +1,334 @@
+/* ============================================================
+ * Voz del diseño nuevo (`FEATURES.newDesign`, PR 5): el póster tipográfico a
+ * pantalla completa (DESIGN.md §8 y §12, demo `chat-voz.css → Voz`). Fondo en
+ * superficie de marca (la capa usa `.y-brand-fill` del kit: acá no se escribe
+ * ningún gradiente), letras blancas, el diamante blanco dentro de un cuadrado
+ * redondeado con contorno blanco y destellos que se encienden con la voz
+ * (`--level`). El diamante crece desde la muesca (o la barra) y vuelve a su
+ * lugar al cerrar (`--ox`, `--oy`, `--os` los pone `VoiceHost`).
+ *
+ * Convención (kit.css): `@layer components`, prefijo `y-voz-`, cortes de
+ * `BREAKPOINTS`. Con menos movimiento no hay viaje ni destellos que se muevan.
+ * ============================================================ */
+
+@keyframes y-voz-grow {
+  from {
+    transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(var(--os, 1));
+  }
+}
+@keyframes y-voz-home {
+  to {
+    transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(var(--os, 1));
+  }
+}
+@keyframes y-voz-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes y-voz-out {
+  to {
+    opacity: 0;
+  }
+}
+/* Solo marca el tiempo de la salida (el diálogo se cierra al terminar). */
+@keyframes y-voz-hold {
+  to {
+    opacity: 1;
+  }
+}
+/* Interrumpida: el diamante se pliega en una línea, una vez (DESIGN.md §12). */
+@keyframes y-voz-cut {
+  30% {
+    transform: scaleY(0.06);
+  }
+}
+
+@layer components {
+  dialog.y-voz {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--on-brand);
+    overflow: hidden;
+  }
+  dialog.y-voz::backdrop {
+    background: transparent;
+  }
+  /* El diamante de origen se aparta mientras su copia está en la voz. */
+  .y-voz-src {
+    opacity: 0;
+  }
+
+  .y-voz-in {
+    position: relative;
+    isolation: isolate;
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .y-voz-bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    animation: y-voz-in var(--d-fade) var(--ease-out) backwards;
+  }
+  /* Las ondas del territorio van a un costado, afuera de la columna del texto
+     (DESIGN.md §2.8: ninguna onda bajo texto). En angosto no hay costado libre. */
+  .y-voz-waves {
+    position: absolute;
+    inset: 0 0 0 calc(50% + 300px);
+    display: none;
+  }
+  @media (min-width: 62.875rem) {
+    .y-voz-waves {
+      display: block;
+    }
+  }
+  .y-voz-top {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding: var(--s2) var(--s3);
+    min-height: 56px;
+  }
+  .y-voz-stage {
+    display: grid;
+    justify-items: center;
+    align-content: safe center;
+    gap: var(--s4);
+    padding: var(--s3) var(--s3) 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  /* El diamante es el control: 168 px (136 en angosto). */
+  .y-voz-orb {
+    --mode-vis: var(--on-brand);
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 168px;
+    height: 168px;
+    flex: none;
+    border-radius: 50%;
+    color: var(--on-brand);
+  }
+  .y-voz-orb:focus-visible {
+    border-radius: 50%;
+  }
+  .y-voz-frame {
+    position: absolute;
+    inset: 17%;
+    border-radius: 22%;
+    rotate: 45deg;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--on-brand) 78%, transparent);
+    pointer-events: none;
+  }
+  /* Mientras viaja (al abrir y al cerrar) conserva el color de su origen y recién
+     al llegar se aclara: el mismo diamante, no otro. */
+  dialog.y-voz[data-voz="grow"] .y-voz-orb,
+  dialog.y-voz.is-leaving .y-voz-orb {
+    --mode-vis: inherit;
+  }
+  dialog.y-voz[data-voz="grow"] .y-voz-orb > .y-diamond {
+    animation: y-voz-grow var(--d-smooth) var(--spring-smooth) backwards;
+  }
+  dialog.y-voz[data-voz="fade"] .y-voz-orb > .y-diamond {
+    animation: y-voz-in var(--d-fade) var(--ease-out) backwards;
+  }
+  dialog.y-voz[data-voz="grow"] :is(.y-voz-frame, .y-voz-glints) {
+    animation: y-voz-in var(--d-fade) var(--ease-out) var(--d-fade) backwards;
+  }
+  .y-voz-orb.is-cut > .y-diamond {
+    animation: y-voz-cut var(--d-snappy) var(--ease-out);
+  }
+
+  /* Salida: lo demás se va primero; el diamante vuelve a su lugar (o se funde). */
+  dialog.y-voz.is-leaving .y-voz-in {
+    animation: y-voz-hold calc(var(--d-smooth) * 0.6) linear forwards;
+  }
+  dialog.y-voz.is-leaving:not([data-voz="home"]) .y-voz-orb > .y-diamond {
+    animation: y-voz-out var(--d-exit) var(--ease-out) forwards;
+  }
+  dialog.y-voz.is-leaving :is(.y-voz-top, .y-voz-copy, .y-voz-bottom, .y-voz-bg) {
+    animation: y-voz-out var(--d-exit) var(--ease-out) forwards;
+  }
+  dialog.y-voz.is-leaving[data-voz="home"] .y-voz-orb > .y-diamond {
+    animation: y-voz-home calc(var(--d-smooth) * 0.6) var(--ease-out) forwards;
+  }
+  dialog.y-voz.is-leaving :is(.y-voz-frame, .y-voz-glints) {
+    opacity: 0;
+  }
+
+  /* Destellos: cruces y diamantes chicos, quietos en reposo; con la voz se encienden. */
+  .y-voz-glints {
+    --gs: 1;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .y-voz-glint {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    margin: -6px;
+    translate: calc(var(--gx) * var(--gs)) calc(var(--gy) * var(--gs));
+    opacity: calc(0.2 + var(--level, 0) * var(--w, 0.7));
+  }
+  .y-voz-glint.is-x::before,
+  .y-voz-glint.is-x::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 1.5px;
+    height: 100%;
+    margin-left: -0.75px;
+    border-radius: 1px;
+    background: var(--on-brand);
+  }
+  .y-voz-glint.is-x::after {
+    rotate: 90deg;
+  }
+  .y-voz-glint.is-d::before {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border-radius: 22%;
+    rotate: 45deg;
+    background: var(--on-brand);
+  }
+  .y-voz-glint:nth-child(1) {
+    --gx: -150px;
+    --gy: -46px;
+    --w: 0.8;
+  }
+  .y-voz-glint:nth-child(2) {
+    --gx: 132px;
+    --gy: -96px;
+    --w: 0.55;
+  }
+  .y-voz-glint:nth-child(3) {
+    --gx: -118px;
+    --gy: 92px;
+    --w: 0.65;
+  }
+  .y-voz-glint:nth-child(4) {
+    --gx: 160px;
+    --gy: 52px;
+    --w: 0.9;
+  }
+  .y-voz-glint:nth-child(5) {
+    --gx: -40px;
+    --gy: -138px;
+    --w: 0.5;
+  }
+  .y-voz-glint:nth-child(6) {
+    --gx: 118px;
+    --gy: 78px;
+    --w: 0.75;
+  }
+
+  /* El texto: el estado, lo que dijiste (al terminar de transcribir) y la respuesta. */
+  .y-voz-copy {
+    display: grid;
+    justify-items: center;
+    gap: var(--s3);
+    width: min(560px, 100%);
+    text-align: center;
+    animation: y-voz-in var(--d-fade) var(--ease-out) backwards;
+  }
+  .y-voz-state {
+    min-height: 1.5em;
+    font-size: var(--fs-small);
+    color: var(--on-brand-soft);
+  }
+  .y-voz-captions {
+    display: grid;
+    gap: var(--s2);
+    width: 100%;
+    min-height: 5.5rem;
+    align-content: start;
+    text-align: start;
+  }
+  .y-voz-said {
+    color: var(--on-brand-soft);
+  }
+  .y-voz-reply {
+    font: 400 var(--fs-sub) / 1.4 var(--font-body), "DM Sans", system-ui, sans-serif;
+    color: var(--on-brand);
+    text-wrap: pretty;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 8;
+    line-clamp: 8;
+    overflow: hidden;
+  }
+
+  .y-voz-bottom {
+    display: grid;
+    justify-items: center;
+    gap: var(--s3);
+    padding: var(--s3) var(--s3) calc(var(--s4) + env(safe-area-inset-bottom));
+    animation: y-voz-in var(--d-fade) var(--ease-out) backwards;
+  }
+  .y-voz-hint {
+    max-width: 44ch;
+    min-height: 1.5em;
+    text-align: center;
+    font-size: var(--fs-small);
+    color: var(--on-brand-soft);
+    text-wrap: pretty;
+  }
+  /* Los botones sobre la marca: blancos, con el filete de la marca. El anillo de
+     foco de la casa (globals.css) lee estos dos colores: acá es blanco separado
+     por el tinte, como en toda superficie de marca (DESIGN.md §9.3). */
+  .y-voz .y-icon-btn {
+    color: var(--on-brand);
+  }
+  .y-voz :is(.y-voz-orb, .y-voz-type, .y-icon-btn) {
+    --color-bg: var(--tint);
+    --color-accent-text: var(--on-brand);
+  }
+  .y-voz-type {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 44px;
+    padding: 0 var(--s3);
+    border-radius: var(--r-pill);
+    color: var(--on-brand);
+    box-shadow: inset 0 0 0 1px var(--on-brand-rule);
+    font-size: var(--fs-small);
+    font-weight: 600;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-voz :is(.y-voz-type, .y-icon-btn):hover {
+      background: color-mix(in srgb, var(--on-brand) 14%, transparent);
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .y-voz-orb {
+      width: 136px;
+      height: 136px;
+    }
+    .y-voz-stage {
+      gap: var(--s3);
+    }
+    .y-voz-glints {
+      --gs: 0.8;
+    }
+  }
+}
