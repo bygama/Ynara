@@ -56,6 +56,30 @@ backend. Usar **ese** cliente, no `fetch` crudo regado por la app.
   compartibles y RN-compatibles. Por ahora vacío. No mover primitives
   acá hasta que haya consumidor mobile.
 
+## Diseño nuevo (`FEATURES.newDesign`)
+
+El marco y los componentes del diseño nuevo viven detrás del interruptor
+`FEATURES.newDesign` (`NEXT_PUBLIC_NEW_DESIGN`, apagado por defecto). Apagado,
+la app es la de siempre.
+
+- **Tokens:** `src/app/globals.css`, bajo `html[data-ui="v2"]`, con los nombres
+  de la demo (`--bg`, `--surface`, `--ink*`, `--s1…--s6`, `--d-*`,
+  `--spring-*`, `--tint`, `--grad-*`, `--noche-profunda*`, `--corner-tint`).
+- **Componentes compartidos:** `src/components/kit/` (superficie de marca,
+  diamante, hoja, avisos, pila, abanico, rincón, segmentado, íconos) y
+  `src/components/frame/` (el marco, `FrameSlot`, `useFrameActions`,
+  `ModePicker`, `KitRoot`, los enlaces a un ítem de `links.ts`). Estilos en
+  `src/styles/kit.css`, clases `y-*`.
+- **CSS de cada pantalla:** una hoja por feature,
+  `src/features/<feature>/<feature>.css`, importada desde el componente raíz
+  de la pantalla (nunca desde `app/` ni desde `globals.css`), todo adentro de
+  `@layer components { … }`. Prefijos: `y-hoy-`, `y-agenda-`, `y-chat-`,
+  `y-voz-`, `y-mem-`, `y-vos-`, `y-onb-`. Nadie redefine una clase `y-*` del
+  kit ni un token: si falta algo compartido, se suma en `components/` o en
+  `kit.css`. Sin gradientes propios (el guard de
+  `src/__tests__/gradient-guard.test.ts` lo revisa); media queries con los
+  cortes de `BREAKPOINTS` (`56.25rem`, `62.875rem`, `82.5rem`).
+
 ## Sandbox del design system
 
 `/test-ds` ([`src/app/test-ds/page.tsx`](src/app/test-ds/page.tsx))
