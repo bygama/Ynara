@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.enums import Mode
+from app.enums import MemoryLayer, Mode
 
 Role = Literal["system", "user", "assistant", "tool"]
 
@@ -48,6 +48,23 @@ class ChatRequest(BaseModel):
     replaced_actions: str | None = None
 
 
+class MemoryRef(BaseModel):
+    """Referencia a un recuerdo que el turno tuvo a mano (B8, «Tenía a mano N recuerdos»).
+
+    Solo la capa y la referencia con que se pide el recuerdo a
+    ``GET /v1/memory/{layer}/{ref}`` (el UUID en semantic/episodic, la ``key`` en
+    procedural); nunca el texto: el cliente lo pide al desplegar y un 404 es «ya no está».
+    Así nada del recuerdo queda copiado en el dispositivo después de «olvidar». La
+    ``key`` no se loguea (regla #4a).
+    """
+
+    model_config = ConfigDict(strict=True, frozen=True)
+
+    layer: MemoryLayer
+    # Nunca vacía: un UUID o una ``key`` procedural (``min_length=1`` en su schema).
+    ref: str = Field(min_length=1)
+
+
 class ChatResponse(BaseModel):
     """Salida del router hacia el caller HTTP."""
 
@@ -60,6 +77,9 @@ class ChatResponse(BaseModel):
     # el toggle de mostrar/ocultar es 100% del front). ``None`` cuando no hubo
     # razonamiento o el turno degrado. Aditivo: los callers que lo ignoran no cambian.
     reasoning: str | None = None
+    # Los recuerdos que entraron al bloque de memoria del turno (solo referencias, ver
+    # ``MemoryRef``). Vacío si no hubo memoria o el turno degradó. Aditivo.
+    memory_refs: list[MemoryRef] = []
 
 
 # ---------- Mensajes y tools ----------

@@ -8,7 +8,9 @@ import {
   ChatResponseSchema,
   CONTINUE_AFTER_MAX_LENGTH,
   DROP_LAST_TURNS_MAX,
+  MemoryRefSchema,
   SessionSchema,
+  StreamDoneSchema,
   StreamReasoningSchema,
   StreamStepSchema,
 } from "./chat";
@@ -309,5 +311,30 @@ describe("chatErrorCopy", () => {
     expect(chatErrorCopy(null)).toBe(CHAT_ERROR_FALLBACK);
     expect(chatErrorCopy(undefined)).toBe(CHAT_ERROR_FALLBACK);
     expect(chatErrorCopy("Inventado")).toBe(CHAT_ERROR_FALLBACK);
+  });
+});
+
+describe("StreamDoneSchema y los recuerdos a mano", () => {
+  const done = { session_id: "s", actions: [], finish_reason: "stop", mode: "vida" as const };
+
+  it("lee memory_refs (solo capa y referencia)", () => {
+    const refs = [
+      { layer: "semantic" as const, ref: "0193aaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
+      { layer: "procedural" as const, ref: "tono" },
+    ];
+    expect(StreamDoneSchema.parse({ ...done, memory_refs: refs }).memory_refs).toEqual(refs);
+  });
+
+  it("tolera un done de un backend anterior sin memory_refs", () => {
+    expect(StreamDoneSchema.parse(done).memory_refs).toEqual([]);
+  });
+
+  it("rechaza una capa que no existe", () => {
+    expect(() => MemoryRefSchema.parse({ layer: "otra", ref: "x" })).toThrow();
+  });
+
+  it("no guarda el texto del recuerdo aunque venga", () => {
+    const parsed = MemoryRefSchema.parse({ layer: "semantic", ref: "x", content: "privado" });
+    expect(parsed).toEqual({ layer: "semantic", ref: "x" });
   });
 });

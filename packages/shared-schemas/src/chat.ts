@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ModeSchema } from "./modes";
+import { MemoryLayerSchema, ModeSchema } from "./modes";
 
 /**
  * Contrato del chat — mirror del endpoint HTTP `/v1/chat(/stream)`.
@@ -266,6 +266,19 @@ export type StreamStep = z.infer<typeof StreamStepSchema>;
 export const StreamDiscardSchema = z.object({});
 export type StreamDiscard = z.infer<typeof StreamDiscardSchema>;
 
+/**
+ * Un recuerdo que el turno tuvo a mano («Tenía a mano N recuerdos»). Mirror de
+ * `MemoryRef` (`app/llm/schemas.py`): solo la capa y la referencia con que se pide a
+ * `GET /v1/memory/{layer}/{ref}` (UUID en semantic/episodic, `key` en procedural).
+ * Nunca el texto: se pide al desplegar y un 404 es «ya no está». `ref` nunca vacía, como
+ * en Pydantic (`min_length=1`).
+ */
+export const MemoryRefSchema = z.object({
+  layer: MemoryLayerSchema,
+  ref: z.string().min(1),
+});
+export type MemoryRef = z.infer<typeof MemoryRefSchema>;
+
 /** `event: done` — evento terminal, análogo del `ChatResponse` no-streaming. */
 export const StreamDoneSchema = z.object({
   session_id: z.string(),
@@ -273,6 +286,9 @@ export const StreamDoneSchema = z.object({
   finish_reason: z.string(),
   // El modo que respondió, como en `ChatResponseSchema`.
   mode: ModeSchema.optional(),
+  // Los recuerdos del bloque de memoria del turno. `.default([])`: un backend anterior
+  // no la manda y el parser SSE corta ante un `done` que no valida.
+  memory_refs: z.array(MemoryRefSchema).default([]),
 });
 export type StreamDone = z.infer<typeof StreamDoneSchema>;
 

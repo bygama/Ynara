@@ -28,11 +28,11 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import APP_TIMEZONE, MODEL_ALIAS_AGENT, MODEL_ALIAS_CONVERSATIONAL
-from app.enums import Mode
+from app.enums import MemoryLayer, Mode
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import ModeConfig
-from app.llm.schemas import ChatMessage, ModelHealth, ToolSpec
+from app.llm.schemas import ChatMessage, MemoryRef, ModelHealth, ToolSpec
 from app.llm.tools.agent_registry import build_chat_tool_registry
 from app.llm.tools.memory import memory_registry
 from app.llm.tools.registry import ToolRegistry
@@ -351,6 +351,10 @@ class MemoryContext:
         _memory_reg: Registry con memory tools, o None si no procede.
         _query_embedder: El embedder que comparten los stores semantico y episodico, para
             embeddear el mensaje del turno una sola vez; None si ninguno de los dos esta.
+        recalled: Las referencias (``MemoryRef``) de los recuerdos que quedaron en el
+            bloque de memoria del turno, en el orden del bloque. La llena
+            ``render_context_block`` (vacia hasta entonces o si no hubo memoria); el router
+            la pasa al ``ChatResponse`` (B8). Solo capa + id/key, nunca el texto.
     """
 
     semantic_store: SemanticMemoryStore | None
@@ -359,6 +363,7 @@ class MemoryContext:
     _default_reg: ToolRegistry = field(repr=False)
     _memory_reg: ToolRegistry | None = field(repr=False)
     _query_embedder: _TurnQueryEmbedder | None = field(default=None, repr=False)
+    recalled: list[MemoryRef] = field(default_factory=list, repr=False)
 
     def tool_specs(self, tools_enabled: list[str]) -> list[ToolSpec]:
         """ToolSpec para el modelo, segun los namespaces habilitados.
@@ -622,6 +627,9 @@ async def render_context_block(
     Subsecciones vacias se omiten. Si no hay nada, devuelve ''.
     NUNCA expone EpisodicMemoryOut.is_sensitive al modelo.
 
+    Deja en ``ctx.recalled`` las referencias de los recuerdos que quedaron en el bloque
+    (despues del recorte), para la linea «Tenia a mano N recuerdos» del chat (B8).
+
     Args:
         ctx: MemoryContext con los stores activos para el modo.
         query: Texto de la request del usuario (para las busquedas ANN).
@@ -669,5 +677,22 @@ async def render_context_block(
     sem_lines, epi_lines, proc_lines = _truncate_to_budget(
         sem_lines, epi_lines, proc_lines, budget_tokens
     )
+
+    # Referencias de lo que entro al bloque (B8). El recorte saca entradas enteras desde
+    # el final de cada lista, asi que lo que quedo son las primeras N de cada capa.
+    ctx.recalled[:] = [
+        *(
+            MemoryRef(layer=MemoryLayer.SEMANTIC, ref=str(e.id))
+            for e in semantic_entries[: len(sem_lines)]
+        ),
+        *(
+            MemoryRef(layer=MemoryLayer.EPISODIC, ref=str(e.id))
+            for e in episodic_entries[: len(epi_lines)]
+        ),
+        *(
+            MemoryRef(layer=MemoryLayer.PROCEDURAL, ref=e.key)
+            for e in procedural_entries[: len(proc_lines)]
+        ),
+    ]
 
     return _build_block(sem_lines, epi_lines, proc_lines)
