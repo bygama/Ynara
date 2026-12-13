@@ -20,6 +20,18 @@ export type ToastOptions = {
   action?: ToastAction;
   /** `error` se anuncia de inmediato (`role="alert"`). */
   variant?: "info" | "error";
+  /**
+   * Se llama una sola vez cuando el aviso deja de ofrecer su acción sin que nadie
+   * la tocara: al vencer su tiempo (el reloj se pausa con el puntero encima, así
+   * que no corre mientras está pausado) o cuando un cuarto aviso lo saca de la
+   * pila. En los dos casos ya no se puede deshacer.
+   *
+   * NO se llama al tocar la acción, al cerrarlo con `close()` (quien cierra
+   * decide), al desmontarse el `ToastProvider` ni fuera de él: quien dependa de
+   * esto (un borrado diferido, por ejemplo) necesita su propio camino para esos
+   * casos (salir de la pantalla, `pagehide`).
+   */
+  onExpire?: () => void;
 };
 export type ToastHandle = { close: () => void };
 type ShowToast = (text: string, options?: ToastOptions) => ToastHandle;
@@ -29,6 +41,7 @@ type Item = {
   text: string;
   action?: ToastAction;
   variant: "info" | "error";
+  onExpire?: () => void;
   life: number;
   out: boolean;
 };
@@ -75,6 +88,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // Los avisos que ya se cerraron (por lo que sea). Es la única puerta: el reloj,
+  // la acción y `close()` pasan por acá, así un vencimiento y un toque en
+  // «Deshacer» que caen antes de que React pinte no corren los dos. Los ids no se
+  // reusan y no se sacan de acá: uno sacado al desmontar reabriría la puerta.
+  const settled = useRef(new Set<number>());
   // Un solo mecanismo de anuncio: dos regiones vivas fijas (cortés para la
   // información, inmediata para los errores) con el texto del aviso recién
   // llegado. Los avisos dibujados no llevan rol propio.
@@ -96,6 +114,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const close = useCallback((id: number) => {
+    if (settled.current.has(id)) return;
+    settled.current.add(id);
     setItems((list) => list.map((t) => (t.id === id ? { ...t, out: true } : t)));
     setAnnounce((a) => ({
       info: a.info?.id === id ? undefined : a.info,
@@ -107,6 +127,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  /**
+   * Venció el reloj o lo desalojó un aviso nuevo: cierra y, si nadie lo cerró
+   * antes, avisa con `onExpire` (una vez: la puerta es `settled`).
+   */
+  const expire = useCallback(
+    (id: number) => {
+      if (settled.current.has(id)) return;
+      const item = itemsRef.current.find((t) => t.id === id);
+      close(id);
+      item?.onExpire?.();
+    },
+    [close],
+  );
+
+  /** Tocaron la acción: corre y cierra, salvo que el aviso ya se haya cerrado. */
+  const runAction = useCallback(
+    (id: number) => {
+      if (settled.current.has(id)) return;
+      const item = itemsRef.current.find((t) => t.id === id);
+      close(id);
+      item?.action?.run();
+    },
+    [close],
+  );
+
   const show = useCallback<ShowToast>(
     (text, options = {}) => {
       seq.current += 1;
@@ -116,13 +161,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         text,
         action: options.action,
         variant: options.variant ?? "info",
+        onExpire: options.onExpire,
         life: options.action ? TOAST_ACTION_LIFE_MS : TOAST_LIFE_MS,
         out: false,
       };
-      // El que queda cuarto en la pila sale.
+      // El que queda cuarto en la pila sale. Para quien lo mostró es lo mismo que
+      // vencer (ya no se puede deshacer): pasa por `expire`.
       const liveNow = itemsRef.current.filter((t) => !t.out);
       for (const t of liveNow.slice(0, Math.max(0, liveNow.length - (TOAST_STACK - 1)))) {
-        close(t.id);
+        expire(t.id);
       }
       setItems((list) => [...list, item]);
       setAnnounce((a) =>
@@ -130,7 +177,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       );
       return { close: () => close(id) };
     },
-    [close],
+    [close, expire],
   );
 
   const live = items.filter((t) => !t.out);
@@ -151,7 +198,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {items.map((item) => {
                   const k = item.out ? 0 : live.length - 1 - live.indexOf(item);
                   return (
-                    <ToastView key={item.id} item={item} k={k} onClose={() => close(item.id)} />
+                    <ToastView
+                      key={item.id}
+                      item={item}
+                      k={k}
+                      onAction={() => runAction(item.id)}
+                      onExpire={() => expire(item.id)}
+                    />
                   );
                 })}
               </div>
@@ -163,18 +216,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function ToastView({ item, k, onClose }: { item: Item; k: number; onClose: () => void }) {
+function ToastView({
+  item,
+  k,
+  onAction,
+  onExpire,
+}: {
+  item: Item;
+  k: number;
+  onAction: () => void;
+  onExpire: () => void;
+}) {
   const [held, setHeld] = useState(false);
   const left = useRef(item.life);
   const since = useRef(0);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
 
   // El reloj corre mientras el puntero no está encima; al pasarlo, se detiene.
   useEffect(() => {
     if (held || item.out) return;
     since.current = Date.now();
-    const timer = window.setTimeout(() => onCloseRef.current(), left.current);
+    const timer = window.setTimeout(() => onExpireRef.current(), left.current);
     return () => {
       window.clearTimeout(timer);
       left.current = Math.max(600, left.current - (Date.now() - since.current));
@@ -185,7 +248,8 @@ function ToastView({ item, k, onClose }: { item: Item; k: number; onClose: () =>
   return (
     <div
       data-variant={item.variant}
-      inert={k > 0}
+      // Los de atrás y el que sale (en su animación de salida) no se tocan.
+      inert={k > 0 || item.out}
       className={cn("y-toast", item.out && "is-out", held && "is-held", isError && "is-error")}
       style={{ "--k": k, "--life": `${item.life}ms` } as CSSProperties}
       onPointerEnter={() => setHeld(true)}
@@ -193,13 +257,7 @@ function ToastView({ item, k, onClose }: { item: Item; k: number; onClose: () =>
     >
       <span>{item.text}</span>
       {item.action ? (
-        <button
-          type="button"
-          onClick={() => {
-            item.action?.run();
-            onClose();
-          }}
-        >
+        <button type="button" onClick={onAction}>
           {item.action.label}
         </button>
       ) : null}
