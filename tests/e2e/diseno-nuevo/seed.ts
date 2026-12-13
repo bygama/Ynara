@@ -34,3 +34,20 @@ export async function seedTheme(page: Page, theme: "light" | "dark"): Promise<vo
 
 /** Los cuatro anchos que se revisan (plan, «Verificación y salida»). */
 export const WIDTHS = [375, 1024, 1440, 1920] as const;
+
+/**
+ * El indicador de desarrollo de Next (`<nextjs-portal>`) solo existe en `next
+ * dev` y, con los mocks prendidos, queda en el DOM antes que la app (la app se
+ * monta en el cliente, después de los scripts): se llevaría el primer Tab. En
+ * producción no está. Se lo deja inerte para medir el orden de foco de la app
+ * tal cual, sin tocar la app ni lo que el test comprueba.
+ */
+export async function silenceDevOverlay(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const mute = () => {
+      for (const el of document.querySelectorAll("nextjs-portal")) el.setAttribute("inert", "");
+    };
+    new MutationObserver(mute).observe(document, { childList: true, subtree: true });
+    mute();
+  });
+}
