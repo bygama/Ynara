@@ -729,3 +729,158 @@ async def test_create_event_invalid_body_422(
         assert resp.status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# Rango ``GET /events?from=&to=`` (B5): ventana + series que arrancan antes de ``to``
+# ---------------------------------------------------------------------------
+
+# Semana del 14 al 21 de diciembre de 2026 (``+`` escapado como ``%2B`` en la query).
+_WEEK = "from=2026-12-14T00:00:00%2B00:00&to=2026-12-21T00:00:00%2B00:00"
+
+
+async def test_list_events_range_window_plus_series(db_session: AsyncSession) -> None:
+    """Lo que arranca en la semana + la serie que arrancó antes; nada más."""
+    user = await _seed_user(db_session)
+    other = await _seed_user(db_session)
+    inside = await _seed_event(
+        db_session, user_id=user.id, title="Adentro", start_at="2026-12-15T10:00:00+00:00"
+    )
+    series = await _seed_event(
+        db_session,
+        user_id=user.id,
+        title="Serie",
+        start_at="2026-11-02T09:00:00+00:00",
+        time_zone="America/Argentina/Buenos_Aires",
+        recurrence=["RRULE:FREQ=WEEKLY;BYDAY=MO"],
+    )
+    # Fuera: antes y después de la ventana, una serie que arranca DESPUÉS de ``to``, una
+    # con ``recurrence`` vacía (no es serie), el borde ``to`` (excluido) y un evento ajeno.
+    await _seed_event(db_session, user_id=user.id, start_at="2026-12-10T10:00:00+00:00")
+    await _seed_event(db_session, user_id=user.id, start_at="2026-12-22T10:00:00+00:00")
+    await _seed_event(
+        db_session,
+        user_id=user.id,
+        start_at="2026-12-28T09:00:00+00:00",
+        time_zone="UTC",
+        recurrence=["RRULE:FREQ=DAILY"],
+    )
+    await _seed_event(
+        db_session, user_id=user.id, start_at="2026-12-01T09:00:00+00:00", recurrence=[]
+    )
+    await _seed_event(db_session, user_id=user.id, start_at="2026-12-21T00:00:00+00:00")
+    await _seed_event(db_session, user_id=other.id, start_at="2026-12-15T10:00:00+00:00")
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.get(f"/v1/events?{_WEEK}", headers=_bearer(user.id))
+
+        assert resp.status_code == 200
+        body = resp.json()
+        # Orden start_at ASC: la serie (noviembre) primero.
+        assert [it["id"] for it in body["items"]] == [str(series.id), str(inside.id)]
+        # total = el del rango, no el de todos los eventos del user.
+        assert body["total"] == 2
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_list_events_range_paginates_with_range_total(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    for day in (15, 16, 17):
+        await _seed_event(db_session, user_id=user.id, start_at=f"2026-12-{day}T10:00:00+00:00")
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.get(f"/v1/events?{_WEEK}&limit=2", headers=_bearer(user.id))
+
+        assert resp.status_code == 200
+        assert len(resp.json()["items"]) == 2
+        assert resp.json()["total"] == 3
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_list_events_range_includes_ongoing_events(db_session: AsyncSession) -> None:
+    """Un evento sin repetición que arrancó antes de ``from`` y sigue en curso aparece; uno
+    que termina justo en ``from`` no."""
+    user = await _seed_user(db_session)
+    trip = await _seed_event(
+        db_session,
+        user_id=user.id,
+        title="Viaje",
+        start_at="2026-12-13T09:00:00+00:00",
+        duration_min=3 * 24 * 60,
+    )
+    await _seed_event(
+        db_session,
+        user_id=user.id,
+        title="Termina en el borde",
+        start_at="2026-12-13T23:00:00+00:00",
+        duration_min=60,
+    )
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.get(f"/v1/events?{_WEEK}", headers=_bearer(user.id))
+
+        assert resp.status_code == 200
+        assert [it["id"] for it in resp.json()["items"]] == [str(trip.id)]
+        assert resp.json()["total"] == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_list_events_range_never_brings_other_users_series(
+    db_session: AsyncSession,
+) -> None:
+    """Una serie de OTRO usuario que cae en el rango no aparece (aislamiento)."""
+    user = await _seed_user(db_session)
+    other = await _seed_user(db_session)
+    await _seed_event(
+        db_session,
+        user_id=other.id,
+        title="Serie ajena",
+        start_at="2026-11-02T09:00:00+00:00",
+        time_zone="UTC",
+        recurrence=["RRULE:FREQ=DAILY"],
+    )
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.get(f"/v1/events?{_WEEK}", headers=_bearer(user.id))
+
+        assert resp.status_code == 200
+        assert resp.json() == {"items": [], "total": 0}
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "from=2026-12-14T00:00:00%2B00:00",  # sin ``to``.
+        "to=2026-12-21T00:00:00%2B00:00",  # sin ``from``.
+        "from=2026-12-21T00:00:00%2B00:00&to=2026-12-14T00:00:00%2B00:00",  # al revés.
+        "from=2026-12-14T00:00:00%2B00:00&to=2026-12-14T00:00:00%2B00:00",  # vacío.
+        "from=2026-12-14T00:00:00&to=2026-12-21T00:00:00",  # sin huso.
+        "from=ayer&to=hoy",  # no son fechas.
+    ],
+)
+async def test_list_events_bad_range_422(db_session: AsyncSession, query: str) -> None:
+    user = await _seed_user(db_session)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.get(f"/v1/events?{query}", headers=_bearer(user.id))
+
+        assert resp.status_code == 422
+        # Sin ecoar lo mandado (regla #4).
+        assert "ayer" not in resp.text
+    finally:
+        app.dependency_overrides.clear()

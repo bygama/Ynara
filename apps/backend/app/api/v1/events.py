@@ -17,7 +17,10 @@ Decisiones de diseño (mismas que ``sessions.py``, NO re-litigar):
     del user (``WHERE user_id == current``) y su ``total`` es el conteo del user.
 
 (2) Orden ``start_at ASC`` (el más próximo primero): el front pinta el día/semana
-    de arriba hacia abajo. ``start_at`` siempre existe (``nullable=False``).
+    de arriba hacia abajo. ``start_at`` siempre existe (``nullable=False``). El ``GET``
+    acepta un rango ``?from=&to=`` (Agenda por semanas): lo que se cruza con el rango
+    (también lo que arrancó antes y sigue en curso) más las series con ``recurrence``
+    que arrancan antes de ``to``.
 
 (3) ``status`` arranca ``confirmed`` en el create (no se acepta del body). El
     ``EventCreate`` NO trae ``status``; el server lo fija.
@@ -43,6 +46,7 @@ Decisiones de diseño (mismas que ``sessions.py``, NO re-litigar):
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -73,6 +77,15 @@ _NOT_FOUND_DETAIL = "evento no encontrado"
 # Detail del 422 de la invariante ADR-023 sobre el estado mergeado de un PATCH.
 _RECURRENCE_TZ_DETAIL = "time_zone es obligatorio en eventos con recurrence."
 
+# Detail del 422 del rango de ``GET /v1/events`` (``from``/``to`` sueltos, sin huso o
+# al revés).
+_RANGE_DETAIL = "from y to van juntos, con huso horario, y from tiene que ser anterior a to."
+
+
+def _range_error() -> HTTPException:
+    """422 del rango de ``GET /v1/events``: neutro, sin ecoar los valores (regla #4)."""
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_RANGE_DETAIL)
+
 
 @router.get("/events", response_model=EventsResponse, status_code=200)
 async def list_events(
@@ -81,13 +94,21 @@ async def list_events(
     store: TokenStoreDep,
     limit: Annotated[int, Query(ge=1, le=_LIMIT_MAX)] = _LIMIT_DEFAULT,
     offset: Annotated[int, Query(ge=0)] = 0,
+    from_dt: Annotated[datetime | None, Query(alias="from")] = None,
+    to_dt: Annotated[datetime | None, Query(alias="to")] = None,
 ) -> EventsResponse:
     """Lista los eventos del usuario, ordenados por ``start_at`` ASC.
 
     - AISLAMIENTO: ``WHERE user_id == current`` en el SELECT y en el COUNT; solo
-      los eventos del user, y ``total`` es el conteo COMPLETO del user (no el largo
-      de la página) para que el cliente pueda paginar.
+      los eventos del user, y ``total`` es el conteo COMPLETO (del user o del rango)
+      (no el largo de la página) para que el cliente pueda paginar.
     - Orden ``start_at ASC`` (el más próximo primero, decisión #2).
+    - Rango opcional ``?from=&to=`` (ISO 8601 con huso; el ``+`` del offset va
+      escapado como ``%2B``): lo que se cruza con ``[from, to)`` (arranca antes de ``to``
+      y termina después de ``from``) más toda serie con ``recurrence`` que arranca antes
+      de ``to`` (la expande el cliente). Van los dos o
+      ninguno, con huso y ``from < to``; si no, 422. Sin rango, el listado completo de
+      siempre.
     - Paginación (API-001): ``limit`` ∈ ``[1, 200]`` (default 100), ``offset`` ≥ 0;
       acota la query (antes traía TODOS los eventos sin tope). 422 fuera de rango.
       El front no manda estos params y recibe el default (backward-compatible: el
@@ -97,13 +118,28 @@ async def list_events(
       ANTES de tocar la DB. fail-open si Redis cae. 429 + ``Retry-After`` al cruzar.
 
     Returns:
-        ``EventsResponse`` con ``items`` (la página) + ``total`` (del user).
+        ``EventsResponse`` con ``items`` (la página) + ``total`` (del user o del rango).
     """
+    if (from_dt is None) != (to_dt is None):
+        raise _range_error()
+    if from_dt is not None and to_dt is not None:
+        if from_dt.tzinfo is None or to_dt.tzinfo is None or from_dt >= to_dt:
+            raise _range_error()
     if not await check_events_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().events_window_seconds)
+
+    calendar = CalendarEventStore(session, user_id)
+    if from_dt is not None and to_dt is not None:
+        items = await calendar.list_range(from_dt, to_dt, limit=limit, offset=offset)
+        range_total = await calendar.count_range(from_dt, to_dt)
+        return EventsResponse(
+            items=[CalendarEventOut.model_validate(item, strict=False) for item in items],
+            total=range_total,
+        )
+
     # Delega la query al store (igual que /tasks): el aislamiento por user_id y el orden
     # viven en CalendarEventStore. El COUNT del total queda inline (mismo patrón que tasks).
-    items = await CalendarEventStore(session, user_id).list_all(limit=limit, offset=offset)
+    items = await calendar.list_all(limit=limit, offset=offset)
 
     total = await session.scalar(
         select(func.count()).select_from(CalendarEvent).where(CalendarEvent.user_id == user_id)

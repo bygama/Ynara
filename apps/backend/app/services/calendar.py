@@ -15,6 +15,9 @@ Operaciones:
   agente con el mismo evento NO duplica filas.
 - ``list_events(from_dt, to_dt)``: lista los eventos del usuario que arrancan en
   ``[from_dt, to_dt)``, ordenados por ``start_at`` ASC, como dicts serializables.
+- ``list_range(from_dt, to_dt)`` / ``count_range(from_dt, to_dt)``: el rango de
+  ``GET /v1/events?from=&to=`` — lo que se cruza con ``[from_dt, to_dt)`` más toda serie
+  con ``recurrence`` no vacía que arranca antes de ``to_dt`` (la expansión es del cliente).
 
 IDEMPOTENCIA (ADR-021, invariante de la pasada async): ``create_event`` deduplica
 por la tupla natural ``(user_id, title, start_at, duration_min)``. Si ya existe un
@@ -36,7 +39,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import EventStatus
@@ -171,6 +174,58 @@ class CalendarEventStore:
             stmt = stmt.offset(offset)
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
+
+    async def list_range(
+        self, from_dt: datetime, to_dt: datetime, *, limit: int, offset: int = 0
+    ) -> list[dict[str, object]]:
+        """Eventos del rango de ``GET /v1/events?from=&to=`` (start_at ASC, id ASC).
+
+        Trae lo que se cruza con ``[from_dt, to_dt)`` (arranca en la ventana, o arrancó
+        antes y todavía no terminó) y además toda serie (``recurrence`` no vacía) que
+        arranca antes de ``to_dt``, aunque su primera ocurrencia sea
+        anterior a ``from_dt``: la expande el cliente (ADR-023), así que tiene que
+        llegarle la serie entera. Filtra por ``user_id`` (aislamiento). Mismo orden total
+        que ``list_all`` para paginar sin saltear ni repetir. Read-only.
+        """
+        stmt = (
+            select(CalendarEvent)
+            .where(self._range_filter(from_dt, to_dt))
+            .order_by(CalendarEvent.start_at.asc(), CalendarEvent.id.asc())
+            .limit(limit)
+        )
+        if offset:
+            stmt = stmt.offset(offset)
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        return [self._to_result(row) for row in rows]
+
+    async def count_range(self, from_dt: datetime, to_dt: datetime) -> int:
+        """Cuántos eventos devuelve el rango completo (mismo filtro que ``list_range``)."""
+        stmt = (
+            select(func.count())
+            .select_from(CalendarEvent)
+            .where(self._range_filter(from_dt, to_dt))
+        )
+        return (await self._session.execute(stmt)).scalar_one()
+
+    def _range_filter(self, from_dt: datetime, to_dt: datetime) -> ColumnElement[bool]:
+        """El ``WHERE`` del rango: del usuario, y que se cruza con la ventana o es una serie.
+
+        "Se cruza" es arrancar antes de ``to_dt`` y terminar (``start_at + duration_min``)
+        después de ``from_dt``: incluye lo que arranca en la ventana y también lo que
+        arrancó antes y sigue en curso (un viaje de tres días que empezó el domingo).
+        "Serie" es ``recurrence`` con al menos una regla: un array vacío (``{}``) no es
+        una serie, igual que en la invariante ADR-023 (``if event.recurrence``).
+        """
+        ends_at = CalendarEvent.start_at + func.make_interval(
+            0, 0, 0, 0, 0, CalendarEvent.duration_min
+        )
+        in_window = and_(CalendarEvent.start_at < to_dt, ends_at > from_dt)
+        is_series = and_(
+            CalendarEvent.recurrence.is_not(None),
+            func.cardinality(CalendarEvent.recurrence) > 0,
+            CalendarEvent.start_at < to_dt,
+        )
+        return and_(CalendarEvent.user_id == self._user_id, or_(in_window, is_series))
 
     async def add_event(self, payload: EventCreate) -> dict[str, object]:
         """Inserta SIEMPRE un evento nuevo (NO deduplica) — el alta de ``POST /v1/events``.
