@@ -16,6 +16,9 @@ const get = vi.fn((_path: string) => new Promise<unknown>(() => {}));
 vi.mock("@ynara/core/api", () => ({ api: { get: (path: string) => get(path) } }));
 
 const { CommandPalette, PALETTE_DEBOUNCE_MS } = await import("./CommandPalette");
+const { eventsRangeAround, PALETTE_EVENTS_AHEAD_DAYS, PALETTE_EVENTS_BACK_DAYS } = await import(
+  "./eventsRange"
+);
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -65,7 +68,8 @@ afterEach(() => {
 
 function renderPalette(onClose = vi.fn(), onVoice = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(qk.agenda.all(), [event]);
+  const range = eventsRangeAround(new Date(), PALETTE_EVENTS_BACK_DAYS, PALETTE_EVENTS_AHEAD_DAYS);
+  client.setQueryData(qk.agenda.range(range.from, range.to), [event]);
   client.setQueryData(qk.today.tasks(), [task]);
   render(
     <QueryClientProvider client={client}>
@@ -179,6 +183,20 @@ describe("CommandPalette", () => {
     fireEvent.click(hit);
     expect(push).toHaveBeenCalledWith("/memoria?recuerdo=r-1&capa=semantic");
     get.mockImplementation(() => new Promise(() => {}));
+  });
+
+  it("pide los eventos con un rango (el mes pasado y los próximos tres), no la lista sin rango", () => {
+    renderPalette();
+    const range = eventsRangeAround(
+      new Date(),
+      PALETTE_EVENTS_BACK_DAYS,
+      PALETTE_EVENTS_AHEAD_DAYS,
+    );
+    const day = (iso: string) => Date.parse(iso.slice(0, 10));
+    expect((day(range.to) - day(range.from)) / 86_400_000).toBe(
+      PALETTE_EVENTS_BACK_DAYS + PALETTE_EVENTS_AHEAD_DAYS,
+    );
+    expect(range.from.slice(11, 19)).toBe("00:00:00");
   });
 
   it("eventos y pendientes llevan a su pantalla con el parámetro del ítem", () => {

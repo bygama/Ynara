@@ -22,6 +22,12 @@ import { useChatStore } from "@/features/chat/store";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { useActiveModeStore } from "@/stores/mode";
 import { resolveEffectiveTheme, useThemeStore } from "@/stores/theme";
+import {
+  eventsRangeForDay,
+  localDayKey,
+  PALETTE_EVENTS_AHEAD_DAYS,
+  PALETTE_EVENTS_BACK_DAYS,
+} from "./eventsRange";
 import { eventHref, memoryHref, taskHref } from "./links";
 import { FRAME_NAV, VOS } from "./nav";
 
@@ -148,7 +154,13 @@ function PaletteBody({
   const setTheme = useThemeStore((s) => s.setTheme);
   const sessions = useChatStore((s) => s.sessions);
   const messages = useChatStore((s) => s.messages);
-  const events = useEvents();
+  // Con rango: sin él el backend manda los 100 eventos más viejos. Estable (al día).
+  const today = localDayKey(new Date());
+  const eventsRange = useMemo(
+    () => eventsRangeForDay(today, PALETTE_EVENTS_BACK_DAYS, PALETTE_EVENTS_AHEAD_DAYS),
+    [today],
+  );
+  const events = useEvents(eventsRange);
   const tasks = useTasks();
 
   // Al abrir (y al rearmarse con otra búsqueda) el foco va al campo.
