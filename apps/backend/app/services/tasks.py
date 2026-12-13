@@ -9,10 +9,12 @@ dominio operativo, no el moat sagrado): el ``title`` se guarda en claro.
 
 Operaciones:
 
-- ``create_task(payload)``: persiste una tarea (``status=pending``, igual que
-  ``POST /v1/tasks``) y devuelve un **dict serializable** (no el ORM): el id + los
-  campos del wire. IDEMPOTENTE (ver abajo): un re-run de la pasada async del agente
-  con la misma tarea NO duplica filas.
+- ``create_task(payload)``: alta de la **tool del agente**; persiste una tarea
+  (``status=pending``) y devuelve un **dict serializable** (no el ORM): el id + los
+  campos del wire + ``created``. IDEMPOTENTE (ver abajo): un re-run de la pasada async
+  del agente con la misma tarea NO duplica filas.
+- ``add_task(payload)``: alta NO idempotente del **POST REST** (``POST /v1/tasks``):
+  inserta siempre y devuelve el dict del wire sin ``created``.
 - ``list_tasks()``: lista TODAS las tareas del usuario, pending primero y luego por
   ``scheduled_at`` ASC, como dicts serializables.
 - ``set_status(task_id, status)``: togglea el estado de UNA tarea del usuario;
@@ -88,7 +90,20 @@ class TaskStore:
         )
         if existing is not None:
             return {**self._to_result(existing), "created": False}
+        return {**await self._insert(payload), "created": True}
 
+    async def add_task(self, payload: TaskCreate) -> dict[str, object]:
+        """Alta NO idempotente (``POST /v1/tasks``): INSERTA siempre, ``status`` ``pending``.
+
+        Un usuario que suma un pendiente a mano espera que se cree, aunque sea idéntico a
+        otro (mismo criterio que ``ReminderStore.add_reminder``). Devuelve el dict del
+        wire SIN la clave ``created`` (esa es de la tool del agente). Solo ``flush``; el
+        commit lo da el router.
+        """
+        return await self._insert(payload)
+
+    async def _insert(self, payload: TaskCreate) -> dict[str, object]:
+        """INSERTA una tarea del usuario (``status=pending``) y devuelve el dict del wire."""
         task = Task(
             user_id=self._user_id,
             title=payload.title,
@@ -99,7 +114,7 @@ class TaskStore:
         self._session.add(task)
         await self._session.flush()
         await self._session.refresh(task)
-        return {**self._to_result(task), "created": True}
+        return self._to_result(task)
 
     async def list_tasks(
         self, *, limit: int | None = None, offset: int = 0

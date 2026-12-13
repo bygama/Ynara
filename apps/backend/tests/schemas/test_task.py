@@ -159,6 +159,20 @@ class TestTaskCreate:
         with pytest.raises(ValidationError):
             TaskCreate.model_validate_json(json.dumps({"title": ""}))
 
+    def test_title_and_duration_caps(self) -> None:
+        """Título hasta 200 caracteres (por code point) y duración hasta 30 días."""
+        ok = TaskCreate.model_validate({"title": "🧉" * 200, "duration_min": 43200})
+        assert ok.duration_min == 43200
+        with pytest.raises(ValidationError):
+            TaskCreate.model_validate({"title": "x" * 201})
+        with pytest.raises(ValidationError):
+            TaskCreate.model_validate({"title": "x", "duration_min": 43201})
+
+    def test_task_out_reads_a_longer_old_title(self) -> None:
+        """El tope es de entrada: una fila vieja más larga se sigue pudiendo leer."""
+        task = TaskOut.model_validate({**_out_kwargs(), "title": "x" * 300})
+        assert len(task.title) == 300
+
 
 # ---------- TaskPatch ----------
 

@@ -41,6 +41,33 @@ export const TaskSchema = z.object({
 });
 export type Task = z.infer<typeof TaskSchema>;
 
+/**
+ * Título de lo que se manda al crear o editar un pendiente: de 1 a 200 caracteres,
+ * contados por code point como Pydantic (`.max()` de Zod cuenta unidades UTF-16 y un
+ * emoji valdría 2). El tope es de entrada: `TaskSchema` lee títulos más largos.
+ */
+const TaskTitleInSchema = z
+  .string()
+  .min(1)
+  .refine((title) => [...title].length <= 200, { message: "Máximo 200 caracteres" });
+
+/** Duración de lo que se manda: entero positivo, hasta 30 días (43200 minutos). */
+const TaskDurationInSchema = z.number().int().positive().max(43200);
+
+/**
+ * Body de `POST /v1/tasks` («Sumar un pendiente»). Mirror de `TaskCreate`
+ * (`extra=forbid`): `status` no se manda (arranca `pending`) y `priority`, si no
+ * viene, es `normal`. Responde 201 con el `Task` (sin la clave `created`).
+ */
+export const TaskCreateSchema = z
+  .object({
+    title: TaskTitleInSchema,
+    scheduled_at: z.string().datetime({ offset: true }).nullable().optional(),
+    duration_min: TaskDurationInSchema.nullable().optional(),
+  })
+  .strict();
+export type TaskCreate = z.infer<typeof TaskCreateSchema>;
+
 /** Respuesta de `GET /v1/tasks`: las prioridades del día + el total. */
 export const TasksResponseSchema = z.object({
   items: z.array(TaskSchema),

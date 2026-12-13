@@ -1,17 +1,15 @@
 """CRUD del dominio **TAREAS** (Fase D1, espejo de Agenda/ADR-023): ``GET`` /
-``PATCH`` / ``DELETE`` sobre ``/v1/tasks``.
+``POST`` / ``PATCH`` / ``DELETE`` sobre ``/v1/tasks``.
 
-El dashboard "Hoy" de la web ya consume estos endpoints contra mocks
-(``packages/core/src/features/today/api.ts``); acá se vuelven reales. El contrato
-del wire vive en ``packages/shared-schemas/src/today.ts`` y lo espejan los schemas
-``app/schemas/task.py`` ("Pydantic gana, Zod sigue"). El alta de tareas la hace el
-**agente** por detrás de la conversación (``task.create_task``, ver
-``app/llm/tools/task.py`` + ``app/workflows/agent_pass.py``): por eso el CRUD HTTP
-expone lectura, toggle de estado y borrado, no un ``POST`` manual (el front no crea
-tareas a mano; las extrae el agente).
+El dashboard "Hoy" de la web consume estos endpoints. El contrato del wire vive en
+``packages/shared-schemas/src/today.ts`` y lo espejan los schemas
+``app/schemas/task.py`` ("Pydantic gana, Zod sigue"). Las tareas se crean por dos
+caminos: el **agente** desde la conversación (``task.create_task``, ver
+``app/llm/tools/task.py``; idempotente ante reintentos) y la persona a mano desde Hoy
+(«Sumar un pendiente», ``POST /v1/tasks``; inserta siempre, como ``POST /v1/reminders``).
 
-Las 3 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
-(``CurrentUser``) y todo query filtra por él. ``PATCH`` y ``DELETE`` commitean.
+Las 4 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
+(``CurrentUser``) y todo query filtra por él. ``POST``, ``PATCH`` y ``DELETE`` commitean.
 
 Decisiones de diseño (mismas que ``events.py`` / ``sessions.py``, NO re-litigar):
 
@@ -23,10 +21,11 @@ Decisiones de diseño (mismas que ``events.py`` / ``sessions.py``, NO re-litigar
 (2) Orden sensato: pending primero (lo que falta hacer), luego por ``scheduled_at``
     ASC (la próxima primero; las sin horario al final). Lo resuelve el store.
 
-(3) ``status`` arranca ``pending`` en el alta (que la hace el agente, no este router).
-    El ``PATCH`` togglea entre ``pending``/``done`` (el front manda el opuesto).
+(3) ``status`` arranca ``pending`` en el alta (no se acepta del body). El ``PATCH`` es
+    parcial (``status``, ``title``, ``scheduled_at``, ``mode``, ``priority``); con
+    ``{"status": ...}`` solo sigue siendo el toggle del check (el front manda el opuesto).
 
-(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 3 rutas comparten
+(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 4 rutas comparten
     UN bucket por ``user_id`` (mismo patrón que ``/v1/events``): el guard 429 corre
     ANTES de cualquier query, así un usuario throttleado no consume conexiones del
     pool. fail-OPEN si Redis cae (``incr_with_ttl`` => 0 => permite). 429 con
@@ -35,8 +34,9 @@ Decisiones de diseño (mismas que ``events.py`` / ``sessions.py``, NO re-litigar
 (5) Mirror sin nada de más. ``TaskOut`` NO expone ``user_id`` / ``created_at`` /
     ``updated_at`` (el contrato del front no los declara); el envelope
     ``TasksResponse`` (``items`` + ``total``) vive en ``app/schemas/task_api.py``
-    (no sagrado). El ``PATCH`` devuelve el ``TaskOut`` SOLO (no el envelope), igual
-    que ``useToggleTask()`` lo valida con ``TaskSchema.parse``.
+    (no sagrado). ``POST`` y ``PATCH`` devuelven el ``TaskOut`` SOLO (no el envelope),
+    igual que ``useToggleTask()`` lo valida con ``TaskSchema.parse``; el ``POST`` no
+    lleva la clave ``created`` de la tool del agente.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from app.core.config import get_settings
 from app.core.deps import CurrentUser, DbSession, TokenStoreDep
 from app.core.ratelimit import check_tasks_rate_limit
 from app.models.task import Task
-from app.schemas.task import TaskOut, TaskPatch
+from app.schemas.task import TaskCreate, TaskOut, TaskPatch
 from app.schemas.task_api import TasksResponse
 from app.services.tasks import TaskStore
 
@@ -90,7 +90,7 @@ async def list_tasks(
       sin tope). FastAPI devuelve 422 fuera de rango. El front no manda estos params
       y recibe el default (backward-compatible: el shape ``items``/``total`` no cambia).
     - Solo lectura: un SELECT (vía store) + un COUNT, sin mutar nada.
-    - Rate-limit (decisión #4): bucket por ``user_id`` compartido con las 3 rutas,
+    - Rate-limit (decisión #4): bucket por ``user_id`` compartido con las 4 rutas,
       ANTES de tocar la DB. fail-open si Redis cae. 429 + ``Retry-After`` al cruzar.
 
     Returns:
@@ -118,6 +118,34 @@ async def list_tasks(
         items=[TaskOut.model_validate(item, strict=False) for item in items],
         total=total or 0,
     )
+
+
+@router.post("/tasks", response_model=TaskOut, status_code=201)
+async def create_task(
+    payload: TaskCreate,
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+) -> TaskOut:
+    """Crea un pendiente del usuario y devuelve el ``TaskOut`` (201).
+
+    - El ``user_id`` sale del JWT (no del body); el ``status`` arranca ``pending``
+      (decisión #3) y ``priority``, si no viene, ``normal``.
+    - ``add_task`` INSERTA siempre (no deduplica, a diferencia de la tool del agente):
+      un alta explícita de la persona debe crear el pendiente.
+    - Rate-limit (decisión #4): ANTES de tocar la DB. fail-open si Redis cae.
+    - Commitea y devuelve la tarea creada (el ``TaskOut`` SOLO, sin ``created``).
+
+    Returns:
+        ``TaskOut`` de la tarea recién creada.
+    """
+    if not await check_tasks_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(get_settings().tasks_window_seconds)
+
+    created = await TaskStore(session, user_id).add_task(payload)
+    await session.commit()
+
+    return TaskOut.model_validate(created, strict=False)
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskOut, status_code=200)

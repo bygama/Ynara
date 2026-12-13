@@ -10,8 +10,8 @@ revisión.
 - `seed-db.sh` — crea un usuario **sintético**
   (`demo+<timestamp>@example.com`, contraseña generada al azar que
   cumple la política de registro) y le carga datos de prueba por la API:
-  onboarding, 3 eventos y 2 recordatorios. No siembra tareas (la API no
-  tiene alta manual; las crea el agente desde el chat). Con
+  onboarding, 3 eventos, 2 recordatorios y 3 pendientes (`POST /v1/tasks`:
+  uno importante con horario, uno con modo y uno suelto). Con
   `--with-memory` el onboarding siembra también memoria. La contraseña no
   se imprime salvo `--show-password`, o se guarda con
   `--credentials-file`. Solo corre contra localhost salvo

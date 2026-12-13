@@ -34,11 +34,13 @@ from typing import Any
 
 import pytest
 
+from app.enums import TaskPriority
 from app.schemas.auth import LoginRequest, RegisterRequest
 from app.schemas.calendar_event import EventCreate
 from app.schemas.memory_api import MemoryWipeConfirm
 from app.schemas.onboarding import OnboardingIntake
 from app.schemas.reminder import ReminderCreate
+from app.schemas.task import TaskCreate
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _SCRIPTS = _REPO_ROOT / "scripts"
@@ -648,6 +650,7 @@ def _seed_mock(mock: _Mock) -> None:
     mock.route("POST", "/v1/onboarding", 200, {"display_name": _SECRET})
     mock.route("POST", "/v1/events", 201, {"id": str(uuid.uuid4()), "title": _SECRET})
     mock.route("POST", "/v1/reminders", 201, {"id": str(uuid.uuid4()), "text": _SECRET})
+    mock.route("POST", "/v1/tasks", 201, {"id": str(uuid.uuid4()), "title": _SECRET})
 
 
 @pytest.mark.parametrize("with_memory", [False, True], ids=["sin-memoria", "con-memoria"])
@@ -674,6 +677,11 @@ def test_seed_manda_bodies_validos_y_no_muestra_la_contrasena(
         assert request.headers["authorization"] == f"Bearer {_TOKEN}"
     for request in reminders:
         ReminderCreate.model_validate_json(request.body)
+    tasks = [TaskCreate.model_validate_json(r.body) for r in mock_api.calls("POST", "/v1/tasks")]
+    assert len(tasks) == 3
+    # Siembra variedad para Hoy: uno importante con horario y modo, uno sin horario.
+    assert any(t.priority is TaskPriority.ALTA and t.scheduled_at is not None for t in tasks)
+    assert any(t.scheduled_at is None and t.mode is None for t in tasks)
     assert registered.email.endswith("@example.com")
     assert registered.password not in _output(proc)
     assert registered.password not in _curl_argv(tmp_path)

@@ -4,6 +4,7 @@ import {
   RecapSchema,
   SuggestionSchema,
   SuggestionsResponseSchema,
+  TaskCreateSchema,
   TaskPatchSchema,
   TaskSchema,
   TasksResponseSchema,
@@ -128,3 +129,36 @@ describe("RecapSchema", () => {
     expect(parsed.highlights).toHaveLength(2);
   });
 });
+
+describe("TaskCreateSchema", () => {
+  it("acepta lo mínimo (solo título)", () => {
+    expect(TaskCreateSchema.parse({ title: "Comprar yerba" })).toEqual({ title: "Comprar yerba" });
+  });
+
+  it("acepta horario, modo y prioridad", () => {
+    const body = {
+      title: "Preparar la presentación",
+      scheduled_at: ISO,
+      duration_min: 60,
+      mode: "productividad" as const,
+      priority: "alta" as const,
+    };
+    expect(TaskCreateSchema.parse(body)).toEqual(body);
+  });
+
+  it("rechaza el estado (lo fija el servidor) y claves de más", () => {
+    expect(() => TaskCreateSchema.parse({ title: "x", status: "done" })).toThrow();
+  });
+
+  it("rechaza título vacío", () => {
+    expect(() => TaskCreateSchema.parse({ title: "" })).toThrow();
+  });
+
+  it("topa el título en 200 caracteres (por code point) y la duración en 30 días", () => {
+    expect(TaskCreateSchema.parse({ title: "🧉".repeat(200), duration_min: 43200 })).toBeTruthy();
+    expect(() => TaskCreateSchema.parse({ title: "x".repeat(201) })).toThrow();
+    expect(() => TaskCreateSchema.parse({ title: "x", duration_min: 43201 })).toThrow();
+    expect(() => TaskUpdateSchema.parse({ title: "x".repeat(201) })).toThrow();
+  });
+});
+

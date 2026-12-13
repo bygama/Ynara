@@ -24,9 +24,9 @@ prueba por la API:
   - POST /v1/onboarding   (preferencias operativas; deja el onboarding hecho)
   - POST /v1/events       (3 eventos en los próximos días)
   - POST /v1/reminders    (2 recordatorios)
+  - POST /v1/tasks        (3 pendientes: con horario, sin horario y uno importante)
 
-No siembra tareas: la API no expone un alta manual (las crea el agente desde
-el chat). Memoria no hay endpoint para crearla directo; con --with-memory el
+Memoria no hay endpoint para crearla directo; con --with-memory el
 onboarding manda también ánimo + "sobre vos" sintéticos y el backend los
 siembra en memoria.
 
@@ -55,12 +55,12 @@ Entorno:
   YNARA_INVITE_CODE   Código de invitación para el registro, si el backend
                       corre con AUTH_INVITE_REQUIRED prendido (apagado por default).
 
-Si falla a la mitad (onboarding, un evento o un recordatorio), el usuario
+Si falla a la mitad (onboarding, un evento, un recordatorio o un pendiente), el usuario
 queda creado con lo que llegó a cargarse; volver a correrlo crea otro
 usuario, no completa el anterior.
 
-Rate-limits: el registro tiene freno por IP y eventos/recordatorios por
-usuario; si salta un 429, esperá el Retry-After y volvé a correr.
+Rate-limits: el registro tiene freno por IP y eventos/recordatorios/pendientes
+por usuario; si salta un 429, esperá el Retry-After y volvé a correr.
 EOF
 }
 
@@ -212,8 +212,24 @@ create_reminder "Pagar la factura de internet (demo)" "$(at_day_hour 1 12)"
 create_reminder "Llevar el libro a la biblioteca (demo)" "$(at_day_hour 2 14)"
 ynara_log "recordatorios creados: $reminders"
 
-ynara_log "tareas: no se siembran (la API no tiene alta manual; las crea el agente desde el chat)"
-ynara_log "listo: usuario $user_id con $events eventos y $reminders recordatorios"
+# 6. Pendientes (tareas). El cuerpo ya viene armado: título, horario opcional, modo y
+# prioridad.
+tasks=0
+create_task() {
+  local task_json="$1"
+  local task_body="$YNARA_TMP_DIR/task.json"
+  printf '%s' "$task_json" >"$task_body"
+  ynara_request POST /v1/tasks "$task_body"
+  [ "$YNARA_HTTP_STATUS" = "201" ] || ynara_fail_status "crear un pendiente"
+  tasks=$((tasks + 1))
+}
+create_task "$(printf '{"title":"Preparar la presentación (demo)","scheduled_at":"%s","duration_min":60,"mode":"productividad","priority":"alta"}' \
+  "$(ynara_iso_utc "$(at_day_hour 0 15)")")"
+create_task '{"title":"Leer el capítulo 3 (demo)","mode":"estudio"}'
+create_task '{"title":"Comprar yerba (demo)"}'
+ynara_log "pendientes creados: $tasks"
+
+ynara_log "listo: usuario $user_id con $events eventos, $reminders recordatorios y $tasks pendientes"
 if [ "$show_password" = "1" ]; then
   printf 'email: %s\npassword: %s\n' "$email" "$password"
 elif [ -z "$credentials_file" ]; then
