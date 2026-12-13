@@ -7,10 +7,14 @@ import {
   type Suggestion,
   SuggestionsResponseSchema,
   type Task,
+  type TaskCreate,
+  TaskCreateSchema,
   TaskSchema,
   type TaskStatus,
   type TasksResponse,
   TasksResponseSchema,
+  type TaskUpdate,
+  TaskUpdateSchema,
 } from "@ynara/shared-schemas";
 import { ApiError, api } from "../../api";
 import { qk } from "../../query-keys";
@@ -148,5 +152,83 @@ export function useDeleteTask() {
   });
 }
 
+/**
+ * Suma un pendiente (`POST /v1/tasks`, 201 con el `Task`). Valida el body antes
+ * de salir (título de 1 a 200 caracteres, sin `status`: arranca `pending`).
+ */
+export async function createTask(body: TaskCreate): Promise<Task> {
+  const raw = await api.post<unknown>("/v1/tasks", TaskCreateSchema.parse(body));
+  return TaskSchema.parse(raw);
+}
+
+/**
+ * «Sumar un pendiente» en Hoy. Al confirmar, la tarea entra al cache en el acto
+ * (sin esperar el refetch) y se re-sincronizan las tareas y lo que se deriva de
+ * ellas (sugerencias y recap).
+ */
+export function useCreateTask() {
+  const queryClient = useQueryClient();
+  const key = qk.today.tasks();
+  return useMutation({
+    mutationFn: createTask,
+    onSuccess: (task) => {
+      queryClient.setQueryData<Task[]>(key, (curr) => (curr ? [...curr, task] : curr));
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: key });
+      queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
+      queryClient.invalidateQueries({ queryKey: qk.today.recap() });
+    },
+  });
+}
+
+/** Saca las claves sin valor: un `undefined` no es un cambio (`null` sí: limpia). */
+function definedOnly(patch: TaskUpdate): Partial<Task> {
+  return Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as Partial<Task>;
+}
+
+/**
+ * Cambio parcial de un pendiente (`PATCH /v1/tasks/{id}`): cualquier subconjunto
+ * de `status`, `title`, `scheduled_at`, `mode` y `priority`, al menos uno.
+ * `scheduled_at` y `mode` se limpian con `null`. Valida antes de salir.
+ */
+export async function patchTask(id: string, patch: TaskUpdate): Promise<Task> {
+  const body = TaskUpdateSchema.parse(patch);
+  const raw = await api.patch<unknown>(`/v1/tasks/${encodeURIComponent(id)}`, body);
+  return TaskSchema.parse(raw);
+}
+
+/**
+ * La hoja del pendiente: corregir el título, pasar a mañana, retintar, marcar
+ * importante. Optimista como el check (`useToggleTask`, que sigue igual): el
+ * cambio se ve al instante y, si el request falla, se revierte.
+ */
+export function usePatchTask() {
+  const queryClient = useQueryClient();
+  const key = qk.today.tasks();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: TaskUpdate }) => patchTask(id, patch),
+    onMutate: async ({ id, patch }) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<Task[]>(key);
+      const changes = definedOnly(patch);
+      queryClient.setQueryData<Task[]>(key, (curr) =>
+        curr?.map((t) => (t.id === id ? { ...t, ...changes } : t)),
+      );
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) queryClient.setQueryData(key, context.previous);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: key });
+      queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
+      queryClient.invalidateQueries({ queryKey: qk.today.recap() });
+    },
+  });
+}
+
 /** Re-exporta los tipos del cache para los componentes (evita imports cruzados). */
-export type { Recap, Suggestion, Task, TasksResponse };
+export type { Recap, Suggestion, Task, TaskCreate, TasksResponse, TaskUpdate };
