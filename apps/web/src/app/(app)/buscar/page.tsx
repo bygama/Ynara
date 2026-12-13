@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { PaletteRedirect } from "@/components/frame/PaletteRedirect";
 import { BuscarView } from "@/features/memory/components/BuscarView";
+import { FEATURES } from "@/lib/features";
 
 export const metadata: Metadata = {
   title: "Buscar",
@@ -16,5 +18,7 @@ export default async function BuscarPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const { q } = await searchParams;
+  // Con el diseño nuevo, buscar es la paleta ⌘K (eventos, pendientes, charlas y memoria).
+  if (FEATURES.newDesign) return <PaletteRedirect query={q ?? ""} />;
   return <BuscarView initialQuery={q ?? ""} />;
 }
