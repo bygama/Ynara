@@ -1,11 +1,17 @@
 "use client";
 
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 
 export type CornerChip = {
   id: string;
   label: string;
+  /**
+   * Subtítulo, debajo del rótulo (el «por qué» de una sugerencia). Es la
+   * descripción del botón (`aria-describedby`), no parte de su nombre: el nombre
+   * sigue siendo el `label`.
+   */
+  sub?: string;
   onClick: () => void;
   /** Con un booleano el chip es un filtro (`aria-pressed`). */
   pressed?: boolean;
@@ -36,13 +42,14 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
  */
 export function CornerChips({ title, chips, perPage, className }: Props) {
   const viewRef = useRef<HTMLDivElement>(null);
+  const subId = useId();
   const [sizes, setSizes] = useState<number[] | null>(null);
   const [page, setPage] = useState(0);
 
   // Mide cuántos chips entran por página: con todos en una sola, corta donde la
   // fila siguiente quedaría debajo del tope de la vista.
-  const signature = chips.map((c) => c.label).join("\u0000");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `signature` resume los rótulos (lo único que cambia el ancho de los chips).
+  const signature = chips.map((c) => `${c.label}\u0001${c.sub ?? ""}`).join("\u0000");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `signature` resume rótulos y subtítulos (lo único que cambia el tamaño de los chips).
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -111,15 +118,27 @@ export function CornerChips({ title, chips, perPage, className }: Props) {
               inert={!measuring && pi !== current}
               aria-hidden={!measuring && pi !== current ? true : undefined}
             >
-              {group.map((chip) => (
+              {group.map((chip, ci) => (
                 <button
                   key={chip.id}
                   type="button"
-                  className={cn("y-cchip", chip.primary && "is-primary")}
+                  className={cn("y-cchip", chip.primary && "is-primary", chip.sub && "has-sub")}
                   aria-pressed={chip.pressed === undefined ? undefined : chip.pressed}
+                  // Por posición, no por `chip.id`: un id con espacios rompería la lista de ids.
+                  aria-describedby={chip.sub ? `${subId}-${pi}-${ci}` : undefined}
                   onClick={chip.onClick}
                 >
-                  {chip.label}
+                  {chip.sub ? (
+                    <>
+                      <span className="y-cchip-label">{chip.label}</span>
+                      {/* Oculto del nombre; lo lee `aria-describedby` (que sí toma lo oculto). */}
+                      <span id={`${subId}-${pi}-${ci}`} className="y-cchip-sub" aria-hidden>
+                        {chip.sub}
+                      </span>
+                    </>
+                  ) : (
+                    chip.label
+                  )}
                 </button>
               ))}
             </div>
