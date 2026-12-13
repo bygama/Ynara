@@ -40,4 +40,7 @@ export const qk = {
   agenda: {
     all: () => ["agenda", "events"] as const,
   },
+  reminders: {
+    all: () => ["reminders"] as const,
+  },
 } as const;
