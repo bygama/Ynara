@@ -112,7 +112,7 @@ export function VoiceHost({ open, onClose, origin }: VoiceHostProps) {
   return (
     <dialog
       ref={dialogRef}
-      className={cn("y-voz", leaving && "is-leaving")}
+      className={cn("y-voz y-brand-fill", leaving && "is-leaving")}
       aria-label="Hablar con Ynara"
       onCancel={(event) => {
         event.preventDefault();

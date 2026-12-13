@@ -45,6 +45,10 @@
 }
 
 @layer components {
+  /* El diálogo lleva `.y-brand-fill` para que sus controles tomen el foco de la
+     marca, pero el relleno lo pinta su capa de fondo (`.y-voz-bg`), que entra y
+     sale con su propio fundido: el diálogo queda transparente (gana por
+     especificidad: `dialog.y-voz` sobre `.y-brand-fill`). */
   dialog.y-voz {
     width: 100%;
     max-width: 100%;
@@ -291,15 +295,11 @@
     color: var(--on-brand-soft);
     text-wrap: pretty;
   }
-  /* Los botones sobre la marca: blancos, con el filete de la marca. El anillo de
-     foco de la casa (globals.css) lee estos dos colores: acá es blanco separado
-     por el tinte, como en toda superficie de marca (DESIGN.md §9.3). */
+  /* Los botones sobre la marca: blancos, con el filete de la marca. El foco blanco
+     separado por el tinte (DESIGN.md §9.3) sale de globals.css, porque el diálogo
+     lleva `.y-brand-fill` y los controles son sus descendientes. */
   .y-voz .y-icon-btn {
     color: var(--on-brand);
-  }
-  .y-voz :is(.y-voz-orb, .y-voz-type, .y-icon-btn) {
-    --color-bg: var(--tint);
-    --color-accent-text: var(--on-brand);
   }
   .y-voz-type {
     display: inline-flex;
