@@ -790,7 +790,11 @@
     --ink: #f3f0ea;
     --ink-deep: #ffffff;
     --ink-soft: rgb(243 240 234 / 0.74);
+    --ink-muted: rgb(243 240 234 / 0.46);
+    --ink-faint: rgb(243 240 234 / 0.18);
     --accent-text: #a9b9e6;
+    --rule: rgb(243 240 234 / 0.1);
+    --rule-strong: rgb(243 240 234 / 0.2);
     background:
       radial-gradient(
         70% 55% at 100% 0%,
@@ -809,6 +813,33 @@
       ),
       radial-gradient(60% 50% at 0% 100%, rgb(129 101 163 / 0.3), transparent 70%),
       var(--noche-profunda-2);
+  }
+  /* Las tintas de Noche profunda sin el fondo: para la raíz de una pantalla que
+     se dibuja sobre un panel que ya es Noche (Memoria en el marco, ver
+     `.y-panel:has(.y-panel-noche)`). Mismas tintas que `.y-surface-noche`.
+     Contrato: ponela solo donde el fondo ya es Noche. El panel se vuelve Noche
+     recién en el marco (≥ 900 px); por debajo, la pantalla no la lleva (o la lleva
+     junto con `.y-surface-noche`, que sí pinta el fondo), o quedan tintas claras
+     sobre Marfil. */
+  .y-panel-noche {
+    --ink: #f3f0ea;
+    --ink-deep: #ffffff;
+    --ink-soft: rgb(243 240 234 / 0.74);
+    --ink-muted: rgb(243 240 234 / 0.46);
+    --ink-faint: rgb(243 240 234 / 0.18);
+    --accent-text: #a9b9e6;
+    --rule: rgb(243 240 234 / 0.1);
+    --rule-strong: rgb(243 240 234 / 0.2);
+    color: var(--ink);
+  }
+  /* Alto contraste adentro de Noche profunda: las tintas locales de arriba le
+     ganarían a las de `html.theme-high-contrast` (se declaran más cerca). Mismas
+     subas que el alto contraste de Noche en globals.css. */
+  html[data-ui="v2"].theme-high-contrast :is(.y-surface-noche, .y-panel-noche) {
+    --ink-soft: rgb(243 240 234 / 0.85);
+    --ink-muted: rgb(243 240 234 / 0.65);
+    --rule: rgb(243 240 234 / 0.25);
+    --rule-strong: rgb(243 240 234 / 0.45);
   }
   /* Relleno de marca para piezas chicas (el ícono de una tarjeta de acción, el
      fondo de la voz): el gradiente del modo con letras blancas, sin las ondas ni
@@ -1380,6 +1411,16 @@
   }
   .y-seg button[aria-checked="true"] {
     color: var(--ink-deep);
+  }
+  /* Sobre fondo oscuro (adentro de `.y-surface-noche` / `.y-panel-noche`, o en el
+     tema Noche): capas blancas en vez de `--soft` / `--surface`, que ahí no se
+     ven. Los rótulos usan las tintas del contenedor (claras sobre Noche). */
+  .y-seg.is-dark {
+    background: color-mix(in srgb, var(--ink-deep) 10%, transparent);
+  }
+  .y-seg.is-dark .y-seg-ind {
+    background: color-mix(in srgb, var(--ink-deep) 18%, transparent);
+    box-shadow: none;
   }
   /* Zona de toque de 44 px aunque la opción mida 32. */
   .y-seg button::after {
