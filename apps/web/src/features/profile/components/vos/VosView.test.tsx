@@ -1,0 +1,275 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/kit/ToastStack";
+import { useA11yStore } from "@/stores/a11y";
+import { useThemeStore } from "@/stores/theme";
+import { useUserStore } from "@/stores/user";
+
+// ── Mocks: navegación, perfil, preferencias y exports ───────────────────────
+const nav = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: nav.push, replace: vi.fn() }),
+}));
+
+const ME_DATA = {
+  retention_sensitive_days: 90,
+  has_password: true,
+  has_google: false,
+  preferences: {} as Record<string, unknown>,
+};
+const me = vi.hoisted(() => ({
+  data: undefined as Record<string, unknown> | undefined,
+  isError: false,
+  refetch: vi.fn(),
+}));
+const session = vi.hoisted(() => ({ clearWebSession: vi.fn() }));
+vi.mock("@/lib/session", () => session);
+const prefs = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+const updateMe = vi.hoisted(() => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }));
+vi.mock("@/features/profile/api", () => ({
+  useMe: () => me,
+  useUpdateMe: () => updateMe,
+  useUpdatePreferences: () => prefs,
+  useAccountExport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteAccount: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
+  useDeleteChallenge: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
+}));
+vi.mock("@/features/memory/api", () => ({
+  useMemoryExport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useMemoryWipePreview: () => ({
+    mutateAsync: vi.fn(() => new Promise(() => {})),
+    reset: vi.fn(),
+  }),
+  useMemoryWipeExecute: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
+}));
+
+import { clampVoiceSpeed } from "@/features/profile/useAccountPreferences";
+import { VosView } from "./VosView";
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+function renderView() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <VosView />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const SERVER_PREFS = {
+  hands_free: false,
+  speak_replies: true,
+  voice_speed: 1,
+  memory_paused: false,
+};
+
+beforeEach(() => {
+  me.data = { ...ME_DATA, preferences: { ...SERVER_PREFS } };
+  me.isError = false;
+  // Como `useUpdatePreferences`: al confirmar, `me` ya trae lo nuevo.
+  prefs.mutateAsync.mockImplementation(async (patch: Record<string, unknown>) => {
+    Object.assign(me.data?.preferences as Record<string, unknown>, patch);
+    return {};
+  });
+  updateMe.mutateAsync.mockResolvedValue({ display_name: "Mateo" });
+  useUserStore.setState({ token: "t", displayName: "Mateo" });
+  useThemeStore.setState({ theme: "light" });
+  useA11yStore.getState().reset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("VosView — diseño nuevo", () => {
+  it("la cabecera de marca con tu nombre", () => {
+    renderView();
+    expect(screen.getByRole("heading", { level: 1, name: "Mateo" })).toBeInTheDocument();
+  });
+
+  it("los interruptores de la cuenta guardan solo lo que cambió", async () => {
+    renderView();
+    const handsFree = screen.getByRole("switch", { name: "Manos libres" });
+    expect(handsFree).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(handsFree);
+    expect(handsFree).toHaveAttribute("aria-checked", "true");
+    expect(prefs.mutateAsync).toHaveBeenCalledWith({ hands_free: true });
+
+    // Lo que trajo la cuenta se respeta.
+    expect(screen.getByRole("switch", { name: "Leer las respuestas" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    await userEvent.click(screen.getByRole("switch", { name: "Pausar la memoria" }));
+    expect(prefs.mutateAsync).toHaveBeenCalledWith({ memory_paused: true });
+  });
+
+  it("si la cuenta no lo guarda, el interruptor vuelve y avisa", async () => {
+    prefs.mutateAsync.mockRejectedValueOnce(new Error("boom"));
+    renderView();
+    const handsFree = screen.getByRole("switch", { name: "Manos libres" });
+    await userEvent.click(handsFree);
+    await waitFor(() => expect(handsFree).toHaveAttribute("aria-checked", "false"));
+    expect((await screen.findAllByText(/No pude guardarlo en tu cuenta/)).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("el tema se aplica en el acto y viaja con la cuenta; si falla, vuelve", async () => {
+    renderView();
+    await userEvent.click(screen.getByRole("radio", { name: "Noche" }));
+    expect(useThemeStore.getState().theme).toBe("dark");
+    expect(prefs.mutateAsync).toHaveBeenCalledWith({ theme: "dark" });
+
+    prefs.mutateAsync.mockRejectedValueOnce(new Error("boom"));
+    await userEvent.click(screen.getByRole("radio", { name: "Sistema" }));
+    await waitFor(() => expect(useThemeStore.getState().theme).toBe("dark"));
+  });
+
+  it("si falla un cambio viejo, no pisa uno más nuevo", async () => {
+    let fail: (e: Error) => void = () => {};
+    prefs.mutateAsync.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    renderView();
+    await userEvent.click(screen.getByRole("radio", { name: "Noche" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Sistema" }));
+    await act(async () => fail(new Error("boom")));
+    expect(useThemeStore.getState().theme).toBe("system");
+  });
+
+  it("la accesibilidad manda solo el campo que cambió", async () => {
+    renderView();
+    await userEvent.click(screen.getByRole("radio", { name: "Grande" }));
+    expect(useA11yStore.getState().textSize).toBe("lg");
+    expect(prefs.mutateAsync).toHaveBeenLastCalledWith({ a11y: { text_size: "lg" } });
+    await userEvent.click(screen.getByRole("radio", { name: "Menos" }));
+    expect(prefs.mutateAsync).toHaveBeenLastCalledWith({ a11y: { motion: "reduce" } });
+    await userEvent.click(screen.getByRole("switch", { name: "Alto contraste" }));
+    expect(prefs.mutateAsync).toHaveBeenLastCalledWith({ a11y: { high_contrast: true } });
+    expect(useA11yStore.getState().textSize).toBe("lg");
+  });
+
+  it("mientras no llega la cuenta, lo que vive en ella no se toca", () => {
+    me.data = undefined;
+    renderView();
+    for (const name of ["Manos libres", "Leer las respuestas", "Pausar la memoria"]) {
+      expect(screen.getByRole("switch", { name })).toBeDisabled();
+    }
+    expect(screen.getByRole("slider", { name: "Velocidad" })).toBeDisabled();
+    const retention = screen.getByRole("radiogroup", { name: "Cuánto tiempo guardar lo sensible" });
+    for (const radio of within(retention).getAllByRole("radio")) expect(radio).toBeDisabled();
+    // El tema y la accesibilidad son de este dispositivo: siguen andando.
+    expect(screen.getByRole("radio", { name: "Noche" })).toBeEnabled();
+  });
+
+  it("si la cuenta no llega, lo dice y deja reintentar", async () => {
+    me.data = undefined;
+    me.isError = true;
+    renderView();
+    expect(
+      screen.getByText("No pude traer tus ajustes de la cuenta").closest("[role=alert]"),
+    ).not.toBeNull();
+    expect(screen.getByRole("switch", { name: "Pausar la memoria" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(me.refetch).toHaveBeenCalled();
+  });
+
+  it("la velocidad de la voz se guarda cuando el deslizador queda quieto", () => {
+    vi.useFakeTimers();
+    renderView();
+    const slider = screen.getByRole("slider", { name: "Velocidad" });
+    fireEvent.change(slider, { target: { value: "1.15" } });
+    fireEvent.change(slider, { target: { value: "1.2" } });
+    expect(prefs.mutateAsync).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(prefs.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(prefs.mutateAsync).toHaveBeenCalledWith({ voice_speed: 1.2 });
+  });
+
+  it("si te vas con el deslizador recién movido, la velocidad se guarda igual", () => {
+    vi.useFakeTimers();
+    const { unmount } = renderView();
+    fireEvent.change(screen.getByRole("slider", { name: "Velocidad" }), {
+      target: { value: "0.9" },
+    });
+    expect(prefs.mutateAsync).not.toHaveBeenCalled();
+    unmount();
+    expect(prefs.mutateAsync).toHaveBeenCalledWith({ voice_speed: 0.9 });
+  });
+
+  it("la retención de lo sensible arranca en lo guardado y se cambia", async () => {
+    renderView();
+    const group = screen.getByRole("radiogroup", { name: "Cuánto tiempo guardar lo sensible" });
+    expect(within(group).getByRole("radio", { name: "90 días" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await userEvent.click(within(group).getByRole("radio", { name: "30 días" }));
+    expect(updateMe.mutateAsync).toHaveBeenCalledWith({ retention_sensitive_days: 30 });
+  });
+
+  it("borrar la memoria abre su confirmación (y no la de la cuenta)", async () => {
+    renderView();
+    expect(screen.queryByRole("dialog", { name: "Borrar toda mi memoria" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Borrar" }));
+    expect(screen.getByRole("dialog", { name: "Borrar toda mi memoria" })).toHaveAttribute("open");
+    expect(screen.queryByRole("dialog", { name: "Borrar mi cuenta" })).toBeNull();
+  });
+
+  it("borrar la cuenta abre su confirmación (con la contraseña)", async () => {
+    renderView();
+    expect(screen.queryByRole("dialog", { name: "Borrar mi cuenta" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Borrar cuenta" }));
+    const dialog = screen.getByRole("dialog", { name: "Borrar mi cuenta" });
+    expect(dialog).toHaveAttribute("open");
+    expect(within(dialog).getAllByLabelText(/contraseña/i).length).toBeGreaterThan(0);
+  });
+
+  it("cerrar sesión pide confirmación y limpia la sesión", async () => {
+    renderView();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    expect(session.clearWebSession).not.toHaveBeenCalled();
+    const modal = screen.getByRole("alertdialog", { name: "¿Cerrar sesión?" });
+    await userEvent.click(within(modal).getByRole("button", { name: "Cerrar sesión" }));
+    expect(session.clearWebSession).toHaveBeenCalledTimes(1);
+    expect(nav.push).toHaveBeenCalledWith("/onboarding");
+  });
+
+  it("el nombre no se guarda si no es válido", async () => {
+    renderView();
+    const input = screen.getByLabelText("Cómo te llamo");
+    await userEvent.clear(input);
+    await userEvent.type(input, "M");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(updateMe.mutateAsync).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("clampVoiceSpeed", () => {
+  it("redondea a centésimos y acota a 0,8–1,3", () => {
+    expect(clampVoiceSpeed(1.3000000004)).toBe(1.3);
+    expect(clampVoiceSpeed(2)).toBe(1.3);
+    expect(clampVoiceSpeed(0.5)).toBe(0.8);
+    expect(clampVoiceSpeed(1.1499999)).toBe(1.15);
+  });
+});
