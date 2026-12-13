@@ -1603,6 +1603,14 @@
       scale var(--d-smooth) var(--spring-smooth),
       opacity var(--d-fade) var(--ease-out),
       transform var(--d-exit) var(--ease-out);
+    /* El aviso conserva el anillo de la casa también adentro del relleno de marca
+       (el diálogo de voz lleva `.y-brand-fill` y los avisos se dibujan adentro).
+       Ahí el anillo de la marca (globals.css, sin capa) lee `--tint` para el hueco
+       y `--on-brand` para el anillo: blanco sobre el aviso de Noche no se veía.
+       Acá se redeclaran con los colores del anillo de la casa. El aviso no usa
+       ninguna de las dos para otra cosa. */
+    --tint: var(--color-bg);
+    --on-brand: var(--color-accent-text);
   }
   .y-toast.is-out {
     opacity: 0;
