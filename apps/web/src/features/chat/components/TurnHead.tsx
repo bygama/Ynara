@@ -12,8 +12,10 @@ import {
 } from "@ynara/core/features/chat";
 import { Icon } from "@ynara/ui";
 import { useEffect, useId, useState } from "react";
+import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import type { ModeId } from "@/components/ui/modes";
 import { YnaraOrb } from "@/components/ui/YnaraOrb";
+import { FEATURES } from "@/lib/features";
 import { recordSeconds, type TurnState, useShownTurnState } from "../useTurnPresence";
 
 /**
@@ -98,6 +100,15 @@ type Said = { kind: "live"; verb: string; writing: boolean } | { kind: "record";
  */
 function Mark({ said, modeId }: { said: Said; modeId: ModeId }) {
   const thinking = said.kind === "live" && !said.writing;
+  // Diseño nuevo: el diamante con estados (DESIGN.md §9.1), «pensando» mientras
+  // piensa o corre una tool y quieto («rest») en el registro.
+  if (FEATURES.newDesign) {
+    return (
+      <span className="relative inline-flex size-5 shrink-0 items-center justify-center">
+        <YnaraDiamond size={20} state={thinking ? "thinking" : "rest"} />
+      </span>
+    );
+  }
   return (
     <span className="relative inline-flex size-5 shrink-0 items-center justify-center transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] starting:opacity-0">
       <YnaraOrb size={20} modeId={modeId} thinking={thinking} />

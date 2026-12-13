@@ -3,6 +3,7 @@
 import { CHAT_TEXT_MAX_LENGTH } from "@ynara/shared-schemas";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { splitQuote, withQuote } from "../quote";
 import type { ChatUiMessage } from "../store";
 import { COPY_LABEL, useCopy } from "../useCopy";
@@ -189,6 +190,10 @@ export function QuestionBubble({
             className={cn(
               "max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-4 py-2 text-body text-[var(--color-ink)]",
               message.status === "sending" && "opacity-70",
+              // Diseño nuevo: la burbuja propia con el tinte del modo al 12 % sobre
+              // suave, sin filete y con el radio de la demo (DESIGN.md §2.5 y §4.2).
+              FEATURES.newDesign &&
+                "rounded-[18px_18px_4px_18px] border-transparent bg-[color-mix(in_srgb,var(--tint)_12%,var(--soft))] text-[var(--ink-deep)]",
             )}
           >
             <p ref={textRef} id={textId} className={cn(folded && "line-clamp-6")}>
