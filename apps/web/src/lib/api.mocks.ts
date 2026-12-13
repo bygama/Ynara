@@ -15,7 +15,7 @@ import { agendaHandlers } from "@/features/agenda/mocks";
 import { cannedActions, cannedReply, isAgentMode } from "@/features/chat/constants";
 import { voiceHandlers } from "@/features/chat/voiceMocks";
 import { memoryHandlers, sampleMemoryRefs } from "@/features/memory/mocks";
-import { profileHandlers } from "@/features/profile/mocks";
+import { getCurrentUser, profileHandlers } from "@/features/profile/mocks";
 import { todayHandlers } from "@/features/today/mocks";
 import { env } from "./env";
 import { AVAILABLE_MODES } from "./modes";
@@ -44,6 +44,15 @@ const apiUrl = (path: string) => `${env.NEXT_PUBLIC_API_URL}${path}`;
 function errorResponse(body: ApiErrorBody, status: number) {
   return HttpResponse.json(body, { status });
 }
+
+/**
+ * Login de mentira de una cuenta sin onboarding: un email que empieza con
+ * `nuevo` (por ejemplo `nuevo@ejemplo.com`) recibe un token con esta marca y
+ * `GET /v1/auth/me` responde `onboarding_completed: false`.
+ */
+export const NEW_ACCOUNT_EMAIL_PREFIX = "nuevo";
+const NEW_ACCOUNT_TOKEN_PREFIX = "mock-token-nuevo-";
+const NEW_ACCOUNT_ID = "0193f010-0000-7000-8000-0000000000aa";
 
 export const handlers = [
   http.get(apiUrl("/v1/health"), () => HttpResponse.json({ ok: true, ts: Date.now() })),
@@ -153,9 +162,12 @@ export const handlers = [
       );
     }
     // Shape de TokenOut que parsea TokenResponseSchema de core. El
-    // refresh_token se devuelve poblado aunque la web hoy lo descarte.
+    // refresh_token se devuelve poblado aunque la web hoy lo descarte. Un email
+    // que empieza con `nuevo` entra como una cuenta sin onboarding (ver
+    // `GET /v1/auth/me`): la marca viaja en el token, que es lo que ve `me`.
+    const fresh = parsed.data.email.toLowerCase().startsWith(NEW_ACCOUNT_EMAIL_PREFIX);
     return HttpResponse.json({
-      access_token: `mock-token-${Date.now()}`,
+      access_token: `${fresh ? NEW_ACCOUNT_TOKEN_PREFIX : "mock-token-"}${Date.now()}`,
       token_type: "bearer",
       refresh_token: `mock-refresh-${Date.now()}`,
     });
@@ -193,20 +205,24 @@ export const handlers = [
 
   // GET /v1/auth/me -> UserOut. logIn de core lo llama (con el Bearer del
   // token recién emitido) para resolver el userId. Sin este handler el login
-  // con mocks daría 404 tras /token.
-  http.get(apiUrl("/v1/auth/me"), () => {
-    const now = new Date().toISOString();
-    return HttpResponse.json({
-      // UUID, igual que en /register: logIn valida esta respuesta con UserOutSchema.
-      id: crypto.randomUUID(),
-      email: "mock@ynara.app",
-      display_name: null,
-      is_ephemeral: false,
-      onboarding_completed: false,
-      retention_sensitive_days: 180,
-      created_at: now,
-      updated_at: now,
-    });
+  // con mocks daría 404 tras /token. Devuelve el usuario del mock de perfil (el
+  // mismo que modifica `PATCH /v1/users/me`): si no, los ajustes guardados
+  // volverían atrás al recargar el perfil. Con el token de un email `nuevo…`, una
+  // cuenta sin onboarding (para probar con MSW el login de alguien que no terminó
+  // la bienvenida).
+  http.get(apiUrl("/v1/auth/me"), ({ request }) => {
+    const auth = request.headers.get("Authorization") ?? "";
+    if (auth.includes(NEW_ACCOUNT_TOKEN_PREFIX)) {
+      return HttpResponse.json({
+        ...getCurrentUser(),
+        id: NEW_ACCOUNT_ID,
+        email: "nuevo@ynara.app",
+        display_name: null,
+        onboarding_completed: false,
+        preferences: {},
+      });
+    }
+    return HttpResponse.json(getCurrentUser());
   }),
 
   // GET /v1/modes (sin auth). `auto_mode_enabled` como el backend por defecto

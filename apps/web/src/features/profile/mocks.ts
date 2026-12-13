@@ -46,6 +46,15 @@ function initialUser(): UserOut {
 
 let currentUser: UserOut = initialUser();
 
+/**
+ * El usuario de demo tal como está ahora (con lo que guardó `PATCH /v1/users/me`).
+ * Lo devuelve también `GET /v1/auth/me` (`lib/api.mocks.ts`): así los ajustes
+ * guardados no vuelven atrás al recargar el perfil con MSW.
+ */
+export function getCurrentUser(): UserOut {
+  return currentUser;
+}
+
 /** Vuelve el perfil al estado inicial (tests que no dependen del orden). */
 export function resetProfileMocks(): void {
   currentUser = initialUser();
