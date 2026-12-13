@@ -293,6 +293,9 @@ export function useChatStream(sessionId: string): UseChatStream {
                 // de la sesión actual (`resendPlan`).
                 backendSessionId: event.data.session_id,
                 text: saved,
+                // «Tenía a mano N recuerdos»: solo capa y referencia (el texto se
+                // pide al desplegar). Un backend anterior manda `[]`.
+                memoryRefs: event.data.memory_refs,
               });
               return true;
             } else {
