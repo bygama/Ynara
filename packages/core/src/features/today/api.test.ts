@@ -1,0 +1,86 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// El cliente HTTP de core, mockeado: se verifica el request armado, no la red.
+const post = vi.fn();
+const patch = vi.fn();
+vi.mock("../../api", async () => {
+  const actual = await vi.importActual<typeof import("../../api")>("../../api");
+  return { ...actual, api: { post, patch } };
+});
+
+const { createTask, patchTask } = await import("./api");
+
+const ID = "00000000-0000-4000-8000-0000000000a1";
+const TASK = {
+  id: ID,
+  title: "Comprar el regalo de Sofi",
+  status: "pending",
+  scheduled_at: null,
+  duration_min: null,
+  mode: "vida",
+  priority: "alta",
+};
+
+beforeEach(() => {
+  post.mockReset();
+  patch.mockReset();
+});
+
+describe("createTask", () => {
+  it("POST /v1/tasks con el body validado y devuelve el Task", async () => {
+    post.mockResolvedValue(TASK);
+    const task = await createTask({
+      title: "Comprar el regalo de Sofi",
+      mode: "vida",
+      priority: "alta",
+    });
+    expect(post).toHaveBeenCalledWith("/v1/tasks", {
+      title: "Comprar el regalo de Sofi",
+      mode: "vida",
+      priority: "alta",
+    });
+    expect(task.priority).toBe("alta");
+  });
+
+  it("no sale con un título vacío ni con claves de más (status arranca pending)", async () => {
+    await expect(createTask({ title: "" })).rejects.toThrow();
+    await expect(
+      createTask({ title: "Algo", status: "done" } as unknown as Parameters<typeof createTask>[0]),
+    ).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una respuesta que no es un Task", async () => {
+    post.mockResolvedValue({ created: true });
+    await expect(createTask({ title: "Algo" })).rejects.toThrow();
+  });
+});
+
+describe("patchTask", () => {
+  it("PATCH parcial a /v1/tasks/{id} con solo lo que cambia (null limpia)", async () => {
+    patch.mockResolvedValue({ ...TASK, scheduled_at: null, mode: null });
+    await patchTask(ID, { scheduled_at: null, mode: null });
+    expect(patch).toHaveBeenCalledWith(`/v1/tasks/${ID}`, { scheduled_at: null, mode: null });
+  });
+
+  it("sigue sirviendo para el toggle de siempre ({ status })", async () => {
+    patch.mockResolvedValue({ ...TASK, status: "done" });
+    const task = await patchTask(ID, { status: "done" });
+    expect(patch).toHaveBeenCalledWith(`/v1/tasks/${ID}`, { status: "done" });
+    expect(task.status).toBe("done");
+  });
+
+  it("un cambio sin ningún campo, o con claves de más, no sale", async () => {
+    await expect(patchTask(ID, {})).rejects.toThrow();
+    await expect(
+      patchTask(ID, { duration_min: 30 } as unknown as Parameters<typeof patchTask>[1]),
+    ).rejects.toThrow();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it("escapa el id en la ruta", async () => {
+    patch.mockResolvedValue(TASK);
+    await patchTask("a/b", { title: "x" }).catch(() => {});
+    expect(patch.mock.calls[0]?.[0]).toBe("/v1/tasks/a%2Fb");
+  });
+});
