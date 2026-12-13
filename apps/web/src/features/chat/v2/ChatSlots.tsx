@@ -1,0 +1,130 @@
+"use client";
+
+import { useQueries } from "@tanstack/react-query";
+import { fetchMemoryRef, presentDetail } from "@ynara/core/features/memory";
+import { qk } from "@ynara/core/query-keys";
+import type { MemoryRef } from "@ynara/shared-schemas";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { BREAKPOINTS } from "@/components/frame/breakpoints";
+import { FrameSlot } from "@/components/frame/FrameSlot";
+import { type FanCard, FanCards } from "@/components/kit/FanCards";
+import { StackCards } from "@/components/kit/StackCards";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useChatStore } from "../store";
+import { refHref } from "./MemoryRefs";
+import { recentConversations } from "./recents";
+
+/** Cuántos recuerdos de la charla entran en el abanico. */
+const FAN_MAX = 4;
+
+/** Corta un recuerdo largo en una palabra entera, para la carta. */
+function short(text: string): string {
+  return text.length > 64 ? `${text.slice(0, 62).replace(/\s+\S*$/, "")}…` : text;
+}
+
+/**
+ * Los huecos del marco en el Chat (DESIGN.md §8, demo `chat.js → fillSlots`):
+ *
+ *  - **Pila:** las charlas recientes, con la abierta adelante («Estás acá»).
+ *  - **Abanico:** los recuerdos que Ynara tuvo a mano en esta charla. Su texto
+ *    se pide solo con la columna derecha a la vista (≥ 1320 px) y queda en la
+ *    caché en memoria, como al desplegar «Tenía a mano N recuerdos».
+ *  - **Rincón:** ninguno; el compositor ocupa ese lugar.
+ *
+ * Nada de esto es imprescindible: abajo de 1320 px está en el inicio y en el
+ * historial.
+ */
+export function ChatSlots({ sessionId }: { sessionId?: string }) {
+  const router = useRouter();
+  const sessions = useChatStore((s) => s.sessions);
+  const messages = useChatStore((s) => s.messages);
+  const [now] = useState(() => Date.now());
+  const side = useMediaQuery(BREAKPOINTS.side);
+
+  const recents = recentConversations(sessions, messages, now);
+  const active = sessionId ? recents.find((c) => c.id === sessionId) : undefined;
+  const list = [...(active ? [active] : []), ...recents.filter((c) => c !== active)].slice(0, 3);
+
+  const refs: MemoryRef[] = [];
+  const seen = new Set<string>();
+  for (const m of sessionId ? (messages[sessionId] ?? []) : []) {
+    for (const r of m.memoryRefs ?? []) {
+      const key = `${r.layer}:${r.ref}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      refs.push(r);
+    }
+  }
+  const wanted = refs.slice(-FAN_MAX).reverse();
+  // Las costumbres no se piden solas: su referencia es la `key` (texto de la
+  // persona) y viajaría en la ruta del pedido. Van sin texto; el texto se pide
+  // solo si la persona abre «Tenía a mano N recuerdos».
+  const found = useQueries({
+    queries: wanted.map((r) => ({
+      queryKey: qk.memory.ref(r.layer, r.ref),
+      queryFn: () => fetchMemoryRef(r.layer, r.ref),
+      enabled: side && r.layer !== "procedural",
+      staleTime: 60_000,
+    })),
+  });
+  const cards: FanCard[] = [];
+  wanted.forEach((r, i) => {
+    if (r.layer === "procedural") {
+      cards.push({
+        id: `${r.layer}:${r.ref}`,
+        title: "Una costumbre tuya",
+        sub: "Está en tu memoria",
+        onClick: () => router.push(refHref(r)),
+      });
+      return;
+    }
+    const data = found[i]?.data;
+    if (data?.status !== "found") return;
+    cards.push({
+      id: `${r.layer}:${r.ref}`,
+      title: short(presentDetail(r.layer, data.item).quote),
+      sub: r.layer === "semantic" ? "Un hecho" : "Un momento",
+      onClick: () => router.push(refHref(r)),
+    });
+  });
+
+  return (
+    <>
+      <FrameSlot name="corner">{null}</FrameSlot>
+      <FrameSlot name="stack">
+        {list.length > 0 ? (
+          <StackCards
+            memoryKey={`chat:${active?.id ?? "inicio"}`}
+            label="Conversaciones recientes"
+            cards={list.map((c) => ({
+              id: c.id,
+              meta: c.sub,
+              title: c.title,
+              sub: c === active ? "Estás acá" : `${c.count} mensajes`,
+              onClick: () =>
+                c === active
+                  ? document
+                      .querySelector<HTMLTextAreaElement>(".y-chat-composer textarea")
+                      ?.focus()
+                  : router.push(`/chat/${c.id}`),
+            }))}
+          />
+        ) : null}
+      </FrameSlot>
+      <FrameSlot name="fan">
+        {cards.length > 0 ? (
+          <FanCards
+            title="Recuerdos de esta charla"
+            action={{
+              label: "Ver la memoria",
+              icon: "memoria",
+              onClick: () => router.push("/memoria"),
+            }}
+            cards={cards}
+          />
+        ) : null}
+      </FrameSlot>
+    </>
+  );
+}
