@@ -56,6 +56,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 038 | El modo automático sigue el hilo: tras una crisis la conversación se queda en su modo y un cambio de modo lleva los últimos 3 intercambios (enmienda D3 y D5 de ADR-035) | Aceptado |
 | 039 | Caché del historial y topes por turno del tool loop (enmienda D5 y D6 de ADR-031) | Aceptado |
 | 040 | El texto que el modelo escribe antes de una tool se retira y no se guarda (evento `discard`; enmienda D3 de ADR-036) | Aceptado |
+| 041 | Google Calendar de solo lectura, conectado desde el onboarding (flujo de código aparte del ingreso, token cifrado por usuario, eventos importados de solo lectura) | Aceptado |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
