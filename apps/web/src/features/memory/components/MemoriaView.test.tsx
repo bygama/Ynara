@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { MemoryList } from "@ynara/shared-schemas";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/kit/ToastStack";
 import type { MemNode } from "../net";
@@ -12,13 +13,12 @@ vi.mock("next/navigation", () => ({
 }));
 
 const nodesQuery = vi.hoisted(() => ({
-  data: undefined as MemNode[] | undefined,
+  data: undefined as MemoryList | undefined,
   isPending: false,
   isError: false,
   isSuccess: true,
   refetch: vi.fn(),
 }));
-vi.mock("../useMemoryList", () => ({ useMemoryNodes: () => nodesQuery }));
 
 vi.mock("@/features/profile/api", () => ({
   useMe: () => ({ data: { preferences: { memory_paused: false } } }),
@@ -43,6 +43,7 @@ const remove = vi.hoisted(() => ({
   refs: [] as string[],
 }));
 vi.mock("../api", () => ({
+  useMemoryList: () => nodesQuery,
   useMemoryRef: (target: unknown, options?: { enabled?: boolean }) => {
     lookup.calls.push({ target, enabled: options?.enabled ?? true });
     return lookup;
@@ -131,6 +132,31 @@ const MOMENT_OUT = {
   updated_at: EARLIER,
 };
 
+const HABIT_OUT = {
+  id: HABIT_ID,
+  user_id: USER,
+  key: HABIT_KEY,
+  value: { franja: "mañana" },
+  confidence: 0.8,
+  last_reinforced_at: EARLIEST,
+  stale: false,
+  created_at: EARLIEST,
+  updated_at: EARLIEST,
+};
+
+/** La lista cruda de `GET /v1/memory` con los recuerdos que se pidan. */
+function listOf(nodes: MemNode[]): MemoryList {
+  const has = (n: MemNode) => nodes.some((x) => x.key === n.key);
+  const semantic = has(FACT) ? [FACT_OUT] : [];
+  const episodic = has(MOMENT) ? [MOMENT_OUT] : [];
+  const procedural = has(HABIT) ? [HABIT_OUT] : [];
+  return {
+    semantic: { items: semantic, total: semantic.length },
+    episodic: { items: episodic, total: episodic.length },
+    procedural: { items: procedural, total: procedural.length },
+  };
+}
+
 let replaceState: ReturnType<typeof vi.spyOn>;
 
 function renderView() {
@@ -143,7 +169,7 @@ function renderView() {
 
 beforeEach(() => {
   nav.search = "";
-  nodesQuery.data = [FACT, MOMENT, HABIT];
+  nodesQuery.data = listOf([FACT, MOMENT, HABIT]);
   nodesQuery.isPending = false;
   nodesQuery.isError = false;
   nodesQuery.isSuccess = true;
@@ -163,7 +189,7 @@ afterEach(() => {
 
 describe("MemoriaView — diseño nuevo", () => {
   it("cuenta nueva: un vacío que invita a contarle algo", () => {
-    nodesQuery.data = [];
+    nodesQuery.data = listOf([]);
     renderView();
     expect(screen.getByRole("heading", { name: "Lo que recuerdo de vos" })).toBeInTheDocument();
     expect(screen.getByText("Todavía no hay nada acá")).toBeInTheDocument();
@@ -356,7 +382,7 @@ describe("MemoriaView — diseño nuevo", () => {
   it("un enlace a un recuerdo que ya no está lo dice", () => {
     nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
     lookup.data = { status: "gone" };
-    nodesQuery.data = [MOMENT];
+    nodesQuery.data = listOf([MOMENT]);
     renderView();
     const sheet = screen.getByRole("dialog", { name: "Recuerdo" });
     expect(within(sheet).getByText("Ya no está")).toBeInTheDocument();

@@ -1,9 +1,10 @@
 /* ============================================================
  * Memoria del diseño nuevo (`FEATURES.newDesign`): la red sobre Noche profunda
  * (DESIGN.md v6 §8, §9.5). Solo lo propio de la pantalla, con el prefijo
- * `y-mem-`. La materia de Noche profunda es del kit (`.y-surface-noche` en la
- * banda del celular; `.y-panel-noche` + `.y-surface-noche` en el marco, donde el
- * panel pinta el fondo). Sin gradientes de fondo ni `!important`.
+ * `y-mem-`. La materia de Noche profunda es del kit: `.y-surface-noche` (fondo y
+ * tintas) en la banda del celular; en el marco, `.y-panel-noche` en la raíz (las
+ * tintas; el fondo lo pinta el panel). Los filtros de la banda, `.y-seg.is-dark`.
+ * Sin gradientes de fondo ni `!important`.
  * ============================================================ */
 
 @layer components {
@@ -47,11 +48,6 @@
     }
   }
 
-  /* En el marco el panel entero es Noche profunda (lo pinta `.y-panel-noche`):
-     la raíz solo toma sus tintas, sin un segundo fondo encima. */
-  .y-mem-view.is-framed.y-surface-noche {
-    background: none;
-  }
   .y-mem-view.is-framed .y-mem-layout {
     padding-block: 0;
   }
@@ -82,18 +78,6 @@
     -webkit-mask: radial-gradient(closest-side, transparent 55%, #000);
     mask: radial-gradient(closest-side, transparent 55%, #000);
   }
-  /* Los filtros sobre la banda: el segmentado en vidrio claro (adentro valen las
-     tintas de Noche). */
-  .y-seg.y-mem-tabs {
-    display: grid;
-    width: 100%;
-    background: color-mix(in srgb, var(--ink-deep) 10%, transparent);
-  }
-  .y-mem-tabs .y-seg-ind {
-    background: color-mix(in srgb, var(--ink-deep) 18%, transparent);
-    box-shadow: none;
-  }
-
   /* ── La red ── */
   .y-mem-net {
     display: block;
@@ -170,7 +154,9 @@
   .y-mem-net.has-sel .y-mem-node:not(.is-sel, .is-rel, .is-off, :focus-visible) {
     opacity: 0.6;
   }
-  /* Foco visible en los puntos: un anillo con el azul de Noche (3:1 o más). */
+  /* Foco visible en los puntos: un anillo con el azul de Noche (3:1 o más). El
+     anillo de la casa es un `box-shadow`, que un `<g>` de SVG no dibuja: los
+     puntos necesitan este halo propio. Los botones HTML usan el de la casa. */
   .y-mem-node:focus-visible .y-mem-halo {
     fill: none;
     stroke: var(--accent-text);
