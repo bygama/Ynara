@@ -18,4 +18,5 @@ export {
   useDeleteChallenge,
   useMe,
   useUpdateMe,
+  useUpdatePreferences,
 } from "@ynara/core/features/profile";
