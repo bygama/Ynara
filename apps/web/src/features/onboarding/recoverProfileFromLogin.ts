@@ -1,6 +1,9 @@
 import type { LoginResult } from "@ynara/core/features/auth";
 import { deriveProfileHydration, syncTimeZone } from "@ynara/core/features/profile";
+import { DEFAULT_THEME } from "@/lib/defaultTheme";
+import { FEATURES } from "@/lib/features";
 import { applyA11yClasses, useA11yStore } from "@/stores/a11y";
+import { applyThemeClass, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
 
 /**
@@ -14,6 +17,14 @@ import { useUserStore } from "@/stores/user";
  * También alinea el huso del perfil con el del navegador (`syncTimeZone`), una vez
  * por inicio de sesión: sin esto, una cuenta que quedó en `UTC` agenda «a las 10»
  * tres horas corrido. Sin esperarlo y sin UI: si falla, la persona no se entera.
+ *
+ * Con el diseño nuevo, también el tema que viaja con la cuenta (lo guarda «Vos»):
+ * se adopta solo si este dispositivo sigue en el de fábrica, como la a11y. Con el
+ * interruptor apagado no se toca: `preferences.theme` solo lo escribe el «Vos»
+ * nuevo y la app de siempre tiene su propio tema por dispositivo, así que adoptarlo
+ * cambiaría algo visible en la app de siempre. Los demás ajustes de la cuenta
+ * (manos libres, leer respuestas, velocidad de la voz, pausa de la memoria) no
+ * tienen store local: los leen de `me` quienes los usan (Vos, el chat, la voz).
  */
 export function recoverProfileFromLogin(session: LoginResult): void {
   const userStore = useUserStore.getState();
@@ -27,9 +38,14 @@ export function recoverProfileFromLogin(session: LoginResult): void {
 
   // Se calcula ANTES de aplicar: `local` refleja el estado del dispositivo
   // (vacío/default en uno nuevo → se adopta todo del backend).
+  const localTheme = useThemeStore.getState().theme;
   const hydration = deriveProfileHydration({
     local: userStore,
     localA11y: useA11yStore.getState(),
+    // Sin `localTheme` no se propone tema: así queda la app de siempre.
+    localTheme: FEATURES.newDesign
+      ? { theme: localTheme, isDefault: localTheme === DEFAULT_THEME }
+      : undefined,
     me: session.user,
   });
 
@@ -53,6 +69,11 @@ export function recoverProfileFromLogin(session: LoginResult): void {
     highContrast: a11y.highContrast,
     motion: a11y.motion,
   });
+
+  if (hydration.settings.theme !== undefined) {
+    useThemeStore.getState().setTheme(hydration.settings.theme);
+    applyThemeClass({ theme: hydration.settings.theme });
+  }
 
   // Marcar el onboarding como completo (gate del routing en `(app)` layout). Se
   // usa `setState` directo en vez de `completeOnboarding()` a propósito: esa
