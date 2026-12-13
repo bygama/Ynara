@@ -156,13 +156,15 @@ async def patch_task(
     user_id: CurrentUser,
     store: TokenStoreDep,
 ) -> TaskOut:
-    """Togglea el ``status`` de una tarea del usuario y devuelve el ``TaskOut``.
+    """Update PARCIAL de una tarea del usuario; devuelve el ``TaskOut``.
 
     - Busca la tarea por id (vía ``TaskStore``, que filtra por ``user_id``). Si no
       existe O pertenece a otro usuario -> 404 con el MISMO ``detail`` (sin oráculo de
       existencia ajena, decisión #1).
-    - Fija el ``status`` enviado (el front manda el opuesto al actual: el toggle del
-      check). El ``PATCH`` no toca otros campos (es el toggle mínimo del wireframe).
+    - Aplica SOLO los campos enviados (``exclude_unset``): ``{"status": ...}`` es el
+      toggle del check; ``title`` corrige, ``scheduled_at`` pasa a otro día (``null`` lo
+      deja sin horario), ``mode`` retinta (``null``: transversal) y ``priority`` marca
+      lo importante. Body vacío o ``null`` en ``status``/``title``/``priority`` -> 422.
     - Rate-limit (decisión #4): ANTES de tocar la DB. fail-open si Redis cae.
     - Commitea y devuelve la tarea actualizada (el ``TaskOut`` SOLO, decisión #5).
 
@@ -172,7 +174,9 @@ async def patch_task(
     if not await check_tasks_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().tasks_window_seconds)
 
-    updated = await TaskStore(session, user_id).set_status(task_id, payload.status)
+    updated = await TaskStore(session, user_id).update_task(
+        task_id, payload.model_dump(exclude_unset=True)
+    )
 
     # Aislamiento sin oráculo: tarea inexistente y tarea ajena dan el MISMO 404.
     if updated is None:
@@ -183,7 +187,7 @@ async def patch_task(
 
     await session.commit()
 
-    # ``set_status`` devuelve un dict JSON-safe (mismo ``_to_result`` que ``list_tasks``);
+    # ``update_task`` devuelve un dict JSON-safe (mismo ``_to_result`` que ``list_tasks``);
     # se re-hidrata con ``strict=False`` por la misma razón (ver ``list_tasks``).
     return TaskOut.model_validate(updated, strict=False)
 

@@ -178,10 +178,47 @@ class TestTaskCreate:
 
 
 class TestTaskPatch:
-    def test_status_required(self) -> None:
-        """El patch togglea status: es REQUERIDO (no es un patch parcial multi-campo)."""
+    def test_empty_body_rejected(self) -> None:
+        """Un patch sin campos no cambia nada: 422 (antes, por ``status`` requerido)."""
         with pytest.raises(ValidationError):
             TaskPatch.model_validate({})
+
+    def test_status_only_is_still_the_toggle(self) -> None:
+        """``{"status": ...}`` solo (``useToggleTask`` y mobile) sigue valiendo."""
+        patch = TaskPatch.model_validate({"status": "done"})
+        assert patch.model_dump(exclude_unset=True) == {"status": TaskStatus.DONE}
+
+    def test_partial_fields_only_carry_what_was_sent(self) -> None:
+        patch = TaskPatch.model_validate({"title": "Corregido", "priority": "alta"})
+        assert patch.model_dump(exclude_unset=True) == {
+            "title": "Corregido",
+            "priority": TaskPriority.ALTA,
+        }
+
+    @pytest.mark.parametrize("field", ["scheduled_at", "mode"])
+    def test_nullable_fields_can_be_cleared(self, field: str) -> None:
+        """``null`` en ``scheduled_at`` (sin horario) o ``mode`` (transversal) limpia."""
+        patch = TaskPatch.model_validate({field: None})
+        assert patch.model_dump(exclude_unset=True) == {field: None}
+
+    @pytest.mark.parametrize("field", ["status", "title", "priority"])
+    def test_not_null_fields_reject_null(self, field: str) -> None:
+        """Las columnas NOT NULL: ``null`` es 422, no un 500 de la base."""
+        with pytest.raises(ValidationError) as exc_info:
+            TaskPatch.model_validate({field: None})
+        assert exc_info.value.errors()[0]["type"] == "task_patch_null"
+
+    def test_patch_title_capped(self) -> None:
+        with pytest.raises(ValidationError):
+            TaskPatch.model_validate({"title": "x" * 201})
+        assert TaskPatch.model_validate({"title": "x" * 200}).title == "x" * 200
+
+    def test_reschedule_via_json(self) -> None:
+        """«Pasar a mañana»: ``scheduled_at`` ISO del wire a datetime."""
+        patch = TaskPatch.model_validate_json(
+            json.dumps({"scheduled_at": "2026-12-13T09:00:00-03:00"})
+        )
+        assert isinstance(patch.scheduled_at, datetime)
 
     def test_patch_status_accepted_via_json(self) -> None:
         """Vía JSON (path real del wire): strict=True coerciona str→enum por JSON."""
@@ -195,7 +232,7 @@ class TestTaskPatch:
 
     def test_extra_field_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            TaskPatch.model_validate_json(json.dumps({"status": "done", "title": "x"}))
+            TaskPatch.model_validate_json(json.dumps({"status": "done", "duration_min": 5}))
 
     def test_invalid_status_rejected(self) -> None:
         with pytest.raises(ValidationError):

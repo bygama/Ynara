@@ -12,7 +12,8 @@ necesita el override de ``get_db``. El fixture ``db_session`` usa el patrón sav
 
 Cubre el spec (aislamiento es el test CLAVE):
 1. ``GET /tasks`` del user A → solo SUS tareas, ``total`` correcto, pending primero.
-2. ``PATCH /tasks/{id}`` togglea status → devuelve el ``TaskOut`` actualizado.
+2. ``PATCH /tasks/{id}`` togglea status → devuelve el ``TaskOut`` actualizado; y es
+   parcial (``title``, ``scheduled_at``, ``mode``, ``priority``).
 3. AISLAMIENTO: patch/delete de una tarea ajena → 404 (sin oráculo) == inexistente.
 4. sin token → 401.
 5. validación de body (status inválido / vacío / extra / null) → 422.
@@ -319,6 +320,30 @@ async def test_patch_other_users_task_404_no_oracle(db_session: AsyncSession) ->
         app.dependency_overrides.clear()
 
 
+async def test_patch_other_users_task_fields_404(db_session: AsyncSession) -> None:
+    """PATCH parcial (title/mode) de una tarea ajena → el mismo 404, sin tocar la fila."""
+    owner = await _seed_user(db_session)
+    intruder = await _seed_user(db_session)
+    task = await _seed_task(db_session, user_id=owner.id, title="Del owner")
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.patch(
+                f"/v1/tasks/{task.id}",
+                headers=_bearer(intruder.id),
+                json={"title": "Pisado", "mode": "estudio"},
+            )
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "tarea no encontrada"
+        await db_session.refresh(task)
+        assert task.title == "Del owner"
+        assert task.mode is None
+    finally:
+        app.dependency_overrides.clear()
+
+
 async def test_patch_nonexistent_task_same_404(db_session: AsyncSession) -> None:
     """PATCH de un UUID inexistente → MISMO 404 (status + detail) que el ajeno."""
     user = await _seed_user(db_session)
@@ -428,9 +453,11 @@ async def test_tasks_without_token_401(db_session: AsyncSession) -> None:
 @pytest.mark.parametrize(
     "bad_body",
     [
-        {},  # status faltante (requerido).
+        {},  # sin ningún campo.
         {"status": "garbage"},  # status fuera del enum.
-        {"status": "done", "title": "x"},  # extra=forbid.
+        {"status": "done", "duration_min": 5},  # extra=forbid.
+        {"title": None},  # NOT NULL.
+        {"priority": "urgente"},  # fuera del enum.
     ],
 )
 async def test_patch_task_invalid_body_422(
@@ -627,3 +654,66 @@ async def test_create_task_without_token_401(db_session: AsyncSession) -> None:
         app.dependency_overrides.clear()
 
 
+async def test_patch_task_partial_fields(db_session: AsyncSession) -> None:
+    """Corregir, retintar y marcar importante sin tocar el resto."""
+    user = await _seed_user(db_session)
+    task = await _seed_task(
+        db_session,
+        user_id=user.id,
+        title="Tarea",
+        scheduled_at="2026-12-13T10:00:00+00:00",
+        duration_min=30,
+    )
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.patch(
+                f"/v1/tasks/{task.id}",
+                headers=_bearer(user.id),
+                json={"title": "Tarea corregida", "mode": "estudio", "priority": "alta"},
+            )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["title"] == "Tarea corregida"
+        assert body["mode"] == "estudio"
+        assert body["priority"] == "alta"
+        # Lo que no vino queda intacto.
+        assert body["status"] == "pending"
+        assert body["duration_min"] == 30
+        await db_session.refresh(task)
+        assert task.mode is Mode.ESTUDIO
+        assert task.priority is TaskPriority.ALTA
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_patch_task_reschedule_and_clear(db_session: AsyncSession) -> None:
+    """«Pasar a mañana» cambia ``scheduled_at``; ``null`` lo deja sin horario."""
+    user = await _seed_user(db_session)
+    task = await _seed_task(db_session, user_id=user.id, scheduled_at="2026-12-13T10:00:00+00:00")
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            moved = await client.patch(
+                f"/v1/tasks/{task.id}",
+                headers=_bearer(user.id),
+                json={"scheduled_at": "2026-12-14T10:00:00+00:00"},
+            )
+            cleared = await client.patch(
+                f"/v1/tasks/{task.id}",
+                headers=_bearer(user.id),
+                json={"scheduled_at": None, "mode": None},
+            )
+
+        assert moved.status_code == 200
+        assert datetime.fromisoformat(moved.json()["scheduled_at"]) == datetime.fromisoformat(
+            "2026-12-14T10:00:00+00:00"
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["scheduled_at"] is None
+        assert cleared.json()["mode"] is None
+    finally:
+        app.dependency_overrides.clear()
