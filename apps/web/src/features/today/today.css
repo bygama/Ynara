@@ -1,0 +1,226 @@
+/* Hoy del diseño nuevo (demo `css/hoy-agenda.css`). El hilo vive en
+   `features/agenda/agenda.css` (lo comparten). Prefijo `y-hoy-`, todo en
+   `@layer components`, sin gradientes propios: «Lo próximo» es la superficie de
+   marca del kit y las texturas son las del kit. */
+
+@layer components {
+  /* ───────── El saludo, con el territorio y el campo de nodos muy tenues ───────── */
+  .y-hoy-head {
+    position: relative;
+    isolation: isolate;
+  }
+  .y-hoy-head > .y-head {
+    position: relative;
+    z-index: 1;
+  }
+  /* El territorio y el campo de nodos van del lado opuesto al saludo y no pasan
+     por debajo del texto (DESIGN.md v6 §2.8; axe mide el campo como fondo y la
+     fecha quedaba en 4,4:1): solo con el panel ancho (≥ 1320 px), en el 40 % de la
+     derecha. Más angosto, el saludo llega hasta ahí y no van. */
+  .y-hoy-waves,
+  .y-hoy-field {
+    display: none;
+  }
+  @media (min-width: 82.5rem) {
+    .y-hoy-waves {
+      display: block;
+      inset: -12px 0 -32px 60%;
+      opacity: 0.75;
+    }
+    .y-hoy-field {
+      display: block;
+      inset: -24px 0 -16px 60%;
+      opacity: 0.12;
+    }
+  }
+
+  /* ───────── «Lo próximo»: superficie de marca con la cuenta regresiva ───────── */
+  .y-hoy-next {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: var(--s3) var(--s4) var(--s4);
+    text-align: left;
+    box-shadow: var(--elev-2);
+    --press-scale: 0.985;
+  }
+  .y-hoy-next-eyebrow {
+    margin-bottom: var(--s1);
+    font-size: var(--fs-small);
+    color: var(--on-brand);
+  }
+  .y-hoy-count {
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--fs-title);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+  .y-hoy-next-title {
+    margin-top: var(--s2);
+    color: var(--on-brand);
+    overflow-wrap: anywhere;
+  }
+  /* Con la columna derecha (≥ 1320 px) «Lo próximo» es la carta de adelante de la
+     pila: no se repite en el panel. */
+  @media (min-width: 82.5rem) {
+    .y-hoy-next {
+      display: none;
+    }
+  }
+
+  /* ───────── El «Ahora» con la sugerencia y su porqué ───────── */
+  .y-hoy-now-title {
+    color: var(--ink-deep);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .y-hoy-why {
+    color: var(--ink-deep);
+  }
+  .y-hoy-acts {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--s3);
+  }
+  .y-hoy-quiet {
+    color: var(--ink-soft);
+  }
+
+  /* ───────── Pendientes: la fila y su lápiz; la fila nunca agranda la columna ───────── */
+  .y-hoy-tasks {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .y-hoy-task-line {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    min-width: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .y-hoy-tasks > .y-hoy-task-line:last-child {
+    border-bottom: 0;
+  }
+  .y-hoy-task {
+    flex: 1;
+    min-width: 0;
+    border-bottom: 0;
+  }
+  .y-hoy-task .y-row-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .y-hoy-task[aria-pressed="true"] .y-row-title {
+    color: var(--ink-soft);
+    text-decoration: line-through;
+    text-decoration-color: var(--ink-muted);
+  }
+  .y-hoy-task-edit {
+    color: var(--ink-soft);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-hoy-task-edit {
+      opacity: 0;
+      transition: opacity var(--d-fast) var(--ease-out);
+    }
+    .y-hoy-task-line:hover .y-hoy-task-edit,
+    .y-hoy-task-edit:focus-visible {
+      opacity: 1;
+    }
+  }
+  .y-hoy-more {
+    justify-self: start;
+    min-height: 44px;
+    color: var(--ink-soft);
+  }
+  .y-hoy-add {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 48px;
+    color: var(--ink-soft);
+    border-top: 1px solid var(--rule);
+  }
+  .y-hoy-add input {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    background: transparent;
+    color: var(--ink);
+  }
+  .y-hoy-add input::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+  }
+  .y-hoy-fin {
+    display: grid;
+    justify-items: start;
+    gap: var(--s1);
+  }
+  .y-hoy-fin:empty {
+    display: none;
+  }
+  .y-hoy-later ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* Con la columna derecha, «Para después» lo dice el abanico. */
+  @media (min-width: 82.5rem) {
+    .y-hoy-later {
+      display: none;
+    }
+  }
+
+  /* ───────── Hojas ───────── */
+  .y-hoy-form {
+    display: grid;
+    gap: var(--s4);
+  }
+  .y-hoy-fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .y-hoy-fieldset legend {
+    margin-bottom: 6px;
+    padding: 0;
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-hoy-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    min-height: 44px;
+    color: var(--ink-deep);
+  }
+  .y-hoy-form-foot {
+    display: flex;
+    gap: var(--s2);
+  }
+  .y-hoy-delete {
+    margin-right: auto;
+    color: var(--error);
+  }
+  .y-hoy-recap {
+    display: grid;
+    gap: var(--s3);
+  }
+  .y-hoy-recap-list {
+    display: grid;
+    gap: var(--s2);
+    margin: 0;
+    padding-left: 1.1em;
+    color: var(--ink-deep);
+  }
+
+  @media (min-width: 62.875rem) {
+    .y-hoy > .y-duo-side > .y-section:first-child {
+      padding-top: var(--s1);
+    }
+  }
+}

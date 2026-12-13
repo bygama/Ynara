@@ -1,0 +1,544 @@
+"use client";
+
+import { useCreateEvent } from "@ynara/core/features/agenda";
+import {
+  type Suggestion,
+  type Task,
+  useCreateTask,
+  useDeleteTask,
+  useRecap,
+  useSuggestions,
+  useTasks,
+  useToggleTask,
+} from "@ynara/core/features/today";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { type CSSProperties, type FormEvent, useEffect, useMemo, useState } from "react";
+import { useFrameActions } from "@/components/frame/FrameContext";
+import { FrameSlot } from "@/components/frame/FrameSlot";
+import { ITEM_PARAMS } from "@/components/frame/links";
+import { BrandSurface } from "@/components/kit/BrandSurface";
+import { CornerChips } from "@/components/kit/CornerChips";
+import { FanCards } from "@/components/kit/FanCards";
+import { KitIcon } from "@/components/kit/KitIcon";
+import { glint } from "@/components/kit/micro";
+import { StackCards } from "@/components/kit/StackCards";
+import { NodeField, Waves } from "@/components/kit/Textures";
+import { useToast } from "@/components/kit/ToastStack";
+import {
+  useDayEvents,
+  useDeleteEventById,
+  useReminders,
+  useSetReminderDone,
+} from "@/features/agenda/nuevo/data";
+import { type DayEvent, firstGap, nowLine, onDay, upcoming } from "@/features/agenda/nuevo/day";
+import { EventSheet } from "@/features/agenda/nuevo/EventSheet";
+import { Hilo } from "@/features/agenda/nuevo/Hilo";
+import {
+  capitalize,
+  countdown,
+  dayDiff,
+  formatWhen,
+  hhmm,
+  isoLocal,
+  longDate,
+  relativeDay,
+  shortHour,
+  startOfDay,
+} from "@/features/agenda/nuevo/time";
+import { useDeferredDelete } from "@/features/agenda/nuevo/useDeferredDelete";
+import { useNow } from "@/features/agenda/nuevo/useNow";
+import { useNewChatMode } from "@/features/chat/autoMode";
+import { useStartChat } from "@/features/chat/useStartChat";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { useUserStore } from "@/stores/user";
+// Hoy comparte con Agenda el hilo, los datos del día y sus hojas: vienen de
+// `agenda/nuevo` y sus estilos de `agenda.css` (clases `y-agenda-*`), a propósito.
+import "@/features/agenda/agenda.css";
+import "../today.css";
+import { greet } from "../format";
+import { useToday } from "../useToday";
+import { DayRecapSheet } from "./DayRecapSheet";
+import { TaskSheet } from "./TaskSheet";
+import { splitTasks } from "./tasks";
+
+/** Cuántos pendientes muestra Hoy antes de «Y N más» (DESIGN.md §8: como mucho cinco). */
+const VISIBLE_TASKS = 5;
+/** Cuánto dura un rato bloqueado al aceptar una sugerencia. */
+const SUGGESTION_MIN = 60;
+/** Desde qué hora el resumen del día pasa adelante en la pila. */
+const RECAP_HOUR = 20;
+
+/**
+ * Hoy del diseño nuevo (DESIGN.md §8, demo `views.js → hoyView`): el saludo, «Lo
+ * próximo» con su cuenta regresiva, el hilo del día con eventos y recordatorios y el
+ * «Ahora» de Ynara (una sugerencia con su porqué, o lo que pasa en este momento), y
+ * los pendientes con alta, hoja, modo y lo importante. «Para después», los vencidos,
+ * el rato libre y «Lo próximo» se calculan en el cliente. `/hoy?pendiente=<id>` abre
+ * la hoja de ese pendiente.
+ */
+export function HoyScreen() {
+  const localDay = useToday();
+  const today = useMemo(() => startOfDay(localDay), [localDay]);
+  const now = useNow();
+  const reduced = useReducedMotion();
+  const toast = useToast();
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const startChat = useStartChat();
+  const chatMode = useNewChatMode();
+  const { openVoice } = useFrameActions();
+  const name = useUserStore((s) => s.displayName);
+
+  const tasksQuery = useTasks();
+  const suggestions = useSuggestions();
+  const recap = useRecap();
+  const agenda = useDayEvents(today, 14);
+  const rangeEvents = agenda.events;
+  // Hasta tener la agenda, el «Ahora» no afirma nada ni propone un hueco.
+  const agendaReady = agenda.isSuccess;
+  const { reminders } = useReminders();
+  const toggle = useToggleTask();
+  const createTask = useCreateTask();
+  const createEvent = useCreateEvent();
+  const setReminder = useSetReminderDone();
+  const removeEventNow = useDeleteEventById();
+  const deleteTask = useDeleteTask();
+
+  const [openTask, setOpenTask] = useState<Task | null>(null);
+  const [openEvent, setOpenEvent] = useState<DayEvent | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [closedHere, setClosedHere] = useState<ReadonlySet<string>>(() => new Set());
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
+
+  const taskRemoval = useDeferredDelete<Task>((t) => deleteTask.mutateAsync(t), {
+    done: "Pendiente borrado.",
+    failed: "No pude borrar el pendiente. Volvió a la lista.",
+  });
+  const eventRemoval = useDeferredDelete<{ id: string }>((e) => removeEventNow.mutateAsync(e.id), {
+    done: "Evento borrado.",
+    failed: "No pude borrar el evento. Volvió a su lugar.",
+  });
+
+  const events = rangeEvents.filter((e) => !eventRemoval.hidden.has(e.id));
+  const todays = onDay(events, now);
+  const todaysReminders = onDay(reminders, now);
+  const next = upcoming(events, now);
+  const tasks = (tasksQuery.data ?? []).filter((t) => !taskRemoval.hidden.has(t.id));
+  const { today: list, later } = splitTasks(tasks, now, closedHere);
+  const visible = expanded ? list : list.slice(0, VISIBLE_TASKS);
+  const allDone = list.length > 0 && list.every((h) => h.task.status === "done");
+
+  // ── Enlaces: /hoy?pendiente=<id> abre su hoja; ?welcome=true saluda una vez. ──
+  const linked = params.get(ITEM_PARAMS.task);
+  const welcome = params.get("welcome") === "true";
+  const [handled, setHandled] = useState<string | null>(null);
+  // Sin el parámetro, se olvida: el mismo enlace otra vez vuelve a abrir la hoja.
+  if (!linked && handled !== null) setHandled(null);
+  useEffect(() => {
+    if (!linked || handled === linked || !tasksQuery.data) return;
+    setHandled(linked);
+    const found = tasksQuery.data.find((t) => t.id === linked);
+    if (found) setOpenTask(found);
+    else {
+      toast("No encontré ese pendiente.");
+      router.replace(pathname);
+    }
+  }, [linked, handled, tasksQuery.data, router, pathname, toast]);
+  useEffect(() => {
+    if (!welcome) return;
+    toast("Listo, ya podés arrancar.");
+    router.replace(pathname);
+  }, [welcome, toast, router, pathname]);
+  const closeTask = () => {
+    setOpenTask(null);
+    if (linked) router.replace(pathname);
+  };
+
+  // ── El «Ahora»: una sugerencia con su porqué, o lo que pasa en este momento. ──
+  const suggestion: Suggestion | undefined = (suggestions.data ?? []).find(
+    (s) => !dismissed.has(s.id),
+  );
+  const gap = suggestion && agendaReady ? firstGap(todays, now, SUGGESTION_MIN) : null;
+  const dismiss = (s: Suggestion) => setDismissed((prev) => new Set(prev).add(s.id));
+  const restore = (s: Suggestion) =>
+    setDismissed((prev) => {
+      const next = new Set(prev);
+      next.delete(s.id);
+      return next;
+    });
+  // La sugerencia se va recién cuando el evento existe; si falla, queda; si se
+  // deshace, vuelve.
+  const accept = async (s: Suggestion, at: Date) => {
+    try {
+      const ev = await createEvent.mutateAsync({
+        title: s.title,
+        start_at: isoLocal(at),
+        duration_min: SUGGESTION_MIN,
+        mode: s.mode,
+      });
+      dismiss(s);
+      toast(`Bloqueado ${formatWhen(at, now)}.`, {
+        action: {
+          label: "Deshacer",
+          run: () => {
+            removeEventNow.mutate(ev.id);
+            restore(s);
+          },
+        },
+      });
+    } catch {
+      toast("No pude bloquearlo. Probá de nuevo en un rato.", { variant: "error" });
+    }
+  };
+  const here = agenda.isError ? (
+    <>
+      <p>No pude traer tu agenda.</p>
+      <div className="y-hoy-acts">
+        <button type="button" className="y-link-btn" onClick={() => agenda.refetch()}>
+          Reintentar
+        </button>
+      </div>
+    </>
+  ) : !agendaReady ? (
+    <p className="y-row-sub" aria-busy="true">
+      Mirando tu día…
+    </p>
+  ) : suggestion ? (
+    <>
+      <p className="y-hoy-now-title">{suggestion.title}</p>
+      <p className="y-row-sub">
+        <span className="y-hoy-why">Por qué:</span> {suggestion.why}
+      </p>
+      <div className="y-hoy-acts">
+        {gap ? (
+          <button
+            type="button"
+            className="y-link-btn"
+            disabled={createEvent.isPending}
+            onClick={() => accept(suggestion, gap)}
+          >
+            Bloquear de {shortHour(gap)} a{" "}
+            {shortHour(new Date(gap.getTime() + SUGGESTION_MIN * 60_000))}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="y-link-btn"
+            onClick={() => startChat(suggestion.mode ?? chatMode, suggestion.title)}
+          >
+            Hablarlo con Ynara
+          </button>
+        )}
+        <button
+          type="button"
+          className="y-link-btn y-hoy-quiet"
+          onClick={() => dismiss(suggestion)}
+        >
+          Ahora no
+        </button>
+      </div>
+    </>
+  ) : (
+    <p>{nowLine(todays, now)}</p>
+  );
+
+  // ── Pendientes ──
+  const onToggle = (t: Task, check: Element | null) => {
+    const closing = t.status === "pending";
+    if (closing) setClosedHere((prev) => new Set(prev).add(t.id));
+    toggle.mutate(t);
+    const rest = list.filter((h) => h.task.id !== t.id);
+    if (closing && rest.every((h) => h.task.status === "done")) glint(check, { reduced });
+  };
+  const addTask = (e: FormEvent) => {
+    e.preventDefault();
+    const v = draft.trim();
+    if (!v) return;
+    setDraft("");
+    createTask.mutate(
+      { title: capitalize(v) },
+      {
+        onError: () => {
+          setDraft(v);
+          toast("No pude sumarlo. Probá de nuevo en un rato.", { variant: "error" });
+        },
+      },
+    );
+  };
+
+  const toggleReminder = (r: { id: string; done: boolean }) => {
+    const done = !r.done;
+    setReminder.mutate({ id: r.id, done });
+    if (done) {
+      toast("Listo, recordatorio hecho.", {
+        action: { label: "Deshacer", run: () => setReminder.mutate({ id: r.id, done: false }) },
+      });
+    }
+  };
+
+  // ── Pila: a la noche, el resumen del día adelante; después, lo próximo y lo que viene. ──
+  const first = next[0];
+  const laterDays = next.filter((e) => dayDiff(e.start, now) > 0 && e !== first);
+  const stackEvents = first
+    ? [first, ...laterDays, ...next.filter((e) => e !== first && !laterDays.includes(e))]
+    : [];
+  const night = now.getHours() >= RECAP_HOUR && recap.data !== undefined;
+  const stackCards = [
+    ...(night
+      ? [
+          {
+            id: "recap",
+            meta: "El día",
+            title: "Cómo te fue hoy",
+            sub: "Tu resumen",
+            onClick: () => setRecapOpen(true),
+          },
+        ]
+      : []),
+    ...stackEvents.slice(0, night ? 2 : 3).map((e) => ({
+      id: e.key,
+      meta:
+        e === first
+          ? `Lo próximo · ${countdown(e.start, now)}`
+          : capitalize(formatWhen(e.start, now)),
+      title: e.title,
+      sub: `${hhmm(e.start)}${e.location ? ` · ${e.location}` : ""}`,
+      onClick: () => setOpenEvent(e),
+    })),
+  ];
+
+  return (
+    <div className="y-duo y-hoy">
+      <div className="y-duo-full y-hoy-head">
+        <Waves className="y-hoy-waves" />
+        <NodeField className="y-hoy-field" />
+        <div className="y-head">
+          <p className="y-section-title">{longDate(now)}</p>
+          <h1 className="y-title y-rise">
+            {greet(localDay)}
+            {name ? (
+              <>
+                , <em>{name}.</em>
+              </>
+            ) : (
+              "."
+            )}
+          </h1>
+        </div>
+      </div>
+
+      <div className="y-duo-main">
+        {first ? (
+          <BrandSurface
+            as="button"
+            type="button"
+            className="y-hoy-next"
+            onClick={() => setOpenEvent(first)}
+          >
+            <span className="y-hoy-next-eyebrow">Lo próximo</span>
+            <b className="y-hoy-count y-tnum">{countdown(first.start, now)}</b>
+            <span className="y-hoy-next-title">{first.title}</span>
+            <small>
+              {dayDiff(first.start, now) === 0
+                ? hhmm(first.start)
+                : capitalize(formatWhen(first.start, now))}
+              {first.location ? ` · ${first.location}` : ""}
+            </small>
+          </BrandSurface>
+        ) : null}
+        <Hilo
+          label="Tu día"
+          events={todays}
+          reminders={todaysReminders}
+          now={now}
+          here={here}
+          weave
+          onOpenEvent={setOpenEvent}
+          onToggleReminder={toggleReminder}
+        />
+      </div>
+
+      <div className="y-duo-side">
+        <section className="y-section" aria-labelledby="y-hoy-tasks-title">
+          <h2 id="y-hoy-tasks-title" className="y-section-title">
+            Pendientes
+          </h2>
+          {tasksQuery.isPending ? (
+            <p className="y-empty" aria-busy="true">
+              Trayendo tus pendientes…
+            </p>
+          ) : tasksQuery.isError ? (
+            <div className="y-empty" role="alert">
+              <b>No pude traer tus pendientes.</b>
+              <button type="button" className="y-link-btn" onClick={() => tasksQuery.refetch()}>
+                Reintentar
+              </button>
+            </div>
+          ) : list.length === 0 ? (
+            <p className="y-empty">
+              <b>Nada pendiente para hoy.</b>
+              Sumá uno acá abajo, o pedíselo a Ynara.
+            </p>
+          ) : (
+            <ul className="y-rows y-hoy-tasks">
+              {visible.map(({ task, meta, important }) => (
+                <li key={task.id} className="y-hoy-task-line">
+                  <button
+                    type="button"
+                    className="y-row y-hoy-task"
+                    aria-pressed={task.status === "done"}
+                    onClick={(e) => onToggle(task, e.currentTarget.querySelector(".y-check"))}
+                  >
+                    <span className="y-check">
+                      <KitIcon name="check" />
+                    </span>
+                    <span className="y-row-main">
+                      <span className="y-row-title">{task.title}</span>
+                      {meta ? <span className="y-row-sub">{meta}</span> : null}
+                    </span>
+                    {task.mode ? (
+                      <i
+                        className={important ? "y-dot" : "y-dot is-hollow"}
+                        style={{ "--c": `var(--m-${task.mode})` } as CSSProperties}
+                        aria-hidden
+                      />
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    className="y-icon-btn y-hoy-task-edit"
+                    aria-label={`Editar «${task.title}»`}
+                    onClick={() => setOpenTask(task)}
+                  >
+                    <KitIcon name="editar" size={18} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!expanded && list.length > VISIBLE_TASKS ? (
+            <button
+              type="button"
+              className="y-link-btn y-hoy-more"
+              onClick={() => setExpanded(true)}
+            >
+              Y {list.length - VISIBLE_TASKS} más
+            </button>
+          ) : null}
+          <form className="y-hoy-add" onSubmit={addTask}>
+            <KitIcon name="nuevo" />
+            <input
+              type="text"
+              value={draft}
+              placeholder="Sumar un pendiente"
+              aria-label="Sumar un pendiente"
+              autoComplete="off"
+              maxLength={200}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </form>
+        </section>
+        <div className="y-hoy-fin">
+          {allDone ? <p className="y-fin">Eso es todo por hoy.</p> : null}
+          {recap.data ? (
+            <button type="button" className="y-link-btn" onClick={() => setRecapOpen(true)}>
+              Cómo te fue hoy
+            </button>
+          ) : null}
+        </div>
+        {later.length ? (
+          <section className="y-section y-hoy-later" aria-labelledby="y-hoy-later-title">
+            <h2 id="y-hoy-later-title" className="y-section-title">
+              Para después
+            </h2>
+            <ul className="y-rows">
+              {later.slice(0, 3).map((t) => (
+                <li key={t.id}>
+                  <button type="button" className="y-row" onClick={() => setOpenTask(t)}>
+                    <span className="y-row-main">
+                      <span className="y-row-title">{t.title}</span>
+                      <span className="y-row-sub">
+                        {t.scheduled_at
+                          ? capitalize(relativeDay(new Date(t.scheduled_at), now))
+                          : ""}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+
+      <FrameSlot name="corner">
+        <CornerChips
+          title="Pedile a Ynara"
+          chips={[
+            {
+              id: "que-tengo",
+              label: "¿Qué tengo hoy?",
+              onClick: () => startChat(chatMode, "¿Qué tengo hoy?", { send: true }),
+            },
+            { id: "hablar", label: "Hablar", primary: true, onClick: () => openVoice() },
+            {
+              id: "recordame",
+              label: "Recordame algo",
+              onClick: () => startChat(chatMode, "Recordame "),
+            },
+            {
+              id: "foco",
+              label: "Un rato de foco",
+              onClick: () => startChat(chatMode, "Bloqueame una hora de foco mañana a las 9"),
+            },
+            ...(recap.data
+              ? [{ id: "recap", label: "Cómo te fue hoy", onClick: () => setRecapOpen(true) }]
+              : []),
+          ]}
+        />
+      </FrameSlot>
+      <FrameSlot name="stack">
+        {stackCards.length ? (
+          <StackCards memoryKey="hoy-proximo" label="Lo que viene" cards={stackCards} />
+        ) : null}
+      </FrameSlot>
+      <FrameSlot name="fan">
+        <FanCards
+          title="Para después"
+          cards={
+            later.length
+              ? later.slice(0, 4).map((t) => ({
+                  id: t.id,
+                  title: t.title,
+                  sub: t.scheduled_at
+                    ? capitalize(relativeDay(new Date(t.scheduled_at), now))
+                    : undefined,
+                  onClick: () => setOpenTask(t),
+                }))
+              : [{ id: "nada", title: "Nada para después", sub: "Lo de hoy está en la lista." }]
+          }
+        />
+      </FrameSlot>
+
+      <TaskSheet
+        task={openTask}
+        now={now}
+        onClose={closeTask}
+        onDelete={(t) => taskRemoval.start(t)}
+      />
+      <EventSheet
+        event={openEvent}
+        now={now}
+        onClose={() => setOpenEvent(null)}
+        onDelete={(e) => {
+          setOpenEvent(null);
+          eventRemoval.start({ id: e.id });
+        }}
+      />
+      <DayRecapSheet open={recapOpen} recap={recap.data} onClose={() => setRecapOpen(false)} />
+    </div>
+  );
+}
