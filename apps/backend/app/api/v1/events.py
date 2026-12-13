@@ -60,7 +60,11 @@ from app.core.ratelimit import check_events_rate_limit
 from app.models.calendar_event import CalendarEvent
 from app.schemas.calendar_event import CalendarEventOut, EventCreate, EventPatch
 from app.schemas.calendar_event_api import EventsResponse
-from app.services.calendar import CalendarEventStore, RecurrenceNeedsTimeZoneError
+from app.services.calendar import (
+    CalendarEventStore,
+    EventReadOnlyError,
+    RecurrenceNeedsTimeZoneError,
+)
 
 router = APIRouter()
 
@@ -80,6 +84,17 @@ _RECURRENCE_TZ_DETAIL = "time_zone es obligatorio en eventos con recurrence."
 # Detail del 422 del rango de ``GET /v1/events`` (``from``/``to`` sueltos, sin huso o
 # al revés).
 _RANGE_DETAIL = "from y to van juntos, con huso horario, y from tiene que ser anterior a to."
+
+
+def _read_only() -> HTTPException:
+    """409 de PATCH/DELETE sobre un evento importado de Google (ADR-041 D4)."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": "event_read_only",
+            "message": "Este evento viene de Google Calendar y no se puede editar ni borrar acá.",
+        },
+    )
 
 
 def _range_error() -> HTTPException:
@@ -202,6 +217,8 @@ async def patch_event(
       el patch el evento queda con ``recurrence`` no vacía y sin ``time_zone`` -> 422
       (y NO se commitea).
     - Rate-limit (decisión #5): ANTES de tocar la DB. fail-open si Redis cae.
+    - Un evento importado de Google (``source = google``) es de solo lectura: 409
+      ``event_read_only`` (ADR-041 D4), sin tocar nada.
     - Commitea y devuelve el evento actualizado.
 
     Returns:
@@ -221,6 +238,8 @@ async def patch_event(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=_RECURRENCE_TZ_DETAIL,
         ) from None
+    except EventReadOnlyError:
+        raise _read_only() from None
 
     if updated is None:
         raise HTTPException(
@@ -244,6 +263,7 @@ async def delete_event(
 
     - Busca el evento por id. Si no existe O pertenece a otro usuario -> 404 con el
       MISMO ``detail`` (sin oráculo de existencia ajena, decisión #1).
+    - Un evento importado de Google es de solo lectura: 409 ``event_read_only`` (ADR-041 D4).
     - Rate-limit (decisión #5): ANTES de tocar la DB. fail-open si Redis cae.
     - Commitea el borrado y devuelve 204 No Content.
     """
@@ -251,7 +271,10 @@ async def delete_event(
         raise too_many_requests(get_settings().events_window_seconds)
     # delete_event filtra por user_id (aislamiento): False = evento inexistente O ajeno ->
     # MISMO 404 (sin oráculo de existencia ajena). El commit lo da este router.
-    deleted = await CalendarEventStore(session, user_id).delete_event(event_id)
+    try:
+        deleted = await CalendarEventStore(session, user_id).delete_event(event_id)
+    except EventReadOnlyError:
+        raise _read_only() from None
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

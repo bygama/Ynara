@@ -22,7 +22,7 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
-from app.enums import EventStatus, Mode
+from app.enums import EventSource, EventStatus, Mode
 from app.schemas.base import YnaraBaseModel
 
 # Mirror de las validaciones de ``agenda.ts``: ``title`` no vacío y ``duration_min``
@@ -85,6 +85,9 @@ class CalendarEventOut(YnaraBaseModel):
     time_zone: str | None
     all_day: bool
     recurrence: list[str] | None
+    # Origen (ADR-041): ``google`` = importado de Google Calendar, de solo lectura en Ynara.
+    # Siempre está en la respuesta; el default solo cubre a quien lo construye a mano.
+    source: EventSource = EventSource.YNARA
 
     @model_validator(mode="after")
     def _check_recurrence_time_zone(self) -> CalendarEventOut:

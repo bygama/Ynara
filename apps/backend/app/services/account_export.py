@@ -43,6 +43,7 @@ from app.models.user import User
 from app.schemas.account_export import (
     AccountDeviceExport,
     AccountExport,
+    AccountGoogleCalendarExport,
     AccountSessionExport,
     AccountTurnExport,
 )
@@ -53,6 +54,7 @@ from app.schemas.task import TaskOut
 from app.schemas.user import UserOut
 from app.services.calendar import CalendarEventStore
 from app.services.devices import DeviceTokenStore
+from app.services.google_calendar import GoogleCalendarService
 from app.services.memory import MemoryService
 from app.services.reminders import ReminderStore
 from app.services.tasks import TaskStore
@@ -138,6 +140,7 @@ class AccountExportService:
             raise AccountNotFoundError
         profile = UserOut.model_validate(user)
 
+        link = await GoogleCalendarService(self._session, self._user_id, None).get_link()
         sessions = await self._list_sessions()
         turns = await self._list_turns([s.id for s in sessions])
 
@@ -158,6 +161,16 @@ class AccountExportService:
                 for r in await self._reminders.list_all()
             ],
             devices=[device_entry(d) for d in await self._devices.list_for_user()],
+            # Sin el refresh token: solo el estado (ADR-041 D6).
+            google_calendar=(
+                None
+                if link is None
+                else AccountGoogleCalendarExport(
+                    status=link.status,
+                    last_synced_at=link.last_synced_at,
+                    connected_at=link.connected_at,
+                )
+            ),
         )
         # Regla #4: solo el id opaco y conteos, nunca contenido.
         logger.info(

@@ -32,7 +32,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_db, get_token_store
 from app.core.security import SID_CLAIM, create_access_token, create_refresh_token, hash_password
 from app.core.token_store import InMemoryTokenStore, RedisTokenStore
-from app.enums import AuditOperation, DevicePlatform, MemoryLayer, Mode, TurnRole
+from app.enums import (
+    AuditOperation,
+    DevicePlatform,
+    GoogleCalendarLinkStatus,
+    MemoryLayer,
+    Mode,
+    TurnRole,
+)
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.reranker import FakeReranker
 from app.main import app
@@ -46,6 +53,7 @@ from app.models.base import Base
 from app.models.calendar_event import CalendarEvent
 from app.models.conversation_turn import ConversationTurn
 from app.models.device_token import DeviceToken
+from app.models.google_calendar_link import GoogleCalendarLink
 from app.models.llm_usage import LlmUsageDaily
 from app.models.memory import EpisodicMemory, ProceduralMemory, SemanticMemory
 from app.models.reminder import Reminder
@@ -87,6 +95,7 @@ _CHILD_TABLES = (
     (DeviceToken, DeviceToken.user_id),
     (AdminAudit, AdminAudit.admin_id),
     (LlmUsageDaily, LlmUsageDaily.user_id),
+    (GoogleCalendarLink, GoogleCalendarLink.user_id),
 )
 
 
@@ -170,6 +179,15 @@ async def _seed_account(session: AsyncSession, user: User, *, tag: str) -> None:
     await DeviceTokenStore(session, user.id).register(
         DeviceRegister(
             platform=DevicePlatform.ANDROID, token=f"push-token-sintetico-{uuid.uuid4().hex}"
+        )
+    )
+    # Conexión con Google Calendar (ADR-041): solo el blob cifrado sintético, sin token real.
+    session.add(
+        GoogleCalendarLink(
+            user_id=user.id,
+            refresh_token_enc=b"blob-sintetico-sin-token-real",
+            status=GoogleCalendarLinkStatus.CONNECTED,
+            connected_at=datetime(2026, 12, 3, 9, 0, tzinfo=UTC),
         )
     )
     await session.flush()

@@ -17,6 +17,9 @@ volcado de credenciales):
   que la lista venga corta o vacía. Sin ``updated_at`` (es la marca interna de
   idempotencia de la consolidación, no un dato de la persona).
 - **Agenda, tareas y recordatorios**: los ``*Out`` del wire de cada dominio.
+- **Google Calendar**: el estado de la conexión (``status``, ``last_synced_at``,
+  ``connected_at``) o ``null``; nunca el token. Los eventos importados viajan en ``events``
+  con ``source = "google"``.
 - **Dispositivos**: ``id``, ``platform``, ``last_seen_at``. El ``token`` de push NO
   viaja: es una credencial de envío (el modelo lo trata así y nunca lo pone en URLs ni
   logs), y un archivo descargable termina en mails, nubes y carpetas compartidas. Para
@@ -40,7 +43,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from app.enums import DevicePlatform, Mode, TurnRole
+from app.enums import DevicePlatform, GoogleCalendarLinkStatus, Mode, TurnRole
 from app.schemas.base import YnaraBaseModel
 from app.schemas.calendar_event import CalendarEventOut
 from app.schemas.memory_api import MemoryExport
@@ -77,6 +80,19 @@ class AccountDeviceExport(YnaraBaseModel):
     last_seen_at: datetime
 
 
+class AccountGoogleCalendarExport(YnaraBaseModel):
+    """La conexión con Google Calendar en el export (ADR-041 D6), SIN el refresh token.
+
+    Solo el estado: ``status``, ``last_synced_at`` y ``connected_at``. El token nunca sale del
+    backend, ni siquiera en el archivo que baja la persona. ``last_error`` tampoco viaja (es
+    un código interno de diagnóstico, no un dato de la persona).
+    """
+
+    status: GoogleCalendarLinkStatus
+    last_synced_at: datetime | None
+    connected_at: datetime
+
+
 class AccountExport(YnaraBaseModel):
     """Export JSON versionado de ``GET /v1/users/me/export``: la cuenta completa.
 
@@ -95,3 +111,6 @@ class AccountExport(YnaraBaseModel):
     tasks: list[TaskOut]
     reminders: list[ReminderOut]
     devices: list[AccountDeviceExport]
+    # ``null`` si la persona nunca conectó Google Calendar (ADR-041). Cada evento de ``events``
+    # lleva su ``source`` (``ynara`` o ``google``).
+    google_calendar: AccountGoogleCalendarExport | None = None

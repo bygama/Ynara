@@ -163,6 +163,7 @@ async def test_list_events_only_own_ordered(db_session: AsyncSession) -> None:
             "time_zone",
             "all_day",
             "recurrence",
+            "source",
         }
     finally:
         app.dependency_overrides.clear()

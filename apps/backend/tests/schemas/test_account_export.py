@@ -40,6 +40,7 @@ def test_envelope_campos_de_primer_nivel() -> None:
         "tasks",
         "reminders",
         "devices",
+        "google_calendar",
     }
     # La memoria es el mismo contrato que GET /v1/memory/export.
     assert AccountExport.model_fields["memory"].annotation is MemoryExport

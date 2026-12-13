@@ -39,6 +39,7 @@ from app.core.deps import (
     CurrentClaims,
     CurrentUser,
     DbSession,
+    GoogleCalendarClientDep,
     GoogleVerifierDep,
     TokenStoreDep,
     get_embedder,
@@ -63,6 +64,7 @@ from app.llm.clients.reranker import Reranker
 from app.models.user import User
 from app.schemas.user import AccountDeleteRequest, DeleteChallengeOut, UserOut, UserUpdate
 from app.services.account_export import AccountExportService, AccountNotFoundError
+from app.services.google_calendar import GoogleCalendarService
 from app.services.preferences import merge_preferences
 
 logger = logging.getLogger(__name__)
@@ -258,6 +260,7 @@ async def delete_me(
     claims: CurrentClaims,
     store: TokenStoreDep,
     verifier: GoogleVerifierDep,
+    calendar_client: GoogleCalendarClientDep,
 ) -> Response:
     """Borra la cuenta propia y todo lo que cuelga de ella. 204 No Content.
 
@@ -278,6 +281,8 @@ async def delete_me(
       fail-open si Redis cae.
     - 401 si el token falta / es inválido, **o** si el ``sub`` válido ya no tiene fila
       (identidad propia caduca, mismo criterio que ``/v1/auth/me``; nunca 404).
+    - Google Calendar (ADR-041 D6): si hay conexión, se revoca su token en Google antes de borrar
+      (best-effort); la conexión y los eventos importados caen con el resto, por cascada.
     - Borrado: un ``DELETE`` Core sobre ``users`` (no ``session.delete``, que cargaría
       las relaciones ORM) + commit. Las FKs a ``users`` son ``ON DELETE CASCADE``: la
       base borra memoria (3 capas), sesiones, turnos, agenda, tareas, recordatorios,
@@ -319,6 +324,13 @@ async def delete_me(
             )
     else:
         await _confirm_with_google(user, body.google_credential or "", verifier, store)
+
+    # Google Calendar (ADR-041 D6): se revoca el token ANTES de borrar, porque después el
+    # refresh token cifrado ya no existe. Best-effort: si Google no responde se sigue igual.
+    try:
+        await GoogleCalendarService(session, user_id, calendar_client).revoke_remote()
+    except Exception as exc:
+        logger.warning("account delete: google revoke failed: %s", type(exc).__name__)
 
     await session.execute(delete(User).where(User.id == user_id))
     await session.commit()
