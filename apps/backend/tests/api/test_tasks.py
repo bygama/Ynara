@@ -10,13 +10,13 @@ patrón es el de ``test_events.py``:
 El CRUD NO toca LLM ni Redis, así que NO se overridean los clientes Fake: solo se
 necesita el override de ``get_db``. El fixture ``db_session`` usa el patrón savepoint.
 
-A diferencia de Agenda, el CRUD de tareas expone GET + PATCH + DELETE, sin POST (el
-alta la hace el agente, no un POST manual). Cubre el spec (aislamiento es el test CLAVE):
+Cubre el spec (aislamiento es el test CLAVE):
 1. ``GET /tasks`` del user A → solo SUS tareas, ``total`` correcto, pending primero.
 2. ``PATCH /tasks/{id}`` togglea status → devuelve el ``TaskOut`` actualizado.
 3. AISLAMIENTO: patch/delete de una tarea ajena → 404 (sin oráculo) == inexistente.
 4. sin token → 401.
-5. validación de body (status inválido / faltante / extra) → 422.
+5. validación de body (status inválido / vacío / extra / null) → 422.
+7. ``POST /tasks`` («Sumar un pendiente») → 201 con el ``TaskOut``, sin dedupe.
 """
 
 from __future__ import annotations
@@ -40,6 +40,9 @@ from app.schemas.task import TaskCreate
 from app.services.tasks import TaskStore
 
 pytestmark = pytest.mark.integration
+
+# Las claves del ``TaskOut`` del wire: sin user_id / created_at / updated_at, ni ``created``.
+_TASK_KEYS = {"id", "title", "status", "scheduled_at", "duration_min", "mode", "priority"}
 
 
 # ---------------------------------------------------------------------------
@@ -536,3 +539,91 @@ async def test_create_task_dedup_null_duration_min_is_part_of_key(
     assert result_null["id"] != result_30["id"]
     assert result_null["duration_min"] is None
     assert result_30["duration_min"] == 30
+
+
+# ---------------------------------------------------------------------------
+# 7. POST /tasks («Sumar un pendiente», B1) y PATCH parcial (B2)
+# ---------------------------------------------------------------------------
+
+
+async def test_create_task_201_returns_task_out(db_session: AsyncSession) -> None:
+    """POST con lo mínimo → 201, ``pending``, ``priority`` normal, sin ``created``."""
+    user = await _seed_user(db_session)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.post(
+                "/v1/tasks", headers=_bearer(user.id), json={"title": "Comprar yerba"}
+            )
+
+        assert resp.status_code == 201
+        body = resp.json()
+        assert set(body.keys()) == _TASK_KEYS
+        assert body["status"] == "pending"
+        assert body["priority"] == "normal"
+        assert body["mode"] is None
+        assert body["scheduled_at"] is None
+        task = await db_session.get(Task, uuid.UUID(body["id"]))
+        assert task is not None
+        assert task.user_id == user.id
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_create_task_twice_inserts_two_rows(db_session: AsyncSession) -> None:
+    """El alta a mano NO deduplica (a diferencia de la tool del agente)."""
+    user = await _seed_user(db_session)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            first = await client.post(
+                "/v1/tasks", headers=_bearer(user.id), json={"title": "Llamar a mamá"}
+            )
+            second = await client.post(
+                "/v1/tasks", headers=_bearer(user.id), json={"title": "Llamar a mamá"}
+            )
+            listed = await client.get("/v1/tasks", headers=_bearer(user.id))
+
+        assert first.status_code == second.status_code == 201
+        assert first.json()["id"] != second.json()["id"]
+        assert listed.json()["total"] == 2
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    "bad_body",
+    [
+        {},  # title requerido.
+        {"title": ""},  # title vacío.
+        {"title": "x", "status": "done"},  # status lo fija el server.
+        {"title": "x", "priority": "urgente"},
+        {"title": "x", "mode": "trabajo"},
+    ],
+)
+async def test_create_task_invalid_body_422(
+    db_session: AsyncSession, bad_body: dict[str, object]
+) -> None:
+    user = await _seed_user(db_session)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.post("/v1/tasks", headers=_bearer(user.id), json=bad_body)
+        assert resp.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_create_task_without_token_401(db_session: AsyncSession) -> None:
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.post("/v1/tasks", json={"title": "x"})
+        assert resp.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+
+

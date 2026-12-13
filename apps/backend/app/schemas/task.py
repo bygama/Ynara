@@ -8,8 +8,9 @@ no los declara.
 
 A diferencia de Agenda, NO hay invariante recurrence/time_zone (el modelo de tareas
 es más simple): ``scheduled_at`` y ``duration_min`` son nullable y no se condicionan
-entre sí. ``TaskPatch`` togglea SOLO ``status`` (la rama mínima del futuro
-``TaskUpdate``, ver ``TaskPatchSchema`` en ``today.ts``).
+entre sí. ``mode`` (nullable) tinta la tarea y ``priority`` (``normal`` / ``alta``)
+marca lo importante. ``TaskPatch`` es parcial: ``status``, ``title``, ``scheduled_at``,
+``mode`` y ``priority`` (``{"status": ...}`` solo sigue siendo el toggle del check).
 """
 
 from __future__ import annotations
@@ -28,6 +29,14 @@ from app.schemas.base import YnaraBaseModel
 # (``z.number().int().positive()``), pero NULLABLE en el modelo de tareas.
 _Title = Annotated[str, Field(min_length=1)]
 _DurationMin = Annotated[int, Field(gt=0)]
+
+# Topes de lo que ENTRA por el wire (``POST`` / ``PATCH`` y la tool del agente, que ya
+# capa igual en ``app/llm/tools/task.py``): 200 caracteres de título y hasta 30 días de
+# duración. ``TaskOut`` no los repite: una fila vieja más larga se sigue pudiendo leer.
+_TITLE_MAX = 200
+_DURATION_MAX_MIN = 43200
+_TitleIn = Annotated[str, Field(min_length=1, max_length=_TITLE_MAX)]
+_DurationMinIn = Annotated[int, Field(gt=0, le=_DURATION_MAX_MIN)]
 
 # Los bodies de request reciben tipos del wire como strings JSON (``status``
 # str->enum, ``scheduled_at`` str->datetime) y FastAPI valida el ``dict`` ya
@@ -66,16 +75,18 @@ class TaskOut(YnaraBaseModel):
 class TaskCreate(YnaraBaseModel):
     """Body de ``POST /v1/tasks`` (crear).
 
-    Form mínimo: ``title``. ``scheduled_at`` / ``duration_min`` son opcionales
-    (default ``None``). El ``status`` arranca ``pending`` en el server (no se acepta
-    del body). No hay invariante entre campos (a diferencia de Agenda).
+    Form mínimo: ``title``. ``scheduled_at`` / ``duration_min`` / ``mode`` son
+    opcionales (default ``None``) y ``priority`` arranca ``normal``. El ``status``
+    arranca ``pending`` en el server (no se acepta del body). No hay invariante entre
+    campos (a diferencia de Agenda). ``title`` hasta 200 caracteres y ``duration_min``
+    hasta 43200 (30 días).
     """
 
     model_config = _WIRE_REQUEST_CONFIG
 
-    title: _Title
+    title: _TitleIn
     scheduled_at: datetime | None = None
-    duration_min: _DurationMin | None = None
+    duration_min: _DurationMinIn | None = None
 
 
 class TaskPatch(YnaraBaseModel):
