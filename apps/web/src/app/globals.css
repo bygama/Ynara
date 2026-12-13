@@ -317,6 +317,12 @@
   --radius-lg: var(--radius-lg);
   --radius-xl: var(--radius-xl);
   --radius-pill: var(--radius-pill);
+
+  /* Cortes del marco del diseño nuevo (variantes `frame:`, `duo:` y `side:`).
+     Solo agregan variantes: los cortes de siempre (sm, md, lg, xl) no cambian. */
+  --breakpoint-frame: 56.25rem;
+  --breakpoint-duo: 62.875rem;
+  --breakpoint-side: 82.5rem;
 }
 
 /* ============================================================
@@ -799,4 +805,328 @@ html.motion-off .lift::after {
   /* Sin `border-radius` forzado: el ring por box-shadow ya sigue el radio
      propio del elemento. Forzar --radius-sm cuadraba los pills (chips, switch)
      a 8px al recibir foco de teclado. */
+}
+
+/* ============================================================
+ * Diseño nuevo (plan del 12/12, `FEATURES.newDesign`).
+ *
+ * Los tokens de la demo (`docs/prototypes/demo/css/tokens.css`) viven bajo
+ * `html[data-ui="v2"]`, que pone `app/layout.tsx` solo con el interruptor
+ * prendido: apagado, ninguno existe y la app se ve como siempre. Los nombres son
+ * los de la demo para que las pantallas se porten sin traducir (`--bg`,
+ * `--surface`, `--soft`, `--ink*`, `--rule*`, `--s1…--s6`, `--d-*`,
+ * `--spring-*`…). Los que ya existían en la app con otro valor (`--elev-*`) se
+ * redeclaran acá adentro: con el interruptor prendido manda el diseño nuevo.
+ * `--font-display`, `--font-body` y `--col` no se tocan: vienen de next/font y
+ * de la app con el mismo sentido.
+ *
+ * Cortes del marco (DESIGN.md v6): 900 px (marco con riel, muesca y rincón),
+ * 1006 px (`.y-duo` a dos columnas) y 1320 px (columna derecha). Las media
+ * queries no leen variables: en Tailwind son las variantes `frame:`, `duo:` y
+ * `side:` (`--breakpoint-*` en el `@theme inline` de arriba) y en JS,
+ * `BREAKPOINTS` de `components/frame/breakpoints.ts`.
+ * ============================================================ */
+
+/* El tinte de la superficie de marca: registrado como color para que el cambio de
+   modo funda. Afuera del diseño nuevo no lo lee nadie. */
+@property --tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2f5aa6;
+}
+
+/* Cuánto baja un control al apoyar el dedo. No se hereda: cada control declara el suyo. */
+@property --press-scale {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0.97;
+}
+
+/* El nivel de la voz del diamante (0 a 1), que se escribe cuadro a cuadro. */
+@property --level {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+html[data-ui="v2"] {
+  /* ---- Marca y paleta oficial ---- */
+  --azul: #2f5aa6;
+  --noche: #242c3f;
+  --marfil: #f3f0ea;
+  --c-azul: #2f5aa6;
+  --c-indigo: #434a82;
+  --c-azul-violaceo: #5c6fb3;
+  --c-violeta: #8165a3;
+  --c-celeste: #6e92cc;
+  --c-lavanda: #8b9ad0;
+  --c-lavanda-oscuro: #565f81;
+  /* El fondo del gradiente del isotipo. */
+  --c-profundo: #242552;
+
+  /* ---- Color de modo (marca chica: el diamante, los nodos). Se aclaran en Noche. ---- */
+  --m-productividad: #2f5aa6;
+  --m-estudio: #434a82;
+  --m-bienestar: #8165a3;
+  --m-vida: #5c6fb3;
+  --m-memoria: #565f81;
+  --mode: var(--m-productividad);
+  --mode-vis: var(--mode);
+
+  /* ---- Marfil (tema por defecto del diseño nuevo) ---- */
+  --bg: #faf9f5;
+  --surface: #ffffff;
+  --soft: #f3f0ea;
+  --ink-deep: #1b2233;
+  --ink: #242c3f;
+  /* Secundario: 4,86:1 sobre el lienzo, nunca más claro para texto. */
+  --ink-soft: rgb(36 44 63 / 0.7);
+  /* Solo decoración e íconos `aria-hidden` (no llega a 4,5:1). */
+  --ink-muted: rgb(36 44 63 / 0.45);
+  --ink-faint: rgb(36 44 63 / 0.18);
+  --rule: rgb(36 44 63 / 0.1);
+  --rule-strong: rgb(36 44 63 / 0.22);
+  --accent: #2f5aa6;
+  --accent-hover: #26498a;
+  --accent-text: #2f5aa6;
+  --on-accent: #ffffff;
+  --error: #b03226;
+  --overlay: rgb(36 44 63 / 0.4);
+  /* Color de la red de memoria, en r g b (para `rgb(var(--net) / a)`). */
+  --net: 47 90 166;
+  --net-a: 0.16;
+
+  /* ---- Tipografía: tres tamaños, dos pesos ---- */
+  --fs-title: clamp(2rem, 1.6rem + 2vw, 2.5rem);
+  /* Solo títulos de hoja y la frase de la voz. */
+  --fs-sub: 1.25rem;
+  --fs-body: 1rem;
+  --fs-small: 0.875rem;
+  /* Solo los rótulos de la barra inferior (12 px). */
+  --fs-tab: 0.75rem;
+
+  /* ---- Espacio: 4 · 8 · 16 · 24 · 40 · 64 ---- */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 16px;
+  --s4: 24px;
+  --s5: 40px;
+  --s6: 64px;
+  --top-h: 56px;
+  --dock-h: 52px;
+  --bar-h: 64px;
+  --bar-gap: max(12px, env(safe-area-inset-bottom));
+  --r: 12px;
+  --r-pill: 999px;
+  --r-brand: 24px;
+
+  /* ---- Movimiento: tres resortes y un ease-out. Nadie inventa curvas. ----
+     Siempre de a pares: `var(--d-smooth) var(--spring-smooth)`. Sin `linear()`
+     (abajo) los resortes caen a la curva de salida. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: var(--ease);
+  --spring-snappy: var(--ease);
+  --spring-smooth: var(--ease-sheet);
+  --spring-gentle: var(--ease);
+  --spring-pop: var(--ease);
+  --d-fast: 150ms;
+  --d-fade: 200ms;
+  /* Salidas: siempre más cortas que la entrada. */
+  --d-exit: 180ms;
+  --d-snappy: 250ms;
+  --d-smooth: 450ms;
+  --d-gentle: 600ms;
+  --d-pop: 500ms;
+  /* Escalonado de listas, hasta 6 elementos. */
+  --stagger: 35ms;
+  /* Aparece desde abajo: el único. `animation: var(--rise)`. */
+  --rise-y: 8px;
+  --rise: y-rise-fade var(--d-fade) var(--ease-out) backwards,
+    y-rise-move var(--d-smooth) var(--spring-smooth) backwards;
+  --fade-in: y-rise-fade var(--d-fade) var(--ease-out) backwards;
+
+  /* ---- Profundidad: cada nivel trae su filete de 0,5 px (no sumar border) ---- */
+  --hairline: 0.5px;
+  --elev-1: 0 0 0 0.5px rgb(36 44 63 / 0.08), 0 1px 2px rgb(36 44 63 / 0.06);
+  --elev-2: 0 0 0 0.5px rgb(36 44 63 / 0.1), 0 1px 2px -1px rgb(36 44 63 / 0.08),
+    0 4px 10px -4px rgb(36 44 63 / 0.06), 0 14px 32px -6px rgb(36 44 63 / 0.1);
+  --elev-3: 0 0 0 0.5px rgb(36 44 63 / 0.1), 0 2px 4px -2px rgb(36 44 63 / 0.08),
+    0 12px 24px -8px rgb(36 44 63 / 0.12), 0 32px 64px -16px rgb(36 44 63 / 0.2);
+  --elev-focus: 0 0 0 1px var(--accent-text), 0 1px 2px -1px rgb(36 44 63 / 0.08),
+    0 14px 32px -6px rgb(36 44 63 / 0.1);
+  --shadow-soft: var(--elev-2);
+  --shadow-lifted: var(--elev-3);
+
+  /* ---- Material: vidrio de la barra inferior y la cabecera ---- */
+  --glass: color-mix(in srgb, var(--surface) 72%, transparent);
+  --glass-top: color-mix(in srgb, var(--bg) 80%, transparent);
+  --glass-filter: blur(24px) saturate(180%);
+  --glass-light: inset 0 0.5px 0 rgb(255 255 255 / 0.7);
+  /* Fondo de lo activo y del marcador de pestaña. */
+  --press-tint: rgb(36 44 63 / 0.06);
+  --grain-a: 0.035;
+
+  /* ---- Tinte de la superficie de marca por modo ----
+     Fijo en los dos temas (no usa --m-*, que se aclaran en Noche) y con blanco AA
+     encima (≥ 5,9:1; el secundario va en --on-brand-soft, ≥ 4,8:1). Bienestar y
+     vida van un 20 % más hondos que su color de modo para pasar. Nunca texto
+     blanco sobre --m-* ni --mode-vis. */
+  --tint-productividad: #2f5aa6;
+  --tint-estudio: #434a82;
+  --tint-bienestar: #6e5893;
+  --tint-vida: #5160a0;
+  --tint-memoria: #565f81;
+  --tint: var(--tint-productividad);
+  --on-brand: #ffffff;
+  --on-brand-soft: rgb(255 255 255 / 0.85);
+  --on-brand-rule: rgb(255 255 255 / 0.22);
+
+  /* ---- Gradientes de marca (DESIGN.md v6: superficies de marca, con AA medido) ---- */
+  --grad-brand: linear-gradient(
+    135deg,
+    var(--tint) 0%,
+    color-mix(in srgb, var(--tint) 62%, var(--c-profundo)) 100%
+  );
+  --grad-isotipo: linear-gradient(140deg, var(--c-azul) 15%, var(--c-violeta) 100%);
+  --grad-noche: radial-gradient(120% 90% at 85% 10%, rgb(92 111 179 / 0.32), transparent 60%),
+    radial-gradient(90% 80% at 10% 100%, rgb(129 101 163 / 0.26), transparent 60%),
+    var(--noche-profunda);
+  /* Noche profunda (DESIGN.md v6 §9.5): la base de `--grad-noche` y, en el tema
+     Noche, la de Memoria. Con el velo encima: `--floor-bg: var(--noche-profunda)`. */
+  --noche-profunda: #1d2335;
+  --noche-profunda-2: #141a29;
+  /* Cuánto se enciende la esquina de Noche profunda con el tinte del modo. Es el
+     tope si cae texto ahí (35 % Marfil, 55 % Noche, §2.8); una pantalla lo sube
+     solo donde la esquina queda sin texto. */
+  --corner-tint: 35%;
+
+  /* ---- El marco de escritorio ---- */
+  /* Afuera del dispositivo. */
+  --frame-out: #e4dfd5;
+  /* Entre paneles: un marfil más hundido. La muesca y el rincón lo tapan con este color. */
+  --canal: #ebe7df;
+  --panel: var(--bg);
+  --panel-2: var(--surface);
+  --frame-r: 36px;
+  --panel-r: 28px;
+  --gap: 14px;
+  --rail-w: 72px;
+  --side-w: 300px;
+  --corner-w: 300px;
+  --corner-h: 176px;
+
+  transition: --tint var(--d-smooth) var(--ease-out);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  html[data-ui="v2"] {
+    --spring-snappy: linear(0, 0.003 0.8%, 0.012 1.7%, 0.026 2.5%, 0.066 4.2%, 0.119 5.8%, 0.214 8.3%, 0.463 14.2%, 0.565 16.7%, 0.628 18.3%, 0.687 20%, 0.765 22.5%, 0.832 25%, 0.871 26.7%, 0.904 28.3%, 0.945 30.8%, 0.986 34.2%, 1.007 36.7%, 1.026 40%, 1.035 43.3%, 1.038 46.7%, 1.036 51.7%, 1.013 66.7%, 1.004 75.8%, 0.999 87.5%, 1);
+    --spring-smooth: linear(0, 0.008 1.7%, 0.031 3.3%, 0.064 5%, 0.105 6.7%, 0.178 9.2%, 0.418 16.7%, 0.518 20%, 0.61 23.3%, 0.689 26.7%, 0.757 30%, 0.814 33.3%, 0.861 36.7%, 0.898 40%, 0.933 44.2%, 0.959 48.3%, 0.98 53.3%, 0.994 59.2%, 1.002 65.8%, 1.005 73.3%, 1);
+    --spring-gentle: linear(0, 0.002 0.8%, 0.02 2.5%, 0.05 4.2%, 0.089 5.8%, 0.159 8.3%, 0.364 15%, 0.462 18.3%, 0.549 21.7%, 0.627 25%, 0.693 28.3%, 0.75 31.7%, 0.797 35%, 0.845 39.2%, 0.889 44.2%, 0.921 49.2%, 0.947 55%, 0.965 60.8%, 0.978 67.5%, 0.988 75.8%, 1);
+    --spring-pop: linear(0, 0.026 1.7%, 0.097 3.3%, 0.199 5%, 0.387 7.5%, 0.65 10.8%, 0.879 14.2%, 0.971 15.8%, 1.046 17.5%, 1.103 19.2%, 1.143 20.8%, 1.174 23.3%, 1.179 25%, 1.168 27.5%, 1.142 30%, 1.05 36.7%, 0.991 42.5%, 0.972 46.7%, 0.968 49.2%, 0.97 52.5%, 0.996 64.2%, 1.005 70.8%, 1);
+  }
+}
+
+/* Noche del diseño nuevo. */
+html[data-ui="v2"].theme-dark {
+  --bg: #242c3f;
+  --surface: #2b3346;
+  --soft: #313a52;
+  --ink-deep: #ffffff;
+  --ink: #f3f0ea;
+  --ink-soft: rgb(243 240 234 / 0.72);
+  --ink-muted: rgb(243 240 234 / 0.46);
+  --ink-faint: rgb(243 240 234 / 0.18);
+  --rule: rgb(243 240 234 / 0.1);
+  --rule-strong: rgb(243 240 234 / 0.2);
+  /* El azul plano da ~2:1 sobre Noche: el texto y el foco van aclarados. */
+  --accent-text: #a9b9e6;
+  --error: #ff8f8f;
+  --overlay: rgb(15 19 30 / 0.55);
+  /* La separación viene del filete con luz arriba y de la superficie. */
+  --elev-1: inset 0 0.5px 0 rgb(255 255 255 / 0.08), 0 0 0 0.5px rgb(255 255 255 / 0.08),
+    0 1px 2px rgb(0 0 0 / 0.25);
+  --elev-2: inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 0 0 0.5px rgb(255 255 255 / 0.1),
+    0 2px 6px -2px rgb(0 0 0 / 0.3), 0 16px 36px -8px rgb(0 0 0 / 0.4);
+  --elev-3: inset 0 0.5px 0 rgb(255 255 255 / 0.12), 0 0 0 0.5px rgb(255 255 255 / 0.12),
+    0 4px 10px -4px rgb(0 0 0 / 0.35), 0 32px 64px -16px rgb(0 0 0 / 0.55);
+  --elev-focus: 0 0 0 1px var(--accent-text), 0 16px 36px -8px rgb(0 0 0 / 0.4);
+  --glass-light: inset 0 0.5px 0 rgb(255 255 255 / 0.12);
+  --press-tint: rgb(255 255 255 / 0.08);
+  --grain-a: 0.05;
+  --net: 139 154 208;
+  --net-a: 0.2;
+  --mode-vis: color-mix(in srgb, var(--mode) 50%, #ffffff);
+  /* Sobre Noche, los colores de modo se aclaran para que se lean. */
+  --m-productividad: #7d9fd6;
+  --m-estudio: #8b9ad0;
+  --m-bienestar: #b29acb;
+  --m-vida: #95a3d6;
+  --m-memoria: #a3abc7;
+  --frame-out: #141925;
+  --canal: #191f2e;
+  --corner-tint: 55%;
+}
+
+/* El modo activo lo escribe el marco en `<html data-mode>` (useActiveMode). */
+html[data-ui="v2"][data-mode="estudio"] {
+  --mode: var(--m-estudio);
+  --tint: var(--tint-estudio);
+}
+html[data-ui="v2"][data-mode="bienestar"] {
+  --mode: var(--m-bienestar);
+  --tint: var(--tint-bienestar);
+}
+html[data-ui="v2"][data-mode="vida"] {
+  --mode: var(--m-vida);
+  --tint: var(--tint-vida);
+}
+html[data-ui="v2"][data-mode="memoria"] {
+  --mode: var(--m-memoria);
+  --tint: var(--tint-memoria);
+}
+
+/* Alto contraste del diseño nuevo: las mismas subas que la app. */
+html[data-ui="v2"].theme-high-contrast {
+  --ink-soft: rgb(36 44 63 / 0.85);
+  --ink-muted: rgb(36 44 63 / 0.65);
+  --rule: rgb(36 44 63 / 0.25);
+  --rule-strong: rgb(36 44 63 / 0.45);
+}
+html[data-ui="v2"].theme-dark.theme-high-contrast {
+  --ink-soft: rgb(243 240 234 / 0.85);
+  --ink-muted: rgb(243 240 234 / 0.65);
+  --rule: rgb(243 240 234 / 0.25);
+  --rule-strong: rgb(243 240 234 / 0.45);
+}
+
+/* Menos movimiento: el tinte del modo cambia sin fundido. La cascada de arriba
+   apunta a `html *`, no al `<html>`, que es donde vive esta transición. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui="v2"]:not(.motion-on) {
+    transition: none;
+  }
+}
+html[data-ui="v2"].motion-off {
+  transition: none;
+}
+
+/* Foco sobre la superficie de marca: el anillo de la casa es azul y sobre el azul
+   no se ve. Ahí va blanco, separado por el tinte (blanco sobre el tinte ≥ 5,9:1). */
+html[data-ui="v2"] .y-brand-surface :focus-visible,
+html[data-ui="v2"] .y-scard.is-front:focus-visible,
+html[data-ui="v2"] .y-badge:focus-visible,
+html[data-ui="v2"] .y-cchip.is-primary:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--tint),
+    0 0 0 4px var(--on-brand),
+    var(--focus-elev, 0 0 #0000);
+}
+
+/* Alto contraste forzado del sistema: el foco es el del sistema. */
+@media (forced-colors: active) {
+  html[data-ui="v2"] :focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
