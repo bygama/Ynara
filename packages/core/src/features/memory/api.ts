@@ -177,6 +177,16 @@ export function useMemorySearch(query: string) {
   });
 }
 
+/** La lista sin el ítem `ref` de `layer` (y su `total` un número menos). */
+function withoutItem(list: MemoryList, layer: MemoryLayer, ref: string): MemoryList {
+  const page = list[layer];
+  const items = (page.items as MemoryItemOut[]).filter((item) => refOf(layer, item) !== ref);
+  if (items.length === page.items.length) return list;
+  // La capa y sus ítems se corresponden (salen de `list[layer]`): el cast solo
+  // le devuelve a TS la relación que pierde al indexar con una unión.
+  return { ...list, [layer]: { items, total: Math.max(0, page.total - 1) } } as MemoryList;
+}
+
 /** El identificador de detalle de un ítem (UUID o key). `""` si no hay item. */
 function refOf(layer: MemoryLayer, item: MemoryItemOut | undefined): string {
   if (!item) return "";
@@ -230,6 +240,11 @@ export function useDeleteMemory(layer: MemoryLayer, ref: string) {
       queryClient.removeQueries({ queryKey: qk.memory.detail(layer, ref) });
       // Privacidad: lo olvidado no queda a la vista en los recuerdos de un turno.
       queryClient.removeQueries({ queryKey: qk.memory.ref(layer, ref) });
+      // Ni en la lista mientras llega el refetch, ni en una búsqueda ya hecha.
+      queryClient.setQueryData<MemoryList>(qk.memory.all(), (list) =>
+        list ? withoutItem(list, layer, ref) : list,
+      );
+      queryClient.removeQueries({ queryKey: qk.memory.searches() });
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
     },
   });
@@ -282,8 +297,11 @@ export function useMemoryWipeExecute() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
-      // Privacidad: después de borrar todo, ningún recuerdo queda en el cache.
+      // Privacidad: después de borrar todo, ningún recuerdo queda en el cache
+      // (ni por referencia, ni en un detalle abierto, ni en una búsqueda).
       queryClient.removeQueries({ queryKey: qk.memory.refs() });
+      queryClient.removeQueries({ queryKey: qk.memory.details() });
+      queryClient.removeQueries({ queryKey: qk.memory.searches() });
     },
   });
 }
