@@ -201,3 +201,74 @@ async def test_patch_unknown_user_returns_401(db_session: AsyncSession) -> None:
         assert resp.status_code == 401
     finally:
         app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# Ajustes de «Vos» (B6): ``preferences`` se mergea, no se pisa
+# ---------------------------------------------------------------------------
+
+_ONBOARDED_PREFS = {
+    "interested_modes": ["productividad", "estudio"],
+    "a11y": {"text_size": "md", "high_contrast": False, "motion": "auto"},
+}
+
+
+async def test_patch_preferences_merges_without_touching_onboarding(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session, preferences=dict(_ONBOARDED_PREFS))
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            first = await client.patch(
+                "/v1/users/me",
+                headers=_bearer(user.id),
+                json={"preferences": {"theme": "dark", "a11y": {"text_size": "lg"}}},
+            )
+            second = await client.patch(
+                "/v1/users/me",
+                headers=_bearer(user.id),
+                json={"preferences": {"voice_speed": 1.2, "memory_paused": True}},
+            )
+
+        assert first.status_code == 200
+        assert second.status_code == 200
+        prefs = second.json()["preferences"]
+        assert prefs == {
+            "interested_modes": ["productividad", "estudio"],
+            "a11y": {"text_size": "lg", "high_contrast": False, "motion": "auto"},
+            "theme": "dark",
+            "voice_speed": 1.2,
+            "memory_paused": True,
+        }
+        # Persistido (la columna JSONB se reasignó, no se mutó en el lugar).
+        db_session.expire_all()
+        reloaded = await db_session.get(User, user.id)
+        assert reloaded is not None
+        assert reloaded.preferences == prefs
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    "prefs",
+    [{"colour": "red"}, {"interested_modes": ["vida"]}, {"voice_speed": 3}],
+)
+async def test_patch_preferences_rejects_unknown_or_invalid(
+    db_session: AsyncSession, prefs: dict[str, object]
+) -> None:
+    user = await _seed_user(db_session, preferences=dict(_ONBOARDED_PREFS))
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.patch(
+                "/v1/users/me", headers=_bearer(user.id), json={"preferences": prefs}
+            )
+
+        assert resp.status_code == 422
+        await db_session.refresh(user)
+        assert user.preferences == _ONBOARDED_PREFS
+    finally:
+        app.dependency_overrides.clear()

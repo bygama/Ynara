@@ -8,6 +8,7 @@ del contrato request/response es esta capa; el frontend (Zod en
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -41,13 +42,66 @@ class UserBase(YnaraBaseModel):
     retention_sensitive_days: int = Field(default=180, ge=30, le=365)
 
 
+# Rango de la velocidad de la voz que se guarda (el deslizador de «Vos → Voz»). El tope
+# que llega a cada proveedor lo aplica además su cliente (ElevenLabs acepta menos).
+VOICE_SPEED_MIN = 0.8
+VOICE_SPEED_MAX = 1.3
+
+# Los ajustes llegan como JSON del wire (``theme`` str->Literal, ``voice_speed`` int->float):
+# ``strict=False`` a nivel modelo, como el resto de los requests, con ``extra='forbid'``:
+# una clave desconocida es 422 (no se guarda basura en el JSONB).
+_PREFS_REQUEST_CONFIG = ConfigDict(
+    strict=False,
+    from_attributes=True,
+    populate_by_name=True,
+    extra="forbid",
+)
+
+
+class A11yPatch(YnaraBaseModel):
+    """Parte de ``a11y`` que cambia (todo opcional; lo demás queda como estaba).
+
+    Mismos valores que ``A11yPrefs`` del onboarding (que sigue exigiendo los tres).
+    """
+
+    model_config = _PREFS_REQUEST_CONFIG
+
+    text_size: Literal["sm", "md", "lg"] | None = None
+    high_contrast: bool | None = None
+    motion: Literal["auto", "reduce", "normal"] | None = None
+
+
+class PreferencesPatch(YnaraBaseModel):
+    """Ajustes de «Vos» que viajan con la cuenta (``users.preferences``, JSONB).
+
+    Va dentro de ``PATCH /v1/users/me`` como ``preferences`` y el servidor lo MERGEA
+    sobre lo guardado (``merge_preferences``): solo cambia lo que viene, ``a11y`` campo
+    por campo, y nunca pisa ``interested_modes`` ni otra clave del onboarding. ``null``
+    en un campo es lo mismo que no mandarlo. ``memory_paused`` pausa la memoria: no se
+    consolida el turno y las tools ``memory.*`` responden «en pausa».
+    """
+
+    model_config = _PREFS_REQUEST_CONFIG
+
+    theme: Literal["light", "dark", "system"] | None = None
+    a11y: A11yPatch | None = None
+    hands_free: bool | None = None
+    speak_replies: bool | None = None
+    voice_speed: float | None = Field(default=None, ge=VOICE_SPEED_MIN, le=VOICE_SPEED_MAX)
+    memory_paused: bool | None = None
+
+
 class UserUpdate(YnaraBaseModel):
-    """Update parcial; cualquier campo opcional puede mandarse."""
+    """Update parcial; cualquier campo opcional puede mandarse.
+
+    ``preferences`` NO se asigna tal cual: el endpoint lo mergea sobre la columna.
+    """
 
     display_name: str | None = Field(default=None, max_length=40)
     onboarding_completed: bool | None = None
     time_zone: str | None = None
     retention_sensitive_days: int | None = Field(default=None, ge=30, le=365)
+    preferences: PreferencesPatch | None = None
 
     @field_validator("time_zone")
     @classmethod

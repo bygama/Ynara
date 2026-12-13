@@ -5,6 +5,7 @@ import {
   AccountDeleteRequestSchema,
   DeleteChallengeOutSchema,
   OnboardingIntakeSchema,
+  PreferencesPatchSchema,
   UserOutSchema,
   UserUpdateSchema,
 } from "./user";
@@ -214,5 +215,70 @@ describe("OnboardingIntakeSchema", () => {
     expect(
       OnboardingIntakeSchema.safeParse({ ...valid, interestedModes: ["inventado"] }).success,
     ).toBe(false);
+  });
+});
+
+describe("PreferencesPatchSchema", () => {
+  it("acepta los ajustes de Vos, en parte", () => {
+    const body = {
+      theme: "dark" as const,
+      a11y: { text_size: "lg" as const },
+      hands_free: true,
+      speak_replies: false,
+      voice_speed: 1.2,
+      memory_paused: true,
+    };
+    expect(PreferencesPatchSchema.parse(body)).toEqual(body);
+  });
+
+  it("viaja dentro de UserUpdateSchema", () => {
+    const body = { preferences: { memory_paused: true } };
+    expect(UserUpdateSchema.parse(body)).toEqual(body);
+  });
+
+  it("rechaza claves desconocidas y lo del onboarding", () => {
+    expect(() => PreferencesPatchSchema.parse({ colour: "red" })).toThrow();
+    expect(() => PreferencesPatchSchema.parse({ interested_modes: ["vida"] })).toThrow();
+    expect(() => PreferencesPatchSchema.parse({ a11y: { font: "big" } })).toThrow();
+  });
+
+  it("acota la velocidad de la voz al deslizador (0.8 a 1.3)", () => {
+    expect(PreferencesPatchSchema.parse({ voice_speed: 0.8 })).toEqual({ voice_speed: 0.8 });
+    expect(PreferencesPatchSchema.parse({ voice_speed: 1.3 })).toEqual({ voice_speed: 1.3 });
+    expect(() => PreferencesPatchSchema.parse({ voice_speed: 0.5 })).toThrow();
+    expect(() => PreferencesPatchSchema.parse({ voice_speed: 1.5 })).toThrow();
+  });
+
+  it("acepta null como «no tocar», igual que Pydantic", () => {
+    const body = { theme: null, a11y: { text_size: null }, voice_speed: null, memory_paused: null };
+    expect(PreferencesPatchSchema.parse(body)).toEqual(body);
+    expect(PreferencesPatchSchema.parse({ a11y: null })).toEqual({ a11y: null });
+  });
+
+  it("rechaza un tema que no existe", () => {
+    expect(() => PreferencesPatchSchema.parse({ theme: "sepia" })).toThrow();
+  });
+});
+
+describe("UserOutSchema con los ajustes de Vos", () => {
+  it("lee las preferencias guardadas", () => {
+    const parsed = UserOutSchema.parse({
+      id: UUID,
+      email: "demo@example.com",
+      display_name: "Demo",
+      onboarding_completed: true,
+      retention_sensitive_days: 180,
+      preferences: {
+        interested_modes: ["vida"],
+        theme: "system",
+        voice_speed: 0.9,
+        memory_paused: true,
+      },
+      created_at: ISO,
+      updated_at: ISO,
+    });
+    expect(parsed.preferences.theme).toBe("system");
+    expect(parsed.preferences.memory_paused).toBe(true);
+    expect(parsed.preferences.interested_modes).toEqual(["vida"]);
   });
 });

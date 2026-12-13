@@ -211,6 +211,29 @@ async def test_onboarding_rejects_empty_modes(db_session: AsyncSession) -> None:
         app.dependency_overrides.clear()
 
 
+async def test_onboarding_keeps_the_settings_of_vos(db_session: AsyncSession) -> None:
+    """B6: el onboarding MERGEA; no borra el tema, la voz ni la pausa de la memoria."""
+    user = await _seed_user(
+        db_session,
+        preferences={"theme": "dark", "voice_speed": 1.1, "memory_paused": True},
+    )
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.post(
+                "/v1/onboarding", headers=_bearer(user.id), json=_valid_intake()
+            )
+
+        assert resp.status_code == 200
+        prefs = resp.json()["preferences"]
+        assert prefs["theme"] == "dark"
+        assert prefs["voice_speed"] == 1.1
+        assert prefs["memory_paused"] is True
+        assert prefs["interested_modes"] == ["productividad", "estudio"]
+    finally:
+        app.dependency_overrides.clear()
+
+
 async def test_onboarding_is_idempotent(db_session: AsyncSession) -> None:
     # Re-llamar (re-onboarding) PISA ``preferences`` + ``display_name`` (upsert natural).
     user = await _seed_user(db_session)

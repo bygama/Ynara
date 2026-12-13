@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.user import UserBase, UserUpdate
+from app.schemas.user import PreferencesPatch, UserBase, UserUpdate
 
 
 def test_userbase_time_zone_defaults_to_utc() -> None:
@@ -51,3 +51,56 @@ def test_user_update_rejects_invalid_iana_tz(bad_tz: str) -> None:
     # (Pydantic igual adjunta ``input`` por su cuenta; lo que controlamos es nuestro msg).
     if bad_tz:
         assert all(bad_tz not in err["msg"] for err in tz_errors)
+
+
+# ---------- PreferencesPatch (B6) ----------
+
+
+class TestPreferencesPatch:
+    def test_inside_user_update_from_the_wire(self) -> None:
+        """Como llega a ``PATCH /v1/users/me``: un dict del JSON, con ``1`` entero."""
+        update = UserUpdate.model_validate(
+            {
+                "preferences": {
+                    "theme": "dark",
+                    "a11y": {"text_size": "lg"},
+                    "hands_free": True,
+                    "speak_replies": False,
+                    "voice_speed": 1,
+                    "memory_paused": True,
+                }
+            }
+        )
+        prefs = update.preferences
+        assert prefs is not None
+        assert prefs.theme == "dark"
+        assert prefs.a11y is not None and prefs.a11y.text_size == "lg"
+        assert prefs.a11y.high_contrast is None
+        assert prefs.voice_speed == 1.0
+        assert prefs.memory_paused is True
+
+    def test_preferences_absent_by_default(self) -> None:
+        assert UserUpdate.model_validate({}).preferences is None
+        assert "preferences" not in UserUpdate.model_validate({}).model_dump(exclude_none=True)
+
+    @pytest.mark.parametrize(
+        "prefs",
+        [
+            {"colour": "red"},  # clave desconocida: extra=forbid.
+            {"interested_modes": ["vida"]},  # lo del onboarding no se toca por acá.
+            {"a11y": {"font": "big"}},  # clave desconocida en a11y.
+            {"theme": "sepia"},
+            {"a11y": {"text_size": "xl"}},
+            {"a11y": {"motion": "fast"}},
+            {"voice_speed": 0.5},  # debajo del deslizador.
+            {"voice_speed": 1.5},  # arriba del deslizador.
+            {"hands_free": "maybe"},
+        ],
+    )
+    def test_rejects_invalid(self, prefs: dict[str, object]) -> None:
+        with pytest.raises(ValidationError):
+            UserUpdate.model_validate({"preferences": prefs})
+
+    @pytest.mark.parametrize("speed", [0.8, 1.0, 1.3])
+    def test_voice_speed_bounds_inclusive(self, speed: float) -> None:
+        assert PreferencesPatch.model_validate({"voice_speed": speed}).voice_speed == speed
