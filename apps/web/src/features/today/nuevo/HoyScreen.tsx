@@ -310,6 +310,7 @@ export function HoyScreen() {
       title: e.title,
       sub: `${hhmm(e.start)}${e.location ? ` · ${e.location}` : ""}`,
       onClick: () => setOpenEvent(e),
+      tint: e.mode ? `var(--tint-${e.mode})` : undefined,
     })),
   ];
 
@@ -340,10 +341,7 @@ export function HoyScreen() {
             type="button"
             className="y-hoy-next"
             // El tinte del modo del evento (uno de los `--tint-*`, con AA medido);
-            // sin modo, el del modo activo. Ojo: desde 1320 px «Lo próximo» es la
-            // carta de adelante de la pila y ahí toma el tinte del modo activo:
-            // `StackCard` no acepta un tinte por carta y `.y-scard-brand` usa el
-            // `--grad-brand` de <html> (pendiente del kit).
+            // sin modo, el del modo activo. Igual en la pila desde 1320 px.
             style={
               first.mode ? ({ "--tint": `var(--tint-${first.mode})` } as CSSProperties) : undefined
             }

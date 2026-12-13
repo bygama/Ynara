@@ -986,7 +986,15 @@
   .y-scard.is-second {
     background: color-mix(in srgb, var(--tint) 10%, var(--soft));
   }
+  /* Redeclara `--grad-brand` como `.y-brand-surface`: un `--tint` en línea en la
+     carta (`StackCard.tint`, uno de los `--tint-*`) cambia su gradiente. Sin
+     tinte en línea, es el del modo activo. */
   .y-scard-brand {
+    --grad-brand: linear-gradient(
+      135deg,
+      var(--tint) 0%,
+      color-mix(in srgb, var(--tint) 62%, var(--c-profundo)) 100%
+    );
     position: absolute;
     inset: 0;
     border-radius: inherit;
