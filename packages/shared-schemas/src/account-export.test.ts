@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { AccountExportSchema, ReminderPatchSchema } from "./account-export";
+import {
+  AccountExportSchema,
+  ReminderPatchSchema,
+  RemindersResponseSchema,
+} from "./account-export";
 
 // Datos sintéticos: ningún dato real de una persona.
 const ISO = "2026-05-08T09:42:00+00:00";
@@ -112,5 +116,18 @@ describe("recordatorios cerrados (done)", () => {
     expect(ReminderPatchSchema.parse({ status: "pending" })).toEqual({ status: "pending" });
     expect(() => ReminderPatchSchema.parse({ status: "sent" })).toThrow();
     expect(() => ReminderPatchSchema.parse({ status: "done", user_id: "x" })).toThrow();
+  });
+
+  it("RemindersResponseSchema: la página y el total entero, como el Pydantic", () => {
+    const reminder = { id: UUID, text: "Llamar", remind_at: ISO, status: "pending" };
+    expect(RemindersResponseSchema.parse({ items: [reminder], total: 3 })).toEqual({
+      items: [reminder],
+      total: 3,
+    });
+    expect(() => RemindersResponseSchema.parse({ items: [reminder], total: 1.5 })).toThrow();
+    expect(() => RemindersResponseSchema.parse({ items: [reminder] })).toThrow();
+    expect(() =>
+      RemindersResponseSchema.parse({ items: [{ ...reminder, status: "x" }], total: 1 }),
+    ).toThrow();
   });
 });
