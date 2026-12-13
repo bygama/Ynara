@@ -1,7 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import "./voice.css";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useAnimatedDialog } from "@/components/kit/useAnimatedDialog";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { cn } from "@/lib/cn";
+
+// Se carga al abrir la voz: el marco no arrastra el chat ni la grabación hasta que hacen falta.
+const VoiceScreen = lazy(() => import("./VoiceScreen").then((m) => ({ default: m.VoiceScreen })));
 
 /**
  * Lo que el marco nuevo le pasa a la voz (`components/frame/FrameShell`): la
@@ -15,20 +21,125 @@ export type VoiceHostProps = {
   origin: HTMLElement | null;
 };
 
+/** El núcleo del diamante de un elemento (o el elemento mismo, si no tiene diamante). */
+function coreOf(el: Element | null): Element | null {
+  return el?.querySelector(".y-diamond-core") ?? el;
+}
+
 /**
- * Punto de entrada de la voz en el marco nuevo. Lo reemplaza el PR 5 (Chat y
- * Voz) con la pantalla de marca que crece desde la muesca: el marco ya la monta
- * y le pasa `open`, `onClose` y `origin`, así que el PR 5 solo toca este archivo.
- *
- * Mientras tanto, abrir la voz lleva al Chat, donde está el botón de voz de
- * siempre (solo por `/v1/voice/*`).
+ * Pone en el diálogo cuánto tiene que viajar el diamante de la voz para salir de
+ * `from` (o volver a él): `--ox`, `--oy` y `--os`. `false` si no se pudo medir.
  */
-export function VoiceHost({ open, onClose }: VoiceHostProps) {
-  const router = useRouter();
+function measure(dialog: HTMLElement, from: Element | null): boolean {
+  const core = dialog.querySelector(".y-voz-orb .y-diamond-core");
+  if (!from?.isConnected || !core) return false;
+  const a = from.getBoundingClientRect();
+  const b = core.getBoundingClientRect();
+  if (!a.width || !b.width) return false;
+  dialog.style.setProperty(
+    "--ox",
+    `${(a.left + a.width / 2 - (b.left + b.width / 2)).toFixed(1)}px`,
+  );
+  dialog.style.setProperty(
+    "--oy",
+    `${(a.top + a.height / 2 - (b.top + b.height / 2)).toFixed(1)}px`,
+  );
+  dialog.style.setProperty("--os", Math.min(1, a.width / b.width).toFixed(3));
+  return true;
+}
+
+/**
+ * La voz del diseño nuevo (DESIGN.md §8, «Voz — el póster tipográfico»): una
+ * pantalla completa en superficie de marca que crece desde el diamante que se
+ * tocó y vuelve a él al cerrar. Adentro, `VoiceScreen` (la toma, el turno y la
+ * lectura, solo por `/v1/voice/*`).
+ *
+ * Es un `<dialog>` modal: el foco queda adentro, Escape cierra (o, con una toma
+ * en curso, la descarta sin mandarla) y el foco vuelve a quien la abrió.
+ */
+export function VoiceHost({ open, onClose, origin }: VoiceHostProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const { rendered, leaving } = useAnimatedDialog(dialogRef, panelRef, open);
+  const reduced = useReducedMotion();
+  // Escape con una toma en curso la descarta (`useVoice`), no cierra la pantalla.
+  const listeningRef = useRef(false);
+
+  // El contenido se carga al abrir (`lazy`): el viaje se mide cuando ya está.
+  const [ready, setReady] = useState(false);
+
+  // El diamante de origen se aparta mientras su copia está en la voz.
   useEffect(() => {
     if (!open) return;
-    router.push("/chat");
-    onClose();
-  }, [open, onClose, router]);
-  return null;
+    const src = origin?.querySelector(".y-diamond") ?? origin;
+    src?.classList.add("y-voz-src");
+  }, [open, origin]);
+
+  // El viaje del diamante. Corre con el diálogo ya abierto (`useAnimatedDialog`)
+  // y el contenido montado, antes de pintar.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !ready || reduced) return undefined;
+    if (open) {
+      dialog.dataset.voz = measure(dialog, coreOf(origin)) ? "grow" : "fade";
+      const orb = dialog.querySelector(".y-voz-orb .y-diamond");
+      const onEnd = (event: Event) => {
+        if (event.target !== orb) return;
+        delete dialog.dataset.voz;
+        orb?.removeEventListener("animationend", onEnd);
+      };
+      orb?.addEventListener("animationend", onEnd);
+      return () => orb?.removeEventListener("animationend", onEnd);
+    }
+    // Al irse, vuelve a su origen (medido de nuevo: la pantalla pudo cambiar).
+    if (dialog.open) {
+      if (measure(dialog, coreOf(origin))) dialog.dataset.voz = "home";
+      else delete dialog.dataset.voz;
+    }
+    return undefined;
+  }, [open, ready, origin, reduced]);
+
+  // Cuando terminó de salir, el diamante de origen vuelve a verse.
+  useEffect(() => {
+    if (rendered) return;
+    setReady(false);
+    const dialog = dialogRef.current;
+    if (dialog) delete dialog.dataset.voz;
+    const src = origin?.querySelector(".y-diamond") ?? origin;
+    src?.classList.remove("y-voz-src");
+  }, [rendered, origin]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={cn("y-voz", leaving && "is-leaving")}
+      aria-label="Hablar con Ynara"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (listeningRef.current) return;
+        onClose();
+      }}
+      // El navegador puede cerrar el diálogo solo (un segundo Escape sin gesto en
+      // Chromium no pasa por `cancel`): React se entera, así la voz no queda abierta
+      // por dentro y oculta, y se puede volver a abrir.
+      onClose={() => {
+        if (open) onClose();
+      }}
+    >
+      <div ref={panelRef} className="y-voz-in">
+        {rendered ? (
+          <Suspense fallback={null}>
+            <VoiceScreen
+              active={open}
+              onClose={onClose}
+              onReady={() => setReady(true)}
+              onListeningChange={(listening) => {
+                listeningRef.current = listening;
+              }}
+            />
+          </Suspense>
+        ) : null}
+      </div>
+    </dialog>
+  );
 }
