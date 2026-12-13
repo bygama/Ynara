@@ -40,13 +40,22 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.core.config import get_settings
 
-__all__ = ["decrypt_for_user", "decrypt_many_for_user", "encrypt_for_user"]
+__all__ = [
+    "decrypt_for_user",
+    "decrypt_google_token",
+    "decrypt_many_for_user",
+    "encrypt_for_user",
+    "encrypt_google_token",
+]
 
 _MASTER_KEY_BYTES = 32  # AES-256
 _DERIVED_KEY_BYTES = 32  # AES-256
 _NONCE_BYTES = 12  # GCM: nonce de 96 bits (recomendado)
 _TAG_BYTES = 16  # GCM: auth tag de 128 bits
 _HKDF_INFO_PREFIX = b"ynara-memory-v1:"  # versionado: permite rotar el esquema
+# Token de Google Calendar (ADR-041 D2): mismo master key, pero su PROPIO ``info`` de HKDF,
+# así la key derivada de un usuario para el token no es la de su memoria (y viceversa).
+_GOOGLE_CALENDAR_INFO_PREFIX = b"ynara-google-calendar-v1:"
 _DERIVED_KEY_CACHE_SIZE = 2048  # keys derivadas residentes (LRU): cota del cache HKDF
 
 
@@ -79,8 +88,13 @@ def _master_key() -> bytes:
 
 
 @lru_cache(maxsize=_DERIVED_KEY_CACHE_SIZE)
-def _derive_key_cached(master_key: bytes, user_id: UUID) -> bytes:
-    """HKDF-SHA256(master_key, info=user_id) cacheado por ``(master_key, user_id)``.
+def _derive_key_cached(
+    master_key: bytes, user_id: UUID, prefix: bytes = _HKDF_INFO_PREFIX
+) -> bytes:
+    """HKDF-SHA256(master_key, info=prefix+user_id) cacheado por ``(master_key, user_id, prefix)``.
+
+    ``prefix`` separa los usos de la misma master key (memoria vs. token de Google Calendar);
+    el default es el de la memoria, así su camino queda byte a byte igual.
 
     Cachear sobre AMBOS — el master key Y el ``user_id`` — es deliberado: la key
     derivada depende de los dos, así que incluir el master en la clave del cache
@@ -93,9 +107,14 @@ def _derive_key_cached(master_key: bytes, user_id: UUID) -> bytes:
         algorithm=hashes.SHA256(),
         length=_DERIVED_KEY_BYTES,
         salt=None,
-        info=_HKDF_INFO_PREFIX + str(user_id).encode("ascii"),
+        info=prefix + str(user_id).encode("ascii"),
     )
     return hkdf.derive(master_key)
+
+
+def _derive_google_calendar_key(user_id: UUID) -> bytes:
+    """Key AES-256 del usuario para su token de Google Calendar (info propio, ADR-041 D2)."""
+    return _derive_key_cached(_master_key(), user_id, _GOOGLE_CALENDAR_INFO_PREFIX)
 
 
 def _derive_key(user_id: UUID) -> bytes:
@@ -162,3 +181,30 @@ def decrypt_many_for_user(user_id: UUID, blobs: Sequence[bytes]) -> list[str]:
         nonce, sealed = blob[:_NONCE_BYTES], blob[_NONCE_BYTES:]
         plaintexts.append(aesgcm.decrypt(nonce, sealed, None).decode("utf-8"))
     return plaintexts
+
+
+def encrypt_google_token(user_id: UUID, token: str) -> bytes:
+    """Cifra el refresh token de Google de ``user_id``: ``nonce || ciphertext || tag``.
+
+    Mismo formato y primitivas que ``encrypt_for_user``, con la key derivada del
+    ``info`` ``ynara-google-calendar-v1:``: un blob de memoria no se descifra con esta key
+    ni al revés (GCM falla con ``InvalidTag``).
+    """
+    nonce = os.urandom(_NONCE_BYTES)
+    sealed = AESGCM(_derive_google_calendar_key(user_id)).encrypt(
+        nonce, token.encode("utf-8"), None
+    )
+    return nonce + sealed
+
+
+def decrypt_google_token(user_id: UUID, blob: bytes) -> str:
+    """Descifra un blob de ``encrypt_google_token``.
+
+    ``InvalidTag`` si la key no corresponde o el blob fue manipulado; ``ValueError`` si es
+    más corto que nonce + tag.
+    """
+    if len(blob) < _NONCE_BYTES + _TAG_BYTES:
+        raise ValueError("blob del token de Google demasiado corto: corrupto")
+    nonce, sealed = blob[:_NONCE_BYTES], blob[_NONCE_BYTES:]
+    plaintext = AESGCM(_derive_google_calendar_key(user_id)).decrypt(nonce, sealed, None)
+    return plaintext.decode("utf-8")

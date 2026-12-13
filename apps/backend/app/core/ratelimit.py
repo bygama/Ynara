@@ -80,6 +80,8 @@ _SESSIONS_COUNTER_PREFIX = "sessions:ratelimit:read:"
 # es el mínimo viable que cierra el gap de abuso del CRUD de agenda. Mismo criterio
 # que el bucket de sessions.
 _EVENTS_COUNTER_PREFIX = "events:ratelimit:crud:"
+_GCAL_SYNC_COUNTER_PREFIX = "integrations:ratelimit:gcal-sync:"
+_GCAL_LINK_COUNTER_PREFIX = "integrations:ratelimit:gcal-link:"
 # Bucket de /v1/tasks (dominio TAREAS, Fase D1), por user_id. UN solo prefijo
 # compartido por list/patch/delete: un techo único por usuario cierra el gap
 # de abuso del CRUD de tareas. Mismo criterio que el bucket de events.
@@ -171,6 +173,16 @@ def _sessions_counter_key(user_id: str) -> str:
 def _events_counter_key(user_id: str) -> str:
     # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
     return f"{_EVENTS_COUNTER_PREFIX}{user_id}"
+
+
+def _gcal_sync_counter_key(user_id: str) -> str:
+    # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
+    return f"{_GCAL_SYNC_COUNTER_PREFIX}{user_id}"
+
+
+def _gcal_link_counter_key(user_id: str) -> str:
+    # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
+    return f"{_GCAL_LINK_COUNTER_PREFIX}{user_id}"
 
 
 def _tasks_counter_key(user_id: str) -> str:
@@ -529,6 +541,36 @@ async def check_events_rate_limit(store: TokenStore, *, user_id: str) -> bool:
         ttl_seconds=settings.events_window_seconds,
     )
     return count <= settings.events_max_requests
+
+
+async def check_google_calendar_sync_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si el pedido de sincronización de Google Calendar está permitido (ADR-041 D5).
+
+    Un bucket por ``user_id``: cada pedido le habla a Google, así que el techo es bajo
+    (``GOOGLE_CALENDAR_SYNC_MAX_REQUESTS`` por ``GOOGLE_CALENDAR_SYNC_WINDOW_SECONDS``).
+    Chequea + incrementa en una sola op. fail-open: si Redis cae, ``incr_with_ttl`` => 0.
+    """
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _gcal_sync_counter_key(user_id),
+        ttl_seconds=settings.google_calendar_sync_window_seconds,
+    )
+    return count <= settings.google_calendar_sync_max_requests
+
+
+async def check_google_calendar_link_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si conectar o desconectar Google Calendar está permitido (ADR-041).
+
+    Un bucket por ``user_id`` compartido por ``POST`` y ``DELETE`` de
+    ``/v1/integrations/google-calendar`` (``GOOGLE_CALENDAR_LINK_MAX_REQUESTS`` por
+    ``GOOGLE_CALENDAR_LINK_WINDOW_SECONDS``). fail-open si Redis cae.
+    """
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _gcal_link_counter_key(user_id),
+        ttl_seconds=settings.google_calendar_link_window_seconds,
+    )
+    return count <= settings.google_calendar_link_max_requests
 
 
 # ---------------------------------------------------------------------------

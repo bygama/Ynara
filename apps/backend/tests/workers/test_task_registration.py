@@ -33,6 +33,8 @@ _EXPECTED_TASK_NAMES = frozenset(
         "workflows.close_idle_sessions",
         "workflows.purge_stale_turns",
         "workflows.send_password_reset_mail",
+        "workflows.sync_google_calendar",
+        "workflows.sync_google_calendars",
     }
 )
 

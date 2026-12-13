@@ -36,6 +36,7 @@ from app.core.llm_protocol import (
 )
 from app.core.security import InvalidTokenError, token_epoch, verify_access_token
 from app.core.token_store import TokenStore
+from app.integrations.google_calendar import GoogleCalendarClient
 from app.models.user import User
 
 # Detail ÚNICO del 401 de credenciales, compartido por ``get_current_claims`` /
@@ -139,6 +140,20 @@ def get_google_verifier(request: Request) -> GoogleIdTokenVerifier | None:
 
 
 GoogleVerifierDep = Annotated[GoogleIdTokenVerifier | None, Depends(get_google_verifier)]
+
+
+def get_google_calendar_client(request: Request) -> GoogleCalendarClient | None:
+    """El cliente de Google Calendar del lifespan; ``None`` si falta el Client ID o el secreto.
+
+    ``None`` = la integración de calendario está apagada (ADR-041). ``getattr`` con default
+    para las apps de tests que no corren el lifespan.
+    """
+    return getattr(request.app.state, "google_calendar_client", None)
+
+
+GoogleCalendarClientDep = Annotated[
+    GoogleCalendarClient | None, Depends(get_google_calendar_client)
+]
 
 
 async def get_current_claims(
