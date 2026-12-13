@@ -43,6 +43,8 @@ schemas Pydantic.
 | `TaskPriority` | `task_priority_enum` | normal, alta | `tasks.priority` (dueño, único consumidor) |
 | `DevicePlatform` | `device_platform_enum` | ios, android, web | `device_tokens.platform` (dueño, único consumidor) |
 | `ReminderStatus` | `reminder_status_enum` | pending, sent, cancelled, done | `reminders.status` (dueño, único consumidor) |
+| `EventSource` | `event_source_enum` | ynara, google | `calendar_events.source` (dueño, único consumidor) |
+| `GoogleCalendarLinkStatus` | `google_calendar_link_status_enum` | connected, revoked, error | `google_calendar_links.status` (dueño, único consumidor) |
 
 ## Tablas sagradas 🔴
 
@@ -370,11 +372,36 @@ array de texto y se devuelve tal cual.
 | `time_zone` | VARCHAR | Huso IANA del wall-clock, nullable. **Requerido** si hay `recurrence` (invariante de schema, no de DB) |
 | `all_day` | BOOLEAN NOT NULL DEFAULT false | Día completo (fecha sin hora) |
 | `recurrence` | TEXT[] | Líneas RFC 5545 (`RRULE`/`RDATE`/`EXDATE`), nullable. `null`/`[]` = evento único |
+| `source` | `event_source_enum` NOT NULL DEFAULT 'ynara' | Origen (ADR-041): `ynara` = propio y editable; `google` = importado de Google Calendar, **de solo lectura** (`PATCH`/`DELETE` → 409 `event_read_only`). Agregada en `20261213_1200_google_calendar_links_event_source` |
+| `external_id` | VARCHAR | Id del evento en Google, nullable (solo con `source = 'google'`) |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Índices**:
 - `ix_calendar_events_user_id` (btree, por `user_id`) — queries por usuario + cascade-delete.
 - `ix_calendar_events_start_at` (btree, por `start_at`) — orden/filtro por inicio del listado.
+- `uq_calendar_events_user_external_google` (btree **único parcial**, `(user_id, external_id) WHERE source = 'google'`) — la clave del upsert de la sincronización con Google; los eventos de Ynara no lo pagan.
+
+### google_calendar_links
+
+**OPERATIVA**, no sagrada (ADR-041): la conexión de una persona con su Google Calendar,
+1:1 con `users` (`user_id` es PK y FK con `ON DELETE CASCADE`, así borrar la cuenta la
+borra). Modelo en `app/models/google_calendar_link.py` (`TimestampMixin`). Agregada en la
+migración `20261213_1200_google_calendar_links_event_source`. La importación es de solo
+lectura: Ynara no escribe nada en Google.
+
+No se guarda el access token (vive una hora: se pide uno nuevo en cada sincronización) ni
+el mail ni el `sub` de la cuenta de Google. El refresh token **nunca sale del backend**: ni
+en la API, ni en la exportación, ni en logs.
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `user_id` | UUID PK, FK → users.id, ON DELETE CASCADE | Una conexión por usuario |
+| `refresh_token_enc` | BYTEA NOT NULL | AES-256-GCM por usuario (`nonce \|\| ciphertext \|\| tag`) con `info` de HKDF propio `ynara-google-calendar-v1:` (`encrypt_google_token` en `app/core/crypto.py`): no es la key de la memoria |
+| `status` | `google_calendar_link_status_enum` NOT NULL | `connected` / `revoked` (la persona quitó el acceso en Google o venció: los eventos importados se quedan y la app ofrece reconectar) / `error` (Google rechazó la sincronización por otra causa) |
+| `last_synced_at` | TIMESTAMPTZ | Última sincronización completa; `null` hasta la primera |
+| `last_error` | VARCHAR | Un **código** (`invalid_grant`, `google_unavailable`, `google_rejected`, `token_unreadable`), nunca un texto de Google; `null` si la última salió bien |
+| `connected_at` | TIMESTAMPTZ NOT NULL | Cuándo se conectó (o reconectó) |
+| `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 ### tasks
 

@@ -120,6 +120,32 @@ class EventStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class EventSource(StrEnum):
+    """De dónde viene un evento de agenda (ADR-041 D3).
+
+    Tipo PG ``event_source_enum`` — dueño: ``CalendarEvent.source``. ``ynara`` es un
+    evento propio (editable); ``google`` lo importó la sincronización con Google Calendar
+    y es de solo lectura en Ynara.
+    """
+
+    YNARA = "ynara"
+    GOOGLE = "google"
+
+
+class GoogleCalendarLinkStatus(StrEnum):
+    """Estado de la conexión con Google Calendar (ADR-041 D2).
+
+    Tipo PG ``google_calendar_link_status_enum`` — dueño:
+    ``GoogleCalendarLink.status``. ``revoked``: la persona quitó el acceso desde Google
+    (o venció) y hay que reconectar; ``error``: la última sincronización falló por otra
+    causa y el beat la reintenta.
+    """
+
+    CONNECTED = "connected"
+    REVOKED = "revoked"
+    ERROR = "error"
+
+
 class DevicePlatform(StrEnum):
     """Plataforma de un device token registrado para push. Ver ``DeviceToken``.
 

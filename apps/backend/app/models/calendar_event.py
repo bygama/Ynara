@@ -21,11 +21,11 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.enums import EventStatus, Mode, enum_values
+from app.enums import EventSource, EventStatus, Mode, enum_values
 from app.models.base import Base, TimestampMixin, UUIDPKMixin
 
 if TYPE_CHECKING:
@@ -46,6 +46,18 @@ class CalendarEvent(UUIDPKMixin, TimestampMixin, Base):
     """
 
     __tablename__ = "calendar_events"
+    __table_args__ = (
+        # Un evento de Google se identifica por (user_id, external_id) (ADR-041 D3): la
+        # sincronización hace upsert por ese par. Parcial, así los eventos de Ynara (sin
+        # external_id) no pagan el índice.
+        Index(
+            "uq_calendar_events_user_external_google",
+            "user_id",
+            "external_id",
+            unique=True,
+            postgresql_where=text("source = 'google'"),
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -84,5 +96,21 @@ class CalendarEvent(UUIDPKMixin, TimestampMixin, Base):
     time_zone: Mapped[str | None] = mapped_column(String, nullable=True)
     all_day: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     recurrence: Mapped[list[str] | None] = mapped_column(ARRAY(String), nullable=True)
+    # Origen del evento (ADR-041 D3). ``google`` = importado, de solo lectura en Ynara;
+    # ``external_id`` es el id del evento en Google. event_source_enum es propio de esta
+    # columna: la migración lo crea (create_type=False acá).
+    source: Mapped[EventSource] = mapped_column(
+        Enum(
+            EventSource,
+            name="event_source_enum",
+            native_enum=True,
+            values_callable=enum_values,
+            create_type=False,
+        ),
+        nullable=False,
+        default=EventSource.YNARA,
+        server_default="ynara",
+    )
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="events")
