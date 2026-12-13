@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { gatedViolations } from "../axe-utils";
-import { seedOnboarded, seedTheme, WIDTHS } from "./seed";
+import { seedOnboarded, seedTheme, silenceDevOverlay, WIDTHS } from "./seed";
 
 /**
  * El marco nuevo con el interruptor prendido. Reescribe con la misma intención
@@ -56,8 +56,10 @@ test.describe("marco nuevo — estructura y foco", () => {
   test("un solo <main>, el skip-link primero y una sola navegación visible por ancho", async ({
     page,
   }) => {
+    await silenceDevOverlay(page);
     for (const width of [375, 1440]) {
       await page.setViewportSize({ width, height: 900 });
+      // Carga limpia en cada ancho: el foco arranca desde el principio del documento.
       await page.goto("/hoy");
       await expect(page.getByRole("main")).toHaveCount(1);
       await expect(page.getByRole("navigation", { name: "Principal" })).toHaveCount(1);
