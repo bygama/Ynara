@@ -21,7 +21,7 @@ import {
   type SemanticMemoryPatch,
   SemanticMemoryPatchSchema,
 } from "@ynara/shared-schemas";
-import { api } from "../../api";
+import { ApiError, api } from "../../api";
 import { qk } from "../../query-keys";
 import { entriesForLayer, relatedEntries, sessionRefOf, toTimelineEntries } from "./timeline";
 
@@ -67,6 +67,44 @@ export function useMemoryDetail(layer: MemoryLayer, ref: string) {
       const raw = await api.get<unknown>(`/v1/memory/${layer}/${encodeURIComponent(ref)}`);
       return memoryOutSchemaFor(layer).parse(raw);
     },
+  });
+}
+
+/**
+ * Lo que trae un recuerdo pedido por su referencia: el ítem, o `gone` si ya no
+ * está (lo olvidaste, venció o es ajeno: el backend da el mismo 404). «Ya no
+ * está» no es un error: la pantalla lo dice tal cual.
+ */
+export type MemoryRefLookup = { status: "found"; item: MemoryItemOut } | { status: "gone" };
+
+/**
+ * Pide un recuerdo por capa y referencia (`GET /v1/memory/{layer}/{ref}`). Un 404
+ * es `gone`; cualquier otro error se propaga.
+ */
+export async function fetchMemoryRef(layer: MemoryLayer, ref: string): Promise<MemoryRefLookup> {
+  try {
+    const raw = await api.get<unknown>(`/v1/memory/${layer}/${encodeURIComponent(ref)}`);
+    return { status: "found", item: memoryOutSchemaFor(layer).parse(raw) };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return { status: "gone" };
+    throw err;
+  }
+}
+
+/**
+ * Un recuerdo del turno («Tenía a mano N recuerdos», `memory_refs` del `done`):
+ * el texto se pide al desplegar, nunca viene en el stream. Con `ref` en `null`
+ * (o `enabled: false`) no pide nada.
+ */
+export function useMemoryRef(
+  memoryRef: { layer: MemoryLayer; ref: string } | null,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: qk.memory.ref(memoryRef?.layer ?? "", memoryRef?.ref ?? ""),
+    queryFn: () => fetchMemoryRef(memoryRef?.layer as MemoryLayer, memoryRef?.ref ?? ""),
+    enabled: memoryRef !== null && (options?.enabled ?? true),
+    staleTime: 60_000,
   });
 }
 
@@ -144,6 +182,11 @@ export function usePatchMemory(layer: MemoryLayer, ref: string) {
     },
     onSuccess: (updated) => {
       queryClient.setQueryData(qk.memory.detail(layer, ref), updated);
+      // El recuerdo pedido por referencia (los del turno) muestra el texto nuevo.
+      queryClient.setQueryData<MemoryRefLookup>(qk.memory.ref(layer, ref), {
+        status: "found",
+        item: updated,
+      });
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
     },
   });
@@ -160,6 +203,8 @@ export function useDeleteMemory(layer: MemoryLayer, ref: string) {
     mutationFn: () => api.delete<void>(`/v1/memory/${layer}/${encodeURIComponent(ref)}`),
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: qk.memory.detail(layer, ref) });
+      // Privacidad: lo olvidado no queda a la vista en los recuerdos de un turno.
+      queryClient.removeQueries({ queryKey: qk.memory.ref(layer, ref) });
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
     },
   });
@@ -212,6 +257,8 @@ export function useMemoryWipeExecute() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
+      // Privacidad: después de borrar todo, ningún recuerdo queda en el cache.
+      queryClient.removeQueries({ queryKey: qk.memory.refs() });
     },
   });
 }
