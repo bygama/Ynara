@@ -1,17 +1,22 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { useEvents } from "@ynara/core/features/agenda";
+import { ApiError } from "@ynara/core/api";
+import { useDeleteEventById, useEvents } from "@ynara/core/features/agenda";
 import {
   type MemoryRefLookup,
   useDeleteMemory,
+  useMemoryDetail,
+  useMemoryList,
   useMemoryWipeExecute,
   usePatchMemory,
 } from "@ynara/core/features/memory";
 import { useUpdatePreferences } from "@ynara/core/features/profile";
+import { useReminders } from "@ynara/core/features/reminders";
 import { useCreateTask, usePatchTask } from "@ynara/core/features/today";
-import type { Task } from "@ynara/shared-schemas";
+import type { AgendaEvent, Task } from "@ynara/shared-schemas";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildMemoryList } from "@/features/memory/mocks";
 import { qk } from "@/lib/queryKeys";
 
 /**
@@ -146,6 +151,247 @@ describe("useEvents con rango", () => {
       await client.invalidateQueries({ queryKey: qk.agenda.all() });
     });
     expect(get).toHaveBeenCalledTimes(2);
+  });
+});
+
+const event: AgendaEvent = {
+  id: "0193c001-0000-4000-8000-0000000000e1",
+  title: "Reunión",
+  start_at: "2026-12-15T10:00:00-03:00",
+  duration_min: 45,
+  mode: null,
+  status: "confirmed",
+  location: null,
+};
+const other: AgendaEvent = { ...event, id: "0193c001-0000-4000-8000-0000000000e2" };
+const WEEK = { from: "2026-12-14T00:00:00-03:00", to: "2026-12-21T00:00:00-03:00" };
+const NEXT_WEEK = { from: "2026-12-21T00:00:00-03:00", to: "2026-12-28T00:00:00-03:00" };
+
+describe("useEvents con keepPreviousData", () => {
+  it("al cambiar de semana sigue mostrando la anterior hasta que llega la nueva", async () => {
+    const { wrapper } = wrap();
+    let release: (value: unknown) => void = () => {};
+    get
+      .mockResolvedValueOnce({ items: [event], total: 1 })
+      .mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const { result, rerender } = renderHook(
+      ({ range }) => useEvents(range, { placeholderData: keepPreviousData }),
+      { wrapper, initialProps: { range: WEEK } },
+    );
+    await waitFor(() => expect(result.current.data).toEqual([event]));
+
+    rerender({ range: NEXT_WEEK });
+    expect(result.current.data).toEqual([event]);
+    expect(result.current.isPlaceholderData).toBe(true);
+
+    act(() => release({ items: [other], total: 1 }));
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+    expect(result.current.data).toEqual([other]);
+  });
+
+  it("sin la opción, la semana nueva arranca vacía (la firma de siempre)", async () => {
+    const { wrapper } = wrap();
+    get
+      .mockResolvedValueOnce({ items: [event], total: 1 })
+      .mockReturnValueOnce(new Promise(() => {}));
+    const { result, rerender } = renderHook(({ range }) => useEvents(range), {
+      wrapper,
+      initialProps: { range: WEEK },
+    });
+    await waitFor(() => expect(result.current.data).toEqual([event]));
+    rerender({ range: NEXT_WEEK });
+    expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe("useDeleteEventById", () => {
+  it("saca el evento de todas las listas de la agenda (con y sin rango) e invalida", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.agenda.all(), [event, other]);
+    client.setQueryData(qk.agenda.range(WEEK.from, WEEK.to), [event]);
+    client.setQueryData(qk.agenda.range(NEXT_WEEK.from, NEXT_WEEK.to), [other]);
+    del.mockResolvedValue("");
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useDeleteEventById(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync(event.id);
+    });
+
+    expect(del).toHaveBeenCalledWith(`/v1/events/${event.id}`, { keepalive: true });
+    expect(client.getQueryData(qk.agenda.all())).toEqual([other]);
+    expect(client.getQueryData(qk.agenda.range(WEEK.from, WEEK.to))).toEqual([]);
+    expect(client.getQueryData(qk.agenda.range(NEXT_WEEK.from, NEXT_WEEK.to))).toEqual([other]);
+    expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(qk.agenda.all());
+  });
+
+  it("un 404 cuenta como borrado: también lo saca", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.agenda.all(), [event]);
+    del.mockRejectedValue(new ApiError(404, { detail: "evento no encontrado" }));
+    const { result } = renderHook(() => useDeleteEventById(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync(event.id);
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(client.getQueryData(qk.agenda.all())).toEqual([]);
+  });
+
+  it("si falla de otra forma, el evento queda en la lista", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.agenda.all(), [event]);
+    del.mockRejectedValue(new ApiError(500, {}));
+    const { result } = renderHook(() => useDeleteEventById(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync(event.id).catch(() => {});
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(client.getQueryData(qk.agenda.all())).toEqual([event]);
+  });
+});
+
+describe("useReminders", () => {
+  it("lee la lista en qk.reminders.all()", async () => {
+    const { client, wrapper } = wrap();
+    const reminder = {
+      id: "0193c001-0000-4000-8000-0000000000b1",
+      text: "Llamar a Sofi",
+      remind_at: "2026-12-14T10:00:00-03:00",
+      status: "pending",
+    };
+    get.mockResolvedValue({ items: [reminder], total: 1 });
+    const { result } = renderHook(() => useReminders(), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual([reminder]));
+    expect(get).toHaveBeenCalledWith("/v1/reminders?limit=200&offset=0");
+    expect(client.getQueryData(qk.reminders.all())).toEqual([reminder]);
+  });
+});
+
+describe("useMemoryList", () => {
+  const list = buildMemoryList(new Date("2026-12-13T12:00:00-03:00"));
+
+  it("trae la lista cruda, con sesión, lo sensible y la retención", async () => {
+    const { client, wrapper } = wrap();
+    get.mockResolvedValue(list);
+    const { result } = renderHook(() => useMemoryList(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(get).toHaveBeenCalledWith("/v1/memory");
+    const episode = result.current.data?.episodic.items[0];
+    expect(episode).toHaveProperty("session_id");
+    expect(episode).toHaveProperty("is_sensitive");
+    expect(episode).toHaveProperty("retention_days");
+    expect(client.getQueryData(qk.memory.all())).toEqual(result.current.data);
+  });
+
+  it("olvidar y borrar todo la vuelven a pedir (misma clave que el timeline)", async () => {
+    const { wrapper } = wrap();
+    get.mockResolvedValue(list);
+    del.mockResolvedValue(undefined);
+    post.mockResolvedValue({ semantic: 0, episodic: 0, procedural: 0, total: 0 });
+    const ref = list.semantic.items[0]?.id ?? "";
+    const { result } = renderHook(
+      () => ({
+        list: useMemoryList(),
+        forget: useDeleteMemory("semantic", ref),
+        wipe: useMemoryWipeExecute(),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+    expect(get).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await result.current.forget.mutateAsync();
+    });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      await result.current.wipe.mutateAsync({
+        expected_semantic: 0,
+        expected_episodic: 0,
+        expected_procedural: 0,
+      });
+    });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+  });
+});
+
+describe("limpieza de memoria en el cache", () => {
+  const list = buildMemoryList(new Date("2026-12-13T12:00:00-03:00"));
+
+  it("olvidar saca el ítem de la lista ya (sin esperar el refetch) y borra las búsquedas", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.memory.all(), list);
+    client.setQueryData(qk.memory.search("tesis"), { items: [], total: 0 });
+    const gone = list.semantic.items[0];
+    const ref = gone?.id ?? "";
+    del.mockResolvedValue(undefined);
+    // El refetch queda colgado: lo que se ve es lo que dejó el borrado.
+    get.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useDeleteMemory("semantic", ref), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync();
+    });
+
+    const after = client.getQueryData<typeof list>(qk.memory.all());
+    expect(after?.semantic.items.some((m) => m.id === ref)).toBe(false);
+    expect(after?.semantic.total).toBe(list.semantic.total - 1);
+    expect(after?.episodic).toEqual(list.episodic);
+    expect(client.getQueryCache().findAll({ queryKey: qk.memory.searches() })).toHaveLength(0);
+  });
+
+  it("olvidar una costumbre la encuentra por su key", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.memory.all(), list);
+    const habit = list.procedural.items[0];
+    del.mockResolvedValue(undefined);
+    get.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useDeleteMemory("procedural", habit?.key ?? ""), {
+      wrapper,
+    });
+    await act(async () => {
+      await result.current.mutateAsync();
+    });
+    const after = client.getQueryData<typeof list>(qk.memory.all());
+    expect(after?.procedural.items.some((m) => m.key === habit?.key)).toBe(false);
+  });
+
+  it("borrar todo vacía detalles, referencias y búsquedas", async () => {
+    const { client, wrapper } = wrap();
+    const item = list.semantic.items[0];
+    client.setQueryData(qk.memory.detail("semantic", item?.id ?? ""), item);
+    client.setQueryData(qk.memory.ref("semantic", item?.id ?? ""), { status: "gone" });
+    client.setQueryData(qk.memory.search("tesis"), { items: [], total: 0 });
+    post.mockResolvedValue({ semantic: 1, episodic: 0, procedural: 0, total: 1 });
+    const { result } = renderHook(() => useMemoryWipeExecute(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({
+        expected_semantic: 1,
+        expected_episodic: 0,
+        expected_procedural: 0,
+      });
+    });
+    const cache = client.getQueryCache();
+    expect(cache.findAll({ queryKey: qk.memory.details() })).toHaveLength(0);
+    expect(cache.findAll({ queryKey: qk.memory.refs() })).toHaveLength(0);
+    expect(cache.findAll({ queryKey: qk.memory.searches() })).toHaveLength(0);
+  });
+});
+
+describe("useMemoryDetail con enabled", () => {
+  it("con enabled: false no pide nada; al habilitarlo, sí", async () => {
+    const { wrapper } = wrap();
+    const item = buildMemoryList(new Date()).semantic.items[0];
+    get.mockResolvedValue(item);
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useMemoryDetail("semantic", item?.id ?? "", { enabled }),
+      { wrapper, initialProps: { enabled: false } },
+    );
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(get).not.toHaveBeenCalled();
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });
 
