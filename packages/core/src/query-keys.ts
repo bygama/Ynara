@@ -39,6 +39,8 @@ export const qk = {
   },
   agenda: {
     all: () => ["agenda", "events"] as const,
+    /** Los eventos de un rango `[from, to)`. Cuelga de `all()`: invalidarlo lo alcanza. */
+    range: (from: string, to: string) => ["agenda", "events", { from, to }] as const,
   },
   reminders: {
     all: () => ["reminders"] as const,
