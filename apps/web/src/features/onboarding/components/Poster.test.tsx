@@ -1,0 +1,89 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * La bienvenida con el diseño nuevo: el póster del territorio alrededor de los
+ * mismos pasos (mismos títulos, mismos campos, mismas acciones). Apagado, los
+ * tests de siempre (`StepShell.test.tsx`) cubren la vista de siempre.
+ */
+
+afterEach(() => {
+  vi.resetModules();
+  vi.doUnmock("@/lib/features");
+});
+
+async function loadWithNewDesign() {
+  vi.doMock("@/lib/features", () => ({
+    FEATURES: { avisos: false, checkin: false, paidPlan: false, newDesign: true },
+  }));
+  const [{ StepShell }, { StepFooter }, { PosterFrame }] = await Promise.all([
+    import("./StepShell"),
+    import("./StepFooter"),
+    import("./PosterFrame"),
+  ]);
+  return { StepShell, StepFooter, PosterFrame };
+}
+
+describe("bienvenida — diseño nuevo", () => {
+  it("el paso va en la tarjeta del póster, con su título como encabezado y el foco", async () => {
+    const { StepShell } = await loadWithNewDesign();
+    const { container } = render(
+      <StepShell title="¿Cómo te llamo?" subtitle="Lo uso solo cuando hablo con vos.">
+        <input aria-label="Tu nombre" />
+      </StepShell>,
+    );
+    const card = container.querySelector(".y-poster-card");
+    expect(card).not.toBeNull();
+    const heading = screen.getByRole("heading", { level: 1, name: "¿Cómo te llamo?" });
+    expect(card).toContainElement(heading);
+    expect(heading).toHaveFocus();
+    expect(screen.getByText("Lo uso solo cuando hablo con vos.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tu nombre")).toBeInTheDocument();
+  });
+
+  it("el primer paso lleva el titular de la guía, para Marfil y para Noche", async () => {
+    const { StepShell } = await loadWithNewDesign();
+    render(
+      <StepShell hero title="Creá tu cuenta">
+        <p>Formulario</p>
+      </StepShell>,
+    );
+    expect(screen.getByText(/Pensar mejor,/)).toBeInTheDocument();
+    expect(screen.getByText(/Orden que/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Creá tu cuenta" })).toBeInTheDocument();
+  });
+
+  it("el pie usa los botones del kit y conserva las acciones", async () => {
+    const { StepFooter } = await loadWithNewDesign();
+    const onBack = vi.fn();
+    const onNext = vi.fn();
+    render(<StepFooter onBack={onBack} onNext={onNext} nextLabel="Seguir" />);
+    const next = screen.getByRole("button", { name: "Seguir" });
+    expect(next).toHaveClass("y-btn", "y-btn-primary");
+    await userEvent.click(next);
+    await userEvent.click(screen.getByRole("button", { name: "Atrás" }));
+    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("en vuelo, el pie se deshabilita y lo dice", async () => {
+    const { StepFooter } = await loadWithNewDesign();
+    render(<StepFooter onBack={() => {}} onNext={() => {}} loading />);
+    expect(screen.getByRole("button", { name: "Un momento…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Atrás" })).toBeDisabled();
+  });
+
+  it("el póster: la marca, el paso actual y un solo <main>", async () => {
+    const { PosterFrame } = await loadWithNewDesign();
+    const { container } = render(
+      <PosterFrame current={2} total={6} short={false}>
+        <p>Paso</p>
+      </PosterFrame>,
+    );
+    expect(container.querySelector(".y-poster")).not.toBeNull();
+    expect(screen.getByText("Paso 3 de 6")).toBeInTheDocument();
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.getAllByRole("img", { name: "Ynara" }).length).toBeGreaterThan(0);
+  });
+});
