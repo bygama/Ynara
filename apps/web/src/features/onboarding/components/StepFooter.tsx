@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 
 type Props = {
   /** Si está presente, muestra un botón "Atrás" ghost. */
@@ -31,6 +32,30 @@ export function StepFooter({
   customNext,
   className,
 }: Props) {
+  // Diseño nuevo: «Atrás» discreto a la izquierda y la acción a la derecha, con
+  // los botones del kit (los `customNext` de cada paso quedan como están).
+  if (FEATURES.newDesign) {
+    return (
+      <div className={cn("y-onb-actions", className)}>
+        {onBack ? (
+          <button type="button" className="y-btn y-btn-quiet" onClick={onBack} disabled={loading}>
+            {backLabel}
+          </button>
+        ) : null}
+        {customNext ?? (
+          <button
+            type={nextType}
+            className="y-btn y-btn-primary"
+            onClick={onNext}
+            disabled={loading || nextDisabled}
+          >
+            {loading ? "Un momento…" : nextLabel}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     /*
      * Mobile: column gap-3, CTA primero por orden visual (full-width arriba),
