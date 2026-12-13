@@ -228,7 +228,9 @@ async def _get_export(
 
 def _db_with_user(user: User | None) -> MagicMock:
     db = MagicMock()
-    db.get = AsyncMock(return_value=user)
+    # ``session.get(Modelo, id)``: el User para ``User``; sin conexión de Google Calendar
+    # para ``GoogleCalendarLink`` (ADR-041).
+    db.get = AsyncMock(side_effect=lambda model, _pk: user if model is User else None)
     db.commit = AsyncMock()
     return db
 
@@ -257,7 +259,9 @@ async def test_export_arma_todo_el_envelope(monkeypatch: pytest.MonkeyPatch) -> 
         "tasks",
         "reminders",
         "devices",
+        "google_calendar",
     }
+    assert body["google_calendar"] is None
     assert body["profile"]["id"] == str(user_id)
     assert body["memory"]["version"] == 1
     assert body["sessions"] == [

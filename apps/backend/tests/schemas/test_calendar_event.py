@@ -76,7 +76,9 @@ class TestCalendarEventOut:
             "time_zone",
             "all_day",
             "recurrence",
+            "source",
         }
+        assert data["source"] == "ynara"
         assert "user_id" not in data
         assert "created_at" not in data
         assert "updated_at" not in data

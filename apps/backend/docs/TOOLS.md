@@ -131,7 +131,7 @@
 - **Huso**: un `start_at` sin offset toma el huso del evento (el `time_zone` que llega,
   si no el guardado) y, si el evento no tiene, el del usuario: la misma regla que
   `calendar.create_event`.
-- **Efecto**: `CalendarEventStore.update_event` (el mismo del `PATCH /v1/events/{id}`).
+- **Efecto**: `CalendarEventStore.update_event` (el mismo del `PATCH /v1/events/{id}`). Un evento importado de Google Calendar (`source = "google"`, ADR-041) es de solo lectura: devuelve `event_read_only` con un mensaje en rioplatense para la persona y no cambia nada.
   Devuelve el evento serializado y `changed` (`false` si ya estaba así).
 - **Errores**: `invalid_arguments` (id que no es UUID, nada que cambiar, valores fuera
   de cota, huso no IANA, recurrencia que quedaría sin `time_zone`); `not_found` (el
@@ -146,7 +146,7 @@
   `{ "status": "confirmation_required", "action", "target": <la fila>, "detail" }`, el
   mismo patrón que `memory.delete`. El modelo manda `confirmed=true` solo si el usuario
   ya confirmó o nombró exactamente esa fila en su mensaje.
-- **Efecto**: `CalendarEventStore.delete_event` (el del `DELETE /v1/events/{id}`).
+- **Efecto**: `CalendarEventStore.delete_event` (el del `DELETE /v1/events/{id}`). Un evento importado de Google Calendar es de solo lectura: devuelve `event_read_only` (antes de pedir confirmación) y no borra nada.
   Devuelve `{ "deleted": <evento serializado> }`, lo borrado, para que el chat lo cuente
   (no el `{ "deleted": true, "id" }` de `memory.delete`).
 - **Errores**: `invalid_arguments` (id que no es UUID); `not_found` (inexistente o ajeno).

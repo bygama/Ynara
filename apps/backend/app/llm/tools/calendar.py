@@ -43,7 +43,7 @@ from pydantic_core import PydanticCustomError
 
 from app.core.constants import APP_TIMEZONE
 from app.core.timezones import validate_iana_tz
-from app.enums import Mode
+from app.enums import EventSource, Mode
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
@@ -56,7 +56,11 @@ from app.llm.tools.base import (
     tz_context,
 )
 from app.schemas.calendar_event import EventCreate, _validate_recurrence_needs_time_zone
-from app.services.calendar import CalendarEventStore, RecurrenceNeedsTimeZoneError
+from app.services.calendar import (
+    CalendarEventStore,
+    EventReadOnlyError,
+    RecurrenceNeedsTimeZoneError,
+)
 
 if TYPE_CHECKING:
     # Import perezoso en runtime (ver ``calendar_registry``): ``registry.py`` importa
@@ -424,6 +428,20 @@ class _AgentDeleteEventArgs(BaseModel):
     confirmed: bool = False
 
 
+def _event_read_only() -> dict[str, object]:
+    # Importado de Google Calendar (ADR-041 D4): Ynara no escribe en Google. El modelo le
+    # cuenta esto a la persona, así que el mensaje va en rioplatense.
+    return tool_error(
+        "event_read_only",
+        "Ese evento viene de tu Google Calendar y en Ynara es de solo lectura: no lo puedo "
+        "mover, editar ni borrar. Si querés cambiarlo, hacelo desde Google Calendar.",
+    )
+
+
+def _is_google(event: dict[str, object]) -> bool:
+    return event.get("source") == EventSource.GOOGLE.value
+
+
 def _event_not_found() -> dict[str, object]:
     # Ajeno o inexistente: el mismo error, sin oráculo de existencia ajena.
     return tool_error("not_found", "evento no encontrado")
@@ -440,7 +458,8 @@ class AgentUpdateEventTool:
     namespace = _NAMESPACE
     description = (
         "Mueve o edita un evento del calendario (título, inicio, duración, lugar o huso). "
-        "Mandá solo lo que cambia."
+        "Mandá solo lo que cambia. Los eventos con source=google son de solo lectura: no se "
+        "pueden editar."
     )
 
     def __init__(self, store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> None:
@@ -460,6 +479,8 @@ class AgentUpdateEventTool:
         current = await self._store.get_event(validated.event_id)
         if current is None:
             return _event_not_found()
+        if _is_google(current):
+            return _event_read_only()
 
         updates: dict[str, object] = validated.model_dump(exclude={"event_id"}, exclude_none=True)
         if validated.start_at is not None:
@@ -472,6 +493,8 @@ class AgentUpdateEventTool:
             updated = await self._store.update_event(validated.event_id, updates)
         except RecurrenceNeedsTimeZoneError:
             return tool_error("invalid_arguments", "un evento que se repite necesita time_zone")
+        except EventReadOnlyError:
+            return _event_read_only()
         if updated is None:
             return _event_not_found()
         # ``changed``: ``False`` si lo pedido ya era así (no se movió nada).
@@ -490,7 +513,8 @@ class AgentDeleteEventTool:
     namespace = _NAMESPACE
     description = (
         "Borra un evento del calendario. Requiere confirmed=true solo después de que el "
-        "usuario haya confirmado, o si en su mensaje nombró exactamente ese evento."
+        "usuario haya confirmado, o si en su mensaje nombró exactamente ese evento. Los "
+        "eventos con source=google son de solo lectura: no se pueden borrar."
     )
 
     def __init__(self, store: CalendarEventStore) -> None:
@@ -509,9 +533,15 @@ class AgentDeleteEventTool:
         current = await self._store.get_event(validated.event_id)
         if current is None:
             return _event_not_found()
+        if _is_google(current):
+            return _event_read_only()
         if not validated.confirmed:
             return confirmation_required(self.name, current)
-        if not await self._store.delete_event(validated.event_id):
+        try:
+            deleted = await self._store.delete_event(validated.event_id)
+        except EventReadOnlyError:
+            return _event_read_only()
+        if not deleted:
             return _event_not_found()
         return {"deleted": current}
 

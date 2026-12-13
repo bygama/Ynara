@@ -42,7 +42,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.enums import EventStatus
+from app.enums import EventSource, EventStatus
 from app.models.calendar_event import CalendarEvent
 from app.schemas.calendar_event import CalendarEventOut, EventCreate
 
@@ -54,6 +54,14 @@ class RecurrenceNeedsTimeZoneError(ValueError):
     validar sola por ser parcial). Es un error de DOMINIO, NO HTTP: lo lanza
     ``CalendarEventStore.update_event`` y el router (``app/api/v1/events.py``) lo mapea a
     un 422 — así el store framework-free no necesita conocer ``HTTPException``.
+    """
+
+
+class EventReadOnlyError(Exception):
+    """El evento viene de Google Calendar (``source = google``) y en Ynara es de solo lectura.
+
+    Error de DOMINIO, NO HTTP (ADR-041 D4): lo lanzan ``update_event`` y ``delete_event`` y
+    el router lo mapea a 409 ``event_read_only``; las tools del agente, a un ``tool_error``.
     """
 
 
@@ -269,11 +277,14 @@ class CalendarEventStore:
         Aplica solo los campos de ``updates`` (ya filtrados con ``exclude_unset`` por el
         router). Enforcea la invariante ADR-023 sobre el estado MERGEADO: si tras el patch
         queda con ``recurrence`` no vacía sin ``time_zone``, lanza
-        ``RecurrenceNeedsTimeZoneError`` (el router → 422, sin commit). Solo ``flush``.
+        ``RecurrenceNeedsTimeZoneError`` (el router → 422, sin commit). Un evento importado de
+        Google lanza ``EventReadOnlyError`` (el router → 409). Solo ``flush``.
         """
         event = await self._get_owned(event_id)
         if event is None:
             return None
+        if event.source == EventSource.GOOGLE:
+            raise EventReadOnlyError
         for field, value in updates.items():
             setattr(event, field, value)
         if event.recurrence and not event.time_zone:
@@ -291,6 +302,8 @@ class CalendarEventStore:
         event = await self._get_owned(event_id)
         if event is None:
             return False
+        if event.source == EventSource.GOOGLE:
+            raise EventReadOnlyError
         await self._session.delete(event)
         await self._session.flush()
         return True
