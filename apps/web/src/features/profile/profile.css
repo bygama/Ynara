@@ -101,4 +101,15 @@
     justify-self: start;
     margin-top: var(--s2);
   }
+
+  /* Google Calendar (ADR-041): los botones van debajo del texto, juntos. */
+  .y-vos-calendar-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    justify-content: flex-start;
+  }
+  .y-vos-calendar-error {
+    color: var(--error, var(--ink));
+  }
 }
