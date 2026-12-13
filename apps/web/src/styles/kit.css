@@ -1,0 +1,2693 @@
+/* ============================================================
+ * Diseño nuevo: componentes compartidos y marco (plan del 12/12).
+ *
+ * Porta lo compartido de `docs/prototypes/demo/css/app.css`. Todo va con el
+ * prefijo `y-` (nada choca con Tailwind ni con la app de siempre) y lee los
+ * tokens de `html[data-ui="v2"]` (globals.css): mientras el interruptor
+ * `FEATURES.newDesign` esté apagado, ningún elemento usa estas clases.
+ *
+ * Vive en `@layer components`: una utility de Tailwind le gana, así una
+ * pantalla ajusta un componente con una clase sin pelear especificidad. El
+ * anillo de foco de la casa (globals.css, sin capa) y la cascada de menos
+ * movimiento también le ganan, que es lo que se busca.
+ *
+ * CSS DE LAS PANTALLAS (PRs 4–6, para que las tres elijan igual):
+ *   - Cada feature tiene UNA hoja propia, `src/features/<feature>/<feature>.css`
+ *     (`today/today.css`, `agenda/agenda.css`, `chat/chat.css`, `voice/voice.css`,
+ *     `memory/memory.css`, `profile/profile.css`, `onboarding/onboarding.css`),
+ *     importada desde el componente raíz de esa pantalla
+ *     (`import "../today.css"`), nunca desde `app/` ni desde `globals.css`.
+ *   - Todo adentro de `@layer components { … }` (como este archivo), así las
+ *     utilities de Tailwind siguen ganando.
+ *   - Prefijo de clases por feature: `y-hoy-`, `y-agenda-`, `y-chat-`, `y-voz-`,
+ *     `y-mem-`, `y-vos-`, `y-onb-`. Nadie redefine una clase `y-*` del kit ni un
+ *     token: si falta algo compartido, se suma acá (PR 3).
+ *   - Sin gradientes propios ni `var(--grad-…)`: las superficies de marca salen de
+ *     las clases del kit (el guard de `__tests__/gradient-guard.test.ts` lo
+ *     revisa). Sin `!important`; las media queries con los cortes de
+ *     `BREAKPOINTS` (56.25rem, 62.875rem, 82.5rem).
+ *
+ * Mapa:
+ *   1. Movimiento compartido (aparece desde abajo, escalonado, presión)
+ *   2. Base: textos, botones, campos, chips, filas, interruptor, tilde
+ *   3. Composición: columna, .y-duo, velo bajo los campos flotantes
+ *   4. Identidad: diamante con estados, superficie de marca, texturas
+ *   5. Pila, abanico, chips del rincón, segmentado
+ *   6. Hojas, modales, avisos, menú de modo, paleta
+ *   7. El marco: móvil (< 900), marco (≥ 900), columna derecha (≥ 1320)
+ * ============================================================ */
+
+@keyframes y-rise-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes y-rise-move {
+  from {
+    transform: translateY(var(--rise-y, 8px));
+  }
+}
+@keyframes y-icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+}
+@keyframes y-word-up {
+  from {
+    transform: translateY(72%);
+  }
+}
+@keyframes y-pop-in {
+  from {
+    transform: scale(0.96);
+  }
+}
+@keyframes y-sheet-in-x {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes y-sheet-out-x {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes y-sheet-in-y {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes y-sheet-out-y {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes y-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes y-modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes y-toast-in {
+  from {
+    transform: translateY(24px) scale(0.96);
+  }
+}
+@keyframes y-consume {
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes y-dia-breathe {
+  50% {
+    scale: 1.08;
+  }
+}
+@keyframes y-dia-halo {
+  50% {
+    opacity: 0.85;
+    scale: 1;
+  }
+}
+@keyframes y-dia-ponder {
+  from {
+    rotate: 45deg;
+  }
+  to {
+    rotate: 135deg;
+  }
+}
+@keyframes y-dia-beat {
+  40% {
+    scale: 1.18;
+  }
+}
+@keyframes y-ripple {
+  from {
+    opacity: 0.22;
+    transform: scale(0.2);
+  }
+  to {
+    opacity: 0;
+    transform: scale(8);
+  }
+}
+@keyframes y-glint {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@layer components {
+  /* ───────── 1. Movimiento compartido ─────────
+     .y-rise aparece desde abajo (fundido + 8 px con el resorte suave); .y-fade-in
+     solo funde. En un contenedor, .y-stagger / .y-stagger-fade escalonan a los
+     hijos de a 35 ms; del 6.º en adelante entran juntos. `--delay` corre el inicio. */
+  .y-rise {
+    animation: var(--rise);
+    animation-delay: var(--delay, 0ms);
+  }
+  .y-fade-in {
+    animation: var(--fade-in);
+    animation-delay: var(--delay, 0ms);
+  }
+  .y-stagger > * {
+    animation: var(--rise);
+    animation-delay: calc(var(--si, 0) * var(--stagger));
+  }
+  .y-stagger-fade > * {
+    animation: var(--fade-in);
+    animation-delay: calc(var(--si, 0) * var(--stagger));
+  }
+  :is(.y-stagger, .y-stagger-fade) > :nth-child(2) {
+    --si: 1;
+  }
+  :is(.y-stagger, .y-stagger-fade) > :nth-child(3) {
+    --si: 2;
+  }
+  :is(.y-stagger, .y-stagger-fade) > :nth-child(4) {
+    --si: 3;
+  }
+  :is(.y-stagger, .y-stagger-fade) > :nth-child(5) {
+    --si: 4;
+  }
+  :is(.y-stagger, .y-stagger-fade) > :nth-child(n + 6) {
+    --si: 5;
+  }
+
+  /* Un ícono que cambia en el lugar (el tilde de «copiado»): fundido y escala desde .25. */
+  .y-icon-in {
+    animation: y-icon-in var(--d-fade) cubic-bezier(0.2, 0, 0, 1) backwards;
+  }
+
+  /* Titular por palabras: cada `.y-w > span` sube detrás de una máscara.
+     `--wi` (índice de la palabra) lo pone quien arma el titular. */
+  .y-w {
+    display: inline-block;
+    overflow: hidden;
+    vertical-align: bottom;
+    padding-bottom: 0.1em;
+    margin-bottom: -0.1em;
+  }
+  .y-w > span {
+    display: inline-block;
+    animation:
+      y-word-up var(--d-gentle) var(--spring-gentle) backwards,
+      y-rise-fade var(--d-fade) var(--ease-out) backwards;
+    animation-delay: calc(min(var(--wi, 0), 8) * 28ms);
+  }
+
+  /* Presión táctil: el control baja al apoyar y vuelve con el resorte rápido.
+     Con la propiedad `scale`, así no pisa un `transform` propio. Las filas anchas
+     bajan menos (`--press-scale: .985`); `1` lo apaga. */
+  .y-press,
+  .y-btn,
+  .y-icon-btn,
+  .y-chip,
+  .y-cchip,
+  .y-send,
+  .y-ask,
+  .y-notch-btn,
+  .y-rail-nav a,
+  .y-tabbar a,
+  .y-seg button,
+  .y-opt,
+  .y-menu button,
+  .y-cmd,
+  .y-row {
+    transition:
+      scale var(--d-snappy) var(--spring-snappy),
+      background-color var(--d-fast) var(--ease-out),
+      color var(--d-fast) var(--ease-out);
+  }
+  :is(
+      .y-press,
+      .y-btn,
+      .y-icon-btn,
+      .y-chip,
+      .y-cchip,
+      .y-send,
+      .y-ask,
+      .y-notch-btn,
+      .y-rail-nav a,
+      .y-tabbar a,
+      .y-seg button,
+      .y-opt,
+      .y-menu button,
+      .y-cmd,
+      .y-row
+    ):active:not(:disabled, [aria-disabled="true"]) {
+    scale: var(--press-scale);
+  }
+  :is(.y-row, .y-opt, .y-menu button, .y-cmd, .y-rail-nav a) {
+    --press-scale: 0.985;
+  }
+
+  /* ───────── 2. Base ───────── */
+  .y-title {
+    font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--fs-title);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    color: var(--ink-deep);
+    text-wrap: balance;
+  }
+  .y-title em {
+    font-style: normal;
+    color: var(--accent-text);
+  }
+  .y-subtitle {
+    font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--fs-sub);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--ink-deep);
+    text-wrap: balance;
+  }
+  .y-muted,
+  .y-note,
+  .y-row-sub {
+    color: var(--ink-soft);
+  }
+  .y-note,
+  .y-row-sub,
+  .y-small {
+    font-size: var(--fs-small);
+  }
+  .y-tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  .y-head {
+    display: grid;
+    gap: var(--s2);
+  }
+  .y-section {
+    display: grid;
+    gap: var(--s2);
+  }
+  .y-section-title {
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+    margin-bottom: var(--s1);
+  }
+
+  .y-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    min-height: 40px;
+    padding: 0 18px;
+    border-radius: var(--r-pill);
+    font-weight: 600;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+  .y-btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .y-btn-ghost {
+    box-shadow: inset 0 0 0 1px var(--rule-strong);
+    --focus-elev: inset 0 0 0 1px var(--rule-strong);
+    color: var(--ink-deep);
+  }
+  .y-btn-quiet {
+    padding: 0 var(--s2);
+    color: var(--ink-soft);
+  }
+  .y-btn-danger {
+    color: var(--error);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 40%, transparent);
+  }
+  .y-btn-sm {
+    min-height: 32px;
+    padding: 0 12px;
+    font-size: var(--fs-small);
+  }
+  .y-btn:disabled,
+  .y-btn[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .y-link-btn {
+    position: relative;
+    min-height: 32px;
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .y-icon-btn {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    color: var(--ink-soft);
+  }
+  .y-icon-btn.is-sm {
+    width: 32px;
+    height: 32px;
+  }
+  .y-icon-btn[aria-pressed="true"] {
+    color: var(--accent-text);
+  }
+  /* Zona de toque de 44 px aunque el control se vea más chico. */
+  .y-icon-btn:not(.is-sm)::after,
+  .y-link-btn::after,
+  .y-avatar::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    translate: -50% -50%;
+  }
+
+  .y-field {
+    display: grid;
+    gap: 6px;
+  }
+  .y-field > label {
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-input,
+  .y-textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r);
+    transition: border-color var(--d-fast) var(--ease-out);
+  }
+  .y-input::placeholder,
+  .y-textarea::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+  }
+  .y-input:focus,
+  .y-textarea:focus {
+    border-color: var(--accent-text);
+  }
+  /* Error de campo: el filete en `--error` y el mensaje debajo, enlazado con
+     `aria-describedby` (`<p class="y-field-error" id=…>`). */
+  .y-input[aria-invalid="true"],
+  .y-textarea[aria-invalid="true"] {
+    border-color: var(--error);
+  }
+  .y-field-error {
+    font-size: var(--fs-small);
+    color: var(--error);
+  }
+
+  .y-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+  .y-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: var(--r-pill);
+    box-shadow: inset 0 0 0 1px var(--rule-strong);
+    --focus-elev: inset 0 0 0 1px var(--rule-strong);
+    font-size: var(--fs-small);
+    color: var(--ink-deep);
+  }
+  .y-chip[aria-pressed="true"] {
+    background: var(--ink-deep);
+    color: var(--bg);
+    box-shadow: none;
+    --focus-elev: 0 0 #0000;
+  }
+
+  /* El modo es un diamante en todos lados. `--c` cambia el color (por defecto, el del modo). */
+  .y-dot {
+    display: inline-block;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 22%;
+    rotate: 45deg;
+    background: var(--c, var(--mode-vis));
+    transition: background-color 300ms var(--ease-out);
+  }
+  .y-dot.is-hollow {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--c, var(--mode-vis));
+  }
+
+  .y-rows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .y-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+  }
+  .y-rows > :last-child {
+    border-bottom: 0;
+  }
+  .y-row-main {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .y-row-title {
+    color: var(--ink-deep);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .y-empty {
+    display: grid;
+    gap: var(--s1);
+    padding: var(--s3) 0;
+    color: var(--ink-soft);
+  }
+  .y-empty b {
+    color: var(--ink-deep);
+    font-weight: 600;
+  }
+  /* Hoy es finito: una línea de cierre. */
+  .y-fin {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+
+  .y-switch {
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 26px;
+    border-radius: var(--r-pill);
+    background: var(--ink-faint);
+    transition: background-color var(--d-fade) var(--ease-out);
+  }
+  .y-switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.2),
+      0 2px 6px rgb(0 0 0 / 0.08);
+    transition: transform var(--d-snappy) var(--spring-snappy);
+  }
+  .y-switch[aria-checked="true"] {
+    background: var(--accent);
+  }
+  .y-switch[aria-checked="true"]::after {
+    transform: translateX(18px);
+  }
+
+  /* Tilde: el trazo se dibuja y el círculo da un rebote chico. Prende con
+     `[aria-pressed="true"]` o `[aria-checked="true"]` en un ancestro, o con `.is-on`. */
+  .y-check {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ink-muted);
+    transition:
+      scale var(--d-pop) var(--spring-pop),
+      background-color var(--d-fast) var(--ease-out),
+      border-color var(--d-fast) var(--ease-out);
+  }
+  .y-check svg {
+    width: 12px;
+    height: 12px;
+    color: var(--on-accent);
+  }
+  .y-check svg path {
+    stroke-dasharray: 60;
+    stroke-dashoffset: 60;
+    transition: stroke-dashoffset 320ms var(--ease-out) 40ms;
+  }
+  :is([aria-pressed="true"], [aria-checked="true"]) > .y-check,
+  .y-check.is-on {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  :is([aria-pressed="true"], [aria-checked="true"]) > .y-check svg path,
+  .y-check.is-on svg path {
+    stroke-dashoffset: 0;
+  }
+
+  /* ───────── 3. Composición ───────── */
+  /* Una columna de lectura (560 px). `.y-col-wide`: 760 px en el marco (Chat). */
+  .y-col {
+    width: min(var(--col), 100% - 2 * var(--s3));
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s5);
+  }
+  /* Dos columnas (1,5 : 1) desde 1006 px; abajo de eso, una como .y-col.
+     <div class="y-duo"><div class="y-duo-main">…</div><div class="y-duo-side">…</div></div>
+     La secundaria va arriba a la derecha y el rincón abajo a la derecha: tenela corta. */
+  .y-duo {
+    width: min(var(--col), 100% - 2 * var(--s3));
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s5);
+    align-items: start;
+  }
+  .y-duo > .y-duo-main,
+  .y-duo > .y-duo-side {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s5);
+    align-content: start;
+  }
+  .y-duo > .y-duo-full {
+    grid-column: 1 / -1;
+  }
+  @media (min-width: 56.25rem) {
+    .y-col-wide {
+      width: min(760px, 100% - 2 * var(--s3));
+    }
+  }
+  @media (min-width: 62.875rem) {
+    .y-duo {
+      width: min(1120px, 100%);
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      column-gap: var(--s6);
+    }
+  }
+
+  /* Velo bajo los campos flotantes: una franja al pie de un contenedor posicionado.
+     Lo que pasa por debajo se desenfoca y se desvanece, sin línea dura. Alto con
+     `--floor-h`, color con `--floor-bg` (por defecto, el del panel). */
+  .y-fade-floor {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1;
+    height: var(--floor-h, 128px);
+    pointer-events: none;
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--floor-bg, var(--panel, var(--bg))) 88%, transparent) 0%,
+      color-mix(in srgb, var(--floor-bg, var(--panel, var(--bg))) 55%, transparent) 55%,
+      transparent 100%
+    );
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-mask: linear-gradient(to top, #000 45%, transparent);
+    mask: linear-gradient(to top, #000 45%, transparent);
+  }
+
+  /* ───────── 4. Identidad ───────── */
+  /* El diamante con estados (YnaraDiamond). Una sola propiedad por estado.
+     `--level` (0..1) lo escribe `setDiamondLevel` cuadro a cuadro. */
+  .y-diamond {
+    --size: 28px;
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--size);
+    height: var(--size);
+    pointer-events: none;
+  }
+  .y-diamond > i {
+    grid-area: 1 / 1;
+    display: block;
+  }
+  .y-diamond-halo {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--mode-vis) 30%, transparent),
+      transparent
+    );
+    opacity: 0.45;
+    scale: 0.8;
+    transition:
+      opacity var(--d-smooth) var(--ease-out),
+      scale var(--d-smooth) var(--spring-smooth);
+  }
+  .y-diamond-ring {
+    width: 40%;
+    height: 40%;
+    border-radius: 22%;
+    box-shadow: inset 0 0 0 1.5px var(--mode-vis);
+    rotate: 45deg;
+    opacity: 0;
+    transition: opacity var(--d-fade) var(--ease-out);
+  }
+  .y-diamond-core {
+    width: 34%;
+    height: 34%;
+    border-radius: 22%;
+    background: var(--mode-vis);
+    rotate: 45deg;
+    transition:
+      background-color 400ms var(--ease-out),
+      scale var(--d-snappy) var(--spring-snappy);
+  }
+  .y-diamond[data-state="idle"] .y-diamond-core {
+    animation: y-dia-breathe 5.2s ease-in-out infinite;
+  }
+  .y-diamond[data-state="idle"] .y-diamond-halo {
+    animation: y-dia-halo 5.2s ease-in-out infinite;
+  }
+  .y-diamond[data-state="rest"] .y-diamond-halo {
+    opacity: 0.3;
+  }
+  /* Escuchando: dos anillos que crecen con la voz, siempre dentro de la caja. */
+  .y-diamond[data-state="listening"] .y-diamond-ring {
+    opacity: calc(0.3 + var(--level) * 0.7);
+    scale: calc(1.25 + var(--level) * 0.55);
+  }
+  .y-diamond[data-state="listening"] .y-diamond-ring + .y-diamond-ring {
+    opacity: calc(var(--level) * 0.55);
+    scale: calc(1.6 + var(--level) * 0.8);
+  }
+  /* Pensando: gira de a un cuarto de vuelta, con el resorte suave. */
+  .y-diamond[data-state="thinking"] .y-diamond-core {
+    animation: y-dia-ponder 1.1s var(--spring-smooth) infinite;
+  }
+  /* Hablando: late con la palabra; sin nivel en vivo, late solo. */
+  .y-diamond[data-state="speaking"] .y-diamond-core {
+    scale: calc(1 + var(--level) * 0.35);
+  }
+  .y-diamond[data-state="speaking"] .y-diamond-halo {
+    opacity: calc(0.45 + var(--level) * 0.55);
+    scale: calc(0.85 + var(--level) * 0.4);
+  }
+  .y-diamond[data-state="speaking"]:not([data-live]) .y-diamond-core {
+    animation: y-dia-beat 0.9s ease-in-out infinite;
+  }
+  /* Con nivel en vivo no hay transición: el nivel ya llega suave cuadro a cuadro. */
+  .y-diamond[data-live] :is(.y-diamond-core, .y-diamond-halo, .y-diamond-ring) {
+    transition: background-color 400ms var(--ease-out);
+  }
+
+  /* Superficie de marca: tinte del modo en gradiente, letras blancas, ondas suaves. */
+  .y-brand-surface {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--r-brand);
+    background: var(--grad-brand);
+    color: var(--on-brand);
+  }
+  .y-brand-surface > :not(.y-waves) {
+    position: relative;
+    z-index: 1;
+  }
+  .y-brand-surface :is(h1, h2, h3, b, strong, .y-title, .y-subtitle, .y-row-title) {
+    color: var(--on-brand);
+  }
+  .y-brand-surface :is(.y-muted, .y-note, .y-row-sub, .y-small, time, small) {
+    color: var(--on-brand-soft);
+  }
+  .y-brand-surface .y-btn-primary {
+    background: #fff;
+    color: var(--tint);
+  }
+  .y-brand-surface .y-btn-ghost {
+    box-shadow: inset 0 0 0 1px var(--on-brand-rule);
+    color: var(--on-brand);
+  }
+  /* Campos sobre la marca (DESIGN.md v6 §2.8): capa blanca ≤ .10 y el placeholder
+     en blanco pleno; peor caso 4,75:1 (vida). */
+  .y-brand-surface .y-input {
+    background: rgb(255 255 255 / 0.1);
+    border-color: var(--on-brand-rule);
+    border-radius: var(--r-pill);
+    color: var(--on-brand);
+    padding-inline: 18px;
+  }
+  .y-brand-surface .y-input::placeholder {
+    color: var(--on-brand);
+  }
+  .y-brand-surface .y-input:focus {
+    border-color: #fff;
+  }
+
+  /* Noche profunda (DESIGN.md v6 §9.5): la banda de Memoria en móvil (y lo que
+     quiera esa materia). Adentro valen los colores de Noche. La esquina se
+     enciende con el tinte del modo a `--corner-tint` (35 % en Marfil, 55 % en
+     Noche: el tope si cae texto ahí; subilo solo si la esquina queda sin texto). */
+  .y-surface-noche {
+    --ink: #f3f0ea;
+    --ink-deep: #ffffff;
+    --ink-soft: rgb(243 240 234 / 0.74);
+    --accent-text: #a9b9e6;
+    background:
+      radial-gradient(
+        70% 55% at 100% 0%,
+        color-mix(in srgb, var(--tint) var(--corner-tint), transparent),
+        transparent 70%
+      ),
+      var(--grad-noche);
+    color: var(--ink);
+  }
+  html.theme-dark .y-surface-noche {
+    background:
+      radial-gradient(
+        75% 60% at 100% 0%,
+        color-mix(in srgb, var(--tint) var(--corner-tint), transparent),
+        transparent 72%
+      ),
+      radial-gradient(60% 50% at 0% 100%, rgb(129 101 163 / 0.3), transparent 70%),
+      var(--noche-profunda-2);
+  }
+  /* Relleno de marca para piezas chicas (el ícono de una tarjeta de acción, el
+     fondo de la voz): el gradiente del modo con letras blancas, sin las ondas ni
+     el radio de `.y-brand-surface`. */
+  .y-brand-fill {
+    background: var(--grad-brand);
+    color: var(--on-brand);
+  }
+
+  /* Texturas de la guía «Universo de marca» (public/textures). Capas absolutas
+     que cubren a su contenedor (que va con `position: relative`). */
+  .y-waves {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: url("/textures/territorio-claro.svg") no-repeat 100% 50% / cover;
+  }
+  html.theme-dark .y-waves.is-auto,
+  .y-waves.is-noche {
+    background-image: url("/textures/territorio-noche.svg");
+  }
+  .y-waves.is-claro {
+    background-image: url("/textures/territorio-claro.svg");
+  }
+  /* Las ondas se desvanecen en sus cuatro bordes (nada de cortes rectos). */
+  .y-waves:not(.is-luz) {
+    -webkit-mask:
+      linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent),
+      linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
+    -webkit-mask-composite: source-in;
+    mask:
+      linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent),
+      linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
+    mask-composite: intersect;
+  }
+  /* Sobre la superficie de marca: ondas blancas, muy suaves (la forma, sin el
+     color). Nunca pasan por debajo del texto (DESIGN.md v6 §2.8): ocupan la mitad
+     del lado opuesto al texto y se desvanecen hacia él. `is-end` (por defecto)
+     las pone a la derecha, con el texto a la izquierda; `is-start`, al revés. */
+  .y-waves.is-luz {
+    inset-inline-start: 50%;
+    background: rgb(255 255 255 / 0.6);
+    opacity: 0.55;
+    -webkit-mask:
+      url("/textures/territorio-noche.svg") no-repeat 100% 50% / cover,
+      linear-gradient(90deg, transparent, #000 60%);
+    -webkit-mask-composite: source-in;
+    mask:
+      url("/textures/territorio-noche.svg") no-repeat 100% 50% / cover,
+      linear-gradient(90deg, transparent, #000 60%);
+    mask-composite: intersect;
+  }
+  .y-waves.is-luz.is-start {
+    inset-inline-start: 0;
+    inset-inline-end: 50%;
+    -webkit-mask:
+      url("/textures/territorio-noche.svg") no-repeat 0% 50% / cover,
+      linear-gradient(270deg, transparent, #000 60%);
+    -webkit-mask-composite: source-in;
+    mask:
+      url("/textures/territorio-noche.svg") no-repeat 0% 50% / cover,
+      linear-gradient(270deg, transparent, #000 60%);
+    mask-composite: intersect;
+  }
+  /* Trama «Continuidad» y «Campo de nodos»: en currentColor (por defecto, el azul de texto). */
+  .y-trama,
+  .y-node-field {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    color: var(--accent-text);
+    background: currentColor;
+    opacity: 0.22;
+  }
+  .y-trama {
+    -webkit-mask: url("/textures/trama.svg") center / 100% 100% no-repeat;
+    mask: url("/textures/trama.svg") center / 100% 100% no-repeat;
+  }
+  .y-node-field {
+    -webkit-mask: url("/textures/campo-nodos.svg") center / cover no-repeat;
+    mask: url("/textures/campo-nodos.svg") center / cover no-repeat;
+    opacity: 0.35;
+  }
+  /* «Red de memoria»: módulo de 320 px; azul y violeta en Marfil, claro en Noche. */
+  .y-red {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: url("/textures/red.svg") 0 0 / var(--red-size, 320px) repeat;
+    opacity: 0.5;
+  }
+  html.theme-dark .y-red {
+    background-image: url("/textures/red-noche.svg");
+  }
+  .y-red.is-dispersa {
+    --red-size: 410px;
+  }
+  .y-red.is-densa {
+    --red-size: 186px;
+  }
+
+  /* ───────── 5. Pila, abanico, chips del rincón, segmentado ───────── */
+  /* Cartas apiladas (StackCards): hasta 3, la de adelante en superficie de marca. */
+  .y-stack {
+    --peek: 44px;
+    --peek-open: 62px;
+    --card-h: 168px;
+    position: relative;
+    height: calc(var(--card-h) + (var(--n, 3) - 1) * var(--peek-open));
+  }
+  .y-scard {
+    --press-scale: 0.985;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: calc(10 - var(--k, 0));
+    height: var(--card-h);
+    display: block;
+    overflow: hidden;
+    border-radius: 24px;
+    text-align: left;
+    color: var(--ink);
+    background: var(--soft);
+    box-shadow: var(--elev-2);
+    --focus-elev: var(--elev-2);
+    transform-origin: 50% 0;
+    transform: translateY(calc(var(--k, 0) * var(--peek) * -1)) scale(calc(1 - var(--k, 0) * 0.045));
+    /* La carta que pasa adelante sube de capa a mitad del viaje. */
+    transition:
+      transform var(--d-smooth) var(--spring-smooth),
+      color var(--d-smooth) var(--ease-out),
+      z-index 0s linear calc(var(--d-smooth) * 0.3);
+  }
+  .y-scard.is-second {
+    background: color-mix(in srgb, var(--tint) 10%, var(--soft));
+  }
+  .y-scard-brand {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--grad-brand);
+    opacity: 0;
+    transition: opacity var(--d-smooth) var(--ease-out);
+  }
+  .y-scard.is-front {
+    color: var(--on-brand);
+  }
+  .y-scard.is-front .y-scard-brand {
+    opacity: 1;
+  }
+  .y-scard-body {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    gap: 2px;
+    padding: 16px 20px;
+    transition: opacity var(--d-fade) var(--ease-out);
+  }
+  /* Atrás solo se ve la franja de arriba: una línea con el título (y la meta). */
+  .y-scard-tab {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    z-index: 1;
+    height: var(--peek);
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: 0 20px;
+    font-size: var(--fs-small);
+    white-space: nowrap;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity var(--d-fade) var(--ease-out);
+  }
+  .y-scard-tab b {
+    flex: 1 1 auto;
+    min-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 600;
+    color: var(--ink-deep);
+  }
+  .y-scard-tab span {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ink-soft);
+  }
+  .y-scard:not(.is-front) .y-scard-tab {
+    opacity: 1;
+  }
+  .y-scard:not(.is-front) .y-scard-body {
+    opacity: 0;
+  }
+  .y-scard-meta,
+  .y-scard-sub {
+    font-size: var(--fs-small);
+    color: var(--on-brand-soft);
+  }
+  .y-scard-sub {
+    margin-top: var(--s1);
+  }
+  .y-scard-title {
+    font:
+      600 var(--fs-sub) / 1.25 var(--font-display),
+      "Space Grotesk",
+      system-ui,
+      sans-serif;
+    letter-spacing: -0.02em;
+  }
+  .y-stack:focus-within {
+    --peek: var(--peek-open);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-stack:hover {
+      --peek: var(--peek-open);
+    }
+  }
+
+  /* Cartas en abanico (FanCards): hasta 4 y un botón circular. El contenedor
+     decide la forma por su alto (container query): lista con poco alto,
+     abanico clásico y escalón con mucho. */
+  .y-fan-host {
+    container: fanslot / size;
+    min-height: 214px;
+    height: 100%;
+  }
+  .y-fan {
+    position: relative;
+    isolation: isolate;
+    height: 100%;
+    min-height: 214px;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: var(--s3) var(--s3) 0 20px;
+    border-radius: var(--panel-r);
+    background: var(--panel-2);
+    box-shadow: var(--glass-light), var(--elev-1);
+  }
+  .y-fan-head {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+  }
+  .y-fan-title,
+  .y-cc-title {
+    font:
+      600 var(--fs-body) / 1.3 var(--font-display),
+      "Space Grotesk",
+      system-ui,
+      sans-serif;
+    letter-spacing: -0.01em;
+    color: var(--ink-deep);
+  }
+  .y-fan-act {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    color: var(--ink-deep);
+    box-shadow: inset 0 0 0 1px var(--rule-strong);
+    --focus-elev: inset 0 0 0 1px var(--rule-strong);
+    transition: background-color var(--d-fast) var(--ease-out);
+  }
+  .y-fan-cards {
+    position: relative;
+    min-height: 0;
+  }
+  .y-fcard {
+    position: absolute;
+    right: var(--s3);
+    bottom: var(--s3);
+    width: 178px;
+    height: 156px;
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    padding: 14px 16px;
+    border-radius: 20px;
+    text-align: left;
+    color: var(--ink-deep);
+    background: var(--soft);
+    box-shadow: var(--elev-2);
+    --focus-elev: var(--elev-2);
+    /* Orden natural del DOM (la primera adelante): el apilado va por z-index. */
+    z-index: calc(10 - var(--k, 0));
+    transform-origin: 100% 100%;
+    rotate: calc(var(--k, 0) * -12deg);
+    translate: calc(var(--k, 0) * -10px) 0;
+    transition:
+      rotate var(--d-smooth) var(--spring-smooth),
+      translate var(--d-smooth) var(--spring-smooth);
+  }
+  /* Las de atrás llevan el tinte del modo y se leen como capas. */
+  .y-fcard.is-back {
+    background: linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--tint) calc(18% + var(--k, 1) * 14%), var(--soft)),
+      color-mix(in srgb, var(--tint) calc(8% + var(--k, 1) * 12%), var(--soft))
+    );
+  }
+  .y-fcard.is-back > * {
+    opacity: 0;
+    transition: opacity var(--d-fade) var(--ease-out);
+  }
+  .y-fcard:focus-visible > * {
+    opacity: 1;
+  }
+  .y-fcard-title {
+    font-weight: 600;
+    font-size: var(--fs-small);
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .y-fcard-sub {
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-fan:focus-within .y-fcard {
+    rotate: calc(var(--k, 0) * -17deg);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-fan:hover .y-fcard {
+      rotate: calc(var(--k, 0) * -17deg);
+    }
+    .y-fcard:hover {
+      translate: calc(var(--k, 0) * -10px) -8px;
+    }
+    .y-fan-act:hover {
+      background: var(--soft);
+    }
+  }
+  @container fanslot (min-height: 300px) {
+    .y-fcard {
+      width: min(210px, 68%);
+      height: min(200px, calc(100cqh - 110px));
+      bottom: var(--s4);
+    }
+    .y-fcard-title {
+      font-size: var(--fs-body);
+    }
+  }
+  /* Con mucho alto: escalonadas hacia arriba, cada una muestra su título. */
+  @container fanslot (min-height: 380px) {
+    .y-fcard {
+      left: var(--s3);
+      right: var(--s3);
+      bottom: max(var(--s3), (100% - 150px - (var(--n, 3) - 1) * 58px) / 2);
+      width: auto;
+      height: 150px;
+      rotate: calc(var(--k, 0) * -2deg);
+      translate: 0 calc(var(--k, 0) * -58px);
+      transform-origin: 50% 100%;
+    }
+    .y-fcard.is-back {
+      background: color-mix(in srgb, var(--tint) calc(var(--k, 1) * 9%), var(--soft));
+    }
+    .y-fcard > *,
+    .y-fcard.is-back > * {
+      opacity: 1;
+    }
+    .y-fcard-title {
+      -webkit-line-clamp: 2;
+    }
+    /* Sobre el tinte al 18–27 % el secundario no llega a 4,5:1 (§2.8): va en tinta. */
+    .y-fcard-sub {
+      color: var(--ink);
+    }
+    .y-fan:is(:hover, :focus-within) .y-fcard {
+      rotate: calc(var(--k, 0) * -2deg);
+      translate: 0 calc(var(--k, 0) * -62px);
+    }
+  }
+  /* Poco alto: lista legible, la de adelante primero. */
+  @container fanslot (max-height: 299px) {
+    .y-fan {
+      padding-bottom: var(--s3);
+    }
+    .y-fan-cards {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: var(--s1);
+      overflow: hidden auto;
+      margin-top: var(--s2);
+    }
+    .y-fcard,
+    .y-fcard.is-back {
+      position: static;
+      display: block;
+      flex: none;
+      width: auto;
+      height: auto;
+      min-width: 0;
+      min-height: 44px;
+      overflow: hidden;
+      rotate: none;
+      translate: none;
+      padding: 10px 12px;
+      border-radius: 12px;
+      box-shadow: none;
+      --focus-elev: 0 0 #0000;
+      background: var(--soft);
+    }
+    .y-fcard > *,
+    .y-fcard.is-back > * {
+      opacity: 1;
+    }
+    .y-fcard-title,
+    .y-fcard-sub {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* Chips del rincón (CornerChips), con paginado si no entran. */
+  .y-cc {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .y-cc-view {
+    overflow: hidden;
+    margin-inline: -4px;
+    max-height: calc(3 * 34px + 2 * var(--s2) + 8px);
+  }
+  .y-cc-track {
+    display: flex;
+    transform: translateX(calc(var(--page, 0) * -100%));
+    transition: transform var(--d-smooth) var(--spring-smooth);
+  }
+  .y-cc-page {
+    flex: 0 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    gap: var(--s2);
+    padding: 4px;
+  }
+  .y-cchip {
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: var(--r-pill);
+    font-size: var(--fs-small);
+    color: var(--ink-deep);
+    box-shadow: inset 0 0 0 1px var(--rule-strong);
+    --focus-elev: inset 0 0 0 1px var(--rule-strong);
+  }
+  .y-cchip.is-primary,
+  .y-cchip[aria-pressed="true"] {
+    background: var(--grad-brand);
+    color: var(--on-brand);
+    box-shadow: none;
+    --focus-elev: 0 0 #0000;
+  }
+  .y-cc-pager {
+    display: flex;
+    gap: 2px;
+    margin-left: -4px;
+  }
+  .y-cc-pager button {
+    position: relative;
+    width: 28px;
+    height: 24px;
+  }
+  .y-cc-pager button::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: 11px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ink-faint);
+    transition: background-color var(--d-fast) var(--ease-out);
+  }
+  .y-cc-pager button[aria-current="true"]::after {
+    background: var(--ink-deep);
+  }
+  /* El segmento se ve de 28 × 24; la zona de toque llega a 44 px de alto. */
+  .y-cc-pager button::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    translate: 0 -50%;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-cchip:not(.is-primary):not([aria-pressed="true"]):hover {
+      background: var(--soft);
+    }
+  }
+
+  /* Segmentado: el marcador se desliza a la opción elegida (`--i`, `--n`). */
+  .y-seg {
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    padding: 3px;
+    border-radius: var(--r-pill);
+    background: var(--soft);
+  }
+  .y-seg-ind {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc((100% - 6px) / var(--n, 2));
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(36 44 63 / 0.12);
+    transform: translateX(calc(var(--i, 0) * 100%));
+    transition: transform var(--d-smooth) var(--spring-smooth);
+    pointer-events: none;
+  }
+  .y-seg button {
+    position: relative;
+    z-index: 1;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--r-pill);
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .y-seg button[aria-checked="true"] {
+    color: var(--ink-deep);
+  }
+  /* Zona de toque de 44 px aunque la opción mida 32. */
+  .y-seg button::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: max(100%, 44px);
+    translate: 0 -50%;
+  }
+
+  /* ───────── 6. Hojas, modales, avisos, menú, paleta ───────── */
+  .y-dialog {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--ink);
+    max-width: none;
+    max-height: none;
+    overscroll-behavior: contain;
+  }
+  .y-dialog::backdrop {
+    background: var(--overlay);
+    animation: y-rise-fade var(--d-fade) var(--ease-out) both;
+  }
+  .y-dialog.is-leaving {
+    pointer-events: none;
+  }
+  .y-dialog.is-leaving::backdrop {
+    animation: y-fade-out calc(var(--d-smooth) * 0.6) var(--ease-out) forwards;
+  }
+
+  /* Hoja: en escritorio entra por la derecha; en angosto sube y se arrastra. */
+  .y-sheet {
+    margin: 0 0 0 auto;
+    width: min(440px, 100%);
+    height: 100dvh;
+  }
+  .y-sheet::backdrop {
+    opacity: calc(1 - var(--drag, 0) * 0.9);
+  }
+  .y-sheet-in {
+    position: relative;
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    background: var(--bg);
+    box-shadow: var(--elev-3);
+    animation: y-sheet-in-x var(--d-smooth) var(--spring-smooth) both;
+    transition: translate var(--d-smooth) var(--spring-smooth);
+  }
+  .y-sheet-in.is-dragging {
+    transition: none;
+  }
+  .y-sheet.is-leaving .y-sheet-in {
+    animation: y-sheet-out-x calc(var(--d-smooth) * 0.6) var(--ease-out) forwards;
+  }
+  .y-sheet-grip {
+    display: none;
+  }
+  .y-sheet-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s3);
+    padding: var(--s4) var(--s4) var(--s2);
+  }
+  .y-sheet-head > div {
+    display: grid;
+    gap: var(--s1);
+  }
+  .y-sheet-body {
+    padding: var(--s3) var(--s4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    gap: var(--s4);
+    align-content: start;
+  }
+  .y-sheet-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--s2);
+    padding: var(--s3) var(--s4) var(--s4);
+  }
+  @media (max-width: 40rem) {
+    .y-sheet {
+      inset: auto 0 0 0;
+      margin: 0;
+      width: 100%;
+      height: auto;
+      max-height: 92dvh;
+    }
+    .y-sheet-in {
+      height: auto;
+      max-height: 92dvh;
+      border-radius: 20px 20px 0 0;
+      animation-name: y-sheet-in-y;
+    }
+    .y-sheet.is-leaving .y-sheet-in {
+      animation-name: y-sheet-out-y;
+    }
+    .y-sheet-grip {
+      display: block;
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      width: 36px;
+      height: 5px;
+      margin-left: -18px;
+      border-radius: 3px;
+      background: var(--ink-faint);
+    }
+    .y-sheet-head {
+      touch-action: none;
+      cursor: grab;
+    }
+  }
+
+  /* Modal centrado (confirmar). */
+  .y-modal {
+    margin: auto;
+    width: min(400px, 100% - 32px);
+  }
+  .y-modal .y-sheet-in {
+    height: auto;
+    border-radius: 20px;
+    animation:
+      y-pop-in var(--d-snappy) var(--spring-snappy) both,
+      y-rise-fade var(--d-fade) var(--ease-out) both;
+  }
+  .y-modal .y-sheet-body {
+    gap: var(--s2);
+    padding-top: 22px;
+  }
+  .y-modal.is-leaving .y-sheet-in {
+    animation: y-modal-out var(--d-exit) var(--ease-out) forwards;
+  }
+
+  /* Avisos apilados (ToastStack): el más nuevo adelante, hasta 3 a la vista. */
+  .y-toasts {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--bar-h) + var(--bar-gap) + var(--s3));
+    z-index: 60;
+    display: grid;
+    justify-items: center;
+    pointer-events: none;
+  }
+  /* Adentro de una hoja abierta (la capa superior): abajo de todo. */
+  dialog .y-toasts {
+    bottom: calc(var(--s4) + env(safe-area-inset-bottom));
+  }
+  .y-toast {
+    grid-area: 1 / 1;
+    position: relative;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    max-width: calc(100vw - 2 * var(--s3));
+    min-height: 44px;
+    padding: 0 18px;
+    background: var(--ink-deep);
+    color: var(--bg);
+    border-radius: var(--r-pill);
+    box-shadow: var(--elev-3);
+    font-size: var(--fs-small);
+    transform-origin: 50% 100%;
+    translate: 0 calc(var(--k, 0) * -10px);
+    scale: calc(1 - var(--k, 0) * 0.05);
+    opacity: calc(1 - var(--k, 0) * 0.3);
+    animation:
+      y-toast-in var(--d-snappy) var(--spring-snappy) backwards,
+      y-rise-fade var(--d-fade) var(--ease-out) backwards;
+    transition:
+      translate var(--d-smooth) var(--spring-smooth),
+      scale var(--d-smooth) var(--spring-smooth),
+      opacity var(--d-fade) var(--ease-out),
+      transform var(--d-exit) var(--ease-out);
+  }
+  .y-toast.is-out {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  .y-toast.is-error {
+    background: var(--error);
+  }
+  .y-toast > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .y-toast > button {
+    min-height: 44px;
+    font-weight: 600;
+    flex: none;
+  }
+  /* Los de atrás se ven como capas: sin texto que asome. */
+  .y-toast > :is(span, button) {
+    transition: opacity var(--d-fade) var(--ease-out);
+  }
+  .y-toast[inert] > :is(span, button) {
+    opacity: 0;
+  }
+  /* El filete de tiempo para deshacer se consume (y se pausa con el puntero). */
+  .y-toast-life {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    bottom: 5px;
+    height: 1.5px;
+    border-radius: 1px;
+    background: currentColor;
+    opacity: 0.35;
+    transform-origin: 0 50%;
+    animation: y-consume var(--life, 6000ms) linear forwards;
+  }
+  .y-toast.is-held .y-toast-life {
+    animation-play-state: paused;
+  }
+
+  /* Opciones de una lista elegible (modo, tema…). */
+  .y-opts {
+    display: grid;
+  }
+  .y-opt {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+  }
+  .y-opts > :last-child {
+    border-bottom: 0;
+  }
+  .y-opt > span:nth-child(2) {
+    flex: 1;
+    display: grid;
+  }
+  .y-opt b {
+    font-weight: 600;
+    color: var(--ink-deep);
+  }
+  .y-opt > span:nth-child(2) span {
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+
+  /* Menú que nace de un botón (selector de modo en escritorio). */
+  .y-menu {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + var(--s2));
+    z-index: 30;
+    width: 300px;
+    padding: 6px;
+    display: grid;
+    gap: 2px;
+    background: var(--surface);
+    border-radius: 16px;
+    box-shadow: var(--elev-3);
+    transform-origin: 24px 100%;
+    animation:
+      y-pop-in var(--d-snappy) var(--spring-snappy) both,
+      y-rise-fade var(--d-fade) var(--ease-out) both;
+  }
+  .y-menu button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 10px;
+    text-align: left;
+  }
+  .y-menu button > span:last-child {
+    display: grid;
+  }
+  .y-menu b {
+    font-weight: 600;
+    color: var(--ink-deep);
+  }
+  .y-menu button > span:last-child span {
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-menu button[aria-checked="true"] {
+    background: var(--soft);
+  }
+
+  /* Paleta ⌘K: no se anima (DESIGN.md §6.2, lo que se usa decenas de veces). */
+  .y-palette {
+    margin: 14vh auto auto;
+    width: min(var(--col), 100% - 32px);
+  }
+  .y-palette::backdrop {
+    animation: none;
+  }
+  .y-palette-in {
+    overflow: hidden;
+    background: var(--surface);
+    border-radius: var(--panel-r);
+    box-shadow: var(--glass-light), var(--elev-3);
+  }
+  /* El filete de marca arriba. */
+  .y-palette-in::before {
+    content: "";
+    display: block;
+    height: 3px;
+    background: var(--grad-brand);
+  }
+  .y-palette-input {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 var(--s3);
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink-soft);
+  }
+  .y-palette-input:focus-within {
+    box-shadow: inset 0 -2px 0 var(--accent-text);
+  }
+  .y-palette-input input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--ink-deep);
+  }
+  .y-palette-input input::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+  }
+  .y-kbd {
+    font:
+      400 var(--fs-small) var(--font-body),
+      "DM Sans",
+      system-ui,
+      sans-serif;
+    color: var(--ink-soft);
+    padding: 2px 6px;
+    border: 1px solid var(--rule-strong);
+    border-radius: 6px;
+  }
+  .y-palette-list {
+    max-height: min(52vh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--s2);
+  }
+  .y-palette-group {
+    padding: var(--s2) 12px var(--s1);
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-palette-status {
+    padding: var(--s3) 12px;
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-cmd {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 8px;
+    color: var(--ink);
+    text-align: left;
+  }
+  .y-cmd > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .y-cmd small {
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  .y-cmd svg {
+    color: var(--ink-soft);
+  }
+  .y-cmd[aria-selected="true"] {
+    background: var(--soft);
+    color: var(--ink-deep);
+  }
+  @media (max-width: 40rem) {
+    .y-palette-input .y-kbd {
+      display: none;
+    }
+  }
+
+  /* Onda del color del modo nuevo, saliendo de donde se eligió. */
+  .y-ripple {
+    position: fixed;
+    z-index: 90;
+    width: 40px;
+    height: 40px;
+    margin: -20px;
+    border-radius: 50%;
+    background: var(--mode-vis);
+    pointer-events: none;
+    animation: y-ripple 480ms var(--ease-out) both;
+  }
+  /* Destello de cierre: sobrio, en el color del modo. */
+  .y-glint {
+    position: fixed;
+    z-index: 90;
+    width: 180px;
+    height: 180px;
+    margin: -90px;
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--mode-vis) 36%, transparent),
+      transparent
+    );
+    pointer-events: none;
+    animation: y-glint 900ms var(--ease-out) forwards;
+  }
+
+  /* ───────── Bienvenida: el póster del territorio ─────────
+     <div class="y-poster [has-opts]"><Waves className="y-poster-waves" />
+       <div class="y-poster-brand">…</div><div class="y-poster-card">…</div></div>
+     Las ondas quedan del lado opuesto a la tarjeta y se desvanecen hacia ella
+     (ninguna onda bajo texto): arriba en el celular, a la derecha desde 900 px.
+     En Noche el fondo es Noche profunda. */
+  .y-poster {
+    position: relative;
+    isolation: isolate;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+    padding: var(--s5) clamp(var(--s4), 8vw, 128px) clamp(var(--s5), 9vh, 96px);
+    background: var(--bg);
+  }
+  html.theme-dark .y-poster {
+    background: var(--grad-noche);
+  }
+  .y-waves.y-poster-waves {
+    position: fixed;
+    z-index: -1;
+    background-size: max(1200px, 120vw) auto;
+    background-position: 72% -160px;
+    -webkit-mask: linear-gradient(180deg, #000 25%, transparent 55%);
+    mask: linear-gradient(180deg, #000 25%, transparent 55%);
+  }
+  .y-poster.has-opts .y-poster-waves {
+    opacity: 0.35;
+  }
+  .y-poster-brand {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font:
+      600 1.25rem var(--font-display),
+      "Space Grotesk",
+      system-ui,
+      sans-serif;
+    letter-spacing: -0.02em;
+    color: var(--ink-deep);
+  }
+  .y-poster-card {
+    margin-top: auto;
+    width: min(480px, 100%);
+    display: grid;
+    gap: var(--s4);
+    justify-items: start;
+  }
+  .y-poster-card .y-title {
+    font-size: clamp(2.5rem, 1.8rem + 3vw, 4rem);
+    line-height: 1.02;
+  }
+  @media (min-width: 56.25rem) {
+    .y-waves.y-poster-waves {
+      background-size: min(1500px, 95vw) auto;
+      background-position: 100% 40%;
+      -webkit-mask: linear-gradient(270deg, #000 30%, transparent 62%);
+      mask: linear-gradient(270deg, #000 30%, transparent 62%);
+    }
+  }
+
+  /* ───────── 7. El marco ─────────
+     Móvil (< 900 px): cabecera de vidrio arriba, el panel (scrollea el `<main>`)
+     y la barra inferior flotante con el diamante al centro.
+     Marco (≥ 900 px): riel, panel con la muesca, el campo global y el rincón.
+     Columna derecha (≥ 1320 px): búsqueda, pila y abanico. */
+  /* La raíz del kit fuera del marco (onboarding, con `KitRoot`): el lienzo, la
+     tipografía y el grano del diseño nuevo, sin riel ni barra. */
+  .y-kit-root {
+    position: relative;
+    isolation: isolate;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+    font-size: var(--fs-body);
+    line-height: 1.5;
+    --color-bg-canvas: var(--bg);
+  }
+  .y-app {
+    /* Puente con los tokens de la app: las pantallas de siempre, dentro del marco,
+       toman el panel del diseño nuevo. Solo adentro del marco (el onboarding y
+       /test-ds no cambian de lienzo). */
+    --color-bg-panel: var(--panel);
+    --color-bg-canvas: var(--panel);
+    position: relative;
+    isolation: isolate;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+    font-size: var(--fs-body);
+    line-height: 1.5;
+  }
+  /* Grano muy leve sobre el lienzo (estático, detrás del contenido). */
+  .y-app::before,
+  .y-kit-root::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: var(--grain-a);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .14 0 0 0 0 .17 0 0 0 0 .25 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  }
+  html.theme-dark .y-app::before,
+  html.theme-dark .y-kit-root::before {
+    filter: invert(1);
+  }
+  .y-skip {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 100;
+    padding: 8px 16px;
+    background: var(--accent);
+    color: var(--on-accent);
+    border-radius: var(--r-pill);
+    transform: translateY(-200%);
+  }
+  .y-skip:focus-visible {
+    transform: none;
+  }
+
+  .y-frame {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .y-rail,
+  .y-notch,
+  .y-corner,
+  .y-side,
+  .y-dock {
+    display: none;
+  }
+
+  /* Cabecera móvil, de vidrio. */
+  .y-top {
+    position: relative;
+    z-index: 20;
+    flex: none;
+    height: var(--top-h);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    padding: 0 var(--s3);
+    padding-top: env(safe-area-inset-top);
+    box-sizing: content-box;
+    background: var(--glass-top);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+  .y-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 44px;
+    font:
+      600 1rem var(--font-display),
+      "Space Grotesk",
+      system-ui,
+      sans-serif;
+    letter-spacing: -0.02em;
+    color: var(--ink-deep);
+  }
+  .y-top-end {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .y-avatar {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--soft);
+    color: var(--ink-deep);
+    font:
+      600 0.875rem var(--font-display),
+      "Space Grotesk",
+      system-ui,
+      sans-serif;
+  }
+  .y-avatar[aria-current="page"] {
+    background: var(--ink-deep);
+    color: var(--bg);
+  }
+
+  /* El panel y su `<main>`: el contenido de la sección scrollea adentro. */
+  .y-panel {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: var(--panel);
+  }
+  .y-main {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ink-faint) transparent;
+    /* El contenido termina entero arriba de la barra y de su velo. */
+    padding-bottom: calc(var(--bar-h) + var(--bar-gap) + var(--s5));
+  }
+  /* Chat trae su compositor y su propio velo: apenas el aire de la barra. */
+  .y-panel[data-route="chat"] > .y-main {
+    padding-bottom: calc(var(--bar-h) + var(--bar-gap) + var(--s2));
+  }
+  .y-panel[data-route="chat"] > .y-panel-floor {
+    display: none;
+  }
+  .y-main:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent-text);
+  }
+  /* Velo al pie: lo que scrollea se desvanece al pasar por debajo de la barra. */
+  .y-panel-floor {
+    position: fixed;
+    z-index: 19;
+    --floor-bg: var(--bg);
+    --floor-h: calc(var(--bar-h) + var(--bar-gap) + var(--s5));
+  }
+
+  /* Barra inferior de vidrio: Hoy, Chat, ◆, Agenda, Memoria. */
+  .y-bar {
+    position: fixed;
+    left: var(--s3);
+    right: var(--s3);
+    bottom: var(--bar-gap);
+    z-index: 20;
+    height: var(--bar-h);
+    border-radius: 22px;
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-light), var(--elev-2);
+  }
+  .y-tabbar {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: stretch;
+    padding: 0 var(--s1);
+  }
+  .y-tabbar a {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    color: var(--ink-soft);
+    font-size: var(--fs-tab);
+  }
+  .y-tabbar a[aria-current="page"] {
+    color: var(--ink-deep);
+  }
+  .y-tabbar a[aria-current="page"] svg {
+    color: var(--accent-text);
+    fill: color-mix(in srgb, var(--accent-text) 20%, transparent);
+  }
+  /* El marcador: una pastilla que se desliza de columna en columna (`--tab`). */
+  .y-tab-ind {
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: var(--s1);
+    width: calc((100% - 2 * var(--s1)) / 5);
+    pointer-events: none;
+    transform: translateX(calc(var(--tab, 0) * 100%));
+    transition:
+      transform var(--d-smooth) var(--spring-smooth),
+      opacity var(--d-fade) var(--ease-out);
+  }
+  .y-tab-ind::before {
+    content: "";
+    position: absolute;
+    inset: 0 4px;
+    border-radius: 16px;
+    background: var(--press-tint);
+  }
+  .y-tabbar.is-off .y-tab-ind {
+    opacity: 0;
+  }
+  .y-tabbar.is-jump .y-tab-ind,
+  .y-tabbar:not(.is-ready) .y-tab-ind {
+    transition: opacity var(--d-fade) var(--ease-out);
+  }
+  /* El diamante del centro: respira; al tocarlo abre la voz. */
+  .y-ask {
+    position: relative;
+    justify-self: center;
+    align-self: center;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+  }
+  .y-ask::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--soft);
+  }
+
+  /* Teléfono en horizontal: cabecera y barra más bajas. */
+  @media (max-width: 56.2488rem) and (max-height: 480px) {
+    .y-app {
+      --top-h: 44px;
+      --bar-h: 52px;
+      --bar-gap: 6px;
+    }
+    .y-tabbar a span {
+      display: none;
+    }
+  }
+
+  /* El campo global (Decile algo a Ynara…): solo en el marco. */
+  .y-dock {
+    align-items: center;
+    gap: var(--s1);
+    height: var(--dock-h);
+    padding: 0 6px 0 8px;
+    background: var(--panel-2);
+    border-radius: var(--r-pill);
+    box-shadow: var(--elev-2);
+    --focus-elev: var(--elev-2);
+    transition: transform var(--d-smooth) var(--spring-smooth);
+  }
+  .y-dock:focus-within {
+    box-shadow: var(--elev-focus);
+    transform: translateY(-3px);
+  }
+  .y-dock input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    background: none;
+    border: 0;
+    padding: 0 4px;
+    color: var(--ink);
+  }
+  .y-dock input::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+  }
+  .y-send {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .y-dock .y-send {
+    opacity: 0;
+    transform: scale(0.25);
+    visibility: hidden;
+    transition:
+      opacity var(--d-fade) var(--ease-out),
+      transform var(--d-fade) var(--ease-out),
+      background-color var(--d-fast) var(--ease-out),
+      visibility 0s linear var(--d-fade);
+  }
+  .y-dock.has-text .y-send {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+    transition:
+      opacity var(--d-fade) var(--ease-out),
+      transform var(--d-fade) var(--ease-out),
+      background-color var(--d-fast) var(--ease-out),
+      visibility 0s;
+  }
+
+  /* Selector de modo pegado al campo. */
+  .y-mode-pick-wrap {
+    position: relative;
+    flex: none;
+  }
+  .y-mode-pick {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    height: 36px;
+    padding: 0 8px 0 10px;
+    border-radius: var(--r-pill);
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  .y-mode-pick svg {
+    transition: transform var(--d-fade) var(--ease-out);
+  }
+  .y-mode-pick[aria-expanded="true"] {
+    background: var(--soft);
+    color: var(--ink-deep);
+  }
+  .y-mode-pick[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  /* Zona de toque de 44 px sin pisar el campo. */
+  .y-mode-pick::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    translate: 0 -50%;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .y-btn-primary:hover,
+    .y-send:hover {
+      background: var(--accent-hover);
+    }
+    .y-btn-ghost:hover,
+    .y-icon-btn:hover,
+    .y-chip:not([aria-pressed="true"]):hover,
+    .y-mode-pick:hover,
+    .y-menu button:hover,
+    .y-ask:hover::before {
+      background: var(--soft);
+    }
+    .y-btn-quiet:hover,
+    .y-link-btn:hover,
+    .y-tabbar a:hover,
+    .y-seg button:hover {
+      color: var(--ink-deep);
+    }
+    a.y-row:hover .y-row-title,
+    button.y-row:hover .y-row-title {
+      color: var(--accent-text);
+    }
+  }
+
+  /* Zonas de toque de 44 px en táctil y hasta 899 px. */
+  @media (max-width: 56.2488rem), (pointer: coarse) {
+    .y-link-btn,
+    .y-seg button,
+    .y-chip,
+    .y-cchip {
+      min-height: 44px;
+    }
+    .y-icon-btn:not(.is-sm),
+    .y-send {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  @media (min-width: 56.25rem) {
+    .y-app {
+      background: var(--frame-out);
+    }
+    /* Afuera del dispositivo: el territorio, muy tenue, sobre el grano. */
+    .y-app::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background: url("/textures/territorio-claro.svg") no-repeat 100% 100% / min(1300px, 90vw) auto;
+      opacity: 0.45;
+    }
+    html.theme-dark .y-app::after {
+      background-image: url("/textures/territorio-noche.svg");
+      opacity: 0.5;
+    }
+    .y-top,
+    .y-bar {
+      display: none;
+    }
+
+    .y-frame {
+      position: fixed;
+      inset: 16px;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: var(--rail-w) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: var(--gap);
+      height: auto;
+      padding: var(--gap);
+      border-radius: var(--frame-r);
+      background: var(--canal);
+      box-shadow:
+        inset 0 0.5px 0 rgb(255 255 255 / 0.8),
+        0 0 0 0.5px rgb(36 44 63 / 0.14),
+        0 2px 6px -2px rgb(36 44 63 / 0.12),
+        0 40px 90px -24px rgb(36 44 63 / 0.35);
+    }
+    html.theme-dark .y-frame {
+      box-shadow:
+        inset 0 0.5px 0 rgb(255 255 255 / 0.12),
+        0 0 0 0.5px rgb(255 255 255 / 0.08),
+        0 40px 90px -24px rgb(0 0 0 / 0.65);
+    }
+
+    /* Riel: la insignia con gradiente, la píldora de íconos y el avatar al pie. */
+    .y-rail {
+      min-height: 0;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      gap: var(--gap);
+    }
+    .y-badge {
+      display: grid;
+      place-items: center;
+      width: var(--rail-w);
+      height: var(--rail-w);
+      border-radius: 50%;
+      background: var(--grad-isotipo);
+      box-shadow:
+        inset 0 0.5px 0 rgb(255 255 255 / 0.4),
+        var(--elev-2);
+      --focus-elev: var(--elev-2);
+    }
+    .y-rail-nav {
+      position: relative;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 14px 0;
+      border-radius: 36px;
+      background: var(--panel-2);
+      box-shadow: var(--glass-light), var(--elev-1);
+    }
+    .y-rail-nav a,
+    .y-rail-find {
+      position: relative;
+      z-index: 1;
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      color: var(--ink-soft);
+    }
+    .y-rail-nav a[aria-current="page"] {
+      color: var(--on-brand);
+    }
+    /* El marcador: un círculo de marca que se desliza al ícono activo (`--y`). */
+    .y-rail-ind {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      width: 44px;
+      height: 44px;
+      margin-left: -22px;
+      border-radius: 50%;
+      background: var(--grad-brand);
+      box-shadow: var(--elev-1);
+      opacity: var(--o, 0);
+      transform: translateY(var(--y, 0px));
+    }
+    .y-rail-nav.is-ready .y-rail-ind {
+      transition:
+        transform var(--d-smooth) var(--spring-smooth),
+        opacity var(--d-fade) var(--ease-out);
+    }
+    .y-rail-nav.is-jump .y-rail-ind {
+      transition: opacity var(--d-fade) var(--ease-out);
+    }
+    .y-rail-me {
+      grid-row: 4;
+      justify-self: center;
+      width: 52px;
+      height: 52px;
+      font-size: 1.0625rem;
+      background: var(--panel-2);
+      color: var(--ink-deep);
+      box-shadow: var(--glass-light), var(--elev-1);
+      --focus-elev: var(--elev-1);
+    }
+    .y-rail-me[aria-current="page"] {
+      background: var(--grad-brand);
+      color: var(--on-brand);
+    }
+
+    /* El panel principal. */
+    .y-panel {
+      min-width: 0;
+      overflow: hidden;
+      border-radius: var(--panel-r);
+      box-shadow: var(--glass-light), var(--elev-2);
+    }
+    .y-main {
+      --pb: calc(var(--dock-h) + 2 * var(--s4) + var(--s5));
+      /* La muesca (mordisco de 32 px de radio, 20 px adentro del borde) nunca pisa
+         el contenido. */
+      padding: var(--s6) var(--s4) var(--pb) calc(20px + 32px + var(--s2));
+    }
+    /* Con rincón, la columna se corre a la izquierda y nunca pasa por debajo de él;
+       con `.y-duo` la secundaria ya no pasa por el rincón. */
+    .y-panel.has-corner > .y-main {
+      --pb: calc(var(--corner-h) + var(--gap) + var(--s5));
+      padding-right: calc(var(--corner-w) + var(--gap) + var(--s3));
+    }
+    .y-panel.has-corner > .y-main:has(.y-duo) {
+      padding-right: var(--s5);
+    }
+    /* Chat: el contenido llena el panel (trae su propio compositor). */
+    .y-panel[data-route="chat"] > .y-main {
+      padding: 0 0 0 calc(20px + 32px + var(--s2));
+    }
+    /* Memoria en escritorio: el panel entero en Noche profundo. La pantalla pone
+       `.y-panel-noche` en su raíz y el panel (y su velo) la siguen. */
+    .y-panel:has(.y-panel-noche) {
+      background:
+        radial-gradient(
+          60% 50% at 100% 0%,
+          color-mix(in srgb, var(--tint) var(--corner-tint), transparent),
+          transparent 70%
+        ),
+        var(--grad-noche);
+    }
+    html.theme-dark .y-panel:has(.y-panel-noche) {
+      background:
+        radial-gradient(
+          60% 50% at 100% 0%,
+          color-mix(in srgb, var(--tint) var(--corner-tint), transparent),
+          transparent 70%
+        ),
+        radial-gradient(60% 50% at 0% 100%, rgb(129 101 163 / 0.28), transparent 70%),
+        var(--noche-profunda-2);
+    }
+    .y-panel:has(.y-panel-noche) > .y-panel-floor {
+      --floor-bg: var(--noche-profunda);
+    }
+    html.theme-dark .y-panel:has(.y-panel-noche) > .y-panel-floor {
+      --floor-bg: var(--noche-profunda-2);
+    }
+    .y-panel-floor {
+      position: absolute;
+      z-index: 1;
+      --floor-bg: var(--panel);
+      --floor-h: calc(var(--dock-h) + 2 * var(--s4) + var(--s5));
+    }
+    .y-panel[data-route="chat"] > .y-dock {
+      display: none;
+    }
+
+    /* El campo global, flotando abajo a la izquierda del panel. */
+    .y-dock {
+      display: flex;
+      position: absolute;
+      left: var(--s4);
+      bottom: var(--s4);
+      z-index: 2;
+      width: min(460px, 100% - 2 * var(--s4));
+    }
+    .y-panel.has-corner > .y-dock {
+      width: min(460px, 100% - var(--corner-w) - var(--gap) - 2 * var(--s4));
+    }
+
+    /* La muesca: un mordisco del color del canal sobre el borde izquierdo del
+       panel, con el diamante adentro. Sigue a la sección (`--notch-y`). */
+    .y-notch {
+      display: block;
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 3;
+      width: 0;
+      height: 0;
+      translate: calc(var(--notch-x, 100px) + 20px) var(--notch-y, 120px);
+    }
+    .y-frame.is-ready .y-notch {
+      transition: translate var(--d-smooth) var(--spring-smooth);
+    }
+    .y-notch-bite {
+      position: absolute;
+      left: -34px;
+      top: -56px;
+      width: 70px;
+      height: 112px;
+      fill: var(--canal);
+      overflow: visible;
+    }
+    .y-notch-btn {
+      position: absolute;
+      left: -24px;
+      top: -24px;
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--panel);
+      box-shadow:
+        var(--glass-light),
+        inset 0 0 0 0.5px var(--rule);
+      --focus-elev: inset 0 0 0 0.5px var(--rule);
+    }
+
+    /* El rincón: el ángulo inferior derecho se recorta con esquina invertida y
+       aloja un panel chico (a medida de lo que trae: `--corner-h`). */
+    .y-corner {
+      display: block;
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      z-index: 2;
+      width: calc(var(--corner-w) + var(--gap));
+      padding: var(--gap) 0 0 var(--gap);
+      background: var(--canal);
+      border-top-left-radius: calc(var(--panel-r) + var(--gap));
+    }
+    .y-corner::before,
+    .y-corner::after {
+      content: "";
+      position: absolute;
+      width: var(--panel-r);
+      height: var(--panel-r);
+      background: radial-gradient(
+        circle at 0 0,
+        transparent calc(var(--panel-r) - 0.5px),
+        var(--canal) var(--panel-r)
+      );
+    }
+    .y-corner::before {
+      right: 0;
+      top: calc(-1 * var(--panel-r));
+    }
+    .y-corner::after {
+      left: calc(-1 * var(--panel-r));
+      bottom: 0;
+    }
+    .y-corner-in {
+      position: relative;
+      min-height: 112px;
+      overflow: hidden;
+      padding: var(--s3) var(--s3) 12px 20px;
+      border-radius: var(--panel-r);
+      background: var(--panel-2);
+      box-shadow: var(--glass-light), var(--elev-1);
+    }
+    .y-panel:not(.has-corner) > .y-corner {
+      display: none;
+    }
+
+    .y-toasts {
+      left: calc(16px + 2 * var(--gap) + var(--rail-w));
+      right: calc(16px + var(--gap));
+      bottom: calc(16px + var(--gap) + var(--s4) + var(--dock-h) + var(--s3));
+    }
+
+    /* Lo de atrás de una hoja abierta se achica apenas. */
+    .y-panel {
+      transform-origin: 50% 50%;
+      transition: scale var(--d-smooth) var(--spring-smooth);
+    }
+    html.y-behind .y-panel {
+      scale: 0.985;
+    }
+  }
+
+  /* 900–1005 px: el rincón un poco más angosto, para que la columna no se apriete. */
+  @media (min-width: 56.25rem) and (max-width: 62.8738rem) {
+    .y-app {
+      --corner-w: 240px;
+    }
+  }
+  @media (min-width: 62.875rem) and (max-width: 82.4988rem) {
+    .y-app {
+      --corner-w: 280px;
+    }
+  }
+
+  /* Columna derecha (≥ 1320 px): búsqueda, pila y abanico, con el mismo canal. */
+  @media (min-width: 82.5rem) {
+    .y-app {
+      --corner-w: clamp(250px, 21vw, 300px);
+    }
+    .y-frame {
+      grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--side-w);
+    }
+    .y-rail-find {
+      display: none;
+    }
+    .y-side {
+      position: relative;
+      z-index: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      gap: var(--gap);
+    }
+    .y-side-find {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 52px;
+      padding: 0 12px 0 20px;
+      border-radius: var(--r-pill);
+      background: var(--panel-2);
+      color: var(--ink-soft);
+      box-shadow: var(--glass-light), var(--elev-1);
+      --focus-elev: var(--elev-1);
+      transition: color var(--d-fast) var(--ease-out);
+    }
+    .y-side-find .y-kbd {
+      margin-left: auto;
+    }
+    .y-stack-slot {
+      min-height: 0;
+      display: grid;
+      align-content: start;
+      padding-inline: 2px;
+    }
+    .y-fan-slot {
+      min-height: 0;
+      display: grid;
+    }
+    .y-toasts {
+      right: calc(16px + 2 * var(--gap) + var(--side-w));
+    }
+  }
+  .y-stack-slot[data-empty],
+  .y-fan-slot[data-empty] {
+    display: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 56.25rem) {
+    .y-rail-nav a:not([aria-current]):hover,
+    .y-rail-find:hover {
+      color: var(--ink-deep);
+      background: var(--soft);
+    }
+    .y-notch-btn:hover {
+      background: var(--panel-2);
+    }
+    .y-side-find:hover {
+      color: var(--ink-deep);
+    }
+  }
+}
+
+/* Transiciones de vista (continuidad entre pantallas: el nodo de un evento que
+   viaja a su hoja). Los grupos con el resorte suave y los fundidos con la curva de
+   salida. Con menos movimiento `lib/viewTransition.ts` ni las arranca. */
+html[data-ui="v2"]::view-transition-group(*) {
+  animation-duration: var(--d-smooth);
+  animation-timing-function: var(--spring-smooth);
+}
+html[data-ui="v2"]::view-transition-old(*),
+html[data-ui="v2"]::view-transition-new(*) {
+  animation-duration: var(--d-fade);
+  animation-timing-function: var(--ease-out);
+}
+
+/* Campos sin borde propio: el anillo lo lleva su contenedor (el campo global con
+   `--elev-focus`, la paleta con el filete de abajo). Sin capa, porque el anillo de
+   la casa (globals.css) tampoco tiene. */
+.y-dock input:focus-visible,
+.y-palette-input input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Menos movimiento (sistema o el ajuste de Vos): lo que se desliza salta y lo que
+   funde, funde. La cascada general (globals.css) ya corta animaciones y
+   transiciones de `transform`; esto cubre lo que el marco mueve con `scale`,
+   `translate` y `rotate`, y el diamante, que queda quieto. Sin `!important`: el
+   ajuste «Sí» (`html.motion-on`) le gana al sistema. */
+@media (prefers-reduced-motion: reduce) {
+  html:not(.motion-on) .y-diamond > i {
+    animation: none;
+  }
+  html:not(.motion-on) .y-panel {
+    scale: none;
+  }
+  html:not(.motion-on) :is(.y-ripple, .y-glint) {
+    display: none;
+  }
+  html:not(.motion-on) .y-toast-life {
+    display: none;
+  }
+}
+html.motion-off .y-diamond > i {
+  animation: none;
+}
+html.motion-off .y-panel {
+  scale: none;
+}
+html.motion-off :is(.y-ripple, .y-glint, .y-toast-life) {
+  display: none;
+}
