@@ -25,6 +25,12 @@ describe("AgendaEventSchema", () => {
     expect(AgendaEventSchema.parse(event)).toEqual(event);
   });
 
+  it("conserva el origen del evento (ADR-041) y lo acepta ausente", () => {
+    expect(AgendaEventSchema.parse({ ...event, source: "google" }).source).toBe("google");
+    expect(AgendaEventSchema.parse(event).source).toBeUndefined();
+    expect(() => AgendaEventSchema.parse({ ...event, source: "outlook" })).toThrow();
+  });
+
   it("permite modo y location nulos (evento transversal sin lugar)", () => {
     const parsed = AgendaEventSchema.parse({ ...event, mode: null, location: null });
     expect(parsed.mode).toBeNull();

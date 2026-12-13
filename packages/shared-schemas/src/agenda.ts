@@ -27,6 +27,13 @@ export const EventStatusSchema = z.enum(["confirmed", "tentative", "cancelled"])
 export type EventStatus = z.infer<typeof EventStatusSchema>;
 
 /**
+ * Origen de un evento (ADR-041). `google` = importado de Google Calendar: en Ynara es de solo
+ * lectura (`PATCH`/`DELETE` responden 409 `event_read_only`).
+ */
+export const EventSourceSchema = z.enum(["ynara", "google"]);
+export type EventSource = z.infer<typeof EventSourceSchema>;
+
+/**
  * Invariante ADR-023: un evento con `recurrence` DEBE traer `time_zone`, si no
  * el recurrente se corre en los cambios de DST (la alternativa "solo UTC" quedó
  * descartada en el ADR). Se aplica al evento completo y al create, NO al patch
@@ -79,6 +86,11 @@ export const AgendaEventSchema = z
      * `rrule-temporal`, pendiente de aprobación de dep — ADR-023).
      */
     recurrence: z.array(z.string()).nullable().optional(),
+    /**
+     * Origen del evento (ADR-041). El backend lo manda siempre; es opcional acá para no romper
+     * los mocks ni los eventos armados a mano (ausente = `ynara`).
+     */
+    source: EventSourceSchema.optional(),
     // Overrides de instancias ("solo este" de una serie: `recurrence_id` +
     // `original_start`) se agregan cuando se construya la edición de recurrentes;
     // hoy no tienen consumidor (ADR-023).

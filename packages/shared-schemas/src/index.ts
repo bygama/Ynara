@@ -3,6 +3,7 @@ export * from "./agenda";
 export * from "./auth";
 export * from "./chat";
 export * from "./chat-copy";
+export * from "./integrations";
 export * from "./memory";
 export * from "./modes";
 export * from "./sse";
