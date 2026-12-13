@@ -1,0 +1,308 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type Call,
+  emptyDb,
+  type FakeDb,
+  fakeApi,
+  Providers,
+} from "@/features/agenda/nuevo/testing";
+import { useUserStore } from "@/stores/user";
+
+// Domingo 13 de diciembre de 2026, 10:00. Solo se fija la fecha; los timers son reales.
+const NOW = new Date(2026, 11, 13, 10, 0);
+const at = (h: number, m = 0, d = 13) => new Date(2026, 11, d, h, m).toISOString();
+
+let db: FakeDb = emptyDb();
+const calls: Call[] = [];
+vi.mock("@ynara/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ynara/core/api")>()),
+  api: {
+    get: (p: string) => fakeApi(db, calls).get(p),
+    post: (p: string, b: unknown) => fakeApi(db, calls).post(p, b),
+    patch: (p: string, b: unknown) => fakeApi(db, calls).patch(p, b),
+    delete: (p: string) => fakeApi(db, calls).delete(p),
+  },
+}));
+
+const search = vi.hoisted(() => ({ value: "" }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace, push: vi.fn() }),
+  usePathname: () => "/hoy",
+  useSearchParams: () => new URLSearchParams(search.value),
+}));
+const startChat = vi.fn();
+vi.mock("@/features/chat/useStartChat", () => ({ useStartChat: () => startChat }));
+vi.mock("@/features/chat/autoMode", () => ({ useNewChatMode: () => "productividad" }));
+
+const { HoyScreen } = await import("./HoyScreen");
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  db = emptyDb();
+  calls.length = 0;
+  search.value = "";
+  replace.mockReset();
+  startChat.mockReset();
+  useUserStore.setState({ displayName: "Mateo" });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const renderHoy = () =>
+  render(
+    <Providers>
+      <HoyScreen />
+    </Providers>,
+  );
+
+function seed() {
+  db.events = [
+    {
+      id: "0193d001-0000-4000-8000-000000000001",
+      title: "Clase de Sistemas",
+      start_at: at(11, 30),
+      duration_min: 90,
+      mode: "estudio",
+      status: "confirmed",
+      location: "Aula Magna",
+    },
+  ];
+  db.reminders = [
+    {
+      id: "0193f040-0000-7000-8000-000000000001",
+      text: "Llamar a Sofi",
+      remind_at: at(18),
+      status: "pending",
+    },
+  ];
+  db.tasks = [
+    {
+      id: "0193c001-0000-4000-8000-000000000001",
+      title: "Revisar briefs",
+      status: "pending",
+      scheduled_at: at(16),
+      duration_min: null,
+      mode: null,
+      priority: "normal",
+    },
+    {
+      id: "0193c001-0000-4000-8000-000000000002",
+      title: "Entregar el informe",
+      status: "pending",
+      scheduled_at: null,
+      duration_min: null,
+      mode: "productividad",
+      priority: "alta",
+    },
+    {
+      id: "0193c001-0000-4000-8000-000000000003",
+      title: "Comprar el regalo",
+      status: "pending",
+      scheduled_at: at(9, 0, 15),
+      duration_min: null,
+      mode: "vida",
+      priority: "normal",
+    },
+  ];
+  db.suggestions = [
+    {
+      id: "0193c002-0000-4000-8000-000000000001",
+      title: "Bloque de foco",
+      why: "Mañana entregás el informe",
+      mode: "productividad",
+    },
+  ];
+  db.recap = {
+    pending: true,
+    date: NOW.toISOString(),
+    headline: "Un día de foco.",
+    highlights: ["Cerraste el mail"],
+  };
+}
+
+describe("Hoy (diseño nuevo)", () => {
+  it("saluda, muestra lo próximo con su cuenta regresiva y el hilo con eventos y recordatorios", async () => {
+    seed();
+    renderHoy();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Buen.día, Mateo\./);
+    const next = await screen.findByRole("button", { name: /Lo próximo/ });
+    expect(next).toHaveTextContent("en 1 h 30 min");
+    expect(next).toHaveTextContent("Clase de Sistemas");
+    const hilo = screen.getByRole("list", { name: "Tu día" });
+    await within(hilo).findByText("Llamar a Sofi");
+    expect(within(hilo).getByText("Aula Magna")).toBeInTheDocument();
+    expect(within(hilo).getByText("Ahora")).toBeInTheDocument();
+  });
+
+  it("la sugerencia va en el «Ahora» con su porqué y aceptarla bloquea el rato libre", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    expect(await screen.findByText("Bloque de foco")).toBeInTheDocument();
+    expect(screen.getByText(/Mañana entregás el informe/)).toBeInTheDocument();
+    // 10:00 → con aire, 10:30; la clase ocupa 11:30–13:00: la hora libre es 10:30–11:30.
+    await user.click(screen.getByRole("button", { name: "Bloquear de 10:30 a 11:30" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1/events",
+          body: expect.objectContaining({ title: "Bloque de foco", duration_min: 60 }),
+        }),
+      ),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("Bloqueado hoy 10:30 hs.");
+  });
+
+  it("la sugerencia se va recién cuando el evento existe: si falla queda, si se deshace vuelve", async () => {
+    seed();
+    db.createDown = true;
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("button", { name: "Bloquear de 10:30 a 11:30" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No pude bloquearlo."));
+    // El porqué es solo de la sugerencia (el evento creado lleva el mismo título).
+    const why = /Mañana entregás el informe/;
+    expect(screen.getByText(why)).toBeInTheDocument();
+
+    db.createDown = false;
+    await user.click(screen.getByRole("button", { name: "Bloquear de 10:30 a 11:30" }));
+    await waitFor(() => expect(screen.queryByText(why)).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Deshacer" }));
+    expect(await screen.findByText(why)).toBeInTheDocument();
+  });
+
+  it("pendientes: lo importante primero, el tinte del modo y «Para después» aparte", async () => {
+    seed();
+    renderHoy();
+    const rows = await screen.findAllByRole("button", { pressed: false, name: /Entregar|Revisar/ });
+    expect(rows[0]).toHaveTextContent("Entregar el informe");
+    expect(rows[0]).toHaveTextContent("Lo importante");
+    expect(rows[1]).toHaveTextContent("16:00");
+    const later = screen.getByRole("region", { name: "Para después" });
+    expect(within(later).getByText("Comprar el regalo")).toBeInTheDocument();
+  });
+
+  it("sumar un pendiente lo manda al backend", async () => {
+    const user = userEvent.setup();
+    renderHoy();
+    await user.type(
+      screen.getByRole("textbox", { name: "Sumar un pendiente" }),
+      "llamar al banco{Enter}",
+    );
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "POST",
+        path: "/v1/tasks",
+        body: { title: "Llamar al banco" },
+      }),
+    );
+    expect(await screen.findByText("Llamar al banco")).toBeInTheDocument();
+  });
+
+  it("tocar un recordatorio lo cierra, con deshacer", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    const rem = await screen.findByRole("button", {
+      name: /Recordatorio de las 18:00: Llamar a Sofi/,
+    });
+    await user.click(rem);
+    expect(rem).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "PATCH",
+        path: "/v1/reminders/0193f040-0000-7000-8000-000000000001",
+        body: { status: "done" },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Deshacer" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "PATCH",
+        path: "/v1/reminders/0193f040-0000-7000-8000-000000000001",
+        body: { status: "pending" },
+      }),
+    );
+  });
+
+  it("?pendiente=<id> abre la hoja del pendiente y pasarlo a mañana lo reprograma", async () => {
+    seed();
+    search.value = "pendiente=0193c001-0000-4000-8000-000000000001";
+    const user = userEvent.setup();
+    renderHoy();
+    const sheet = await screen.findByRole("dialog", { name: "Pendiente" });
+    expect(within(sheet).getByRole("textbox", { name: "Qué" })).toHaveValue("Revisar briefs");
+    await user.click(within(sheet).getByRole("button", { name: "Mañana" }));
+    await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual(
+        expect.objectContaining({
+          method: "PATCH",
+          path: "/v1/tasks/0193c001-0000-4000-8000-000000000001",
+          body: { scheduled_at: expect.stringMatching(/^2026-12-14T09:00:00/) },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Lo pasé para mañana."),
+    );
+    expect(replace).toHaveBeenCalledWith("/hoy");
+  });
+
+  it("cuenta nueva: los estados vacíos dicen qué hacer", async () => {
+    renderHoy();
+    expect(await screen.findByText("Nada pendiente para hoy.")).toBeInTheDocument();
+    expect(await screen.findByText("Hoy no tenés nada agendado.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Lo próximo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cómo te fue hoy" })).not.toBeInTheDocument();
+  });
+
+  it("sin la agenda, el «Ahora» no afirma nada: lo dice y ofrece reintentar", async () => {
+    seed();
+    db.eventsDown = true;
+    renderHoy();
+    expect(await screen.findByText("No pude traer tu agenda.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    expect(screen.queryByText("Hoy no tenés nada agendado.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Bloquear de/ })).not.toBeInTheDocument();
+  });
+
+  it("«Cómo te fue hoy» abre el resumen del día del backend", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("button", { name: "Cómo te fue hoy" }));
+    const sheet = await screen.findByRole("dialog", { name: "Cómo te fue hoy" });
+    expect(within(sheet).getByText("Un día de foco.")).toBeInTheDocument();
+    expect(within(sheet).getByText("Cerraste el mail")).toBeInTheDocument();
+  });
+});
+
+describe("Hoy — reloj", () => {
+  it("la cuenta regresiva no se congela: usa la hora real", async () => {
+    seed();
+    renderHoy();
+    await screen.findByText("en 1 h 30 min");
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    act(() => {
+      vi.setSystemTime(new Date(2026, 11, 13, 11, 0));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText("en 30 min")).toBeInTheDocument();
+  });
+});
