@@ -56,6 +56,18 @@ export const ReminderOutSchema = z.object({
 export type ReminderOut = z.infer<typeof ReminderOutSchema>;
 
 /**
+ * Respuesta de `GET /v1/reminders` — mirror de `RemindersResponse`
+ * (`app/schemas/reminder_api.py`): la página de `items` (por `remind_at` ascendente)
+ * y el `total` del usuario, para paginar. `total` es un `int` pelado en Pydantic:
+ * acá también (sin `nonnegative`).
+ */
+export const RemindersResponseSchema = z.object({
+  items: z.array(ReminderOutSchema),
+  total: z.number().int(),
+});
+export type RemindersResponse = z.infer<typeof RemindersResponseSchema>;
+
+/**
  * Body de `PATCH /v1/reminders/{id}` — mirror de `ReminderPatch` (`extra=forbid`).
  * Parcial. `status` acepta `pending` (re-activar o deshacer), `cancelled` o `done`
  * (cerrarlo desde la pantalla); `sent` es solo del scheduler (422). Responde el
