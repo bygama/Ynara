@@ -17,7 +17,7 @@ describe("deleteWithUndo", () => {
     useBackendSessionStore.getState().setBackendSessionId(id, "backend-1");
     const before = useChatStore.getState().messages[id];
 
-    const undo = deleteWithUndo(id);
+    const { undo } = deleteWithUndo(id);
     expect(useChatStore.getState().sessions[id]).toBeUndefined();
     expect(useChatStore.getState().messages[id]).toBeUndefined();
     expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBeNull();
@@ -45,11 +45,22 @@ describe("recentConversations", () => {
 });
 
 describe("deleteWithUndo, los bordes", () => {
+  it("después de forget, undo no trae nada", () => {
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    chat.appendUserMessage(id, "Hola");
+    const { undo, forget } = deleteWithUndo(id);
+    forget();
+    undo();
+    expect(useChatStore.getState().sessions[id]).toBeUndefined();
+    expect(useChatStore.getState().messages[id]).toBeUndefined();
+  });
+
   it("un segundo «Deshacer» no hace nada", () => {
     const chat = useChatStore.getState();
     const id = chat.createSession("vida");
     chat.appendUserMessage(id, "Hola");
-    const undo = deleteWithUndo(id);
+    const { undo } = deleteWithUndo(id);
     undo();
     useChatStore.getState().appendUserMessage(id, "Otra");
     undo();
@@ -62,7 +73,7 @@ describe("deleteWithUndo, los bordes", () => {
     const question = chat.appendUserMessage(id, "Contame algo");
     const answer = chat.startAssistantStream(id, question);
     chat.appendStreamDelta(id, answer, "Había una vez");
-    const undo = deleteWithUndo(id);
+    const { undo } = deleteWithUndo(id);
     undo();
     const restored = useChatStore.getState().messages[id] ?? [];
     expect(restored.some((m) => m.status === "streaming" || m.status === "sending")).toBe(false);
