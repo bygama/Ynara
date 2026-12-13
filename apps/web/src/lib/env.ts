@@ -21,6 +21,13 @@ const ClientEnvSchema = z.object({
     .string()
     .optional()
     .transform((v) => v?.trim() || undefined),
+  // Diseño nuevo (plan del 12/12: la demo llevada a la app). Default OFF: sin la
+  // variable se ve la app de siempre. Se prende con NEXT_PUBLIC_NEW_DESIGN=true en el
+  // build; para volver atrás se apaga y se redeploya la web. Se lee en build time.
+  // Vacía cuenta como apagada (no rompe el parse).
+  NEXT_PUBLIC_NEW_DESIGN: z
+    .preprocess((v) => (v === "" ? undefined : v), z.enum(["true", "false"]).default("false"))
+    .transform((v) => v === "true"),
 });
 
 export type ClientEnv = z.infer<typeof ClientEnvSchema>;
@@ -34,6 +41,7 @@ const rawEnv = {
   NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
   NEXT_PUBLIC_ENABLE_MOCKS: process.env.NEXT_PUBLIC_ENABLE_MOCKS,
   NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
+  NEXT_PUBLIC_NEW_DESIGN: process.env.NEXT_PUBLIC_NEW_DESIGN,
 };
 
 const parsed = ClientEnvSchema.safeParse(rawEnv);

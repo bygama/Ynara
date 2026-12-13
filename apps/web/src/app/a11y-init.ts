@@ -35,15 +35,19 @@ else if(s.motion==='normal') root.classList.add('motion-on');
  * (`<html>` ya trae `.theme-dark` + `data-theme="dark"`). Si el usuario
  * eligió **claro**, esta rama le saca la clase antes del primer paint —
  * sin esto hay flash oscuro→claro en cada carga para ese usuario. Sin
- * preferencia persistida, queda en Noche.
+ * preferencia persistida, queda en el tema por defecto.
  *
  * `system`: resuelve `prefers-color-scheme` acá mismo (antes del paint) para
  * que no haya flash al seguir el tema del SO. Debe quedar en sync con
  * `resolveEffectiveTheme` de `stores/theme.ts`.
+ *
+ * El tema por defecto sale de `DEFAULT_THEME` (`stores/theme.ts`): Noche en la
+ * app de siempre y Marfil con el diseño nuevo (`FEATURES.newDesign`).
  */
-export const themeInitScript = `(function(){try{
+export function buildThemeInitScript(defaultTheme: "light" | "dark"): string {
+  return `(function(){try{
 var raw = localStorage.getItem('ynara.theme');
-var theme = 'dark';
+var theme = '${defaultTheme}';
 if(raw){ var parsed = JSON.parse(raw); var s = parsed && parsed.state ? parsed.state : null; if(s && s.theme) theme = s.theme; }
 var effective = theme;
 if(theme==='system'){ effective = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
@@ -56,3 +60,23 @@ if(effective==='light'){
   root.setAttribute('data-theme','dark');
 }
 }catch(e){}})();`;
+}
+
+/**
+ * Pre-paint del modo (solo con el diseño nuevo): pone `<html data-mode>` antes
+ * del primer paint, así el tinte (`--tint`) ya nace en el color del modo y no se
+ * funde desde productividad en cada carga. Misma cuenta que `useActiveMode`: el
+ * modo elegido (`ynara.active-mode`, localStorage) o el primer modo de interés
+ * del onboarding (`ynara.user`, sessionStorage); si no, nada (productividad).
+ */
+export const modeInitScript = `(function(){try{
+var ok = {productividad:1,estudio:1,bienestar:1,vida:1,memoria:1};
+var mode = null;
+var a = JSON.parse(localStorage.getItem('ynara.active-mode') || 'null');
+if(a && a.state && ok[a.state.mode]) mode = a.state.mode;
+if(!mode){ var u = JSON.parse(sessionStorage.getItem('ynara.user') || 'null'); var list = u && u.state && u.state.interestedModes; if(list){ for(var i=0;i<list.length;i++){ if(ok[list[i]]){ mode = list[i]; break; } } } }
+if(mode) document.documentElement.setAttribute('data-mode', mode);
+}catch(e){}})();`;
+
+/** El pre-paint del tema con Noche por defecto (la app de siempre). */
+export const themeInitScript = buildThemeInitScript("dark");
