@@ -135,7 +135,8 @@ function GridEventBlock({
     // Los all-day no se arrastran en el time-grid (mover/redimensionar los
     // convertiría en timed): se ignora el movimiento → el pointerup queda como
     // tap (abre el sheet). `moved` nunca pasa a true.
-    if (!drag || event.all_day) return;
+    // Los importados de Google son de solo lectura (ADR-041): no se mueven ni se redimensionan.
+    if (!drag || event.all_day || event.source === "google") return;
     const deltaY = e.clientY - drag.pointerY;
     const moved = drag.moved || Math.abs(deltaY) > MOVE_THRESHOLD_PX;
     if (drag.kind === "move") {

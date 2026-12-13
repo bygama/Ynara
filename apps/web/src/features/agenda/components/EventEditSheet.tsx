@@ -63,9 +63,23 @@ type Props = {
  * cambiar de evento; los hooks de mutación sólo montan cuando hay evento abierto.
  */
 export function EventEditSheet({ event, onClose }: Props) {
+  // Un evento importado de Google es de solo lectura (ADR-041): sin editar ni borrar.
+  const readOnly = event?.source === "google";
   return (
-    <Sheet open={event !== null} onClose={onClose} title="Editar evento">
-      {event ? <EditForm key={event.id} event={event} onClose={onClose} /> : null}
+    <Sheet open={event !== null} onClose={onClose} title={readOnly ? "Evento" : "Editar evento"}>
+      {event && readOnly ? (
+        <div className="flex flex-col gap-5">
+          <p className="text-body font-semibold text-[var(--color-ink)]">{event.title}</p>
+          <p className="text-body-sm text-[var(--color-ink-soft)]">
+            Viene de Google Calendar y acá es de solo lectura. Para cambiarlo, hacelo en Google.
+          </p>
+          <Button variant="primary" fullWidth onClick={onClose}>
+            Listo
+          </Button>
+        </div>
+      ) : event ? (
+        <EditForm key={event.id} event={event} onClose={onClose} />
+      ) : null}
     </Sheet>
   );
 }

@@ -86,6 +86,23 @@
     font-size: var(--fs-body);
     transition: color var(--d-fast) var(--ease-out);
   }
+  /* Marca de un evento importado de Google Calendar (ADR-041): una «G» chica, en tinta
+     suave, junto al título. Sin color de marca de Google: la paleta es la de Ynara. */
+  .y-agenda-gmark {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.15em;
+    block-size: 1.15em;
+    margin-inline-start: var(--s2);
+    border: 1px solid var(--ink-soft);
+    border-radius: var(--r-pill);
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    line-height: 1;
+    vertical-align: 0.1em;
+  }
+
   /* Lo que ya pasó baja de tinta, no de opacidad: la hora y el lugar siguen en
      tinta suave (AA). El nodo lleno lo marca. */
   .y-agenda-knot.is-past .y-agenda-knot-title {
