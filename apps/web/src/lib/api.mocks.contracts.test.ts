@@ -2,7 +2,7 @@ import { configureApi } from "@ynara/core/api";
 import { fetchEvents } from "@ynara/core/features/agenda";
 import { fetchMemoryRef } from "@ynara/core/features/memory";
 import { updatePreferences } from "@ynara/core/features/profile";
-import { patchReminder } from "@ynara/core/features/reminders";
+import { fetchReminders, patchReminder } from "@ynara/core/features/reminders";
 import { createTask, patchTask } from "@ynara/core/features/today";
 import { StreamDoneSchema } from "@ynara/shared-schemas";
 import { getResponse } from "msw";
@@ -63,6 +63,23 @@ describe("pendientes", () => {
 });
 
 describe("recordatorios", () => {
+  it("paginan con limit y offset como el backend, y fetchReminders los trae todos", async () => {
+    const get = async (query: string) =>
+      getResponse(handlers, new Request(url(`/v1/reminders${query}`)));
+    const all = await (await get(""))?.json();
+    expect(all.total).toBeGreaterThan(1);
+    const page = await (await get("?limit=1&offset=1"))?.json();
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0].id).toBe(all.items[1].id);
+    expect(page.total).toBe(all.total);
+    expect((await get("?limit=201"))?.status).toBe(422);
+    expect((await get("?offset=-1"))?.status).toBe(422);
+
+    expect((await fetchReminders()).map((r) => r.id)).toEqual(
+      all.items.map((r: { id: string }) => r.id),
+    );
+  });
+
   it("cerrar y deshacer; sent da 422 como el backend", async () => {
     const list = await (await getResponse(handlers, new Request(url("/v1/reminders"))))?.json();
     // Uno que todavía no sonó: deshacerlo vuelve a `pending`.
