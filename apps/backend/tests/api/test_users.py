@@ -243,8 +243,10 @@ async def test_patch_preferences_merges_without_touching_onboarding(
             "memory_paused": True,
         }
         # Persistido (la columna JSONB se reasignó, no se mutó en el lugar).
+        # El id se lee antes de expirar: después sería una carga perezosa.
+        user_id = user.id
         db_session.expire_all()
-        reloaded = await db_session.get(User, user.id)
+        reloaded = await db_session.get(User, user_id)
         assert reloaded is not None
         assert reloaded.preferences == prefs
     finally:
