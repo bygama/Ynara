@@ -256,13 +256,16 @@ que el compose nombra con `${VAR}`.
   Coolify pasa todas las variables como build args, y los secretos quedan en la metadata
   de la imagen.
 
-La web lleva dos variables, las dos con *Build time* prendido y *Build secrets* en
+La web lleva tres variables, las tres con *Build time* prendido y *Build secrets* en
 *Standard build arguments*, porque el Dockerfile las lee como `ARG`:
 
 - `NEXT_PUBLIC_API_URL=https://ynara-api.mateogs.tech`.
 - `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, el mismo client id que `GOOGLE_CLIENT_ID` del
   backend. Es público. Sin ella no aparece el botón de Google. El cliente OAuth de
   Google tiene que listar el origen de la web en *Authorized JavaScript origins*.
+- `NEXT_PUBLIC_NEW_DESIGN`, variable de build: el valor tiene que ser `true`, o
+  `false` / vacío: cualquier otro valor rompe el build. `true` prende el diseño nuevo;
+  `false` o vacía y redeployar vuelve al diseño anterior.
 
 Next las inlinea al compilar, así que cambiarlas obliga a redeployar.
 
