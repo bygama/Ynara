@@ -1,6 +1,6 @@
 "use client";
 
-import type { AgendaEvent } from "@ynara/core/features/agenda";
+import { type AgendaEvent, useDeleteEventById } from "@ynara/core/features/agenda";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type CSSProperties,
@@ -26,13 +26,7 @@ import { useActiveMode } from "@/hooks/useActiveMode";
 import { useLocalDay } from "@/hooks/useLocalDay";
 import { cn } from "@/lib/cn";
 import "../agenda.css";
-import {
-  useDayEvents,
-  useDeleteEventById,
-  useEventById,
-  useReminders,
-  useSetReminderDone,
-} from "./data";
+import { useDayEvents, useDayReminders, useEventById, useSetReminderDone } from "./data";
 import {
   type DayEvent,
   type DayReminder,
@@ -104,11 +98,12 @@ export function AgendaScreen() {
     data: rangeData,
     isPending,
     isError,
+    isPlaceholderData,
     refetch,
   } = useDayEvents(from, RANGE_DAYS);
   // Un refetch que falla con datos en pantalla no los tapa con el error.
   const failed = isError && !rangeData;
-  const { reminders: allReminders } = useReminders();
+  const { reminders: allReminders } = useDayReminders();
   const setDone = useSetReminderDone();
   const removeNow = useDeleteEventById();
 
@@ -281,8 +276,9 @@ export function AgendaScreen() {
         </div>
         <fieldset
           ref={weekRef}
-          className="y-agenda-week"
+          className={cn("y-agenda-week", isPlaceholderData && "is-loading")}
           aria-label={weekLabel}
+          aria-busy={isPlaceholderData || undefined}
           style={{ "--day": day - ws } as CSSProperties}
         >
           <i className="y-agenda-day-ind" aria-hidden />
@@ -317,8 +313,17 @@ export function AgendaScreen() {
               "y-agenda-day-body",
               dir > 0 && "y-agenda-from-r",
               dir < 0 && "y-agenda-from-l",
+              isPlaceholderData && "is-loading",
             )}
+            aria-busy={isPlaceholderData || undefined}
           >
+            {isPlaceholderData ? (
+              // Cambió la semana y lo de la anterior sigue en pantalla mientras llega
+              // la nueva: lo que se ve del día puede estar incompleto.
+              <p className="y-row-sub y-agenda-loading" role="status">
+                Trayendo la semana…
+              </p>
+            ) : null}
             {isPending ? (
               <p className="y-empty" aria-busy="true">
                 Trayendo tu agenda…
@@ -344,7 +349,7 @@ export function AgendaScreen() {
                     onToggleReminder={toggleReminder}
                   />
                 ) : null}
-                {list.length || rems.length ? null : (
+                {list.length || rems.length || isPlaceholderData ? null : (
                   <p className="y-empty">
                     <b>Nada agendado {relativeDay(sel, now)}.</b>
                     Escribilo acá abajo y lo sumo.
@@ -382,7 +387,11 @@ export function AgendaScreen() {
       </div>
 
       <div className="y-duo-side">
-        <section className="y-section" aria-labelledby={`${errId}-sum`}>
+        <section
+          className={cn("y-section", isPlaceholderData && "is-loading")}
+          aria-labelledby={`${errId}-sum`}
+          aria-busy={isPlaceholderData || undefined}
+        >
           <h2 id={`${errId}-sum`} className="y-section-title">
             {day === 0 ? "Tu día" : capitalize(relativeDay(sel, now))}
           </h2>

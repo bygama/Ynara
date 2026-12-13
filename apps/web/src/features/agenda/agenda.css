@@ -352,6 +352,16 @@
     text-underline-offset: 2px;
   }
 
+  /* Mientras llega la semana nueva (lo de la anterior sigue en pantalla), lo que se
+     ve puede estar incompleto: se atenúa. El aviso de carga va encima, sin atenuar. */
+  .y-agenda .is-loading > :not(.y-agenda-loading, .y-agenda-day-ind) {
+    opacity: 0.5;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+  .y-agenda-loading {
+    min-height: 1.5rem;
+  }
+
   /* ───────── El resumen del día elegido ───────── */
   .y-agenda-sum-big {
     font-family: var(--font-display), system-ui, sans-serif;

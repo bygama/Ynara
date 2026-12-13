@@ -1,6 +1,6 @@
 "use client";
 
-import { useCreateEvent } from "@ynara/core/features/agenda";
+import { useCreateEvent, useDeleteEventById } from "@ynara/core/features/agenda";
 import {
   type Suggestion,
   type Task,
@@ -12,7 +12,7 @@ import {
   useToggleTask,
 } from "@ynara/core/features/today";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type CSSProperties, type FormEvent, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS } from "@/components/frame/links";
@@ -24,12 +24,7 @@ import { glint } from "@/components/kit/micro";
 import { StackCards } from "@/components/kit/StackCards";
 import { NodeField, Waves } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
-import {
-  useDayEvents,
-  useDeleteEventById,
-  useReminders,
-  useSetReminderDone,
-} from "@/features/agenda/nuevo/data";
+import { useDayEvents, useDayReminders, useSetReminderDone } from "@/features/agenda/nuevo/data";
 import { type DayEvent, firstGap, nowLine, onDay, upcoming } from "@/features/agenda/nuevo/day";
 import { EventSheet } from "@/features/agenda/nuevo/EventSheet";
 import { Hilo } from "@/features/agenda/nuevo/Hilo";
@@ -97,7 +92,7 @@ export function HoyScreen() {
   const rangeEvents = agenda.events;
   // Hasta tener la agenda, el «Ahora» no afirma nada ni propone un hueco.
   const agendaReady = agenda.isSuccess;
-  const { reminders } = useReminders();
+  const { reminders } = useDayReminders();
   const toggle = useToggleTask();
   const createTask = useCreateTask();
   const createEvent = useCreateEvent();
@@ -171,7 +166,12 @@ export function HoyScreen() {
     });
   // La sugerencia se va recién cuando el evento existe; si falla, queda; si se
   // deshace, vuelve.
+  // Un toque por vez: mientras se crea, otro toque (del «Ahora» o del rincón) no
+  // crea un segundo evento. La ref corta aunque los dos toques lleguen antes de pintar.
+  const blocking = useRef(false);
   const accept = async (s: Suggestion, at: Date) => {
+    if (blocking.current) return;
+    blocking.current = true;
     try {
       const ev = await createEvent.mutateAsync({
         title: s.title,
@@ -191,8 +191,12 @@ export function HoyScreen() {
       });
     } catch {
       toast("No pude bloquearlo. Probá de nuevo en un rato.", { variant: "error" });
+    } finally {
+      blocking.current = false;
     }
   };
+  const gapEnd = gap ? new Date(gap.getTime() + SUGGESTION_MIN * 60_000) : null;
+  const blockLabel = gap && gapEnd ? `Bloquear de ${shortHour(gap)} a ${shortHour(gapEnd)}` : null;
   const here = agenda.isError ? (
     <>
       <p>No pude traer tu agenda.</p>
@@ -220,8 +224,7 @@ export function HoyScreen() {
             disabled={createEvent.isPending}
             onClick={() => accept(suggestion, gap)}
           >
-            Bloquear de {shortHour(gap)} a{" "}
-            {shortHour(new Date(gap.getTime() + SUGGESTION_MIN * 60_000))}
+            {blockLabel}
           </button>
         ) : (
           <button
@@ -336,6 +339,14 @@ export function HoyScreen() {
             as="button"
             type="button"
             className="y-hoy-next"
+            // El tinte del modo del evento (uno de los `--tint-*`, con AA medido);
+            // sin modo, el del modo activo. Ojo: desde 1320 px «Lo próximo» es la
+            // carta de adelante de la pila y ahí toma el tinte del modo activo:
+            // `StackCard` no acepta un tinte por carta y `.y-scard-brand` usa el
+            // `--grad-brand` de <html> (pendiente del kit).
+            style={
+              first.mode ? ({ "--tint": `var(--tint-${first.mode})` } as CSSProperties) : undefined
+            }
             onClick={() => setOpenEvent(first)}
           >
             <span className="y-hoy-next-eyebrow">Lo próximo</span>
@@ -478,6 +489,22 @@ export function HoyScreen() {
         <CornerChips
           title="Pedile a Ynara"
           chips={[
+            // La sugerencia del «Ahora», con su porqué debajo (rincón ≥ 900 px). El
+            // rótulo dice la acción, como el botón del «Ahora». Mientras se crea el
+            // evento no está: un segundo toque no crea otro.
+            ...(suggestion && agendaReady && !createEvent.isPending
+              ? [
+                  {
+                    id: `sugerencia-${suggestion.id}`,
+                    label: `${blockLabel ?? "Hablarlo con Ynara"}: ${suggestion.title}`,
+                    sub: `Por qué: ${suggestion.why}`,
+                    onClick: () =>
+                      gap
+                        ? void accept(suggestion, gap)
+                        : startChat(suggestion.mode ?? chatMode, suggestion.title),
+                  },
+                ]
+              : []),
             {
               id: "que-tengo",
               label: "¿Qué tengo hoy?",
