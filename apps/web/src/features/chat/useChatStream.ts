@@ -40,6 +40,11 @@ import { useChatStore } from "./store";
  * Lenis/rAF del repo). Un solo stream en vuelo a la vez (guard por ref).
  */
 
+/** La conversación sigue en el store (no se borró mientras llegaba la respuesta). */
+function sessionExists(sessionId: string): boolean {
+  return useChatStore.getState().sessions[sessionId] !== undefined;
+}
+
 /** Headers del request de streaming, espejo de `lib/api.ts`. */
 function buildStreamHeaders(url: string): Headers {
   const headers = new Headers({
@@ -260,7 +265,9 @@ export function useChatStream(sessionId: string): UseChatStream {
               // ChatSession nueva. Guardarlo (mapeo web-local localId→backendId) es
               // lo que permite encadenar los turnos siguientes; sin esto el 2do
               // turno volvería a crear sesión (memoria/historial fragmentados).
-              setBackendSessionId(sessionId, event.data.session_id);
+              // Una charla que se borró con la respuesta en camino no vuelve a
+              // anotar su sesión: si la persona deshace, vuelve la que tenía.
+              if (sessionExists(sessionId)) setBackendSessionId(sessionId, event.data.session_id);
               finishReason = event.data.finish_reason ?? "stop";
               // Un rechazo del proveedor (ADR-031 D7): el parcial que se mostró no
               // se guardó. Queda lo que guardó el backend, así la conversación es
@@ -396,7 +403,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       // Lo que haría el `done` que no va a llegar: la conversación sigue en la
       // sesión donde quedó el turno (la nueva de un chat nuevo o de un cambio
       // de modo en «Automático»), así mandarla de nuevo va ahí y lo reemplaza.
-      if (savedIn !== null) setBackendSessionId(sessionId, savedIn);
+      if (savedIn !== null && sessionExists(sessionId)) setBackendSessionId(sessionId, savedIn);
       inflight.controller.abort();
     },
     [sessionId, cancelAssistantStream, setBackendSessionId],
