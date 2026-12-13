@@ -17,6 +17,7 @@ import { DeleteAccountDialog } from "../DeleteAccountDialog";
 import { RETENTION_OPTIONS, type RetentionValue, SENSITIVE_RETENTION_LABEL } from "../tu-options";
 import { WipeMemoryDialog } from "../WipeMemoryDialog";
 import { VosGroup, VosRow, VosSwitch } from "./parts";
+import { VosCalendarRow } from "./VosCalendarRow";
 
 type Props = {
   /** Pausa de la memoria (con lo elegido acá) y cómo cambiarla. */
@@ -134,6 +135,7 @@ export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, re
           />
         </fieldset>
       </div>
+      <VosCalendarRow />
       <VosRow
         title="Exportar tu memoria"
         sub="Todo lo que recuerdo de vos, en un archivo."
