@@ -130,6 +130,8 @@ class TaskStore:
             status=TaskStatus.PENDING,
             scheduled_at=payload.scheduled_at,
             duration_min=payload.duration_min,
+            mode=payload.mode,
+            priority=payload.priority,
         )
         self._session.add(task)
         await self._session.flush()

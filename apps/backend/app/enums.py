@@ -165,3 +165,17 @@ class TaskStatus(StrEnum):
 
     PENDING = "pending"
     DONE = "done"
+
+
+class TaskPriority(StrEnum):
+    """Prioridad de una tarea: ``normal`` o ``alta`` («lo importante» de Hoy).
+
+    Tipo PG ``task_priority_enum`` — dueño: ``Task.priority`` en ``app/models/task.py``
+    (único consumidor; la migración lo crea explícitamente y la columna pasa
+    ``create_type=False``, mismo patrón que ``task_status_enum``). ``normal`` es el
+    default del server (``server_default``), así las filas viejas y un alta que no la
+    manda quedan en ``normal``.
+    """
+
+    NORMAL = "normal"
+    ALTA = "alta"

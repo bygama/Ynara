@@ -24,11 +24,20 @@ import { ModeSchema } from "./modes";
 export const TaskStatusSchema = z.enum(["pending", "done"]);
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 
+/** Prioridad de una tarea: `alta` es «lo importante» de Hoy. Mirror de `TaskPriority`. */
+export const TaskPrioritySchema = z.enum(["normal", "alta"]);
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
 /**
  * Una prioridad del día. `scheduled_at` + `duration_min` arman la meta
  * "14:00 · 45 min"; cuando `status` es `done` la meta muestra "completada"
  * (derivado, no un campo aparte). El futuro modelo `Task` del backend sumará
  * campos de auditoría (created_at/updated_at) que no necesitamos en cliente.
+ *
+ * `mode` (tinte por modo, `null` = transversal) y `priority` los manda siempre el
+ * backend. Van opcionales para no romper respuestas, mocks ni fixtures anteriores (web y
+ * mobile tipan tareas a mano): una tarea sin `priority` se lee como `normal` y sin
+ * `mode`, como transversal.
  */
 export const TaskSchema = z.object({
   id: z.string().uuid(),
@@ -38,6 +47,10 @@ export const TaskSchema = z.object({
   scheduled_at: z.string().datetime({ offset: true }).nullable(),
   /** Duración estimada en minutos. `null` si no aplica. */
   duration_min: z.number().int().positive().nullable(),
+  /** Modo que tinta la tarea. `null` (o ausente) si es transversal. */
+  mode: ModeSchema.nullable().optional(),
+  /** `alta` = «lo importante» del día; ausente = `normal`. */
+  priority: TaskPrioritySchema.optional(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 
@@ -64,6 +77,8 @@ export const TaskCreateSchema = z
     title: TaskTitleInSchema,
     scheduled_at: z.string().datetime({ offset: true }).nullable().optional(),
     duration_min: TaskDurationInSchema.nullable().optional(),
+    mode: ModeSchema.nullable().optional(),
+    priority: TaskPrioritySchema.optional(),
   })
   .strict();
 export type TaskCreate = z.infer<typeof TaskCreateSchema>;
@@ -101,6 +116,8 @@ export const TaskUpdateSchema = z
     status: TaskStatusSchema.optional(),
     title: TaskTitleInSchema.optional(),
     scheduled_at: z.string().datetime({ offset: true }).nullable().optional(),
+    mode: ModeSchema.nullable().optional(),
+    priority: TaskPrioritySchema.optional(),
   })
   .strict()
   .refine((body) => Object.values(body).some((value) => value !== undefined), {

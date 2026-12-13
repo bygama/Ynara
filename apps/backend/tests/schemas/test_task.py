@@ -23,7 +23,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.enums import TaskStatus
+from app.enums import Mode, TaskPriority, TaskStatus
 from app.schemas.task import TaskCreate, TaskOut, TaskPatch
 from app.schemas.task_api import TasksResponse
 
@@ -55,12 +55,33 @@ class TestTaskOut:
         """El wire shape NO incluye user_id / created_at / updated_at."""
         task = TaskOut.model_validate(_out_kwargs())
         data = task.model_dump(mode="json")
-        assert set(data) == {"id", "title", "status", "scheduled_at", "duration_min"}
+        assert set(data) == {
+            "id",
+            "title",
+            "status",
+            "scheduled_at",
+            "duration_min",
+            "mode",
+            "priority",
+        }
         assert "user_id" not in data
         assert "created_at" not in data
         assert "updated_at" not in data
         # StrEnum por su .value.
         assert data["status"] == TaskStatus.PENDING.value == "pending"
+
+    def test_mode_and_priority_default_for_old_dicts(self) -> None:
+        """Un dict anterior a las columnas (sin mode/priority) sigue validando."""
+        task = TaskOut.model_validate(_out_kwargs())
+        assert task.mode is None
+        assert task.priority is TaskPriority.NORMAL
+        assert task.model_dump(mode="json")["priority"] == "normal"
+
+    def test_mode_and_priority_round_trip(self) -> None:
+        kwargs = {**_out_kwargs(), "mode": Mode.ESTUDIO, "priority": TaskPriority.ALTA}
+        data = TaskOut.model_validate(kwargs).model_dump(mode="json")
+        assert data["mode"] == "estudio"
+        assert data["priority"] == "alta"
 
     def test_json_roundtrip(self) -> None:
         task = TaskOut.model_validate(_out_kwargs())
@@ -130,6 +151,8 @@ class TestTaskCreate:
         assert create.title == "Mínimo"
         assert create.scheduled_at is None
         assert create.duration_min is None
+        assert create.mode is None
+        assert create.priority is TaskPriority.NORMAL
         # status NO es campo del create (lo fija el server).
         assert not hasattr(create, "status")
 
@@ -159,6 +182,12 @@ class TestTaskCreate:
         with pytest.raises(ValidationError):
             TaskCreate.model_validate_json(json.dumps({"title": ""}))
 
+    def test_mode_and_priority_accepted(self) -> None:
+        payload = {"title": "Repasar", "mode": "estudio", "priority": "alta"}
+        create = TaskCreate.model_validate(payload)
+        assert create.mode is Mode.ESTUDIO
+        assert create.priority is TaskPriority.ALTA
+
     def test_title_and_duration_caps(self) -> None:
         """Título hasta 200 caracteres (por code point) y duración hasta 30 días."""
         ok = TaskCreate.model_validate({"title": "🧉" * 200, "duration_min": 43200})
@@ -172,6 +201,18 @@ class TestTaskCreate:
         """El tope es de entrada: una fila vieja más larga se sigue pudiendo leer."""
         task = TaskOut.model_validate({**_out_kwargs(), "title": "x" * 300})
         assert len(task.title) == 300
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"title": "x", "priority": "urgente"},  # fuera del enum.
+            {"title": "x", "mode": "trabajo"},  # no es un modo.
+            {"title": "x", "priority": None},  # la columna es NOT NULL.
+        ],
+    )
+    def test_invalid_mode_or_priority_rejected(self, payload: dict[str, object]) -> None:
+        with pytest.raises(ValidationError):
+            TaskCreate.model_validate(payload)
 
 
 # ---------- TaskPatch ----------

@@ -24,7 +24,16 @@ const task = {
 
 describe("TaskSchema", () => {
   it("acepta una tarea completa", () => {
+    const full = { ...task, mode: "productividad" as const, priority: "alta" as const };
+    expect(TaskSchema.parse(full)).toEqual(full);
+  });
+
+  it("tolera una tarea de un backend anterior sin modo ni prioridad", () => {
     expect(TaskSchema.parse(task)).toEqual(task);
+  });
+
+  it("rechaza una prioridad fuera del enum", () => {
+    expect(() => TaskSchema.parse({ ...task, priority: "urgente" })).toThrow();
   });
 
   it("permite horario y duración nulos (tarea sin agenda)", () => {
