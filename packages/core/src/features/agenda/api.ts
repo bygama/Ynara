@@ -10,7 +10,7 @@ import {
   EventsResponseSchema,
 } from "@ynara/shared-schemas";
 import { z } from "zod";
-import { api } from "../../api";
+import { ApiError, api } from "../../api";
 import { qk } from "../../query-keys";
 
 /**
@@ -135,6 +135,53 @@ export function useDeleteEvent(id: string) {
   return useMutation({
     mutationFn: () => api.delete<void>(`/v1/events/${encodeURIComponent(id)}`),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
+    },
+  });
+}
+
+/**
+ * Borra un evento por id (`DELETE /v1/events/{id}`). Un 404 cuenta como borrado:
+ * ya no estaba (lo borró otra pestaña, o un pedido anterior que sí llegó).
+ *
+ * Sale con `keepalive: true`, para que el pedido termine aunque se cierre la
+ * pestaña (el borrado diferido de «Deshacer» lo manda al irse). Va por el mismo
+ * cliente que el resto (`api.delete`: token, perímetro y refresh), con estos
+ * límites:
+ * - Es cross-origin y lleva `Authorization`: el navegador manda antes un preflight
+ *   (`OPTIONS`). Con la pestaña ya cerrada, que un `keepalive` con preflight
+ *   llegue depende del navegador: es lo mejor posible, no una garantía.
+ * - Si responde 401, la renovación de la sesión y el reintento son asíncronos: con
+ *   la página ya ida no llegan a correr y el borrado se pierde (el evento vuelve a
+ *   verse en la próxima carga).
+ * - `keepalive` limita el cuerpo a 64 KB entre todos los pedidos en vuelo; este no
+ *   lleva cuerpo.
+ */
+export async function deleteEventById(id: string): Promise<void> {
+  try {
+    await api.delete<void>(`/v1/events/${encodeURIComponent(id)}`, { keepalive: true });
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 404)) throw err;
+  }
+}
+
+/**
+ * Como `useDeleteEvent` pero con el `id` en la llamada (`mutate(id)`), con
+ * `keepalive` y el 404 como borrado (ver `deleteEventById`). Al borrarse, el
+ * evento sale ya de todas las listas bajo `qk.agenda.all()` (con y sin rango):
+ * si no, terminada la ventana de deshacer volvería a verse hasta el refetch.
+ * Después invalida igual, para alinear con el servidor.
+ */
+export function useDeleteEventById() {
+  const queryClient = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: deleteEventById,
+    onSuccess: (_void, id) => {
+      queryClient.setQueriesData<AgendaEvent[]>({ queryKey: qk.agenda.all() }, (list) =>
+        list?.filter((event) => event.id !== id),
+      );
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
     },
   });
