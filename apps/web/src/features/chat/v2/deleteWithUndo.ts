@@ -1,7 +1,7 @@
 import { useBackendSessionStore } from "../backendSessions";
 import { deleteConversation, undelete } from "../conversations";
 import { readDraft, saveDraft } from "../drafts";
-import { type ChatUiMessage, useChatStore } from "../store";
+import { type ChatSessionMeta, type ChatUiMessage, useChatStore } from "../store";
 
 /**
  * Lo que vuelve al deshacer: lo que estaba en camino al borrar ya se cortó (el
@@ -28,26 +28,49 @@ export function settleRestored(messages: readonly ChatUiMessage[]): ChatUiMessag
  * El borrado es local (el backend no borra sesiones: lo que Ynara ya guardó
  * queda en Memoria), así que deshacer es volver a poner lo mismo: la sesión, sus
  * mensajes, el id del backend que la sigue y el borrador. La foto vive solo en
- * memoria mientras dura el aviso; no se escribe en ningún lado.
+ * memoria mientras dura el aviso; no se escribe en ningún lado, y `forget` (el
+ * `onExpire` del aviso) la suelta al vencer.
+ *
+ * Se borra al toque y no al vencer el aviso a propósito: si la pestaña se cierra
+ * o la persona se va antes, la charla ya está borrada, que es lo que pidió. Un
+ * borrado diferido necesitaría esconderla mientras tanto y cubrir `pagehide` y
+ * la salida de la pantalla para no dejarla viva en el almacenamiento.
  */
-export function deleteWithUndo(sessionId: string): () => void {
+export function deleteWithUndo(sessionId: string): { undo: () => void; forget: () => void } {
   const state = useChatStore.getState();
-  const session = state.sessions[sessionId];
-  const messages = state.messages[sessionId];
-  const backendId = useBackendSessionStore.getState().getBackendSessionId(sessionId);
-  const draft = readDraft(sessionId);
+  let snapshot: {
+    session: ChatSessionMeta;
+    messages: ChatUiMessage[];
+    backendId: string | null;
+    draft: string;
+  } | null = state.sessions[sessionId]
+    ? {
+        session: state.sessions[sessionId],
+        messages: state.messages[sessionId] ?? [],
+        backendId: useBackendSessionStore.getState().getBackendSessionId(sessionId),
+        draft: readDraft(sessionId),
+      }
+    : null;
   deleteConversation(sessionId);
-  let restored = false;
-  return () => {
-    // Un segundo «Deshacer» (o uno después de recrearla) no hace nada.
-    if (!session || restored || useChatStore.getState().sessions[sessionId]) return;
-    restored = true;
+  const undo = () => {
+    // Un segundo «Deshacer», uno después de vencer el aviso o uno con la charla
+    // recreada no hacen nada.
+    const taken = snapshot;
+    snapshot = null;
+    if (!taken || useChatStore.getState().sessions[sessionId]) return;
+    const { session, messages, backendId, draft } = taken;
     undelete(sessionId);
     useChatStore.setState((s) => ({
       sessions: { ...s.sessions, [sessionId]: session },
-      messages: { ...s.messages, [sessionId]: settleRestored(messages ?? []) },
+      messages: { ...s.messages, [sessionId]: settleRestored(messages) },
     }));
     if (backendId) useBackendSessionStore.getState().setBackendSessionId(sessionId, backendId);
     if (draft) saveDraft(sessionId, draft);
   };
+  // Venció el aviso: ya no se puede deshacer y la foto (con el texto de la charla)
+  // se suelta en ese momento, no cuando el recolector quiera.
+  const forget = () => {
+    snapshot = null;
+  };
+  return { undo, forget };
 }

@@ -47,16 +47,18 @@ export function HistorySheet({ open, onClose, currentId }: Props) {
       listRef.current?.closest("dialog")?.querySelector<HTMLElement>('[aria-label="Cerrar"]');
     const wasOpen = id === currentId;
     if (wasOpen) router.replace("/chat");
-    const restore = deleteWithUndo(id);
+    const { undo, forget } = deleteWithUndo(id);
     if (focusTo) requestAnimationFrame(() => focusTo.focus());
     toast(DELETED_TOAST, {
       action: {
         label: "Deshacer",
         run: () => {
-          restore();
+          undo();
           if (wasOpen) router.push(`/chat/${id}`);
         },
       },
+      // Vencido (o desalojado por otro aviso), ya no se deshace: se suelta la foto.
+      onExpire: forget,
     });
   };
 
