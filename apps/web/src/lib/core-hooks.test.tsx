@@ -3,6 +3,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { ApiError } from "@ynara/core/api";
 import { useDeleteEventById, useEvents } from "@ynara/core/features/agenda";
 import {
+  useConnectGoogleCalendar,
+  useDisconnectGoogleCalendar,
+  useGoogleCalendarStatus,
+  useSyncGoogleCalendar,
+} from "@ynara/core/features/integrations";
+import {
   type MemoryRefLookup,
   useDeleteMemory,
   useMemoryDetail,
@@ -450,5 +456,71 @@ describe("privacidad de los recuerdos pedidos por referencia", () => {
       });
     });
     expect(client.getQueryCache().findAll({ queryKey: qk.memory.refs() })).toHaveLength(0);
+  });
+});
+
+describe("Google Calendar (ADR-041)", () => {
+  const connected = {
+    available: true,
+    connected: true,
+    status: "connected" as const,
+    last_synced_at: "2026-12-14T10:00:00-03:00",
+    imported_count: 3,
+  };
+  const imported = [qk.agenda.all(), qk.today.tasks(), qk.today.suggestions(), qk.today.recap()];
+
+  it("el estado va con el token del draft si se pasa, y sin pedido si está deshabilitado", async () => {
+    get.mockResolvedValue(connected);
+    const { wrapper } = wrap();
+    const off = renderHook(() => useGoogleCalendarStatus({ enabled: false }), { wrapper });
+    expect(off.result.current.fetchStatus).toBe("idle");
+    expect(get).not.toHaveBeenCalled();
+    const { result } = renderHook(() => useGoogleCalendarStatus({ token: "tok-draft" }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.data?.imported_count).toBe(3));
+    expect(get).toHaveBeenCalledWith("/v1/integrations/google-calendar", {
+      headers: { Authorization: "Bearer tok-draft" },
+    });
+  });
+
+  it("conectar deja el estado en el cache e invalida eventos y Hoy", async () => {
+    const { client, wrapper } = wrap();
+    post.mockResolvedValue(connected);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useConnectGoogleCalendar({ token: "tok" }), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync("4/abc");
+    });
+    expect(client.getQueryData(qk.integrations.googleCalendar())).toEqual(connected);
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining(imported));
+  });
+
+  it("sincronizar y desconectar invalidan lo importado; desconectar vacía el estado", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.integrations.googleCalendar(), connected);
+    post.mockResolvedValue({ ...connected, imported_count: 5 });
+    del.mockResolvedValue(undefined);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const sync = renderHook(() => useSyncGoogleCalendar(), { wrapper });
+    await act(async () => {
+      await sync.result.current.mutateAsync();
+    });
+    expect(client.getQueryData(qk.integrations.googleCalendar())).toMatchObject({
+      imported_count: 5,
+    });
+    const disconnect = renderHook(() => useDisconnectGoogleCalendar(), { wrapper });
+    await act(async () => {
+      await disconnect.result.current.mutateAsync();
+    });
+    expect(client.getQueryData(qk.integrations.googleCalendar())).toMatchObject({
+      available: true,
+      connected: false,
+      status: null,
+      imported_count: 0,
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    for (const key of imported) expect(keys).toContainEqual(key);
   });
 });

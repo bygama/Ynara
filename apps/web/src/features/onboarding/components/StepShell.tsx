@@ -86,7 +86,14 @@ export function StepShell({
           ) : null}
         </header>
         <div className="y-onb-body">{children}</div>
-        {footer ? <div className="y-onb-foot">{footer}</div> : null}
+        {footer ? (
+          <div className="y-onb-foot">
+            {/* El velo del kit bajo la acción pegada (celular): lo que pasa por detrás se
+                desenfoca y se desvanece. En pantallas anchas no se dibuja. */}
+            <i className="y-fade-floor y-onb-veil" aria-hidden />
+            {footer}
+          </div>
+        ) : null}
       </div>
     );
   }

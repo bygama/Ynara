@@ -44,9 +44,44 @@ export type GoogleAccountsId = {
   cancel: () => void;
 };
 
+/** Permiso único de Google Calendar (ADR-041 D1): ver los eventos, nada de escritura. */
+export const GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
+
+/** Lo que devuelve el popup del cliente de código (`callback`). */
+export type GoogleCodeResponse = {
+  /** El código de un solo uso que se manda al backend. Ausente si hubo `error`. */
+  code?: string;
+  scope?: string;
+  /** `access_denied` si la persona rechazó el permiso. */
+  error?: string;
+  error_description?: string;
+};
+
+/** Fallas del popup que Google avisa por `error_callback`. */
+export type GoogleCodeClientError = {
+  type: "popup_closed" | "popup_failed_to_open" | "unknown";
+  message?: string;
+};
+
+export type GoogleCodeClientConfiguration = {
+  client_id: string;
+  scope: string;
+  ux_mode: "popup";
+  callback: (response: GoogleCodeResponse) => void;
+  error_callback?: (error: GoogleCodeClientError) => void;
+  /** Para sugerirle a quien entró con Google su misma cuenta. */
+  login_hint?: string;
+};
+
+export type GoogleCodeClient = { requestCode: () => void };
+
+export type GoogleAccountsOAuth2 = {
+  initCodeClient: (config: GoogleCodeClientConfiguration) => GoogleCodeClient;
+};
+
 declare global {
   interface Window {
-    google?: { accounts?: { id?: GoogleAccountsId } };
+    google?: { accounts?: { id?: GoogleAccountsId; oauth2?: GoogleAccountsOAuth2 } };
   }
 }
 
@@ -90,6 +125,18 @@ export function loadGoogleIdentity(): Promise<GoogleAccountsId> {
     throw error;
   });
   return loading;
+}
+
+/**
+ * Carga GIS (el mismo script del botón) y devuelve `google.accounts.oauth2`, el cliente de
+ * código del permiso del calendario (ADR-041 D1). Se llama al montar, no en el clic: el
+ * popup tiene que abrirse dentro del gesto de la persona (`requestCode` va sincrónico).
+ */
+export async function loadGoogleOAuth2(): Promise<GoogleAccountsOAuth2> {
+  await loadGoogleIdentity();
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) throw new Error("GIS cargó sin google.accounts.oauth2");
+  return oauth2;
 }
 
 /** Solo para tests: olvida la carga en curso. */

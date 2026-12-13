@@ -7,6 +7,24 @@ export type { OnboardingStep };
 // se queda en este archivo.
 export { ONBOARDING_STEPS, STEP_INDEX };
 
+/**
+ * El paso «Traé tu calendario» (ADR-041 D8) es solo de la web y condicional: no está en
+ * `ONBOARDING_STEPS` de core (mobile recorre esa lista) ni en el store del draft. Va entre
+ * `auth` y `nombre`, y solo se ofrece con `NEXT_PUBLIC_GOOGLE_CLIENT_ID` y si el backend dice
+ * que Google Calendar está disponible.
+ */
+export const CALENDAR_STEP = "calendario";
+export const CALENDAR_PATH = `/onboarding/${CALENDAR_STEP}`;
+export type WebOnboardingStep = OnboardingStep | typeof CALENDAR_STEP;
+
+export const CALENDAR_STEP_COPY = {
+  title: "Traé tu calendario",
+  subtitle:
+    "Leo tus eventos de Google Calendar solo para mostrártelos en Hoy y en Agenda. No escribo nada en Google, y lo desconectás cuando quieras desde Vos.",
+  unverified:
+    "Si Google te avisa que la app no está verificada, elegí seguir: es normal por ahora.",
+} as const;
+
 export const STEP_COPY: Record<OnboardingStep, { title: string; subtitle: string }> = {
   auth: {
     title: "Creá tu cuenta",

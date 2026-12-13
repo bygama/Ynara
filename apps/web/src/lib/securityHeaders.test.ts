@@ -122,3 +122,12 @@ describe("securityHeaders", () => {
     });
   });
 });
+
+describe("popup de Google Calendar (ADR-041)", () => {
+  it("no pone Cross-Origin-Opener-Policy: el popup de GIS necesita hablar con la ventana que lo abrió", () => {
+    const keys = buildSecurityHeaders({ googleClientId: "x.apps.googleusercontent.com" }).map((h) =>
+      h.key.toLowerCase(),
+    );
+    expect(keys).not.toContain("cross-origin-opener-policy");
+  });
+});
