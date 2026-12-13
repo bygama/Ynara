@@ -4,8 +4,9 @@
   en ``file``, más ``model_id``, ``language_code`` y ``tag_audio_events=false``). La
   respuesta trae ``text`` y, si la informa, ``audio_duration_secs``.
 - ``ElevenLabsTextToSpeech``: ``POST {base_url}/text-to-speech/{voice_id}/stream`` con
-  ``?output_format=mp3_44100_128`` y JSON ``{text, model_id}``; el audio llega en
-  streaming, ``audio/mpeg``.
+  ``?output_format=mp3_44100_128`` y JSON ``{text, model_id}`` (más
+  ``voice_settings.speed`` si se pidió una velocidad distinta de la normal); el audio
+  llega en streaming, ``audio/mpeg``.
 
 Credencial en el header ``xi-api-key`` (``XiApiKeyAuth``). Reciben el
 ``httpx.AsyncClient`` por constructor (compartido entre la voz, lo cierra la factory),
@@ -39,6 +40,10 @@ _TRANSCRIPTIONS_PATH = "/speech-to-text"
 _SPEECH_PATH = "/text-to-speech/{voice_id}/stream"
 # MP3 a 44,1 kHz y 128 kbps: lo que reproduce cualquier navegador y mobile.
 _OUTPUT_FORMAT = "mp3_44100_128"
+# Rango de ``voice_settings.speed`` que acepta ElevenLabs (1.0 es la normal): más angosto
+# que el deslizador de «Vos → Voz», así que 1.3 sale como 1.2.
+_SPEED_MIN = 0.7
+_SPEED_MAX = 1.2
 
 
 class ElevenLabsSpeechToText:
@@ -114,14 +119,21 @@ class ElevenLabsTextToSpeech:
     def __repr__(self) -> str:
         return f"ElevenLabsTextToSpeech(model={self._model!r})"
 
-    async def open_speech(self, text: str) -> SpeechStream:
-        """Pide el MP3 de ``text`` y lo devuelve en streaming, con los headers ya OK."""
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
+        """Pide el MP3 de ``text`` y lo devuelve en streaming, con los headers ya OK.
+
+        ``speed`` va en ``voice_settings.speed``, acotado a ``[_SPEED_MIN, _SPEED_MAX]``;
+        con ``None`` o 1.0 no se manda ``voice_settings`` (quedan los de la voz).
+        """
         path = _SPEECH_PATH.format(voice_id=self._voice_id)
+        payload: dict[str, object] = {"text": text, "model_id": self._model}
+        if speed is not None and speed != 1.0:
+            payload["voice_settings"] = {"speed": min(max(speed, _SPEED_MIN), _SPEED_MAX)}
         request = self._http.build_request(
             "POST",
             f"{self._base_url}{path}",
             params={"output_format": _OUTPUT_FORMAT},
-            json={"text": text, "model_id": self._model},
+            json=payload,
             timeout=self._timeout_s,
         )
         return await open_audio_stream(self._http, request, auth=self._auth)

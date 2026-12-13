@@ -618,3 +618,43 @@ def test_reprs_hide_the_credentials() -> None:
         assert _OPENAI_KEY not in rendered
         assert _ELEVEN_KEY not in rendered
     assert repr(XiApiKeyAuth(SecretStr(_ELEVEN_KEY))) == "XiApiKeyAuth(***)"
+
+
+# ---------- Velocidad de la voz (B7) ----------
+
+
+async def _speech_payload(make: object, speed: float | None) -> dict[str, object]:
+    """El JSON que manda el cliente de TTS al pedir ``_SPEECH_TEXT`` a ``speed``."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, content=b"ID3")
+
+    stream = await make(handler).open_speech(_SPEECH_TEXT, speed=speed)  # type: ignore[operator]
+    await stream.aclose()
+    [request] = requests
+    return json.loads(request.content)
+
+
+@pytest.mark.parametrize("speed", [None, 1.0])
+async def test_openai_speech_omits_speed_at_normal(speed: float | None) -> None:
+    assert "speed" not in await _speech_payload(_openai_tts, speed)
+
+
+@pytest.mark.parametrize(("speed", "sent"), [(1.2, 1.2), (0.8, 0.8), (9.0, 4.0), (0.1, 0.25)])
+async def test_openai_speech_sends_speed_capped(speed: float, sent: float) -> None:
+    assert (await _speech_payload(_openai_tts, speed))["speed"] == sent
+
+
+@pytest.mark.parametrize("speed", [None, 1.0])
+async def test_elevenlabs_speech_omits_voice_settings_at_normal(speed: float | None) -> None:
+    assert "voice_settings" not in await _speech_payload(_eleven_tts, speed)
+
+
+@pytest.mark.parametrize(("speed", "sent"), [(1.1, 1.1), (1.3, 1.2), (0.8, 0.8), (0.5, 0.7)])
+async def test_elevenlabs_speech_sends_speed_capped(speed: float, sent: float) -> None:
+    """ElevenLabs acepta un rango más angosto: el 1.3 del deslizador sale como 1.2."""
+    payload = await _speech_payload(_eleven_tts, speed)
+    assert payload["voice_settings"] == {"speed": sent}
+    assert payload["text"] == _SPEECH_TEXT
