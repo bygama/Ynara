@@ -1,5 +1,5 @@
 import type { LoginResult } from "@ynara/core/features/auth";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // `applyA11yClasses` toca `document`/`matchMedia` (no fiable en jsdom): la
 // mockeamos, pero dejamos el `useA11yStore` REAL para verificar que la
@@ -90,5 +90,64 @@ describe("recoverProfileFromLogin", () => {
 
     expect(syncTimeZone).toHaveBeenCalledTimes(1);
     expect(syncTimeZone).toHaveBeenCalledWith(session.user, "t1");
+  });
+});
+
+describe("recoverProfileFromLogin — tema de la cuenta", () => {
+  const withTheme = (theme: "light" | "dark" | "system") =>
+    makeSession({
+      preferences: {
+        interested_modes: ["productividad"],
+        theme,
+      },
+    });
+
+  async function loadWith(newDesign: boolean) {
+    vi.resetModules();
+    vi.doMock("@/lib/features", () => ({
+      FEATURES: { avisos: false, checkin: false, paidPlan: false, newDesign },
+    }));
+    const [{ recoverProfileFromLogin: recover }, { useThemeStore }, { DEFAULT_THEME }] =
+      await Promise.all([
+        import("./recoverProfileFromLogin"),
+        import("@/stores/theme"),
+        import("@/lib/defaultTheme"),
+      ]);
+    useThemeStore.setState({ theme: DEFAULT_THEME });
+    return { recover, useThemeStore, DEFAULT_THEME };
+  }
+
+  afterEach(() => {
+    vi.doUnmock("@/lib/features");
+    vi.resetModules();
+    document.documentElement.classList.remove("theme-dark");
+  });
+
+  it("diseño nuevo, dispositivo en el de fábrica: adopta el tema de la cuenta y lo aplica", async () => {
+    const { recover, useThemeStore, DEFAULT_THEME } = await loadWith(true);
+    expect(DEFAULT_THEME).toBe("light");
+    recover(withTheme("dark"));
+    expect(useThemeStore.getState().theme).toBe("dark");
+    expect(document.documentElement).toHaveClass("theme-dark");
+  });
+
+  it("diseño nuevo, tema elegido en este dispositivo: no lo pisa", async () => {
+    const { recover, useThemeStore } = await loadWith(true);
+    useThemeStore.setState({ theme: "system" });
+    recover(withTheme("dark"));
+    expect(useThemeStore.getState().theme).toBe("system");
+  });
+
+  it("diseño nuevo, cuenta sin tema guardado: el del dispositivo no se toca", async () => {
+    const { recover, useThemeStore, DEFAULT_THEME } = await loadWith(true);
+    recover(makeSession({ preferences: { interested_modes: ["productividad"] } }));
+    expect(useThemeStore.getState().theme).toBe(DEFAULT_THEME);
+    expect(document.documentElement).not.toHaveClass("theme-dark");
+  });
+
+  it("con el interruptor apagado no toca el tema (la app de siempre queda igual)", async () => {
+    const { recover, useThemeStore, DEFAULT_THEME } = await loadWith(false);
+    recover(withTheme("light"));
+    expect(useThemeStore.getState().theme).toBe(DEFAULT_THEME);
   });
 });
