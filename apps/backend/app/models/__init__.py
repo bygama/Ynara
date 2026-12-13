@@ -11,6 +11,7 @@ from app.models.base import Base, TimestampMixin, UUIDPKMixin
 from app.models.calendar_event import CalendarEvent
 from app.models.conversation_turn import ConversationTurn
 from app.models.device_token import DeviceToken
+from app.models.google_calendar_link import GoogleCalendarLink
 from app.models.invite_code import InviteCode
 from app.models.llm_usage import LlmUsageDaily
 from app.models.memory import (
@@ -32,6 +33,7 @@ __all__ = [
     "ConversationTurn",
     "DeviceToken",
     "EpisodicMemory",
+    "GoogleCalendarLink",
     "InviteCode",
     "LlmUsageDaily",
     "ProceduralMemory",

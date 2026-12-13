@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from app.models.audit import AuditLog
     from app.models.calendar_event import CalendarEvent
     from app.models.device_token import DeviceToken
+    from app.models.google_calendar_link import GoogleCalendarLink
     from app.models.memory import EpisodicMemory, ProceduralMemory, SemanticMemory
     from app.models.reminder import Reminder
     from app.models.session import ChatSession
@@ -91,6 +92,9 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     )
     events: Mapped[list[CalendarEvent]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
+    )
+    google_calendar_link: Mapped[GoogleCalendarLink | None] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
     )
     tasks: Mapped[list[Task]] = relationship(back_populates="user", cascade="all, delete-orphan")
     device_tokens: Mapped[list[DeviceToken]] = relationship(
