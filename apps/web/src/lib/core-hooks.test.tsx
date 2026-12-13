@@ -1,0 +1,208 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { useEvents } from "@ynara/core/features/agenda";
+import {
+  type MemoryRefLookup,
+  useDeleteMemory,
+  useMemoryWipeExecute,
+  usePatchMemory,
+} from "@ynara/core/features/memory";
+import { useUpdatePreferences } from "@ynara/core/features/profile";
+import { useCreateTask, usePatchTask } from "@ynara/core/features/today";
+import type { Task } from "@ynara/shared-schemas";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { qk } from "@/lib/queryKeys";
+
+/**
+ * Los hooks nuevos de `@ynara/core` con un `QueryClient` de verdad: lo que dejan
+ * en el cache y lo que invalidan. La red se mockea (se prueba la mecánica).
+ */
+const get = vi.fn();
+const post = vi.fn();
+const patch = vi.fn();
+const del = vi.fn();
+vi.mock("@ynara/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ynara/core/api")>()),
+  api: {
+    get: (...args: unknown[]) => get(...args),
+    post: (...args: unknown[]) => post(...args),
+    patch: (...args: unknown[]) => patch(...args),
+    delete: (...args: unknown[]) => del(...args),
+  },
+}));
+
+afterEach(() => {
+  for (const fn of [get, post, patch, del]) fn.mockReset();
+});
+
+const task: Task = {
+  id: "0193c001-0000-4000-8000-000000000002",
+  title: "Llamar a Juli",
+  status: "pending",
+  scheduled_at: null,
+  duration_min: null,
+  mode: "vida",
+  priority: "normal",
+};
+
+function wrap() {
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return { client, wrapper };
+}
+
+describe("usePatchTask", () => {
+  it("es optimista y vuelve atrás si el pedido falla", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.today.tasks(), [task]);
+    let fail: (err: Error) => void = () => {};
+    patch.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    const { result } = renderHook(() => usePatchTask(), { wrapper });
+
+    act(() => {
+      result.current.mutate({ id: task.id, patch: { title: "Llamar a Juli hoy", mode: null } });
+    });
+    await waitFor(() =>
+      expect(client.getQueryData<Task[]>(qk.today.tasks())?.[0]).toMatchObject({
+        title: "Llamar a Juli hoy",
+        mode: null,
+      }),
+    );
+
+    act(() => fail(new Error("red")));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(client.getQueryData<Task[]>(qk.today.tasks())?.[0]).toEqual(task);
+  });
+});
+
+describe("useCreateTask", () => {
+  it("mete la tarea en el cache e invalida tareas, sugerencias y recap", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.today.tasks(), [task]);
+    const created = { ...task, id: "0193c001-0000-4000-8000-000000000003", title: "Nueva" };
+    post.mockResolvedValue(created);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useCreateTask(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({ title: "Nueva" });
+    });
+
+    expect(client.getQueryData<Task[]>(qk.today.tasks())?.map((t) => t.id)).toEqual([
+      task.id,
+      created.id,
+    ]);
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(
+      expect.arrayContaining([qk.today.tasks(), qk.today.suggestions(), qk.today.recap()]),
+    );
+  });
+});
+
+describe("useUpdatePreferences", () => {
+  it("deja el perfil nuevo en `me` y lo invalida", async () => {
+    const { client, wrapper } = wrap();
+    const user = {
+      id: "00000000-0000-4000-8000-000000000001",
+      email: "a@example.com",
+      display_name: "Mateo",
+      onboarding_completed: true,
+      retention_sensitive_days: 180,
+      preferences: { memory_paused: true },
+      created_at: "2026-12-10T12:00:00Z",
+      updated_at: "2026-12-10T12:00:00Z",
+    };
+    patch.mockResolvedValue(user);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useUpdatePreferences(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({ memory_paused: true });
+    });
+
+    expect(patch).toHaveBeenCalledWith("/v1/users/me", { preferences: { memory_paused: true } });
+    expect(client.getQueryData<{ preferences: object }>(qk.profile.me())?.preferences).toEqual({
+      memory_paused: true,
+    });
+    expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(qk.profile.me());
+  });
+});
+
+describe("useEvents con rango", () => {
+  it("invalidar la lista de la agenda también vuelve a pedir el rango", async () => {
+    const { client, wrapper } = wrap();
+    get.mockResolvedValue({ items: [], total: 0 });
+    const range = { from: "2026-12-14T00:00:00-03:00", to: "2026-12-21T00:00:00-03:00" };
+    const { result } = renderHook(() => useEvents(range), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(get).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: qk.agenda.all() });
+    });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("privacidad de los recuerdos pedidos por referencia", () => {
+  const ref = "0193f000-0000-7000-8000-0000000000aa";
+  const found: MemoryRefLookup = {
+    status: "found",
+    item: {
+      id: ref,
+      user_id: "0193f000-0000-7000-8000-000000000001",
+      content: "Le gusta el café sin azúcar",
+      importance: null,
+      source_session_id: null,
+      created_at: "2026-12-10T12:00:00Z",
+      updated_at: "2026-12-10T12:00:00Z",
+    },
+  };
+
+  it("olvidar un recuerdo lo saca del cache de referencias", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.memory.ref("semantic", ref), found);
+    del.mockResolvedValue(undefined);
+    const { result } = renderHook(() => useDeleteMemory("semantic", ref), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync();
+    });
+    expect(client.getQueryData(qk.memory.ref("semantic", ref))).toBeUndefined();
+  });
+
+  it("corregir un recuerdo deja el texto nuevo en el cache de referencias", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.memory.ref("semantic", ref), found);
+    const updated = { ...found.item, content: "Toma el café con leche" };
+    patch.mockResolvedValue(updated);
+    const { result } = renderHook(() => usePatchMemory("semantic", ref), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ content: "Toma el café con leche" });
+    });
+    expect(client.getQueryData<MemoryRefLookup>(qk.memory.ref("semantic", ref))).toEqual({
+      status: "found",
+      item: updated,
+    });
+  });
+
+  it("borrar toda la memoria vacía todos los recuerdos pedidos por referencia", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.memory.ref("semantic", ref), found);
+    client.setQueryData(qk.memory.ref("episodic", "otro"), { status: "gone" });
+    post.mockResolvedValue({ semantic: 1, episodic: 0, procedural: 0, total: 1 });
+    const { result } = renderHook(() => useMemoryWipeExecute(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({
+        expected_semantic: 1,
+        expected_episodic: 0,
+        expected_procedural: 0,
+      });
+    });
+    expect(client.getQueryCache().findAll({ queryKey: qk.memory.refs() })).toHaveLength(0);
+  });
+});
