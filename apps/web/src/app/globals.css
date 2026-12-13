@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "../styles/motion.css";
+/* Componentes y marco del diseño nuevo (`FEATURES.newDesign`): clases `y-*`, inertes
+   mientras nadie las usa. Sus tokens están al final de este archivo. */
+@import "../styles/kit.css";
 
 /* Escanear también los componentes compartidos del monorepo */
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";
