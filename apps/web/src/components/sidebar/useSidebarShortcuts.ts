@@ -16,7 +16,7 @@ const noopSubscribe = () => () => {};
 const COLLAPSE_CODES = new Set(["Backslash", "IntlBackslash"]);
 
 /** Mac, iPhone o iPad: ahí el modificador principal es ⌘, en el resto Ctrl. */
-function detectApple(): boolean {
+export function detectApple(): boolean {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
   const platform = nav.userAgentData?.platform ?? nav.platform ?? "";
   return /mac|iphone|ipad|ipod/i.test(platform);
