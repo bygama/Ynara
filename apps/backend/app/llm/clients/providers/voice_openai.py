@@ -6,7 +6,8 @@
   ``{"type": "duration", "seconds": N}`` se toman los segundos; con uso en tokens,
   ``audio_seconds`` queda en ``None``.
 - ``OpenAITextToSpeech``: ``POST {base_url}/audio/speech`` con JSON ``{model, input,
-  voice, instructions, response_format: "mp3"}`` y el audio en streaming, ``audio/mpeg``.
+  voice, instructions, response_format: "mp3"}`` (más ``speed`` si se pidió una velocidad
+  distinta de la normal) y el audio en streaming, ``audio/mpeg``.
   ``instructions`` no se manda si está vacío ni con la familia ``tts-1`` (``tts-1``,
   ``tts-1-hd`` y sus snapshots fechados), que no lo soporta (``_accepts_instructions``).
 
@@ -44,6 +45,9 @@ _SPEECH_PATH = "/audio/speech"
 # ``tts-1-1106``, ``tts-1-hd-1106``, ...): con esos el campo se omite en vez de mandarlo
 # y arriesgar un 400.
 _TTS_1_FAMILY = "tts-1"
+# Rango de ``speed`` que acepta ``/audio/speech`` (1.0 es la normal).
+_SPEED_MIN = 0.25
+_SPEED_MAX = 4.0
 
 
 def _accepts_instructions(model: str) -> bool:
@@ -117,8 +121,12 @@ class OpenAITextToSpeech:
     def __repr__(self) -> str:
         return f"OpenAITextToSpeech(model={self._model!r}, voice={self._voice!r})"
 
-    async def open_speech(self, text: str) -> SpeechStream:
-        """Pide el MP3 de ``text`` y lo devuelve en streaming, con los headers ya OK."""
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
+        """Pide el MP3 de ``text`` y lo devuelve en streaming, con los headers ya OK.
+
+        ``speed`` va como ``speed``, acotado a ``[_SPEED_MIN, _SPEED_MAX]``; con ``None`` o
+        1.0 no se manda.
+        """
         payload: dict[str, Any] = {
             "model": self._model,
             "input": text,
@@ -127,6 +135,8 @@ class OpenAITextToSpeech:
         }
         if self._instructions and _accepts_instructions(self._model):
             payload["instructions"] = self._instructions
+        if speed is not None and speed != 1.0:
+            payload["speed"] = min(max(speed, _SPEED_MIN), _SPEED_MAX)
         request = self._http.build_request(
             "POST",
             f"{self._base_url}{_SPEECH_PATH}",

@@ -64,6 +64,7 @@ caído o con límite de tasa, con ``Retry-After`` si lo mandó), 504 ``voice_tim
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 import time
@@ -78,7 +79,13 @@ from starlette.types import Receive, Scope, Send
 
 from app.api.v1._http import too_many_requests
 from app.core.config import get_settings
-from app.core.deps import CurrentUser, TokenStoreDep, get_speech_to_text, get_text_to_speech
+from app.core.deps import (
+    CurrentUser,
+    DbSession,
+    TokenStoreDep,
+    get_speech_to_text,
+    get_text_to_speech,
+)
 from app.core.llm_protocol import SpeechToTextProtocol, TextToSpeechProtocol
 from app.core.ratelimit import check_voice_stt_rate_limit, check_voice_tts_rate_limit
 from app.core.voice_quota import (
@@ -97,7 +104,9 @@ from app.llm.errors import (
     LlmTimeoutError,
     LlmUnavailableError,
 )
+from app.models.user import User
 from app.schemas.voice import SpeechRequest, TranscriptionOut
+from app.services.preferences import voice_speed
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -380,18 +389,64 @@ async def transcribe(
     return TranscriptionOut(text=result.text)
 
 
+VoiceSpeedLoader = Callable[[], Awaitable[float | None]]
+
+# Cuánto se espera a la base por la velocidad guardada antes de seguir con la normal: es
+# un SELECT por PK, así que más que esto es una base con problemas, no una lectura lenta.
+_SPEED_READ_TIMEOUT_S = 1.0
+
+
+def get_voice_speed_loader(session: DbSession, user_id: CurrentUser) -> VoiceSpeedLoader:
+    """Dependencia que devuelve cómo leer la velocidad de la voz del usuario.
+
+    Devuelve una función y no el valor para que la lectura de la base corra recién
+    después de los chequeos baratos (voz apagada, largo, rate-limit), como en el resto
+    de la API: un pedido rechazado no toca el pool. La velocidad sale de
+    ``preferences.voice_speed`` acotada (``app/services/preferences.py``); sin fila, sin
+    valor, si la lectura falla o si tarda más de ``_SPEED_READ_TIMEOUT_S``, ``None`` (la
+    velocidad del proveedor): la voz no se cae ni se demora por un ajuste. Se loguea
+    solo el tipo del error (regla #4a).
+
+    Después de leer, la sesión se cierra: con un ``StreamingResponse`` el cierre de
+    ``get_db`` corre recién cuando termina el audio, y sin esto la conexión quedaría
+    tomada del pool todo lo que dura la síntesis. Es solo lectura, no hay nada que
+    commitear.
+    """
+
+    async def load() -> float | None:
+        try:
+            async with asyncio.timeout(_SPEED_READ_TIMEOUT_S):
+                user = await session.get(User, user_id)
+            preferences = None if user is None else user.preferences
+        except Exception as exc:
+            # Cualquier falla (base caída, pool agotado, timeout) cae a la velocidad normal.
+            logger.warning("voice speed: no se pudo leer el ajuste: %s", type(exc).__name__)
+            return None
+        finally:
+            with contextlib.suppress(Exception):
+                await session.close()
+        return voice_speed(preferences)
+
+    return load
+
+
+VoiceSpeedDep = Annotated[VoiceSpeedLoader, Depends(get_voice_speed_loader)]
+
+
 @router.post("/voice/speech", status_code=200)
 async def speak(
     body: SpeechRequest,
     user_id: CurrentUser,
     store: TokenStoreDep,
     text_to_speech: TextToSpeechDep,
+    load_speed: VoiceSpeedDep,
 ) -> StreamingResponse:
     """Sintetiza ``body.text`` y devuelve el audio en streaming (``audio/mpeg``).
 
     Orden: voz apagada (503) -> texto más largo que ``VOICE_MAX_SPEECH_CHARS`` (422;
     el vacío o el de más de 4096 ya lo rechaza el schema) -> rate-limit por ``user_id``
-    (429) -> reserva de los caracteres del texto en la cuota del día (429
+    (429) -> velocidad de la voz de la persona (``preferences.voice_speed``, acotada; sin
+    ajuste, la del proveedor) -> reserva de los caracteres del texto en la cuota del día (429
     ``voice_quota_exceeded`` si no entran) -> arranca el plazo total -> ``open_speech``
     dentro del plazo (los errores del proveedor salen acá, antes del 200; el plazo
     vencido, 504; en los dos casos la reserva se queda) -> stream. El stream del
@@ -422,6 +477,7 @@ async def speak(
             outcome=outcome,
         )
 
+    speed = await load_speed()
     reservation = await reserve_speech_chars(
         store, user_id=str(user_id), chars=chars, limit=settings.voice_daily_speech_chars
     )
@@ -433,7 +489,7 @@ async def speak(
     deadline_at = _deadline_at(settings.voice_request_deadline_s)
     try:
         async with asyncio.timeout_at(deadline_at):
-            stream = await text_to_speech.open_speech(text)
+            stream = await text_to_speech.open_speech(text, speed=speed)
     except TimeoutError:
         log(_DEADLINE)
         raise _voice_error(status.HTTP_504_GATEWAY_TIMEOUT, _TIMEOUT) from None

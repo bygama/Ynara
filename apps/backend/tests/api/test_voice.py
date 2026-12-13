@@ -16,12 +16,15 @@ import contextlib
 import logging
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from httpx import ASGITransport
+from sqlalchemy.exc import OperationalError
 
 from app.api.v1 import voice
 from app.core.config import Settings, get_settings
@@ -79,7 +82,7 @@ class _FailingTextToSpeech:
         self._error = error
         self.calls = 0
 
-    async def open_speech(self, text: str) -> SpeechStream:
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
         self.calls += 1
         raise self._error
 
@@ -90,7 +93,7 @@ class _CutTextToSpeech:
     def __init__(self) -> None:
         self.streams: list[SpeechStream] = []
 
-    async def open_speech(self, text: str) -> SpeechStream:
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
         async def chunks() -> AsyncIterator[bytes]:
             yield b"ID3"
             raise LlmUnavailableError("transport error")
@@ -120,8 +123,27 @@ def _voice_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr("app.api.v1.voice.get_settings", lambda: settings)
     monkeypatch.setattr("app.core.ratelimit.get_settings", lambda: settings)
     app.state.token_store = InMemoryTokenStore()
+    # Sin DB: la velocidad de la voz del usuario sale de este loader (sin ajuste guardado).
+    _use_speed(None)
     yield
     app.dependency_overrides.clear()
+
+
+async def _no_speed() -> float | None:
+    """Loader de la velocidad para llamar a ``voice.speak`` directo: sin ajuste guardado."""
+    return None
+
+
+def _use_speed(speed: float | None) -> list[int]:
+    """La velocidad guardada que ve ``/voice/speech``; devuelve cuántas veces se leyó."""
+    reads: list[int] = []
+
+    async def load() -> float | None:
+        reads.append(1)
+        return speed
+
+    app.dependency_overrides[voice.get_voice_speed_loader] = lambda: load
+    return reads
 
 
 def _use_settings(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> None:
@@ -405,9 +427,9 @@ async def test_speech_strips_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
     received: list[str] = []
 
     class _Recording(FakeTextToSpeech):
-        async def open_speech(self, text: str) -> SpeechStream:
+        async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
             received.append(text)
-            return await super().open_speech(text)
+            return await super().open_speech(text, speed=speed)
 
     response = await _speak(_Recording(), {"text": "  hola  "})
 
@@ -509,7 +531,7 @@ async def test_client_disconnect_closes_the_provider_stream(
     scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "POST", "headers": []}
     with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
         response = await voice.speak(
-            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts
+            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts, _no_speed
         )
         with contextlib.suppress(Exception):
             await response(scope, receive, send)  # type: ignore[arg-type]
@@ -604,7 +626,7 @@ async def test_client_gone_before_the_body_still_closes_the_provider_stream(
     scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "POST", "headers": []}
     with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
         response = await voice.speak(
-            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts
+            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts, _no_speed
         )
         with contextlib.suppress(Exception):
             await response(scope, receive, send)  # type: ignore[arg-type]
@@ -637,7 +659,7 @@ class _SlowTextToSpeech:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def open_speech(self, text: str) -> SpeechStream:
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
         self.calls += 1
         await asyncio.sleep(30)
         raise AssertionError("el plazo total tenía que cortar antes")
@@ -1015,7 +1037,102 @@ async def test_the_provider_stream_closes_if_the_handoff_to_the_response_fails(
     monkeypatch.setattr(voice, "_speech_response", broken)
 
     with pytest.raises(asyncio.CancelledError):
-        await voice.speak(SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts)
+        await voice.speak(
+            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts, _no_speed
+        )
 
     [stream] = tts.streams
     assert stream.closed
+
+
+# ---------- velocidad de la voz (B7) ----------
+
+
+async def test_speech_uses_the_saved_voice_speed() -> None:
+    reads = _use_speed(1.2)
+    tts = FakeTextToSpeech()
+
+    response = await _speak(tts)
+
+    assert response.status_code == 200
+    assert tts.speeds == [1.2]
+    assert reads == [1]
+
+
+async def test_speech_without_a_saved_speed_asks_for_the_provider_default() -> None:
+    tts = FakeTextToSpeech()
+
+    response = await _speak(tts)
+
+    assert response.status_code == 200
+    assert tts.speeds == [None]
+
+
+async def test_speech_does_not_read_the_speed_when_rate_limited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La lectura de la base corre después de los chequeos baratos: un 429 no la toca."""
+    _use_settings(monkeypatch, VOICE_TTS_MAX_REQUESTS=1, VOICE_TTS_WINDOW_SECONDS=30)
+    headers = _bearer()
+    await _speak(FakeTextToSpeech(), headers=headers)
+    reads = _use_speed(1.1)
+
+    second = await _speak(FakeTextToSpeech(), headers=headers)
+
+    assert second.status_code == 429
+    assert reads == []
+
+
+async def test_speed_loader_falls_back_when_the_db_fails() -> None:
+    """Si la base falla al leer el ajuste, la voz sale a la velocidad del proveedor."""
+    session = MagicMock()
+    session.get = AsyncMock(side_effect=OperationalError("select", {}, Exception("caída")))
+    session.close = AsyncMock()
+
+    load = voice.get_voice_speed_loader(session, uuid.uuid4())
+
+    assert await load() is None
+    session.close.assert_awaited_once()
+
+
+async def test_speed_loader_falls_back_on_any_error() -> None:
+    """No solo los de SQLAlchemy: cualquier error deja la velocidad normal."""
+    session = MagicMock()
+    session.get = AsyncMock(side_effect=RuntimeError("pool agotado"))
+    session.close = AsyncMock()
+
+    assert await voice.get_voice_speed_loader(session, uuid.uuid4())() is None
+    session.close.assert_awaited_once()
+
+
+async def test_speed_loader_gives_up_when_the_db_is_slow(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Si la base tarda, la voz sale a la velocidad normal en vez de esperarla."""
+    monkeypatch.setattr(voice, "_SPEED_READ_TIMEOUT_S", 0.01)
+
+    async def _slow_get(*_args: object) -> object:
+        await asyncio.sleep(5)
+        raise AssertionError("el timeout tenía que cortar antes")
+
+    session = MagicMock()
+    session.get = _slow_get
+    session.close = AsyncMock()
+
+    with caplog.at_level(logging.WARNING, logger="app.api.v1.voice"):
+        assert await voice.get_voice_speed_loader(session, uuid.uuid4())() is None
+
+    assert "TimeoutError" in caplog.text
+    session.close.assert_awaited_once()
+
+
+async def test_speed_loader_reads_and_caps_the_preference() -> None:
+    session = MagicMock()
+    session.close = AsyncMock()
+    session.get = AsyncMock(return_value=SimpleNamespace(preferences={"voice_speed": 2}))
+    assert await voice.get_voice_speed_loader(session, uuid.uuid4())() == 1.3
+    # La conexión vuelve al pool antes de que arranque el audio.
+    session.close.assert_awaited_once()
+
+    session.get = AsyncMock(return_value=None)
+    assert await voice.get_voice_speed_loader(session, uuid.uuid4())() is None

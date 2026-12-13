@@ -125,8 +125,12 @@ class TextToSpeech(Protocol):
     endpoint empiece a responder, y nunca como un 200 con el stream cortado.
     """
 
-    async def open_speech(self, text: str) -> SpeechStream:
-        """Abre la síntesis de ``text``; el audio se lee iterando el ``SpeechStream``."""
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
+        """Abre la síntesis de ``text``; el audio se lee iterando el ``SpeechStream``.
+
+        ``speed`` es la velocidad pedida (1.0 = normal; la acota cada cliente al rango de
+        su proveedor). ``None`` o 1.0: no se manda, va la del proveedor.
+        """
         ...
 
 
@@ -150,14 +154,17 @@ class FakeTextToSpeech:
     """Implementa ``TextToSpeech`` sin red: unos bytes fijos con ``audio/mpeg``.
 
     No guarda el texto. ``streams`` acumula los ``SpeechStream`` abiertos, para que los
-    tests verifiquen que el endpoint los cierra.
+    tests verifiquen que el endpoint los cierra, y ``speeds`` la velocidad pedida en cada
+    llamada.
     """
 
     def __init__(self, *, chunks: tuple[bytes, ...] = FAKE_SPEECH_CHUNKS) -> None:
         self._chunks = chunks
         self.streams: list[SpeechStream] = []
+        self.speeds: list[float | None] = []
 
-    async def open_speech(self, text: str) -> SpeechStream:
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
+        self.speeds.append(speed)
         stream = SpeechStream(media_type=SPEECH_MEDIA_TYPE, chunks=self._iterate())
         self.streams.append(stream)
         return stream

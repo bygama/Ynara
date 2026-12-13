@@ -150,6 +150,6 @@ class TextToSpeechProtocol(Protocol):
     que ``deps.py`` no importe ``app/llm/``.
     """
 
-    async def open_speech(self, text: str) -> SpeechStream:
-        """Abre la síntesis de ``text`` (ver ``app.llm.clients.voice``)."""
+    async def open_speech(self, text: str, *, speed: float | None = None) -> SpeechStream:
+        """Abre la síntesis de ``text`` a ``speed`` (ver ``app.llm.clients.voice``)."""
         ...
