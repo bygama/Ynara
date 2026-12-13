@@ -6,8 +6,10 @@
  *
  * Convención: `qk.<dominio>.<vista>(...)` devuelve un array `as const`
  * estable. La invalidación por prefijo funciona sola (TanStack matchea por
- * inicio del array): invalidar `qk.memory.all()` alcanza detalle y búsqueda
- * porque comparten el prefijo `["memory"]`.
+ * inicio del array): invalidar `qk.agenda.all()` alcanza a los rangos, que
+ * cuelgan de él. Ojo con memoria: `qk.memory.all()` es `["memory", "list", …]`
+ * y NO alcanza detalle, referencias ni búsqueda; para esos están los prefijos
+ * `details()`, `refs()` y `searches()`.
  *
  * Los dominios se van sumando a medida que cada fase conecta su backend
  * (Memoria → Fase C; Sesiones ya existen; Tareas/Agenda → mock primero).
@@ -38,6 +40,10 @@ export const qk = {
     /** Prefijo de todos los recuerdos pedidos por referencia (para limpiarlos juntos). */
     refs: () => ["memory", "ref"] as const,
     search: (q: string) => ["memory", "search", q] as const,
+    /** Prefijo de todos los detalles (para limpiarlos juntos). */
+    details: () => ["memory", "detail"] as const,
+    /** Prefijo de todas las búsquedas (para limpiarlas juntas). */
+    searches: () => ["memory", "search"] as const,
   },
   today: {
     tasks: () => ["today", "tasks"] as const,
