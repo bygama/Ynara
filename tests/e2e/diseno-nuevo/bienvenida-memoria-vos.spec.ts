@@ -1,0 +1,226 @@
+import { expect, test } from "@playwright/test";
+import { gatedViolations } from "../axe-utils";
+import { seedOnboarded, seedTheme, WIDTHS } from "./seed";
+
+/**
+ * Bienvenida, Memoria y Vos con el diseño nuevo (PR 6 del plan del 12/12), contra
+ * los mocks MSW. Reescribe con la misma intención lo que cubrían `onboarding.spec`
+ * y `a11y.spec` para estas pantallas: el recorrido completo, axe en Marfil y en
+ * Noche, y que la hoja del recuerdo reemplaza al detalle `/memoria/[id]`.
+ */
+
+/** Recuerdos de los mocks (`features/memory/mocks.ts`): el hecho de la tesis y una costumbre. */
+const TESIS = "0193f001-0000-7000-8000-000000000001";
+const FOCO_ID = "0193f003-0000-7000-8000-000000000001";
+const FOCO_KEY = "foco_horario";
+
+test.describe("bienvenida — el póster", () => {
+  test("el recorrido entero sigue andando dentro del póster", async ({ page }) => {
+    await page.goto("/onboarding/auth");
+    await expect(page.locator(".y-poster")).toBeVisible();
+    await expect(page.getByText("Paso 1 de 6")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Creá tu cuenta" })).toBeVisible();
+    await page.getByLabel("Email").fill("vos@ejemplo.com");
+    await page.getByLabel("Contraseña", { exact: true }).fill("supersecreta1");
+    await page.getByLabel("Repetir contraseña").fill("supersecreta1");
+    await page.getByRole("button", { name: "Crear cuenta" }).click();
+
+    await expect(page.getByRole("heading", { name: "¿Cómo te llamo?" })).toBeVisible();
+    await expect(page.getByText("Paso 2 de 6")).toBeVisible();
+    await page.getByLabel("Tu nombre").fill("Mateo");
+    await page.getByRole("button", { name: "Seguir" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "¿Cómo viene tu día, en general?" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Seguir" }).click();
+
+    await expect(page.getByRole("heading", { name: "¿Para qué te puedo servir?" })).toBeVisible();
+    await page.getByRole("button", { name: /^Productividad/ }).click();
+    await page.getByRole("button", { name: "Seguir" }).click();
+
+    await expect(page.getByRole("heading", { name: "Contame un poco de vos" })).toBeVisible();
+    await page.getByRole("button", { name: "Seguir" }).click();
+
+    await expect(page.getByRole("heading", { name: "Ajustemos cómo se lee." })).toBeVisible();
+    await page.getByRole("button", { name: "Listo" }).click();
+
+    // El cierre, en la tarjeta del póster, y después Hoy.
+    await expect(page.getByText("Listo, te estoy esperando.")).toBeVisible();
+    await page.waitForURL(/\/hoy/, { timeout: 20_000 });
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`/onboarding/auth en ${theme === "light" ? "Marfil" : "Noche"} no tiene violations que gateen`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await seedTheme(page, theme);
+      await page.goto("/onboarding/auth");
+      await expect(page.getByRole("heading", { name: "Creá tu cuenta" })).toBeVisible();
+      const violations = await gatedViolations(page);
+      expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
+    });
+  }
+});
+
+test.describe("memoria — la red y la hoja del recuerdo", () => {
+  test.beforeEach(async ({ page }) => {
+    await seedOnboarded(page);
+  });
+
+  test("tocar un recuerdo abre su hoja por la URL y Escape la cierra", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/memoria");
+    await expect(page.getByRole("heading", { name: "Lo que recuerdo de vos" })).toBeVisible();
+    await expect(page.getByRole("group", { name: /Red de recuerdos/ })).toBeVisible();
+    await page
+      .getByRole("list")
+      .getByRole("button", { name: /tesis por el capítulo 3/ })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`recuerdo=${TESIS}&capa=semantic`));
+    const sheet = page.getByRole("dialog", { name: "Recuerdo" });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Corregir" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(page).toHaveURL(/\/memoria$/);
+  });
+
+  test("una costumbre abre su hoja con el UUID en la URL, nunca con su `key`", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/memoria");
+    await page
+      .getByRole("list")
+      .getByRole("button", { name: /Foco horario/ })
+      .click();
+    await expect(page.getByRole("dialog", { name: "Recuerdo" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`recuerdo=${FOCO_ID}&capa=procedural`));
+    expect(page.url()).not.toContain(FOCO_KEY);
+  });
+
+  test("el detalle viejo de una costumbre va a Memoria sin su `key`", async ({ page }) => {
+    // `next dev` compila la ruta dinámica la primera vez: con la máquina cargada tarda.
+    await page.goto(`/memoria/${FOCO_KEY}?capa=procedural`);
+    await expect(page).toHaveURL(/\/memoria$/, { timeout: 30_000 });
+  });
+
+  test("la red se recorre con las flechas y Enter abre la hoja", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/memoria");
+    const net = page.getByRole("group", { name: /Red de recuerdos/ });
+    const stop = net.locator('[role="button"][tabindex="0"]');
+    await expect(stop).toHaveCount(1);
+    await stop.focus();
+    const before = await stop.getAttribute("aria-label");
+    await page.keyboard.press("ArrowRight");
+    const focused = net.locator('[role="button"]:focus');
+    await expect(focused).toHaveAttribute("aria-current", "true");
+    expect(await focused.getAttribute("aria-label")).not.toBe(before);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Recuerdo" })).toBeVisible();
+  });
+
+  test("el detalle viejo `/memoria/<id>` abre la misma hoja", async ({ page }) => {
+    await page.goto(`/memoria/${TESIS}?capa=semantic`);
+    await expect(page).toHaveURL(new RegExp(`/memoria\\?recuerdo=${TESIS}&capa=semantic`), {
+      timeout: 30_000,
+    });
+    await expect(page.getByRole("dialog", { name: "Recuerdo" })).toBeVisible();
+  });
+
+  test("los filtros del rincón dejan una sola capa", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/memoria");
+    const list = page.getByRole("list");
+    const fact = list.getByRole("button", { name: /tesis por el capítulo 3/ });
+    // Esperar la lista antes de contar.
+    await expect(fact).toBeVisible();
+    const all = await list.getByRole("button").count();
+    await page.getByRole("button", { name: "Momentos", exact: true }).click();
+    // Un hecho no pasa el filtro de momentos.
+    await expect(fact).toBeHidden();
+    await expect.poll(() => list.getByRole("button").count()).toBeLessThan(all);
+  });
+
+  for (const width of WIDTHS) {
+    for (const theme of ["light", "dark"] as const) {
+      test(`/memoria a ${width} px en ${theme === "light" ? "Marfil" : "Noche"} no tiene violations que gateen`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await seedTheme(page, theme);
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("/memoria");
+        await expect(page.getByRole("group", { name: /Red de recuerdos/ })).toBeVisible();
+        const violations = await gatedViolations(page);
+        expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
+      });
+    }
+  }
+});
+
+test.describe("vos — ajustes con la cuenta", () => {
+  test.beforeEach(async ({ page }) => {
+    await seedOnboarded(page);
+  });
+
+  test("un interruptor de la cuenta manda solo ese ajuste", async ({ page }) => {
+    await page.goto("/tu");
+    await expect(page.getByRole("heading", { level: 1, name: "Mateo" })).toBeVisible();
+    const handsFree = page.getByRole("switch", { name: "Manos libres" });
+    // Hasta que llega la cuenta va deshabilitado.
+    await expect(handsFree).toBeEnabled();
+    await expect(handsFree).toHaveAttribute("aria-checked", "false");
+    const patch = page.waitForRequest(
+      (r) => r.method() === "PATCH" && r.url().endsWith("/v1/users/me"),
+    );
+    await handsFree.click();
+    // OJO con los mocks: `GET /v1/auth/me` devuelve siempre el mismo usuario, así
+    // que apenas se recarga `me` el interruptor vuelve a «no» (contra el backend
+    // real queda prendido). Por eso no se mira el estado: se comprueba lo que viaja.
+    expect((await patch).postDataJSON()).toEqual({ preferences: { hands_free: true } });
+  });
+
+  test("borrar la cuenta y cerrar sesión piden confirmación", async ({ page }) => {
+    await page.goto("/tu");
+    await page.getByRole("button", { name: "Borrar cuenta" }).click();
+    const account = page.getByRole("dialog", { name: "Borrar mi cuenta" });
+    await expect(account).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(account).toBeHidden();
+
+    await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    const modal = page.getByRole("alertdialog", { name: "¿Cerrar sesión?" });
+    await expect(modal).toBeVisible();
+    await modal.getByRole("button", { name: "Cancelar" }).click();
+    await expect(modal).toBeHidden();
+    await expect(page).toHaveURL(/\/tu$/);
+  });
+
+  for (const width of WIDTHS) {
+    for (const theme of ["light", "dark"] as const) {
+      test(`/tu a ${width} px en ${theme === "light" ? "Marfil" : "Noche"} no tiene violations que gateen`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await seedTheme(page, theme);
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("/tu");
+        await expect(page.getByRole("heading", { level: 1, name: "Mateo" })).toBeVisible();
+        // Se mide con la cuenta cargada: mientras llega, lo que vive en ella va
+        // deshabilitado (y atenuado), y axe no ve el `disabled` heredado del fieldset.
+        await expect(page.getByRole("switch", { name: "Pausar la memoria" })).toBeEnabled();
+        // Y asentada: sin la atenuación de «deshabilitado» ni transiciones de color.
+        await expect
+          .poll(() =>
+            page.locator(".y-vos-fieldset").evaluate((el) => getComputedStyle(el).opacity),
+          )
+          .toBe("1");
+        await page.waitForTimeout(300);
+        const violations = await gatedViolations(page);
+        expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
+      });
+    }
+  }
+});
