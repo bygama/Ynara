@@ -29,7 +29,15 @@ let onTranscript: ((text: string) => Promise<string | null>) | null = null;
 vi.mock("@/features/chat/useVoice", () => ({
   useVoice: (opts: { onTranscript: (text: string) => Promise<string | null> }): UseVoice => {
     onTranscript = opts.onTranscript;
-    return { state: voiceState, supported, press, cancel, dismiss };
+    return {
+      state: voiceState,
+      supported,
+      press,
+      cancel,
+      dismiss,
+      speakReply: vi.fn(),
+      unlock: vi.fn(),
+    };
   },
 }));
 

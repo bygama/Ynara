@@ -42,6 +42,14 @@ const voiceMock = vi.hoisted(() => ({
   options: null as VoiceOptions | null,
   state: { kind: "idle" } as VoiceState,
   dismiss: vi.fn(),
+  speakReply: vi.fn(),
+  unlock: vi.fn(),
+}));
+const profileMock = vi.hoisted(() => ({
+  preferences: { speak_replies: false, voice_speed: 1 } as Record<string, unknown>,
+}));
+vi.mock("@/features/profile/api", () => ({
+  useMe: () => ({ data: { preferences: profileMock.preferences } }),
 }));
 vi.mock("../useVoice", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../useVoice")>()),
@@ -53,6 +61,8 @@ vi.mock("../useVoice", async (importOriginal) => ({
       press: vi.fn(),
       cancel: vi.fn(),
       dismiss: voiceMock.dismiss,
+      speakReply: voiceMock.speakReply,
+      unlock: voiceMock.unlock,
     };
   },
 }));
@@ -90,6 +100,9 @@ beforeEach(() => {
   voiceMock.options = null;
   voiceMock.state = { kind: "idle" };
   voiceMock.dismiss = vi.fn();
+  voiceMock.speakReply = vi.fn();
+  voiceMock.unlock = vi.fn();
+  profileMock.preferences = { speak_replies: false, voice_speed: 1 };
   streamMock.isStreaming = false;
   streamMock.send = vi.fn();
   streamMock.cancel = vi.fn();
@@ -99,6 +112,98 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+/** Un turno escrito que cierra con `finishReason` y la respuesta dada. */
+function streamTyped(reply: string, finishReason: string | null = "stop") {
+  streamMock.send = vi.fn(async (_body, userMessageId: string): Promise<ChatStreamOutcome> => {
+    const store = useChatStore.getState();
+    const assistantId = store.startAssistantStream(sessionId, userMessageId);
+    store.appendStreamDelta(sessionId, assistantId, reply);
+    store.finishAssistantStream(sessionId, assistantId, {
+      finishReason: finishReason ?? undefined,
+    });
+    return { started: true, finishReason };
+  });
+}
+
+describe("ChatScreen — leer las respuestas escritas", () => {
+  async function typeAndSend(text: string) {
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Escribí tu mensaje"), text);
+    await user.keyboard("{Enter}");
+  }
+
+  it("con la preferencia prendida, lee una vez la respuesta cerrada", async () => {
+    profileMock.preferences = { speak_replies: true, voice_speed: 1.2 };
+    streamTyped("Tenés dos reuniones.");
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await typeAndSend("¿Qué tengo hoy?");
+
+    await waitFor(() => expect(voiceMock.speakReply).toHaveBeenCalledTimes(1));
+    expect(voiceMock.speakReply).toHaveBeenCalledWith("Tenés dos reuniones.");
+    expect(voiceMock.unlock).toHaveBeenCalledOnce();
+  });
+
+  it("con la preferencia apagada, nunca lee", async () => {
+    streamTyped("Tenés dos reuniones.");
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await typeAndSend("¿Qué tengo hoy?");
+
+    await waitFor(() => expect(streamMock.send).toHaveBeenCalledOnce());
+    expect(voiceMock.speakReply).not.toHaveBeenCalled();
+    expect(voiceMock.unlock).not.toHaveBeenCalled();
+  });
+
+  it("no lee una respuesta que no cerró con done real", async () => {
+    profileMock.preferences = { speak_replies: true, voice_speed: 1 };
+    streamTyped("Tenés dos", null);
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await typeAndSend("¿Qué tengo hoy?");
+
+    await waitFor(() => expect(streamMock.send).toHaveBeenCalledOnce());
+    expect(voiceMock.speakReply).not.toHaveBeenCalled();
+  });
+
+  it("no lee el historial al abrir la conversación ni al volver a renderizar", () => {
+    profileMock.preferences = { speak_replies: true, voice_speed: 1 };
+    const store = useChatStore.getState();
+    const userId = store.appendUserMessage(sessionId, "Hola");
+    const assistantId = store.startAssistantStream(sessionId, userId);
+    store.appendStreamDelta(sessionId, assistantId, "Hola, ¿cómo andás?");
+    store.finishAssistantStream(sessionId, assistantId, { finishReason: "stop" });
+
+    const { rerender } = render(<ChatScreen sessionId={sessionId} />);
+    rerender(<ChatScreen sessionId={sessionId} />);
+
+    expect(voiceMock.speakReply).not.toHaveBeenCalled();
+  });
+
+  it("un mensaje nuevo corta la lectura que esté sonando", async () => {
+    profileMock.preferences = { speak_replies: true, voice_speed: 1 };
+    streamTyped("Listo.");
+    voiceMock.state = { kind: "speaking" };
+    render(<ChatScreen sessionId={sessionId} />);
+    expect(voiceMock.dismiss).not.toHaveBeenCalled();
+
+    await typeAndSend("Uno");
+
+    expect(voiceMock.dismiss).toHaveBeenCalledOnce();
+  });
+
+  it("Escape corta la lectura mientras suena, y no antes", () => {
+    render(<ChatScreen sessionId={sessionId} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(voiceMock.dismiss).not.toHaveBeenCalled();
+
+    voiceMock.state = { kind: "speaking" };
+    render(<ChatScreen sessionId={sessionId} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(voiceMock.dismiss).toHaveBeenCalled();
+  });
 });
 
 describe("ChatScreen — voz", () => {

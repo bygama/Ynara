@@ -152,6 +152,39 @@ describe("useVoice", () => {
     expect(result.current.state.kind).toBe("idle");
   });
 
+  it("lee la respuesta a un mensaje escrito", async () => {
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.speakReply("**Listo**, agendado."));
+    await waitFor(() => expect(result.current.state.kind).toBe("speaking"));
+
+    expect(synthesizeMock.mock.calls[0]?.[0]).toBe("Listo, agendado.");
+    act(() => FakeAudio.last?.onended?.());
+    expect(result.current.state.kind).toBe("idle");
+  });
+
+  it("si el navegador no deja sonar una respuesta escrita, vuelve a idle sin error", async () => {
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    FakeAudio.playRejectsOnce = new DOMException("sin gesto", "NotAllowedError");
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.speakReply("Listo."));
+
+    await waitFor(() => expect(FakeAudio.last?.play).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.state.kind).toBe("idle"));
+  });
+
+  it("speakReply no hace nada si la voz está ocupada", async () => {
+    pendingSynthesis();
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+
+    await act(async () => result.current.speakReply("Primera."));
+    await act(async () => result.current.speakReply("Segunda."));
+
+    expect(synthesizeMock).toHaveBeenCalledOnce();
+  });
+
   it("destraba el audio en el gesto, antes de pedir el micrófono", () => {
     const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
 
