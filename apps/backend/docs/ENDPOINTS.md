@@ -3,6 +3,19 @@
 > Por cada endpoint: método+path, descripción, request schema,
 > response schema, permisos, rate limit, modo que lo usa.
 
+## Deploy del diseño nuevo (PR 2)
+
+Orden: **migración → API → web**. La migración `20261212_1200_tasks_mode_priority_reminder_done`
+es aditiva (columnas nuevas con default y un valor de enum), así que la API vieja convive
+con ella; la web nueva necesita la API nueva (`POST /v1/tasks`, `PATCH` parcial, rango de
+`/v1/events`, `preferences`, `memory_refs`).
+
+Vuelta atrás: apagar la web nueva alcanza mientras nadie haya cerrado un recordatorio.
+Una web o una API **viejas no conocen el estado `done`** de los recordatorios: con uno
+cerrado desde la web nueva, su listado y el export de la cuenta fallan al validarlo.
+Volver atrás la API exige correr el `downgrade` de esa migración (los `done` pasan a
+`cancelled`, con pérdida de la prioridad y el modo de las tareas).
+
 ## /v1/health
 
 - **GET** `/v1/health` — **liveness**: el proceso está vivo. No toca dependencias.
@@ -255,16 +268,17 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed: true` / `preferences: { interested_modes, a11y }` / timestamps; **nunca** `password_hash`). `preferences` viaja como `dict` RAW (las filas pre-onboarding tienen `{}`; el FE le da forma con Zod).
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
   - Response 422: `interested_modes` vacío (`>=1`) o con un modo fuera del enum `Mode`, `a11y` mal formado, `display_name` > 40, o campo extra.
-  - **Idempotente** (upsert natural): re-llamar (re-onboarding) **pisa** `display_name` + `preferences` y deja `onboarding_completed=true`.
+  - **Idempotente** (upsert natural): re-llamar (re-onboarding) **pisa** `display_name`, `interested_modes` y `a11y`, y deja `onboarding_completed=true`. El resto de `preferences` (los ajustes de «Vos»: tema, voz, pausa de la memoria) se **conserva**: el onboarding mergea sobre lo guardado.
   - Permisos: **usuario autenticado** (su propia identidad, Bearer del draft). **Sin rate-limit** (mismo criterio que `PATCH /v1/users/me` / `/v1/devices`: write de bajo costo sobre la propia fila). Tabla `users` (operativa, **no** sagrada).
 
 ## /v1/users
 
 - **PATCH** `/v1/users/me` — update parcial del perfil propio.
-  - Request: `UserUpdate = { display_name?: string (<=40), onboarding_completed?: bool, time_zone?: string (huso IANA, p.ej. `America/Argentina/Buenos_Aires`), retention_sensitive_days?: int (30..365) }`. Solo se aplican los campos **enviados con valor no nulo** (`exclude_none`); un PATCH sin campos es un no-op idempotente, y no se puede pisar con `null` un campo NOT NULL.
+  - Request: `UserUpdate = { display_name?: string (<=40), onboarding_completed?: bool, time_zone?: string (huso IANA, p.ej. `America/Argentina/Buenos_Aires`), retention_sensitive_days?: int (30..365), preferences?: PreferencesPatch }`. Solo se aplican los campos **enviados con valor no nulo** (`exclude_none`); un PATCH sin campos es un no-op idempotente, y no se puede pisar con `null` un campo NOT NULL.
+  - `PreferencesPatch = { theme?: "light"|"dark"|"system", a11y?: { text_size?: "sm"|"md"|"lg", high_contrast?: bool, motion?: "auto"|"reduce"|"normal" }, hands_free?: bool, speak_replies?: bool, voice_speed?: number (0.8..1.3), memory_paused?: bool }` (`extra: forbid`, también dentro de `a11y`). Se **mergea** sobre `users.preferences`: cambia solo lo que viene (`a11y` campo por campo; `null` = no tocar) y nunca pisa `interested_modes` ni otra clave del onboarding. `voice_speed` la usa `POST /v1/voice/speech`; `memory_paused` pausa la memoria (ver [/v1/chat](#v1chat)).
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed` / `time_zone` / `retention_sensitive_days` / timestamps; **nunca** `password_hash`).
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
-  - Response 422: `retention_sensitive_days` fuera de `30..365`, `display_name` > 40, o `time_zone` que no es un huso IANA (`ZoneInfo` no lo conoce; el error no devuelve el valor mandado).
+  - Response 422: `retention_sensitive_days` fuera de `30..365`, `display_name` > 40, `time_zone` que no es un huso IANA (`ZoneInfo` no lo conoce; el error no devuelve el valor mandado), o `preferences` con una clave desconocida o un valor fuera de rango.
   - `time_zone` es el huso con el que el chat resuelve «mañana a las 10» y `/v1/suggestions` / `/v1/recap` arman el «hoy». La columna arranca en `UTC`; la web manda el huso del navegador al cerrar el onboarding y en cada inicio de sesión si difiere del guardado.
   - Permisos: **usuario autenticado** (su propio perfil). Tabla `users` (operativa, **no** sagrada); sin migración (columnas existentes).
 - **GET** `/v1/users/me/export` — export JSON versionado de **todo** lo que el backend guarda de la persona.
@@ -378,8 +392,15 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   - Mismo request. **Streaming real (#598)**: el turno corre mientras el stream está
     abierto y emite, a medida que pasa, `reasoning` `{ delta }`, `token` `{ delta }`,
     `step` `{ tool, status }` y `discard` `{}` (0..N cada uno, intercalados), y al final `done`
-    `{ session_id, actions, finish_reason, mode }` (`mode` como en `/v1/chat`). `error` `{ code, message }` (neutro,
+    `{ session_id, actions, finish_reason, mode, memory_refs }` (`mode` como en `/v1/chat`). `error` `{ code, message }` (neutro,
     `code="stream_error"`) cierra el stream si el turno falla después del primer evento.
+  - `memory_refs` (B8, «Tenía a mano N recuerdos»): `[{ layer: "semantic"|"episodic"|"procedural", ref: string }]`,
+    los recuerdos que entraron al bloque de memoria del turno (después del recorte por
+    presupuesto), en el orden del bloque. **Solo referencias**, nunca el texto: el cliente
+    lo pide al desplegar con `GET /v1/memory/{layer}/{ref}` (`ref` es el UUID en
+    semantic/episodic y la `key` en procedural) y un 404 es «ya no está». Lista vacía sin
+    memoria, en un turno degradado o en el protocolo de crisis. Aditivo: no viaja en el
+    JSON de `/v1/chat`.
   - `token`: el texto a medida que el modelo lo escribe, en todas las vueltas del tool
     loop. `''.join` de los `token` desde el último `discard` es el texto que se guarda
     como turno del modelo (salvo el parcial de un rechazo del proveedor,
@@ -457,6 +478,19 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   (ADR-030 D6). La etiqueta de crisis no viaja en el contrato ni queda en logs. El
   prompt compartido de los cinco modos lleva las mismas líneas para lo que los
   patrones no ven.
+- **Memoria en pausa (B9).** Con `preferences.memory_paused: true` (`PATCH /v1/users/me`)
+  no se guarda nada nuevo de las charlas: el turno se responde y se guarda igual (es el
+  historial de la charla), pero **no** se encola `consolidate_turn`, las tools
+  `memory.add` / `memory.update` responden `{ error: { code: "memory_paused" } }` sin
+  escribir, y al cerrar la sesión (a mano o por inactividad) **no** se encola
+  `consolidate_session`; la tarea, si ya estaba en cola, vuelve a mirar la pausa y no hace
+  nada. Si la pausa no se puede leer, no se consolida. Leer la memoria (el bloque del turno
+  y `memory.search`) y olvidar (`memory.delete`) siguen andando. Borde conocido: si la
+  persona pausa, charla, reactiva y recién después se cierra la sesión, esa charla sí se
+  resume. Rehacer el onboarding siembra memoria igual (lo escribe la persona a propósito).
+  El corte vive en `app/api/v1/chat.py`, `app/api/v1/sessions.py`,
+  `app/workflows/session_idle_close.py`, `app/workflows/consolidation.py` y las tools, no
+  en `app/memory/`.
 - Permisos: usuario autenticado.
 - Rate limit: por `user_id` (del JWT), `CHAT_MAX_REQUESTS` (60) por `CHAT_WINDOW_SECONDS` (60s); 429 con `Retry-After` al cruzar el techo. fail-open si Redis cae. Aplica a `/chat` y `/chat/stream`.
 - **Tope diario**: por `user_id`, en plata: `CHAT_DAILY_COST_LIMIT_USD` (2) USD estimados
@@ -695,7 +729,8 @@ una inexistente (sin oráculo de existencia ajena). Todas las read surfaces son
     fail-open: si el broker está caído el close devuelve 200 igual. Un segundo
     cierre (idempotente) **no** re-encola. El cierre es un `UPDATE ... WHERE ended_at IS
     NULL`: si el beat la cerró entre la lectura y la escritura, devuelve el `ended_at` del
-    beat y no encola de nuevo.
+    beat y no encola de nuevo. Con la memoria en pausa (`preferences.memory_paused`), o si
+    la pausa no se puede leer, **no** encola (B9); el beat de inactividad hace lo mismo.
   - Ningún cliente lo llama hoy: las sesiones se cierran solas por inactividad. El
     beat `close_idle_sessions` corre cada 5 minutos, cierra las que llevan
     `SESSION_IDLE_CLOSE_MINUTES` más un margen de 15 minutos sin turnos (como mucho
@@ -737,13 +772,27 @@ Invariantes transversales:
 
 - **GET** `/v1/events` — lista los eventos del usuario, ordenados por `start_at` **ASC** y,
   si empatan, por `id` ASC (orden total: paginar con `offset` no saltea ni repite).
-  - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
+  - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`,
+    `from?` y `to?` (ISO 8601 **con huso**; el `+` del offset va escapado como `%2B`). El
     `user_id` sale del JWT.
+  - Rango (`from` + `to`, Agenda por semanas): trae lo que se **cruza** con `[from, to)`
+    (arranca antes de `to` y termina, `start_at + duration_min`, después de `from`: lo
+    que arranca en la semana y también lo que arrancó antes y sigue en curso) **más** toda
+    serie con `recurrence` no vacía que arranca antes de `to` (la expansión sigue en el
+    cliente, ADR-023). Sin rango, el listado completo de siempre.
+  - Límites del rango: trae también las series que **ya terminaron** (un `UNTIL` o un
+    `COUNT` vencidos no se miran en el servidor: el cliente expande y descarta); un
+    evento que termina justo en `from` no entra. El servidor no conoce el huso de la
+    pantalla: el cliente arma `from`/`to` en el huso de la persona (la medianoche local
+    del lunes, no la de UTC).
   - Response 200: `EventsResponse = { "items": CalendarEventOut[], "total": N }` donde
     `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence }`.
-    `total` es el conteo **completo** de eventos del user. `EventsResponse` vive en
+    `total` es el conteo **completo**: de todos los eventos del user sin rango, o de todo
+    el rango (no de la página) con `from`/`to`. `EventsResponse` vive en
     `app/schemas/calendar_event_api.py` (no sagrado, espeja `EventsResponseSchema` del front).
-  - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`.
+  - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`; `from` sin `to` (o al
+    revés), alguno sin huso, que no sea una fecha, o `from >= to` (`detail` neutro, sin
+    los valores).
 - **POST** `/v1/events` — crea un evento del usuario.
   - Request: `EventCreate = { title: string (min 1), start_at: datetime (ISO+offset), duration_min: int (>0), mode?: Mode|null, location?: string|null, time_zone?: string|null, all_day?: bool (default false), recurrence?: string[]|null }`. `status` **no** se acepta del body (`extra: forbid`): arranca `confirmed` server-side.
   - Response **201**: `CalendarEventOut` del evento creado (`status: "confirmed"`).
@@ -774,10 +823,10 @@ Invariantes transversales:
 CRUD del dominio **TAREAS** (Fase D1, espejo de Agenda/ADR-023). El dashboard "Hoy"
 de la web ya consume estos endpoints (`packages/core/src/features/today/api.ts`); el
 contrato del wire vive en `packages/shared-schemas/src/today.ts` y lo espejan los
-schemas `app/schemas/task.py` ("Pydantic gana, Zod sigue"). El **alta la hace el
-alias `agente`** por detrás de la conversación (`task.create_task`, ver TOOLS.md), no un
-`POST` manual; por eso el CRUD HTTP expone `GET` (listar), `PATCH` (togglear
-estado) y `DELETE` (borrar). Contrato + decisiones en el docstring de
+schemas `app/schemas/task.py` ("Pydantic gana, Zod sigue"). Las tareas se crean por
+dos caminos: el alias `agente` desde la conversación (`task.create_task`, ver TOOLS.md;
+idempotente ante reintentos) y la persona a mano desde Hoy («Sumar un pendiente»,
+`POST /v1/tasks`; inserta siempre). Contrato + decisiones en el docstring de
 [`../app/api/v1/tasks.py`](../app/api/v1/tasks.py).
 
 Invariantes transversales:
@@ -788,22 +837,29 @@ Invariantes transversales:
 - `TaskOut` **no** expone `user_id` / `created_at` / `updated_at` (el contrato del
   front no los declara); el fin del bloque (cuando hay horario) es derivado
   (`scheduled_at + duration_min`). `scheduled_at` / `duration_min` son nullable.
+- `mode` (nullable, el tinte por modo de Hoy) y `priority` (`normal` | `alta`, «lo
+  importante»; `normal` por default).
 
 - **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero** y luego por
   `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
     `user_id` sale del JWT.
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde
-    `TaskOut = { id, title, status, scheduled_at, duration_min }`. `total` es el conteo
+    `TaskOut = { id, title, status, scheduled_at, duration_min, mode, priority }`. `total` es el conteo
     **completo** de tareas del user. `TasksResponse` vive en
     `app/schemas/task_api.py` (no sagrado, espeja `TasksResponseSchema` del front).
   - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`.
-- **PATCH** `/v1/tasks/{task_id}` — togglea el `status` de una tarea del usuario.
+- **POST** `/v1/tasks` — crea un pendiente del usuario («Sumar un pendiente»).
+  - Request: `TaskCreate = { title: string (min 1), scheduled_at?: datetime|null (ISO+offset), duration_min?: int (>0)|null, mode?: Mode|null, priority?: "normal"|"alta" }`. `status` **no** se acepta del body (`extra: forbid`): arranca `pending`; `priority`, si no viene, `normal`.
+  - Response **201**: `TaskOut` de la tarea creada (el objeto solo, **sin** la clave `created` de la tool del agente).
+  - **Sin dedupe** (`TaskStore.add_task`, como `POST /v1/reminders`): dos altas iguales son dos tareas.
+  - Response 422: validación (title vacío, `duration_min` ≤ 0, enum inválido, campo extra).
+- **PATCH** `/v1/tasks/{task_id}` — update **parcial** de una tarea del usuario.
   - Path param: `task_id: UUID`.
-  - Body: `TaskPatch = { status: "pending" | "done" }` (`status` requerido, `extra: forbid`). El front manda el estado **opuesto** al actual (el toggle del check).
+  - Body: `TaskPatch = { status?: "pending"|"done", title?: string (min 1), scheduled_at?: datetime|null, mode?: Mode|null, priority?: "normal"|"alta" }` (`extra: forbid`, al menos un campo). Solo se aplican los **enviados** (`exclude_unset`): `{ status }` solo sigue siendo el toggle del check (el front manda el estado **opuesto**); `scheduled_at: null` deja la tarea sin horario y `mode: null` la vuelve transversal.
   - Response 200: `TaskOut` de la tarea actualizada (el objeto **solo**, no el envelope `items`/`total`).
   - Response 404: tarea inexistente **o** de otro usuario — **mismo** 404 (status + `detail: "tarea no encontrada"`), sin oráculo de existencia ajena.
-  - Response 422: validación (`status` faltante / fuera del enum / campo extra).
+  - Response 422: body vacío, `null` en `status`/`title`/`priority`, enum inválido o campo extra.
 - **DELETE** `/v1/tasks/{task_id}` — borra una tarea del usuario.
   - Path param: `task_id: UUID`.
   - Response **204** No Content (sin body).
@@ -813,8 +869,8 @@ Invariantes transversales:
   `detail: "demasiados intentos, intente mas tarde"` (neutro) + header
   `Retry-After` == `TASKS_WINDOW_SECONDS`.
 - Permisos: **usuario autenticado** (solo sobre sus propias tareas).
-- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 3 rutas
-  (`list`/`patch`/`delete`), `TASKS_MAX_REQUESTS` (120) por `TASKS_WINDOW_SECONDS` (60s); 429 con
+- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 4 rutas
+  (`list`/`create`/`patch`/`delete`), `TASKS_MAX_REQUESTS` (120) por `TASKS_WINDOW_SECONDS` (60s); 429 con
   `Retry-After` al cruzar el techo. fail-open si Redis cae. El check corre **antes** de
   tocar la DB.
 - Modos: todos.
@@ -841,7 +897,10 @@ Invariantes transversales (mismas que `/v1/events`):
   `PATCH`/`DELETE` de uno inexistente **o** de otro usuario da el **mismo** 404 (sin
   oráculo). `ReminderOut` **no** expone `user_id` / `created_at` / `updated_at`.
 - **`status` server-set**: arranca `pending` en el `POST` (no se acepta del body); el
-  `PATCH` sí acepta `status` (cancelar / re-activar).
+  `PATCH` sí acepta `status`: `cancelled`, `done` (la persona lo cerró desde Hoy) y
+  `pending` (re-activar, o deshacer un `done`). `sent` es solo del scheduler (422). Ni
+  `cancelled` ni `done` se despachan. Deshacer un `done` cuya hora ya pasó lo deja en
+  `sent` (no se vuelve a despachar); con la hora a futuro, vuelve a `pending`.
 
 - **GET** `/v1/reminders` — lista los recordatorios del usuario, ordenados por `remind_at` **ASC**
   y, si empatan, por `id` ASC.
@@ -855,7 +914,7 @@ Invariantes transversales (mismas que `/v1/events`):
   - Response **201**: `ReminderOut` del recordatorio creado (`status: "pending"`).
   - Response 422: validación (text vacío, `remind_at` no-ISO).
 - **PATCH** `/v1/reminders/{reminder_id}` — update **parcial** de un recordatorio del usuario.
-  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?`, `status?` (todos opcionales). Solo se aplican los enviados (`exclude_unset`).
+  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?`, `status?: "pending"|"cancelled"|"done"` (todos opcionales). Solo se aplican los enviados (`exclude_unset`).
   - Response 200: `ReminderOut` del recordatorio actualizado.
   - Response 404: inexistente **o** de otro usuario — **mismo** 404 (`detail: "recordatorio no encontrado"`), sin oráculo.
 - **DELETE** `/v1/reminders/{reminder_id}` — borra un recordatorio del usuario.
@@ -970,6 +1029,11 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
     `VOICE_MAX_SPEECH_CHARS` (2000, configurable hasta 4096) caracteres. Vacío, de más
     de 4096 o con otro campo → 422 de validación; sobre el tope configurado → 422
     `speech_too_long`.
+  - Velocidad (B7): sale de `preferences.voice_speed` de la persona (`PATCH /v1/users/me`),
+    acotada a `0.8..1.3`, y cada cliente la acota además al rango de su proveedor (OpenAI
+    `speed` 0.25..4; ElevenLabs `voice_settings.speed` 0.7..1.2). Sin ajuste, o en 1.0, no
+    se manda y va la del proveedor. Se lee después del rate-limit; si la base falla, sale
+    a la velocidad normal.
   - Response 200: el audio en **streaming**, `Content-Type: audio/mpeg` (MP3),
     `Cache-Control: no-store`. Los errores del proveedor se detectan **antes** del 200
     (el backend espera los headers del proveedor), así que llegan como status HTTP y no

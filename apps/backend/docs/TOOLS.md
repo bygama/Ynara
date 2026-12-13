@@ -297,6 +297,15 @@
   - `layer: Literal["semantic"]` (hoy solo semántica; episódica/procedural van por el pipeline async de M8)
   - `importance: int | None` (0-100)
 - **Habilitada en modos**: productividad, memoria. Se habilita vía el router (M8), no por `default_registry()`.
+- **Memoria en pausa** (`preferences.memory_paused`, B9): devuelve
+  `{ "error": { "code": "memory_paused", "message": ... } }` sin acusar recibo. Con la
+  pausa prendida no se guarda nada nuevo de las charlas: ni la consolidación del turno ni
+  el resumen episódico al cerrar la sesión. El modelo le dice a la persona que no lo guardó
+  y que la reactiva desde Vos. En pausa, `memory.search` y `memory.delete` siguen andando
+  (leer no escribe; olvidar siempre se puede). Borde conocido: si la persona pausa, charla,
+  reactiva la memoria y recién después se cierra la sesión, esa charla sí se resume (la
+  pausa se mira al cerrar, no turno por turno). Rehacer el onboarding siembra memoria igual:
+  es algo que la persona escribe a propósito.
 
 ### memory.search
 
@@ -321,7 +330,9 @@
   `user_id` / `source_session_id` / timestamps (regla #4).
 - **Habilitada en modos**: productividad, memoria.
 - **Errores**: `invalid_arguments` (args malformados o `id` que no es UUID); `not_found`
-  (el `id` no existe o pertenece a otro usuario — mismo error, sin oráculo).
+  (el `id` no existe o pertenece a otro usuario — mismo error, sin oráculo);
+  `memory_paused` (memoria en pausa, B9: no toca el store). `memory.search` y
+  `memory.delete` siguen andando en pausa (leer y olvidar siempre se puede).
 
 ### memory.delete
 
