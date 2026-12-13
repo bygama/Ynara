@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
+import { KitRoot } from "@/components/frame/KitRoot";
 import { LivingField } from "@/components/ui/LivingField";
 import { useCelebrationStore } from "@/features/onboarding/celebration";
 import { OnboardingHeader } from "@/features/onboarding/components/OnboardingHeader";
@@ -58,16 +59,20 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
 
   if (redirectHome) return null;
 
+  // `KitRoot`: con el diseño nuevo, el lienzo, la tipografía, el grano y los
+  // avisos del kit para la bienvenida (PR 6); apagado no agrega nada.
   return (
-    <div className="relative isolate flex min-h-screen flex-col">
-      {/* Fondo vivo del onboarding (constellation: campo de nodos, la primera
+    <KitRoot>
+      <div className="relative isolate flex min-h-screen flex-col">
+        {/* Fondo vivo del onboarding (constellation: campo de nodos, la primera
           impresión — DESIGN.md §2.2). Absolute dentro del layout (isolate
           scopea su -z-10); modo default azul de marca: el usuario todavía no
           eligió modos. No interfiere con focus ni pointer. */}
-      <LivingField variant="constellation" />
-      <OnboardingHeaderWithProgress />
-      <main className="flex flex-1 flex-col pb-12">{children}</main>
-    </div>
+        <LivingField variant="constellation" />
+        <OnboardingHeaderWithProgress />
+        <main className="flex flex-1 flex-col pb-12">{children}</main>
+      </div>
+    </KitRoot>
   );
 }
 

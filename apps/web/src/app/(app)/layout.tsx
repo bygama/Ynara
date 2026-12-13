@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/AppShell";
+import { FrameShell } from "@/components/frame/FrameShell";
+import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
 // Suscripción a la rehidratación del store de usuario vía useSyncExternalStore:
@@ -66,5 +68,6 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  return <AppShell>{children}</AppShell>;
+  // Diseño nuevo detrás del interruptor: apagado, la cáscara de siempre intacta.
+  return FEATURES.newDesign ? <FrameShell>{children}</FrameShell> : <AppShell>{children}</AppShell>;
 }

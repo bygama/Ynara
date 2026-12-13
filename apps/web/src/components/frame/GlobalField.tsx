@@ -1,0 +1,53 @@
+"use client";
+
+import { type FormEvent, forwardRef, useState } from "react";
+import { KitIcon } from "@/components/kit/KitIcon";
+import { useNewChatMode } from "@/features/chat/autoMode";
+import { useStartChat } from "@/features/chat/useStartChat";
+import { cn } from "@/lib/cn";
+import { ModePicker, type ModePickerHandle } from "./ModePicker";
+
+/**
+ * El campo global «Decile algo a Ynara…» (demo `main.js → dock`): flota abajo a
+ * la izquierda del panel, desde 900 px, en todas las secciones menos Chat (que
+ * trae su compositor). Lleva el selector de modo; al enviar abre una
+ * conversación nueva con ese texto (en Auto o en el modo elegido). La voz vive
+ * en la muesca, no acá.
+ */
+export const GlobalField = forwardRef<ModePickerHandle, { className?: string }>(
+  function GlobalField({ className }, ref) {
+    const [text, setText] = useState("");
+    const startChat = useStartChat();
+    const mode = useNewChatMode();
+    const hasText = text.trim().length > 0;
+
+    const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const value = text.trim();
+      if (!value) return;
+      setText("");
+      startChat(mode, value, { send: true });
+    };
+
+    return (
+      <form className={cn("y-dock", hasText && "has-text", className)} onSubmit={onSubmit}>
+        <ModePicker ref={ref} />
+        <input
+          type="text"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.currentTarget.blur();
+          }}
+          placeholder="Decile algo a Ynara…"
+          aria-label="Decile algo a Ynara"
+          autoComplete="off"
+          enterKeyHint="send"
+        />
+        <button type="submit" className="y-send" aria-label="Enviar" tabIndex={hasText ? 0 : -1}>
+          <KitIcon name="flecha" size={18} />
+        </button>
+      </form>
+    );
+  },
+);
