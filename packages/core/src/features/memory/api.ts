@@ -1,11 +1,18 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   type MemoryExport,
   MemoryExportSchema,
   type MemoryItemOut,
   type MemoryLayer,
+  type MemoryList,
   MemoryListSchema,
   type MemorySearchResponse,
   MemorySearchResponseSchema,
@@ -31,6 +38,18 @@ export type TimelineFilter = MemoryLayer | "all";
 /** GET de la lista agrupada cruda. Compartido por timeline y relacionados. */
 function fetchMemoryList() {
   return api.get<unknown>("/v1/memory").then((raw) => MemoryListSchema.parse(raw));
+}
+
+/**
+ * La lista agrupada de `GET /v1/memory` tal cual (`MemoryList`): con la sesión
+ * de origen, `is_sensitive` y la retención de cada ítem, que `useMemoryTimeline`
+ * descarta al aplanar. Misma clave (`qk.memory.all()`) y mismo dato crudo que el
+ * timeline y los relacionados: olvidar, corregir y borrar todo (que invalidan
+ * `qk.memory.all()`) también la refrescan. La vista deriva lo suyo con `select`
+ * propio o con `useMemo` sobre `data`.
+ */
+export function useMemoryList(): UseQueryResult<MemoryList> {
+  return useQuery({ queryKey: qk.memory.all(), queryFn: fetchMemoryList });
 }
 
 /**
@@ -60,13 +79,19 @@ export function useMemoryTimeline(filter: TimelineFilter) {
  * la sabe el caller por la URL). Un 404 del backend (ref inexistente o ajena)
  * llega como `ApiError` con status 404, que la vista distingue de un error real.
  */
-export function useMemoryDetail(layer: MemoryLayer, ref: string) {
+export function useMemoryDetail(
+  layer: MemoryLayer,
+  ref: string,
+  /** `enabled: false` no pide nada (p. ej. hasta que se abra la hoja del detalle). */
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: qk.memory.detail(layer, ref),
     queryFn: async (): Promise<MemoryItemOut> => {
       const raw = await api.get<unknown>(`/v1/memory/${layer}/${encodeURIComponent(ref)}`);
       return memoryOutSchemaFor(layer).parse(raw);
     },
+    enabled: options?.enabled ?? true,
   });
 }
 
