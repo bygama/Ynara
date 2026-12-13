@@ -22,6 +22,7 @@ from app.api.v1 import (
     chat,
     devices,
     events,
+    google_calendar,
     health,
     memory,
     modes,
@@ -43,6 +44,8 @@ from app.core.observability import init_sentry
 from app.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
 from app.core.token_store import RedisTokenStore
 from app.core.validation_errors import validation_exception_handler
+from app.integrations.google_calendar import REQUEST_TIMEOUT as GOOGLE_CALENDAR_TIMEOUT
+from app.integrations.google_calendar import GoogleCalendarClient
 from app.llm.clients.factory import build_llm_clients, build_voice_clients
 from app.llm.config import load_llm_config
 
@@ -187,6 +190,18 @@ async def lifespan(app: FastAPI):
         else None
     )
 
+    # Google Calendar de solo lectura (ADR-041): solo con ``GOOGLE_CLIENT_ID`` y
+    # ``GOOGLE_CLIENT_SECRET``; sin ellos queda en ``None`` y los endpoints responden 404.
+    app.state.google_calendar_client = (
+        GoogleCalendarClient(
+            httpx.AsyncClient(timeout=GOOGLE_CALENDAR_TIMEOUT),
+            client_id=settings.google_client_id,
+            client_secret=settings.google_client_secret.get_secret_value(),
+        )
+        if settings.google_calendar_available
+        else None
+    )
+
     yield
 
     # shutdown — liberar recursos. El llm_client puede ser un ResilientClient REAL
@@ -204,6 +219,8 @@ async def lifespan(app: FastAPI):
     await app.state.voice.aclose()
     if app.state.google_verifier is not None:
         await app.state.google_verifier.aclose()
+    if app.state.google_calendar_client is not None:
+        await app.state.google_calendar_client.aclose()
     await app.state.redis.aclose()
     # Engine de DB: get_engine() es lazy (lru_cache), así que sólo lo disponemos si
     # llegó a construirse (alguna request/health-probe lo materializó). dispose() cierra
@@ -274,4 +291,5 @@ app.include_router(modes.router, prefix="/v1", tags=["modes"])
 app.include_router(onboarding.router, prefix="/v1", tags=["onboarding"])
 app.include_router(users.router, prefix="/v1", tags=["users"])
 app.include_router(voice.router, prefix="/v1", tags=["voice"])
+app.include_router(google_calendar.router, prefix="/v1", tags=["integrations"])
 app.include_router(admin.router, prefix="/v1", tags=["admin"])

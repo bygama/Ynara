@@ -152,6 +152,13 @@ celery_app.conf.beat_schedule = {
         "task": "workflows.purge_stale_turns",
         "schedule": timedelta(days=1),
     },
+    # Google Calendar de solo lectura (ADR-041 D5): cada 30 minutos encola la
+    # sincronizacion de cada conexion ``connected``. Sin ``GOOGLE_CLIENT_ID`` y
+    # ``GOOGLE_CLIENT_SECRET`` la task no hace nada.
+    "sync-google-calendars-every-30-minutes": {
+        "task": "workflows.sync_google_calendars",
+        "schedule": timedelta(minutes=30),
+    },
 }
 
 # Autodiscovery de tasks en app.workflows. Busca un app.workflows.tasks que no

@@ -147,6 +147,10 @@ class Settings(BaseSettings):
     # es público (va también en la web), no hay client secret. Vacío = el ingreso con
     # Google está apagado (``POST /v1/auth/google`` responde 404).
     google_client_id: str = Field("", alias="GOOGLE_CLIENT_ID")
+    # Secreto del mismo cliente OAuth (ADR-041 D1): solo lo usa el canje del código de Google
+    # Calendar y el refresco del token. Nunca va a logs ni a respuestas (``SecretStr``).
+    # Sin él, la integración de calendario está apagada (``available`` en ``false``).
+    google_client_secret: SecretStr = Field(SecretStr(""), alias="GOOGLE_CLIENT_SECRET")
     # Rate-limit de /auth/google, por IP. Cada ingreso con Google pasa por acá (no solo el
     # alta), y una clase entera puede salir por la misma IP: más laxo que el register.
     # fail-OPEN si Redis cae (el uso único del token igual falla cerrado).
@@ -236,6 +240,22 @@ class Settings(BaseSettings):
     # fail-OPEN si Redis cae.
     events_max_requests: int = Field(120, alias="EVENTS_MAX_REQUESTS")
     events_window_seconds: int = Field(60, alias="EVENTS_WINDOW_SECONDS")
+    # Rate-limit de POST /v1/integrations/google-calendar/sync (ADR-041 D5), por usuario:
+    # cada pedido llama a Google, así que el techo es bajo. fail-OPEN si Redis cae.
+    google_calendar_sync_max_requests: int = Field(
+        6, gt=0, alias="GOOGLE_CALENDAR_SYNC_MAX_REQUESTS"
+    )
+    google_calendar_sync_window_seconds: int = Field(
+        600, gt=0, alias="GOOGLE_CALENDAR_SYNC_WINDOW_SECONDS"
+    )
+    # Rate-limit de conectar y desconectar (ADR-041), un bucket por usuario compartido: el
+    # alta canjea un código en Google y el DELETE revoca; no son de uso repetido.
+    google_calendar_link_max_requests: int = Field(
+        10, gt=0, alias="GOOGLE_CALENDAR_LINK_MAX_REQUESTS"
+    )
+    google_calendar_link_window_seconds: int = Field(
+        600, gt=0, alias="GOOGLE_CALENDAR_LINK_WINDOW_SECONDS"
+    )
     # Rate-limit de /v1/tasks (dominio TAREAS, Fase D1), por user_id. UN bucket
     # compartido por list/patch/delete: default amplio para cubrir el uso
     # interactivo del dashboard "Hoy" y solo cortar scripting abusivo. Mismo criterio
@@ -689,6 +709,17 @@ class Settings(BaseSettings):
     def _strip_google_client_id(cls, value: str) -> str:
         """Sin espacios alrededor: el ``aud`` del ID token se compara exacto."""
         return value.strip()
+
+    @field_validator("google_client_secret")
+    @classmethod
+    def _strip_google_client_secret(cls, value: SecretStr) -> SecretStr:
+        """Sin espacios alrededor: viaja tal cual a Google en el canje del código."""
+        return SecretStr(value.get_secret_value().strip())
+
+    @property
+    def google_calendar_available(self) -> bool:
+        """La integración con Google Calendar está prendida: hay Client ID y secreto (ADR-041)."""
+        return bool(self.google_client_id) and bool(self.google_client_secret.get_secret_value())
 
     @model_validator(mode="after")
     def _require_voice_api(self) -> Settings:

@@ -283,7 +283,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Permisos: **usuario autenticado** (su propio perfil). Tabla `users` (operativa, **no** sagrada); sin migración (columnas existentes).
 - **GET** `/v1/users/me/export` — export JSON versionado de **todo** lo que el backend guarda de la persona.
   - Request: ninguno.
-  - Response 200: `AccountExport = { "version": 1, "exported_at": <iso>, "profile": UserOut, "memory": MemoryExport, "sessions": [{ id, mode, started_at, ended_at }], "turns": [{ id, session_id, role, content, seq, created_at }], "events": CalendarEventOut[], "tasks": TaskOut[], "reminders": ReminderOut[], "devices": [{ id, platform, last_seen_at }] }`. Todas las listas completas, sin paginar. Headers `Content-Disposition: attachment; filename="ynara-account-export.json"` y `Cache-Control: no-store`. Schema en [`../app/schemas/account_export.py`](../app/schemas/account_export.py); lógica en [`../app/services/account_export.py`](../app/services/account_export.py).
+  - Response 200: `AccountExport = { "version": 1, "exported_at": <iso>, "profile": UserOut, "memory": MemoryExport, "sessions": [{ id, mode, started_at, ended_at }], "turns": [{ id, session_id, role, content, seq, created_at }], "events": CalendarEventOut[], "tasks": TaskOut[], "reminders": ReminderOut[], "devices": [{ id, platform, last_seen_at }], "google_calendar": { status, last_synced_at, connected_at } | null }`. `google_calendar` es el estado de la conexión con Google Calendar (ADR-041), **nunca** el token (`null` si nunca conectó) y cada evento de `events` trae su `source`. Todas las listas completas, sin paginar. Headers `Content-Disposition: attachment; filename="ynara-account-export.json"` y `Cache-Control: no-store`. Schema en [`../app/schemas/account_export.py`](../app/schemas/account_export.py); lógica en [`../app/services/account_export.py`](../app/services/account_export.py).
   - `memory` es exactamente el mismo `MemoryExport` de `GET /v1/memory/export` (3 capas descifradas, con su propio `version`). Ese endpoint no cambia.
   - `turns`: los turnos crudos **que todavía existan**, descifrados. Se borran al consolidar la sesión o 8 días después de su `ended_at`, así que lo normal es que vengan pocos o ninguno (la sesión sigue apareciendo en `sessions`).
   - Qué **no** viaja: `password_hash` e `is_admin` (no son campos de `UserOut`), el `token` de push de cada dispositivo (es una credencial de envío y un archivo descargable termina en lugares que no controlamos), el `updated_at` de los turnos (marca interna de la consolidación), los `created_at` / `updated_at` de sesiones, eventos, tareas, recordatorios y dispositivos (los `*Out` del wire no los exponen; una versión nueva del formato los puede sumar), `audit_log` (el rastro de auditoría de cada mutación de memoria: operación, capa, modo, tool de origen, si era sensible, fecha y un digest, sin el contenido, que ya viaja en `memory`), `admin_audit` (actividad de un operador en el panel interno, no datos de la persona) y el estado efímero de Redis.
@@ -299,7 +299,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Response 401: sin token / token inválido, o el `sub` ya no tiene fila.
   - Sin rate-limit: es un `SET` sobre una sola key por usuario, que se pisa. El intento de borrado sí cuenta en su bucket.
   - Permisos: **usuario autenticado**, solo su propia cuenta.
-- **DELETE** `/v1/users/me` — borra la cuenta propia, **inmediato y total**.
+- **DELETE** `/v1/users/me` — borra la cuenta propia, **inmediato y total**. Si hay una conexión con Google Calendar (ADR-041 D6), **primero** revoca su token en Google (best-effort: si Google no responde, sigue) y después borra todo en cascada, conexión y eventos importados incluidos.
   - Request: `AccountDeleteRequest`, con **exactamente uno** de (ADR-032 D6); los dos o ninguno dan 422, y un campo mandado en `null` cuenta como mandado (también 422). `extra: forbid`.
     - `password`: la contraseña **actual**. Mismo trato que el `password` del login: sin `min_length` / `max_length` (un 422 por largo sería un oráculo de la política).
     - `google_credential` (1..8192): para una cuenta **sin contraseña unida a Google**. Un ID token nuevo de la misma cuenta de Google (`sub` igual al `google_sub`), pedido con el `nonce` de `POST /v1/users/me/delete-challenge`. Se verifica como en `POST /v1/auth/google`, el desafío se consume una sola vez (comparar y borrar atómico en Redis) y el `jti` queda marcado, así el token tampoco sirve después para entrar. Un token del login (sin `nonce`) no alcanza.
@@ -786,7 +786,7 @@ Invariantes transversales:
     pantalla: el cliente arma `from`/`to` en el huso de la persona (la medianoche local
     del lunes, no la de UTC).
   - Response 200: `EventsResponse = { "items": CalendarEventOut[], "total": N }` donde
-    `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence }`.
+    `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence, source }`, con `source: "ynara" | "google"` siempre presente (ADR-041: `google` = importado de Google Calendar, de solo lectura).
     `total` es el conteo **completo**: de todos los eventos del user sin rango, o de todo
     el rango (no de la página) con `from`/`to`. `EventsResponse` vive en
     `app/schemas/calendar_event_api.py` (no sagrado, espeja `EventsResponseSchema` del front).
@@ -802,11 +802,13 @@ Invariantes transversales:
   - Body: `EventPatch` — todos los campos opcionales (`title`, `start_at`, `duration_min`, `mode`, `status`, `location`, `time_zone`, `all_day`, `recurrence`). Solo se aplican los campos **enviados** (`exclude_unset`); los demás quedan intactos. A diferencia del create, el patch **sí** acepta `status`.
   - Response 200: `CalendarEventOut` del evento actualizado.
   - Response 404: evento inexistente **o** de otro usuario — **mismo** 404 (status + `detail: "evento no encontrado"`), sin oráculo de existencia ajena.
+  - Response **409** `{ "detail": { "code": "event_read_only", "message": … } }`: el evento viene de Google Calendar (`source = "google"`), de solo lectura en Ynara (ADR-041 D4); no se toca nada.
   - Response 422: invariante ADR-023 sobre el **estado mergeado** (si tras el patch el evento queda con `recurrence` no vacía y sin `time_zone`) — y **no** se commitea; o validación de campos (title vacío, `duration_min` ≤ 0).
 - **DELETE** `/v1/events/{event_id}` — borra un evento del usuario.
   - Path param: `event_id: UUID`.
   - Response **204** No Content (sin body).
   - Response 404: evento inexistente **o** de otro usuario — **mismo** 404 (`detail: "evento no encontrado"`), sin oráculo ni tocar data ajena.
+  - Response **409** `event_read_only`: el evento es importado de Google Calendar (igual que el `PATCH`).
 - Response 401 (todas las rutas): sin token / token inválido (`get_current_user`).
 - Response 429 (todas las rutas): supera el rate-limit por `user_id` —
   `detail: "demasiados intentos, intente mas tarde"` (neutro) + header
@@ -817,6 +819,40 @@ Invariantes transversales:
   `EVENTS_WINDOW_SECONDS` (60s); 429 con `Retry-After` al cruzar el techo. fail-open si
   Redis cae. El check corre **antes** de tocar la DB.
 - Modos: todos.
+
+## /v1/integrations/google-calendar
+
+Google Calendar **de solo lectura** (ADR-041): la persona conecta su calendario principal y
+sus eventos aparecen en Hoy, Agenda, la búsqueda y el chat con `source: "google"`. Ynara no
+escribe nada en Google. Lógica en [`../app/services/google_calendar.py`](../app/services/google_calendar.py),
+cliente HTTP en [`../app/integrations/google_calendar.py`](../app/integrations/google_calendar.py)
+y router en [`../app/api/v1/google_calendar.py`](../app/api/v1/google_calendar.py). Mirror Zod
+en `packages/shared-schemas/src/integrations.ts`.
+
+- Disponible solo con `GOOGLE_CLIENT_ID` **y** `GOOGLE_CLIENT_SECRET` (secreto, solo en el
+  backend). Sin ellos: `GET` responde `available: false` y `POST` / `POST …/sync` dan **404**
+  (`detail: { code: "google_calendar_unavailable", message }`); `DELETE` igual limpia lo local.
+- Todas las rutas son autenticadas (JWT) y operan sobre el `user_id` del token. Los errores
+  llevan `{ "detail": { "code", "message" } }`; el `message` nunca trae texto de Google, el
+  código recibido ni tokens.
+- Estado (`GoogleCalendarStatusOut`): `{ available: bool, connected: bool, status: "connected" | "revoked" | "error" | null, last_synced_at: datetime | null, imported_count: int }`.
+  `connected` es `false` sin conexión y con `status = "revoked"` (hay que reconectar); con
+  `error` sigue `true`. `last_synced_at` es `null` hasta la primera sincronización completa.
+
+- **GET** `/v1/integrations/google-calendar` — el estado. Siempre 200; no le habla a Google.
+- **POST** `/v1/integrations/google-calendar` — conecta.
+  - Request: `{ "code": string (1..2048) }`, el código de un solo uso del cliente de código de Google Identity Services (`initCodeClient`, único permiso `calendar.events.readonly`). El backend lo canjea en `https://oauth2.googleapis.com/token` con `redirect_uri=postmessage` y guarda el refresh token **cifrado** (`info` de HKDF propio, no el de la memoria).
+  - Response 200: el estado. Sincroniza en el mismo pedido con un tope de **10 s**; si no termina (o falla por algo propio), la conexión queda guardada, la sincronización sigue en Celery y la respuesta trae `last_synced_at: null` e `imported_count` en 0 (los que ya había).
+  - Response 400 `invalid_code`: Google rechazó el código. Response 400 `no_refresh_token`: el canje salió bien pero Google no devolvió refresh token (ya había autorizado antes): no se guarda nada, se revoca el access token en Google (best-effort) y el front repite con `prompt=consent`.
+  - Response 422 `calendar_scope_missing`: la respuesta no trae `calendar.events.readonly` (lo destildó): no se guarda nada, se revoca lo recibido (best-effort).
+  - Response 502 `google_unavailable`: Google no respondió o rechazó el pedido. Response 404: no disponible. Response 429: límite por `user_id` compartido con `DELETE` (`GOOGLE_CALENDAR_LINK_MAX_REQUESTS` = 10 por `GOOGLE_CALENDAR_LINK_WINDOW_SECONDS` = 600 s). Si la conexión ya existía, el refresh token anterior se pisa sin revocarlo: el `/revoke` de Google mata el grant entero de esa cuenta de Google para este cliente y se llevaría puesto el recién recibido.
+- **POST** `/v1/integrations/google-calendar/sync` — sincroniza ahora.
+  - Response 200: el estado (un error de Google no es un error del pedido: queda en `status` / `last_synced_at`; `invalid_grant` pasa la conexión a `revoked`, los eventos importados se quedan).
+  - Response 409 `google_calendar_not_connected`: sin conexión o `revoked`. Response 404: no disponible.
+  - Response 429: rate-limit por `user_id` (`GOOGLE_CALENDAR_SYNC_MAX_REQUESTS` = 6 por `GOOGLE_CALENDAR_SYNC_WINDOW_SECONDS` = 600 s), `detail` neutro + `Retry-After`. fail-open si Redis cae.
+- **DELETE** `/v1/integrations/google-calendar` — desconecta. Revoca el token en `https://oauth2.googleapis.com/revoke` (si Google no responde, sigue igual), borra la conexión y los eventos importados (`source = google`; los propios no se tocan). Response **204**; idempotente (sin conexión también da 204). Response 429: el mismo límite que `POST`. Toma el lock de la conexión antes de borrar los eventos, así una sincronización en curso no deja eventos huérfanos.
+- Qué se importa: solo `calendars/primary`, `singleEvents=true` (cada repetición, un evento suelto), de 7 días atrás a 90 adelante, hasta 2500 eventos; de cada uno `id`, `status`, `summary` (sin título: «Sin título»), inicio, fin y huso (día completo → `all_day`, a las 00:00 del huso de la persona, duración en días × 1440; se ancla en el huso **del calendario de Google**, no en `users.time_zone`, que es `UTC` durante el onboarding, y ese huso es también el `time_zone` del evento si Google no manda uno). Los importados de antes de la ventana se conservan. Sincroniza por upsert `(user_id, external_id)`, borra los cancelados y los importados de la ventana que Google ya no devuelve (si se alcanzó el tope de 2500 no borra los que no vio). Sola: Celery beat cada 30 minutos sobre las conexiones `connected` y `error` (`workflows.sync_google_calendars`, que encola `workflows.sync_google_calendar` por usuario).
+- Permisos: **usuario autenticado**. Modos: todos.
 
 ## /v1/tasks
 

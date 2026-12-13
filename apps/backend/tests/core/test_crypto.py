@@ -220,3 +220,59 @@ def test_decrypt_many_cross_user_raises_invalid_tag(patched_key: None) -> None:
     blobs = [encrypt_for_user(_USER_A, "de A"), encrypt_for_user(_USER_B, "de B")]
     with pytest.raises(InvalidTag):
         decrypt_many_for_user(_USER_A, blobs)
+
+
+# ---------------------------------------------------------------------------
+# Token de Google Calendar (ADR-041 D2): key propia, memoria intacta
+# ---------------------------------------------------------------------------
+
+
+def test_google_token_roundtrip(patched_key: None) -> None:
+    from app.core.crypto import decrypt_google_token, encrypt_google_token
+
+    blob = encrypt_google_token(_USER_A, "refresh-token-sintetico")
+    assert decrypt_google_token(_USER_A, blob) == "refresh-token-sintetico"
+    assert len(blob) == len("refresh-token-sintetico") + _OVERHEAD
+
+
+def test_google_token_key_is_not_the_memory_key(patched_key: None) -> None:
+    """Un blob de memoria no abre con la key del token, ni al revés (info distinto)."""
+    from app.core.crypto import decrypt_google_token, encrypt_google_token
+
+    memory_blob = encrypt_for_user(_USER_A, "texto")
+    with pytest.raises(InvalidTag):
+        decrypt_google_token(_USER_A, memory_blob)
+    token_blob = encrypt_google_token(_USER_A, "texto")
+    with pytest.raises(InvalidTag):
+        decrypt_for_user(_USER_A, token_blob)
+
+
+def test_google_token_is_per_user(patched_key: None) -> None:
+    from app.core.crypto import decrypt_google_token, encrypt_google_token
+
+    blob = encrypt_google_token(_USER_A, "t")
+    with pytest.raises(InvalidTag):
+        decrypt_google_token(_USER_B, blob)
+
+
+def test_google_token_short_blob_is_rejected(patched_key: None) -> None:
+    from app.core.crypto import decrypt_google_token
+
+    with pytest.raises(ValueError, match="corto"):
+        decrypt_google_token(_USER_A, b"x" * 10)
+
+
+def test_memory_key_derivation_is_unchanged(patched_key: None) -> None:
+    """La key de memoria sigue siendo HKDF(master, info=b'ynara-memory-v1:' + user_id)."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    expected = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=b"ynara-memory-v1:" + str(_USER_A).encode("ascii"),
+    ).derive(bytes(range(32)))
+    blob = encrypt_for_user(_USER_A, "hola")
+    assert AESGCM(expected).decrypt(blob[:12], blob[12:], None).decode() == "hola"
