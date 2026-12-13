@@ -165,7 +165,9 @@ test.describe("vos — ajustes con la cuenta", () => {
     await seedOnboarded(page);
   });
 
-  test("un interruptor de la cuenta manda solo ese ajuste", async ({ page }) => {
+  test("un interruptor de la cuenta manda solo ese ajuste y queda al recargar `me`", async ({
+    page,
+  }) => {
     await page.goto("/tu");
     await expect(page.getByRole("heading", { level: 1, name: "Mateo" })).toBeVisible();
     const handsFree = page.getByRole("switch", { name: "Manos libres" });
@@ -176,10 +178,15 @@ test.describe("vos — ajustes con la cuenta", () => {
       (r) => r.method() === "PATCH" && r.url().endsWith("/v1/users/me"),
     );
     await handsFree.click();
-    // OJO con los mocks: `GET /v1/auth/me` devuelve siempre el mismo usuario, así
-    // que apenas se recarga `me` el interruptor vuelve a «no» (contra el backend
-    // real queda prendido). Por eso no se mira el estado: se comprueba lo que viaja.
     expect((await patch).postDataJSON()).toEqual({ preferences: { hands_free: true } });
+    // Después del PATCH core invalida `me` y lo vuelve a pedir. Se espera la
+    // RESPUESTA de esa recarga (que se arma recién ahora, después del PATCH):
+    // trae lo guardado y el interruptor se dibuja con eso, no con lo que dejó el PATCH.
+    const reloaded = await page.waitForResponse(
+      (r) => r.request().method() === "GET" && r.url().endsWith("/v1/auth/me"),
+    );
+    expect((await reloaded.json()).preferences.hands_free).toBe(true);
+    await expect(handsFree).toHaveAttribute("aria-checked", "true");
   });
 
   test("borrar la cuenta y cerrar sesión piden confirmación", async ({ page }) => {
