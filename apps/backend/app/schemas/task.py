@@ -22,7 +22,7 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
-from app.enums import TaskStatus
+from app.enums import Mode, TaskPriority, TaskStatus
 from app.schemas.base import YnaraBaseModel
 
 # Mirror de las validaciones de ``today.ts``: ``title`` no vacío
@@ -63,7 +63,9 @@ class TaskOut(YnaraBaseModel):
 
     Mirror del modelo MENOS ``user_id`` / ``created_at`` / ``updated_at`` (no
     viajan: el contrato del front no los declara). ``scheduled_at`` /
-    ``duration_min`` son nullable (una prioridad puede no tener horario).
+    ``duration_min`` son nullable (una prioridad puede no tener horario). ``mode`` y
+    ``priority`` tienen default (``None`` / ``normal``) para que un dict anterior a esas
+    columnas siga validando.
     """
 
     id: UUID
@@ -71,6 +73,8 @@ class TaskOut(YnaraBaseModel):
     status: TaskStatus
     scheduled_at: datetime | None
     duration_min: _DurationMin | None
+    mode: Mode | None = None
+    priority: TaskPriority = TaskPriority.NORMAL
 
 
 class TaskCreate(YnaraBaseModel):
@@ -88,6 +92,8 @@ class TaskCreate(YnaraBaseModel):
     title: _TitleIn
     scheduled_at: datetime | None = None
     duration_min: _DurationMinIn | None = None
+    mode: Mode | None = None
+    priority: TaskPriority = TaskPriority.NORMAL
 
 
 # Campos del ``TaskPatch`` que la columna no admite en ``NULL``: mandarlos en ``null``
@@ -111,6 +117,8 @@ class TaskPatch(YnaraBaseModel):
     status: TaskStatus | None = None
     title: _TitleIn | None = None
     scheduled_at: datetime | None = None
+    mode: Mode | None = None
+    priority: TaskPriority | None = None
 
     @model_validator(mode="after")
     def _check_fields(self) -> TaskPatch:

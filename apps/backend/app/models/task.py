@@ -23,7 +23,7 @@ from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.enums import TaskStatus, enum_values
+from app.enums import Mode, TaskPriority, TaskStatus, enum_values
 from app.models.base import Base, TimestampMixin, UUIDPKMixin
 
 if TYPE_CHECKING:
@@ -39,7 +39,8 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
     Un usuario tiene N tareas. ``title`` la describe; ``status`` arranca
     ``pending`` y el front lo togglea a ``done`` (el check). ``scheduled_at`` +
     ``duration_min`` (ambos NULLABLE) arman la meta "14:00 · 45 min" cuando la
-    tarea tiene horario; ``null`` si es una prioridad sin hora fija.
+    tarea tiene horario; ``null`` si es una prioridad sin hora fija. ``mode`` (nullable)
+    la tinta y ``priority`` (``normal`` / ``alta``) marca lo importante del día.
     """
 
     __tablename__ = "tasks"
@@ -75,5 +76,33 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
     # tener horario fijo. El front lo declara ``.nullable()``.
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Modo que tinta la tarea en Hoy; ``None`` si es transversal (mismo criterio que
+    # ``CalendarEvent.mode``). mode_enum ya existe (dueño: ``ChatSession.mode``):
+    # create_type=False evita el doble-create en Alembic.
+    mode: Mapped[Mode | None] = mapped_column(
+        Enum(
+            Mode,
+            name="mode_enum",
+            native_enum=True,
+            values_callable=enum_values,
+            create_type=False,
+        ),
+        nullable=True,
+    )
+    # «Lo importante» de Hoy. NOT NULL con ``server_default`` ``normal``: las filas viejas
+    # quedan en ``normal`` y una API anterior (que no conoce la columna) sigue insertando
+    # sin tocarla. task_priority_enum lo crea la migración (create_type=False).
+    priority: Mapped[TaskPriority] = mapped_column(
+        Enum(
+            TaskPriority,
+            name="task_priority_enum",
+            native_enum=True,
+            values_callable=enum_values,
+            create_type=False,
+        ),
+        nullable=False,
+        default=TaskPriority.NORMAL,
+        server_default=TaskPriority.NORMAL.value,
+    )
 
     user: Mapped[User] = relationship(back_populates="tasks")

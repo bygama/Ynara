@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db
 from app.core.security import create_access_token
-from app.enums import TaskStatus
+from app.enums import Mode, TaskPriority, TaskStatus
 from app.main import app
 from app.models.task import Task
 from app.models.user import User
@@ -140,7 +140,7 @@ async def test_list_tasks_only_own_ordered(db_session: AsyncSession) -> None:
 
         # TaskOut NO expone user_id / created_at / updated_at.
         item = body["items"][0]
-        assert set(item.keys()) == {"id", "title", "status", "scheduled_at", "duration_min"}
+        assert set(item.keys()) == _TASK_KEYS
     finally:
         app.dependency_overrides.clear()
 
@@ -259,7 +259,7 @@ async def test_patch_task_toggles_to_done(db_session: AsyncSession) -> None:
         assert body["status"] == TaskStatus.DONE.value
         assert body["id"] == str(task.id)
         # PATCH devuelve el TaskOut SOLO (no el envelope items/total).
-        assert set(body.keys()) == {"id", "title", "status", "scheduled_at", "duration_min"}
+        assert set(body.keys()) == _TASK_KEYS
         assert "user_id" not in body
         assert str(user.id) not in resp.text
 
@@ -594,6 +594,36 @@ async def test_create_task_201_returns_task_out(db_session: AsyncSession) -> Non
         task = await db_session.get(Task, uuid.UUID(body["id"]))
         assert task is not None
         assert task.user_id == user.id
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_create_task_with_mode_priority_and_schedule(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.post(
+                "/v1/tasks",
+                headers=_bearer(user.id),
+                json={
+                    "title": "Preparar la presentación",
+                    "scheduled_at": "2026-12-14T15:00:00-03:00",
+                    "duration_min": 60,
+                    "mode": "productividad",
+                    "priority": "alta",
+                },
+            )
+
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["mode"] == "productividad"
+        assert body["priority"] == "alta"
+        assert body["duration_min"] == 60
+        assert datetime.fromisoformat(body["scheduled_at"]) == datetime.fromisoformat(
+            "2026-12-14T15:00:00-03:00"
+        )
     finally:
         app.dependency_overrides.clear()
 
