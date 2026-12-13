@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -249,11 +249,11 @@ async def test_patch_reminder_rejects_sent_status(db_session: AsyncSession) -> N
         app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("new_status", ["pending", "cancelled"])
+@pytest.mark.parametrize("new_status", ["pending", "cancelled", "done"])
 async def test_patch_reminder_allows_pending_and_cancelled(
     db_session: AsyncSession, new_status: str
 ) -> None:
-    """PATCH a ``pending`` (re-activar) o ``cancelled`` → 200 (los dos status seteables)."""
+    """PATCH a ``pending`` (re-activar), ``cancelled`` o ``done`` → 200 (los seteables)."""
     user = await _seed_user(db_session)
     rem = await _seed_reminder(db_session, user_id=user.id, status=ReminderStatus.SENT)
 
@@ -268,6 +268,64 @@ async def test_patch_reminder_allows_pending_and_cancelled(
 
         assert resp.status_code == 200
         assert resp.json()["status"] == new_status
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_patch_reminder_done_then_undo(db_session: AsyncSession) -> None:
+    """B4: tocar el recordatorio lo cierra (``done``); deshacer lo vuelve a ``pending``."""
+    user = await _seed_user(db_session)
+    future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    rem = await _seed_reminder(db_session, user_id=user.id, text="Pagar internet", remind_at=future)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            closed = await client.patch(
+                f"/v1/reminders/{rem.id}", headers=_bearer(user.id), json={"status": "done"}
+            )
+            await db_session.refresh(rem)
+            assert rem.status == ReminderStatus.DONE
+            undone = await client.patch(
+                f"/v1/reminders/{rem.id}", headers=_bearer(user.id), json={"status": "pending"}
+            )
+
+        assert closed.status_code == 200
+        assert closed.json()["status"] == "done"
+        assert undone.status_code == 200
+        assert undone.json()["status"] == "pending"
+        assert undone.json()["text"] == "Pagar internet"
+        await db_session.refresh(rem)
+        assert rem.status == ReminderStatus.PENDING
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_undo_of_an_overdue_done_reminder_stays_sent(db_session: AsyncSession) -> None:
+    """sent → done → deshacer: con la hora ya pasada queda ``sent`` y no se re-despacha."""
+    user = await _seed_user(db_session)
+    rem = await _seed_reminder(
+        db_session,
+        user_id=user.id,
+        remind_at="2026-06-22T09:00:00+00:00",
+        status=ReminderStatus.SENT,
+    )
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            closed = await client.patch(
+                f"/v1/reminders/{rem.id}", headers=_bearer(user.id), json={"status": "done"}
+            )
+            undone = await client.patch(
+                f"/v1/reminders/{rem.id}", headers=_bearer(user.id), json={"status": "pending"}
+            )
+
+        assert closed.json()["status"] == "done"
+        assert undone.status_code == 200
+        assert undone.json()["status"] == "sent"
+        await db_session.refresh(rem)
+        assert rem.status == ReminderStatus.SENT
     finally:
         app.dependency_overrides.clear()
 

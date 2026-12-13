@@ -18,7 +18,9 @@ Decisiones de diseño (mismas que ``events.py`` / ``tasks.py``, NO re-litigar):
 (2) Orden ``remind_at`` ASC (el más próximo primero).
 
 (3) ``status`` arranca ``pending`` en el create (no se acepta del body). El ``PATCH`` sí
-    acepta ``status`` (cancelar / re-activar).
+    acepta ``status``: cancelar, cerrar (``done``, tocar el recordatorio en Hoy) y
+    re-activar o deshacer (``pending``). ``sent`` es solo del scheduler (422). Deshacer un
+    ``done`` cuya hora ya pasó lo deja en ``sent``: no se vuelve a despachar.
 
 (4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 4 rutas comparten UN
     bucket por ``user_id`` (mismo patrón que ``/v1/events``). 429 con ``Retry-After`` +

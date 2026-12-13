@@ -169,6 +169,29 @@ async def test_dispatch_only_due_marks_sent(db_session: AsyncSession) -> None:
 
 
 @pytest.mark.integration
+async def test_dispatch_skips_done(db_session: AsyncSession) -> None:
+    """B4: un recordatorio vencido que la persona cerró (``done``) no se despacha."""
+    now = datetime.now(UTC)
+    user = await _seed_user(db_session)
+    await _seed_token(db_session, user_id=user.id, token="dev-token-done")
+    done = await _seed_reminder(
+        db_session,
+        user_id=user.id,
+        text="Ya lo hice",
+        remind_at=now - timedelta(hours=1),
+        status=ReminderStatus.DONE,
+    )
+
+    notifier = FakeNotifier()
+    dispatched = await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
+
+    assert dispatched == 0
+    assert notifier.calls == []
+    await db_session.refresh(done)
+    assert done.status == ReminderStatus.DONE
+
+
+@pytest.mark.integration
 async def test_dispatch_just_future_not_dispatched(db_session: AsyncSession) -> None:
     """Un recordatorio 1s a futuro (``remind_at > now``) NO se despacha (borde estricto)."""
     now = datetime.now(UTC)

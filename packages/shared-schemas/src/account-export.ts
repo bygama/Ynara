@@ -32,8 +32,11 @@ export type TurnRole = z.infer<typeof TurnRoleSchema>;
 export const DevicePlatformSchema = z.enum(["ios", "android", "web"]);
 export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
 
-/** Mirror de `ReminderStatus` (`app/enums.py`). */
-export const ReminderStatusSchema = z.enum(["pending", "sent", "cancelled"]);
+/**
+ * Mirror de `ReminderStatus` (`app/enums.py`). `done`: la persona lo cerró desde la
+ * pantalla (`PATCH /v1/reminders/{id}` con `status: "done"`; deshacer es `pending`).
+ */
+export const ReminderStatusSchema = z.enum(["pending", "sent", "cancelled", "done"]);
 export type ReminderStatus = z.infer<typeof ReminderStatusSchema>;
 
 /**
@@ -51,6 +54,25 @@ export const ReminderOutSchema = z.object({
   status: ReminderStatusSchema,
 });
 export type ReminderOut = z.infer<typeof ReminderOutSchema>;
+
+/**
+ * Body de `PATCH /v1/reminders/{id}` — mirror de `ReminderPatch` (`extra=forbid`).
+ * Parcial. `status` acepta `pending` (re-activar o deshacer), `cancelled` o `done`
+ * (cerrarlo desde la pantalla); `sent` es solo del scheduler (422). Responde el
+ * `ReminderOut`.
+ */
+export const ReminderPatchSchema = z
+  .object({
+    text: z
+      .string()
+      .min(1)
+      .refine((text) => [...text].length <= 1000, { message: "Máximo 1000 caracteres" })
+      .optional(),
+    remind_at: z.string().datetime({ offset: true }).optional(),
+    status: z.enum(["pending", "cancelled", "done"]).optional(),
+  })
+  .strict();
+export type ReminderPatch = z.infer<typeof ReminderPatchSchema>;
 
 /** Mirror de `AccountSessionExport`: solo el ciclo de vida de la sesión, sin contenido. */
 export const AccountSessionExportSchema = z.object({

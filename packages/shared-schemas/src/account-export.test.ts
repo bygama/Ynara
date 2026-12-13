@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AccountExportSchema } from "./account-export";
+import { AccountExportSchema, ReminderPatchSchema } from "./account-export";
 
 // Datos sintéticos: ningún dato real de una persona.
 const ISO = "2026-05-08T09:42:00+00:00";
@@ -92,5 +92,25 @@ describe("AccountExportSchema", () => {
   it("rechaza un body que no es JSON de export (p. ej. texto de error)", () => {
     expect(AccountExportSchema.safeParse("Internal Server Error").success).toBe(false);
     expect(AccountExportSchema.safeParse(null).success).toBe(false);
+  });
+});
+
+describe("recordatorios cerrados (done)", () => {
+  it("el export acepta un recordatorio done y una tarea con modo y prioridad", () => {
+    const data = validExport();
+    const parsed = AccountExportSchema.parse({
+      ...data,
+      tasks: [{ ...data.tasks[0], mode: "estudio", priority: "alta" }],
+      reminders: [{ ...data.reminders[0], status: "done" }],
+    });
+    expect(parsed.reminders[0]?.status).toBe("done");
+    expect(parsed.tasks[0]?.priority).toBe("alta");
+  });
+
+  it("ReminderPatchSchema acepta cerrar y deshacer, no sent", () => {
+    expect(ReminderPatchSchema.parse({ status: "done" })).toEqual({ status: "done" });
+    expect(ReminderPatchSchema.parse({ status: "pending" })).toEqual({ status: "pending" });
+    expect(() => ReminderPatchSchema.parse({ status: "sent" })).toThrow();
+    expect(() => ReminderPatchSchema.parse({ status: "done", user_id: "x" })).toThrow();
   });
 });

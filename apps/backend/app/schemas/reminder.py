@@ -68,8 +68,9 @@ class ReminderPatch(YnaraBaseModel):
     """Body de ``PATCH /v1/reminders/{id}`` (editar, parcial).
 
     Cualquier campo editable puede mandarse; los no enviados quedan intactos. ``status``
-    solo acepta ``pending`` (re-activar) o ``cancelled``: ``sent`` es server-only (lo fija
-    el scheduler al despachar), ver ``_reject_sent_status``.
+    acepta ``pending`` (re-activar, o deshacer un ``done``), ``cancelled`` o ``done`` (la
+    persona lo cerró desde la pantalla): ``sent`` es server-only (lo fija el scheduler al
+    despachar), ver ``_reject_sent_status``.
     """
 
     model_config = _WIRE_REQUEST_CONFIG
@@ -85,7 +86,7 @@ class ReminderPatch(YnaraBaseModel):
 
         Permitirlo abre un double-dispatch: un PATCH a ``pending`` sobre un recordatorio
         ya ``sent`` con ``remind_at`` pasado lo re-despacharía en el próximo scan. El PATCH
-        solo admite ``pending`` (re-activar) o ``cancelled``; ``sent`` → 422.
+        solo admite ``pending`` (re-activar), ``cancelled`` o ``done``; ``sent`` → 422.
 
         Se usa ``PydanticCustomError`` (no un ``ValueError`` pelado), MISMO patrón que
         ``UserUpdate.time_zone`` / ``EventCreate``: el handler de ``RequestValidationError``

@@ -19,14 +19,15 @@ Operaciones:
   ``id``, para paginar sin saltear ni repetir) — para el GET
   (sin ``limit``, todos de una: el export completo de la cuenta).
 - ``update_reminder(id, updates)`` / ``delete_reminder(id)``: edición/borrado por id con
-  aislamiento (``None``/``False`` si ajeno/inexistente → 404 sin oráculo).
+  aislamiento (``None``/``False`` si ajeno/inexistente → 404 sin oráculo). Deshacer un
+  ``done`` vencido lo deja en ``sent`` (no se vuelve a despachar).
 
 Solo hace ``flush`` (NO ``commit``): el commit lo da el caller (router HTTP / fixture).
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -141,16 +142,34 @@ class ReminderStore:
         return None if reminder is None else self._to_result(reminder)
 
     async def update_reminder(
-        self, reminder_id: UUID, updates: dict[str, object]
+        self,
+        reminder_id: UUID,
+        updates: dict[str, object],
+        *,
+        now: datetime | None = None,
     ) -> dict[str, object] | None:
         """Update PARCIAL de un recordatorio del usuario; ``None`` si ajeno/inexistente.
 
         Aplica solo los campos de ``updates`` (ya filtrados con ``exclude_unset`` por el
         router). Filtra por ``self._user_id`` (aislamiento). Solo ``flush``.
+
+        Deshacer un ``done`` (pedir ``pending`` sobre un recordatorio ``done``) cuya hora
+        ya pasó lo deja en ``sent``: volver a ``pending`` con ``remind_at`` vencido haría
+        que el scheduler lo despache en el próximo minuto, y la persona solo quiso
+        deshacer el «hecho». Si la hora (la nueva, si viene en el mismo patch) es futura,
+        vuelve a ``pending`` y se despacha cuando llegue. ``now`` es inyectable (tests).
         """
         reminder = await self._get_owned(reminder_id)
         if reminder is None:
             return None
+        remind_at = updates.get("remind_at", reminder.remind_at)
+        if (
+            updates.get("status") is ReminderStatus.PENDING
+            and reminder.status is ReminderStatus.DONE
+            and isinstance(remind_at, datetime)
+            and remind_at <= (now or datetime.now(UTC))
+        ):
+            updates = {**updates, "status": ReminderStatus.SENT}
         for field, value in updates.items():
             setattr(reminder, field, value)
         await self._session.flush()
