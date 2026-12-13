@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { siteConfig } from "@/config/site";
-import { a11yInitScript, themeInitScript } from "./a11y-init";
+import { DEFAULT_THEME } from "@/lib/defaultTheme";
+import { FEATURES } from "@/lib/features";
+import { a11yInitScript, buildThemeInitScript, modeInitScript } from "./a11y-init";
 import { fontBody, fontDisplay } from "./fonts";
 import "./globals.css";
 import { Providers } from "./providers";
@@ -29,8 +31,13 @@ export const viewport: Viewport = {
   themeColor: siteConfig.themeColor,
 };
 
+/** El pre-paint de a11y y tema, con el tema por defecto del interruptor. */
+const prePaintScript =
+  a11yInitScript + buildThemeInitScript(DEFAULT_THEME) + (FEATURES.newDesign ? modeInitScript : "");
+
 export default function RootLayout({ children }: { children: ReactNode }) {
-  const fontClasses = `${fontDisplay.variable} ${fontBody.variable} text-size-md theme-dark`;
+  const dark = DEFAULT_THEME === "dark";
+  const fontClasses = `${fontDisplay.variable} ${fontBody.variable} text-size-md${dark ? " theme-dark" : ""}`;
   return (
     <html
       lang="es-AR"
@@ -40,7 +47,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       // primer paint (sin flash), y el ThemeApplier (providers.tsx) lo mantiene
       // en sync tras hidratar. `color-scheme` por tema vive en globals.css, así
       // el browser nunca aplica `prefers-color-scheme` por su cuenta.
-      data-theme="dark"
+      data-theme={DEFAULT_THEME}
+      // Diseño nuevo (`FEATURES.newDesign`): `data-ui="v2"` prende sus tokens y su
+      // marco (globals.css). Sin el interruptor el atributo no está y nada cambia.
+      data-ui={FEATURES.newDesign ? "v2" : undefined}
       suppressHydrationWarning
       className={fontClasses}
     >
@@ -54,7 +64,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {/* Script crítico inline anti-FOUC: DEBE correr síncrono antes del primer paint. next/script (afterInteractive/lazyOnload) corre tras hidratar → reintroduce el flash de tema. */}
         {/* react-doctor/nextjs-no-native-script se apaga en doctor.config.js (no inline: chocaría con el biome-ignore de abajo, que debe quedar pegado al <script>). */}
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: snippet inline necesario para correr antes del primer paint y evitar FOUC; contenido es código propio en a11y-init.ts, no input del usuario. */}
-        <script dangerouslySetInnerHTML={{ __html: a11yInitScript + themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: prePaintScript }} />
       </head>
       <body className="min-h-screen antialiased">
         <Providers>{children}</Providers>

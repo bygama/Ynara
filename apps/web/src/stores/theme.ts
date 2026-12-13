@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { DEFAULT_THEME } from "@/lib/defaultTheme";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -19,10 +20,11 @@ type ThemeActions = {
   reset: () => void;
 };
 
+export { DEFAULT_THEME };
+
 const initialState: ThemeState = {
-  // Noche por default (paridad con el mockup canónico, que es dark-first).
-  // El usuario puede pasar a claro desde el switcher; persiste su elección.
-  theme: "dark",
+  // El usuario puede cambiarlo desde el switcher; persiste su elección.
+  theme: DEFAULT_THEME,
 };
 
 /**
