@@ -8,11 +8,14 @@ import {
   type Mode,
 } from "@ynara/shared-schemas";
 import { useEffect, useRef, useState } from "react";
+import { KitIcon } from "@/components/kit/KitIcon";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
+import { useMe } from "@/features/profile/api";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { FEATURES } from "@/lib/features";
 import { VoiceError } from "@/lib/voice";
+import { useUserStore } from "@/stores/user";
 import { useAutoModeEnabled, useNewChatMode } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
 import { withQuote } from "../quote";
@@ -169,6 +172,13 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   // Modo voz (ADR-029): la transcripción entra como un mensaje escrito más (los
   // mismos controles de crisis, topes y memoria) y, cuando el turno cierra
   // bien, la respuesta se lee en voz alta. Solo se leen los turnos hablados.
+  // «Leer las respuestas» (Vos): con la preferencia prendida, la respuesta a un
+  // mensaje escrito también se lee, a la velocidad de la cuenta.
+  const token = useUserStore((s) => s.token);
+  const me = useMe({ enabled: Boolean(token) });
+  const speakReplies = me.data?.preferences?.speak_replies === true;
+  const speakRepliesRef = useRef(speakReplies);
+  speakRepliesRef.current = speakReplies;
   const voice = useVoice({
     onTranscript: async (text) => {
       // Otro envío ganó de mano (no debería: los envíos se deshabilitan durante
@@ -190,6 +200,18 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     },
   });
   const voiceBusy = isVoiceTakeBusy(voice.state);
+
+  // Escape corta la lectura de una respuesta mientras suena.
+  const speaking = voice.state.kind === "speaking";
+  const dismissVoice = voice.dismiss;
+  useEffect(() => {
+    if (!speaking) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) dismissVoice();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [speaking, dismissVoice]);
 
   // El aviso de copiar se va solo (como «Copiado» en el pie de la respuesta).
   useEffect(() => {
@@ -318,6 +340,16 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
         setMessageStatus(sessionId, messageId, "error");
         return;
       }
+      // Solo la respuesta que acaba de cerrar bien (no la de un historial ni
+      // texto a medias), una vez, y si la preferencia sigue prendida.
+      if (speakRepliesRef.current) {
+        const reply = spokenReply(
+          useChatStore.getState().messages[sessionId] ?? [],
+          messageId,
+          outcome.finishReason,
+        );
+        if (reply) voice.speakReply(reply);
+      }
       const sentMessage = useChatStore
         .getState()
         .messages[sessionId]?.find((m) => m.id === messageId);
@@ -334,6 +366,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // de permiso sin contestar y saca un aviso viejo de la voz (sin permiso,
     // error) de debajo de la conversación.
     voice.dismiss();
+    // Con «Leer las respuestas», el envío es el gesto que deja sonar la respuesta.
+    if (speakReplies) voice.unlock();
     // La cita, si hay, sale adelante como cita de markdown y se va del campo.
     const sent = withQuote(quote, text);
     setQuote(null);
@@ -366,6 +400,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const resendFrom = (messageId: string, text?: string, variant?: RepeatVariant) => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
+    if (speakRepliesRef.current) voice.unlock();
     const list = messages ?? [];
     const backendId = getBackendSessionId(sessionId);
     const plan = resendPlan(list, messageId, backendId);
@@ -427,6 +462,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const handleContinue = () => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
+    if (speakRepliesRef.current) voice.unlock();
     const cut = (messages ?? []).findLast((m) => m.role === "assistant");
     const mode = cut?.mode ?? session.mode;
     // Se fija solo el modo que se sabe: una respuesta detenida no lo anota, y
@@ -479,6 +515,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const handleSuggestion = (suggestion: ChatSuggestion) => {
     if (stream.isStreaming || voiceBusy) return;
     voice.dismiss();
+    if (speakRepliesRef.current) voice.unlock();
     const mode = inAuto ? undefined : suggestion.mode;
     if (mode !== undefined && mode !== (session.requestMode ?? session.mode)) {
       setSessionMode(sessionId, mode);
@@ -499,6 +536,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (!msg || (msg.retryAt !== undefined && msg.retryAt > Date.now())) return;
     // Igual que un envío escrito: corta la lectura y cancela el pedido de permiso.
     voice.dismiss();
+    if (speakRepliesRef.current) voice.unlock();
     // Detenida con el pedido aceptado (`replaceOnResend`): el backend guardó
     // ese turno en la sesión que dice la marca (la cabecera del 200, #634), en
     // cualquier modo y también en un chat nuevo. Mandarla de nuevo lo
@@ -549,20 +587,37 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
             />
           }
           dock={
-            <Composer
-              key={sessionId}
-              draftKey={sessionId}
-              onSend={handleSend}
-              busy={stream.isStreaming}
-              onStop={handleStop}
-              initialText={initialText}
-              onEditLast={handleEditLast}
-              quote={quote}
-              onRemoveQuote={() => setQuote(null)}
-              notice={notice}
-              modeControl={<ModeControl sessionId={sessionId} />}
-              showAiNotice={list.length === 0}
-            />
+            <>
+              {voice.state.kind === "speaking" || voice.state.kind === "error" ? (
+                <div className="y-chat-quote" role="status">
+                  <span>{voice.state.kind === "speaking" ? "Leyendo…" : voice.state.message}</span>
+                  <button type="button" className="y-icon-btn is-sm" onClick={voice.dismiss}>
+                    <span className="sr-only">
+                      {voice.state.kind === "speaking" ? "Parar la lectura" : "Cerrar el aviso"}
+                    </span>
+                    {voice.state.kind === "speaking" ? (
+                      "Parar"
+                    ) : (
+                      <KitIcon name="cerrar" size={16} />
+                    )}
+                  </button>
+                </div>
+              ) : null}
+              <Composer
+                key={sessionId}
+                draftKey={sessionId}
+                onSend={handleSend}
+                busy={stream.isStreaming}
+                onStop={handleStop}
+                initialText={initialText}
+                onEditLast={handleEditLast}
+                quote={quote}
+                onRemoveQuote={() => setQuote(null)}
+                notice={notice}
+                modeControl={<ModeControl sessionId={sessionId} />}
+                showAiNotice={list.length === 0}
+              />
+            </>
           }
         >
           <MessageList

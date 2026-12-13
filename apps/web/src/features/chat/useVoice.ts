@@ -73,6 +73,17 @@ export type UseVoice = {
    * no sea de la voz (escrito, prompt sugerido, reintento).
    */
   dismiss: () => void;
+  /**
+   * Lee en voz alta la respuesta a un mensaje escrito («Leer las respuestas»).
+   * Solo con la voz en reposo: si hay una toma, otra lectura o un aviso en
+   * curso, no hace nada. Va por el mismo `/v1/voice/speech` que la voz.
+   */
+  speakReply: (reply: string) => void;
+  /**
+   * Destraba el `<audio>` dentro de un gesto (el envío de un mensaje), para que
+   * Safari de iOS deje sonar la respuesta que llega después.
+   */
+  unlock: () => void;
 };
 
 /**
@@ -268,7 +279,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   }, []);
 
   const speak = useCallback(
-    async (reply: string) => {
+    async (reply: string, quietBlocked = false) => {
       const text = speakableText(reply);
       if (!text || backendOff.tts) {
         setState(IDLE);
@@ -302,6 +313,12 @@ export function useVoice({ onTranscript }: Options): UseVoice {
         if (controller.signal.aborted || !mountedRef.current) return;
         if (kindOf(stateRef) !== "speaking") return;
         releaseSpeech();
+        // Una respuesta escrita que el navegador no deja sonar sin gesto: no es
+        // un error de la voz, solo no se lee.
+        if (quietBlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+          setState(IDLE);
+          return;
+        }
         if (isVoiceDisabled(error)) {
           // Lectura apagada en el backend: se sigue en texto, sin aviso.
           backendOff.tts = true;
@@ -493,6 +510,14 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     void startRecording();
   }, [cancel, setState, startRecording, stopSpeaking, supported, unlockPlayback]);
 
+  const speakReply = useCallback(
+    (reply: string) => {
+      if (!mountedRef.current || kindOf(stateRef) !== "idle") return;
+      void speak(reply, true);
+    },
+    [speak],
+  );
+
   const dismiss = useCallback(() => {
     const current = kindOf(stateRef);
     if (current === "requesting") {
@@ -545,5 +570,5 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     };
   }, [releaseMic, releaseSpeech]);
 
-  return { state, supported, press, cancel, dismiss };
+  return { state, supported, press, cancel, dismiss, speakReply, unlock: unlockPlayback };
 }
