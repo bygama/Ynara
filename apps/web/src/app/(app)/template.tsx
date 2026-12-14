@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 
 /**
  * Template del grupo `(app)`: a diferencia de un `layout`, se **re-monta en
@@ -19,11 +21,28 @@ import type { ReactNode } from "react";
  * las vistas `h-full` (Chat) calcen y las `min-h-full` (Hoy/Memoria/Buscar)
  * crezcan y scrolleen.
  *
+ * Con el diseño nuevo (`FEATURES.newDesign`) el que scrollea es el `<main>` del
+ * marco, y reserva aire al final para la barra, el campo y el rincón. Ahí este
+ * wrapper va sin `min-h-0`: crece con su contenido, y ese aire queda después de
+ * lo último. Con `min-h-0` se quedaba del alto del panel, el contenido se le
+ * salía por abajo y el final de cada pantalla terminaba tapado. El chat, que
+ * trae su propio scroll, lo vuelve a fijar desde `kit.css`, que reconoce a este
+ * wrapper por la clase `y-screen`.
+ *
  * El crossfade verdadero entre rutas (shared-element, la saliente desvaneciendo
  * mientras entra la nueva) necesita el componente `<ViewTransition>` de React,
  * que no está en react 19.0.0 (solo canary) — queda diferido. Esto entrega la
  * entrada de pantalla, robusta y sin flags experimentales.
  */
 export default function AppTemplate({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-0 flex-1 flex-col anim-screen-in">{children}</div>;
+  return (
+    <div
+      className={cn(
+        "flex flex-1 flex-col anim-screen-in",
+        FEATURES.newDesign ? "y-screen" : "min-h-0",
+      )}
+    >
+      {children}
+    </div>
+  );
 }

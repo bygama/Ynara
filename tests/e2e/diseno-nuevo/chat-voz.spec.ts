@@ -93,6 +93,23 @@ test.describe("chat nuevo", () => {
     });
     expect(overflow).toBe(0);
   });
+
+  // El resto de las pantallas crecen con su contenido y scrollea el `<main>`. El chat
+  // no: se queda del alto del panel, con el compositor siempre a la vista.
+  test("el hilo scrollea adentro: el <main> no crece con la charla", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 560 });
+    await startFromSuggestion(page);
+    const sobra = await page.evaluate(() => {
+      const thread = document.querySelector<HTMLElement>("[data-thread]");
+      const main = document.querySelector<HTMLElement>("main#contenido");
+      return {
+        hilo: thread ? thread.scrollHeight - thread.clientHeight : -1,
+        main: main ? main.scrollHeight - main.clientHeight : -1,
+      };
+    });
+    expect(sobra.hilo).toBeGreaterThan(0);
+    expect(sobra.main).toBe(0);
+  });
 });
 
 test.describe("chat nuevo — a11y con axe", () => {

@@ -2100,6 +2100,12 @@
   .y-panel[data-route="chat"] > .y-panel-floor {
     display: none;
   }
+  /* En el resto de las pantallas el envoltorio (`.y-screen`, el template de `(app)`)
+     crece con su contenido y scrollea el `<main>`. El chat trae su propio scroll: ahí el
+     envoltorio se queda del alto del panel y el hilo scrollea adentro. */
+  .y-panel[data-route="chat"] > .y-main > .y-screen {
+    min-height: 0;
+  }
   .y-main:focus-visible {
     box-shadow: inset 0 0 0 2px var(--accent-text);
   }
