@@ -205,6 +205,32 @@ test.describe("vos — ajustes con la cuenta", () => {
     await expect(page).toHaveURL(/\/tu$/);
   });
 
+  // El interruptor mide 26 px de alto y el botón chico 32, pero el dedo necesita 44:
+  // la zona de toque sobresale del control, como en el resto del kit.
+  test("en el celular, los interruptores y los botones chicos se tocan en 44 px de alto", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/tu");
+    for (const control of [
+      page.getByRole("switch", { name: "Manos libres" }),
+      page.getByRole("button", { name: "Cerrar sesión" }),
+    ]) {
+      await expect(control).toBeVisible();
+      const toca = await control.evaluate((el) => {
+        el.scrollIntoView({ block: "center" });
+        const box = el.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        return [y - 21, y + 21].every((punto) => {
+          const hit = document.elementFromPoint(x, punto);
+          return hit === el || el.contains(hit);
+        });
+      });
+      expect(toca).toBe(true);
+    }
+  });
+
   for (const width of WIDTHS) {
     for (const theme of ["light", "dark"] as const) {
       test(`/tu a ${width} px en ${theme === "light" ? "Marfil" : "Noche"} no tiene violations que gateen`, async ({
