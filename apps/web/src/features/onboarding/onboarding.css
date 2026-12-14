@@ -76,10 +76,14 @@
     .y-poster.y-onb-poster {
       overflow-x: clip;
     }
+    /* `justify-self: stretch`: la tarjeta alinea sus hijos al inicio y, con `width: auto`,
+       el pie se encogía al ancho de los botones (el velo tapaba media pantalla y «Atrás»
+       quedaba arriba de la acción). */
     .y-onb-foot {
       position: sticky;
       bottom: 0;
       z-index: 2;
+      justify-self: stretch;
       margin-inline: calc(var(--s4) * -1);
       isolation: isolate;
       padding: var(--s4) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom, 0px));
@@ -95,6 +99,12 @@
     }
     .y-onb-actions {
       margin-top: 0;
+    }
+    /* La acción toma el ancho que deja «Atrás» y quedan en el mismo renglón, también en
+       los pasos que traen su propio botón de ancho completo. Si no entran (un texto
+       largo), la acción baja y ocupa el renglón entero. */
+    .y-onb-actions > :last-child {
+      flex: 1 1 0%;
     }
     /* Un campo enfocado no queda detrás del pie. */
     html:has(.y-onb-poster) {

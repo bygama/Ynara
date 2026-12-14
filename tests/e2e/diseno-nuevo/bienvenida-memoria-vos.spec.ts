@@ -50,6 +50,31 @@ test.describe("bienvenida — el póster", () => {
     await page.waitForURL(/\/hoy/, { timeout: 20_000 });
   });
 
+  // En el celular el pie va pegado abajo con su velo y tiene que ir de lado a lado. La
+  // tarjeta alinea sus hijos al inicio: con `width: auto` el pie se encogía al ancho de
+  // los botones, el velo tapaba media pantalla y «Atrás» quedaba arriba de la acción.
+  test("en el celular, el pie del paso va de lado a lado", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/onboarding/auth");
+    await page.getByLabel("Email").fill("vos@ejemplo.com");
+    await page.getByLabel("Contraseña", { exact: true }).fill("supersecreta1");
+    await page.getByLabel("Repetir contraseña").fill("supersecreta1");
+    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await expect(page.getByRole("heading", { name: "¿Cómo te llamo?" })).toBeVisible();
+
+    const card = await page.locator(".y-poster-card").boundingBox();
+    const veil = await page.locator(".y-onb-veil").boundingBox();
+    const back = await page.getByRole("button", { name: "Atrás" }).boundingBox();
+    const next = await page.getByRole("button", { name: "Seguir" }).boundingBox();
+    if (!card || !veil || !back || !next) throw new Error("no se pudo medir el pie del paso");
+    // El velo cubre, como mínimo, todo el ancho de la tarjeta.
+    expect(veil.x).toBeLessThanOrEqual(card.x);
+    expect(veil.x + veil.width).toBeGreaterThanOrEqual(card.x + card.width);
+    // «Atrás» a la izquierda y la acción a la derecha, en el mismo renglón.
+    expect(Math.abs(back.y + back.height / 2 - (next.y + next.height / 2))).toBeLessThanOrEqual(2);
+    expect(Math.abs(next.x + next.width - (card.x + card.width))).toBeLessThanOrEqual(1);
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test(`/onboarding/auth en ${theme === "light" ? "Marfil" : "Noche"} no tiene violations que gateen`, async ({
       page,
