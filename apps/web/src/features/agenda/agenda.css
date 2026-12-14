@@ -345,12 +345,15 @@
   .y-agenda-add:focus-within {
     box-shadow: inset 0 0 0 1.5px var(--accent-text);
   }
+  /* En un celular el ejemplo no entra entero: termina en puntos suspensivos, no en una
+     palabra cortada al medio. */
   .y-agenda-add input {
     flex: 1;
     min-width: 0;
     min-height: 44px;
     background: transparent;
     color: var(--ink);
+    text-overflow: ellipsis;
   }
   .y-agenda-add input::placeholder {
     color: var(--ink-soft);
