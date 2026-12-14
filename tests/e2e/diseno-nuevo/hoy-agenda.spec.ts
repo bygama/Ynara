@@ -50,6 +50,29 @@ test.describe("Hoy — diseño nuevo", () => {
     await expect(next.locator("small")).toHaveCSS("font-size", "14px");
   });
 
+  // El botón de cerrar mide 40 px (44 en táctil) y el título 24: sin centrarlo, el
+  // título queda arriba y la cruz unos 9 px más abajo, en todas las hojas.
+  test("en la hoja, el título y «Cerrar» quedan a la misma altura", async ({ page }) => {
+    for (const width of [375, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, "/hoy");
+      await page.getByRole("button", { name: /Lo próximo/ }).click();
+      const sheet = page.getByRole("dialog", { name: "Reunión con cátedra" });
+      await expect(sheet).toBeVisible();
+      const delta = await sheet.evaluate((el) => {
+        const title = el.querySelector("h2");
+        const close = el.querySelector('button[aria-label="Cerrar"]');
+        if (!title || !close) return Number.NaN;
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const text = range.getBoundingClientRect();
+        const button = close.getBoundingClientRect();
+        return Math.abs(text.top + text.height / 2 - (button.top + button.height / 2));
+      });
+      expect(delta).toBeLessThanOrEqual(2);
+    }
+  });
+
   test("sumar un pendiente y abrir su hoja por enlace", async ({ page }) => {
     await open(page, "/hoy");
     const add = page.getByRole("textbox", { name: "Sumar un pendiente" });

@@ -1505,6 +1505,13 @@
     display: grid;
     gap: var(--s1);
   }
+  /* El título se centra con el botón de cerrar (40 px; 44 en táctil): sin esto queda
+     arriba y la cruz unos 9 px más abajo. */
+  .y-sheet-head .y-subtitle {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+  }
   .y-sheet-body {
     padding: var(--s3) var(--s4);
     overflow-y: auto;
@@ -2345,6 +2352,9 @@
     .y-send {
       width: 44px;
       height: 44px;
+    }
+    .y-sheet-head .y-subtitle {
+      min-height: 44px;
     }
   }
 
