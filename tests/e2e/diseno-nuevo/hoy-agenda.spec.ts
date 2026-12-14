@@ -41,6 +41,15 @@ test.describe("Hoy — diseño nuevo", () => {
     await expect(page.getByRole("button", { name: /^Llamada con equipo de diseño/ })).toBeVisible();
   });
 
+  // La letra chica de la escala es `--fs-small` (14 px): por debajo solo van las
+  // pestañas de la barra. Un `<small>` sin regla propia cae al 80 % del navegador.
+  test("la hora de lo próximo va en la letra chica de la escala", async ({ page }) => {
+    await open(page, "/hoy");
+    const next = page.getByRole("button", { name: /Lo próximo/ });
+    await expect(next).toContainText("Reunión con cátedra");
+    await expect(next.locator("small")).toHaveCSS("font-size", "14px");
+  });
+
   test("sumar un pendiente y abrir su hoja por enlace", async ({ page }) => {
     await open(page, "/hoy");
     const add = page.getByRole("textbox", { name: "Sumar un pendiente" });
