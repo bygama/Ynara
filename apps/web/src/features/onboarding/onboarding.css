@@ -52,8 +52,11 @@
     display: none;
   }
 
-  /* Pie del paso: «Atrás» discreto a la izquierda y la acción a la derecha. */
+  /* Pie del paso: «Atrás» discreto a la izquierda y la acción a la derecha. Los pasos que
+     traen su propio botón usan el `Button` de siempre, que toma el radio de `--radius-md`:
+     acá adentro vale la píldora del kit, así la acción no cambia de forma entre pasos. */
   .y-onb-actions {
+    --radius-md: var(--r-pill);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
