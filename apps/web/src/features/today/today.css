@@ -61,6 +61,10 @@
     color: var(--on-brand);
     overflow-wrap: anywhere;
   }
+  /* La hora y el lugar: la letra chica de la escala, no el 80 % que trae `small`. */
+  .y-hoy-next small {
+    font-size: var(--fs-small);
+  }
   /* Con la columna derecha (≥ 1320 px) «Lo próximo» es la carta de adelante de la
      pila: no se repite en el panel. */
   @media (min-width: 82.5rem) {
