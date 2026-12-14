@@ -196,3 +196,43 @@ test.describe("kit — la franja de las cartas de atrás de la pila", () => {
     expect(open.metaShown).toBe(false);
   });
 });
+
+test.describe("kit — la sugerencia con subtítulo del rincón", () => {
+  test.beforeEach(async ({ page }) => {
+    await seedOnboarded(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/hoy");
+    await expect(page.locator("main#contenido")).toBeVisible();
+  });
+
+  // Con varios renglones la píldora se vuelve una esquina de medio alto del chip y el
+  // primer renglón queda adentro de la curva. Se mide la esquina de arriba a la izquierda.
+  test("el texto no se mete en la esquina redondeada", async ({ page }) => {
+    const pinched = await page.evaluate(() => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "y-cchip has-sub";
+      chip.style.width = "264px";
+      const label = document.createElement("span");
+      label.className = "y-cchip-label";
+      label.textContent = "Bloquear de 14:30 a 15:30: Bloque de foco 10:30–12:00";
+      const sub = document.createElement("span");
+      sub.className = "y-cchip-sub";
+      sub.textContent = "Por qué: 90 min sin notificaciones para la propuesta Õmi";
+      chip.append(label, sub);
+      document.body.append(chip);
+      const box = chip.getBoundingClientRect();
+      const text = label.getBoundingClientRect();
+      const radius = Math.min(
+        Number.parseFloat(getComputedStyle(chip).borderTopLeftRadius),
+        box.width / 2,
+        box.height / 2,
+      );
+      const x = text.left - box.left;
+      const y = text.top - box.top;
+      chip.remove();
+      return x < radius && y < radius && (radius - x) ** 2 + (radius - y) ** 2 > radius ** 2;
+    });
+    expect(pinched).toBe(false);
+  });
+});
