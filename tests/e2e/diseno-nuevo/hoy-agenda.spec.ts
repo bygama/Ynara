@@ -89,6 +89,16 @@ test.describe("Agenda — diseño nuevo", () => {
     await expect(page.getByRole("list", { name: "Lo de mañana" })).toContainText("Dentista");
   });
 
+  // En un celular el ejemplo del campo no entra entero: que termine en puntos
+  // suspensivos y no en una palabra cortada al medio («…mañana 1»).
+  test("el ejemplo del campo, si no entra, termina en puntos suspensivos", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, "/agenda");
+    const quick = page.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" });
+    await expect(quick).toBeVisible();
+    await expect(quick).toHaveCSS("text-overflow", "ellipsis");
+  });
+
   test("/agenda?evento=<id> abre la hoja en lectura", async ({ page }) => {
     await open(page, `/agenda?evento=${SISTEMAS}`);
     const sheet = page.getByRole("dialog", { name: "Clase de Sistemas" });
