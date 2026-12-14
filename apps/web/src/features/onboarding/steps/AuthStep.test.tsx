@@ -438,3 +438,67 @@ describe("AuthStep — quien vuelve entra directo a iniciar sesión", () => {
     await waitFor(() => expect(hasKnownAccount()).toBe(true));
   });
 });
+
+describe("AuthStep — la primera pantalla dice qué es Ynara", () => {
+  it("el alta se presenta en una línea, antes del formulario", () => {
+    renderStep();
+
+    const presentacion = screen.getByText(/^Soy Ynara, tu asistente personal\./);
+    const header = screen.getByRole("heading", { level: 1, name: "Creá tu cuenta" }).parentElement;
+    expect(header).toContainElement(presentacion);
+  });
+
+  it("la privacidad arranca en corto, sin esconder que usa proveedores externos", () => {
+    renderStep();
+
+    const aviso = screen.getByText(/^Tu memoria es tuya/);
+    expect(aviso).toHaveTextContent("proveedores externos");
+    expect(aviso).toHaveTextContent("no entrenan con tus datos");
+    // El detalle queda a un toque: de entrada no está.
+    expect(aviso).not.toHaveTextContent("la podés exportar");
+    expect(screen.getByRole("button", { name: "Ver más" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("«Ver más» abre el texto completo en el mismo lugar, y «Ver menos» lo vuelve a cerrar", async () => {
+    renderStep();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Ver más" }));
+
+    const completo = screen.getByText(/^Tu memoria es tuya/);
+    expect(completo).toHaveTextContent(
+      "Tu memoria es tuya: la podés exportar, y nuestras charlas, sus resúmenes y los hechos que aprendo de vos se guardan cifrados. Para responderte uso modelos de proveedores externos: les paso solo lo necesario, y solo trabajo con los que no entrenan con tus datos.",
+    );
+    const cerrar = screen.getByRole("button", { name: "Ver menos" });
+    expect(cerrar).toHaveAttribute("aria-expanded", "true");
+    expect(cerrar).toHaveAttribute("aria-controls", completo.id);
+    // El foco no se pierde al cambiar el texto del botón.
+    expect(cerrar).toHaveFocus();
+
+    await user.click(cerrar);
+
+    expect(screen.getByText(/^Tu memoria es tuya/)).not.toHaveTextContent("la podés exportar");
+    expect(screen.getByRole("button", { name: "Ver más" })).toBeInTheDocument();
+  });
+
+  it("abrir el aviso no manda el formulario", async () => {
+    renderStep();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Ver más" }));
+
+    expect(signUp).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("quien inicia sesión no ve la presentación ni el aviso: ya tiene cuenta", () => {
+    markKnownAccount();
+    renderStep();
+
+    expectLoginScreen();
+    expect(screen.queryByText(/^Soy Ynara/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver más" })).not.toBeInTheDocument();
+  });
+});
