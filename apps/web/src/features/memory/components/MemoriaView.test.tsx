@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MemoryList } from "@ynara/shared-schemas";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FrameSlotsContext } from "@/components/frame/FrameContext";
 import { ToastProvider } from "@/components/kit/ToastStack";
 import type { MemNode } from "../net";
 
@@ -167,6 +168,22 @@ function renderView() {
   );
 }
 
+/** Con la columna derecha del marco: un hueco donde `FrameSlot` dibuja el abanico. */
+function renderWithFan() {
+  const fan = document.createElement("div");
+  document.body.append(fan);
+  render(
+    <FrameSlotsContext.Provider
+      value={{ targets: { corner: null, stack: null, fan }, claim: () => () => {} }}
+    >
+      <ToastProvider>
+        <MemoriaView />
+      </ToastProvider>
+    </FrameSlotsContext.Provider>,
+  );
+  return fan;
+}
+
 beforeEach(() => {
   nav.search = "";
   nodesQuery.data = listOf([FACT, MOMENT, HABIT]);
@@ -188,6 +205,21 @@ afterEach(() => {
 });
 
 describe("MemoriaView — diseño nuevo", () => {
+  it("cuenta nueva: la tarjeta de Temas dice que todavía no hay, no queda en blanco", () => {
+    nodesQuery.data = listOf([]);
+    const fan = renderWithFan();
+    expect(within(fan).getByText("Sin temas todavía")).toBeInTheDocument();
+    expect(within(fan).getByText("Los armo con lo que me cuentes.")).toBeInTheDocument();
+  });
+
+  it("mientras llegan los recuerdos, la tarjeta de Temas no dice que no hay", () => {
+    nodesQuery.isPending = true;
+    nodesQuery.isSuccess = false;
+    const fan = renderWithFan();
+    expect(within(fan).getByText("Temas")).toBeInTheDocument();
+    expect(within(fan).queryByText("Sin temas todavía")).not.toBeInTheDocument();
+  });
+
   it("cuenta nueva: un vacío que invita a contarle algo", () => {
     nodesQuery.data = listOf([]);
     renderView();

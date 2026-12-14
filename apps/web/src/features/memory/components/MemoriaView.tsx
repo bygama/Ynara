@@ -213,7 +213,23 @@ export function MemoriaView() {
           <FrameSlot name="corner">{null}</FrameSlot>
           <FrameSlot name="stack">{null}</FrameSlot>
           <FrameSlot name="fan">
-            <FanCards title="Temas" action={chatAction} cards={[]} />
+            {/* Cuenta nueva: una carta que lo dice, como en Hoy y en Agenda. Mientras
+                carga o si falló no se sabe si hay temas: el abanico va sin cartas. */}
+            <FanCards
+              title="Temas"
+              action={chatAction}
+              cards={
+                nodesQuery.isPending || nodesQuery.isError
+                  ? []
+                  : [
+                      {
+                        id: "nada",
+                        title: "Sin temas todavía",
+                        sub: "Los armo con lo que me cuentes.",
+                      },
+                    ]
+              }
+            />
           </FrameSlot>
           {head}
           {nodesQuery.isPending ? (
