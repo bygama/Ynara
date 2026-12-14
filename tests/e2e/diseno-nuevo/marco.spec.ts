@@ -119,6 +119,33 @@ test.describe("marco nuevo — estructura y foco", () => {
     );
     expect(docScrolls).toBe(false);
   });
+
+  // El `<main>` reserva aire al final para que nada quede debajo de la barra, del
+  // campo o del rincón. Ese aire tiene que venir después de lo último del contenido.
+  test("al final del scroll, lo último del contenido queda entero arriba del velo", async ({
+    page,
+  }) => {
+    for (const [width, height] of [
+      [375, 812],
+      [1366, 768],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/tu");
+      const cierre = page.getByText(/^Ynara es una inteligencia artificial/);
+      await expect(cierre).toBeVisible();
+      await page.locator("main#contenido").evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const velo = page.locator(".y-panel-floor");
+      await expect
+        .poll(async () => {
+          const texto = await cierre.boundingBox();
+          const piso = await velo.boundingBox();
+          return texto && piso ? Math.round(texto.y + texto.height - piso.y) : Number.NaN;
+        })
+        .toBeLessThanOrEqual(0);
+    }
+  });
 });
 
 test.describe("marco nuevo — menos movimiento", () => {
