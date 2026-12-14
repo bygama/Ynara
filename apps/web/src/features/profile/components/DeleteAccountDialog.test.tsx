@@ -68,6 +68,7 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 const { DeleteAccountDialog, deleteAccountErrorMessage } = await import("./DeleteAccountDialog");
+const { hasKnownAccount, markKnownAccount } = await import("@/lib/knownAccount");
 
 // jsdom no implementa showModal/close del <dialog> (Sheet).
 beforeAll(() => {
@@ -277,7 +278,18 @@ describe("DeleteAccountDialog", () => {
     expect(clearWebSession).toHaveBeenCalledWith(queryClient, { revokeRemote: false });
   });
 
+  it("con éxito el navegador deja de recordar que hubo una cuenta", async () => {
+    markKnownAccount();
+    renderDialog();
+    fireEvent.change(passwordInput(), { target: { value: "secreta-123" } });
+    fireEvent.click(confirmButton());
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/onboarding"));
+    expect(hasKnownAccount()).toBe(false);
+  });
+
   it("con la contraseña mal avisa y no cierra la sesión", async () => {
+    markKnownAccount();
     deleteAccount.mutateAsync = vi
       .fn()
       .mockRejectedValue(new ApiError(403, { detail: "contrasena incorrecta" }));
@@ -288,6 +300,8 @@ describe("DeleteAccountDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("La contraseña no es correcta.");
     expect(clearWebSession).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
+    // La cuenta sigue existiendo: el navegador la sigue recordando.
+    expect(hasKnownAccount()).toBe(true);
   });
 
   it("ante un 429 dice cuánto esperar con el Retry-After", async () => {

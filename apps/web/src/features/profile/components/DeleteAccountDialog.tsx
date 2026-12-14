@@ -19,6 +19,7 @@ import {
 } from "@/features/profile/api";
 import { formatWait } from "@/features/profile/download";
 import { env } from "@/lib/env";
+import { forgetKnownAccount } from "@/lib/knownAccount";
 import { clearWebSession } from "@/lib/session";
 import { ChevronRight, SettingsRow } from "./settings-rows";
 
@@ -124,6 +125,8 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
       setPassword("");
       setDone(true);
       clearWebSession(queryClient, { revokeRemote: false });
+      // La cuenta ya no existe: la próxima vez la entrada vuelve a ofrecer «Crear cuenta».
+      forgetKnownAccount();
       router.push("/onboarding");
       return true;
     } catch (err) {
