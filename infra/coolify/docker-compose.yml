@@ -71,6 +71,9 @@ services:
       VOICE_ELEVENLABS_VOICE_ID: ${VOICE_ELEVENLABS_VOICE_ID:-}
       # Ingreso con Google (ADR-032): vacío apaga la ruta (/v1/auth/google da 404).
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Google Calendar de solo lectura (ADR-041): sin el secreto, la conexión no se
+      # ofrece (GET /v1/integrations/google-calendar da available: false).
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       # Mail de recuperación de la contraseña (ADR-034). `off` responde 503 en
       # /v1/auth/password/forgot. Pasar a `smtp` recién con el worker que trae la
       # task ya deployado: un worker viejo loguea el cuerpo de la task que no
