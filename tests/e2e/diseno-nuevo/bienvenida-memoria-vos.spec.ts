@@ -75,6 +75,20 @@ test.describe("bienvenida — el póster", () => {
     expect(Math.abs(next.x + next.width - (card.x + card.width))).toBeLessThanOrEqual(1);
   });
 
+  // Los pasos que traen su propio botón usan el `Button` de siempre: adentro del pie
+  // toma la forma de píldora de los botones del kit, así no cambia de un paso a otro.
+  test("la acción del paso tiene la forma de los botones del kit", async ({ page }) => {
+    await page.goto("/onboarding/auth");
+    await page.getByLabel("Email").fill("vos@ejemplo.com");
+    await page.getByLabel("Contraseña", { exact: true }).fill("supersecreta1");
+    await page.getByLabel("Repetir contraseña").fill("supersecreta1");
+    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await expect(page.getByRole("heading", { name: "¿Cómo te llamo?" })).toBeVisible();
+    const radius = (name: string) =>
+      page.getByRole("button", { name }).evaluate((el) => getComputedStyle(el).borderRadius);
+    expect(await radius("Seguir")).toBe(await radius("Atrás"));
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test(`/onboarding/auth en ${theme === "light" ? "Marfil" : "Noche"} no tiene violations que gateen`, async ({
       page,
