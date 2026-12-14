@@ -1020,7 +1020,10 @@
     padding: 16px 20px;
     transition: opacity var(--d-fade) var(--ease-out);
   }
-  /* Atrás solo se ve la franja de arriba: una línea con el título (y la meta). */
+  /* Atrás solo se ve la franja de arriba: una línea con el título y, si entran los dos
+     enteros, la meta. Cada renglón mide lo que la franja: cuando no entran, la meta baja
+     a un segundo renglón que queda afuera y el título usa todo el ancho, así nunca hay
+     dos textos cortados a la vez. */
   .y-scard-tab {
     position: absolute;
     left: 0;
@@ -1029,10 +1032,13 @@
     z-index: 1;
     height: var(--peek);
     display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
     align-items: center;
-    gap: var(--s2);
+    gap: 0 var(--s2);
     padding: 0 20px;
     font-size: var(--fs-small);
+    line-height: var(--peek);
     white-space: nowrap;
     overflow: hidden;
     opacity: 0;
@@ -1040,17 +1046,14 @@
   }
   .y-scard-tab b {
     flex: 1 1 auto;
-    min-width: 40%;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     font-weight: 600;
     color: var(--ink-deep);
   }
   .y-scard-tab span {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: 0 0 auto;
     color: var(--ink-soft);
   }
   .y-scard:not(.is-front) .y-scard-tab {
