@@ -239,6 +239,8 @@ que el compose nombra con `${VAR}`.
   - `CORS_ORIGINS`, con el origen de la web.
   - Las de voz, si se prende.
   - `GOOGLE_CLIENT_ID`, para el ingreso con Google. Vacía, la ruta responde 404.
+  - `GOOGLE_CLIENT_SECRET`, el secreto del mismo cliente OAuth, para conectar Google
+    Calendar (ADR-041). Vacía, la app no ofrece la conexión.
   - Las del mail de recuperación de la contraseña: `MAIL_SMTP_USER`,
     `MAIL_SMTP_PASSWORD` (la contraseña de aplicación de la cuenta de Gmail) y
     `MAIL_FROM` (solo la dirección, sin nombre). `MAIL_BACKEND` queda en `off`
