@@ -108,3 +108,91 @@ test.describe("kit — superficie y relleno de marca", () => {
     expect(shadow).not.toContain(flat);
   });
 });
+
+/**
+ * La franja de una carta de atrás de la pila: una línea con el título y, si entran
+ * los dos enteros, la meta. La pieza se inyecta con el ancho de la columna derecha
+ * (300 px menos el margen) y se mide qué quedó a la vista. Con `open`, el foco entra
+ * a la pila y la franja crece, igual que con el mouse encima.
+ */
+function tabState(page: Page, title: string, meta: string, open = false) {
+  return page.evaluate(
+    ([titleText, metaText, withFocus]) => {
+      const stack = document.createElement("div");
+      stack.className = "y-stack";
+      stack.style.width = "296px";
+      const card = document.createElement("div");
+      card.className = "y-scard";
+      const tab = document.createElement("span");
+      tab.className = "y-scard-tab";
+      const titleEl = document.createElement("b");
+      titleEl.textContent = titleText;
+      const metaEl = document.createElement("span");
+      metaEl.textContent = metaText;
+      tab.append(titleEl, metaEl);
+      card.append(tab);
+      stack.append(card);
+      document.body.append(stack);
+      if (withFocus) {
+        card.tabIndex = 0;
+        card.focus();
+      }
+      const strip = tab.getBoundingClientRect();
+      const metaBox = metaEl.getBoundingClientRect();
+      const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1;
+      const out = {
+        titleCut: cut(titleEl),
+        metaShown: metaBox.width > 1 && metaBox.top < strip.bottom - 1,
+        metaCut: cut(metaEl),
+        stripHeight: Math.round(strip.height),
+      };
+      stack.remove();
+      return out;
+    },
+    [title, meta, open] as const,
+  );
+}
+
+test.describe("kit — la franja de las cartas de atrás de la pila", () => {
+  test.beforeEach(async ({ page }) => {
+    await seedOnboarded(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/hoy");
+    await expect(page.locator("main#contenido")).toBeVisible();
+  });
+
+  test("si el título y la meta entran, se ven los dos enteros", async ({ page }) => {
+    const state = await tabState(page, "Foco", "Costumbre · hace 3 días");
+    expect(state).toMatchObject({ titleCut: false, metaShown: true, metaCut: false });
+  });
+
+  test("si no entran los dos, queda el título entero y la meta no aparece", async ({ page }) => {
+    const state = await tabState(
+      page,
+      "Reunión con cátedra",
+      "El miércoles 16 de diciembre a las 16 hs",
+    );
+    expect(state.titleCut).toBe(false);
+    expect(state.metaShown).toBe(false);
+  });
+
+  test("un título largo se corta solo: nunca hay dos textos cortados a la vez", async ({
+    page,
+  }) => {
+    const state = await tabState(
+      page,
+      "Charlaron sobre cómo encarar el brief de Õmi. Quedaste en mover la entrega una semana.",
+      "Momento · ayer",
+    );
+    expect(state.titleCut).toBe(true);
+    expect(state.metaShown).toBe(false);
+  });
+
+  test("con la pila abierta vale lo mismo: la meta que no entra no asoma", async ({ page }) => {
+    const closed = await tabState(page, "Reunión con cátedra", "El miércoles 16 de diciembre");
+    const open = await tabState(page, "Reunión con cátedra", "El miércoles 16 de diciembre", true);
+    expect(open.stripHeight).toBeGreaterThan(closed.stripHeight);
+    expect(open.titleCut).toBe(false);
+    expect(open.metaShown).toBe(false);
+  });
+});
