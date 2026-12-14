@@ -54,6 +54,18 @@ describe("bienvenida — diseño nuevo", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Creá tu cuenta" })).toBeInTheDocument();
   });
 
+  it("la nota del paso va en el encabezado, después de la bajada", async () => {
+    const { StepShell } = await loadWithNewDesign();
+    render(
+      <StepShell hero title="Creá tu cuenta" subtitle="Bajada" note={<p>Nota del paso</p>}>
+        <p>Formulario</p>
+      </StepShell>,
+    );
+    const header = screen.getByRole("heading", { level: 1 }).parentElement as HTMLElement;
+    const textos = Array.from(header.querySelectorAll("p")).map((p) => p.textContent);
+    expect(textos).toEqual(["Bajada", "Nota del paso"]);
+  });
+
   it("el pie usa los botones del kit y conserva las acciones", async () => {
     const { StepFooter } = await loadWithNewDesign();
     const onBack = vi.fn();
