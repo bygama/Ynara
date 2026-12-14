@@ -7,6 +7,11 @@ import { FEATURES } from "@/lib/features";
 type Props = {
   title: string;
   subtitle?: string;
+  /**
+   * Nota corta bajo el subtítulo, todavía dentro del encabezado (hoy, el aviso de
+   * privacidad del alta). Va en letra chica: acompaña, no compite con el subtítulo.
+   */
+  note?: ReactNode;
   children: ReactNode;
   /** Slot opcional al pie (StepFooter). */
   footer?: ReactNode;
@@ -37,6 +42,7 @@ type Props = {
 export function StepShell({
   title,
   subtitle,
+  note,
   children,
   footer,
   hero = false,
@@ -84,6 +90,7 @@ export function StepShell({
               {subtitle}
             </p>
           ) : null}
+          {note}
         </header>
         <div className="y-onb-body">{children}</div>
         {footer ? (
@@ -132,6 +139,7 @@ export function StepShell({
             {subtitle}
           </p>
         ) : null}
+        {note}
       </header>
       <div className="flex flex-1 flex-col gap-6">{children}</div>
       {footer ? <div className="pt-2">{footer}</div> : null}

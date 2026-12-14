@@ -47,6 +47,18 @@ describe("StepShell", () => {
     expect(sub.className).toContain("text-body");
   });
 
+  it("muestra la nota en el encabezado, después del subtítulo", () => {
+    render(
+      <StepShell title="Título" subtitle="Subtítulo del step" note={<p>Nota del paso</p>}>
+        <p>Body</p>
+      </StepShell>,
+    );
+
+    const header = screen.getByRole("heading", { level: 1 }).parentElement as HTMLElement;
+    const textos = Array.from(header.querySelectorAll("p")).map((p) => p.textContent);
+    expect(textos).toEqual(["Subtítulo del step", "Nota del paso"]);
+  });
+
   it("omite el subtitle si no se pasa la prop", () => {
     render(
       <StepShell title="Solo título">
