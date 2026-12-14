@@ -10,14 +10,17 @@ import {
   SIGNUP_LOGIN_FAILED_COPY,
   SignupLoginError,
 } from "@ynara/core/features/auth";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // signUp real pega a /register + /token; acá se aísla el form del signup.
 const signUp = vi.hoisted(() => vi.fn());
+const logIn = vi.hoisted(() => vi.fn());
 const logInWithGoogle = vi.hoisted(() => vi.fn());
 vi.mock("@ynara/core/features/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@ynara/core/features/auth")>()),
   signUp,
+  logIn,
   logInWithGoogle,
 }));
 
@@ -55,10 +58,15 @@ vi.mock("@/components/GoogleSignInButton", () => {
 const { AuthStep } = await import("./AuthStep");
 const { PASSWORD_MISMATCH_COPY } = await import("../schemas");
 const { useOnboardingStore } = await import("../store");
+const { forgetKnownAccount, hasKnownAccount, markKnownAccount } = await import(
+  "@/lib/knownAccount"
+);
 
 beforeEach(() => {
   signUp.mockReset();
+  logIn.mockReset();
   logInWithGoogle.mockReset();
+  forgetKnownAccount();
   replace.mockReset();
   testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = undefined;
   useOnboardingStore.getState().reset();
@@ -338,5 +346,95 @@ describe("AuthStep — ingreso con Google (ADR-032 D1)", () => {
     await user.click(screen.getByRole("button", { name: "Continuar con Google" }));
     await waitFor(() => expect(logInWithGoogle).toHaveBeenCalledTimes(2));
     expect(logInWithGoogle.mock.calls[0]?.[0]).not.toBe(logInWithGoogle.mock.calls[1]?.[0]);
+  });
+});
+
+describe("AuthStep — quien vuelve entra directo a iniciar sesión", () => {
+  it("en un navegador sin cuenta previa arranca en crear cuenta", () => {
+    renderStep();
+    expect(screen.getByRole("button", { name: "Crear cuenta" })).toHaveAttribute("type", "submit");
+  });
+
+  it("si en este navegador ya se usó una cuenta, arranca en iniciar sesión", () => {
+    markKnownAccount();
+    renderStep();
+
+    expectLoginScreen();
+    expect(screen.queryByLabelText("Repetir contraseña")).not.toBeInTheDocument();
+  });
+
+  it("quien vuelve igual puede pasar a crear una cuenta", async () => {
+    markKnownAccount();
+    renderStep();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Crear cuenta" }));
+
+    expect(screen.getByLabelText("Repetir contraseña")).toBeInTheDocument();
+  });
+
+  it("en el servidor no dibuja ningún formulario: todavía no sabe cuál toca", () => {
+    const html = renderToString(
+      <QueryClientProvider client={new QueryClient()}>
+        <AuthStep />
+      </QueryClientProvider>,
+    );
+
+    expect(html).not.toContain("Crear cuenta");
+    expect(html).not.toContain("Iniciar sesión");
+  });
+
+  it("crear la cuenta deja marcado el navegador", async () => {
+    signUp.mockResolvedValue({ userId: "u1", token: "t1", refreshToken: "r1" });
+    renderStep();
+
+    await fillAndSubmit();
+
+    await waitFor(() => expect(hasKnownAccount()).toBe(true));
+  });
+
+  it("también lo marca una cuenta que se creó aunque el login de después falle", async () => {
+    signUp.mockRejectedValue(new SignupLoginError(new Error("network")));
+    renderStep();
+
+    await fillAndSubmit();
+
+    await waitFor(() => expect(hasKnownAccount()).toBe(true));
+  });
+
+  it("un alta que no llegó a crear la cuenta no lo marca", async () => {
+    signUp.mockRejectedValue(new ApiError(409, { detail: "email ya registrado" }));
+    renderStep();
+
+    await fillAndSubmit();
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(
+        "email ya registrado",
+      ),
+    );
+    expect(hasKnownAccount()).toBe(false);
+  });
+
+  it("iniciar sesión con la contraseña deja marcado el navegador", async () => {
+    logIn.mockResolvedValue(googleSession());
+    renderStep();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+    await user.type(screen.getByLabelText("Email"), "persona@example.com");
+    await user.type(screen.getByLabelText("Contraseña"), "supersecreta1");
+    await user.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+
+    await waitFor(() => expect(hasKnownAccount()).toBe(true));
+  });
+
+  it("entrar con Google deja marcado el navegador", async () => {
+    testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "id.apps.example";
+    logInWithGoogle.mockResolvedValue(googleSession());
+    renderStep();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Continuar con Google" }));
+
+    await waitFor(() => expect(hasKnownAccount()).toBe(true));
   });
 });

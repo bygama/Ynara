@@ -17,7 +17,7 @@ import {
   signUp,
 } from "@ynara/core/features/auth";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import type { z } from "zod";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
@@ -28,6 +28,7 @@ import { rememberGoogleLoginHint } from "@/features/integrations/useGoogleCalend
 // de core (base URL + token provider) antes de la primera llamada signUp/logIn.
 import { ApiError } from "@/lib/api";
 import { env } from "@/lib/env";
+import { hasKnownAccount, markKnownAccount } from "@/lib/knownAccount";
 import { qk } from "@/lib/queryKeys";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
@@ -58,8 +59,31 @@ type LoginStart = { email: string; notice: LoginNotice | null };
 type SignupCredentials = Pick<SignupFormValues, "email" | "password" | "inviteCode">;
 type LoginValues = z.infer<typeof LoginRequestSchema>;
 
+const noopSubscribe = () => () => {};
+const getServerStartMode = () => null;
+
+/**
+ * Con qué formulario arranca el paso: «Iniciar sesión» si en este navegador ya se usó
+ * una cuenta, «Crear cuenta» si no. `null` mientras no se sabe (en el servidor y al
+ * hidratar, que no tienen navegador que consultar).
+ *
+ * Se lee una sola vez por montaje: crear la cuenta o iniciar sesión marcan el navegador,
+ * y eso no tiene que cambiarle el formulario a quien ya lo está mirando.
+ */
+function useStartMode(): AuthMode | null {
+  const read = useRef<AuthMode | null>(null);
+  const getSnapshot = () => {
+    if (read.current === null) read.current = hasKnownAccount() ? "login" : "signup";
+    return read.current;
+  };
+  return useSyncExternalStore(noopSubscribe, getSnapshot, getServerStartMode);
+}
+
 export function AuthStep() {
-  const [mode, setMode] = useState<AuthMode | "recover">("signup");
+  const startMode = useStartMode();
+  // Lo que la persona eligió con los enlaces de abajo. `null` = todavía no tocó nada y
+  // vale el formulario de arranque.
+  const [chosenMode, setMode] = useState<AuthMode | "recover" | null>(null);
   // Email con el que arranca el login: el de una cuenta que se creó pero no pudo loguearse
   // (`SignupLoginError`), el de una contraseña recién cambiada o el que estaba escrito al
   // ir a recuperarla. Solo el email: la contraseña no pasa de un form a otro.
@@ -71,6 +95,10 @@ export function AuthStep() {
   const [linked, setLinked] = useState<GoogleLoginResult | null>(null);
   if (linked) return <AccountLinkedNotice session={linked} />;
   if (DEV_LOGIN) return <DevAutoLogin credentials={DEV_LOGIN} />;
+  // Sin saber cuál toca no se dibuja ninguno: así quien vuelve no ve «Crear cuenta» un
+  // instante antes de «Iniciar sesión».
+  if (startMode === null) return null;
+  const mode = chosenMode ?? startMode;
   if (mode === "recover") {
     return (
       <PasswordRecovery
@@ -202,6 +230,7 @@ function SignupForm({
     // Las `variables` llevan la contraseña: que no queden en el MutationCache.
     gcTime: 0,
     onSuccess: (session) => {
+      markKnownAccount();
       setAuth({
         userId: session.userId,
         token: session.token,
@@ -218,6 +247,7 @@ function SignupForm({
       // La cuenta ya existe (el login de después falló): reintentar el alta daría 409,
       // así que se pasa al login con el email ya cargado.
       if (error instanceof SignupLoginError) {
+        markKnownAccount();
         onAccountCreated(credentials.email);
         return;
       }
@@ -463,6 +493,7 @@ function useCompleteLogin(): (session: LoginResult) => void {
 
   return useCallback(
     (session: LoginResult) => {
+      markKnownAccount();
       if (session.user.onboarding_completed) {
         recoverProfileFromLogin(session);
         // Invalidar DESPUÉS de que recoverProfileFromLogin setee el token: así un
