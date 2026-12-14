@@ -17,7 +17,15 @@ import {
   signUp,
 } from "@ynara/core/features/auth";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import type { z } from "zod";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
@@ -32,7 +40,7 @@ import { hasKnownAccount, markKnownAccount } from "@/lib/knownAccount";
 import { qk } from "@/lib/queryKeys";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
-import { AUTH_STEP_COPY } from "../constants";
+import { AUTH_PRIVACY_COPY, AUTH_STEP_COPY } from "../constants";
 import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { recoverProfileFromLogin } from "../recoverProfileFromLogin";
 import {
@@ -298,6 +306,7 @@ function SignupForm({
       hero
       title={AUTH_STEP_COPY.signup.title}
       subtitle={AUTH_STEP_COPY.signup.subtitle}
+      note={<PrivacyNote />}
       footer={<StepFooter customNext={customNext} />}
     >
       <form
@@ -361,6 +370,39 @@ function SignupForm({
         )}
       </div>
     </StepShell>
+  );
+}
+
+/**
+ * Aviso de privacidad del alta. Arranca en corto y «Ver más» abre el texto completo en el
+ * mismo lugar, sin salir de la pantalla ni mover el formulario de más.
+ *
+ * El texto cambia antes del botón, así que va con `aria-live`: quien usa lector de
+ * pantalla escucha el texto completo al abrirlo, sin tener que volver para atrás.
+ */
+function PrivacyNote() {
+  const [open, setOpen] = useState(false);
+  const textId = useId();
+
+  return (
+    <p className="text-body-sm text-pretty text-[var(--color-ink-soft)]">
+      <span id={textId} aria-live="polite">
+        {open ? AUTH_PRIVACY_COPY.full : AUTH_PRIVACY_COPY.short}
+      </span>
+      {/* Espacio duro: el botón baja de renglón junto con la última palabra, nunca solo. */}
+      {"\u00A0"}
+      <Button
+        variant="subtle"
+        aria-expanded={open}
+        aria-controls={textId}
+        onClick={() => setOpen((value) => !value)}
+        // Sin relleno vertical para no estirar su renglón: a la vista mide lo que la
+        // letra y el toque llega a 44 px con el pseudo-elemento (como en el chat).
+        className="relative touch-manipulation py-0 text-body-sm before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']"
+      >
+        {open ? "Ver menos" : "Ver más"}
+      </Button>
+    </p>
   );
 }
 

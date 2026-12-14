@@ -28,8 +28,7 @@ export const CALENDAR_STEP_COPY = {
 export const STEP_COPY: Record<OnboardingStep, { title: string; subtitle: string }> = {
   auth: {
     title: "Creá tu cuenta",
-    subtitle:
-      "Me hace falta una cuenta para acordarme de vos. Tu memoria es tuya: la podés exportar, y nuestras charlas, sus resúmenes y los hechos que aprendo de vos se guardan cifrados. Para responderte uso modelos de proveedores externos: les paso solo lo necesario, y solo trabajo con los que no entrenan con tus datos.",
+    subtitle: "Soy Ynara, tu asistente personal. Te ayudo a organizar el día y me acuerdo de vos.",
   },
   nombre: {
     title: "¿Cómo te llamo?",
@@ -52,6 +51,22 @@ export const STEP_COPY: Record<OnboardingStep, { title: string; subtitle: string
     subtitle: "Lo cambiás cuando quieras.",
   },
 };
+
+/**
+ * Aviso de privacidad del alta. `short` es lo que se ve de entrada; `full`, lo que abre
+ * «Ver más».
+ *
+ * Dos cuidados al tocar el corto:
+ *  - No puede prometer más que el completo. Cifradas van las charlas, sus resúmenes y los
+ *    hechos; las costumbres (memoria procedural) no, así que no vale «tu memoria se guarda
+ *    cifrada».
+ *  - No puede callar que para responder se usan proveedores externos (ADR-028).
+ */
+export const AUTH_PRIVACY_COPY = {
+  short:
+    "Tu memoria es tuya y nuestras charlas se guardan cifradas. Para responderte uso proveedores externos que no entrenan con tus datos.",
+  full: "Tu memoria es tuya: la podés exportar, y nuestras charlas, sus resúmenes y los hechos que aprendo de vos se guardan cifrados. Para responderte uso modelos de proveedores externos: les paso solo lo necesario, y solo trabajo con los que no entrenan con tus datos.",
+} as const;
 
 /**
  * Copy específico de los dos modos visuales del step `auth` (signup y
