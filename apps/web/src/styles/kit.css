@@ -2314,6 +2314,13 @@
     color: var(--ink-soft);
     font-size: var(--fs-small);
   }
+  /* Solo el diamante (el compositor del chat en el celular): 44 px de ancho; el alto
+     de toque, 44 px, lo da el `::after`. */
+  .y-mode-pick.is-compact {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
   .y-mode-pick svg {
     transition: transform var(--d-fade) var(--ease-out);
   }

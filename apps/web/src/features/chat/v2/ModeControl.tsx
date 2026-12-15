@@ -13,8 +13,9 @@ import { useChatStore } from "../store";
  * El modo, al principio del compositor (DESIGN.md §7.6: el modo se elige donde
  * se escribe). Sin charla, el selector fija con qué arranca la nueva. En una
  * charla, con «Automático» disponible se cambia ahí mismo (ADR-035); sin él, una
- * charla es un modo y el compositor solo lo dice. En angosto, compacto (sin
- * chevrón y con el nombre corto) para no comerse el campo.
+ * charla es un modo y el compositor solo lo dice, con el nombre entero. En
+ * angosto, el selector es compacto (solo el diamante, el nombre en su etiqueta
+ * accesible y en la hoja que abre) para no comerse el campo.
  */
 export function ModeControl({ sessionId }: { sessionId?: string }) {
   const framed = useMediaQuery(BREAKPOINTS.framed);
