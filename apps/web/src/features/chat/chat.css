@@ -178,11 +178,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  @media (max-width: 40rem) {
-    .y-chat-mode-name {
-      max-width: 5em;
-    }
-  }
+  /* El modo fijo no se toca (no abre nada) y el diamante solo dice un color: el nombre
+     va siempre entero. Sin chevrón entra también en el celular; antes se cortaba a 5em
+     («Producti…»). */
   .y-chat-count {
     flex: none;
     font-size: var(--fs-small);

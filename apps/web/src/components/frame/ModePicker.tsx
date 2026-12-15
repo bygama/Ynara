@@ -35,7 +35,11 @@ type Props = {
    * El chat lo usa para cambiar solo la conversación abierta.
    */
   onPick?: (mode: ChatRequestMode) => void;
-  /** Muestra solo el diamante y el nombre, sin chevrón (el compositor del chat en móvil). */
+  /**
+   * Muestra solo el diamante, sin el nombre ni el chevrón (el compositor del chat en el
+   * celular): el nombre cortado («Producti…») no se leía. El nombre queda en el
+   * `aria-label` del botón.
+   */
   compact?: boolean;
   className?: string;
 };
@@ -147,7 +151,7 @@ export const ModePicker = forwardRef<ModePickerHandle, Props>(function ModePicke
       <button
         ref={buttonRef}
         type="button"
-        className="y-mode-pick"
+        className={cn("y-mode-pick", compact && "is-compact")}
         aria-haspopup={framed ? "menu" : "dialog"}
         aria-expanded={open}
         aria-label={
@@ -162,8 +166,12 @@ export const ModePicker = forwardRef<ModePickerHandle, Props>(function ModePicke
           className={cn("y-dot", isAuto && "is-hollow")}
           style={dotStyle as CSSProperties}
         />
-        <span className={cn(compact && "max-w-[5em] truncate")}>{name}</span>
-        {compact ? null : <KitIcon name="chevron" size={14} />}
+        {compact ? null : (
+          <>
+            <span>{name}</span>
+            <KitIcon name="chevron" size={14} />
+          </>
+        )}
       </button>
 
       {open && framed ? (
