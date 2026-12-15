@@ -151,6 +151,17 @@ describe("Hoy (diseño nuevo)", () => {
     expect(within(hilo).getByText("Ahora")).toBeInTheDocument();
   });
 
+  it("mientras llegan los pendientes, un esqueleto con el alto de las filas y el aviso para el lector", async () => {
+    seed();
+    renderHoy();
+    const busy = screen.getByText("Trayendo tus pendientes…").closest("[aria-busy]");
+    expect(busy).toHaveClass("y-hoy-skel");
+    expect(busy?.querySelectorAll("li")).toHaveLength(3);
+    // Al llegar, el esqueleto se va y quedan los pendientes.
+    expect(await screen.findByText("Entregar el informe")).toBeInTheDocument();
+    expect(screen.queryByText("Trayendo tus pendientes…")).not.toBeInTheDocument();
+  });
+
   it("hoy, «Lo próximo» dice la hora y el lugar abajo de la cuenta regresiva", async () => {
     seed();
     renderHoy();
