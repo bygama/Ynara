@@ -120,7 +120,11 @@ services:
       test:
         - CMD-SHELL
         - uv run celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME
-      interval: 30s
+      # Cada chequeo levanta un proceso Python entero (uv + celery) en el mismo VPS que la
+      # api: cada 2 min alcanza para ver un worker colgado sin comerle CPU al chat. El
+      # costo: después de un deploy el worker figura «starting» hasta el primer chequeo
+      # (~2 min; nada depende de que esté healthy) y un cuelgue se marca en ~6 min.
+      interval: 120s
       timeout: 10s
       retries: 3
       start_period: 45s
