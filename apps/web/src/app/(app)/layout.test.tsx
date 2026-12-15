@@ -37,6 +37,25 @@ describe("layout de (app) y el interruptor del diseño nuevo", () => {
     expect(screen.queryByTestId("frame-shell")).not.toBeInTheDocument();
   });
 
+  it("prendido, mientras valida: el marco vacío, sin el «Cargando…» de siempre a la vista", () => {
+    flags.newDesign = true;
+    useUserStore.setState({ token: null });
+    const { container } = render(<AppLayout>contenido</AppLayout>);
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando…");
+    expect(screen.getByRole("status")).toHaveClass("sr-only");
+    expect(container.querySelector(".y-frame .y-panel .y-main")).not.toBeNull();
+    expect(screen.queryByText("contenido")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("frame-shell")).not.toBeInTheDocument();
+  });
+
+  it("apagado, mientras valida: el «Cargando…» de siempre", () => {
+    flags.newDesign = false;
+    useUserStore.setState({ token: null });
+    const { container } = render(<AppLayout>contenido</AppLayout>);
+    expect(screen.getByText("Cargando…")).not.toHaveClass("sr-only");
+    expect(container.querySelector(".y-frame")).toBeNull();
+  });
+
   it("prendido: el marco nuevo", () => {
     flags.newDesign = true;
     render(<AppLayout>contenido</AppLayout>);

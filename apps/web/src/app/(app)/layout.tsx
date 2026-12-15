@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { FrameShell } from "@/components/frame/FrameShell";
+import { FrameSkeleton } from "@/components/frame/FrameSkeleton";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
@@ -76,7 +77,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     }
   }, [hydrated, onboardingCompleted, token, router]);
 
-  if (!allowed) return <LegacyLoading />;
+  // Mientras valida (y en el HTML del servidor, que no conoce la sesión): con el
+  // diseño nuevo, el marco vacío; con el de siempre, el «Cargando…».
+  if (!allowed) return FEATURES.newDesign ? <FrameSkeleton /> : <LegacyLoading />;
 
   // Diseño nuevo detrás del interruptor: apagado, la cáscara de siempre intacta.
   return FEATURES.newDesign ? <FrameShell>{children}</FrameShell> : <AppShell>{children}</AppShell>;
