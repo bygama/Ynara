@@ -66,13 +66,15 @@ describe("bienvenida — diseño nuevo", () => {
     expect(textos).toEqual(["Bajada", "Nota del paso"]);
   });
 
-  it("el pie usa los botones del kit y conserva las acciones", async () => {
+  it("el pie conserva las acciones, con la misma acción ancha que los otros pasos", async () => {
     const { StepFooter } = await loadWithNewDesign();
     const onBack = vi.fn();
     const onNext = vi.fn();
     render(<StepFooter onBack={onBack} onNext={onNext} nextLabel="Seguir" />);
     const next = screen.getByRole("button", { name: "Seguir" });
-    expect(next).toHaveClass("y-btn", "y-btn-primary");
+    // El mismo ancho que la acción propia de nombre, día y modos (no una píldora chica).
+    expect(next).toHaveClass("sm:min-w-[220px]");
+    expect(screen.getByRole("button", { name: "Atrás" })).toHaveClass("y-btn", "y-btn-quiet");
     await userEvent.click(next);
     await userEvent.click(screen.getByRole("button", { name: "Atrás" }));
     expect(onNext).toHaveBeenCalledTimes(1);

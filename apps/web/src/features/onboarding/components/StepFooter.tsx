@@ -32,8 +32,22 @@ export function StepFooter({
   customNext,
   className,
 }: Props) {
-  // Diseño nuevo: «Atrás» discreto a la izquierda y la acción a la derecha, con
-  // los botones del kit (los `customNext` de cada paso quedan como están).
+  const nextButton = customNext ?? (
+    <Button
+      variant="primary"
+      type={nextType}
+      onClick={onNext}
+      disabled={loading || nextDisabled}
+      fullWidth
+      className="sm:w-auto sm:min-w-[220px]"
+    >
+      {loading ? "Un momento…" : nextLabel}
+    </Button>
+  );
+
+  // Diseño nuevo: «Atrás» discreto a la izquierda y la acción a la derecha. La acción es
+  // la misma en todos los pasos (la de `customNext` o esta), así no cambia de ancho entre
+  // uno y otro.
   if (FEATURES.newDesign) {
     return (
       <div className={cn("y-onb-actions", className)}>
@@ -42,16 +56,7 @@ export function StepFooter({
             {backLabel}
           </button>
         ) : null}
-        {customNext ?? (
-          <button
-            type={nextType}
-            className="y-btn y-btn-primary"
-            onClick={onNext}
-            disabled={loading || nextDisabled}
-          >
-            {loading ? "Un momento…" : nextLabel}
-          </button>
-        )}
+        {nextButton}
       </div>
     );
   }
@@ -85,20 +90,7 @@ export function StepFooter({
           {backLabel}
         </Button>
       ) : null}
-      <div className="sm:ml-auto">
-        {customNext ?? (
-          <Button
-            variant="primary"
-            type={nextType}
-            onClick={onNext}
-            disabled={loading || nextDisabled}
-            fullWidth
-            className="sm:w-auto sm:min-w-[220px]"
-          >
-            {loading ? "Un momento…" : nextLabel}
-          </Button>
-        )}
-      </div>
+      <div className="sm:ml-auto">{nextButton}</div>
     </div>
   );
 }
