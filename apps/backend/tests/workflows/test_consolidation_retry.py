@@ -25,6 +25,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -160,8 +161,8 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _ScriptedProvider
         scripted = _ScriptedProvider(*responses)
         real_async_client = httpx.AsyncClient
 
-        def _client() -> httpx.AsyncClient:
-            client = real_async_client(transport=httpx.MockTransport(scripted))
+        def _client(**kwargs: Any) -> httpx.AsyncClient:
+            client = real_async_client(transport=httpx.MockTransport(scripted), **kwargs)
             scripted.clients.append(client)
             return client
 

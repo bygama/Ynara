@@ -16,6 +16,7 @@ import json
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 from uuid import uuid4
 
@@ -125,8 +126,8 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
                 return httpx.Response(500, json={"error": {"message": "request de mas"}})
             return pending.pop(0)
 
-        def _client() -> httpx.AsyncClient:
-            return real_async_client(transport=httpx.MockTransport(_answer))
+        def _client(**kwargs: Any) -> httpx.AsyncClient:
+            return real_async_client(transport=httpx.MockTransport(_answer), **kwargs)
 
         monkeypatch.setattr("app.llm.clients.factory.httpx.AsyncClient", _client)
         monkeypatch.setattr(consolidation, "get_settings", _api_settings)

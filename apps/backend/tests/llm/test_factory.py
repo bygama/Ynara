@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterator
+from typing import Any
 
 import httpx
 import pytest
@@ -20,6 +21,7 @@ from app.core.config import Settings
 from app.core.constants import DEFAULT_EMBEDDING_BATCH_SIZE
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.factory import (
+    PROVIDER_KEEPALIVE_EXPIRY_S,
     PROVIDER_MAX_ATTEMPTS,
     PROVIDER_REQUEST_TIMEOUT_S,
     PROVIDER_TOTAL_BUDGET_S,
@@ -243,7 +245,7 @@ def _mock_provider_http(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
 
     monkeypatch.setattr(
         "app.llm.clients.factory.httpx.AsyncClient",
-        lambda: real_async_client(transport=httpx.MockTransport(handler)),
+        lambda **kwargs: real_async_client(transport=httpx.MockTransport(handler), **kwargs),
     )
 
 
@@ -498,3 +500,32 @@ def test_build_llm_clients_returns_real_clients_in_production() -> None:
     assert isinstance(embedder, ApiEmbeddingClient)
     # El reranker es el passthrough en todos los entornos (ADR-028 D5).
     assert isinstance(reranker, FakeReranker)
+
+
+# ---------- keepalive de las conexiones a los proveedores ----------
+
+
+async def test_provider_http_clients_keep_idle_connections_for_two_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin el keepalive largo, cada turno tras 5 s de silencio reabría TCP + TLS."""
+    real_async_client = httpx.AsyncClient
+    limits: list[httpx.Limits | None] = []
+
+    def recording_client(**kwargs: Any) -> httpx.AsyncClient:
+        limits.append(kwargs.get("limits"))
+        return real_async_client(**kwargs)
+
+    monkeypatch.setattr("app.llm.clients.factory.httpx.AsyncClient", recording_client)
+    llm = build_llm_client(_settings(llm_backend="api"), _config())
+    embedder = build_embedder(_settings(embedding_backend="api"))
+    try:
+        assert len(limits) == len(_PROVIDERS) + 1  # un cliente por proveedor + el embedder
+        assert all(limit is not None for limit in limits)
+        assert {limit.keepalive_expiry for limit in limits if limit is not None} == {
+            PROVIDER_KEEPALIVE_EXPIRY_S
+        }
+        assert PROVIDER_KEEPALIVE_EXPIRY_S > 5.0  # el default de httpx
+    finally:
+        await llm.aclose()  # type: ignore[attr-defined]
+        await embedder.aclose()  # type: ignore[attr-defined]
