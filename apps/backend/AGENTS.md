@@ -101,6 +101,7 @@ llm/
 ├── tool_loop.py       # run_tool_loop(): itera LLM call + ejecución de tools (guard MAX_TOOL_ITERATIONS=5) hasta finish_reason stop/length/degraded/content_filter; el texto es el de la última vuelta (el previo a una tool no se guarda, ADR-040); copia los bloques crudos del proveedor al historial de la vuelta, responde con tool_error las llamadas que pasan el tope de 8 por turno (MAX_TOOL_CALLS_PER_TURN, ADR-039 D3), y al agotarlo pide la respuesta final, y confirma con las mismas tools y tool_choice="none" (ADR-031 D5)
 ├── actions_line.py    # la línea del registro de acciones que lleva el historial; la saca del texto si el modelo la repite (strip_actions_lines, y ActionsLineFilter en el streaming)
 ├── turn_events.py     # TurnEvents (token / reasoning / step del turno en vivo, solo el nombre de la tool: regla 4a; discard retira el texto previo a una tool, ADR-040) + stream_completion(): una llamada por stream que emite y devuelve el CompletionResult de siempre (#598)
+├── turn_phases.py     # TurnPhases en un ContextVar: tramos del turno para turn_trace (prep_ms, classifier_ms, embed_ms/embed_status, intentos y primer chunk de cada llamada al modelo); solo números y enums (regla 4a)
 ├── clients/
 │   ├── base.py        # Protocols LLMClient + ToolCallParser
 │   ├── providers/     # clientes de proveedores de IA por API (regla #4b, ADR-028); sin SDKs, httpx inyectado

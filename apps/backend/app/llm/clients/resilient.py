@@ -41,6 +41,7 @@ from app.llm.schemas import (
     ToolChoice,
     ToolSpec,
 )
+from app.llm.turn_phases import LlmCallPhase, start_llm_call
 
 logger = logging.getLogger(__name__)
 
@@ -175,12 +176,14 @@ class ResilientClient:
         tally = BreakerTally()
         outcome = ChainOutcome()
         deadline = self._clock() + self._total_budget_s
+        call = start_llm_call()
         try:
             async with asyncio.timeout(self._total_budget_s):
                 result = await self._run_candidates(
                     tally,
                     outcome,
                     deadline,
+                    call,
                     model=model,
                     messages=messages,
                     tools=tools,
@@ -216,6 +219,7 @@ class ResilientClient:
         tally: BreakerTally,
         outcome: ChainOutcome,
         deadline: float,
+        call: LlmCallPhase | None,
         *,
         model: str,
         messages: list[ChatMessage],
@@ -245,6 +249,7 @@ class ResilientClient:
                 outcome,
                 deadline,
                 candidates[index + 1 :],
+                call,
                 model=model,
                 messages=messages,
                 tools=tools,
@@ -266,6 +271,7 @@ class ResilientClient:
         outcome: ChainOutcome,
         deadline: float,
         fallbacks: Sequence[LLMClient],
+        call: LlmCallPhase | None,
         *,
         model: str,
         messages: list[ChatMessage],
@@ -285,12 +291,15 @@ class ResilientClient:
         candidatos que siguen: si alguno puede atender, un 429 no se espera
         salvo que sea corto (ver ``RetryPolicy``). El breaker se resuelve
         siempre (ver ``BreakerTally``). Si se agota, anota en ``outcome`` el ultimo
-        error del candidato (el modo sin degradar elige con eso que levantar).
+        error del candidato (el modo sin degradar elige con eso que levantar). Cada
+        intento suma en ``call`` (la traza del turno) y cada reintento deja un log.
         """
         tally.start(breaker)
         last_error: LlmError | None = None
         for attempt in range(self._policy.max_attempts):
             tally.sending()
+            if call is not None:
+                call.attempts += 1
             try:
                 result = await client.complete(
                     model=model,
@@ -318,6 +327,7 @@ class ResilientClient:
                 )
                 if delay is None:
                     break
+                _log_retry(client, exc, attempt, delay)
                 await self._sleep(delay)
             else:
                 tally.succeed()
@@ -405,6 +415,7 @@ class ResilientClient:
             raise ModelNotServedError(model)
         deadline = self._clock() + self._total_budget_s
         last_error: LlmError | None = None
+        call = start_llm_call()
         for index, client in enumerate(candidates):
             breaker = self._breakers[id(client)]
             if not breaker.allow():
@@ -418,6 +429,8 @@ class ResilientClient:
             emitted = False
             try:
                 for attempt in range(self._policy.max_attempts):
+                    if call is not None:
+                        call.attempts += 1
                     try:
                         async for chunk in client.stream(
                             model=model,
@@ -430,6 +443,8 @@ class ResilientClient:
                             timeout_s=timeout_s,
                         ):
                             emitted = True
+                            if call is not None and _has_content(chunk):
+                                call.first_chunk()
                             yield chunk
                     except LlmError as exc:
                         crashed = crashed or isinstance(exc, BREAKER_ERRORS)
@@ -444,6 +459,7 @@ class ResilientClient:
                         )
                         if delay is None:
                             break
+                        _log_retry(client, exc, attempt, delay)
                         await self._sleep(delay)
                     else:
                         breaker.record_success()
@@ -477,3 +493,22 @@ def _resolve_stream_breaker(breaker: CircuitBreaker, *, crashed: bool) -> None:
         breaker.record_failure()
     else:
         breaker.record_success()
+
+
+def _log_retry(client: LLMClient, exc: LlmError, attempt: int, delay: float) -> None:
+    """Un reintento: el proveedor, el tipo de error, el intento que fallo y la espera.
+
+    Nunca el texto del error (puede traer el del proveedor, regla #4a).
+    """
+    logger.info(
+        "llm: reintento en %s tras %s (intento %d), espera %.2f s",
+        client_label(client),
+        type(exc).__name__,
+        attempt + 1,
+        delay,
+    )
+
+
+def _has_content(chunk: CompletionChunk) -> bool:
+    """``True`` si el chunk trae texto, razonamiento o una tool (no solo uso o cierre)."""
+    return bool(chunk.delta_text or chunk.reasoning_delta or chunk.tool_call_delta)
