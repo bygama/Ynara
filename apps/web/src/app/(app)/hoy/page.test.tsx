@@ -13,10 +13,10 @@ vi.mock("@/features/today/nuevo/HoyScreen", () => ({
 const { default: HoyPage } = await import("./page");
 
 describe("/hoy y el interruptor del diseño nuevo", () => {
-  it("apagado, la vista de siempre", () => {
+  it("apagado, la vista de siempre", async () => {
     flags.newDesign = false;
     render(<HoyPage />);
-    expect(screen.getByTestId("hoy-de-siempre")).toBeInTheDocument();
+    expect(await screen.findByTestId("hoy-de-siempre")).toBeInTheDocument();
     expect(screen.queryByTestId("hoy-nuevo")).not.toBeInTheDocument();
   });
 

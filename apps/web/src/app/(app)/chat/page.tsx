@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { ChatHome } from "@/features/chat/components/ChatHome";
 import { ChatHomeV2 } from "@/features/chat/v2/ChatHomeV2";
 import { FEATURES } from "@/lib/features";
+import { ChatHome } from "../legacy-views";
 
 export const metadata: Metadata = {
   title: "Chat",

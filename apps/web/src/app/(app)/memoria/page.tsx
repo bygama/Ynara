@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { MemoriaView } from "@/features/memory/components/MemoriaView";
-import { MemoryView } from "@/features/memory/components/MemoryView";
 import { FEATURES } from "@/lib/features";
+import { MemoryView } from "../legacy-views";
 
 export const metadata: Metadata = {
   title: "Memoria",
