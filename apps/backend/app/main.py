@@ -260,6 +260,10 @@ app.add_middleware(
     # si la persona lo detiene antes del ``done`` (#634).
     allow_headers=["Authorization", "Content-Type", REQUEST_ID_HEADER],
     expose_headers=[REQUEST_ID_HEADER, "Retry-After", CHAT_SESSION_HEADER],
+    # El navegador guarda el preflight 2 h (el default de Starlette son 600 s): sin esto,
+    # cada 10 min el primer pedido con Authorization pagaba un OPTIONS extra. Chrome
+    # topea en 7200 s.
+    max_age=7200,
 )
 
 # Security headers en cada respuesta normal (ver gap de 500-crudo en el docstring
