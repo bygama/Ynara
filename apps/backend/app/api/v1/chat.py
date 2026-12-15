@@ -90,6 +90,7 @@ from app.llm.crisis import detect_crisis
 from app.llm.mode_classifier import DEFAULT_AUTO_MODE
 from app.llm.schemas import ChatResponse
 from app.llm.turn_events import TurnEvents
+from app.llm.turn_phases import turn_phases
 from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import AUTO_MODE, Action, ChatHttpRequest, ChatHttpResponse
@@ -407,7 +408,9 @@ async def chat(
     service = ChatService(
         session, user_id, llm_client=llm_client, embedder=embedder, reranker=reranker
     )
-    outcome = await _run_turn(session, service, user_id=user_id, body=body)
+    # Los tramos del turno para la traza arrancan acá, antes del lock y del tope diario.
+    with turn_phases():
+        outcome = await _run_turn(session, service, user_id=user_id, body=body)
     if isinstance(outcome, JSONResponse):
         return outcome
     resp, mode = outcome
@@ -515,14 +518,17 @@ async def chat_stream(
         nonlocal answered
         turn_events = events if live else None
         try:
-            outcome = await _run_turn(
-                session,
-                service,
-                user_id=user_id,
-                body=body,
-                events=turn_events,
-                on_session=on_session,
-            )
+            # Los tramos del turno para la traza arrancan acá, con el ``TurnEvents`` (el
+            # origen de ``first_token_ms``), antes del lock y del tope diario.
+            with turn_phases():
+                outcome = await _run_turn(
+                    session,
+                    service,
+                    user_id=user_id,
+                    body=body,
+                    events=turn_events,
+                    on_session=on_session,
+                )
         except Exception:
             # Antes del primer evento, el error sale como status HTTP y ``get_db``
             # revierte. Después, el error queda en el stream: se revierte acá.

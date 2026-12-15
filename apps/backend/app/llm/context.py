@@ -21,6 +21,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -32,10 +33,12 @@ from app.enums import MemoryLayer, Mode
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import ModeConfig
+from app.llm.errors import LlmTimeoutError
 from app.llm.schemas import ChatMessage, MemoryRef, ModelHealth, ToolSpec
 from app.llm.tools.agent_registry import build_chat_tool_registry
 from app.llm.tools.memory import memory_registry
 from app.llm.tools.registry import ToolRegistry
+from app.llm.turn_phases import EmbedStatus, current_turn_phases, elapsed_ms
 from app.memory.audit import AuditStore
 from app.memory.episodic import EpisodicMemoryStore
 from app.memory.procedural import ProceduralMemoryStore
@@ -307,6 +310,9 @@ class _TurnQueryEmbedder:
     como task y deja el resultado para los ``embed([query])`` que siguen; cualquier otro
     texto (un hecho que guarda una tool) pasa al embedder de siempre, sin cache. Vive lo
     que vive su ``MemoryContext``: un turno.
+
+    El pedido de ``prefetch`` deja su duración y cómo terminó en la traza del turno
+    (``embed_ms`` y ``embed_status`` de ``TurnPhases``).
     """
 
     def __init__(self, inner: EmbeddingClient) -> None:
@@ -317,8 +323,28 @@ class _TurnQueryEmbedder:
     def prefetch(self, query: str) -> asyncio.Task[list[list[float]]]:
         """Arranca el embedding de ``query`` sin esperarlo y lo deja para reusar."""
         self._query = query
-        self._task = asyncio.ensure_future(self._inner.embed([query]))
+        self._task = asyncio.ensure_future(self._timed_embed(query))
         return self._task
+
+    async def _timed_embed(self, query: str) -> list[list[float]]:
+        """El embedding de ``query``, medido para la traza del turno (solo número y enum)."""
+        started = time.monotonic()
+        status: EmbedStatus = "error"
+        try:
+            vectors = await self._inner.embed([query])
+            status = "ok"
+            return vectors
+        except LlmTimeoutError:
+            status = "timeout"
+            raise
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
+        finally:
+            phases = current_turn_phases()
+            if phases is not None:
+                phases.embed_ms = elapsed_ms(started)
+                phases.embed_status = status
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         if self._task is not None and texts == [self._query]:

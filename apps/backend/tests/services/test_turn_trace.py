@@ -10,6 +10,7 @@ import pytest
 
 from app.llm.schemas import CompletionResult
 from app.llm.turn_events import TurnEvents
+from app.llm.turn_phases import TurnPhases
 from app.llm.usage import UsageTally
 from app.services.turn_trace import TurnTiming, build_turn_trace, log_turn_trace
 
@@ -108,6 +109,36 @@ def test_trace_without_timings_leaves_ms_empty() -> None:
     assert [tool["ms"] for tool in trace["tools"]] == [None, None]  # type: ignore[index]
     assert trace["first_token_ms"] is None
     assert trace["classifier_calls"] == 0
+    assert (trace["prep_ms"], trace["embed_ms"], trace["embed_status"]) == (None, None, None)
+    assert (trace["llm_first_chunk_ms"], trace["llm_attempts"]) == ([], [])
+
+
+def test_trace_carries_the_phases_of_the_turn() -> None:
+    """Los tramos del turno salen como números y enums, una entrada por llamada."""
+    phases = TurnPhases(prep_ms=900, classifier_ms=600, embed_ms=250, embed_status="ok")
+    first = phases.llm_call()
+    first.attempts, first.first_chunk_ms = 2, 3100
+    second = phases.llm_call()
+    second.attempts = 1
+    timing = TurnTiming.with_phases(phases, total_ms=5000, first_token_ms=4200, tool_ms=(12, 7))
+
+    trace = build_turn_trace(**_fields(timing=timing))  # type: ignore[arg-type]
+
+    assert trace["prep_ms"] == 900
+    assert trace["classifier_ms"] == 600
+    assert (trace["embed_ms"], trace["embed_status"]) == (250, "ok")
+    assert trace["llm_first_chunk_ms"] == [3100, None]
+    assert trace["llm_attempts"] == [2, 1]
+    assert (trace["total_ms"], trace["first_token_ms"]) == (5000, 4200)
+    assert isinstance(trace["turn_ms"], int)
+    assert [tool["ms"] for tool in trace["tools"]] == [12, 7]  # type: ignore[index]
+    json.dumps(trace)  # serializable tal cual
+
+
+def test_timing_without_phases_has_no_phases() -> None:
+    timing = TurnTiming.with_phases(None, total_ms=10, first_token_ms=5)
+
+    assert timing == TurnTiming(total_ms=10, first_token_ms=5)
 
 
 @pytest.fixture(autouse=True)

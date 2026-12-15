@@ -83,6 +83,7 @@ from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
 from app.llm.tool_loop import effects_ack_text
 from app.llm.turn_events import TurnEvents
+from app.llm.turn_phases import current_turn_phases, elapsed_ms, paused_turn_phases
 from app.llm.usage import MeteredClient, UsageTally
 from app.memory.conversation_turns import ConversationTurnStore
 from app.models.conversation_turn import ConversationTurn
@@ -309,9 +310,15 @@ class ChatService:
         tope diario), en un savepoint propio; el commit único de ``run_turn`` los persiste.
         """
         usage = UsageTally()
-        choice = await classify_mode(
-            text, llm_client=MeteredClient(self._llm_client, usage), previous_mode=previous_mode
-        )
+        phases = current_turn_phases()
+        started = time.monotonic()
+        # Sus llamadas no son del turno: en la traza va solo su duración (``classifier_ms``).
+        with paused_turn_phases():
+            choice = await classify_mode(
+                text, llm_client=MeteredClient(self._llm_client, usage), previous_mode=previous_mode
+            )
+        if phases is not None:
+            phases.classifier_ms = elapsed_ms(started)
         if usage.by_model():
             await self._record_usage(usage, day=usage_day(now or datetime.now(UTC)))
         self._classifier_usage = usage
@@ -565,7 +572,8 @@ class ChatService:
             classifier_usage=self._classifier_usage,
             actions=resp.actions,
             history_loaded=len(history),
-            timing=TurnTiming(
+            timing=TurnTiming.with_phases(
+                current_turn_phases(),
                 total_ms=round((time.monotonic() - started) * 1000),
                 first_token_ms=events.first_token_ms if events else None,
                 tool_ms=events.tool_ms if events else (),

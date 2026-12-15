@@ -5,6 +5,23 @@ el mensaje ``turn_trace {...}``. Es lo que hace falta para ajustar la caché, el
 y el TTL: tokens por clase, costo, tiempo hasta el primer texto, cada tool con su estado
 y su duración, y cuántos mensajes del historial recortó el router.
 
+Para saber de dónde viene la espera hasta el primer texto, la traza separa los tramos
+del turno (``app/llm/turn_phases.py``), todos desde el mismo origen que
+``first_token_ms`` (el arranque del turno en el endpoint, antes del lock y del tope):
+
+- ``prep_ms``: hasta que se pide el modelo (lock, tope diario, clasificador, sesión,
+  historial, savepoint y contexto de memoria). Adentro, ``classifier_ms`` (el
+  clasificador de «Automático») y ``embed_ms`` / ``embed_status`` (el embedding del
+  mensaje, que corre en paralelo con la consulta procedural).
+- ``llm_first_chunk_ms`` y ``llm_attempts``: por cada llamada al modelo del turno, en
+  orden, el tiempo hasta el primer chunk con contenido (reintentos incluidos; ``None`` en
+  un ``complete``) y cuántos intentos hizo el ``ResilientClient``.
+
+En un turno de una sola llamada, ``first_token_ms`` ≈ ``prep_ms`` +
+``llm_first_chunk_ms[0]`` + el razonamiento antes del texto. ``turn_ms`` es el turno
+entero desde ese mismo origen; ``total_ms`` se sigue midiendo desde ``run_turn``
+(después del lock, el clasificador y la sesión), como antes.
+
 Por qué un log y no una tabla: los logs JSON ya existen (``app/core/logging_setup.py``)
 y se consultan donde se consultan los demás; una tabla pediría migración, retención y un
 lector, y el acumulado por día ya está en ``llm_usage_daily``. Si hace falta cruzar
@@ -24,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from app.llm.turn_phases import TurnPhases, elapsed_ms
 from app.llm.usage import UsageTally
 from app.services.turn_actions import known_tool_name
 from app.services.usage import tally_cost_micros
@@ -35,11 +53,43 @@ _CODE_MAX = 64
 
 @dataclass(frozen=True)
 class TurnTiming:
-    """Los tiempos del turno: total, hasta el primer texto y de cada tool (en orden)."""
+    """Los tiempos del turno: total, hasta el primer texto, de cada tool y los tramos."""
 
     total_ms: int
     first_token_ms: int | None = None
     tool_ms: Sequence[int] = ()
+    turn_ms: int | None = None
+    prep_ms: int | None = None
+    classifier_ms: int | None = None
+    embed_ms: int | None = None
+    embed_status: str | None = None
+    llm_first_chunk_ms: Sequence[int | None] = ()
+    llm_attempts: Sequence[int] = ()
+
+    @classmethod
+    def with_phases(
+        cls,
+        phases: TurnPhases | None,
+        *,
+        total_ms: int,
+        first_token_ms: int | None = None,
+        tool_ms: Sequence[int] = (),
+    ) -> TurnTiming:
+        """Los tiempos del turno con los tramos de ``phases`` (``None``: sin tramos)."""
+        if phases is None:
+            return cls(total_ms=total_ms, first_token_ms=first_token_ms, tool_ms=tool_ms)
+        return cls(
+            total_ms=total_ms,
+            first_token_ms=first_token_ms,
+            tool_ms=tool_ms,
+            turn_ms=elapsed_ms(phases.started),
+            prep_ms=phases.prep_ms,
+            classifier_ms=phases.classifier_ms,
+            embed_ms=phases.embed_ms,
+            embed_status=phases.embed_status,
+            llm_first_chunk_ms=[call.first_chunk_ms for call in phases.llm_calls],
+            llm_attempts=[call.attempts for call in phases.llm_calls],
+        )
 
 
 def _tool_status(result: object) -> str:
@@ -118,6 +168,13 @@ def build_turn_trace(
         ),
         "total_ms": timing.total_ms,
         "first_token_ms": timing.first_token_ms,
+        "turn_ms": timing.turn_ms,
+        "prep_ms": timing.prep_ms,
+        "classifier_ms": timing.classifier_ms,
+        "embed_ms": timing.embed_ms,
+        "embed_status": timing.embed_status,
+        "llm_first_chunk_ms": list(timing.llm_first_chunk_ms),
+        "llm_attempts": list(timing.llm_attempts),
         "tools": _tools(actions, timing.tool_ms),
         "history_loaded": history_loaded,
         "history_sent": history_sent,
