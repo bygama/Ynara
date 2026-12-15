@@ -30,10 +30,10 @@ beforeEach(() => {
 });
 
 describe("layout de (app) y el interruptor del diseño nuevo", () => {
-  it("apagado: la cáscara de siempre, intacta", () => {
+  it("apagado: la cáscara de siempre, intacta", async () => {
     flags.newDesign = false;
     render(<AppLayout>contenido</AppLayout>);
-    expect(screen.getByTestId("app-shell")).toHaveTextContent("contenido");
+    expect(await screen.findByTestId("app-shell")).toHaveTextContent("contenido");
     expect(screen.queryByTestId("frame-shell")).not.toBeInTheDocument();
   });
 

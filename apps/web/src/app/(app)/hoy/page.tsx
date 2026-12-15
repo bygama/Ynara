@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { HoyView } from "@/features/today/components/HoyView";
 import { HoyScreen } from "@/features/today/nuevo/HoyScreen";
 import { FEATURES } from "@/lib/features";
+import { HoyView } from "../legacy-views";
 
 /**
  * Tab **Hoy** — la home real de la app, dentro del app shell (build-plan

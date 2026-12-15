@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AgendaView } from "@/features/agenda/components/AgendaView";
 import { AgendaScreen } from "@/features/agenda/nuevo/AgendaScreen";
 import { FEATURES } from "@/lib/features";
+import { AgendaView } from "../legacy-views";
 
 export const metadata: Metadata = {
   title: "Agenda",

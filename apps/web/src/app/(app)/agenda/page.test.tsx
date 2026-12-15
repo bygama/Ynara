@@ -13,10 +13,10 @@ vi.mock("@/features/agenda/nuevo/AgendaScreen", () => ({
 const { default: AgendaPage } = await import("./page");
 
 describe("/agenda y el interruptor del diseño nuevo", () => {
-  it("apagado, la vista de siempre", () => {
+  it("apagado, la vista de siempre", async () => {
     flags.newDesign = false;
     render(<AgendaPage />);
-    expect(screen.getByTestId("agenda-de-siempre")).toBeInTheDocument();
+    expect(await screen.findByTestId("agenda-de-siempre")).toBeInTheDocument();
     expect(screen.queryByTestId("agenda-nuevo")).not.toBeInTheDocument();
   });
 

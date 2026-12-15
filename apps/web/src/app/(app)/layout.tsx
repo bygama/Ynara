@@ -1,8 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
-import { AppShell } from "@/components/AppShell";
 import { FrameShell } from "@/components/frame/FrameShell";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
@@ -14,6 +14,22 @@ const subscribeHydration = (onChange: () => void) =>
   useUserStore.persist.onFinishHydration(onChange);
 const getHydratedSnapshot = () => useUserStore.persist.hasHydrated();
 const getHydratedServerSnapshot = () => false;
+
+/** Lo que se ve mientras valida la sesión con el diseño de siempre. */
+function LegacyLoading() {
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--color-bg)]">
+      <p className="text-body text-[var(--color-ink-soft)]">Cargando…</p>
+    </div>
+  );
+}
+
+// La cáscara de siempre baja solo si el interruptor está apagado: con el diseño
+// nuevo no entra en el JS de primera carga. El flag no es un literal de compilación
+// (pasa por zod), así que sin `dynamic` las dos ramas irían juntas en el bundle.
+const AppShell = dynamic(() => import("@/components/AppShell").then((m) => m.AppShell), {
+  loading: LegacyLoading,
+});
 
 /**
  * Layout del route group `(app)`: envuelve todas las vistas autenticadas
@@ -60,13 +76,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     }
   }, [hydrated, onboardingCompleted, token, router]);
 
-  if (!allowed) {
-    return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--color-bg)]">
-        <p className="text-body text-[var(--color-ink-soft)]">Cargando…</p>
-      </div>
-    );
-  }
+  if (!allowed) return <LegacyLoading />;
 
   // Diseño nuevo detrás del interruptor: apagado, la cáscara de siempre intacta.
   return FEATURES.newDesign ? <FrameShell>{children}</FrameShell> : <AppShell>{children}</AppShell>;

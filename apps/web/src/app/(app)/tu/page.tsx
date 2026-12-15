@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { TuView } from "@/features/profile/components/TuView";
 import { VosView } from "@/features/profile/components/vos/VosView";
 import { FEATURES } from "@/lib/features";
+import { TuView } from "../legacy-views";
 
 export const metadata: Metadata = {
   title: "Vos",

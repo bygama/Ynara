@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PaletteRedirect } from "@/components/frame/PaletteRedirect";
-import { BuscarView } from "@/features/memory/components/BuscarView";
 import { FEATURES } from "@/lib/features";
+import { BuscarView } from "../legacy-views";
 
 export const metadata: Metadata = {
   title: "Buscar",
