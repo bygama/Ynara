@@ -13,6 +13,20 @@ beforeEach(() => {
 });
 
 describe("SobreVosStep", () => {
+  it("usa el nombre en el título si lo hay", () => {
+    const { unmount } = render(<SobreVosStep />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Contame un poco de vos" }),
+    ).toBeInTheDocument();
+    unmount();
+
+    useOnboardingStore.getState().setDisplayName("Juli");
+    render(<SobreVosStep />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Juli, contame un poco de vos" }),
+    ).toBeInTheDocument();
+  });
+
   it("revela '¿Qué estudiás?' solo al elegir una dedicación con estudio", () => {
     render(<SobreVosStep />);
     // Sin dedicación elegida, el campo condicional no está.

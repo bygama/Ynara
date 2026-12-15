@@ -23,6 +23,21 @@ function moodCard(label: string): HTMLElement {
 }
 
 describe("MoodStep", () => {
+  it("sin nombre, el título es el de siempre", () => {
+    render(<MoodStep />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "¿Cómo viene tu día, en general?" }),
+    ).toBeInTheDocument();
+  });
+
+  it("con el nombre del paso anterior, la pregunta lo usa", () => {
+    useOnboardingStore.getState().setDisplayName("Juli");
+    render(<MoodStep />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "¿Cómo viene tu día, Juli?" }),
+    ).toBeInTheDocument();
+  });
+
   it("deshabilita las opciones no seleccionadas al alcanzar el máximo de 2 moods", async () => {
     const user = userEvent.setup();
     render(<MoodStep />);
