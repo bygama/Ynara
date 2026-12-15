@@ -488,11 +488,16 @@ describe("AuthStep — la primera pantalla dice qué es Ynara", () => {
     expect(cerrar).toHaveAttribute("aria-controls", completo.id);
     // El foco no se pierde al cambiar el texto del botón.
     expect(cerrar).toHaveFocus();
+    // La política completa, en otra pestaña para no perder lo cargado.
+    const politica = screen.getByRole("link", { name: "Política de privacidad" });
+    expect(politica).toHaveAttribute("href", "/privacidad");
+    expect(politica).toHaveAttribute("target", "_blank");
 
     await user.click(cerrar);
 
     expect(screen.getByText(/^Tu memoria es tuya/)).not.toHaveTextContent("la podés exportar");
     expect(screen.getByRole("button", { name: "Ver más" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Política de privacidad" })).not.toBeInTheDocument();
   });
 
   it("abrir el aviso no manda el formulario", async () => {

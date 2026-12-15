@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { Segmented } from "@/components/kit/Segmented";
 import { useToast } from "@/components/kit/ToastStack";
@@ -162,6 +163,15 @@ export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, re
           >
             {accountExport.isPending ? "Descargando…" : "Descargar"}
           </button>
+        )}
+      />
+      <VosRow
+        title="Política de privacidad"
+        sub="Qué guardo, con quién lo comparto y cómo lo borrás."
+        control={() => (
+          <Link href="/privacidad" className="y-btn y-btn-ghost y-btn-sm">
+            Leer
+          </Link>
         )}
       />
       <VosRow
