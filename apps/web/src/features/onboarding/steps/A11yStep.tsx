@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Button } from "@/components/ui/Button";
 import { ChipGroup } from "@/components/ui/ChipGroup";
 import { Toggle } from "@/components/ui/Toggle";
+import { FEATURES } from "@/lib/features";
 import { applyA11yClasses, type TextSize, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
 import { CelebrationOutro } from "../components/CelebrationOutro";
@@ -19,11 +20,19 @@ const TEXT_SIZE_OPTIONS = [
   { value: "lg" as const, label: "Grande" },
 ];
 
-const THEME_OPTIONS = [
-  { value: "light" as const, label: "Claro" },
-  { value: "dark" as const, label: "Oscuro" },
-  { value: "system" as const, label: "Sistema" },
-];
+// Los nombres del tema son los de cada diseño: en el nuevo, los mismos que en Vos
+// («Marfil» y «Noche»), así lo que se elige acá se encuentra igual después.
+const THEME_OPTIONS = FEATURES.newDesign
+  ? [
+      { value: "light" as const, label: "Marfil" },
+      { value: "dark" as const, label: "Noche" },
+      { value: "system" as const, label: "Sistema" },
+    ]
+  : [
+      { value: "light" as const, label: "Claro" },
+      { value: "dark" as const, label: "Oscuro" },
+      { value: "system" as const, label: "Sistema" },
+    ];
 
 /**
  * Step final del onboarding — preferencias de a11y.
