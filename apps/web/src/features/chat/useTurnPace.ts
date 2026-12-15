@@ -11,9 +11,12 @@ import { useReducedMotion } from "@/hooks/useReducedMotion";
  *
  * - **Ritmo**: una palabra cada `wordMax` (30 ms) mientras lo pendiente es poco,
  *   más rápido cuanto más se acumula, y lo que llegó hace `maxBehind` se muestra
- *   ya. Orbe usa 0,4 s; acá 1,5 s, porque el backend todavía calcula la
- *   respuesta entera y la manda de una ráfaga: con 0,4 s se vería casi de golpe.
- *   Con streaming real el mismo código va detrás de la red.
+ *   ya. 0,4 s, como Orbe: con el streaming real (ADR-036) los tokens llegan de a
+ *   poco y el ritmo va apenas detrás de la red. Antes era 1,5 s, cuando el backend
+ *   mandaba la respuesta entera de una ráfaga; con eso lo mostrado quedaba hasta
+ *   un segundo y medio atrás de lo que ya había llegado. Con el stream cosmético
+ *   (`CHAT_STREAM_LIVE=false` o el turno de crisis) la respuesta sigue llegando de
+ *   una ráfaga: ahí entra entera en menos de medio segundo, de a varias palabras.
  * - **`shown` y `settled`**, offsets en el texto: lo que se muestra y lo que se
  *   mostraba hace 250 ms. Las palabras entre los dos son las que todavía están
  *   entrando (`ynara-word`); «nueva» es un offset, así que una palabra que React
@@ -33,7 +36,7 @@ export const TURN_PACE = {
   /** Segundos por palabra como mucho. */
   wordMax: 0.03,
   /** Lo más atrás de la red que puede quedar lo mostrado, en segundos. */
-  maxBehind: 1.5,
+  maxBehind: 0.4,
 } as const;
 
 /** Lo que dura la entrada de una palabra (`--motion-word`). */
