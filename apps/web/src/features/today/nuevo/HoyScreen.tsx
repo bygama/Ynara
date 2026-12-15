@@ -282,8 +282,18 @@ export function HoyScreen() {
     }
   };
 
-  // ── Pila: a la noche, el resumen del día adelante; después, lo próximo y lo que viene. ──
   const first = next[0];
+
+  // ── «Lo próximo»: la cuenta regresiva ya dice el día y la hora de otro día («mañana
+  // 16 hs»); abajo va solo lo que falta. Hoy la cuenta es relativa («en 2 h») y abajo
+  // va la hora. ──
+  const nextDetail = first
+    ? [dayDiff(first.start, now) === 0 ? hhmm(first.start) : null, first.location]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
+  // ── Pila: a la noche, el resumen del día adelante; después, lo próximo y lo que viene. ──
   const laterDays = next.filter((e) => dayDiff(e.start, now) > 0 && e !== first);
   const stackEvents = first
     ? [first, ...laterDays, ...next.filter((e) => e !== first && !laterDays.includes(e))]
@@ -350,12 +360,7 @@ export function HoyScreen() {
             <span className="y-hoy-next-eyebrow">Lo próximo</span>
             <b className="y-hoy-count y-tnum">{countdown(first.start, now)}</b>
             <span className="y-hoy-next-title">{first.title}</span>
-            <small>
-              {dayDiff(first.start, now) === 0
-                ? hhmm(first.start)
-                : capitalize(formatWhen(first.start, now))}
-              {first.location ? ` · ${first.location}` : ""}
-            </small>
+            {nextDetail ? <small>{nextDetail}</small> : null}
           </BrandSurface>
         ) : null}
         <Hilo

@@ -151,6 +151,49 @@ describe("Hoy (diseño nuevo)", () => {
     expect(within(hilo).getByText("Ahora")).toBeInTheDocument();
   });
 
+  it("hoy, «Lo próximo» dice la hora y el lugar abajo de la cuenta regresiva", async () => {
+    seed();
+    renderHoy();
+    const next = await screen.findByRole("button", { name: /Lo próximo/ });
+    expect(next.querySelector("small")).toHaveTextContent(/^11:30 · Aula Magna$/);
+  });
+
+  it("otro día, «Lo próximo» no repite abajo el día y la hora que ya dice arriba", async () => {
+    db.events = [
+      {
+        id: "0193d001-0000-4000-8000-000000000002",
+        title: "Reunión con cátedra",
+        start_at: at(16, 0, 14),
+        duration_min: 60,
+        mode: null,
+        status: "confirmed",
+        location: "Aula 3",
+      },
+    ];
+    renderHoy();
+    const next = await screen.findByRole("button", { name: /Lo próximo/ });
+    expect(next).toHaveTextContent("mañana 16 hs");
+    expect(next.querySelector("small")).toHaveTextContent(/^Aula 3$/);
+  });
+
+  it("otro día y sin lugar, «Lo próximo» no deja una línea vacía", async () => {
+    db.events = [
+      {
+        id: "0193d001-0000-4000-8000-000000000003",
+        title: "Turno médico",
+        start_at: at(9, 0, 14),
+        duration_min: 30,
+        mode: null,
+        status: "confirmed",
+        location: null,
+      },
+    ];
+    renderHoy();
+    const next = await screen.findByRole("button", { name: /Lo próximo/ });
+    expect(next).toHaveTextContent("Turno médico");
+    expect(next.querySelector("small")).toBeNull();
+  });
+
   it("la sugerencia va en el «Ahora» con su porqué y aceptarla bloquea el rato libre", async () => {
     seed();
     const user = userEvent.setup();
