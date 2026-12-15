@@ -138,6 +138,14 @@
     transform: scale(8);
   }
 }
+@keyframes y-skel-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
 @keyframes y-glint {
   from {
     opacity: 0;
@@ -2744,6 +2752,70 @@
   .y-stack-slot[data-empty],
   .y-fan-slot[data-empty] {
     display: none;
+  }
+
+  /* El esqueleto del marco (`FrameSkeleton`): mientras el layout valida la sesión,
+     el marco vacío con bloques que respiran. La cascada de movimiento reducido
+     (globals.css) les corta el pulso y quedan quietos. */
+  .y-skel {
+    display: block;
+    border-radius: var(--r);
+    background: var(--soft);
+    animation: y-skel-pulse 1.4s var(--ease-out) infinite alternate;
+  }
+  /* En móvil, la columna de Hoy (`.y-col`: el ancho menos `--s3` por lado); en el
+     marco, a la izquierda del `<main>`, como la columna principal de `.y-duo`. */
+  .y-skel-body {
+    display: grid;
+    gap: var(--s3);
+    width: min(640px, 100% - 2 * var(--s3));
+    margin-inline: auto;
+    padding-top: var(--s2);
+  }
+  .y-skel-line {
+    height: 14px;
+    border-radius: var(--r-pill);
+  }
+  .y-skel-kicker {
+    width: 30%;
+  }
+  .y-skel-title {
+    width: 65%;
+    height: 32px;
+    margin-bottom: var(--s3);
+  }
+  .y-skel-card {
+    height: 88px;
+  }
+  .y-skel-card-short {
+    width: 70%;
+  }
+  .y-skel-brand {
+    width: 96px;
+    height: 20px;
+  }
+  .y-skel-dot {
+    display: none;
+  }
+  @media (min-width: 56.25rem) {
+    .y-skel-body {
+      width: min(640px, 100%);
+      margin-inline: 0;
+      padding-top: 0;
+    }
+    .y-skel-dot {
+      display: block;
+      flex: none;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+    }
+  }
+  /* Con la columna derecha, Buscar sale del riel (como `.y-rail-find`). */
+  @media (min-width: 82.5rem) {
+    .y-skel-find {
+      display: none;
+    }
   }
 
   @media (hover: hover) and (pointer: fine) and (min-width: 56.25rem) {
