@@ -227,6 +227,11 @@ describe("VosView — diseño nuevo", () => {
     expect(updateMe.mutateAsync).toHaveBeenCalledWith({ retention_sensitive_days: 30 });
   });
 
+  it("en tus datos, la política de privacidad está a un toque", () => {
+    renderView();
+    expect(screen.getByRole("link", { name: "Leer" })).toHaveAttribute("href", "/privacidad");
+  });
+
   it("borrar la memoria abre su confirmación (y no la de la cuenta)", async () => {
     renderView();
     expect(screen.queryByRole("dialog", { name: "Borrar toda mi memoria" })).toBeNull();

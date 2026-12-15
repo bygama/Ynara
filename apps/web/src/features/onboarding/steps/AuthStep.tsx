@@ -16,6 +16,7 @@ import {
   SignupLoginError,
   signUp,
 } from "@ynara/core/features/auth";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -393,6 +394,20 @@ function PrivacyNote() {
       >
         {open ? "Ver menos" : "Ver más"}
       </Button>
+      {/* Fuera del `aria-live` y en otra pestaña: abrirla no pierde lo cargado en el alta. */}
+      {open ? (
+        <>
+          {" "}
+          <Link
+            href="/privacidad"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-4"
+          >
+            Política de privacidad
+          </Link>
+        </>
+      ) : null}
     </p>
   );
 }
