@@ -33,7 +33,7 @@ describe("DefaultFan — Lo que guardo", () => {
     vi.useRealTimers();
   });
 
-  it("cuenta los eventos por venir de las próximas dos semanas, series incluidas", () => {
+  it("cuenta los eventos por venir de las próximas dos semanas, series incluidas", async () => {
     const now = new Date();
     const range = eventsRangeAround(now, 0, UPCOMING_DAYS);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -55,6 +55,6 @@ describe("DefaultFan — Lo que guardo", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("4 eventos en 14 días")).toBeInTheDocument();
+    expect(await screen.findByText("4 eventos en 14 días")).toBeInTheDocument();
   });
 });

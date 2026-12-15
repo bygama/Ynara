@@ -1,16 +1,12 @@
 "use client";
 
-import { useEvents } from "@ynara/core/features/agenda";
-import { expandAll } from "@ynara/core/features/agenda/expand";
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { lazy, Suspense } from "react";
 import { CornerChips } from "@/components/kit/CornerChips";
 import { FanCards } from "@/components/kit/FanCards";
 import { StackCards } from "@/components/kit/StackCards";
 import { useNewChatMode } from "@/features/chat/autoMode";
-import { useChatStore } from "@/features/chat/store";
 import { useStartChat } from "@/features/chat/useStartChat";
-import { eventsRangeForDay, localDayKey, UPCOMING_DAYS } from "./eventsRange";
 import { useFrameActions } from "./FrameContext";
 
 /**
@@ -84,12 +80,22 @@ export function DefaultStack() {
   );
 }
 
+// «Lo que guardo» cuenta los eventos con las series expandidas: `expandAll` trae el
+// polyfill de fechas y `rrule-temporal`. Va en su propio módulo, cargado aparte, para
+// que eso no baje en las pantallas que no lo usan (Chat, Memoria, Buscar).
+const SavedFan = lazy(() => import("./SavedFan").then((m) => ({ default: m.SavedFan })));
+
 /** En Vos, lo que Ynara guarda, con acceso a cada lugar; en el resto, atajos. */
 export function DefaultFan({ section }: { section: string | null }) {
   const router = useRouter();
   const startChat = useStartChat();
   const mode = useNewChatMode();
-  if (section === null) return <SavedFan />;
+  if (section === null)
+    return (
+      <Suspense fallback={null}>
+        <SavedFan />
+      </Suspense>
+    );
   return (
     <FanCards
       title="Atajos"
@@ -98,51 +104,6 @@ export function DefaultFan({ section }: { section: string | null }) {
         { id: "hoy", title: "Hoy", onClick: () => router.push("/hoy") },
         { id: "agenda", title: "Agenda", onClick: () => router.push("/agenda") },
         { id: "memoria", title: "Memoria", onClick: () => router.push("/memoria") },
-      ]}
-    />
-  );
-}
-
-function SavedFan() {
-  const router = useRouter();
-  // Las próximas dos semanas, desde hoy a las 00:00 (estable: va en la clave del
-  // cache). Sin rango el backend manda los 100 eventos más viejos.
-  const today = localDayKey(new Date());
-  const range = useMemo(() => eventsRangeForDay(today, 0, UPCOMING_DAYS), [today]);
-  const events = useEvents(range);
-  const sessions = useChatStore((s) => s.sessions);
-  const messages = useChatStore((s) => s.messages);
-  const now = Date.now();
-  // Las series vuelven una sola vez, con su primer inicio: se expanden al rango.
-  const upcoming = expandAll(events.data ?? [], range).filter(
-    (i) => Date.parse(i.start_at) >= now,
-  ).length;
-  const chats = Object.keys(sessions).filter((id) => (messages[id]?.length ?? 0) > 0).length;
-  return (
-    <FanCards
-      title="Lo que guardo"
-      cards={[
-        {
-          id: "agenda",
-          title:
-            upcoming === 1
-              ? `1 evento en ${UPCOMING_DAYS} días`
-              : `${upcoming} eventos en ${UPCOMING_DAYS} días`,
-          sub: "Ver la agenda",
-          onClick: () => router.push("/agenda"),
-        },
-        {
-          id: "chat",
-          title: chats === 1 ? "1 charla" : `${chats} charlas`,
-          sub: "Ver el chat",
-          onClick: () => router.push("/chat"),
-        },
-        {
-          id: "memoria",
-          title: "Tus recuerdos",
-          sub: "Ver la memoria",
-          onClick: () => router.push("/memoria"),
-        },
       ]}
     />
   );
