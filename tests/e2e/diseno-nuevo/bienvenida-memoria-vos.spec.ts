@@ -30,16 +30,16 @@ test.describe("bienvenida — el póster", () => {
     await page.getByLabel("Tu nombre").fill("Mateo");
     await page.getByRole("button", { name: "Seguir" }).click();
 
-    await expect(
-      page.getByRole("heading", { name: "¿Cómo viene tu día, en general?" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "¿Cómo viene tu día, Mateo?" })).toBeVisible();
     await page.getByRole("button", { name: "Seguir" }).click();
 
     await expect(page.getByRole("heading", { name: "¿Para qué te puedo servir?" })).toBeVisible();
     await page.getByRole("button", { name: /^Productividad/ }).click();
     await page.getByRole("button", { name: "Seguir" }).click();
 
-    await expect(page.getByRole("heading", { name: "Contame un poco de vos" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Mateo, contame un poco de vos" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Seguir" }).click();
 
     await expect(page.getByRole("heading", { name: "Ajustemos cómo se lee." })).toBeVisible();

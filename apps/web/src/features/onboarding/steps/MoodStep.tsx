@@ -8,7 +8,7 @@ import { OptionCard } from "@/components/ui/OptionCard";
 import { Textarea } from "@/components/ui/Textarea";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
-import { MOOD_OPTIONS, STEP_COPY } from "../constants";
+import { MOOD_OPTIONS, STEP_COPY, stepTitle } from "../constants";
 import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { useOnboardingStore } from "../store";
 
@@ -35,6 +35,7 @@ export function MoodStep() {
   const draftMood = useOnboardingStore((s) => s.mood);
   const draftFreeText = useOnboardingStore((s) => s.moodFreeText);
   const setMood = useOnboardingStore((s) => s.setMood);
+  const displayName = useOnboardingStore((s) => s.displayName);
 
   const form = useForm<MoodFormValues>({
     resolver: zodResolver(MoodFormSchema),
@@ -52,7 +53,7 @@ export function MoodStep() {
 
   return (
     <StepShell
-      title={copy.title}
+      title={stepTitle("dia", displayName)}
       subtitle={copy.subtitle}
       footer={<StepFooter onBack={back} customNext={MOOD_NEXT_BUTTON} />}
     >

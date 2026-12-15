@@ -23,9 +23,10 @@ import { gatedViolations } from "./axe-utils";
 const STEP_TITLES = {
   auth: "Creá tu cuenta",
   nombre: "¿Cómo te llamo?",
-  dia: "¿Cómo viene tu día, en general?",
+  // Con el nombre del paso 2 («Mateo»), dos títulos lo usan.
+  dia: "¿Cómo viene tu día, Mateo?",
   modos: "¿Para qué te puedo servir?",
-  "sobre-vos": "Contame un poco de vos",
+  "sobre-vos": "Mateo, contame un poco de vos",
   a11y: "Ajustemos cómo se lee.",
 } as const;
 

@@ -53,6 +53,22 @@ export const STEP_COPY: Record<OnboardingStep, { title: string; subtitle: string
 };
 
 /**
+ * Los títulos que, con el nombre del paso 2 ya cargado, lo usan. Solo donde suena
+ * natural (no en todos: repetido cansa). Sin nombre vale el de `STEP_COPY`.
+ */
+const TITLE_WITH_NAME: Partial<Record<OnboardingStep, (name: string) => string>> = {
+  dia: (name) => `¿Cómo viene tu día, ${name}?`,
+  "sobre-vos": (name) => `${name}, contame un poco de vos`,
+};
+
+/** El título del paso, con el nombre de la persona donde corresponde. */
+export function stepTitle(step: OnboardingStep, displayName: string): string {
+  const name = displayName.trim();
+  const withName = TITLE_WITH_NAME[step];
+  return name && withName ? withName(name) : STEP_COPY[step].title;
+}
+
+/**
  * Aviso de privacidad del alta. `short` es lo que se ve de entrada; `full`, lo que abre
  * «Ver más».
  *

@@ -6,7 +6,7 @@ import { TextField } from "@/components/ui/TextField";
 import { cn } from "@/lib/cn";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
-import { STEP_COPY } from "../constants";
+import { STEP_COPY, stepTitle } from "../constants";
 import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { useOnboardingStore } from "../store";
 
@@ -34,6 +34,7 @@ export function SobreVosStep() {
   const draft = useOnboardingStore.getState();
   const setProfileContext = useOnboardingStore((s) => s.setProfileContext);
 
+  const displayName = useOnboardingStore((s) => s.displayName);
   const [dedication, setDedication] = useState<Dedication | null>(draft.dedication);
   const [studyWhat, setStudyWhat] = useState(draft.studyWhat);
   const [workWhat, setWorkWhat] = useState(draft.workWhat);
@@ -56,7 +57,7 @@ export function SobreVosStep() {
 
   return (
     <StepShell
-      title={copy.title}
+      title={stepTitle("sobre-vos", displayName)}
       subtitle={copy.subtitle}
       footer={<StepFooter onBack={back} onNext={onNext} nextLabel="Seguir" />}
     >
