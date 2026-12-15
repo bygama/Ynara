@@ -3,6 +3,12 @@
    `@layer components`, sin gradientes propios: «Lo próximo» es la superficie de
    marca del kit y las texturas son las del kit. */
 
+@keyframes y-hoy-late {
+  to {
+    opacity: 0.45;
+  }
+}
+
 @layer components {
   /* ───────── El saludo, con el territorio y el campo de nodos muy tenues ───────── */
   .y-hoy-head {
@@ -89,6 +95,54 @@
   }
   .y-hoy-quiet {
     color: var(--ink-soft);
+  }
+  /* ───────── Pendientes cargando: el esqueleto con el alto de las filas ───────── */
+  .y-hoy-skel ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* El mismo alto que `.y-row` (48 px con su aire), con el tilde y el título vacíos. */
+  .y-hoy-skel li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .y-hoy-skel li:last-child {
+    border-bottom: 0;
+  }
+  .y-hoy-skel i {
+    display: block;
+    height: 12px;
+    border-radius: var(--r-pill);
+    background: var(--soft);
+  }
+  .y-hoy-skel i:first-child {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+  .y-hoy-skel li:nth-child(1) i:last-child {
+    width: 62%;
+  }
+  .y-hoy-skel li:nth-child(2) i:last-child {
+    width: 48%;
+  }
+  .y-hoy-skel li:nth-child(3) i:last-child {
+    width: 55%;
+  }
+  /* Late solo con movimiento: el sistema no pide menos y Vos no dice «Menos», o Vos
+     dice «Siempre». Quieto, el esqueleto alcanza. */
+  @media (prefers-reduced-motion: no-preference) {
+    html:not(.motion-off) .y-hoy-skel ul {
+      animation: y-hoy-late 1.4s var(--ease-out) infinite alternate;
+    }
+  }
+  html.motion-on .y-hoy-skel ul {
+    animation: y-hoy-late 1.4s var(--ease-out) infinite alternate;
   }
 
   /* ───────── Pendientes: la fila y su lápiz; la fila nunca agranda la columna ───────── */

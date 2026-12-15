@@ -381,9 +381,7 @@ export function HoyScreen() {
             Pendientes
           </h2>
           {tasksQuery.isPending ? (
-            <p className="y-empty" aria-busy="true">
-              Trayendo tus pendientes…
-            </p>
+            <TasksSkeleton />
           ) : tasksQuery.isError ? (
             <div className="y-empty" role="alert">
               <b>No pude traer tus pendientes.</b>
@@ -569,6 +567,31 @@ export function HoyScreen() {
         }}
       />
       <DayRecapSheet open={recapOpen} recap={recap.data} onClose={() => setRecapOpen(false)} />
+    </div>
+  );
+}
+
+/** Cuántas filas dibuja el esqueleto mientras llegan los pendientes. */
+const SKELETON_ROWS = 3;
+
+/**
+ * Mientras llegan los pendientes: filas vacías del alto de una fila de verdad, así la
+ * columna no salta cuando aparecen. Late suave solo si hay movimiento (sistema y el
+ * ajuste de Vos). El lector de pantalla escucha el texto de siempre.
+ */
+function TasksSkeleton() {
+  return (
+    <div className="y-hoy-skel" aria-busy="true">
+      <span className="sr-only">Trayendo tus pendientes…</span>
+      <ul aria-hidden>
+        {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: filas fijas y decorativas, nunca se reordenan.
+          <li key={i}>
+            <i />
+            <i />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
