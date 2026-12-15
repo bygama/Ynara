@@ -1,0 +1,103 @@
+/*
+ * Páginas legales (`/privacidad`). Fuera del marco de la app: un documento de lectura,
+ * con los tokens del diseño nuevo. Cada token cae al del diseño de siempre si el
+ * interruptor está apagado (sin `data-ui="v2"` no existen `--bg`, `--ink`…).
+ */
+@layer components {
+  .y-legal {
+    min-height: 100dvh;
+    background: var(--bg, var(--color-bg-canvas));
+    color: var(--ink, var(--color-ink));
+    padding: var(--s5, 40px) var(--s3, 16px) var(--s6, 64px);
+  }
+
+  .y-legal-doc {
+    display: grid;
+    gap: var(--s5, 40px);
+    max-width: 68ch;
+    margin-inline: auto;
+    font-size: var(--fs-body, 1rem);
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  .y-legal-head,
+  .y-legal-section {
+    display: grid;
+    gap: var(--s3, 16px);
+  }
+
+  .y-legal-brand {
+    justify-self: start;
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-weight: 600;
+    color: var(--ink-soft, var(--color-ink-soft));
+    text-decoration: none;
+  }
+
+  .y-legal-title {
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--fs-title, 2rem);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    color: var(--ink-deep, var(--color-ink));
+    text-wrap: balance;
+  }
+
+  .y-legal-h2 {
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--fs-sub, 1.25rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--ink-deep, var(--color-ink));
+    text-wrap: balance;
+  }
+
+  .y-legal-meta,
+  .y-legal-note {
+    font-size: var(--fs-small, 0.875rem);
+    color: var(--ink-soft, var(--color-ink-soft));
+  }
+
+  .y-legal ul {
+    display: grid;
+    gap: var(--s2, 8px);
+    padding-inline-start: 1.25em;
+    list-style: disc;
+  }
+
+  .y-legal li::marker {
+    color: var(--ink-muted, var(--color-ink-soft));
+  }
+
+  .y-legal strong {
+    font-weight: 600;
+    color: var(--ink-deep, var(--color-ink));
+  }
+
+  .y-legal-doc a:not(.y-legal-brand) {
+    color: var(--accent-text, var(--color-accent-text));
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  .y-legal a:focus-visible {
+    outline: 2px solid var(--accent-text, var(--color-accent-text));
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  .y-legal code {
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 56.25rem) {
+    .y-legal {
+      padding-block: var(--s6, 64px);
+    }
+  }
+}
