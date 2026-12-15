@@ -64,15 +64,31 @@ from app.llm.context import completion_reserve_tokens
 # respaldo, el peor caso del principal (todos sus intentos con timeout, mas el backoff
 # entre ellos) mas un request al respaldo tiene que entrar en el presupuesto total del
 # ``ResilientClient``: 3 x 20 s + 2,5 s + 20 s = 82,5 s < 90 s
-# (``check_resilience_budget``). El timeout cubre la generacion entera: el chat usa
-# ``complete``, que espera la respuesta completa. Es el default de cada entrada de
-# ``LLM_PROVIDERS``; una entrada puede fijar el suyo (``timeout_s``, ADR-031 D9) y el
-# chequeo se hace con el de cada una.
+# (``check_resilience_budget``). El timeout es el de cada operacion de ``httpx``: en
+# un ``complete`` (el clasificador, la consolidacion) cubre la respuesta entera, porque
+# el proveedor no manda nada hasta terminarla; en un ``stream`` (el chat) cubre la espera
+# hasta el primer byte y entre dos chunks, no la generacion entera. Es el default de
+# cada entrada de ``LLM_PROVIDERS``; una entrada puede fijar el suyo (``timeout_s``,
+# ADR-031 D9) y el chequeo se hace con el de cada una.
 PROVIDER_REQUEST_TIMEOUT_S = 20.0
 PROVIDER_MAX_ATTEMPTS = 3
 PROVIDER_BASE_BACKOFF_S = 0.5
 PROVIDER_MAX_BACKOFF_S = 8.0
 PROVIDER_TOTAL_BUDGET_S = 90.0
+
+# Cuanto vive una conexion ociosa en el pool de ``httpx`` (el default es 5 s). Con poco
+# trafico, entre un turno y el siguiente pasan mas de 5 s y cada pedido volvia a abrir
+# TCP + TLS contra el proveedor. Si el proveedor la cierra antes, ``httpcore`` la
+# descarta al verla cerrada; un corte justo al reusarla es un ``LlmUnavailableError``
+# (en el chat lo reintenta el ``ResilientClient``). El embedding y la voz no reintentan:
+# el turno sigue sin memoria (``embed_status`` en la traza) o la voz da error. Los otros
+# dos limites son los default de httpx.
+PROVIDER_KEEPALIVE_EXPIRY_S = 120.0
+_PROVIDER_HTTP_LIMITS = httpx.Limits(
+    max_connections=100,
+    max_keepalive_connections=20,
+    keepalive_expiry=PROVIDER_KEEPALIVE_EXPIRY_S,
+)
 
 # ``reasoning_effort`` que se pide cuando el rol piensa (``thinking=True``) a un
 # proveedor con ``supports_reasoning_effort``. Para ``thinking=False`` no se manda nada:
@@ -147,6 +163,11 @@ def _check_max_tokens_floors(providers: list[LlmProvider]) -> None:
                 )
 
 
+def _provider_http_client() -> httpx.AsyncClient:
+    """El ``httpx.AsyncClient`` de un proveedor de IA, con el keepalive largo."""
+    return httpx.AsyncClient(limits=_PROVIDER_HTTP_LIMITS)
+
+
 def _quiet_httpx_request_logs() -> None:
     """Deja el logger de httpx en WARNING: en INFO loguea cada request con la URL.
 
@@ -177,7 +198,7 @@ def _build_provider_client(
             api_key=settings.llm_api_keys[provider.name],
             model_map=provider.models,
             thinking=provider.thinking,
-            http_client=httpx.AsyncClient(),
+            http_client=_provider_http_client(),
             default_timeout_s=_provider_timeout_s(provider),
         )
     return OpenAICompatClient(
@@ -185,7 +206,7 @@ def _build_provider_client(
         base_url=provider.base_url,
         api_key=settings.llm_api_keys[provider.name],
         model_map=provider.models,
-        http_client=httpx.AsyncClient(),
+        http_client=_provider_http_client(),
         reasoning_effort_on=_REASONING_EFFORT_ON if provider.supports_reasoning_effort else None,
         reasoning_effort_off=None,
         stream_usage=provider.stream_usage,
@@ -258,7 +279,7 @@ def build_embedder(settings: Settings) -> EmbeddingClient:
     return ApiEmbeddingClient(
         base_url=settings.embedding_base_url,
         api_key=settings.embedding_api_key,
-        http_client=httpx.AsyncClient(),
+        http_client=_provider_http_client(),
         model=settings.embedding_model,
         batch_size=settings.embedding_batch_size,
         default_timeout_s=settings.embedding_timeout_s,
@@ -325,7 +346,7 @@ def build_voice_clients(settings: Settings) -> VoiceClients:
     abre red al construirse).
     """
     real = {settings.voice_stt_backend, settings.voice_tts_backend} & {"openai", "elevenlabs"}
-    http = httpx.AsyncClient() if real else None
+    http = _provider_http_client() if real else None
     if http is not None:
         _quiet_httpx_request_logs()
     return VoiceClients(
