@@ -237,7 +237,10 @@ que el compose nombra con `${VAR}`.
   - `LLM_API_KEY_PRINCIPAL` y `LLM_API_KEY_RESPALDO`.
   - `EMBEDDING_BASE_URL` y `EMBEDDING_API_KEY`.
   - `CORS_ORIGINS`, con el origen de la web.
-  - Las de voz, si se prende.
+  - Las de voz, si se prende: con ElevenLabs, `VOICE_STT_BACKEND` y
+    `VOICE_TTS_BACKEND` en `elevenlabs`, `VOICE_ELEVENLABS_API_KEY` y
+    `VOICE_ELEVENLABS_VOICE_ID`. Los modelos tienen default en el compose (`scribe_v2`
+    y `eleven_flash_v2_5`); las otras `VOICE_*` no llegan al contenedor.
   - `GOOGLE_CLIENT_ID`, para el ingreso con Google. Vacía, la ruta responde 404.
   - `GOOGLE_CLIENT_SECRET`, el secreto del mismo cliente OAuth, para conectar Google
     Calendar (ADR-041). Vacía, la app no ofrece la conexión.

@@ -69,6 +69,10 @@ services:
       VOICE_OPENAI_API_KEY: ${VOICE_OPENAI_API_KEY:-}
       VOICE_ELEVENLABS_API_KEY: ${VOICE_ELEVENLABS_API_KEY:-}
       VOICE_ELEVENLABS_VOICE_ID: ${VOICE_ELEVENLABS_VOICE_ID:-}
+      # Modelos de ElevenLabs, con default: vacíos pisarían el del código.
+      # El TTS va con flash: empieza a hablar antes que multilingual_v2 y cuesta menos.
+      VOICE_ELEVENLABS_STT_MODEL: ${VOICE_ELEVENLABS_STT_MODEL:-scribe_v2}
+      VOICE_ELEVENLABS_TTS_MODEL: ${VOICE_ELEVENLABS_TTS_MODEL:-eleven_flash_v2_5}
       # Ingreso con Google (ADR-032): vacío apaga la ruta (/v1/auth/google da 404).
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       # Google Calendar de solo lectura (ADR-041): sin el secreto, la conexión no se
