@@ -59,8 +59,8 @@ type Props = {
   /** Hay una toma de voz en curso: reintentar ahora la haría perder. */
   retryDisabled?: boolean;
   /**
-   * Es la última respuesta de Ynara (su pie se ve siempre) o la última
-   * pregunta (en táctil, sus acciones se ven siempre).
+   * Es la última respuesta de Ynara (su pie se ve siempre). Las acciones de una
+   * pregunta, aun la última, aparecen al pasar, al enfocar o al tocarla.
    */
   latest?: boolean;
   /** Repetir esta respuesta (solo la última, cerrada entera), tal cual o con una variante. */
@@ -168,7 +168,7 @@ export function MessageBubble({
   ) {
     return (
       <div className="flex flex-col items-end gap-1">
-        <QuestionBubble message={{ ...message, status: "done" }} latest={latest} />
+        <QuestionBubble message={{ ...message, status: "done" }} />
         <div className="flex min-w-0 items-center gap-1">
           <p className="min-w-0 text-body-sm text-[var(--color-ink-soft)]">
             {chatErrorCopy(message.errorCode)}
@@ -200,7 +200,7 @@ export function MessageBubble({
   if (message.status === "error" && message.role === "user") {
     return (
       <div className="flex flex-col gap-1">
-        <QuestionBubble message={{ ...message, status: "done" }} latest={latest} />
+        <QuestionBubble message={{ ...message, status: "done" }} />
         {failure ? (
           <TurnFailure
             errorCode={failure.errorCode}
@@ -238,7 +238,6 @@ export function MessageBubble({
         message={message}
         onEdit={onEdit}
         editBlockedReason={blockedReason}
-        latest={latest}
         editNonce={editNonce}
       />
     );
