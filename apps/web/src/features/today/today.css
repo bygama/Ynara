@@ -96,6 +96,16 @@
   .y-hoy-quiet {
     color: var(--ink-soft);
   }
+  /* Celular: «Bloquear de 10:30 a 11:30» y «Ahora no» no entraban juntos y «Ahora no»
+     bajaba un renglón entero de 44 px, suelto entre la sugerencia y lo que sigue en el
+     hilo. Con la letra chica de la escala entran en el mismo renglón; con el texto
+     agrandado, todavía bajan (y siguen alineados a la izquierda). */
+  @media (max-width: 56.24rem) {
+    .y-hoy-acts .y-link-btn {
+      font-size: var(--fs-small);
+    }
+  }
+
   /* ───────── Pendientes cargando: el esqueleto con el alto de las filas ───────── */
   .y-hoy-skel ul {
     margin: 0;
