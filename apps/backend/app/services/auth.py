@@ -25,6 +25,7 @@ señales sin payload sensible.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
@@ -114,9 +115,12 @@ async def register_user(
     Raises:
         EmailAlreadyRegisteredError: si el email ya estaba registrado.
     """
+    if password_hash is None:
+        # bcrypt es caro y bloquea: fuera del event loop, como en ``_invites.py``.
+        password_hash = await asyncio.to_thread(hash_password, password)
     user = User(
         email=_normalize_email(email),
-        password_hash=password_hash if password_hash is not None else hash_password(password),
+        password_hash=password_hash,
         display_name=display_name,
         is_ephemeral=False,
     )
@@ -162,11 +166,12 @@ async def authenticate_user(
     if user is None or user.password_hash is None:
         # Correr y DESCARTAR: equipara el tiempo con el camino "usuario válido"
         # (bcrypt domina el costo); sin esto, el email inexistente respondería
-        # más rápido y filtraría qué emails están registrados.
-        verify_password(password, _DUMMY_HASH)
+        # más rápido y filtraría qué emails están registrados. Fuera del event loop,
+        # igual que el camino válido: bcrypt ocupa el hilo un buen rato.
+        await asyncio.to_thread(verify_password, password, _DUMMY_HASH)
         return None
 
-    if not verify_password(password, user.password_hash):
+    if not await asyncio.to_thread(verify_password, password, user.password_hash):
         return None
 
     return user

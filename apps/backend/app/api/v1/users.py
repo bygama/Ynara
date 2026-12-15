@@ -23,6 +23,7 @@ con un ID token nuevo de Google, pedido con el ``nonce`` del desafío (ADR-032 D
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import secrets
@@ -266,7 +267,7 @@ async def delete_me(
 
     - Confirmación (``AccountDeleteRequest``, exactamente uno de los dos; ADR-032 D6):
       - ``password``: la contraseña ACTUAL, verificada con bcrypt igual que el login
-        (``verify_password``, sync como en ``authenticate_user``). Si no coincide →
+        (``verify_password``, fuera del event loop como en ``authenticate_user``). Si no coincide →
         **403** con un ``detail`` neutro y NO se borra nada. Una cuenta sin
         ``password_hash`` también da 403. No es 401 a propósito: el front trata el 401
         como sesión vencida.
@@ -318,7 +319,9 @@ async def delete_me(
     if user is None:
         raise _unauthorized()
     if body.password is not None:
-        if user.password_hash is None or not verify_password(body.password, user.password_hash):
+        if user.password_hash is None or not await asyncio.to_thread(
+            verify_password, body.password, user.password_hash
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail=_DELETE_FORBIDDEN_DETAIL
             )
