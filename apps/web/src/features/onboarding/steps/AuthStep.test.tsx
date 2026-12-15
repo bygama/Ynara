@@ -213,17 +213,28 @@ describe("AuthStep — signup abierto, sin código de invitación", () => {
     expect(code).toHaveFocus();
   });
 
-  it("manda el código de invitación cuando se escribe", async () => {
+  it("el alta no ofrece el código de invitación de entrada", () => {
+    renderStep();
+    expect(screen.queryByRole("button", { name: /código de invitación/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Código de invitación")).not.toBeInTheDocument();
+  });
+
+  it("si el backend lo pide, manda el código que se escribe en el campo", async () => {
+    signUp.mockRejectedValueOnce(
+      new ApiError(403, {
+        detail: { code: "invite_required", message: "El registro pide un código." },
+      }),
+    );
     signUp.mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
     renderStep();
 
-    await user.click(screen.getByRole("button", { name: "Tengo un código de invitación" }));
-    await user.type(screen.getByLabelText("Código de invitación"), "  YNARA-BETA ");
     await fillAndSubmit(user);
+    await user.type(await screen.findByLabelText("Código de invitación"), "  YNARA-BETA ");
+    await user.click(screen.getByRole("button", { name: "Crear cuenta" }));
 
-    await waitFor(() => expect(signUp).toHaveBeenCalledTimes(1));
-    expect(signUp.mock.calls[0]?.[0]).toEqual({
+    await waitFor(() => expect(signUp).toHaveBeenCalledTimes(2));
+    expect(signUp.mock.calls[1]?.[0]).toEqual({
       email: "nueva@example.com",
       password: "supersecreta1",
       inviteCode: "YNARA-BETA",
