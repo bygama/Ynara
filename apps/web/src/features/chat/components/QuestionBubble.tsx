@@ -8,7 +8,7 @@ import { splitQuote, withQuote } from "../quote";
 import type { ChatUiMessage } from "../store";
 import { COPY_LABEL, useCopy } from "../useCopy";
 import { useLongPress } from "../useLongPress";
-import { QUIET_UNTIL_TURN, SHOWN_ON_TOUCH, TEXT_ACTION, TEXT_ACTION_COMPACT } from "./textAction";
+import { QUIET_UNTIL_TURN, TEXT_ACTION, TEXT_ACTION_COMPACT } from "./textAction";
 
 type Props = {
   message: ChatUiMessage;
@@ -23,8 +23,6 @@ type Props = {
    * o nada si se puede. Se dice en el botón, que sigue alcanzable con el Tab.
    */
   editBlockedReason?: string | undefined;
-  /** Es la última pregunta: en pantallas táctiles sus acciones se ven siempre. */
-  latest?: boolean;
   /**
    * Cambia cuando se pide editarla desde el teclado (↑ en el campo vacío): abre
    * la edición como «Editar», y cancelarla devuelve el foco al campo.
@@ -77,9 +75,9 @@ const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
  *
  * Debajo, sus acciones: «Copiar» (lo que muestra la burbuja, sin la cita) y
  * «Editar». No se dibujan ni se tocan en reposo: aparecen al pasar o al
- * enfocar la pregunta y, en pantallas táctiles, con un toque largo
- * (`useLongPress`); la de la última pregunta, en táctil, se ve siempre. La
- * fila no ocupa lugar propio: va fuera del flujo, en una franja de 24 px
+ * enfocar la pregunta y, en pantallas táctiles, al tocarla (un toque corto o
+ * uno largo, `useLongPress`). Siguen en el orden del Tab y para el lector de
+ * pantalla (`opacity`, nunca `display: none`). La fila no ocupa lugar propio: va fuera del flujo, en una franja de 24 px
  * debajo de la burbuja, así nada salta al aparecer y la respuesta queda a
  * 40 px (24 + el aire del hilo).
  *
@@ -90,18 +88,12 @@ const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
  * la pregunta nueva y Escape (o «Cancelar») la deja como estaba, con el foco
  * de vuelta en «Editar» (o en el campo de escritura, si se abrió con ↑).
  */
-export function QuestionBubble({
-  message,
-  onEdit,
-  editBlockedReason,
-  latest = false,
-  editNonce,
-}: Props) {
+export function QuestionBubble({ message, onEdit, editBlockedReason, editNonce }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
-  const { held, quiet, props } = useLongPress(box);
+  const { held, quiet, props } = useLongPress(box, { revealOnTap: true });
   // El ancho de la burbuja al abrir el campo: el campo nace donde estaba ella.
   const [fieldWidth, setFieldWidth] = useState(0);
   const { quote, body } = splitQuote(message.text);
@@ -220,7 +212,6 @@ export function QuestionBubble({
               "absolute right-0 bottom-0 -mr-2 flex h-6 items-center",
               QUIET_UNTIL_TURN,
               "group-data-[held=true]/turn:pointer-events-auto group-data-[held=true]/turn:opacity-100",
-              latest && SHOWN_ON_TOUCH,
             )}
           >
             <button

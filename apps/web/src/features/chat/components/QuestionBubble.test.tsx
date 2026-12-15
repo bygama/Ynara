@@ -140,6 +140,59 @@ describe("QuestionBubble", () => {
     expect(menu.defaultPrevented).toBe(true);
   });
 
+  it("un toque corto en la pregunta muestra sus acciones; un dedo que scrollea, no", () => {
+    const { container } = render(<QuestionBubble message={question("hola")} onEdit={vi.fn()} />);
+    const box = container.firstElementChild as HTMLElement;
+    const touch = (type: string, x = 0, y = 0) =>
+      act(() => {
+        box.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, pointerType: "touch", clientX: x, clientY: y }),
+        );
+      });
+
+    const click = () =>
+      act(() => {
+        box.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+    // Scrollear: el dedo se corre más de 10 px antes de levantarse.
+    touch("pointerdown");
+    touch("pointermove", 0, 40);
+    touch("pointerup", 0, 40);
+    click();
+    expect(box).not.toHaveAttribute("data-held");
+
+    // Tocar: baja y sube en el lugar. Las acciones aparecen recién con el clic de ese
+    // toque, no al levantar el dedo: así ese mismo clic no puede caer en «Editar».
+    touch("pointerdown");
+    touch("pointerup");
+    expect(box).not.toHaveAttribute("data-held");
+    click();
+    expect(box).toHaveAttribute("data-held", "true");
+  });
+
+  it("un clic de mouse no las deja fijas: con mouse aparecen al pasar", () => {
+    const { container } = render(<QuestionBubble message={question("hola")} onEdit={vi.fn()} />);
+    const box = container.firstElementChild as HTMLElement;
+    act(() => {
+      for (const type of ["pointerdown", "pointerup"]) {
+        box.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" }));
+      }
+      box.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(box).not.toHaveAttribute("data-held");
+  });
+
+  it("en reposo, sus acciones no se dibujan pero siguen alcanzables con el Tab", async () => {
+    const user = userEvent.setup();
+    render(<QuestionBubble message={question("hola")} onEdit={vi.fn()} />);
+    const copy = screen.getByRole("button", { name: "Copiar la pregunta" });
+    const row = copy.parentElement as HTMLElement;
+    expect(row).toHaveClass("opacity-0");
+    await user.tab();
+    expect(copy).toHaveFocus();
+  });
+
   it("un toque largo muestra las acciones en pantallas táctiles", () => {
     vi.useFakeTimers();
     const { container } = render(<QuestionBubble message={question("hola")} onEdit={vi.fn()} />);

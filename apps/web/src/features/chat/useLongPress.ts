@@ -19,7 +19,8 @@ const STAY_MS = 4000;
 /**
  * Un toque largo en pantallas táctiles. Las acciones de la pregunta aparecen
  * al pasar o al enfocar; un dedo no tiene ninguna de las dos, así que sostener
- * 450 ms las muestra por 4 s, o hasta tocar fuera de `box`. Tocar adentro (una
+ * 450 ms (o, con `revealOnTap`, un toque corto) las muestra por 4 s, o hasta
+ * tocar fuera de `box`. Tocar adentro (una
  * de las acciones) vuelve a contar los 4 s. Un mouse o un lápiz nunca lo
  * disparan; un dedo que se corre o se levanta antes, tampoco.
  *
@@ -30,11 +31,24 @@ const STAY_MS = 4000;
  * sigue seleccionando como siempre. `props` van en el elemento que recibe el
  * toque.
  */
-export function useLongPress(box: RefObject<HTMLElement | null>) {
+export function useLongPress(
+  box: RefObject<HTMLElement | null>,
+  {
+    revealOnTap = false,
+  }: {
+    /**
+     * Un toque corto también muestra (las acciones de la pregunta): sin esto, solo el
+     * toque largo. Un dedo que se corre (scrollear) nunca muestra nada.
+     */
+    revealOnTap?: boolean;
+  } = {},
+) {
   const [held, setHeld] = useState(false);
   const [pressing, setPressing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
+  // El último toque fue corto y en el lugar: el `click` que lo sigue muestra.
+  const tapped = useRef(false);
 
   const release = () => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -71,6 +85,7 @@ export function useLongPress(box: RefObject<HTMLElement | null>) {
 
   const props = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      tapped.current = false;
       if (event.pointerType !== "touch") return;
       release();
       setPressing(true);
@@ -85,7 +100,19 @@ export function useLongPress(box: RefObject<HTMLElement | null>) {
       if (from === null) return;
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > DRIFT_PX) release();
     },
-    onPointerUp: release,
+    onPointerUp: (event: PointerEvent<HTMLElement>) => {
+      // Un toque que se levanta antes de ser largo, sin haberse corrido: el timer sigue
+      // armado (correrse lo desarma). No se muestra acá sino en el `click` que sigue: si
+      // las acciones ya escucharan toques al calcularse ese clic, el mismo toque que las
+      // muestra podría caer en «Editar».
+      tapped.current = revealOnTap && event.pointerType === "touch" && timer.current !== null;
+      release();
+    },
+    onClick: () => {
+      if (!tapped.current) return;
+      tapped.current = false;
+      setHeld(true);
+    },
     onPointerCancel: release,
     // El menú contextual de un toque largo (Android) tampoco sale.
     onContextMenu: (event: MouseEvent<HTMLElement>) => {

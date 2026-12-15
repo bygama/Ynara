@@ -181,11 +181,9 @@ export function MessageList({
 
   // La última respuesta de Ynara: su pie se ve siempre; el de las viejas, callado.
   const latestAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
-  // La última pregunta: en táctil, sus acciones se ven sin toque largo.
   // Separadores de día: donde cambia el día entre dos mensajes.
   const today = useLocalDay();
   const breaks = dayBreaks(messages, today);
-  const latestUserId = messages.findLast((m) => m.role === "user")?.id;
   // Las respuestas en «Automático» donde el modo cambió respecto de la
   // anterior: ahí el modo se ve siempre; en las demás, espera como «Copiar».
   const modeChanged = new Set<string>();
@@ -384,7 +382,7 @@ export function MessageList({
                   failure={failedQuestion}
                   onRetry={retryId === undefined ? undefined : () => onRetry(retryId)}
                   retryDisabled={sendDisabled}
-                  latest={message.id === latestAssistantId || message.id === latestUserId}
+                  latest={message.id === latestAssistantId}
                   onRegenerate={tailRepeats && message.id === tail.id ? onRegenerate : undefined}
                   onContinue={
                     (tailCut || tailStopped) && message.id === tail.id ? onContinue : undefined
