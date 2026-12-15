@@ -2,6 +2,7 @@
 
 import type { Dedication } from "@ynara/core/features/onboarding";
 import { useState } from "react";
+import { SelectedCheck } from "@/components/ui/OptionCard";
 import { TextField } from "@/components/ui/TextField";
 import { cn } from "@/lib/cn";
 import { StepFooter } from "../components/StepFooter";
@@ -33,8 +34,8 @@ export function SobreVosStep() {
   const { next, back } = useOnboardingNav("sobre-vos");
   const draft = useOnboardingStore.getState();
   const setProfileContext = useOnboardingStore((s) => s.setProfileContext);
-
   const displayName = useOnboardingStore((s) => s.displayName);
+
   const [dedication, setDedication] = useState<Dedication | null>(draft.dedication);
   const [studyWhat, setStudyWhat] = useState(draft.studyWhat);
   const [workWhat, setWorkWhat] = useState(draft.workWhat);
@@ -80,13 +81,17 @@ export function SobreVosStep() {
                 type="button"
                 aria-pressed={selected}
                 onClick={() => setDedication(opt.value)}
+                // Elegida: el anillo y el relleno del color de selección, y el tilde (como
+                // las opciones de día y modos); no solo un borde un poco más oscuro. El
+                // círculo del tilde está siempre: elegir no cambia el ancho ni corre la fila.
                 className={cn(
-                  "text-body-sm rounded-[var(--radius-pill)] border px-4 py-2 text-[var(--color-ink)] transition-[border-color,background-color] duration-[var(--duration-base)] ease-[var(--ease-out-soft)]",
+                  "text-body-sm inline-flex items-center gap-2 rounded-[var(--radius-pill)] border py-2 pr-4 pl-2 text-[var(--color-ink)] transition-[border-color,background-color,box-shadow] duration-[var(--duration-base)] ease-[var(--ease-out-soft)]",
                   selected
-                    ? "border-[var(--color-border-strong)] bg-[var(--color-bg-soft)]"
+                    ? "border-transparent bg-[color-mix(in_srgb,var(--color-selected-ring)_8%,var(--color-bg))] text-[var(--color-ink-deep)] shadow-[inset_0_0_0_2px_var(--color-selected-ring)]"
                     : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]",
                 )}
               >
+                <SelectedCheck selected={selected} />
                 {opt.label}
               </button>
             );
