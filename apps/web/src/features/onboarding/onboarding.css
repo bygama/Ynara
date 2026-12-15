@@ -115,6 +115,33 @@
     }
   }
 
+  /* Escritorio: todos los pasos arrancan a la misma altura, debajo de la marca. El póster
+     del kit baja la tarjeta al pie si entra (`margin-top: auto`): el nombre quedaba abajo
+     y los pasos largos arriba, y el título saltaba de lugar entre uno y otro. En el
+     celular no: ahí las ondas van arriba y un paso corto queda abajo, lejos de ellas. El
+     cierre sigue al pie, como un póster. */
+  @media (min-width: 56.25rem) {
+    .y-poster-card.y-onb-card:not(.y-onb-outro) {
+      margin-top: 0;
+    }
+    /* El alta entra entera en 1280×800, con «Crear cuenta» a la vista: el titular de la
+       guía va en dos renglones y al tamaño del celular, y la tarjeta respira un poco
+       menos. */
+    .y-poster-card .y-title.y-onb-tagline {
+      max-width: none;
+      font-size: 2.5rem;
+    }
+    .y-onb-tagline em {
+      white-space: nowrap;
+    }
+    .y-poster-card.y-onb-card:has(> .y-onb-tagline) {
+      gap: var(--s3);
+    }
+    .y-poster.y-onb-poster {
+      gap: var(--s4);
+    }
+  }
+
   /* El cierre: el isotipo arriba y la frase grande. */
   .y-onb-outro {
     gap: var(--s3);
