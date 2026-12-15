@@ -8,6 +8,38 @@ import { gatedViolations } from "../axe-utils";
  * (la acción principal a la vista sin scrollear). El paso conectado, con la API de Google
  * simulada, está cubierto por Vitest (`CalendarStep.test.tsx`).
  */
+test.describe("alta en escritorio (1280×800)", () => {
+  // Sin movimiento: la tarjeta del paso entra subiendo 12 px y la medida no puede
+  // depender de en qué momento de esa entrada se toma.
+  test.use({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+
+  test("«Crear cuenta» se ve sin scrollear", async ({ page }) => {
+    await page.goto("/onboarding/auth");
+    const create = page.getByRole("button", { name: "Crear cuenta" });
+    await expect(create).toBeVisible();
+    const box = await create.boundingBox();
+    expect(box).not.toBeNull();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(800);
+  });
+
+  test("los pasos arrancan a la misma altura: el del nombre no baja al pie", async ({ page }) => {
+    await page.goto("/onboarding/auth");
+    await page.getByLabel("Email").fill("vos@ejemplo.com");
+    await page.getByLabel("Contraseña", { exact: true }).fill("supersecreta1");
+    await page.getByLabel("Repetir contraseña").fill("supersecreta1");
+    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    const nameTitle = page.getByRole("heading", { level: 1, name: "¿Cómo te llamo?" });
+    await expect(nameTitle).toBeVisible();
+    const nameTop = (await nameTitle.boundingBox())?.y ?? 0;
+    await page.getByLabel("Tu nombre").fill("Mateo");
+    await page.getByRole("button", { name: "Seguir" }).click();
+    const dayTitle = page.getByRole("heading", { level: 1, name: "¿Cómo viene tu día, Mateo?" });
+    await expect(dayTitle).toBeVisible();
+    const dayTop = (await dayTitle.boundingBox())?.y ?? 0;
+    expect(Math.abs(nameTop - dayTop)).toBeLessThanOrEqual(2);
+  });
+});
+
 test.describe("alta en el celular (375×812)", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
