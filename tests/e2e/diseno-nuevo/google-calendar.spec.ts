@@ -11,7 +11,7 @@ import { gatedViolations } from "../axe-utils";
 test.describe("alta en el celular (375×812)", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
-  test("«Crear cuenta» se ve sin scrollear, también con el campo de invitación abierto", async ({
+  test("«Crear cuenta» se ve sin scrollear, y el alta no ofrece un código de invitación", async ({
     page,
   }) => {
     await page.goto("/onboarding/auth");
@@ -21,10 +21,7 @@ test.describe("alta en el celular (375×812)", () => {
     expect(box).not.toBeNull();
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(812);
 
-    await page.getByRole("button", { name: "Tengo un código de invitación" }).click();
-    await expect(page.getByLabel("Código de invitación")).toBeVisible();
-    const open = await create.boundingBox();
-    expect((open?.y ?? 0) + (open?.height ?? 0)).toBeLessThanOrEqual(812);
+    await expect(page.getByText(/código de invitación/i)).toHaveCount(0);
   });
 
   test("un campo enfocado no queda detrás de la acción fija", async ({ page }) => {

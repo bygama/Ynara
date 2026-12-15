@@ -217,7 +217,8 @@ function SignupForm({
   const { next } = useOnboardingNav("auth");
   const queryClient = useQueryClient();
   const setAuth = useOnboardingStore((s) => s.setAuth);
-  // El campo del código se abre a pedido o cuando el backend lo exige (beta cerrada).
+  // El registro va sin código de invitación: el alta no lo ofrece. El campo solo se abre
+  // si el backend lo exige (`AUTH_INVITE_REQUIRED` prendido), para no dejar a nadie trabado.
   const [showInvite, setShowInvite] = useState(false);
 
   const form = useForm<SignupFormValues>({
@@ -355,19 +356,9 @@ function SignupForm({
       </form>
       <GoogleSignIn mode="signup" onLinked={onLinked} />
 
-      {/* Cambio signup ↔ login, alineado a la izquierda (mismo eje que el form). El código
-          de invitación va al final y chico: el campo se abre solo si el backend lo exige. */}
+      {/* Cambio signup ↔ login, alineado a la izquierda (mismo eje que el form). */}
       <div className="flex flex-col items-start gap-1 pt-2">
         <AuthModeSwitchLink mode="signup" onChange={onSwitch} />
-        {showInvite ? null : (
-          <Button
-            variant="subtle"
-            onClick={() => setShowInvite(true)}
-            className="text-body-sm text-[var(--color-ink-soft)]"
-          >
-            Tengo un código de invitación
-          </Button>
-        )}
       </div>
     </StepShell>
   );
