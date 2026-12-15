@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { siteConfig } from "@/config/site";
 import { DEFAULT_THEME } from "@/lib/defaultTheme";
+import { env } from "@/lib/env";
 import { FEATURES } from "@/lib/features";
 import { a11yInitScript, buildThemeInitScript, modeInitScript } from "./a11y-init";
 import { fontBody, fontDisplay } from "./fonts";
@@ -35,6 +36,14 @@ export const viewport: Viewport = {
 const prePaintScript =
   a11yInitScript + buildThemeInitScript(DEFAULT_THEME) + (FEATURES.newDesign ? modeInitScript : "");
 
+/**
+ * El origen de la API, para abrir la conexión (DNS, TCP y TLS) mientras baja el JS:
+ * la API vive en otro dominio y el primer fetch ya no paga el saludo. `anonymous`
+ * porque el cliente manda el token en un header, sin cookies: es la conexión que
+ * después usa `fetch`.
+ */
+const apiOrigin = new URL(env.NEXT_PUBLIC_API_URL).origin;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   const dark = DEFAULT_THEME === "dark";
   const fontClasses = `${fontDisplay.variable} ${fontBody.variable} text-size-md${dark ? " theme-dark" : ""}`;
@@ -55,6 +64,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={fontClasses}
     >
       <head>
+        <link rel="preconnect" href={apiOrigin} crossOrigin="anonymous" />
         {/*
           Scripts inline pre-paint para aplicar preferencias persistidas
           (a11y + tema) antes del primer render. Evitan FOUC entre el
