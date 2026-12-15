@@ -22,6 +22,7 @@ import pytest
 from httpx import ASGITransport
 
 from app import main
+from app.core.config import get_settings
 from app.main import app
 
 _HEALTH_URL = "http://test/v1/health"
@@ -95,3 +96,19 @@ async def test_csp_exempt_on_docs_paths() -> None:
 
     assert resp.status_code == 200
     assert "Content-Security-Policy" not in resp.headers
+
+
+async def test_cors_preflight_is_cached_for_two_hours() -> None:
+    """El navegador guarda el preflight 2 h: no paga un ``OPTIONS`` extra cada 10 min."""
+    async for client in _client():
+        resp = await client.options(
+            _HEALTH_URL,
+            headers={
+                "Origin": get_settings().cors_origins[0],
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.headers["Access-Control-Max-Age"] == "7200"
