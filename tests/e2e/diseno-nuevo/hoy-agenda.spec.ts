@@ -50,6 +50,22 @@ test.describe("Hoy — diseño nuevo", () => {
     await expect(next.locator("small")).toHaveCSS("font-size", "14px");
   });
 
+  // En el celular, «Ahora no» va en el renglón de «Bloquear de…» (antes bajaba un
+  // renglón entero y quedaba suelto entre la sugerencia y lo que sigue en el hilo).
+  test("a 375 px, «Ahora no» queda en el renglón de la acción de la sugerencia", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, "/hoy");
+    const later = page.getByRole("button", { name: "Ahora no" });
+    await expect(later).toBeVisible();
+    const action = page.locator(".y-hoy-acts > :first-child");
+    await expect(action).toHaveText(/^(Bloquear de .+|Hablarlo con Ynara)$/);
+    const a = await action.boundingBox();
+    const b = await later.boundingBox();
+    expect(Math.abs((a?.y ?? 0) - (b?.y ?? 100))).toBeLessThanOrEqual(1);
+  });
+
   // El botón de cerrar mide 40 px (44 en táctil) y el título 24: sin centrarlo, el
   // título queda arriba y la cruz unos 9 px más abajo, en todas las hojas.
   test("en la hoja, el título y «Cerrar» quedan a la misma altura", async ({ page }) => {
