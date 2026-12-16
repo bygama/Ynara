@@ -249,6 +249,17 @@ que el compose nombra con `${VAR}`.
     `MAIL_FROM` (solo la dirección, sin nombre). `MAIL_BACKEND` queda en `off`
     hasta que el worker con la task esté deployado; recién ahí se pasa a `smtp`.
     Con `off`, pedir el código responde 503.
+  - Las de los avisos por Web Push (ADR-042): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
+    (un secreto) y `VAPID_SUBJECT` (`mailto:` con un mail del equipo). Las tres juntas
+    o ninguna; vacías, la web dice que los avisos no están disponibles. El par se
+    genera una sola vez, en la máquina del dueño, desde `apps/backend`:
+
+    ```sh
+    uv run python -c "import base64; from cryptography.hazmat.primitives import serialization as s; from cryptography.hazmat.primitives.asymmetric import ec; k = ec.generate_private_key(ec.SECP256R1()); b = lambda x: base64.urlsafe_b64encode(x).rstrip(b'=').decode(); print('VAPID_PUBLIC_KEY=' + b(k.public_key().public_bytes(s.Encoding.X962, s.PublicFormat.UncompressedPoint))); print('VAPID_PRIVATE_KEY=' + b(k.private_numbers().private_value.to_bytes(32, 'big')))"
+    ```
+
+    Cambiar el par invalida todas las suscripciones: cada navegador tiene que volver a
+    prender los avisos en «Vos».
 
   El resto tiene default en el compose.
 
