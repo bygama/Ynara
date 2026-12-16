@@ -39,7 +39,7 @@ export const STEP_COPY: Record<OnboardingStep, { title: string; subtitle: string
     subtitle: "Elegí lo que aplique. Te voy a entender mejor.",
   },
   modos: {
-    title: "¿Para qué te puedo servir?",
+    title: "¿Con qué te puedo ayudar?",
     subtitle: "Empezás por lo que te interese. Después abrís más.",
   },
   "sobre-vos": {
