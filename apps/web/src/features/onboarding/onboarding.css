@@ -35,11 +35,34 @@
     gap: var(--s4);
     width: 100%;
   }
-  .y-onb-foot {
+  /* Debajo de la acción: la alternativa (Google), el aviso de privacidad y el cambio
+     entre crear cuenta e iniciar sesión, al pie del bloque. Un solo tamaño de letra. */
+  .y-onb-after {
+    display: grid;
+    gap: var(--s4);
     width: 100%;
+    font-size: var(--fs-small);
   }
-  .y-onb-foot > .y-onb-veil {
-    display: none;
+  /* Google: un «o» liviano y el botón del ancho de los campos. El botón de Google mide
+     como mucho 400 px: si la columna es más ancha (letra base de 17 o 18 px), va al
+     centro. */
+  .y-onb-google {
+    display: grid;
+    gap: var(--s4);
+  }
+  .y-onb-or {
+    text-align: center;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  .y-onb-google [data-testid="google-sign-in"] {
+    display: flex;
+    justify-content: center;
+  }
+  /* La región viva vacía no ocupa un renglón de la grilla (sigue montada para que el
+     lector anuncie «Entrando con Google…»). */
+  .y-onb-live:empty {
+    position: absolute;
   }
 
   /* El titular del póster de la guía: claro en Marfil, nocturno en Noche. Los
@@ -63,121 +86,185 @@
     justify-content: space-between;
     gap: var(--s2);
     width: 100%;
-    margin-top: var(--s2);
   }
+  /* La acción ocupa el renglón: sola (el alta, el ingreso) va de lado a lado, debajo de
+     los campos; con «Atrás», toma lo que este deja. Si no entran (un texto largo), la
+     acción baja y ocupa el renglón entero. `flex-basis` le gana al `sm:w-auto` de los
+     botones propios de cada paso. */
   .y-onb-actions > :last-child {
+    flex: 1 1 0%;
     margin-left: auto;
   }
 
-  /* Celular: la acción principal queda a mano. Si el paso es más largo que la pantalla
-     (el alta con el formulario y Google), el pie se pega abajo y el resto scrollea por
-     detrás; si entra entero, no cambia nada. Fondo del lienzo a medias para leer el texto
-     que pasa por debajo, y el espacio de seguridad del dispositivo. */
-  @media (max-width: 56.24rem) {
-    /* `overflow-x: hidden` del póster lo vuelve un contenedor de scroll y el pie pegado
-       se pegaría a él (que no scrollea). `clip` recorta igual sin serlo. */
-    .y-poster.y-onb-poster {
-      overflow-x: clip;
+  /* La acción principal queda a mano, en el celular y en la compu. Si el paso es más
+     largo que la pantalla (el alta con Google en el celular, «¿Cómo viene tu día?» en
+     1280×800), el pie se pega abajo y el resto scrollea por detrás; si entra entero, no
+     cambia nada. El velo del lienzo para leer lo que pasa por debajo, y el espacio de
+     seguridad del dispositivo. */
+  /* `overflow-x: hidden` del póster lo vuelve un contenedor de scroll y el pie pegado se
+     pegaría a él (que no scrollea). `clip` recorta igual sin serlo. */
+  .y-poster.y-onb-poster {
+    overflow-x: clip;
+  }
+  /* Pegado, queda a 16 px del borde (más el espacio de seguridad); sin relleno arriba ni
+     abajo, así cuando el paso entra entero la acción está a la distancia de siempre de
+     los campos y de la alternativa (la grilla de la tarjeta). `justify-self: stretch`:
+     la tarjeta alinea sus hijos al inicio y, con `width: auto`, el pie se encogía al
+     ancho de los botones. */
+  .y-onb-foot {
+    --onb-foot-gap: calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+    position: sticky;
+    bottom: var(--onb-foot-gap);
+    z-index: 2;
+    justify-self: stretch;
+    margin-inline: calc(var(--s4) * -1);
+    isolation: isolate;
+    padding-inline: var(--s4);
+    width: auto;
+  }
+  /* El velo del kit (`.y-fade-floor`): cubre el pie y el borde de abajo, y sube un poco
+     más, para que el último campo se desvanezca en vez de cortarse contra la acción. */
+  .y-onb-foot > .y-onb-veil {
+    --floor-h: calc(100% + var(--onb-foot-gap) + var(--s6));
+    --floor-bg: var(--bg);
+    bottom: calc(var(--onb-foot-gap) * -1);
+    z-index: -1;
+  }
+  /* En Noche el póster es Noche profunda: el velo, del mismo color. */
+  html.theme-dark .y-onb-foot > .y-onb-veil {
+    --floor-bg: var(--noche-profunda);
+  }
+  /* El velo solo aparece con el pie pegado: si el paso entra entero, no hay nada detrás
+     y el velo se veía como una caja sobre el fondo. Sin consultas de `scroll-state` (no
+     se puede saber si está pegado), el pie se pega solo en el celular y en los pasos
+     donde es lo último de la tarjeta (lo de antes); con algo debajo (el alta, el ingreso,
+     la recuperación) queda en su lugar y sin velo. */
+  @supports not (container-type: scroll-state) {
+    .y-onb-foot:has(+ .y-onb-after) {
+      position: static;
     }
-    /* `justify-self: stretch`: la tarjeta alinea sus hijos al inicio y, con `width: auto`,
-       el pie se encogía al ancho de los botones (el velo tapaba media pantalla y «Atrás»
-       quedaba arriba de la acción). */
+    .y-onb-foot:has(+ .y-onb-after) > .y-onb-veil {
+      display: none;
+    }
+    @media (min-width: 56.25rem) {
+      .y-onb-foot {
+        position: static;
+      }
+      .y-onb-foot > .y-onb-veil {
+        display: none;
+      }
+    }
+  }
+  @supports (container-type: scroll-state) {
     .y-onb-foot {
-      position: sticky;
-      bottom: 0;
-      z-index: 2;
-      justify-self: stretch;
-      margin-inline: calc(var(--s4) * -1);
-      isolation: isolate;
-      padding: var(--s4) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom, 0px));
-      width: auto;
+      container-type: scroll-state;
     }
-    /* El velo del kit (`.y-fade-floor`): cubre el pie y sube un poco más, para que el
-       último campo se desvanezca en vez de cortarse contra la acción. */
     .y-onb-foot > .y-onb-veil {
-      --floor-h: calc(100% + var(--s6));
-      --floor-bg: var(--bg);
-      display: block;
-      z-index: -1;
+      opacity: 0;
+      transition: opacity var(--d-fade) var(--ease-out);
     }
-    .y-onb-actions {
-      margin-top: 0;
+    @container scroll-state(stuck: bottom) {
+      .y-onb-foot > .y-onb-veil {
+        opacity: 1;
+      }
     }
-    /* La acción toma el ancho que deja «Atrás» y quedan en el mismo renglón, también en
-       los pasos que traen su propio botón de ancho completo. Si no entran (un texto
-       largo), la acción baja y ocupa el renglón entero. */
-    .y-onb-actions > :last-child {
-      flex: 1 1 0%;
-    }
-    /* Un campo enfocado no queda detrás del pie. */
-    html:has(.y-onb-poster) {
-      scroll-padding-bottom: 112px;
+  }
+  /* Un campo enfocado no queda detrás del pie. */
+  html:has(.y-onb-poster) {
+    scroll-padding-bottom: 112px;
+  }
+  @media (min-width: 56.25rem) {
+    /* Pegado, el velo va de borde a borde de la pantalla, como el del marco: del ancho
+       de la columna se veía como una caja sobre el degradado de Noche. */
+    .y-onb-foot > .y-onb-veil {
+      left: calc(var(--s4) - var(--onb-x));
+      right: calc(var(--onb-x) + var(--onb-col) + var(--s4) - 100vw);
     }
   }
 
-  /* Escritorio: todos los pasos arrancan a la misma altura, debajo de la marca. El póster
-     del kit baja la tarjeta al pie si entra (`margin-top: auto`): el nombre quedaba abajo
-     y los pasos largos arriba, y el título saltaba de lugar entre uno y otro. En el
-     celular no: ahí las ondas van arriba y un paso corto queda abajo, lejos de ellas. El
-     cierre sigue al pie, como un póster. */
+  /* Escritorio: una columna medida, centrada en la mitad izquierda; el territorio ocupa
+     la otra mitad y se desvanece antes de llegar a la columna. La columna mide lo que el
+     botón de Google (400 px como mucho, lo dibuja Google): así el botón, los campos y la
+     acción tienen el mismo ancho también con la letra base de 17 o 18 px. Con la letra
+     chica (15 px) mide 375 y el botón de Google se achica con ella. */
   @media (min-width: 56.25rem) {
+    .y-poster.y-onb-poster {
+      --onb-col: min(25rem, 400px);
+      --onb-x: max(var(--s5), calc((50vw - var(--onb-col)) / 2));
+      padding-inline: var(--onb-x) var(--s5);
+      padding-block: var(--s5);
+      gap: 0;
+    }
+    .y-onb-main {
+      flex: none;
+      margin-top: var(--s4);
+    }
+    .y-onb-top,
+    .y-onb-main {
+      width: min(var(--onb-col), 100%);
+    }
+    /* `minmax(0, 1fr)`: la columna manda; nada (un titular sin cortes) la ensancha. */
+    .y-poster-card.y-onb-card {
+      width: 100%;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    /* El póster del kit baja la tarjeta al pie (`margin-top: auto`); acá los pasos van
+       todos a la misma altura. El cierre sí va al pie, como un póster: la columna crece y
+       los separadores no hacen falta. */
     .y-poster-card.y-onb-card:not(.y-onb-outro) {
       margin-top: 0;
       flex: none;
     }
-    /* La tarjeta crece con la pantalla, entre 30 y 37,5 rem: en rem y no en px porque
-       la letra también crece y así el renglón conserva sus caracteres. Con la letra
-       base mide 480 px hasta 1600 de ancho y 600 como mucho; desde 1600 (17 px), de
-       510 a 637 px; desde 2200 (18 px), de 660 a 675 px como mucho. */
-    .y-poster-card.y-onb-card {
-      width: min(clamp(30rem, 30vw, 37.5rem), 100%);
+    .y-poster.y-onb-poster:has(.y-onb-outro) .y-onb-main {
+      flex: 1;
     }
-    /* En una pantalla alta el formulario baja con ella (hasta 160 px) en vez de quedar
-       pegado arriba con media pantalla vacía debajo; en 800 px de alto sigue arriba. Dos
-       separadores se reparten el aire que sobra: el de arriba se lleva casi todo hasta
-       su tope, así los pasos cortos arrancan a la misma altura (el título no salta) y un
-       paso largo sube lo que haga falta para entrar sin scroll. */
-    .y-onb-main::before,
-    .y-onb-main::after {
+    .y-poster.y-onb-poster:has(.y-onb-outro)::before,
+    .y-poster.y-onb-poster:has(.y-onb-outro)::after {
+      display: none;
+    }
+    /* La marca, el paso y la tarjeta van juntos, centrados con el póster: dos separadores
+       se reparten el aire que sobra. El de arriba tiene tope, el que centra el alta entera
+       (con Google) en la pantalla; los pasos más cortos arrancan a esa misma altura (la
+       marca y el título no saltan) y los más largos se lo comen (nada se corta arriba, el
+       resto scrollea). */
+    .y-poster.y-onb-poster::before,
+    .y-poster.y-onb-poster::after {
       content: "";
       flex: 1 1 0;
       min-height: 0;
     }
-    .y-onb-main::before {
-      flex-grow: 9;
-      max-height: clamp(0px, calc((100dvh - 50rem) * 0.45), 10rem);
+    .y-poster.y-onb-poster::before {
+      max-height: max(0px, calc((100dvh - 56rem) / 2));
     }
-    /* En pantallas anchas el margen del póster crece con ellas: la tarjeta no queda
-       arrinconada contra el borde izquierdo. */
-    .y-poster.y-onb-poster {
-      padding-inline: clamp(var(--s4), 8vw, 15rem);
+    /* Las ondas, del lado opuesto a la columna: transparentes hasta su borde más un
+       respiro, plenas un cuarto de pantalla después. Ninguna pasa bajo el texto. */
+    .y-poster.y-onb-poster .y-waves.y-poster-waves {
+      background-size: min(2200px, 95vw) auto;
+      -webkit-mask: linear-gradient(
+        90deg,
+        transparent calc(var(--onb-x) + var(--onb-col) + var(--s5)),
+        #000 calc(var(--onb-x) + var(--onb-col) + 25vw)
+      );
+      mask: linear-gradient(
+        90deg,
+        transparent calc(var(--onb-x) + var(--onb-col) + var(--s5)),
+        #000 calc(var(--onb-x) + var(--onb-col) + 25vw)
+      );
     }
-    /* Las ondas van del lado opuesto a la tarjeta y se desvanecen hacia ella: acá no
-       hay opciones debajo, así que no hace falta apagarlas como en el celular. Y crecen
-       con la pantalla, para que el territorio no quede chico en un monitor grande. */
     .y-poster.y-onb-poster.has-opts .y-poster-waves {
       opacity: 0.7;
     }
-    .y-poster.y-onb-poster .y-waves.y-poster-waves {
-      background-size: min(2200px, 95vw) auto;
-    }
-    /* El alta entra entera en 1280×800, con «Crear cuenta» a la vista: el titular de la
-       guía va en dos renglones y al tamaño del celular, y la tarjeta respira un poco
-       menos. */
-    .y-poster-card .y-title.y-onb-tagline {
+    /* El titular de la guía y el título de cada paso, al tamaño de título: en la columna
+       medida, el del póster (hasta 4 rem) partía los títulos en tres renglones y empujaba
+       la acción fuera de la pantalla. */
+    .y-poster-card.y-onb-card .y-title {
       max-width: none;
-      font-size: 2.5rem;
+      font-size: min(var(--fs-title), 2.5rem);
     }
-    /* Siempre en dos renglones, como en el póster, aunque la tarjeta dé para uno. */
+    /* Siempre en dos renglones, como en el póster. */
     .y-onb-tagline em {
       display: block;
       white-space: nowrap;
-    }
-    .y-poster-card.y-onb-card:has(> .y-onb-tagline) {
-      gap: var(--s3);
-    }
-    .y-poster.y-onb-poster {
-      gap: var(--s4);
     }
   }
 

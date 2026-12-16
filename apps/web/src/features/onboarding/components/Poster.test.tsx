@@ -66,6 +66,26 @@ describe("bienvenida — diseño nuevo", () => {
     expect(textos).toEqual(["Bajada", "Nota del paso"]);
   });
 
+  it("lo de `after` va después del pie: la acción queda pegada a los campos", async () => {
+    const { StepShell } = await loadWithNewDesign();
+    render(
+      <StepShell
+        title="Creá tu cuenta"
+        footer={<button type="submit">Crear cuenta</button>}
+        after={<p>Alternativa</p>}
+      >
+        <input aria-label="Email" />
+      </StepShell>,
+    );
+    const field = screen.getByLabelText("Email");
+    const action = screen.getByRole("button", { name: "Crear cuenta" });
+    const after = screen.getByText("Alternativa");
+    expect(field.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(action.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(after.closest(".y-onb-after")).not.toBeNull();
+    expect(after.closest(".y-onb-foot")).toBeNull();
+  });
+
   it("el pie conserva las acciones, con la misma acción ancha que los otros pasos", async () => {
     const { StepFooter } = await loadWithNewDesign();
     const onBack = vi.fn();

@@ -75,6 +75,31 @@ test.describe("bienvenida — el póster", () => {
     expect(Math.abs(next.x + next.width - (card.x + card.width))).toBeLessThanOrEqual(1);
   });
 
+  // El alta: la columna medida y la acción principal de ancho completo, inmediatamente
+  // después de los campos y a la vista sin scroll (1440×900, la del pedido, y el celular).
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`en ${width} px, «Crear cuenta» va del ancho de los campos y a la vista`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto("/onboarding/auth");
+      const field = await page.getByLabel("Repetir contraseña").boundingBox();
+      const action = await page.getByRole("button", { name: "Crear cuenta" }).boundingBox();
+      const swap = await page.getByRole("button", { name: "Iniciar sesión" }).boundingBox();
+      if (!field || !action || !swap) throw new Error("no se pudo medir el alta");
+      expect(Math.abs(action.x - field.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(action.width - field.width)).toBeLessThanOrEqual(1);
+      // Debajo de los campos, a un paso de aire (24 px de la grilla), y entera en pantalla.
+      expect(action.y - (field.y + field.height)).toBeLessThanOrEqual(40);
+      expect(action.y + action.height).toBeLessThanOrEqual(height);
+      // El cambio a iniciar sesión, al pie: después de la acción.
+      expect(swap.y).toBeGreaterThan(action.y + action.height);
+    });
+  }
+
   // Los pasos que traen su propio botón usan el `Button` de siempre: adentro del pie
   // toma la forma de píldora de los botones del kit, así no cambia de un paso a otro.
   test("la acción del paso tiene la forma de los botones del kit", async ({ page }) => {

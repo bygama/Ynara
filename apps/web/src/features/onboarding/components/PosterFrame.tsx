@@ -25,8 +25,10 @@ type Props = {
 /**
  * La bienvenida del diseño nuevo (demo `main.js → onboarding`): el póster del
  * territorio. Las ondas detrás, del lado opuesto a la tarjeta; arriba la marca,
- * el paso y, en el primero, «Instalar»; la tarjeta del paso abajo a la izquierda
- * (la dibuja `StepShell`). Todos los pasos de siempre viven adentro tal cual.
+ * el paso y, en el primero, «Instalar». En el celular la tarjeta del paso va abajo;
+ * en la compu, la marca, el paso y la tarjeta forman una columna medida en la mitad
+ * izquierda (la tarjeta la dibuja `StepShell`). Todos los pasos de siempre viven
+ * adentro tal cual.
  */
 export function PosterFrame({ current, total, short, children }: Props) {
   const framed = useMediaQuery(BREAKPOINTS.framed);

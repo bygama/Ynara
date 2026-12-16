@@ -37,6 +37,7 @@ import { rememberGoogleLoginHint } from "@/features/integrations/useGoogleCalend
 // de core (base URL + token provider) antes de la primera llamada signUp/logIn.
 import { ApiError } from "@/lib/api";
 import { env } from "@/lib/env";
+import { FEATURES } from "@/lib/features";
 import { hasKnownAccount, markKnownAccount } from "@/lib/knownAccount";
 import { qk } from "@/lib/queryKeys";
 import { StepFooter } from "../components/StepFooter";
@@ -307,9 +308,23 @@ function SignupForm({
     <StepShell
       hero
       title={AUTH_STEP_COPY.signup.title}
-      subtitle={AUTH_STEP_COPY.signup.subtitle}
-      note={<PrivacyNote />}
+      // Diseño nuevo: antes del primer campo, solo el titular de la guía y el título (el
+      // titular ya presenta a Ynara); el aviso de privacidad baja con la alternativa,
+      // debajo de la acción. En el de siempre, la bajada y el aviso van en el encabezado.
+      subtitle={FEATURES.newDesign ? undefined : AUTH_STEP_COPY.signup.subtitle}
+      note={FEATURES.newDesign ? undefined : <PrivacyNote />}
       footer={<StepFooter customNext={customNext} />}
+      after={
+        <>
+          <GoogleSignIn mode="signup" onLinked={onLinked} />
+          {FEATURES.newDesign ? <PrivacyNote /> : null}
+          {/* Cambio signup ↔ login, alineado a la izquierda (mismo eje que el form). En el
+              diseño nuevo el aire lo pone la grilla de `.y-onb-after`. */}
+          <div className={FEATURES.newDesign ? undefined : "flex flex-col items-start gap-1 pt-2"}>
+            <AuthModeSwitchLink mode="signup" onChange={onSwitch} />
+          </div>
+        </>
+      }
     >
       <form
         id="signup-form"
@@ -355,12 +370,6 @@ function SignupForm({
           />
         ) : null}
       </form>
-      <GoogleSignIn mode="signup" onLinked={onLinked} />
-
-      {/* Cambio signup ↔ login, alineado a la izquierda (mismo eje que el form). */}
-      <div className="flex flex-col items-start gap-1 pt-2">
-        <AuthModeSwitchLink mode="signup" onChange={onSwitch} />
-      </div>
     </StepShell>
   );
 }
@@ -470,6 +479,14 @@ function LoginForm({
       hero
       title={AUTH_STEP_COPY.login.title}
       footer={<StepFooter customNext={customNext} />}
+      after={
+        <>
+          <GoogleSignIn mode="login" onLinked={onLinked} />
+          <div className={FEATURES.newDesign ? undefined : "pt-2"}>
+            <AuthModeSwitchLink mode="login" onChange={onSwitch} />
+          </div>
+        </>
+      }
     >
       {start?.notice ? (
         <DelayedStatus
@@ -509,12 +526,6 @@ function LoginForm({
         >
           ¿Te olvidaste la contraseña?
         </Button>
-      </div>
-
-      <GoogleSignIn mode="login" onLinked={onLinked} />
-
-      <div className="pt-2">
-        <AuthModeSwitchLink mode="login" onChange={onSwitch} />
       </div>
     </StepShell>
   );
@@ -607,8 +618,15 @@ function GoogleSignInSection({
   };
 
   return (
-    <div className="flex flex-col gap-3 pt-2">
-      <p className="text-body-sm text-[var(--color-ink-soft)]">O seguí con tu cuenta de Google:</p>
+    <div className={FEATURES.newDesign ? "y-onb-google" : "flex flex-col gap-3 pt-2"}>
+      {/* Diseño nuevo: un «o» liviano entre la acción principal y la alternativa. */}
+      {FEATURES.newDesign ? (
+        <p className="y-onb-or">o</p>
+      ) : (
+        <p className="text-body-sm text-[var(--color-ink-soft)]">
+          O seguí con tu cuenta de Google:
+        </p>
+      )}
       {/* Mientras hay un ingreso en curso el botón queda inerte: sin clics ni foco. */}
       <div inert={mutation.isPending} className={mutation.isPending ? "opacity-50" : undefined}>
         <GoogleSignInButton
@@ -618,7 +636,7 @@ function GoogleSignInSection({
         />
       </div>
       {/* Región viva montada desde el principio: los lectores anuncian el cambio de texto. */}
-      <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
+      <p role="status" className="y-onb-live text-body-sm text-[var(--color-ink-soft)]">
         {mutation.isPending ? "Entrando con Google…" : ""}
       </p>
       {mutation.isError ? (

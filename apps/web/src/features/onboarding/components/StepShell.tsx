@@ -16,6 +16,12 @@ type Props = {
   /** Slot opcional al pie (StepFooter). */
   footer?: ReactNode;
   /**
+   * Lo que va después de la acción principal: la alternativa (Google), el aviso de
+   * privacidad y el cambio entre crear cuenta e iniciar sesión. En el diseño nuevo va
+   * debajo del pie, así la acción queda pegada a los campos; en el de siempre, antes.
+   */
+  after?: ReactNode;
+  /**
    * Step "hero" (primera impresión): el title usa `text-display` (poster
    * editorial 42→56px) en vez de `text-title`. Reservado para el step `auth`
    * — DESIGN.md §4 / comentario de `.text-display` en globals.
@@ -45,6 +51,7 @@ export function StepShell({
   note,
   children,
   footer,
+  after,
   hero = false,
   subtitleId,
   className,
@@ -101,6 +108,7 @@ export function StepShell({
             {footer}
           </div>
         ) : null}
+        {after ? <div className="y-onb-after">{after}</div> : null}
       </div>
     );
   }
@@ -141,7 +149,10 @@ export function StepShell({
         ) : null}
         {note}
       </header>
-      <div className="flex flex-1 flex-col gap-6">{children}</div>
+      <div className="flex flex-1 flex-col gap-6">
+        {children}
+        {after}
+      </div>
       {footer ? <div className="pt-2">{footer}</div> : null}
     </div>
   );
