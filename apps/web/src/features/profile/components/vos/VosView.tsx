@@ -36,6 +36,7 @@ import { PaywallSheet } from "../PaywallSheet";
 import { TEXT_SIZE_OPTIONS } from "../tu-options";
 import { VosGroup, VosRow, VosSwitch } from "./parts";
 import { VosDataGroup } from "./VosDataGroup";
+import { VosPushGroup } from "./VosPushGroup";
 import "../../profile.css";
 
 const THEMES = [
@@ -71,8 +72,9 @@ const SPEED_COMMIT_MS = 500;
  * que tenía la pantalla de siempre (nombre, tema, letra, contraste, movimiento,
  * razonamiento, retención, exportar, borrar memoria y cuenta, instalar, cerrar
  * sesión) más lo que viaja con la cuenta: voz y su velocidad, manos libres, leer
- * las respuestas y pausar la memoria. El tema y la accesibilidad se aplican en el
- * acto (store local) y además se guardan en la cuenta.
+ * las respuestas, pausar la memoria y los avisos (con el interruptor del
+ * dispositivo). El tema y la accesibilidad se aplican en el acto (store local) y
+ * además se guardan en la cuenta.
  */
 // react-doctor-disable-next-line react-doctor/no-giant-component
 export function VosView() {
@@ -330,6 +332,8 @@ export function VosView() {
             )}
           />
         </VosGroup>
+
+        <VosPushGroup prefs={prefs} ready={accountReady} />
       </div>
 
       <div className="y-duo-side">

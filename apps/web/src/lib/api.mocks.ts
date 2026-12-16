@@ -17,6 +17,7 @@ import { voiceHandlers } from "@/features/chat/voiceMocks";
 import { integrationsHandlers } from "@/features/integrations/mocks";
 import { memoryHandlers, sampleMemoryRefs } from "@/features/memory/mocks";
 import { getCurrentUser, profileHandlers } from "@/features/profile/mocks";
+import { pushHandlers } from "@/features/push/mocks";
 import { todayHandlers } from "@/features/today/mocks";
 import { env } from "./env";
 import { AVAILABLE_MODES } from "./modes";
@@ -359,4 +360,7 @@ export const handlers = [
   // Agenda (eventos día/semana) — Fase F. PROVISIONAL: sin backend todavía.
   ...agendaHandlers,
   ...integrationsHandlers,
+
+  // Avisos por Web Push: config, suscripciones y prueba.
+  ...pushHandlers,
 ];

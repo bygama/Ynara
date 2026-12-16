@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { FrameShell } from "@/components/frame/FrameShell";
 import { FrameSkeleton } from "@/components/frame/FrameSkeleton";
+import { useRegisterPushWorker } from "@/features/push/usePush";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
@@ -47,6 +48,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const onboardingCompleted = useUserStore((s) => s.onboardingCompleted);
   const token = useUserStore((s) => s.token);
+  // El service worker de los avisos (nunca con mocks: ver `useRegisterPushWorker`).
+  useRegisterPushWorker(token !== null);
 
   // Esperar a que zustand REHIDRATE desde sessionStorage antes de evaluar el guard.
   // En un reload DURO el store arranca en initialState (`onboardingCompleted=false`)

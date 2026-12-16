@@ -4,6 +4,7 @@ import { useBackendSessionStore } from "@/features/chat/backendSessions";
 import { clearAllDrafts } from "@/features/chat/drafts";
 import { useChatStore } from "@/features/chat/store";
 import { useOnboardingStore } from "@/features/onboarding/store";
+import { pushDevice } from "@/features/push/usePush";
 import { useAvisosStore } from "@/features/today/avisosStore";
 import { useActiveModeStore } from "@/stores/mode";
 import { useShowReasoningStore } from "@/stores/showReasoning";
@@ -26,8 +27,8 @@ export type ClearWebSessionOptions = {
 /**
  * Limpieza centralizada de sesión en web.
  *
- * Revoca la sesión en el servidor (best-effort) y borra todos los stores con
- * datos del usuario más la caché de TanStack Query. Mantiene `useA11yStore` y
+ * Revoca la sesión en el servidor (best-effort), apaga los avisos de este dispositivo
+ * y borra todos los stores con datos del usuario más la caché de TanStack Query. Mantiene `useA11yStore` y
  * `useThemeStore` porque guardan preferencias del dispositivo.
  */
 export function clearWebSession(
@@ -35,6 +36,11 @@ export function clearWebSession(
   options?: ClearWebSessionOptions,
 ): void {
   const client = queryClient ?? activeQueryClient;
+  // Los avisos son de la cuenta: sin esto, el texto de los recordatorios seguiría
+  // llegando a un dispositivo sin sesión. Best-effort y sin esperar: la suscripción se
+  // borra acá, y el DELETE sale con el token que se va (si el servidor no lo recibe, el
+  // push service le contesta 410 y la borra él).
+  void pushDevice.forget(useUserStore.getState().token);
   clearSession({
     getToken: () => useUserStore.getState().token,
     revokeRemote: options?.revokeRemote ?? true,
