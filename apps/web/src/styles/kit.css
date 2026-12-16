@@ -1079,6 +1079,8 @@
   .y-scard-sub {
     margin-top: var(--s1);
   }
+  /* La carta mide 168: un título largo (un recuerdo, una charla) se corta con «…» en
+     vez de salirse por abajo. Con subtítulo entran tres renglones; sin él, cuatro. */
   .y-scard-title {
     font:
       600 var(--fs-sub) / 1.25 var(--font-display),
@@ -1086,6 +1088,15 @@
       system-ui,
       sans-serif;
     letter-spacing: -0.02em;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+  }
+  .y-scard-body:has(> .y-scard-sub) > .y-scard-title {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
   }
   .y-stack:focus-within {
     --peek: var(--peek-open);
