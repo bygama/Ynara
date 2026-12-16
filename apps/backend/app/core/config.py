@@ -792,6 +792,72 @@ class Settings(BaseSettings):
                 raise ValueError("MAIL_FROM tiene que ser solo una dirección, sin nombre")
         return self
 
+    # ---------- Avisos por Web Push (ADR-042) ----------
+    # Claves VAPID del servidor, en base64url sin padding: la pública es el punto P-256 sin
+    # comprimir (65 bytes, la que el navegador usa como ``applicationServerKey``) y la privada
+    # el escalar de 32 bytes, un secreto (regla #2). ``VAPID_SUBJECT`` es el contacto que ven
+    # los servicios de push: ``mailto:`` o una URL ``https://``. Las tres juntas o ninguna:
+    # sin ellas los avisos están apagados (``GET /v1/push/config`` da ``public_key: null``).
+    vapid_public_key: str = Field("", alias="VAPID_PUBLIC_KEY")
+    vapid_private_key: SecretStr = Field(SecretStr(""), alias="VAPID_PRIVATE_KEY")
+    vapid_subject: str = Field("", alias="VAPID_SUBJECT")
+    # Rate-limit de ``POST /v1/push/test``, por user_id: cada pedido manda un aviso a todos
+    # los dispositivos de la persona. fail-open si Redis cae.
+    push_test_max_requests: int = Field(5, gt=0, alias="PUSH_TEST_MAX_REQUESTS")
+    push_test_window_seconds: int = Field(300, gt=0, alias="PUSH_TEST_WINDOW_SECONDS")
+    # Rate-limit de ``POST /v1/push/actions`` (los botones de un aviso), por IP: no tiene
+    # sesión, el token de acción es la autorización. fail-open si Redis cae.
+    push_action_max_requests: int = Field(30, gt=0, alias="PUSH_ACTION_MAX_REQUESTS")
+    push_action_window_seconds: int = Field(60, gt=0, alias="PUSH_ACTION_WINDOW_SECONDS")
+
+    @field_validator("vapid_public_key", "vapid_subject")
+    @classmethod
+    def _strip_vapid_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("vapid_private_key")
+    @classmethod
+    def _strip_vapid_private_key(cls, value: SecretStr) -> SecretStr:
+        return SecretStr(value.get_secret_value().strip())
+
+    @property
+    def push_available(self) -> bool:
+        """Los avisos por Web Push están prendidos: hay claves VAPID (ya validadas)."""
+        return bool(self.vapid_public_key)
+
+    @model_validator(mode="after")
+    def _validate_vapid(self) -> Settings:
+        """Fail-fast de VAPID: las tres o ninguna, y la pública sale de la privada.
+
+        El error nunca incluye el valor de una clave.
+        """
+        from app.integrations.web_push_crypto import (
+            InvalidKeyError,
+            load_vapid_private_key,
+            public_key_b64,
+        )
+
+        private = self.vapid_private_key.get_secret_value()
+        values = (self.vapid_public_key, private, self.vapid_subject)
+        if not any(values):
+            return self
+        if not all(values):
+            raise ValueError(
+                "VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY y VAPID_SUBJECT van las tres juntas"
+            )
+        try:
+            derived = public_key_b64(load_vapid_private_key(private))
+        except InvalidKeyError:
+            raise ValueError(
+                "VAPID_PRIVATE_KEY tiene que ser el escalar P-256 de 32 bytes en base64url"
+            ) from None
+        if derived != self.vapid_public_key.rstrip("="):
+            raise ValueError("VAPID_PUBLIC_KEY no corresponde a VAPID_PRIVATE_KEY")
+        self.vapid_public_key = derived
+        if not self.vapid_subject.startswith(("mailto:", "https://")):
+            raise ValueError("VAPID_SUBJECT tiene que empezar con mailto: o https://")
+        return self
+
 
 @lru_cache
 def get_settings() -> Settings:
