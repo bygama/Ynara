@@ -275,7 +275,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
 
 - **PATCH** `/v1/users/me` — update parcial del perfil propio.
   - Request: `UserUpdate = { display_name?: string (<=40), onboarding_completed?: bool, time_zone?: string (huso IANA, p.ej. `America/Argentina/Buenos_Aires`), retention_sensitive_days?: int (30..365), preferences?: PreferencesPatch }`. Solo se aplican los campos **enviados con valor no nulo** (`exclude_none`); un PATCH sin campos es un no-op idempotente, y no se puede pisar con `null` un campo NOT NULL.
-  - `PreferencesPatch = { theme?: "light"|"dark"|"system", a11y?: { text_size?: "sm"|"md"|"lg", high_contrast?: bool, motion?: "auto"|"reduce"|"normal" }, hands_free?: bool, speak_replies?: bool, voice_speed?: number (0.8..1.3), memory_paused?: bool }` (`extra: forbid`, también dentro de `a11y`). Se **mergea** sobre `users.preferences`: cambia solo lo que viene (`a11y` campo por campo; `null` = no tocar) y nunca pisa `interested_modes` ni otra clave del onboarding. `voice_speed` la usa `POST /v1/voice/speech`; `memory_paused` pausa la memoria (ver [/v1/chat](#v1chat)).
+  - `PreferencesPatch = { theme?: "light"|"dark"|"system", a11y?: { text_size?: "sm"|"md"|"lg", high_contrast?: bool, motion?: "auto"|"reduce"|"normal" }, hands_free?: bool, speak_replies?: bool, voice_speed?: number (0.8..1.3), memory_paused?: bool, notify_reminders?: bool, notify_events?: bool, notify_daily?: bool }` (`extra: forbid`, también dentro de `a11y`). Se **mergea** sobre `users.preferences`: cambia solo lo que viene (`a11y` campo por campo; `null` = no tocar) y nunca pisa `interested_modes` ni otra clave del onboarding. `voice_speed` la usa `POST /v1/voice/speech`; `memory_paused` pausa la memoria (ver [/v1/chat](#v1chat)); `notify_*` prenden o apagan cada tipo de aviso por Web Push (ausentes valen `true`, ver [/v1/push](#v1push)).
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed` / `time_zone` / `retention_sensitive_days` / timestamps; **nunca** `password_hash`).
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
   - Response 422: `retention_sensitive_days` fuera de `30..365`, `display_name` > 40, `time_zone` que no es un huso IANA (`ZoneInfo` no lo conoce; el error no devuelve el valor mandado), o `preferences` con una clave desconocida o un valor fuera de rango.
@@ -919,13 +919,16 @@ superficie completa. El scheduler `dispatch_due_reminders` (Celery beat, cada mi
 despacha los vencidos. Contrato + decisiones en
 [`../app/api/v1/reminders.py`](../app/api/v1/reminders.py).
 
-**No hay aviso.** Ningún canal avisa cuando un recordatorio vence: ni Web Push, ni push
-móvil, ni correo (decisión del 2026-11-29: no se implementan). El notifier es un noop
-([`../app/services/notifications.py`](../app/services/notifications.py)), así que
-`sent` quiere decir que el recordatorio venció y pasó por el scheduler, no que llegó a un
-dispositivo. Ningún cliente consume todavía estas rutas: el recordatorio se crea y se
-consulta por chat en el modo `productividad` (`reminder.set` / `reminder.list`) y sale
-en el export de la cuenta.
+**Aviso por Web Push** ([ADR-042](../../../docs/architecture/adrs/ADR-042-avisos-por-web-push.md)).
+Cuando un recordatorio vence, el despacho le manda el aviso (cifrado de punta a punta) a
+las suscripciones web de la persona, si tiene `notify_reminders` prendido (ver
+[/v1/push](#v1push)): el texto como título, «Recordatorio · HH:MM» (hora local) como cuerpo
+y los botones «Hecho» y «En 10 minutos», que van a `POST /v1/push/actions`. `sent` quiere decir **vencido y despachado**, no «llegó a un
+dispositivo»: se marca igual sin suscripciones, con los avisos apagados, si el envío falló
+o si venció hace más de 30 minutos. Solo un envío en el que todas las suscripciones dieron
+un error pasajero (429, 5xx, red) lo deja en `pending` para el minuto siguiente. La web
+consume estas rutas desde Hoy y Agenda; el chat crea y consulta recordatorios en el modo
+`productividad` (`reminder.set` / `reminder.list`), y salen en el export de la cuenta.
 
 Invariantes transversales (mismas que `/v1/events`):
 
@@ -948,9 +951,10 @@ Invariantes transversales (mismas que `/v1/events`):
 - **POST** `/v1/reminders` — crea un recordatorio del usuario.
   - Request: `ReminderCreate = { text: string (min 1), remind_at: datetime (ISO+offset) }`. `status` **no** se acepta del body (`extra: forbid`): arranca `pending` server-side.
   - Response **201**: `ReminderOut` del recordatorio creado (`status: "pending"`).
-  - Response 422: validación (text vacío, `remind_at` no-ISO).
+  - Response 422: validación (text vacío, `remind_at` no-ISO o sin huso: `timezone_aware`).
 - **PATCH** `/v1/reminders/{reminder_id}` — update **parcial** de un recordatorio del usuario.
-  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?`, `status?: "pending"|"cancelled"|"done"` (todos opcionales). Solo se aplican los enviados (`exclude_unset`).
+  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?` (con huso, como en el alta), `status?: "pending"|"cancelled"|"done"` (todos opcionales). Solo se aplican los enviados (`exclude_unset`).
+  - Mover un recordatorio `sent` a una hora futura, sin mandar `status`, lo vuelve a `pending`: el despacho lo ve de nuevo y avisa a la hora nueva.
   - Response 200: `ReminderOut` del recordatorio actualizado.
   - Response 404: inexistente **o** de otro usuario — **mismo** 404 (`detail: "recordatorio no encontrado"`), sin oráculo.
 - **DELETE** `/v1/reminders/{reminder_id}` — borra un recordatorio del usuario.
@@ -966,14 +970,12 @@ Invariantes transversales (mismas que `/v1/events`):
 
 ## /v1/devices
 
-Registro de **device tokens** de push (FCM/APNS/web push) por dispositivo. El
-scheduler de recordatorios los carga y se los pasa al notifier, que hoy no envía nada.
-Contrato + decisiones en
-[`../app/api/v1/devices.py`](../app/api/v1/devices.py).
+Registro de **device tokens** de push (FCM/APNS/web push) por dispositivo. Contrato +
+decisiones en [`../app/api/v1/devices.py`](../app/api/v1/devices.py).
 
-Hoy ningún cliente registra tokens y el notifier es un noop: no hay Web Push, push
-móvil ni correo (ver [/v1/reminders](#v1reminders)). Las rutas quedan para cuando haya un
-proveedor, que se elige en `build_notifier()` sin tocar el scheduler.
+Los tokens de mobile (`ios`/`android`) se guardan pero hoy no reciben nada: los avisos van
+solo por Web Push, y la web se suscribe por [/v1/push](#v1push), que guarda la fila `web`
+con sus claves.
 
 Decisiones (regla #4): el `token` es una **credencial** — el unregister va por **body**, no
 por path (no aparece en URLs/logs de acceso). `DeviceTokenOut` no expone `user_id`. **Sin
@@ -983,9 +985,9 @@ el alta de tokens nuevos con un 429 (anti-inflado de la tabla). Una re-asignaci�
 entre usuarios se registra en logs con **solo** ids (nunca el token).
 
 - **POST** `/v1/devices` — registra (upsert) un device token del usuario.
-  - Request: `DeviceRegister = { platform: "ios"|"android"|"web", token: string (1..512) }`. `extra: forbid`.
+  - Request: `DeviceRegister = { platform: "ios"|"android"|"web", token: string (1..512) }`. `extra: forbid`. `web` está en el enum pero se rechaza (422, abajo).
   - Response **201** (alta nueva) / **200** (re-registro: upsert por `token`, re-asigna el dueño sin duplicar): `DeviceTokenOut = { id, platform, token, last_seen_at }`.
-  - Response 422: `platform` fuera del enum, `token` vacío / > 512, o campo extra.
+  - Response 422: `platform` fuera del enum, `token` vacío / > 512, o campo extra. También con `platform: "web"` o con un `token` que ya es una suscripción de Web Push (`detail: "las suscripciones web se registran en /v1/push/subscriptions"`): las suscripciones web entran con sus claves por [/v1/push](#v1push).
   - Response **429**: el usuario alcanzó el cap de device tokens (`MAX_DEVICE_TOKENS_PER_USER` = 20) y registra uno **nuevo**; `detail` genérico (regla #4). Un re-registro de un token ya existente **no** cuenta contra el cap (nunca da 429).
 - **DELETE** `/v1/devices` — des-registra un device token del usuario (token por **body**).
   - Request: `DeviceUnregister = { token: string (1..512) }`.
@@ -993,6 +995,76 @@ entre usuarios se registra en logs con **solo** ids (nunca el token).
 - Response 401 (ambas): sin token / token inválido.
 - Permisos: **usuario autenticado** (solo sus propios devices).
 - Modos: todos.
+
+## /v1/push
+
+Avisos por **Web Push** ([ADR-042](../../../docs/architecture/adrs/ADR-042-avisos-por-web-push.md)):
+la web pide la clave pública VAPID, suscribe el navegador con ella y manda la suscripción
+acá. Los despachos de Celery (`app/workflows/`: `dispatch_due_reminders`,
+`dispatch_event_alerts`, `dispatch_daily_brief`) le mandan los avisos, cifrados de punta a
+punta (RFC 8291). Contrato + decisiones en [`../app/api/v1/push.py`](../app/api/v1/push.py).
+
+Una suscripción es una fila `platform="web"` de `device_tokens` con el endpoint en `token` y
+sus claves en `p256dh` y `auth`. El endpoint es una credencial de envío: va siempre por
+body, nunca se loguea y el 422 no lo repite. Solo se aceptan endpoints https de los
+servicios de push de los navegadores (FCM, Mozilla, Apple, WNS): el servidor les manda
+pedidos, y sin esa lista sería un SSRF.
+
+- **GET** `/v1/push/config` — la clave pública VAPID.
+  - Response 200: `PushConfigOut = { public_key: string | null }` (base64url sin padding,
+    punto P-256 sin comprimir de 65 bytes). `null` si el servidor no tiene `VAPID_*`.
+- **POST** `/v1/push/subscriptions` — guarda la suscripción del navegador (upsert por
+  endpoint; si era de otra cuenta, se re-asigna).
+  - Request: `PushSubscriptionIn` = `PushSubscription.toJSON()`:
+    `{ endpoint: string (https, ≤2048), expirationTime?: number | null, keys: { p256dh, auth } }`.
+    El tope es 2048 porque un endpoint de WNS (Edge en Windows) puede pasar los 512.
+  - Response **204**.
+  - Response 422: endpoint fuera de la lista o no https, claves que no son de Web Push
+    (`p256dh` de 65 bytes en la curva, `auth` de 16), campo extra.
+  - Response **429**: la persona ya tiene `MAX_DEVICE_TOKENS_PER_USER` (20) dispositivos y
+    este es nuevo.
+- **DELETE** `/v1/push/subscriptions` — borra la suscripción del usuario.
+  - Request: `PushUnsubscribeIn = { endpoint: string (≤2048) }`.
+  - Response **204** siempre (idempotente; una ajena no se borra y no se distingue).
+- **POST** `/v1/push/test` — manda «Así te van a llegar los avisos.» (url `/tu`) a las
+  suscripciones del usuario.
+  - Response **202**: `PushTestOut = { sent: int }`, a cuántas llegó. `0` sin
+    suscripciones o sin `VAPID_*`. Las que el servicio de push da por muertas (404/410) se
+    borran.
+  - Response 429: `PUSH_TEST_MAX_REQUESTS` (5) por `PUSH_TEST_WINDOW_SECONDS` (300) por
+    `user_id`, con `Retry-After`; fail-open si Redis cae.
+- **POST** `/v1/push/actions` — un botón del aviso de un recordatorio. **Sin sesión**: lo
+  llama el service worker desde el origen de la web (mismo CORS que el resto de la API) y
+  la autorización es el `action_token` que viajó dentro del aviso cifrado.
+  - Request: `PushActionIn = { token: string (1..2048), action: "done" | "snooze" }`.
+  - `done`: el recordatorio pasa a `done`. `snooze`: `remind_at` = ahora + 10 minutos y
+    `status` = `pending` (el despacho lo vuelve a avisar, con un token nuevo).
+  - Response **204**.
+  - Response **401**: token inválido (firma, `aud` distinto de `push-action`, vencido, mal
+    formado, o un access token de sesión).
+  - Response **410**: el token ya se usó (es de un solo uso: el `jti` se reclama en Redis).
+    Si aplicar el botón falla (la DB), el `jti` se suelta y el mismo token sirve otra vez;
+    un 404 lo deja usado.
+  - Response **404**: el recordatorio ya no existe o no es del dueño del token.
+  - Response 422: `action` fuera del enum, `token` vacío o > 2048, campo extra (sin repetir
+    el token).
+  - Response 429: `PUSH_ACTION_MAX_REQUESTS` (30) por `PUSH_ACTION_WINDOW_SECONDS` (60)
+    **por IP**, con `Retry-After`; fail-open si Redis cae.
+  - Response **503**: Redis no está (el uso único falla cerrado).
+- Response 401 (`config`, `subscriptions`, `test`): sin token / token inválido.
+- Permisos: **usuario autenticado** (solo sus propias suscripciones); `actions`, el dueño
+  del token de acción.
+- Modos: todos.
+
+**El aviso** (lo que descifra el service worker):
+`{ title, body, url, tag, actions?, action_token? }`.
+
+| Aviso | `title` | `body` | `url` | Botones |
+|---|---|---|---|---|
+| Recordatorio | su texto (≤ 80, con «…») | «Recordatorio · 19:34» (hora local) | `/hoy` | `done` «Hecho», `snooze` «En 10 minutos», con `action_token` (JWT de 24 h, un solo uso) |
+| Evento | su título | «En 10 minutos · 16:00 · Aula 3» (el lugar, solo si tiene) | `/agenda` | — |
+| Resumen | «Tu día» | eventos, tareas y recordatorios del día | `/hoy` | — |
+| Prueba | «Ynara» | «Así te van a llegar los avisos.» | `/tu` | — |
 
 ## /v1/suggestions y /v1/recap (dashboard "Hoy" derivado)
 
