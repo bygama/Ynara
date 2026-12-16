@@ -589,18 +589,30 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           dock={
             <>
               {voice.state.kind === "speaking" || voice.state.kind === "error" ? (
-                <div className="y-chat-quote" role="status">
+                <div className="y-chat-quote y-chat-voice" role="status">
                   <span>{voice.state.kind === "speaking" ? "Leyendo…" : voice.state.message}</span>
-                  <button type="button" className="y-icon-btn is-sm" onClick={voice.dismiss}>
-                    <span className="sr-only">
-                      {voice.state.kind === "speaking" ? "Parar la lectura" : "Cerrar el aviso"}
-                    </span>
-                    {voice.state.kind === "speaking" ? (
-                      "Parar"
-                    ) : (
+                  {/* «Parar» es una palabra: va en un botón de texto, no en el círculo
+                      de un ícono (no entraba), y sin ícono (a 14 px el cuadrado de
+                      «detener» se leía como una «o»). El aviso se cierra con la cruz. */}
+                  {voice.state.kind === "speaking" ? (
+                    <button
+                      type="button"
+                      className="y-btn y-btn-ghost y-btn-sm"
+                      aria-label="Parar la lectura"
+                      onClick={voice.dismiss}
+                    >
+                      Parar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="y-icon-btn is-sm"
+                      aria-label="Cerrar el aviso"
+                      onClick={voice.dismiss}
+                    >
                       <KitIcon name="cerrar" size={16} />
-                    )}
-                  </button>
+                    </button>
+                  )}
                 </div>
               ) : null}
               <Composer

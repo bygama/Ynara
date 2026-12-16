@@ -65,6 +65,15 @@ const EXTRA_SHAPES = {
   descargar: [{ type: "path", d: "M22 7v20M13 19l9 9 9-9M8 36h28" }],
   pausa: [{ type: "path", d: "M15 10v24M29 10v24" }],
   flecha: [{ type: "path", d: "M10 22h24M25 12l10 10-10 10" }],
+  // Leer las respuestas en voz alta: el parlante con sus ondas, y tachado si no lee.
+  parlante: [
+    { type: "path", d: "M7 17h7l10-8v26l-10-8H7Z" },
+    { type: "path", d: "M29 16a8 8 0 0 1 0 12M33 11a15 15 0 0 1 0 22" },
+  ],
+  parlanteoff: [
+    { type: "path", d: "M7 17h7l10-8v26l-10-8H7Z" },
+    { type: "path", d: "M30 17l9 10M39 17l-9 10" },
+  ],
 } as const satisfies Record<string, readonly IconShape[]>;
 
 export type KitIconName = IconName | keyof typeof EXTRA_SHAPES;
