@@ -16,6 +16,7 @@ import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useStat
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS } from "@/components/frame/links";
+import { RailActions } from "@/components/frame/RailActions";
 import { BrandSurface } from "@/components/kit/BrandSurface";
 import { CornerChips } from "@/components/kit/CornerChips";
 import { FanCards } from "@/components/kit/FanCards";
@@ -179,6 +180,7 @@ function HoyContent() {
   // Un toque por vez: mientras se crea, otro toque no crea un segundo evento. La ref
   // corta aunque los dos toques lleguen antes de pintar.
   const blocking = useRef(false);
+  const addRef = useRef<HTMLInputElement>(null);
   const accept = async (s: Suggestion, at: Date) => {
     if (blocking.current) return;
     blocking.current = true;
@@ -453,6 +455,7 @@ function HoyContent() {
           <form className="y-hoy-add" onSubmit={addTask}>
             <KitIcon name="nuevo" />
             <input
+              ref={addRef}
               type="text"
               value={draft}
               placeholder="Sumar un pendiente"
@@ -505,6 +508,17 @@ function HoyContent() {
       {/* La sugerencia vive en el «Ahora» del hilo y «Cómo te fue hoy», en el panel o en
           la pila: el rincón no los repite (un dato, una vez en pantalla). Sin «Un rato
           de foco»: la cuarta fila de atajos sobraba en Hoy; queda en el rincón de Agenda. */}
+      {/* En el riel, el verbo de Hoy: el campo de pendientes queda al pie de la lista. */}
+      <RailActions
+        actions={[
+          {
+            id: "pendiente",
+            label: "Sumar un pendiente",
+            icon: "nuevo",
+            onClick: () => addRef.current?.focus(),
+          },
+        ]}
+      />
       <FrameSlot name="corner">
         <CornerChips
           title="Pedile a Ynara"

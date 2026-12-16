@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { RailActions } from "@/components/frame/RailActions";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { useMe } from "@/features/profile/api";
 import { useAccountPreferences } from "@/features/profile/useAccountPreferences";
@@ -56,20 +57,22 @@ export function ChatHead({ title, sessionId }: Props) {
           />
         </button>
       ) : null}
+      {/* El historial y «Nueva conversación» van en el riel desde 900 px (`RailActions`);
+          acá quedan para el celular y para el marco bajo (`.y-chat-in-rail`). */}
       <button
         type="button"
-        className="y-icon-btn"
+        className="y-icon-btn y-chat-in-rail"
         aria-label="Conversaciones"
         title="Conversaciones"
         aria-haspopup="dialog"
         onClick={() => setHistoryOpen(true)}
       >
-        <KitIcon name="dialogo" />
+        <KitIcon name="historial" />
       </button>
       {title ? (
         <Link
           href="/chat"
-          className="y-icon-btn"
+          className="y-icon-btn y-chat-in-rail"
           aria-label="Nueva conversación"
           title="Nueva conversación"
           data-new-conversation=""
@@ -77,6 +80,26 @@ export function ChatHead({ title, sessionId }: Props) {
           <KitIcon name="nuevo" />
         </Link>
       ) : null}
+      <RailActions
+        actions={[
+          // Solo en el inicio del chat (sin sesión) ya estás en una conversación nueva:
+          // una guardada que carga también llega sin título.
+          {
+            id: "nueva",
+            label: "Nueva conversación",
+            icon: "nuevo",
+            href: "/chat",
+            current: !sessionId,
+          },
+          {
+            id: "historial",
+            label: "Conversaciones",
+            icon: "historial",
+            dialog: true,
+            onClick: () => setHistoryOpen(true),
+          },
+        ]}
+      />
       <HistorySheet
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

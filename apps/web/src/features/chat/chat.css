@@ -560,4 +560,14 @@
     white-space: nowrap;
     color: var(--ink-deep);
   }
+
+  /* ───────── Accesos en el riel ───────── */
+  /* El historial y «Nueva conversación» están en el riel cuando el riel muestra
+     sus accesos (mismo corte que `.y-rail-acts` en kit.css): la cabecera no los
+     repite. */
+  @media (min-width: 56.25rem) and (min-height: 40rem) {
+    .y-icon-btn.y-chat-in-rail {
+      display: none;
+    }
+  }
 }
