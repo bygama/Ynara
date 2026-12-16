@@ -45,6 +45,7 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
   const recents = recentConversations(sessions, messages, now);
   const active = sessionId ? recents.find((c) => c.id === sessionId) : undefined;
   const list = [...(active ? [active] : []), ...recents.filter((c) => c !== active)].slice(0, 3);
+  const stackKey = `chat:${active?.id ?? "inicio"}`;
 
   const refs: MemoryRef[] = [];
   const seen = new Set<string>();
@@ -94,12 +95,16 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
       <FrameSlot name="corner">{null}</FrameSlot>
       <FrameSlot name="stack">
         {list.length > 0 ? (
+          // `key`: la pila guarda su orden al montarse y suma al final lo nuevo;
+          // con otra charla activa se rearma, con ella adelante («Estás acá»).
           <StackCards
-            memoryKey={`chat:${active?.id ?? "inicio"}`}
+            key={stackKey}
+            memoryKey={stackKey}
             label="Conversaciones recientes"
             cards={list.map((c) => ({
               id: c.id,
               meta: c.sub,
+              tabMeta: c.when,
               title: c.title,
               sub: c === active ? "Estás acá" : `${c.count} mensajes`,
               onClick: () =>

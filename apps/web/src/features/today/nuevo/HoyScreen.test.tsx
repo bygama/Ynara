@@ -243,7 +243,7 @@ describe("Hoy (diseño nuevo)", () => {
     expect(await screen.findByText(why)).toBeInTheDocument();
   });
 
-  it("en el rincón, la sugerencia dice la acción y su porqué; dos toques crean un solo evento", async () => {
+  it("el rincón no repite la sugerencia ni el resumen; dos toques en el «Ahora» crean un solo evento", async () => {
     seed();
     // El rincón del marco: un hueco donde `FrameSlot` dibuja.
     const corner = document.createElement("div");
@@ -257,22 +257,66 @@ describe("Hoy (diseño nuevo)", () => {
         </Providers>
       </FrameSlotsContext.Provider>,
     );
-    const chip = await within(corner).findByRole("button", {
-      name: "Bloquear de 10:30 a 11:30: Bloque de foco",
-    });
-    expect(chip).toHaveAccessibleDescription("Por qué: Mañana entregás el informe");
+    const block = await screen.findByRole("button", { name: "Bloquear de 10:30 a 11:30" });
+    await within(corner).findByRole("button", { name: "¿Qué tengo hoy?" });
+    // La sugerencia vive en el hilo y «Cómo te fue hoy» en el panel: el rincón no los repite.
+    expect(within(corner).queryByRole("button", { name: /Bloque de foco/ })).toBeNull();
+    expect(within(corner).queryByRole("button", { name: "Cómo te fue hoy" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Cómo te fue hoy" })).toHaveLength(1);
     act(() => {
-      fireEvent.click(chip);
-      fireEvent.click(chip);
+      fireEvent.click(block);
+      fireEvent.click(block);
     });
-    // También el botón del «Ahora», mientras se crea: tampoco suma otro.
-    fireEvent.click(screen.getByRole("button", { name: "Bloquear de 10:30 a 11:30" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.method === "POST" && c.path === "/v1/events")).toHaveLength(1),
     );
     await new Promise((r) => setTimeout(r, 50));
     expect(calls.filter((c) => c.method === "POST" && c.path === "/v1/events")).toHaveLength(1);
     corner.remove();
+  });
+
+  it("a la noche, «Cómo te fue hoy» es la carta de adelante de la pila y el enlace del panel se marca para no repetirlo", async () => {
+    seed();
+    vi.setSystemTime(new Date(2026, 11, 13, 21, 0));
+    db.events = [
+      {
+        id: "0193d001-0000-4000-8000-000000000001",
+        title: "Clase de Sistemas",
+        start_at: at(16, 0, 14),
+        duration_min: 90,
+        mode: "estudio",
+        status: "confirmed",
+        location: "Aula Magna",
+      },
+    ];
+    const stack = document.createElement("div");
+    document.body.append(stack);
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner: null, stack, fan: null }, claim: () => () => {} }}
+      >
+        <Providers>
+          <HoyScreen />
+        </Providers>
+      </FrameSlotsContext.Provider>,
+    );
+    await within(stack).findByText("Cómo te fue hoy", { selector: ".y-scard-title" });
+    expect(stack.querySelector(".y-scard.is-front")).toHaveTextContent("Cómo te fue hoy");
+    // Desde 1320 px el panel lo esconde (today.css); sin pila sigue siendo el enlace.
+    const link = screen.getByText("Cómo te fue hoy", { selector: ".y-hoy-recap" });
+    expect(link).toHaveClass("is-in-stack");
+    // En la franja de atrás, «Lo próximo» dice solo el cuándo, así entra el título.
+    const tab = stack.querySelector(".y-scard:not(.is-front) .y-scard-tab") as HTMLElement;
+    expect(tab).toHaveTextContent("Clase de Sistemas");
+    expect(tab.querySelector("span")).toHaveTextContent(/^Mañana 16 hs$/);
+    stack.remove();
+  });
+
+  it("de día, el resumen no está en la pila: el enlace del panel queda a la vista", async () => {
+    seed();
+    renderHoy();
+    const link = await screen.findByText("Cómo te fue hoy", { selector: ".y-hoy-recap" });
+    expect(link).not.toHaveClass("is-in-stack");
   });
 
   it("en la pila, «Lo próximo» lleva el tinte del modo del evento", async () => {
@@ -293,6 +337,43 @@ describe("Hoy (diseño nuevo)", () => {
     expect(front).toHaveTextContent("Clase de Sistemas");
     expect(front.style.getPropertyValue("--tint")).toBe("var(--tint-estudio)");
     stack.remove();
+  });
+
+  it("en la columna derecha, el abanico «Para después» solo está si hay algo para después", async () => {
+    const fan = document.createElement("div");
+    document.body.append(fan);
+    const claims: string[] = [];
+    const renderWithFan = () =>
+      render(
+        <FrameSlotsContext.Provider
+          value={{
+            targets: { corner: null, stack: null, fan },
+            claim: (name, kind) => {
+              if (name === "fan") claims.push(kind);
+              return () => {};
+            },
+          }}
+        >
+          <Providers>
+            <HoyScreen />
+          </Providers>
+        </FrameSlotsContext.Provider>,
+      );
+    // Vacío: el hueco se declara vacío y no se dibuja ninguna carta.
+    const { unmount } = renderWithFan();
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "GET" && c.path.startsWith("/v1/tasks"))).toBe(true),
+    );
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(claims.at(-1)).toBe("empty");
+    expect(fan).toBeEmptyDOMElement();
+    unmount();
+    // Con un pendiente para después: el abanico, con la carta.
+    seed();
+    renderWithFan();
+    await within(fan).findByRole("button", { name: /Comprar el regalo/ });
+    expect(claims.at(-1)).toBe("content");
+    fan.remove();
   });
 
   it("pendientes: lo importante primero, el tinte del modo y «Para después» aparte", async () => {

@@ -8,6 +8,8 @@ export type RecentConversation = {
   title: string;
   /** «Vida · Ayer»: el modo y cuándo se tocó por última vez. */
   sub: string;
+  /** «Ayer»: solo el cuándo, para la franja de las cartas de atrás de la pila. */
+  when: string;
   /** Cuántos mensajes tiene (la de atrás de la pila lo dice). */
   count: number;
   updatedAt: number;
@@ -53,6 +55,7 @@ export function recentConversations(
       id: s.id,
       title: conversationTitle(s, messages[s.id]) ?? "Conversación",
       sub: `${MODE_BY_ID[s.mode]?.label ?? s.mode} · ${relativeDay(s.updatedAt, now)}`,
+      when: relativeDay(s.updatedAt, now),
       count: messages[s.id]?.length ?? 0,
       updatedAt: s.updatedAt,
       pinned: Boolean(s.pinned),
