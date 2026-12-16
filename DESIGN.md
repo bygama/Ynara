@@ -707,7 +707,7 @@ Hasta 4 cartas y un botón circular de 40 px. Se acomoda al alto que tiene:
 
 | Alto del hueco | Forma |
 |---|---|
-| ≥ 26,75 rem (428 px con la letra base) | Escalón: cartas de 120 px que suben de a un renglón de título más uno de dato (`--fan-step`, 67 px con la letra base), con -2° cada una; en las de atrás, el título en un renglón |
+| ≥ 26,75 rem (428 px con la letra base) | Escalón: cartas de 120 px que suben de a un renglón de título más uno de dato (`--fan-step`, 67 px con la letra base), con -2° cada una; en las de atrás, el título en un renglón. Va anclado arriba, `--s5` debajo de la cabecera: lo que sobra de alto queda abajo, nunca entre el título y las cartas |
 | 300 px – 26,75 rem | Abanico: cartas de hasta 210 × 200 px que rotan -12° cada una (-17° al pasar el puntero); solo la de adelante muestra texto |
 | < 300 px | Lista: la de adelante primero, título y dato en una línea cada uno |
 
@@ -804,8 +804,8 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   primero. Debajo, el estado, lo que dijiste y la respuesta (`--fs-sub`).
   Controles: la esfera, una salida y el teclado como secundario.
 - **Memoria — la red al frente.** Sobre Noche profunda. Cada nodo es un recuerdo
-  real; el elegido se vuelve diamante. Con `.duo`, el titular, la red ancha y la lista a la izquierda; la tarjeta del recuerdo arriba a la derecha, quieta y nunca más alta que el aire sobre el rincón (los vinculados se recorren adentro). La cita del recuerdo va hasta seis renglones; si no entra, «Leer más» la abre entera, y en el marco se recorre adentro de la tarjeta. Rincón: filtros (Todo, Hechos,
-  Momentos, Costumbres). Pila: recuerdos recientes, salvo lo que ya está en la tarjeta (el elegido y sus vinculados); tocar una carta abre su hoja sin cambiar el elegido. En la franja de atrás, solo el cuándo. Abanico: temas.
+  real; el elegido se vuelve diamante. Con `.duo`, el titular, la red ancha y la lista a la izquierda; la tarjeta del recuerdo arriba a la derecha, quieta y nunca más alta que el aire sobre el rincón (los vinculados se recorren adentro). La cita del recuerdo va hasta seis renglones; si no entra, «Leer más» la abre entera, y en el marco se recorre adentro de la tarjeta. Una frase va como título (600); un resumen de más de 100 caracteres, en peso de lectura (400). Debajo, en un renglón, qué es, cuándo y si es sensible; de dónde salió va en la hoja. La hoja del recuerdo: el diamante de la capa en la bajada, junto a qué es y cuándo; la cita a todo el ancho (una frase en `--fs-sub`, un resumen en `--fs-body`); los temas, como datos (fondo `--soft`, sin contorno ni el alto de un chip que se toca); y al final, en chico, de dónde salió (con el modo de la charla, si se sabe) y lo sensible. El tono y el ánimo que el resumen infiere no se muestran. Rincón: filtros (Todo, Hechos,
+  Momentos, Costumbres). Pila: recuerdos recientes, salvo lo que ya está en la tarjeta (el elegido y sus vinculados); tocar una carta abre su hoja sin cambiar el elegido. En la franja de atrás, solo el cuándo. La carta de adelante no lleva bajada. Abanico: temas.
   La red es un lienzo que se recorre, como un grafo: arrastrar el fondo lo
   mueve, Ctrl/⌘ + rueda o el pellizco acercan hacia el cursor (la rueda sola es
   de la página; en el celular un dedo scrollea y, con zoom, mueve el lienzo) y una barra abajo a la izquierda lleva el buscador y tres controles que acercan, alejan y encuadran (doble click
@@ -998,6 +998,7 @@ activa. Fallback Lucide solo para utilitarios que el set no cubra, mismo grosor.
 - **Guardar algo es un momento raro**: la primera vez de la sesión, el dato
   viaja como diamante hasta Memoria. Después, silencio.
 - **Lo sensible se rotula**: «Sensible · se borra a los N días».
+- **Lo que Ynara infiere de la persona no se rotula.** Los temas de un recuerdo se muestran; el tono, la emoción o el ánimo que el resumen le atribuye, no. En un recuerdo sensible, tampoco los temas.
 - Siempre diseñados: vacío, cargando, error y deshabilitado. El texto muy
   largo no rompe nada (`min-width: 0`).
 
