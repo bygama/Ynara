@@ -45,6 +45,7 @@ import { useDeferredDelete } from "@/features/agenda/nuevo/useDeferredDelete";
 import { useNow } from "@/features/agenda/nuevo/useNow";
 import { useNewChatMode } from "@/features/chat/autoMode";
 import { useStartChat } from "@/features/chat/useStartChat";
+import { PushNudge, usePushNudge } from "@/features/push/PushNudge";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useUserStore } from "@/stores/user";
 // Hoy comparte con Agenda el hilo, los datos del día y sus hojas: vienen de
@@ -136,6 +137,22 @@ function HoyContent() {
   const { today: list, later } = splitTasks(tasks, now, closedHere);
   const visible = expanded ? list : list.slice(0, VISIBLE_TASKS);
   const allDone = list.length > 0 && list.every((h) => h.task.status === "done");
+  // Para el empujón de los avisos: algo por delante que valga la pena avisar.
+  const hasUpcoming =
+    next.length > 0 || reminders.some((r) => !r.done && r.at.getTime() > now.getTime());
+  // Cuando el empujón se va, el foco pasa al título del «Ahora» que entra (no se pierde
+  // en el documento).
+  const nowTitle = useRef<HTMLParagraphElement>(null);
+  const focusNow = useRef(false);
+  const nudge = usePushNudge(hasUpcoming, () => {
+    focusNow.current = true;
+  });
+  useEffect(() => {
+    if (focusNow.current && nowTitle.current) {
+      focusNow.current = false;
+      nowTitle.current.focus();
+    }
+  });
 
   // ── Enlaces: /hoy?pendiente=<id> abre su hoja; ?welcome=true saluda una vez. ──
   const linked = params.get(ITEM_PARAMS.task);
@@ -218,13 +235,18 @@ function HoyContent() {
         </button>
       </div>
     </>
-  ) : !agendaReady ? (
+  ) : !agendaReady || nudge.deciding ? (
     <p className="y-row-sub" aria-busy="true">
       Mirando tu día…
     </p>
+  ) : nudge.show ? (
+    // Los avisos, una sola vez y antes que la sugerencia: una propuesta por vez.
+    <PushNudge busy={nudge.busy} onAccept={() => void nudge.accept()} onDismiss={nudge.dismiss} />
   ) : suggestion ? (
     <>
-      <p className="y-hoy-now-title">{suggestion.title}</p>
+      <p ref={nowTitle} tabIndex={-1} className="y-hoy-now-title">
+        {suggestion.title}
+      </p>
       <p className="y-row-sub">
         <span className="y-hoy-why">Por qué:</span> {suggestion.why}
       </p>
@@ -257,7 +279,9 @@ function HoyContent() {
       </div>
     </>
   ) : (
-    <p>{nowLine(todays, now)}</p>
+    <p ref={nowTitle} tabIndex={-1}>
+      {nowLine(todays, now)}
+    </p>
   );
 
   // ── Pendientes ──
