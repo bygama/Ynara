@@ -1,0 +1,46 @@
+# infra/docker/Dockerfile.admin — imagen de producción de apps/admin (Next.js 16).
+#
+# El panel interno (ADR-017): métricas agregadas, salud del sistema, códigos de
+# invitación y playground. Nunca muestra contenido de usuario. Para el deploy en
+# Coolify (docs/operations/DEPLOY.md, sección Coolify). El build context es la raíz
+# del repo: el admin usa los paquetes del workspace como fuente TS.
+#
+# NEXT_PUBLIC_API_URL se inlinea en build time (src/lib/env.ts) y también arma el
+# connect-src de la CSP (next.config.ts): cambiarla obliga a recompilar. Lo mismo
+# NEXT_PUBLIC_GOOGLE_CLIENT_ID (opcional): sin ella no hay botón de Google ni su CSP. Los mocks
+# (NEXT_PUBLIC_ENABLE_MOCKS) no se prenden acá: en producción el admin habla con la API.
+
+FROM node:22-slim
+
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH
+
+# pnpm sale del campo packageManager del package.json raíz, como en ci-web.yml.
+RUN corepack enable
+
+WORKDIR /repo
+
+COPY . .
+
+# Solo el admin y sus dependencias del workspace. `--frozen-lockfile` falla si el
+# lock quedó desactualizado.
+RUN pnpm install --frozen-lockfile --filter "@ynara/admin..."
+
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} \
+    NEXT_PUBLIC_GOOGLE_CLIENT_ID=${NEXT_PUBLIC_GOOGLE_CLIENT_ID} \
+    NODE_ENV=production
+
+RUN pnpm --filter @ynara/admin build \
+    && chown -R node:node /repo/apps/admin/.next
+
+# En runtime se llama a next directo, como en Dockerfile.web: con node-linker=hoisted
+# (.npmrc) el binario queda en el node_modules de la raíz.
+USER node
+WORKDIR /repo/apps/admin
+
+EXPOSE 3000
+
+CMD ["/repo/node_modules/.bin/next", "start", "-p", "3000", "-H", "0.0.0.0"]
