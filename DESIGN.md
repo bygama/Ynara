@@ -321,9 +321,7 @@ Reglas duras:
   hover (salta el layout).
 - La única letra por debajo de `--fs-small` es la de las pestañas de la barra
   inferior (11 px).
-- Sin tamaños arbitrarios (`text-[N]`): todo sale de la escala. La única
-  excepción es el titular del póster de la bienvenida
-  (`clamp(2.5rem, 1.8rem + 3vw, 4rem)`), que es una pieza de marca.
+- Sin tamaños arbitrarios (`text-[N]`): todo sale de la escala. La única excepción es el titular del póster de la bienvenida (`clamp(2.5rem, 1.8rem + 3vw, 4rem)` en el celular; en el marco, `min(var(--fs-title), 2.5rem)`, como los títulos de los pasos en la columna medida), que es una pieza de marca.
 - Títulos con `text-wrap: balance`, texto con `pretty`, cifras que cambian con
   `tabular-nums`. Comillas curvas, `…` real y espacio duro entre número y
   unidad.
@@ -826,8 +824,7 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   apariencia (tema Marfil / Noche / sistema, tamaño de texto, movimiento), voz,
   memoria (pausar), tus datos (exportar, borrar) e instalar. Con `.duo`, en dos
   columnas.
-- **Bienvenida — el póster del territorio.** Ondas detrás, la tarjeta abajo a
-  la izquierda. Titulares de los pósters de la guía: «Pensar mejor, recordar
+- **Bienvenida — el póster del territorio.** Ondas detrás, del lado opuesto al texto. En el celular, la tarjeta abajo. En el marco, una columna medida del ancho del botón de Google (`min(25rem, 400px)`) en la mitad izquierda, con la marca y el paso arriba; todos los pasos arrancan a la misma altura (la del alta, centrada) y el cierre va al pie. Orden: titular → título → campos → acción de ancho completo → «o» y Google → aviso de privacidad → cambio a iniciar sesión. Titulares de los pósters de la guía: «Pensar mejor, recordar
   siempre.» en Marfil y «Orden que te acompaña.» en Noche.
 
 Cada pantalla diseña su vacío (cuenta nueva), cargando, error y deshabilitado.
