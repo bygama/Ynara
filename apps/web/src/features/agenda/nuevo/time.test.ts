@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   countdown,
+  dateInZone,
   dayDiff,
+  daysRange,
   formatDuration,
   formatWhen,
   isoLocal,
@@ -11,6 +13,7 @@ import {
   shortHour,
   timeUntil,
   toLocalInput,
+  weekdayShort,
 } from "./time";
 
 // Domingo 13 de diciembre de 2026, 10:00 locales.
@@ -57,5 +60,22 @@ describe("fechas del hilo", () => {
     expect(iso).toMatch(/^2026-12-14T19:00:00[+-]\d{2}:\d{2}$/);
     expect(new Date(iso).getTime()).toBe(new Date(2026, 11, 14, 19, 0).getTime());
     expect(toLocalInput(new Date(2026, 0, 2, 8, 5))).toBe("2026-01-02T08:05");
+  });
+});
+
+describe("fechas de las grillas", () => {
+  it("el rango de días, con el mes una vez o los dos", () => {
+    expect(daysRange(new Date(2026, 11, 14), new Date(2026, 11, 20))).toBe("14 al 20 de diciembre");
+    expect(daysRange(new Date(2026, 11, 28), new Date(2027, 0, 3))).toBe(
+      "28 de diciembre al 3 de enero",
+    );
+    expect(weekdayShort(new Date(2026, 11, 16))).toBe("Mié");
+  });
+
+  it("dateInZone: la fecha en el huso del calendario; sin huso o con uno raro, la local", () => {
+    expect(dateInZone("2026-12-13T15:00:00Z", "Asia/Tokyo")).toEqual(new Date(2026, 11, 14));
+    const local = new Date(2026, 11, 13, 10).toISOString();
+    expect(dateInZone(local)).toEqual(new Date(2026, 11, 13));
+    expect(dateInZone(local, "No/Existe")).toEqual(new Date(2026, 11, 13));
   });
 });

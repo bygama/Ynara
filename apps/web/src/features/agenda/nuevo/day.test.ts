@@ -2,10 +2,15 @@ import type { AgendaEvent } from "@ynara/shared-schemas";
 import { describe, expect, it } from "vitest";
 import {
   type DayEvent,
+  daysAhead,
   firstGap,
+  isSpanning,
+  lastDay,
   longestFree,
   modeCounts,
   nowLine,
+  onDay,
+  spanLabel,
   toDayEvents,
   toDayReminders,
   upcoming,
@@ -89,5 +94,89 @@ describe("el día del hilo", () => {
       ["estudio", 2],
       [null, 1],
     ]);
+  });
+});
+
+describe("lo de días enteros", () => {
+  // Las 00:00 locales del 13: así se guarda un día completo sin huso de calendario.
+  const allDay = (id: string, days: number, extra: Partial<AgendaEvent> = {}) =>
+    ev(id, 0, 0, days * 24 * 60, { all_day: true, ...extra });
+
+  it("un día completo va de las 00:00 de su día a las 00:00 del siguiente al último", () => {
+    const [feriado] = day([allDay("feriado", 1)]);
+    expect(feriado?.allDay).toBe(true);
+    expect(feriado?.start).toEqual(new Date(2026, 11, 13));
+    expect(feriado?.end).toEqual(new Date(2026, 11, 14));
+    expect(feriado && spanLabel(feriado)).toBe("Todo el día");
+    const [viaje] = day([allDay("viaje", 3)]);
+    expect(viaje && lastDay(viaje)).toEqual(new Date(2026, 11, 15));
+    expect(viaje && spanLabel(viaje)).toBe("Del 13 al 15 de diciembre");
+  });
+
+  it("la fecha es la del huso de su calendario, no la del instante leído acá", () => {
+    // Las 00:00 del 14 en Tokio son, en cualquier huso de América, todavía el 13.
+    const tokyo = {
+      master: {
+        id: "t",
+        title: "t",
+        start_at: "2026-12-13T15:00:00Z",
+        duration_min: 24 * 60,
+        all_day: true,
+        time_zone: "Asia/Tokyo",
+        mode: null,
+        status: "confirmed",
+        location: null,
+      } satisfies AgendaEvent,
+      start_at: "2026-12-13T15:00:00Z",
+      recurring: false,
+    };
+    expect(day([tokyo])[0]?.start).toEqual(new Date(2026, 11, 14));
+  });
+
+  it("24 h o más con hora también ocupa días enteros", () => {
+    const [congreso, clase] = day([ev("congreso", 9, 0, 26 * 60), ev("clase", 11, 0, 90)]);
+    expect(congreso && isSpanning(congreso)).toBe(true);
+    expect(clase && isSpanning(clase)).toBe(false);
+  });
+
+  it("está en cada día que toca, primero; no cuenta para el ahora ni para los huecos", () => {
+    const list = day([ev("clase", 18, 0, 60), allDay("viaje", 3)]);
+    const tomorrow = new Date(2026, 11, 14);
+    expect(onDay(list, tomorrow).map((e) => e.id)).toEqual(["viaje"]);
+    expect(onDay(list, now).map((e) => e.id)).toEqual(["viaje", "clase"]);
+    expect(onDay(list, new Date(2026, 11, 16))).toEqual([]);
+    expect(nowLine(list, now)).toBe("Tenés libre hasta las 18.");
+    expect(upcoming(list, now).map((e) => e.id)).toEqual(["clase"]);
+    expect(firstGap(list, now, 60)).toEqual(new Date(2026, 11, 13, 10, 30));
+  });
+
+  it("la pila no repite un evento de varios días; una serie diaria cuenta cada día", () => {
+    const from = new Date(2026, 11, 13);
+    const iso = (d: number, h: number) => new Date(2026, 11, d, h).toISOString();
+    const gym = ev("gym", 18, 0, 60);
+    const list = day([
+      allDay("viaje", 2),
+      { ...gym, recurring: true },
+      { ...gym, start_at: iso(14, 18), recurring: true },
+      ev("dentista", 9, 0, 30, { start_at: iso(15, 9) }),
+      { ...gym, start_at: iso(16, 18), recurring: true },
+    ]);
+    const days = (skip: boolean) =>
+      daysAhead(list, from, 7, 3, skip).map(({ at, list: l }) => [at, l.map((e) => e.id)]);
+    // «Lo que viene»: cada día con lo suyo, el viaje en los dos.
+    expect(days(false)).toEqual([
+      [0, ["viaje", "gym"]],
+      [1, ["viaje", "gym"]],
+      [2, ["dentista"]],
+    ]);
+    // La pila: el domingo 14 lleva solo lo nuevo (el gym de ese día, otra ocurrencia).
+    expect(days(true)).toEqual([
+      [0, ["viaje", "gym"]],
+      [1, ["gym"]],
+      [2, ["dentista"]],
+    ]);
+    // Si del día no queda nada nuevo, no entra: sigue buscando hasta llenar la pila.
+    const trip = day([allDay("viaje", 2), ev("dentista", 9, 0, 30, { start_at: iso(15, 9) })]);
+    expect(daysAhead(trip, from, 7, 3, true).map(({ at }) => at)).toEqual([0, 2]);
   });
 });

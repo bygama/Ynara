@@ -3,7 +3,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { cn } from "@/lib/cn";
-import { type DayEvent, type DayReminder, isGoogleEvent } from "./day";
+import { type DayEvent, type DayReminder, isGoogleEvent, isSpanning, spanLabel } from "./day";
 import { hhmm } from "./time";
 
 type Props = {
@@ -25,7 +25,8 @@ type Row = { at: number; key: string; className: string; mode?: string | null; c
  * El hilo (DESIGN.md §8, demo `views.js → hilo`): el día como un vínculo vertical
  * con nodos. Eventos (el nodo en el color de su modo) y recordatorios (un rombo
  * hueco; tocarlo lo da por hecho) en orden, y el diamante de Ynara donde cae el
- * ahora. Lo que ya pasó baja de tinta, no de opacidad (AA).
+ * ahora. Lo que ya pasó baja de tinta, no de opacidad (AA). Lo de días enteros va al
+ * tope, sin hora: «Todo el día» (o los días que toma).
  */
 export function Hilo({
   events,
@@ -39,11 +40,16 @@ export function Hilo({
 }: Props) {
   const t = now.getTime();
   const rows: Row[] = [
-    ...events.map(
-      (e): Row => ({
-        at: e.start.getTime(),
+    ...events.map((e): Row => {
+      const whole = isSpanning(e);
+      return {
+        // Lo de días enteros no tiene hora: va primero y nunca está «en curso».
+        at: whole ? Number.NEGATIVE_INFINITY : e.start.getTime(),
         key: `e-${e.key}`,
-        className: cn(e.end.getTime() <= t ? "is-past" : e.start.getTime() <= t && "is-live"),
+        className: cn(
+          whole && "is-allday",
+          e.end.getTime() <= t ? "is-past" : !whole && e.start.getTime() <= t && "is-live",
+        ),
         mode: e.mode,
         content: (
           <button
@@ -52,7 +58,11 @@ export function Hilo({
             data-ev={e.id}
             onClick={() => onOpenEvent(e)}
           >
-            <time dateTime={e.start.toISOString()}>{hhmm(e.start)}</time>
+            {whole ? (
+              <span aria-hidden />
+            ) : (
+              <time dateTime={e.start.toISOString()}>{hhmm(e.start)}</time>
+            )}
             <i aria-hidden />
             <span className="y-agenda-what">
               <span className="y-agenda-knot-title">
@@ -64,12 +74,12 @@ export function Hilo({
                   </span>
                 ) : null}
               </span>
-              {e.location ? <span>{e.location}</span> : null}
+              {whole ? <span>{spanLabel(e)}</span> : e.location ? <span>{e.location}</span> : null}
             </span>
           </button>
         ),
-      }),
-    ),
+      };
+    }),
     ...reminders.map(
       (r): Row => ({
         at: r.at.getTime(),

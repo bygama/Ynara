@@ -201,21 +201,77 @@
     gap: var(--s4);
     min-width: 0;
   }
+  /* El título, los pasos (Hoy y las flechas) y el selector de vista. En el celular el
+     selector baja a su propio renglón, a todo el ancho. */
   .y-agenda-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: var(--s2);
+    gap: var(--s3) var(--s2);
     min-width: 0;
   }
+  /* El alto del título con su fecha arriba queda reservado: Semana y Mes no la llevan
+     y la cabecera no salta al cambiar de vista. En el celular el título de Semana y Mes
+     ocupa dos renglones («14 al 20 de diciembre»): se reserva el mayor de los dos. */
   .y-agenda-head > .y-head {
+    flex: 1;
+    align-content: end;
     min-width: 0;
+    min-height: max(
+      calc(1.5 * var(--fs-small) + var(--s1) + var(--s2) + 1.08 * var(--fs-title)),
+      calc(2 * 1.08 * var(--fs-title))
+    );
   }
   .y-agenda-nav {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--s1);
     flex: none;
+  }
+  /* «Hoy» no corre nada al aparecer: cuando hoy ya está a la vista no se ve, pero su lugar
+     queda. En Día, en el celular, ese lugar le quitaba ancho al título («Miércoles 30» se
+     partía y la tira bajaba): ahí sube al renglón de la fecha, a la izquierda de las
+     flechas y sin pisar sus zonas de toque. En Semana y Mes el título ya tiene reservados
+     dos renglones y, arriba, no hay fecha: «Hoy» se queda junto a las flechas. */
+  .y-agenda[data-view="dia"] .y-agenda-nav {
+    align-self: stretch;
+    align-items: flex-end;
+  }
+  .y-agenda[data-view="dia"] .y-agenda-nav > .y-agenda-today {
+    position: absolute;
+    top: 0;
+    right: calc(100% + var(--s1));
+  }
+  .y-agenda-today:disabled {
+    visibility: hidden;
+  }
+  .y-agenda-head > .y-agenda-views {
+    display: grid;
+    flex: 1 0 100%;
+  }
+  @media (min-width: 56.25rem) {
+    .y-agenda-head {
+      column-gap: var(--s3);
+    }
+    .y-agenda[data-view="dia"] .y-agenda-nav {
+      align-self: auto;
+      align-items: center;
+    }
+    .y-agenda[data-view="dia"] .y-agenda-nav > .y-agenda-today {
+      position: relative;
+      top: auto;
+      right: auto;
+    }
+    .y-agenda-head > .y-head {
+      min-height: calc(1.5 * var(--fs-small) + var(--s1) + var(--s2) + 1.08 * var(--fs-title));
+    }
+    .y-agenda-head > .y-agenda-views {
+      display: inline-grid;
+      flex: none;
+      margin-bottom: var(--s1);
+    }
   }
   .y-agenda-next-wk svg {
     transform: scaleX(-1);
@@ -314,6 +370,12 @@
   html.theme-dark .y-agenda-trama {
     color: var(--c-lavanda, var(--ink-soft));
     opacity: 0.12;
+  }
+  /* En el marco la trama es el telón del panel entero (kit.css, `.y-panel::before`). */
+  @media (min-width: 56.25rem) {
+    .y-agenda-trama {
+      display: none;
+    }
   }
   .y-agenda-day-body {
     display: grid;
@@ -434,6 +496,737 @@
   @media (min-width: 82.5rem) {
     .y-agenda-ahead {
       display: none;
+    }
+  }
+
+  /* ───────── Semana y Mes: lo que comparten ───────── */
+  /* A todo el ancho y sin campo propio (el alta está en Día y en el campo global): la
+     grilla y una línea de estado (el vacío, la carga) que nunca corre la grilla.
+     En el celular la tira de la semana o del mes queda donde está la de Día (24 px bajo
+     el selector, el aire de `.y-agenda-top`) y la línea de estado va debajo de la
+     grilla, sin alto cuando está vacía: al cambiar de vista o de semana la tira no salta. */
+  .y-agenda-view {
+    display: grid;
+    gap: var(--s3);
+    min-width: 0;
+    margin-top: calc(var(--s4) - var(--s5));
+  }
+  .y-agenda-view-note b {
+    color: var(--ink-deep);
+    font-weight: 600;
+  }
+  .y-agenda-view-grid {
+    min-width: 0;
+  }
+  .y-agenda-view-note {
+    order: 1;
+  }
+  .y-agenda-view-note:empty {
+    display: none;
+  }
+  /* Lo que se dice distinto en el celular (lista) y en el marco (grilla). */
+  .y-agenda-frame-only {
+    display: none;
+  }
+  /* En el marco la línea de estado va bajo la cabecera, en el aire (40 px) que ya la
+     separa de la grilla: la grilla no le cede su renglón (casi siempre está vacía). */
+  @media (min-width: 56.25rem) {
+    .y-agenda-view {
+      position: relative;
+      margin-top: 0;
+    }
+    .y-agenda-frame-only {
+      display: inline;
+    }
+    .y-agenda-phone-only {
+      display: none;
+    }
+    .y-agenda-view-note {
+      order: 0;
+      position: absolute;
+      bottom: calc(100% + var(--s2));
+      left: 0;
+      right: 0;
+    }
+  }
+  /* Un evento en una grilla lleva el tinte de su modo de fondo (`--t`) y el nodo en el
+     color de su modo (`--c`); el texto, en tinta. Sin modo, sobre suave con un filete.
+     `--mix` es cuánto tinte: lo que ya pasó lleva menos. */
+  .y-agenda-wk,
+  .y-agenda-mo {
+    --mix: 14%;
+    --mix-past: 6%;
+    --mix-hover: 20%;
+  }
+  html.theme-dark :is(.y-agenda-wk, .y-agenda-mo) {
+    --mix: 42%;
+    --mix-past: 16%;
+    --mix-hover: 52%;
+  }
+  .y-agenda-wk-cols,
+  .y-agenda-wk-col > ul,
+  .y-agenda-wk-allday,
+  .y-agenda-mo-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* ───────── Semana ───────── */
+  /* En el celular, una lista por día con la gramática del hilo (hora, nodo, título);
+     en el marco, la grilla de tiempo (abajo). */
+  .y-agenda-wk {
+    min-width: 0;
+  }
+  .y-agenda-wk-heads {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .y-agenda-wk-head {
+    display: grid;
+    justify-items: center;
+    gap: var(--s1);
+    min-height: 44px;
+    padding: var(--s2) 0;
+    border-radius: var(--r);
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  .y-agenda-wk-head b {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--ink-deep);
+    font-size: var(--fs-body);
+    font-weight: 400;
+  }
+  /* Hoy, en el tinte, como el día elegido de la tira (blanco AA en los cinco tintes). */
+  .y-agenda-wk-head.is-today b {
+    background: var(--tint);
+    color: var(--on-brand);
+    font-weight: 600;
+  }
+  .y-agenda-wk-hours,
+  .y-agenda-wk-lines,
+  .y-agenda-wk-now,
+  .y-agenda-wk-slot,
+  .y-agenda-wk-floor {
+    display: none;
+  }
+  @media (min-width: 56.25rem) {
+    .y-agenda-wk-rest {
+      display: none;
+    }
+  }
+  .y-agenda-wk-allday {
+    display: grid;
+    margin-top: var(--s3);
+  }
+  .y-agenda-wk-cols {
+    display: grid;
+    gap: var(--s4);
+    margin-top: var(--s4);
+  }
+  /* En la semana de hoy, la lista arranca en hoy: lo de los días que ya pasaron está a
+     un toque, en su cabecera (que abre el día). */
+  .y-agenda-wk-col.is-empty,
+  .y-agenda-wk-col.is-before,
+  .y-agenda-wk-allday > li.is-before {
+    display: none;
+  }
+  .y-agenda-wk-rest {
+    margin-top: var(--s4);
+  }
+  .y-agenda-wk-dayname {
+    margin-bottom: var(--s1);
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
+  .y-agenda-blk {
+    display: grid;
+    grid-template-columns: 48px 20px minmax(0, 1fr);
+    grid-template-areas:
+      "time dot title"
+      "time dot when";
+    column-gap: var(--s2);
+    align-items: start;
+    width: calc(100% + 16px);
+    min-height: 44px;
+    margin-inline: -8px;
+    padding: 10px 8px;
+    border-radius: var(--r);
+    color: var(--ink);
+    text-align: left;
+    --press-scale: 0.985;
+  }
+  /* El título y la hora van juntos en un texto (así se leen en la grilla); en la fila
+     del hilo se reparten por la grilla del bloque. */
+  .y-agenda-blk-text {
+    display: contents;
+  }
+  .y-agenda-blk time {
+    grid-area: time;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5rem;
+  }
+  .y-agenda-blk > i,
+  .y-agenda-mo-ev > i {
+    grid-area: dot;
+    justify-self: center;
+    width: 10px;
+    height: 10px;
+    margin-top: 7px;
+    border: 1.5px solid var(--c, var(--ink-soft));
+    border-radius: 50%;
+    background: var(--bg);
+  }
+  .y-agenda-blk-title {
+    grid-area: title;
+    min-width: 0;
+    color: var(--ink-deep);
+    overflow-wrap: anywhere;
+  }
+  .y-agenda-blk-when {
+    grid-area: when;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  /* Lo que ya pasó baja de tinta, no de opacidad, y su nodo se llena (como en el hilo). */
+  :is(.y-agenda-blk, .y-agenda-mo-ev).is-past > i {
+    border-color: transparent;
+    background: var(--ink-faint);
+  }
+  .y-agenda-blk.is-past .y-agenda-blk-title,
+  .y-agenda-mo-ev.is-past {
+    color: var(--ink-soft);
+  }
+  .y-agenda-wk-col > .y-agenda-skel {
+    height: 28px;
+    margin-block: var(--s2);
+  }
+
+  @media (min-width: 56.25rem) {
+    /* La grilla scrollea adentro de su caja (el panel no se mueve): la cabecera de los
+       días y la fila de «todo el día» quedan pegadas arriba. `--hour` es el alto de una
+       hora; media hora da los 24 px de zona de toque. */
+    .y-agenda-wk {
+      --gut: 3.5rem;
+      --hour: 3.25rem;
+      position: relative;
+      /* El alto lo mide la grilla (`--fill-h`: hasta el velo del campo global); antes
+         de medir, uno que entra en casi todas las pantallas. Nunca menos de 15 rem (unas
+         cuatro horas): en una pantalla más baja que 720 px scrollea también el panel. */
+      block-size: max(15rem, var(--fill-h, 100dvh - 20rem));
+      overflow-y: auto;
+      /* Lo que recibe el foco no queda bajo la cabecera pegada ni bajo el velo. */
+      scroll-padding-block: calc(var(--wk-top, 0px) + var(--s4)) var(--s5);
+      scrollbar-width: thin;
+      scrollbar-color: var(--ink-faint) transparent;
+    }
+    .y-agenda-wk-top {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: grid;
+      grid-template-columns: var(--gut) repeat(7, minmax(0, 1fr));
+      border-bottom: 1px solid var(--rule-strong);
+      background: var(--panel, var(--bg));
+    }
+    /* Los velos: lo que sigue arriba (bajo la cabecera) o abajo de la caja se desvanece
+       en el panel, sin corte seco. Aparecen solo si hay algo más allá (`data-above`,
+       `data-below`, los pone la grilla al scrollear). Fondo plano: el degradé es la máscara. */
+    .y-agenda-wk-top::after,
+    .y-agenda-wk-floor::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: var(--s4);
+      background: var(--panel, var(--bg));
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--d-fade) var(--ease-out);
+    }
+    .y-agenda-wk-top::after {
+      top: calc(100% + 1px);
+      -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+      mask-image: linear-gradient(to bottom, #000, transparent);
+    }
+    .y-agenda-wk[data-above] .y-agenda-wk-top::after,
+    .y-agenda-wk[data-below] .y-agenda-wk-floor::before {
+      opacity: 1;
+    }
+    /* Pegado al pie de la caja, sin alto propio: no cambia lo que mide el scroll. */
+    .y-agenda-wk-floor {
+      position: sticky;
+      bottom: 0;
+      z-index: 3;
+      display: block;
+      height: 0;
+    }
+    .y-agenda-wk-floor::before {
+      bottom: 0;
+      height: var(--s5);
+      -webkit-mask-image: linear-gradient(to top, #000 20%, transparent);
+      mask-image: linear-gradient(to top, #000 20%, transparent);
+    }
+    .y-agenda-wk-heads {
+      grid-column: 2 / -1;
+      grid-template-columns: subgrid;
+    }
+    .y-agenda-wk-head {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--s2);
+      padding: var(--s1) 0;
+    }
+    .y-agenda-wk-allday {
+      grid-column: 2 / -1;
+      grid-template-columns: subgrid;
+      row-gap: 2px;
+      margin: 0;
+      padding-bottom: var(--s1);
+    }
+    .y-agenda-wk-allday > li,
+    .y-agenda-wk-allday > li.is-before {
+      display: block;
+      grid-column: calc(var(--col) + 1) / span var(--span);
+      grid-row: calc(var(--row) + 1);
+      min-width: 0;
+      padding-inline: 2px;
+    }
+    .y-agenda-wk-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: var(--gut) repeat(7, minmax(0, 1fr));
+    }
+    .y-agenda-wk-hours,
+    .y-agenda-wk-lines {
+      display: grid;
+      grid-row: 1;
+      grid-auto-rows: var(--hour);
+      pointer-events: none;
+    }
+    .y-agenda-wk-hours {
+      grid-column: 1;
+    }
+    .y-agenda-wk-hours span {
+      padding-right: var(--s2);
+      color: var(--ink-soft);
+      font-size: var(--fs-small);
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      text-align: right;
+      translate: 0 -0.5em;
+    }
+    .y-agenda-wk-lines {
+      grid-column: 2 / -1;
+    }
+    .y-agenda-wk-lines i {
+      border-top: 1px solid var(--rule);
+    }
+    .y-agenda-wk-lines i:first-child {
+      border-top: 0;
+    }
+    .y-agenda-wk-cols {
+      grid-column: 2 / -1;
+      grid-row: 1;
+      grid-template-columns: subgrid;
+      gap: 0;
+      margin: 0;
+    }
+    .y-agenda-wk-col,
+    .y-agenda-wk-col:is(.is-empty, .is-before) {
+      position: relative;
+      display: block;
+      min-width: 0;
+      height: calc(24 * var(--hour));
+      border-left: 1px solid var(--rule);
+    }
+    /* El título del día lo da la cabecera; acá queda para quien navega por títulos. */
+    .y-agenda-wk-dayname,
+    .y-agenda-wk-allday .y-agenda-blk-when {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    /* Un hueco: tocarlo propone un evento en ese día y a esa hora. */
+    .y-agenda-wk-slot {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+    }
+    /* El ahora: el diamante de Ynara sobre el borde del día, con su línea. */
+    .y-agenda-wk-now {
+      position: absolute;
+      top: calc(var(--from) * var(--hour));
+      left: 0;
+      right: 0;
+      z-index: 2;
+      display: block;
+      border-top: 1px solid var(--ink-muted);
+      pointer-events: none;
+    }
+    .y-agenda-wk-now .y-diamond {
+      position: absolute;
+      top: -12px;
+      left: -12px;
+    }
+
+    .y-agenda-wk .y-agenda-blk {
+      --fill: var(--soft);
+      grid-template-columns: 10px minmax(0, 1fr);
+      grid-template-areas:
+        "dot title"
+        ". time";
+      align-content: start;
+      column-gap: 6px;
+      width: auto;
+      min-height: 0;
+      margin: 0;
+      padding: 2px var(--s2);
+      background: var(--fill);
+      box-shadow: inset 0 0 0 1px var(--rule);
+      font-size: var(--fs-small);
+      line-height: 1.25rem;
+      overflow: hidden;
+      --press-scale: 0.97;
+    }
+    .y-agenda-wk .y-agenda-blk[data-mode] {
+      --fill: color-mix(in srgb, var(--t) var(--mix), var(--surface));
+      box-shadow: none;
+    }
+    .y-agenda-wk .y-agenda-blk[data-mode].is-past {
+      --fill: color-mix(in srgb, var(--t) var(--mix-past), var(--surface));
+    }
+    .y-agenda-wk-col .y-agenda-blk {
+      position: absolute;
+      z-index: 1;
+      top: calc(var(--from) * var(--hour) + 1px);
+      left: calc(var(--lane) / var(--lanes) * 100% + 2px);
+      width: calc(100% / var(--lanes) - 4px);
+      height: calc(var(--len) * var(--hour) - 2px);
+      min-height: calc(var(--hour) / 2 - 2px);
+    }
+    .y-agenda-wk-col .y-agenda-blk:focus-visible {
+      z-index: 2;
+    }
+    .y-agenda-wk-allday .y-agenda-blk {
+      width: 100%;
+      min-height: 28px;
+      padding-block: var(--s1);
+    }
+    /* Viene de la semana anterior o sigue en la próxima: ese lado va recto. */
+    .y-agenda-wk-allday .y-agenda-blk.is-cut-l {
+      border-start-start-radius: 0;
+      border-end-start-radius: 0;
+    }
+    .y-agenda-wk-allday .y-agenda-blk.is-cut-r {
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+    }
+    .y-agenda-wk .y-agenda-blk > i {
+      width: 8px;
+      height: 8px;
+      margin-top: 6px;
+    }
+    .y-agenda-wk .y-agenda-blk-title {
+      font-weight: 600;
+    }
+    .y-agenda-wk-allday .y-agenda-blk-title {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* Un bloque con hora es un solo texto en renglones de 1 rem: la hora y, detrás, el
+       título, como en el hilo. Entra lo que entra (`--lines`, lo cuenta la grilla) y lo
+       que no, termina en «…»: la regla es la misma para todos los bloques, y desde tres
+       cuartos de hora (dos renglones) la hora siempre se ve. */
+    .y-agenda-wk-col .y-agenda-blk {
+      grid-template-areas: "dot text";
+      padding-block: 1px;
+      line-height: 1rem;
+    }
+    .y-agenda-wk-col .y-agenda-blk > i {
+      margin-top: 4px;
+    }
+    .y-agenda-wk-col .y-agenda-blk-text {
+      grid-area: text;
+      display: -webkit-box;
+      min-width: 0;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: var(--lines, 1);
+    }
+    .y-agenda-wk-col .y-agenda-blk time {
+      color: var(--ink);
+      line-height: inherit;
+      white-space: nowrap;
+    }
+    .y-agenda-wk-col .y-agenda-blk.is-past time {
+      color: var(--ink-soft);
+    }
+    /* Media hora tiene un renglón: va el título; la hora la dice su lugar en la grilla
+       (y queda para el lector de pantalla). */
+    .y-agenda-wk-col .y-agenda-blk.is-short time {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    /* Los que se pisan comparten el ancho: sin nodo (el tinte ya dice el modo) y con
+       el título partido entre palabras, nunca al medio de una. */
+    .y-agenda-wk-col .y-agenda-blk.is-narrow {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "text";
+      padding-inline: var(--s1);
+    }
+    .y-agenda-wk-col .y-agenda-blk.is-narrow > i {
+      display: none;
+    }
+    .y-agenda-wk-col .y-agenda-blk.is-narrow {
+      container: y-agenda-lane / inline-size;
+    }
+    .y-agenda-wk-col .y-agenda-blk.is-narrow .y-agenda-blk-text {
+      overflow-wrap: normal;
+    }
+    /* Si el carril queda más angosto que lo que se lee (unas dos palabras), el bloque
+       muestra solo la hora, en un renglón; el título sigue en su nombre accesible y en
+       la hoja, a un toque. Mide el carril, no la pantalla: depende de cuántos se pisan. */
+    @container y-agenda-lane (width < 4rem) {
+      .y-agenda-wk-col .y-agenda-blk.is-narrow .y-agenda-blk-text {
+        -webkit-line-clamp: 1;
+      }
+      .y-agenda-wk-col .y-agenda-blk.is-narrow.is-short time {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip-path: none;
+      }
+      .y-agenda-wk-col .y-agenda-blk.is-narrow .y-agenda-blk-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    }
+    .y-agenda-wk-col > .y-agenda-skel {
+      position: absolute;
+      top: calc(var(--from) * var(--hour) + 1px);
+      left: 2px;
+      right: 2px;
+      height: calc(var(--len) * var(--hour) - 2px);
+      margin: 0;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (min-width: 56.25rem) {
+    .y-agenda-wk .y-agenda-blk[data-mode]:hover {
+      --fill: color-mix(in srgb, var(--t) var(--mix-hover), var(--surface));
+    }
+    .y-agenda-wk-head:hover {
+      background: var(--soft);
+    }
+    .y-agenda-wk-slot:hover {
+      background: color-mix(in srgb, var(--soft) 50%, transparent);
+    }
+  }
+
+  /* ───────── Mes ───────── */
+  /* Las semanas que tocan el mes, de lunes a domingo, con filetes finos entre celdas. En
+     el celular cada día es un botón con puntos (el detalle, en la vista Día); en el
+     marco, renglones. */
+  .y-agenda-mo {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+  .y-agenda-mo th {
+    padding: var(--s2) 0;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-weight: 400;
+    text-align: center;
+  }
+  .y-agenda-mo-cell {
+    position: relative;
+    padding: 0;
+    border-top: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  .y-agenda-mo-day {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: var(--s1);
+    width: 100%;
+    min-height: 56px;
+    padding: var(--s1) 0;
+    border-radius: var(--r);
+  }
+  .y-agenda-mo-day b {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: var(--ink-deep);
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+  }
+  /* Los días de otro mes, en tinta suave. Hoy, en el tinte (blanco AA encima). */
+  .y-agenda-mo-cell.is-out .y-agenda-mo-day b {
+    color: var(--ink-soft);
+  }
+  .y-agenda-mo-cell.is-today .y-agenda-mo-day b {
+    background: var(--tint);
+    color: var(--on-brand);
+    font-weight: 600;
+  }
+  .y-agenda-mo-dots {
+    display: flex;
+    gap: 3px;
+  }
+  .y-agenda-mo-dots i {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--c, var(--ink-muted));
+  }
+  .y-agenda-mo-list,
+  .y-agenda-mo-cell > .y-agenda-skel {
+    display: none;
+  }
+  @media (min-width: 56.25rem) {
+    .y-agenda-mo th {
+      padding-inline: var(--s2);
+      text-align: left;
+    }
+    /* Las filas se reparten el alto que queda hasta el velo del campo global (`--mo-row`,
+       lo mide la grilla) y cada celda muestra los renglones de 24 px que entran en la
+       suya. Antes de medir, el número y tres renglones. (En una tabla, el alto de la
+       fila es un mínimo: si ni un renglón entra, crece y scrollea el panel.) El número
+       mide 24 px: seis semanas con un renglón entran en un marco de 768 px de alto. */
+    .y-agenda-mo tbody tr {
+      height: var(--mo-row, calc(24px + 3 * 26px + 2 * var(--s1)));
+    }
+    .y-agenda-mo-cell {
+      padding: var(--s1);
+      border-left: 1px solid var(--rule);
+    }
+    .y-agenda-mo-cell:first-child {
+      border-left: 0;
+    }
+    /* El botón es el número; su zona de toque es la celda entera (los renglones van
+       encima y se tocan aparte). */
+    .y-agenda-mo-day {
+      position: static;
+      width: 24px;
+      min-height: 24px;
+      padding: 0;
+      border-radius: 50%;
+    }
+    .y-agenda-mo-day b {
+      width: 24px;
+      height: 24px;
+    }
+    .y-agenda-mo-day::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    .y-agenda-mo-dots {
+      display: none;
+    }
+    .y-agenda-mo-list {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+      margin-top: 2px;
+      pointer-events: none;
+    }
+    .y-agenda-mo-ev,
+    .y-agenda-mo-more {
+      display: grid;
+      grid-template-columns: 8px minmax(0, 1fr);
+      grid-template-areas: "dot title";
+      align-items: center;
+      column-gap: 6px;
+      width: 100%;
+      min-height: 24px;
+      padding: 0 var(--s1);
+      border-radius: var(--r);
+      color: var(--ink);
+      font-size: var(--fs-small);
+      text-align: left;
+      pointer-events: auto;
+      transition:
+        background-color var(--d-fast) var(--ease-out),
+        color var(--d-fast) var(--ease-out);
+    }
+    .y-agenda-mo-ev > i {
+      width: 8px;
+      height: 8px;
+      margin: 0;
+    }
+    .y-agenda-mo-ev > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .y-agenda-mo-ev.is-allday {
+      background: var(--soft);
+    }
+    .y-agenda-mo-ev.is-allday[data-mode] {
+      background: color-mix(in srgb, var(--t) var(--mix), var(--surface));
+    }
+    .y-agenda-mo-ev.is-allday[data-mode].is-past {
+      background: color-mix(in srgb, var(--t) var(--mix-past), var(--surface));
+    }
+    .y-agenda-mo-more {
+      display: block;
+      color: var(--ink-soft);
+    }
+    .y-agenda-mo-cell > .y-agenda-skel {
+      display: block;
+      width: 70%;
+      height: 12px;
+      margin: 6px var(--s1);
+      border-radius: var(--r-pill);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (min-width: 56.25rem) {
+    .y-agenda-mo-ev:not(.is-allday):hover,
+    .y-agenda-mo-more:hover {
+      background: var(--soft);
+    }
+    .y-agenda-mo-ev.is-allday[data-mode]:hover {
+      background: color-mix(in srgb, var(--t) var(--mix-hover), var(--surface));
+    }
+    .y-agenda-mo-cell:has(.y-agenda-mo-day:hover) .y-agenda-mo-day b {
+      background: var(--soft);
+    }
+    .y-agenda-mo-cell.is-today:has(.y-agenda-mo-day:hover) .y-agenda-mo-day b {
+      background: var(--tint);
     }
   }
 

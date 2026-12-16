@@ -112,7 +112,7 @@ test.describe("Agenda — diseño nuevo", () => {
     await page.setViewportSize({ width: 1024, height: 900 });
   });
 
-  test("la tira y el hilo, sin Lista, Semana ni Mes", async ({ page }) => {
+  test("entra en Día; el selector suma Semana y Mes, sin Lista", async ({ page }) => {
     await open(page, "/agenda");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Miércoles 16");
     await expect(
@@ -121,8 +121,10 @@ test.describe("Agenda — diseño nuevo", () => {
     await expect(page.getByRole("list", { name: "Lo de hoy" })).toContainText(
       "Reunión con cátedra",
     );
+    await expect(page.getByRole("radio", { name: "Día" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Semana" })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Mes" })).toBeVisible();
     await expect(page.getByRole("radio", { name: "Lista" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Mes" })).toHaveCount(0);
   });
 
   test("alta en lenguaje natural con vista previa, y lleva al día", async ({ page }) => {

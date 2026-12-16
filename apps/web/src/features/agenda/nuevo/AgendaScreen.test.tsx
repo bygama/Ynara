@@ -48,6 +48,7 @@ beforeEach(() => {
   calls.length = 0;
   search.value = "";
   replace.mockReset();
+  window.history.replaceState(null, "", "/agenda");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -301,5 +302,271 @@ describe("Agenda (diseño nuevo)", () => {
     expect(await screen.findByText("Nada agendado hoy.")).toBeInTheDocument();
     expect(screen.getByText("Un día libre")).toBeInTheDocument();
     expect(screen.getByText("Ahora")).toBeInTheDocument();
+  });
+});
+
+// Las vistas de grilla (DESIGN.md §8): Semana y Mes. Hoy es el domingo 13: su semana va
+// del lunes 7 al domingo 13 y el mes arranca en la grilla el lunes 30 de noviembre.
+describe("Agenda en grilla: Día, Semana y Mes", () => {
+  const VIAJE = "0193d001-0000-4000-8000-000000000010";
+  const DENTISTA = "0193d002-0000-4000-8000-000000000001";
+  function seedGrid() {
+    seed();
+    db.events.push(
+      {
+        id: VIAJE,
+        title: "Viaje a Córdoba",
+        start_at: at(12, 0),
+        duration_min: 2 * 24 * 60,
+        all_day: true,
+        mode: "vida",
+        status: "confirmed",
+        location: null,
+      },
+      {
+        id: DENTISTA,
+        title: "Dentista",
+        start_at: at(12, 17, 30),
+        duration_min: 45,
+        mode: null,
+        status: "confirmed",
+        location: null,
+        source: "google",
+      } as (typeof db.events)[number],
+    );
+  }
+  const title = () => screen.getByRole("heading", { level: 1 });
+
+  it("entra en la vista de la dirección: ?vista=mes", async () => {
+    seed();
+    search.value = "vista=mes";
+    renderAgenda();
+    expect(title()).toHaveTextContent("Diciembre 2026");
+    expect(screen.getByRole("radio", { name: "Mes" })).toHaveAttribute("aria-checked", "true");
+    const grid = screen.getByRole("grid", { name: "Diciembre 2026" });
+    // La cabecera y las cinco semanas que tocan diciembre: ninguna fila entera de enero.
+    expect(within(grid).getAllByRole("row")).toHaveLength(6);
+    expect(
+      within(grid).queryByRole("button", { name: /^Lunes 4 de enero/ }),
+    ).not.toBeInTheDocument();
+    // Semana y Mes no tienen campo propio: el alta en lenguaje natural es de Día.
+    expect(
+      screen.queryByRole("textbox", { name: "Sumar un evento: qué y cuándo" }),
+    ).not.toBeInTheDocument();
+    const today = await within(grid).findByRole("button", {
+      name: "Domingo 13 de diciembre, 1 evento",
+    });
+    expect(today).toHaveAttribute("aria-current", "date");
+    expect(today).toHaveAttribute("tabindex", "0");
+    expect(within(grid).getByText("Clase de Sistemas")).toBeInTheDocument();
+    // La tira y el resumen son de la vista Día.
+    expect(screen.queryByRole("group", { name: /Semana del/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Tu día")).not.toBeInTheDocument();
+  });
+
+  it("cambiar de vista cambia la dirección y conserva el día elegido", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(screen.getByRole("button", { name: /Lunes 14 de diciembre/ }));
+    await user.click(screen.getByRole("radio", { name: "Mes" }));
+    expect(window.location.search).toBe("?vista=mes");
+    expect(title()).toHaveTextContent("Diciembre 2026");
+    expect(screen.getByRole("button", { name: /^Lunes 14 de diciembre/ })).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
+    await user.click(screen.getByRole("radio", { name: "Semana" }));
+    expect(window.location.search).toBe("?vista=semana");
+    expect(title()).toHaveTextContent("14 al 20 de diciembre");
+    expect(await screen.findByRole("button", { name: /Gym/ })).toBeInTheDocument();
+    // La semana que cruza de año se ve corta (entra en dos renglones en el celular) y se
+    // oye entera.
+    await user.click(screen.getByRole("button", { name: "Semana siguiente" }));
+    await user.click(screen.getByRole("button", { name: "Semana siguiente" }));
+    expect(title()).toHaveAccessibleName("28 de diciembre al 3 de enero de 2027");
+    // (`getByText` normaliza los espacios: el duro se mira en el texto tal cual.)
+    const short = within(title()).getByText("28 dic al 3 ene 2027");
+    expect(short).toHaveAttribute("aria-hidden");
+    expect(short.textContent).toBe("28\u00a0dic al 3\u00a0ene 2027");
+    await user.click(screen.getByRole("button", { name: "Semana anterior" }));
+    await user.click(screen.getByRole("button", { name: "Semana anterior" }));
+    await user.click(screen.getByRole("radio", { name: "Día" }));
+    expect(window.location.search).toBe("");
+    expect(title()).toHaveTextContent("Lunes 14");
+  });
+
+  it("en Mes las flechas mueven un mes y «Hoy» vuelve", async () => {
+    seed();
+    search.value = "vista=mes";
+    const user = userEvent.setup();
+    renderAgenda();
+    expect(screen.getByRole("button", { name: "Hoy" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Mes siguiente" }));
+    expect(title()).toHaveTextContent("Enero 2027");
+    expect(screen.getByRole("grid", { name: "Enero 2027" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mes anterior" }));
+    await user.click(screen.getByRole("button", { name: "Mes anterior" }));
+    expect(title()).toHaveTextContent("Noviembre 2026");
+    await user.click(screen.getByRole("button", { name: "Hoy" }));
+    expect(title()).toHaveTextContent("Diciembre 2026");
+  });
+
+  it("tocar un día del mes lo abre en la vista Día", async () => {
+    seed();
+    search.value = "vista=mes";
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(await screen.findByRole("button", { name: /^Lunes 14 de diciembre/ }));
+    expect(title()).toHaveTextContent("Lunes 14");
+    expect(window.location.search).toBe("");
+    expect(await screen.findByRole("list", { name: "Lo de mañana" })).toHaveTextContent("Gym");
+  });
+
+  it("el mes con teclado: una parada de Tab, flechas, Re Pág / Av Pág y Enter", async () => {
+    seed();
+    search.value = "vista=mes";
+    const user = userEvent.setup();
+    renderAgenda();
+    const grid = screen.getByRole("grid", { name: "Diciembre 2026" });
+    const tabbable = within(grid)
+      .getAllByRole("button")
+      .filter((b) => b.tabIndex === 0);
+    expect(tabbable).toHaveLength(1);
+    tabbable[0]?.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toHaveAccessibleName(/^Lunes 14 de diciembre/);
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toHaveAccessibleName(/^Lunes 21 de diciembre/);
+    await user.keyboard("{PageDown}");
+    expect(title()).toHaveTextContent("Enero 2027");
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/^Jueves 21 de enero/));
+    await user.keyboard("{Enter}");
+    expect(title()).toHaveTextContent("Jueves 21");
+    // El foco no se pierde en el cuerpo: queda en el día marcado de la tira.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("aria-pressed", "true"));
+    expect(document.activeElement).toHaveAccessibleName(/^Jueves 21 de enero/);
+  });
+
+  it("Enter en la cabecera de un día de la semana lo abre en Día, con el foco en la tira", async () => {
+    seed();
+    search.value = "vista=semana";
+    const user = userEvent.setup();
+    renderAgenda();
+    const head = await screen.findByRole("button", { name: /^Viernes 11 de diciembre/ });
+    head.focus();
+    await user.keyboard("{Enter}");
+    expect(title()).toHaveTextContent("Viernes 11");
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("aria-pressed", "true"));
+    expect(document.activeElement).toHaveAccessibleName(/^Viernes 11 de diciembre/);
+  });
+
+  it("la semana con teclado: de la cabecera del día a sus eventos, Enter abre la hoja", async () => {
+    seed();
+    search.value = "vista=semana";
+    const user = userEvent.setup();
+    renderAgenda();
+    expect(title()).toHaveTextContent("7 al 13 de diciembre");
+    const head = await screen.findByRole("button", { name: "Domingo 13 de diciembre, 1 evento" });
+    expect(head).toHaveAttribute("aria-current", "date");
+    expect(head).toHaveAttribute("tabindex", "0");
+    head.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toHaveAccessibleName(/Clase de Sistemas/);
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toHaveAccessibleName(/^Sábado 12 de diciembre/);
+    await user.keyboard("{ArrowRight}{ArrowDown}");
+    // Al final de la columna la flecha no se va a ningún lado (ni scrollea la caja).
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toHaveAccessibleName(/Clase de Sistemas/);
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog", { name: "Clase de Sistemas" })).toBeInTheDocument();
+  });
+
+  it("lo de días enteros: fila de arriba en Semana, primero en Mes y al tope del hilo", async () => {
+    seedGrid();
+    search.value = "vista=semana";
+    const user = userEvent.setup();
+    renderAgenda();
+    const allDay = await screen.findByRole("list", { name: "Todo el día" });
+    expect(within(allDay).getByRole("button", { name: /Viaje a Córdoba/ })).toHaveTextContent(
+      "Del 12 al 13 de diciembre",
+    );
+    await user.click(screen.getByRole("radio", { name: "Mes" }));
+    const cell = screen
+      .getByRole("button", { name: "Domingo 13 de diciembre, 2 eventos" })
+      .closest("td") as HTMLElement;
+    expect(
+      within(cell)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Viaje a Córdoba", "Clase de Sistemas"]);
+    await user.click(screen.getByRole("radio", { name: "Día" }));
+    const hilo = await screen.findByRole("list", { name: "Lo de hoy" });
+    const rows = within(hilo).getAllByRole("button");
+    expect(rows[0]).toHaveTextContent("Viaje a Córdoba");
+    expect(rows[0]).toHaveTextContent("Del 12 al 13 de diciembre");
+    await user.click(rows[0] as HTMLElement);
+    const sheet = await screen.findByRole("dialog", { name: "Viaje a Córdoba" });
+    expect(within(sheet).getByText(/todo el día \(2 días\)/)).toBeInTheDocument();
+  });
+
+  it("un evento de Google en la grilla lleva su marca y no se puede borrar", async () => {
+    seedGrid();
+    search.value = "vista=semana";
+    const user = userEvent.setup();
+    renderAgenda();
+    const block = await screen.findByRole("button", { name: /Dentista, de Google Calendar/ });
+    await user.click(block);
+    const sheet = await screen.findByRole("dialog", { name: "Dentista" });
+    expect(within(sheet).queryByRole("button", { name: /Borrar/ })).not.toBeInTheDocument();
+  });
+
+  it("en el celular, la lista de la semana de hoy arranca en hoy", async () => {
+    seed();
+    search.value = "vista=semana";
+    renderAgenda();
+    await screen.findByRole("button", { name: /Clase de Sistemas/ });
+    // Los días que ya pasaron quedan fuera de la lista (sus cabeceras siguen arriba).
+    const day = (name: string) => screen.getByRole("heading", { name }).closest("li");
+    expect(day("Lunes 7 de diciembre")).toHaveClass("is-before");
+    expect(day("Domingo 13 de diciembre")).not.toHaveClass("is-before");
+  });
+
+  it("tocar un hueco de la semana propone un evento ese día", async () => {
+    seed();
+    search.value = "vista=semana";
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(
+      await screen.findByRole("button", { name: "Sumar un evento el miércoles 9 de diciembre" }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Revisá antes de agendar" });
+    // Sin puntero que diga la hora (un lector de pantalla), las 9.
+    expect(within(sheet).getByLabelText("Cuándo")).toHaveValue("2026-12-09T09:00");
+  });
+
+  it("vacío, error y reintentar, también en grilla", async () => {
+    search.value = "vista=semana";
+    const user = userEvent.setup();
+    const { unmount } = renderAgenda();
+    expect(await screen.findByText("Nada agendado esta semana.")).toBeInTheDocument();
+    // En el marco invita a tocar un hueco; en el celular (una lista, sin huecos), no.
+    expect(screen.getByText(/Tocá un hueco o pedímelo/)).toHaveClass("y-agenda-frame-only");
+    expect(screen.getByText("Pedímelo y lo sumo.")).toHaveClass("y-agenda-phone-only");
+    unmount();
+    db.eventsDown = true;
+    search.value = "vista=mes";
+    renderAgenda();
+    const alert = (await screen.findByText("No pude traer tu agenda.")).closest(
+      '[role="alert"]',
+    ) as HTMLElement;
+    expect(alert).toBeInTheDocument();
+    expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+    db.eventsDown = false;
+    seed();
+    await user.click(within(alert).getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("grid", { name: "Diciembre 2026" })).toBeInTheDocument();
+    expect(await screen.findByText("Clase de Sistemas")).toBeInTheDocument();
   });
 });
