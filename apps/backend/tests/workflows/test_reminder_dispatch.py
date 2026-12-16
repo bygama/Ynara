@@ -1,33 +1,41 @@
-"""Tests del worker de despacho de recordatorios (``dispatch_due_reminders``, PR-C).
+"""Tests del despacho de recordatorios vencidos (``dispatch_due_reminders``, ADR-042).
 
-Dos niveles:
-
-- **Unit (sin DB)**: el task wrapper corre el cuerpo async y es fail-open (un fallo NO
-  tumba el worker; se loguea sin datos de usuario). Mismo patrón que
-  ``tests/workflows/test_episodic_retention.py``.
-- **Integración** (``integration``): siembra recordatorios vencidos/futuros + device
-  tokens y, con ``now`` inyectado y un notifier fake, verifica que despacha SOLO los
-  vencidos (``remind_at <= now``), los marca ``sent``, deja los futuros intactos y devuelve
-  el conteo. Cubre el borde ``<=`` (el exacto en ``now`` se despacha).
+- **Unit (sin DB)**: el task wrapper corre el cuerpo async y no tumba el worker.
+- **Integración** (``integration``): con ``now`` y un notifier fake, despacha solo los
+  vencidos, manda el aviso con el texto del recordatorio a las suscripciones web del
+  dueño, respeta ``notify_reminders`` y el tope de antigüedad, reintenta un fallo
+  pasajero, aísla un fallo por recordatorio y borra las suscripciones muertas.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.core.config import get_settings
+from app.core.push_action_token import verify_push_action_token
 from app.enums import DevicePlatform, ReminderStatus
 from app.models.device_token import DeviceToken
 from app.models.reminder import Reminder
 from app.models.user import User
+from app.services.notifications import DeliveryReport
+from app.workflows import reminder_dispatch
 from app.workflows.reminder_dispatch import (
+    MAX_AGE,
     _async_dispatch_due_reminders,
     dispatch_due_reminders,
 )
+from tests.workflows.push_fakes import FakeNotifier, seed_user, seed_web_subscription
 
 # ---------------------------------------------------------------------------
 # Unit: el task wrapper es fail-open
@@ -56,28 +64,39 @@ class TestDispatchTaskWrapper:
             mock_log.assert_called_once()
 
 
+def test_reminder_message_follows_the_contract() -> None:
+    reminder_id = uuid.uuid4()
+    at = datetime(2026, 12, 16, 19, 34, tzinfo=UTC)
+    message = reminder_dispatch.reminder_message(
+        reminder_id, "Llamar a mamá", at, action_token="tok"
+    )
+    assert (message.title, message.body, message.url, message.tag) == (
+        "Llamar a mamá",
+        "Recordatorio · 19:34",
+        "/hoy",
+        f"reminder:{reminder_id}",
+    )
+    payload = json.loads(message.payload())
+    assert payload["actions"] == [
+        {"action": "done", "title": "Hecho"},
+        {"action": "snooze", "title": "En 10 minutos"},
+    ]
+    assert payload["action_token"] == "tok"
+    # El token es una credencial: no aparece en el repr del mensaje.
+    assert "tok" not in repr(message)
+
+
+def test_a_long_reminder_text_is_clipped_in_the_title() -> None:
+    at = datetime(2026, 12, 16, 9, 5, tzinfo=UTC)
+    message = reminder_dispatch.reminder_message(uuid.uuid4(), "x" * 200, at, action_token="t")
+    assert len(message.title) == 80
+    assert message.title.endswith("…")
+    assert message.body == "Recordatorio · 09:05"
+
+
 # ---------------------------------------------------------------------------
-# Integración: despacho real
+# Integración
 # ---------------------------------------------------------------------------
-
-
-class FakeNotifier:
-    """Notifier fake que registra las llamadas y devuelve el conteo de tokens."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, object]] = []
-
-    async def send_many(self, *, tokens: list[str], text: str) -> int:
-        self.calls.append({"tokens": list(tokens), "text": text})
-        return len(tokens)
-
-
-async def _seed_user(session: AsyncSession) -> User:
-    user = User()
-    session.add(user)
-    await session.flush()
-    await session.refresh(user)
-    return user
 
 
 async def _seed_reminder(
@@ -86,7 +105,7 @@ async def _seed_reminder(
     user_id: uuid.UUID,
     text: str,
     remind_at: datetime,
-    status: ReminderStatus,
+    status: ReminderStatus = ReminderStatus.PENDING,
 ) -> Reminder:
     reminder = Reminder(user_id=user_id, text=text, remind_at=remind_at, status=status)
     session.add(reminder)
@@ -95,145 +114,288 @@ async def _seed_reminder(
     return reminder
 
 
-async def _seed_token(session: AsyncSession, *, user_id: uuid.UUID, token: str) -> None:
-    session.add(DeviceToken(user_id=user_id, platform=DevicePlatform.IOS, token=token))
-    await session.flush()
-
-
 @pytest.mark.integration
-async def test_dispatch_only_due_marks_sent(db_session: AsyncSession) -> None:
-    """Despacha SOLO los vencidos pending (``remind_at <= now``), los marca ``sent``."""
+async def test_dispatch_only_due_marks_sent_and_pushes_the_text(db_session: AsyncSession) -> None:
     now = datetime.now(UTC)
-    user = await _seed_user(db_session)
-    await _seed_token(db_session, user_id=user.id, token="dev-token-1")
+    user = await seed_user(db_session)
+    endpoint = await seed_web_subscription(db_session, user.id)
 
-    past = await _seed_reminder(
-        db_session,
-        user_id=user.id,
-        text="Vencido",
-        remind_at=now - timedelta(hours=1),
-        status=ReminderStatus.PENDING,
+    due = await _seed_reminder(
+        db_session, user_id=user.id, text="Vencido", remind_at=now - timedelta(minutes=5)
     )
-    at_now = await _seed_reminder(
-        db_session,
-        user_id=user.id,
-        text="Justo ahora",
-        remind_at=now,
-        status=ReminderStatus.PENDING,
-    )
+    at_now = await _seed_reminder(db_session, user_id=user.id, text="Justo ahora", remind_at=now)
     future = await _seed_reminder(
-        db_session,
-        user_id=user.id,
-        text="Futuro",
-        remind_at=now + timedelta(hours=1),
-        status=ReminderStatus.PENDING,
+        db_session, user_id=user.id, text="Futuro", remind_at=now + timedelta(seconds=1)
     )
-    already_sent = await _seed_reminder(
+    done = await _seed_reminder(
         db_session,
         user_id=user.id,
-        text="Ya enviado",
-        remind_at=now - timedelta(hours=2),
-        status=ReminderStatus.SENT,
+        text="Ya lo hice",
+        remind_at=now - timedelta(minutes=5),
+        status=ReminderStatus.DONE,
     )
     cancelled = await _seed_reminder(
         db_session,
         user_id=user.id,
         text="Cancelado",
-        remind_at=now - timedelta(hours=2),
+        remind_at=now - timedelta(minutes=5),
         status=ReminderStatus.CANCELLED,
     )
 
     notifier = FakeNotifier()
     dispatched = await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
 
-    # 2 vencidos pending (past + at_now); el borde <= incluye el exacto en ``now``.
     assert dispatched == 2
+    for row in (due, at_now, future, done, cancelled):
+        await db_session.refresh(row)
+    assert due.status is ReminderStatus.SENT
+    assert at_now.status is ReminderStatus.SENT
+    assert future.status is ReminderStatus.PENDING
+    assert done.status is ReminderStatus.DONE
+    assert cancelled.status is ReminderStatus.CANCELLED
 
-    await db_session.refresh(past)
-    await db_session.refresh(at_now)
-    await db_session.refresh(future)
-    await db_session.refresh(already_sent)
-    await db_session.refresh(cancelled)
-
-    assert past.status == ReminderStatus.SENT
-    assert at_now.status == ReminderStatus.SENT
-    # Futuro intacto; ya-enviado/cancelado sin cambios.
-    assert future.status == ReminderStatus.PENDING
-    assert already_sent.status == ReminderStatus.SENT
-    assert cancelled.status == ReminderStatus.CANCELLED
-
-    # El notifier recibió los tokens del dueño, una vez por vencido (2 llamadas).
-    assert len(notifier.calls) == 2
-    for call in notifier.calls:
-        assert call["tokens"] == ["dev-token-1"]
+    assert [m.title for m in notifier.messages] == ["Vencido", "Justo ahora"]
+    assert notifier.messages[0].tag == f"reminder:{due.id}"
+    for targets, _message in notifier.calls:
+        assert [t.endpoint for t in targets] == [endpoint]
 
 
 @pytest.mark.integration
-async def test_dispatch_skips_done(db_session: AsyncSession) -> None:
-    """B4: un recordatorio vencido que la persona cerró (``done``) no se despacha."""
+async def test_the_reminder_alert_has_local_time_and_a_token_for_that_reminder(
+    db_session: AsyncSession,
+) -> None:
+    # Hora real: el token vence a las 24 h de ``now`` y se valida contra el reloj.
     now = datetime.now(UTC)
-    user = await _seed_user(db_session)
-    await _seed_token(db_session, user_id=user.id, token="dev-token-done")
-    done = await _seed_reminder(
-        db_session,
-        user_id=user.id,
-        text="Ya lo hice",
-        remind_at=now - timedelta(hours=1),
-        status=ReminderStatus.DONE,
+    remind_at = now - timedelta(seconds=30)
+    user = await seed_user(db_session, time_zone="America/Argentina/Buenos_Aires")
+    await seed_web_subscription(db_session, user.id)
+    reminder = await _seed_reminder(
+        db_session, user_id=user.id, text="Sacar la ropa", remind_at=remind_at
     )
 
     notifier = FakeNotifier()
-    dispatched = await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
+    await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
 
-    assert dispatched == 0
-    assert notifier.calls == []
-    await db_session.refresh(done)
-    assert done.status == ReminderStatus.DONE
-
-
-@pytest.mark.integration
-async def test_dispatch_just_future_not_dispatched(db_session: AsyncSession) -> None:
-    """Un recordatorio 1s a futuro (``remind_at > now``) NO se despacha (borde estricto)."""
-    now = datetime.now(UTC)
-    user = await _seed_user(db_session)
-    just_future = await _seed_reminder(
-        db_session,
-        user_id=user.id,
-        text="Casi",
-        remind_at=now + timedelta(seconds=1),
-        status=ReminderStatus.PENDING,
-    )
-
-    notifier = FakeNotifier()
-    dispatched = await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
-
-    assert dispatched == 0
-    await db_session.refresh(just_future)
-    assert just_future.status == ReminderStatus.PENDING
-    assert notifier.calls == []
+    (message,) = notifier.messages
+    local = remind_at.astimezone(ZoneInfo("America/Argentina/Buenos_Aires"))
+    assert message.body == f"Recordatorio · {local:%H:%M}"
+    assert [a.action for a in message.actions] == ["done", "snooze"]
+    assert message.action_token is not None
+    claims = verify_push_action_token(message.action_token, settings=get_settings())
+    assert (claims.user_id, claims.reminder_id) == (user.id, reminder.id)
 
 
 @pytest.mark.integration
-async def test_dispatch_isolated_tokens_per_user(db_session: AsyncSession) -> None:
-    """El despacho de un recordatorio usa SOLO los tokens del dueño (aislamiento)."""
+async def test_only_the_owners_web_subscriptions_with_keys(db_session: AsyncSession) -> None:
     now = datetime.now(UTC)
-    owner = await _seed_user(db_session)
-    other = await _seed_user(db_session)
-    await _seed_token(db_session, user_id=owner.id, token="owner-tok")
-    await _seed_token(db_session, user_id=other.id, token="other-tok")
-
+    owner = await seed_user(db_session)
+    other = await seed_user(db_session)
+    mine = await seed_web_subscription(db_session, owner.id)
+    await seed_web_subscription(db_session, other.id)
+    db_session.add(DeviceToken(user_id=owner.id, platform=DevicePlatform.IOS, token="ios-tok"))
+    await db_session.flush()
     await _seed_reminder(
-        db_session,
-        user_id=owner.id,
-        text="Del owner",
-        remind_at=now - timedelta(minutes=5),
-        status=ReminderStatus.PENDING,
+        db_session, user_id=owner.id, text="Del owner", remind_at=now - timedelta(minutes=1)
     )
 
     notifier = FakeNotifier()
+    await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
+
+    [(targets, _message)] = notifier.calls
+    assert [t.endpoint for t in targets] == [mine]
+
+
+@pytest.mark.integration
+async def test_notify_reminders_off_marks_sent_without_pushing(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC)
+    user = await seed_user(db_session, preferences={"notify_reminders": False})
+    await seed_web_subscription(db_session, user.id)
+    reminder = await _seed_reminder(
+        db_session, user_id=user.id, text="Callado", remind_at=now - timedelta(minutes=1)
+    )
+
+    notifier = FakeNotifier()
+    assert await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier) == 1
+    assert notifier.calls == []
+    await db_session.refresh(reminder)
+    assert reminder.status is ReminderStatus.SENT
+
+
+@pytest.mark.integration
+async def test_too_old_is_marked_sent_without_pushing(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    stale = await _seed_reminder(
+        db_session,
+        user_id=user.id,
+        text="Viejo",
+        remind_at=now - MAX_AGE - timedelta(seconds=1),
+    )
+
+    notifier = FakeNotifier()
+    assert await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier) == 1
+    assert notifier.calls == []
+    await db_session.refresh(stale)
+    assert stale.status is ReminderStatus.SENT
+
+
+@pytest.mark.integration
+async def test_without_subscriptions_it_is_still_marked_sent(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC)
+    user = await seed_user(db_session)
+    reminder = await _seed_reminder(
+        db_session, user_id=user.id, text="Sin dispositivos", remind_at=now
+    )
+    notifier = FakeNotifier()
+    assert await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier) == 1
+    assert notifier.calls == []
+    await db_session.refresh(reminder)
+    assert reminder.status is ReminderStatus.SENT
+
+
+@pytest.mark.integration
+async def test_only_transient_failures_stay_pending_for_the_next_run(
+    db_session: AsyncSession,
+) -> None:
+    now = datetime.now(UTC)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    reminder = await _seed_reminder(db_session, user_id=user.id, text="Reintento", remind_at=now)
+
+    flaky = FakeNotifier(lambda targets: DeliveryReport(retry=len(targets)))
+    assert await _async_dispatch_due_reminders(session=db_session, now=now, notifier=flaky) == 0
+    await db_session.refresh(reminder)
+    assert reminder.status is ReminderStatus.PENDING
+    assert len(flaky.calls) == 1  # una sola vez por corrida
+
+    later = now + timedelta(minutes=1)
+    assert (
+        await _async_dispatch_due_reminders(session=db_session, now=later, notifier=FakeNotifier())
+        == 1
+    )
+    await db_session.refresh(reminder)
+    assert reminder.status is ReminderStatus.SENT
+
+
+@pytest.mark.integration
+async def test_gone_subscriptions_are_deleted(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC)
+    user = await seed_user(db_session)
+    dead = await seed_web_subscription(db_session, user.id)
+    alive = await seed_web_subscription(db_session, user.id)
+    await _seed_reminder(db_session, user_id=user.id, text="Hola", remind_at=now)
+
+    notifier = FakeNotifier(lambda _targets: DeliveryReport(sent=1, gone=[dead]))
+    assert await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier) == 1
+
+    tokens = set(
+        (await db_session.execute(select(DeviceToken.token).where(DeviceToken.user_id == user.id)))
+        .scalars()
+        .all()
+    )
+    assert tokens == {alive}
+
+
+@pytest.mark.integration
+async def test_one_failing_reminder_does_not_stop_the_rest(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Se espía ``logger.error`` en vez de usar ``caplog``: otro test del suite puede dejar
+    tocado el estado global de logging y la captura por handler queda vacía (ver
+    ``tests/services/test_devices.py``)."""
+    now = datetime.now(UTC)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    first = await _seed_reminder(
+        db_session, user_id=user.id, text="Texto privado", remind_at=now - timedelta(minutes=2)
+    )
+    second = await _seed_reminder(
+        db_session, user_id=user.id, text="El otro", remind_at=now - timedelta(minutes=1)
+    )
+
+    calls = 0
+
+    def _boom_once(targets: object) -> DeliveryReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("Texto privado")
+        return DeliveryReport(sent=1)
+
+    notifier = FakeNotifier(_boom_once)  # type: ignore[arg-type]
+    error_spy = MagicMock()
+    monkeypatch.setattr(reminder_dispatch.logger, "error", error_spy)
     dispatched = await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
 
     assert dispatched == 1
-    assert len(notifier.calls) == 1
-    # Solo el token del owner, nunca el de otro usuario.
-    assert notifier.calls[0]["tokens"] == ["owner-tok"]
+    await db_session.refresh(first)
+    await db_session.refresh(second)
+    assert first.status is ReminderStatus.PENDING  # el siguiente minuto lo vuelve a intentar
+    assert second.status is ReminderStatus.SENT
+    assert error_spy.call_count == 1
+    fmt, *args = error_spy.call_args.args
+    rendered = fmt % tuple(args)
+    assert str(first.id) in rendered
+    assert "RuntimeError" in rendered
+    assert "Texto privado" not in rendered
+
+
+@pytest.mark.integration
+async def test_two_overlapping_runs_push_each_reminder_once(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dos corridas a la vez (beat atrasado + la siguiente), con commit real por fila.
+
+    Cada corrida lista los mismos vencidos, pero ``FOR UPDATE SKIP LOCKED`` deja que solo
+    una tome cada fila: el aviso sale una vez por recordatorio. Las filas se commitean de
+    verdad (como en el worker), así que el test las borra al final.
+    """
+    now = datetime.now(UTC)
+    async with AsyncSession(db_engine, expire_on_commit=False) as seed:
+        user = await seed_user(seed)
+        await seed_web_subscription(seed, user.id)
+        reminder_ids = [
+            (
+                await _seed_reminder(
+                    seed, user_id=user.id, text=f"r{i}", remind_at=now - timedelta(seconds=i + 1)
+                )
+            ).id
+            for i in range(6)
+        ]
+        await seed.commit()
+    user_id = user.id
+
+    @asynccontextmanager
+    async def _engine_session(_settings: object) -> AsyncIterator[AsyncSession]:
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            yield session
+            await session.commit()
+
+    monkeypatch.setattr(reminder_dispatch, "worker_session", _engine_session)
+
+    class _SlowNotifier(FakeNotifier):
+        async def send(self, *, targets, message):  # type: ignore[no-untyped-def]
+            await asyncio.sleep(0.05)  # la otra corrida avanza mientras esta manda
+            return await super().send(targets=targets, message=message)
+
+    notifier = _SlowNotifier()
+    try:
+        first, second = await asyncio.gather(
+            _async_dispatch_due_reminders(now=now, notifier=notifier),
+            _async_dispatch_due_reminders(now=now, notifier=notifier),
+        )
+
+        tags = [message.tag for message in notifier.messages]
+        mine = {f"reminder:{reminder_id}" for reminder_id in reminder_ids}
+        assert sorted(tag for tag in tags if tag in mine) == sorted(mine)  # una vez cada uno
+        assert first + second >= len(reminder_ids)
+        async with AsyncSession(db_engine) as check:
+            statuses = (
+                await check.scalars(select(Reminder.status).where(Reminder.id.in_(reminder_ids)))
+            ).all()
+        assert statuses == [ReminderStatus.SENT] * len(reminder_ids)
+    finally:
+        async with AsyncSession(db_engine) as cleanup:
+            await cleanup.execute(delete(User).where(User.id == user_id))
+            await cleanup.commit()

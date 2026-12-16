@@ -30,6 +30,8 @@ _EXPECTED_TASK_NAMES = frozenset(
         "workflows.purge_episodic_memory",
         "workflows.agent_turn_pass",
         "workflows.dispatch_due_reminders",
+        "workflows.dispatch_event_alerts",
+        "workflows.dispatch_daily_brief",
         "workflows.close_idle_sessions",
         "workflows.purge_stale_turns",
         "workflows.send_password_reset_mail",

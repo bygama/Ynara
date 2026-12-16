@@ -175,6 +175,23 @@ class TestBeatScheduleConsistency:
         for entry in celery_app.conf.beat_schedule.values():
             assert entry["task"] in celery_app.tasks
 
+    @pytest.mark.parametrize(
+        ("entry_name", "task_name", "minutes"),
+        [
+            ("dispatch-due-reminders-every-minute", "workflows.dispatch_due_reminders", 1),
+            ("dispatch-event-alerts-every-minute", "workflows.dispatch_event_alerts", 1),
+            ("dispatch-daily-brief-every-5-minutes", "workflows.dispatch_daily_brief", 5),
+        ],
+    )
+    def test_push_beats_expire_before_the_next_run(
+        self, entry_name: str, task_name: str, minutes: int
+    ) -> None:
+        """Los avisos (ADR-042) vencen antes de la corrida siguiente: no se apilan."""
+        entry = celery_app.conf.beat_schedule[entry_name]
+        assert entry["task"] == task_name
+        assert entry["schedule"] == timedelta(minutes=minutes)
+        assert 0 < entry["options"]["expires"] < minutes * 60
+
     def test_decay_beat_cadence_is_interval(self) -> None:
         """La cadencia del beat de decay es por-intervalo (no diaria)."""
         entry = celery_app.conf.beat_schedule["decay-procedural-every-interval"]
