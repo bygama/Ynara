@@ -1,9 +1,10 @@
 """Modelo SQLAlchemy de device token para push: ``device_tokens``.
 
 Tabla **OPERATIVA**, no sagrada (regla #3): guarda los tokens de push de los
-dispositivos del usuario (FCM/APNS/web push). El scheduler de recordatorios
-(``app/workflows/reminder_dispatch.py``) los carga para despachar avisos vía el
-``NotificationDelivery`` (hoy un noop, sin proveedor real cableado).
+dispositivos del usuario (FCM/APNS/web push). Una suscripción de Web Push (ADR-042) es una
+fila ``platform='web'`` con el endpoint en ``token`` y sus claves en ``p256dh`` y ``auth``;
+los despachos de ``app/workflows/`` le mandan los avisos. Los tokens de mobile no tienen
+claves (``NULL``) y hoy no reciben nada.
 
 Privacidad (regla #4): el ``token`` ES una credencial de envío (no PII directa, pero
 sensible) — NUNCA viaja en URLs (el unregister va por body, no por path) ni se loguea
@@ -62,8 +63,13 @@ class DeviceToken(UUIDPKMixin, TimestampMixin, Base):
         nullable=False,
     )
     # UNIQUE global: el mismo token (dispositivo) no se duplica entre usuarios; un
-    # re-registro re-asigna el dueño. 512 chars cubre holgado FCM/APNS/web push.
-    token: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
+    # re-registro re-asigna el dueño. 2048 porque un endpoint de WNS (Edge en Windows) puede
+    # pasar los 512 caracteres; FCM y APNS quedan holgados.
+    token: Mapped[str] = mapped_column(String(2048), nullable=False, unique=True)
+    # Claves de la suscripción de Web Push (base64url): la pública P-256 del navegador
+    # (65 bytes, ~87 caracteres) y el secreto de 16 bytes (~22). Solo las filas ``web``.
+    p256dh: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    auth: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=func.now()
     )
