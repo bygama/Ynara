@@ -58,6 +58,12 @@ export const qk = {
   reminders: {
     all: () => ["reminders"] as const,
   },
+  push: {
+    /** Clave pública VAPID (`GET /v1/push/config`). */
+    config: () => ["push", "config"] as const,
+    /** Estado de los avisos en este dispositivo (permiso y suscripción del navegador). */
+    device: () => ["push", "device"] as const,
+  },
   integrations: {
     /** Estado de Google Calendar (`GET /v1/integrations/google-calendar`, ADR-041). */
     googleCalendar: () => ["integrations", "google-calendar"] as const,
