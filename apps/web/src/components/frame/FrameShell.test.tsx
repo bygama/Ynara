@@ -28,6 +28,7 @@ vi.mock("@ynara/core/api", () => ({
 
 const { FrameShell } = await import("./FrameShell");
 const { FrameSlot } = await import("./FrameSlot");
+const { RailActions } = await import("./RailActions");
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -182,6 +183,117 @@ describe("FrameShell — huecos", () => {
     expect(container.querySelector(".y-fan-slot")).toHaveAttribute("data-empty");
     rerender(ui(false));
     expect(container.querySelector(".y-fan-slot")).not.toHaveAttribute("data-empty");
+  });
+});
+
+describe("FrameShell — accesos de la sección en el riel", () => {
+  it("sin RailActions el grupo del riel queda vacío y no se dibuja", () => {
+    const { container } = renderShell();
+    const group = container.querySelector(".y-rail-acts");
+    expect(group).toHaveAttribute("data-empty");
+    expect(group?.querySelector("a, button")).toBeNull();
+  });
+
+  it("los accesos van en el riel, con el nombre de la sección, fuera de la navegación", () => {
+    mockPathname = "/chat";
+    const open = vi.fn();
+    renderShell(
+      <RailActions
+        actions={[
+          { id: "nueva", label: "Nueva conversación", icon: "nuevo", href: "/chat", current: true },
+          {
+            id: "historial",
+            label: "Conversaciones",
+            icon: "historial",
+            dialog: true,
+            onClick: open,
+          },
+        ]}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "Acciones de Chat" });
+    expect(group).not.toHaveAttribute("data-empty");
+    expect(group.closest("aside")).toHaveClass("y-rail");
+    const nueva = within(group).getByRole("link", { name: "Nueva conversación" });
+    expect(nueva).toHaveAttribute("href", "/chat");
+    expect(nueva).toHaveAttribute("aria-current", "page");
+    // El nombre se ve en la etiqueta del riel (oculta al lector) y no en un `title`.
+    expect(nueva).not.toHaveAttribute("title");
+    const tip = nueva.querySelector(".y-rail-tip");
+    expect(tip).toHaveTextContent("Nueva conversación");
+    expect(tip).toHaveAttribute("aria-hidden", "true");
+    const historial = within(group).getByRole("button", { name: "Conversaciones" });
+    expect(historial).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(historial);
+    expect(open).toHaveBeenCalledTimes(1);
+    // La píldora de secciones sigue con una sola marcada (el marcador y la muesca la buscan ahí).
+    const rail = screen.getAllByRole("navigation", { name: "Principal" })[0] as HTMLElement;
+    expect(rail.contains(nueva)).toBe(false);
+    const current = rail.querySelectorAll('[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAttribute("href", "/chat");
+  });
+
+  it("un acceso sin hoja ni lugar no anuncia ninguno de los dos", () => {
+    renderShell(
+      <RailActions
+        actions={[{ id: "p", label: "Sumar un pendiente", icon: "nuevo", onClick: () => {} }]}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Sumar un pendiente" });
+    expect(button).not.toHaveAttribute("aria-haspopup");
+    expect(button).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("group", { name: "Acciones de Hoy" })).toContainElement(button);
+  });
+
+  it("al irse la pantalla, sus accesos se van con ella", () => {
+    const client = new QueryClient();
+    const ui = (acts: boolean) => (
+      <QueryClientProvider client={client}>
+        <FrameShell>
+          {acts ? (
+            <RailActions
+              actions={[{ id: "e", label: "Nuevo evento", icon: "nuevo", onClick: () => {} }]}
+            />
+          ) : (
+            <p>Otra</p>
+          )}
+        </FrameShell>
+      </QueryClientProvider>
+    );
+    const { rerender, container } = render(ui(true));
+    expect(screen.getByRole("button", { name: "Nuevo evento" })).toBeInTheDocument();
+    rerender(ui(false));
+    expect(screen.queryByRole("button", { name: "Nuevo evento" })).not.toBeInTheDocument();
+    expect(container.querySelector(".y-rail-acts")).toHaveAttribute("data-empty");
+  });
+
+  it("fuera del marco (la app de siempre) no dibuja nada", () => {
+    const { container } = render(
+      <RailActions
+        actions={[{ id: "e", label: "Nuevo evento", icon: "nuevo", onClick: () => {} }]}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("FrameShell — etiquetas del riel", () => {
+  it("cada control del riel lleva su etiqueta oculta al lector y ninguno lleva `title`", () => {
+    const { container } = renderShell();
+    const rail = container.querySelector(".y-rail") as HTMLElement;
+    const controls = rail.querySelectorAll(".y-rail-nav a, .y-rail-find, .y-rail-me");
+    expect(controls).toHaveLength(6);
+    for (const control of controls) {
+      expect(control).not.toHaveAttribute("title");
+      const tip = control.querySelector(":scope > .y-rail-tip");
+      expect(tip).toHaveAttribute("aria-hidden", "true");
+      expect(tip?.textContent).toBeTruthy();
+    }
+    expect(within(rail).getByRole("link", { name: "Agenda" })).toHaveTextContent("Agenda");
+    expect(within(rail).getByRole("link", { name: "Vos: cuenta y ajustes" })).toHaveTextContent(
+      "Vos",
+    );
   });
 });
 

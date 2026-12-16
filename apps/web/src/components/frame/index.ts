@@ -7,3 +7,4 @@ export { KitRoot } from "./KitRoot";
 export { eventHref, ITEM_PARAMS, memoryHref, taskHref } from "./links";
 export { ModePicker, type ModePickerHandle } from "./ModePicker";
 export { FRAME_NAV, type FrameNavItem, frameSection, VOS } from "./nav";
+export { type RailAction, RailActions } from "./RailActions";

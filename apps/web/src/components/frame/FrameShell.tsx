@@ -33,9 +33,9 @@ import {
   type SlotClaim,
   type SlotName,
 } from "./FrameContext";
-import { GlobalField } from "./GlobalField";
-import type { ModePickerHandle } from "./ModePicker";
+import { GlobalField, type GlobalFieldHandle } from "./GlobalField";
 import { FRAME_NAV, frameSection, TAB_COLUMN, VOS } from "./nav";
+import { RailTip } from "./RailActions";
 import { usePaletteShortcut } from "./usePaletteShortcut";
 
 type Claims = Record<SlotName, { content: number; empty: number }>;
@@ -43,6 +43,7 @@ const NO_CLAIMS: Claims = {
   corner: { content: 0, empty: 0 },
   stack: { content: 0, empty: 0 },
   fan: { content: 0, empty: 0 },
+  rail: { content: 0, empty: 0 },
 };
 
 /** El mordisco de la muesca: una sola curva suave, del color del canal. */
@@ -58,7 +59,8 @@ const BITE =
  *  - **Marco (≥ 900 px):** riel (insignia, píldora de secciones, buscar y el
  *    avatar de Vos al pie), el panel principal con la muesca que sigue a la
  *    sección (el diamante abre la voz), el campo global abajo a la izquierda y
- *    el rincón abajo a la derecha.
+ *    el rincón abajo a la derecha. Debajo de la píldora, los accesos de la
+ *    sección (`RailActions`), si la pantalla los pide.
  *  - **Columna derecha (≥ 1320 px):** búsqueda (⌘K), pila y abanico.
  *
  * Contrato con las pantallas de siempre: un solo `<main id="contenido">`, que es
@@ -86,7 +88,7 @@ export function FrameShell({ children }: { children: ReactNode }) {
   const cornerInRef = useRef<HTMLDivElement>(null);
   const notchBtnRef = useRef<HTMLButtonElement>(null);
   const askBtnRef = useRef<HTMLButtonElement>(null);
-  const modePickerRef = useRef<ModePickerHandle>(null);
+  const fieldRef = useRef<GlobalFieldHandle>(null);
   useSmoothScroll(mainRef);
 
   // ── Acciones del marco ──
@@ -114,7 +116,8 @@ export function FrameShell({ children }: { children: ReactNode }) {
     () => ({
       openVoice,
       openPalette,
-      openModePicker: () => modePickerRef.current?.open(),
+      openModePicker: () => fieldRef.current?.open(),
+      fillField: (text: string) => fieldRef.current?.fill(text),
     }),
     [openVoice, openPalette],
   );
@@ -125,6 +128,7 @@ export function FrameShell({ children }: { children: ReactNode }) {
     corner: null,
     stack: null,
     fan: null,
+    rail: null,
   });
   const [claims, setClaims] = useState<Claims>(NO_CLAIMS);
   const claim = useCallback((name: SlotName, kind: SlotClaim) => {
@@ -145,6 +149,10 @@ export function FrameShell({ children }: { children: ReactNode }) {
     (el: HTMLDivElement | null) => setTargets((t) => (t.fan === el ? t : { ...t, fan: el })),
     [],
   );
+  const railTarget = useCallback(
+    (el: HTMLDivElement | null) => setTargets((t) => (t.rail === el ? t : { ...t, rail: el })),
+    [],
+  );
   const show = (name: SlotName, byDefault: boolean) => {
     const c = claims[name];
     if (c.content > 0) return "content" as const;
@@ -154,6 +162,8 @@ export function FrameShell({ children }: { children: ReactNode }) {
   const corner = show("corner", hasDefaultCorner(section?.id ?? null));
   const stack = show("stack", true);
   const fan = show("fan", true);
+  // Los accesos del riel no tienen ejemplo: sin pantalla que los pida, no hay grupo.
+  const railActs = show("rail", false);
 
   // ── El modo tiñe todo: `<html data-mode>` mueve `--mode` y `--tint`. ──
   useEffect(() => {
@@ -257,31 +267,42 @@ export function FrameShell({ children }: { children: ReactNode }) {
                       key={item.id}
                       href={item.href}
                       aria-label={item.label}
-                      title={item.label}
                       aria-current={section?.id === item.id ? "page" : undefined}
                     >
                       <KitIcon name={item.icon} size={22} />
+                      <RailTip>{item.label}</RailTip>
                     </Link>
                   ))}
                   <button
                     type="button"
                     className="y-rail-find"
                     aria-label={`Buscar (${apple ? "⌘" : "Ctrl"} K)`}
-                    title="Buscar"
                     onClick={() => openPalette()}
                   >
                     <KitIcon name="buscar" size={22} />
+                    <RailTip>Buscar</RailTip>
                   </button>
                 </nav>
+                {/* Los accesos de la sección (`RailActions`): fuera de la píldora, así el
+                    marcador y la muesca no se corren cuando llegan. */}
+                {/* biome-ignore lint/a11y/useSemanticElements: un grupo de botones del riel; un <fieldset> pediría leyenda visible. */}
+                <div
+                  className="y-rail-acts"
+                  role="group"
+                  aria-label={section ? `Acciones de ${section.label}` : "Acciones"}
+                  data-empty={railActs === "none" || undefined}
+                >
+                  <div ref={railTarget} className="contents" />
+                </div>
                 <Link
                   ref={meRef}
                   href={VOS.href}
                   className="y-avatar y-rail-me"
                   aria-label="Vos: cuenta y ajustes"
-                  title="Vos: cuenta y ajustes"
                   aria-current={isVos ? "page" : undefined}
                 >
                   {initial || <KitIcon name="persona" size={20} />}
+                  <RailTip>Vos</RailTip>
                 </Link>
               </aside>
 
@@ -321,7 +342,7 @@ export function FrameShell({ children }: { children: ReactNode }) {
                   {children}
                 </main>
                 <i className="y-fade-floor y-panel-floor" aria-hidden />
-                {isChat ? null : <GlobalField ref={modePickerRef} />}
+                {isChat ? null : <GlobalField ref={fieldRef} />}
                 <div className="y-corner">
                   <div ref={cornerInRef} className="y-corner-in">
                     <div ref={cornerTarget} className="contents" />

@@ -8,6 +8,7 @@ function renderComposer(props: Partial<Parameters<typeof Composer>[0]> = {}) {
     openVoice: vi.fn(),
     openPalette: vi.fn(),
     openModePicker: vi.fn(),
+    fillField: vi.fn(),
   };
   const onSend = vi.fn();
   render(

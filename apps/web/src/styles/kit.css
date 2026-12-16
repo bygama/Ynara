@@ -2486,6 +2486,9 @@
 
     /* Riel: la insignia con gradiente, la píldora de íconos y el avatar al pie. */
     .y-rail {
+      /* Encima del panel: la etiqueta de cada control (`.y-rail-tip`) se asoma sobre él. */
+      position: relative;
+      z-index: 4;
       min-height: 0;
       display: grid;
       grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -2566,6 +2569,86 @@
     .y-rail-me[aria-current="page"] {
       background: var(--grad-brand);
       color: var(--on-brand);
+    }
+
+    /* Los accesos de la sección (`RailActions`): una píldora más chica debajo de la
+       de secciones, del mismo material, con los verbos de la pantalla. Sin marcador
+       ni relleno de marca: no compite con la sección activa ni con la insignia. Solo
+       con alto para la píldora, la insignia y el avatar sin pisarse (40rem); con
+       menos, la pantalla conserva sus accesos en su lugar (`.y-chat-in-rail`). */
+    .y-rail-acts {
+      display: none;
+    }
+    @media (min-height: 40rem) {
+      .y-rail-acts:not([data-empty]) {
+        grid-row: 3;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 14px 0;
+        border-radius: 36px;
+        background: var(--panel-2);
+        box-shadow: var(--glass-light), var(--elev-1);
+      }
+    }
+    .y-rail-act {
+      position: relative;
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      color: var(--ink-soft);
+      touch-action: manipulation;
+    }
+    /* Ya estás ahí (el inicio del chat y «Nueva conversación»): solo la tinta plena,
+       sin disco (el disco es el hover). */
+    .y-rail-act[aria-current="page"] {
+      color: var(--ink-deep);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .y-rail-act:not([aria-current]):hover {
+        background: var(--soft);
+        color: var(--ink-deep);
+      }
+    }
+
+    /* La etiqueta de cada control del riel (`RailTip`): a la derecha del ícono, a
+       `--s2`, sobre el canal y el borde del panel, sin correr nada. Con el puntero
+       entra con un fundido; con el foco del teclado, sin animar. Es `aria-hidden`:
+       el nombre ya está en el `aria-label`. */
+    .y-rail-tip {
+      position: absolute;
+      left: calc(100% + var(--s2));
+      top: 50%;
+      translate: 0 -50%;
+      padding: var(--s1) calc(var(--s2) + var(--s1));
+      border-radius: var(--r-pill);
+      background: var(--panel-2);
+      box-shadow: var(--elev-1);
+      color: var(--ink-deep);
+      font: 400 var(--fs-small) / 1.4 var(--font-body), "DM Sans", system-ui, sans-serif;
+      letter-spacing: normal;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+    }
+    :is(.y-rail-nav a, .y-rail-find, .y-rail-me, .y-rail-act):focus-visible > .y-rail-tip {
+      opacity: 1;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .y-rail-tip {
+        transition: opacity var(--d-fast) var(--ease-out);
+      }
+      :is(.y-rail-nav a, .y-rail-find, .y-rail-me, .y-rail-act):hover > .y-rail-tip {
+        opacity: 1;
+      }
+      :is(.y-rail-nav a, .y-rail-find, .y-rail-me, .y-rail-act):focus-visible > .y-rail-tip {
+        transition: none;
+      }
     }
 
     /* El panel principal. */
