@@ -239,8 +239,8 @@ async def test_seed_is_idempotent_on_reonboarding(db_session: AsyncSession) -> N
             assert second.status_code == 200
 
         semantic, procedural = _read_stores(db_session, user.id)
-        # El segundo POST dedupea por hash (semantic) y upsertea por key (procedural):
-        # nada se duplica.
+        # El segundo POST no re-siembra (skip-if-seeded, semantic) y upsertea por key
+        # (procedural): nada se duplica.
         assert await semantic.count() == 5
         assert await procedural.count() == 1
         rows = await _audit_rows(db_session, user.id)
