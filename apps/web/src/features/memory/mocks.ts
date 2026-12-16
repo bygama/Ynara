@@ -38,7 +38,87 @@ const MEMORY_IDS = {
   epiKickoff: "0193f002-0000-7000-8000-000000000002",
   sessBrief: "0193f0aa-0000-7000-8000-000000000001",
   sessKickoff: "0193f0aa-0000-7000-8000-000000000002",
+  sessEstudio: "0193f0aa-0000-7000-8000-000000000003",
+  sessDescanso: "0193f0aa-0000-7000-8000-000000000004",
+  sessGente: "0193f0aa-0000-7000-8000-000000000005",
+  sessPlanes: "0193f0aa-0000-7000-8000-000000000006",
+  sessSalud: "0193f0aa-0000-7000-8000-000000000007",
 } as const;
+
+/** UUID sintético de un recuerdo de relleno: `capa` 1 hecho, 2 momento, 3 costumbre. */
+const extraId = (capa: 1 | 2 | 3, n: number) =>
+  `0193f00${capa}-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`;
+
+/**
+ * Recuerdos sintéticos de relleno, para que la red de Memoria tenga varios temas
+ * y charlas compartidas (los vínculos se derivan en el cliente, `net.ts`). Van
+ * siempre al final de cada capa: los tests y el e2e dependen de los primeros
+ * ítems y de sus ids. Ninguno es más nuevo que el hecho de la tesis.
+ */
+const EXTRA_FACTS: readonly (readonly [string, string | null, number])[] = [
+  ["Rendís mejor estudiando a la mañana, antes de las once.", MEMORY_IDS.sessEstudio, 1],
+  ["El parcial de Estadística es el jueves 18.", MEMORY_IDS.sessEstudio, 2],
+  ["Tu directora de tesis es Laura y se reúnen los martes.", null, 9],
+  ["Trabajás en la agencia tres días por semana, de lunes a miércoles.", MEMORY_IDS.sessBrief, 5],
+  ["Preferís las reuniones cortas, de media hora como mucho.", null, 12],
+  ["Dormís mejor cuando dejás el celular fuera del cuarto.", MEMORY_IDS.sessDescanso, 3],
+  ["Después de las diez de la noche no querés pantallas.", MEMORY_IDS.sessDescanso, 3],
+  ["Tu hermana Caro cumple años el 9 de enero.", MEMORY_IDS.sessGente, 7],
+  ["Jugás al fútbol los jueves con los del barrio.", MEMORY_IDS.sessGente, 7],
+  ["Querés viajar a Bariloche en febrero.", MEMORY_IDS.sessPlanes, 10],
+  ["Vas al gimnasio lunes, miércoles y viernes.", MEMORY_IDS.sessSalud, 6],
+  ["Estás leyendo un libro de ajedrez para principiantes.", MEMORY_IDS.sessPlanes, 10],
+];
+
+const EXTRA_MOMENTS: readonly (readonly [string, string, number, boolean])[] = [
+  [
+    "Repasaron los temas del parcial y armaste un plan de estudio de cuatro días.",
+    MEMORY_IDS.sessEstudio,
+    1,
+    false,
+  ],
+  [
+    "Contaste que venís durmiendo poco desde que empezó el cuatrimestre.",
+    MEMORY_IDS.sessDescanso,
+    3,
+    false,
+  ],
+  [
+    "Hablaron de la ansiedad antes de rendir. Te sirvió respirar y caminar un rato.",
+    MEMORY_IDS.sessEstudio,
+    2,
+    true,
+  ],
+  ["Saliste con otro ánimo de la sesión de terapia del miércoles.", MEMORY_IDS.sessSalud, 6, true],
+  ["Organizaron el cumple de Caro: vos llevás la torta.", MEMORY_IDS.sessGente, 7, false],
+  [
+    "Planearon el viaje a Bariloche: pasajes en enero, cinco noches.",
+    MEMORY_IDS.sessPlanes,
+    10,
+    false,
+  ],
+  [
+    "Definieron con el equipo la entrega del sitio de Õmi para el 20.",
+    MEMORY_IDS.sessBrief,
+    4,
+    false,
+  ],
+  ["Volviste a correr: tres kilómetros sin parar.", MEMORY_IDS.sessSalud, 6, false],
+  [
+    "Le contaste a tu amigo Nico lo de la tesis y se ofreció a leerla.",
+    MEMORY_IDS.sessGente,
+    8,
+    false,
+  ],
+  ["Quedaste en ver una película con Sofi el finde.", MEMORY_IDS.sessPlanes, 11, false],
+];
+
+const EXTRA_HABITS: readonly (readonly [string, Record<string, unknown>, number])[] = [
+  ["descanso_sin_pantallas", { desde: "22 hs" }, 3],
+  ["estudio_por_bloques", { bloque: "50 minutos", pausa: "10 minutos" }, 2],
+  ["resumen_de_reuniones", { formato: "tres puntos" }, 8],
+  ["recordar_cumples", { aviso: "una semana antes" }, 14],
+];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -78,6 +158,15 @@ export function buildMemoryList(now: Date): MemoryList {
       created_at: ago(now, { days: 20 }),
       updated_at: ago(now, { days: 20 }),
     },
+    ...EXTRA_FACTS.map(([content, session, days], i) => ({
+      id: extraId(1, i + 1),
+      user_id: USER_ID,
+      content,
+      importance: 50,
+      source_session_id: session,
+      created_at: ago(now, { days, hours: i }),
+      updated_at: ago(now, { days, hours: i }),
+    })),
   ];
 
   const episodic: EpisodicMemoryOut[] = [
@@ -106,6 +195,18 @@ export function buildMemoryList(now: Date): MemoryList {
       created_at: ago(now, { days: 6 }),
       updated_at: ago(now, { days: 6 }),
     },
+    ...EXTRA_MOMENTS.map(([summary, session, days, sensitive], i) => ({
+      id: extraId(2, i + 1),
+      user_id: USER_ID,
+      session_id: session,
+      summary,
+      is_sensitive: sensitive,
+      retention_days: sensitive ? 30 : 365,
+      occurred_at: ago(now, { days, hours: i + 1 }),
+      topics: {},
+      created_at: ago(now, { days, hours: i + 1 }),
+      updated_at: ago(now, { days, hours: i + 1 }),
+    })),
   ];
 
   const procedural: ProceduralMemoryOut[] = [
@@ -131,6 +232,17 @@ export function buildMemoryList(now: Date): MemoryList {
       created_at: ago(now, { days: 60 }),
       updated_at: ago(now, { days: 45 }),
     },
+    ...EXTRA_HABITS.map(([key, value, days], i) => ({
+      id: extraId(3, i + 1),
+      user_id: USER_ID,
+      key,
+      value,
+      confidence: 0.7,
+      last_reinforced_at: ago(now, { days, hours: i + 2 }),
+      stale: false,
+      created_at: ago(now, { days: days + 20 }),
+      updated_at: ago(now, { days, hours: i + 2 }),
+    })),
   ];
 
   return {

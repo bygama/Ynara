@@ -10,8 +10,9 @@
 @layer components {
   /* ── Composición ──
      Una columna (celular y marco angosto): titular, red, tarjeta y lista. Desde
-     1006 px: la red ancha a la izquierda, la tarjeta al costado (pegada arriba
-     mientras se recorre la lista) y la lista debajo de la red. */
+     1006 px: el titular, la red ancha y la lista a la izquierda; la tarjeta arriba
+     a la derecha (como la secundaria de `.y-duo`), quieta mientras se recorre la
+     lista y nunca más alta que el aire sobre el rincón. */
   .y-mem-layout {
     width: min(var(--col), 100% - 2 * var(--s3));
     margin-inline: auto;
@@ -36,15 +37,34 @@
   }
   @media (min-width: 62.875rem) {
     .y-mem-layout {
-      width: min(1120px, 100%);
+      width: min(var(--col-duo), 100%);
       grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-      grid-template-areas: "head head" "band card" "list card";
+      grid-template-areas: "head card" "band card" "list card";
       grid-template-rows: auto auto 1fr;
       column-gap: var(--s6);
     }
     .y-mem-layout > .y-mem-card {
       position: sticky;
       top: 0;
+    }
+    /* En el marco el rincón (los filtros) se apoya abajo a la derecha, justo debajo
+       de la tarjeta: la tarjeta queda quieta en su lugar (pegada al borde de
+       contenido, `top: 0`, debajo del relleno `--s6` del panel) y termina `--s5`
+       arriba del rincón. El alto del panel es
+       el de la ventana menos el marco (16 px de borde y el canal, `--gap`), y
+       `--pb` (del panel) ya trae el rincón medido, su canal y ese aire. Lo que
+       cede es la lista de vinculados, que se recorre adentro; «Corregir u
+       olvidar» queda siempre a la vista. */
+    .y-mem-view.is-framed .y-mem-layout > .y-mem-card {
+      max-height: calc(100dvh - 2 * (16px + var(--gap)) - var(--s6) - var(--pb));
+    }
+    /* Si la lista de vinculados se recorta, su borde de abajo se desvanece (dice
+       que sigue). Sin recorte, el desvanecido cae en su relleno y en el de la
+       última fila (vacíos). La máscara es alfa, no color. */
+    .y-mem-view.is-framed .y-mem-card > .y-mem-rel {
+      padding-bottom: var(--s2);
+      -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--s3)), transparent);
+      mask: linear-gradient(180deg, #000 calc(100% - var(--s3)), transparent);
     }
   }
 
@@ -78,23 +98,94 @@
     -webkit-mask: radial-gradient(closest-side, transparent 55%, #000);
     mask: radial-gradient(closest-side, transparent 55%, #000);
   }
-  /* ── La red ── */
+  /* ── El lienzo de la red ──
+     Reserva su alto antes de que lleguen los puntos (nada salta) y recorta lo que
+     se va de cuadro al moverlo. El dibujo se calcula para este tamaño
+     (`MemoryNet` → `useCanvasSize`). En el celular vive adentro de la banda; en el
+     marco se recorta con un filete, como la tarjeta. */
+  .y-mem-canvas {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 5 / 6;
+    max-height: 64dvh;
+    border-radius: calc(var(--r-brand) - var(--s2));
+  }
+  .y-mem-view.is-framed .y-mem-canvas {
+    aspect-ratio: auto;
+    height: clamp(360px, 52dvh, 480px);
+    max-height: none;
+    border-radius: var(--r-brand);
+  }
+  /* El filete va arriba de los puntos: al mover el lienzo no lo tapan. */
+  .y-mem-view.is-framed .y-mem-canvas::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink-deep) 14%, transparent);
+    pointer-events: none;
+  }
+  @media (min-width: 62.875rem) {
+    /* Con la tarjeta al costado, la red es la protagonista: toma el alto del panel. */
+    .y-mem-view.is-framed .y-mem-canvas {
+      height: clamp(420px, calc(100dvh - 20rem), 760px);
+    }
+  }
+
+  /* ── La red ──
+     El lienzo se recorre (`useNetViewport`): el `transform` de la vista va en
+     `.y-mem-layer` y `--mem-k` (el zoom) en el `<svg>`. En reposo un dedo scrollea
+     la página (`pan-y`); con zoom, mueve el lienzo. */
   .y-mem-net {
     display: block;
     width: 100%;
-    height: auto;
-    overflow: visible;
+    height: 100%;
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .y-mem-net[data-free] {
+    touch-action: none;
+  }
+  /* Con la vista movida, lo que cruza el borde se desvanece en `--s3` en vez de
+     cortarse seco (los rótulos que no entran enteros ya no se dibujan:
+     `placeLabels`). En reposo no hay máscara: la red entra entera. Los
+     `linear-gradient` son máscaras (alfa), no color. */
+  .y-mem-net.is-roam {
+    -webkit-mask:
+      linear-gradient(90deg, transparent, #000 var(--s3), #000 calc(100% - var(--s3)), transparent),
+      linear-gradient(180deg, transparent, #000 var(--s3), #000 calc(100% - var(--s3)), transparent);
+    -webkit-mask-composite: source-in;
+    mask:
+      linear-gradient(90deg, transparent, #000 var(--s3), #000 calc(100% - var(--s3)), transparent),
+      linear-gradient(180deg, transparent, #000 var(--s3), #000 calc(100% - var(--s3)), transparent);
+    mask-composite: intersect;
+  }
+  .y-mem-net:is([data-pan], [data-drag]),
+  .y-mem-net:is([data-pan], [data-drag]) .y-mem-node {
+    cursor: grabbing;
+  }
+  /* Lo que no cambia de tamaño con el zoom (puntos, rótulos, nombres de isla): al
+     acercar crece el espacio entre los recuerdos, no los recuerdos. Así la letra
+     sigue siendo `--fs-small` y la zona de toque, 44 px. */
+  .y-mem-fixed {
+    transform: scale(calc(1 / var(--mem-k, 1)));
   }
   .y-mem-net line {
     stroke: color-mix(in srgb, var(--accent-text) 45%, transparent);
     stroke-width: 1;
+    vector-effect: non-scaling-stroke;
     transition:
-      opacity var(--d-fade) var(--ease-out),
+      opacity var(--d-fast) var(--ease-out),
       stroke var(--d-fast) var(--ease-out);
   }
   .y-mem-net line.is-on {
     stroke: var(--accent-text);
     stroke-width: 1.5;
+  }
+  .y-mem-net line.is-dim {
+    opacity: 0.3;
   }
   .y-mem-node {
     --c: var(--accent-text);
@@ -102,20 +193,29 @@
     outline: none;
     transition:
       transform var(--d-smooth) var(--spring-smooth),
-      opacity var(--d-fade) var(--ease-out);
+      opacity var(--d-fast) var(--ease-out);
   }
   /* Forma y color por capa: los hechos llenos en azul claro, los momentos en
      marfil, las costumbres huecas. */
   .y-mem-node.is-moment {
     --c: var(--ink);
   }
+  /* Fuera del vecindario que se mira, o de lo que se buscó: baja, no se va. */
+  .y-mem-node.is-dim {
+    opacity: 0.3;
+  }
   .y-mem-node.is-off {
     opacity: 0;
     pointer-events: none;
   }
+  /* Arrastrado: sigue al puntero, sin resorte de por medio. */
+  :is(.y-mem-node, .y-mem-tag)[data-dragging] {
+    transition-property: opacity;
+  }
   .y-mem-hit {
     fill: transparent;
   }
+  /* El punto crece con sus vínculos (`--s`), sin perder la marca de su capa. */
   .y-mem-dot {
     fill: var(--c);
     stroke: var(--c);
@@ -123,19 +223,26 @@
     rx: 5px;
     transform-box: fill-box;
     transform-origin: center;
-    transition: transform var(--d-smooth) var(--spring-smooth);
+    transform: scale(var(--s, 1));
+    transition:
+      transform var(--d-smooth) var(--spring-smooth),
+      scale var(--d-snappy) var(--spring-snappy);
   }
   .y-mem-node.is-habit .y-mem-dot {
     fill: transparent;
     stroke-width: 2;
   }
   .y-mem-node.is-rel .y-mem-dot {
-    transform: scale(1.3);
+    transform: scale(calc(var(--s, 1) * 1.3));
   }
   /* El elegido se vuelve diamante. */
   .y-mem-node.is-sel .y-mem-dot {
     rx: 2px;
-    transform: rotate(45deg) scale(1.7);
+    transform: rotate(45deg) scale(calc(var(--s, 1) * 1.6));
+  }
+  /* Apretado: el punto baja apenas al apoyar, y queda así mientras se arrastra. */
+  .y-mem-node:active .y-mem-dot {
+    scale: 0.88;
   }
   .y-mem-halo {
     fill: var(--c);
@@ -162,22 +269,58 @@
     stroke: var(--accent-text);
     stroke-width: 2;
     opacity: 1;
-    transform: none;
+    /* Crece con el punto: el anillo no se mete adentro de un diamante grande. */
+    transform: scale(var(--s, 1));
   }
-  @media (hover: hover) and (pointer: fine) {
-    .y-mem-node:not(.is-sel):hover .y-mem-dot {
-      transform: scale(1.5);
-    }
-  }
+  /* Pasar el cursor no agranda el punto: lo dice el vecindario (opacidad y
+     rótulo). Una sola cosa cambia por estado. */
   @media (forced-colors: active) {
     .y-mem-node:focus-visible .y-mem-halo {
       stroke: Highlight;
     }
   }
-  /* El nombre de cada isla, con un diamante chico. */
+  /* El rótulo de un punto: las primeras palabras del recuerdo, pegadas a él. Solo
+     se ve el del punto que se mira (pleno) y los de sus vecinos (más tenues);
+     desde un zoom de 1,6, los de todos; el que pisaría a otro no se dibuja
+     (`placeLabels`). Nunca se atenúa con opacidad: o se lee
+     (AA sobre Noche profunda y sobre la esquina encendida) o no está. El contorno
+     del color del fondo lo separa de los vínculos que cruza. */
+  .y-mem-tag {
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform var(--d-smooth) var(--spring-smooth),
+      opacity var(--d-fast) var(--ease-out);
+  }
+  .y-mem-tag text,
   .y-mem-island text {
     font: 400 var(--fs-small) var(--font-body), system-ui, sans-serif;
     fill: var(--ink-soft);
+    paint-order: stroke;
+    stroke: var(--noche-profunda);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+  }
+  html.theme-dark :is(.y-mem-tag, .y-mem-island) text {
+    stroke: var(--noche-profunda-2);
+  }
+  .y-mem-tag:is(.is-full, .is-soft):not(.is-crowded),
+  .y-mem-net[data-zoom="close"] .y-mem-tag:not(.is-mute, .is-crowded) {
+    opacity: 1;
+  }
+  .y-mem-tag.is-full text {
+    fill: var(--ink-deep);
+  }
+  /* El nombre de cada isla, con un diamante chico. */
+  .y-mem-island {
+    transition:
+      transform var(--d-smooth) var(--spring-smooth),
+      opacity var(--d-fast) var(--ease-out);
+  }
+  .y-mem-island.is-mute {
+    opacity: 0;
+  }
+  .y-mem-island text {
     transition: fill var(--d-fast) var(--ease-out);
   }
   .y-mem-island.is-on text {
@@ -189,14 +332,104 @@
     transform-origin: center;
     transform: rotate(45deg);
   }
+  .y-mem-islands {
+    transition: opacity var(--d-fade) var(--ease-out);
+  }
+  /* Al reordenar (un filtro, encuadrar): los vínculos y los nombres se van rápido
+     mientras los puntos viajan, y vuelven trazados en su lugar nuevo. */
+  .y-mem-net.is-moving line,
+  .y-mem-net.is-moving .y-mem-islands {
+    opacity: 0;
+    transition: opacity var(--d-exit) var(--ease-out);
+  }
+  /* La red se teje la primera vez de la sesión: vínculos, puntos y nombres
+     aparecen escalonados, solo con opacidad. El escalonado tiene tope: todo queda
+     quieto antes de los 600 ms. */
+  .y-mem-canvas.is-weaving line {
+    animation: var(--fade-in);
+    animation-delay: calc(min(var(--i, 0), 8) * var(--stagger));
+  }
+  .y-mem-canvas.is-weaving .y-mem-dot {
+    animation: var(--fade-in);
+    animation-delay: calc((min(var(--i, 0), 8) + 2) * var(--stagger));
+  }
+  .y-mem-canvas.is-weaving .y-mem-islands {
+    animation: var(--fade-in);
+    animation-delay: calc(10 * var(--stagger));
+  }
+
+  /* ── La barra de la red: el buscador y los controles de la vista ──
+     Una pastilla sobre la esquina de abajo a la izquierda del lienzo, del color
+     del fondo (los puntos no se ubican debajo: `TOOLS_RESERVE`). Los botones no
+     son `.y-icon-btn`: su hover usa `--soft`, que sobre Noche profunda es marfil. */
+  .y-mem-tools {
+    position: absolute;
+    /* A la izquierda: en el marco, el rincón (los filtros) se apoya sobre la
+       esquina de abajo a la derecha del panel y, entre 900 y 1005 px, la tapa. */
+    left: var(--s2);
+    bottom: var(--s2);
+    z-index: 1;
+    max-width: calc(100% - 2 * var(--s2));
+    display: flex;
+    align-items: center;
+    border-radius: var(--r-pill);
+    background: var(--noche-profunda);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink-deep) 14%, transparent);
+  }
+  html.theme-dark .y-mem-tools {
+    background: var(--noche-profunda-2);
+  }
+  .y-mem-tool-set {
+    flex: none;
+    display: flex;
+  }
+  .y-mem-tool {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--ink-soft);
+    touch-action: manipulation;
+    transition:
+      scale var(--d-snappy) var(--spring-snappy),
+      background-color var(--d-fast) var(--ease-out),
+      color var(--d-fast) var(--ease-out),
+      opacity var(--d-fast) var(--ease-out);
+  }
+  .y-mem-tool:active:not([aria-disabled="true"]) {
+    scale: 0.97;
+  }
+  .y-mem-tool[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  @media (max-width: 56.2488rem), (pointer: coarse) {
+    .y-mem-tool {
+      width: 44px;
+      height: 44px;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-mem-tool:not([aria-disabled="true"]):hover {
+      color: var(--ink-deep);
+      background: color-mix(in srgb, var(--ink-deep) 10%, transparent);
+    }
+  }
 
   /* ── La tarjeta del recuerdo elegido ── */
   .y-mem-card {
-    display: grid;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     gap: var(--s3);
-    justify-items: start;
-    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     animation: var(--fade-in);
+  }
+  .y-mem-card > * {
+    flex: none;
+    max-width: 100%;
   }
   /* En el marco la tarjeta se recorta con un filete, sin capa blanca: cae cerca
      de la esquina encendida y ahí el azul de texto no admite nada encima
@@ -211,14 +444,30 @@
     line-height: 1.5;
     color: var(--ink-deep);
     overflow-wrap: anywhere;
+    /* Es el título de la carta: con `pretty`, a 1024 la última línea quedaba en dos palabras. */
+    text-wrap: balance;
   }
   .y-mem-meta {
     color: var(--ink-soft);
   }
   /* Lo vinculado se ramifica desde el recuerdo: un tronco y una curva por fila. */
+  /* Lo único que cede si la tarjeta no entra: se recorre adentro. */
+  .y-mem-card > .y-mem-rel {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ink-faint) transparent;
+  }
+  /* En columna y sin encogerse: cuando la lista se recorta, se recorre entera
+     (una grilla dejaría que las filas se pisen al achicarse). */
   .y-mem-rel {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     width: 100%;
+  }
+  .y-mem-rel > * {
+    flex: none;
   }
   .y-mem-rel-row {
     display: grid;
@@ -290,27 +539,66 @@
     }
   }
 
-  /* ── Todos tus recuerdos: la lista que se recorre ── */
+  /* El buscador, en la misma pastilla: lo escrito baja lo que no coincide en la
+     red y filtra la lista. El foco es el anillo de la casa sobre el campo. */
   .y-mem-q {
-    width: 100%;
-    min-height: 44px;
-    padding: 10px 14px;
-    border-radius: var(--r);
-    background: transparent;
-    color: var(--ink);
-    border: 1px solid color-mix(in srgb, var(--ink) 45%, transparent);
-    transition: border-color var(--d-fast) var(--ease-out);
+    position: relative;
+    flex: 0 1 220px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    color: var(--ink-soft);
   }
-  .y-mem-q::placeholder {
+  .y-mem-q > svg {
+    position: absolute;
+    left: 12px;
+    pointer-events: none;
+  }
+  .y-mem-q > input {
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 0 var(--s2) 0 36px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--ink-deep);
+    font: inherit;
+    font-size: var(--fs-small);
+    transition: background-color var(--d-fast) var(--ease-out);
+  }
+  .y-mem-q > input::placeholder {
     color: var(--ink-soft);
     opacity: 1;
   }
-  .y-mem-q:focus {
-    border-color: var(--accent-text);
+  .y-mem-q > input:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: -2px;
   }
-  .y-mem-view.is-framed .y-mem-q {
-    max-width: 420px;
+  @media (forced-colors: active) {
+    .y-mem-q > input:focus-visible {
+      outline-color: Highlight;
+    }
   }
+  /* En el celular y en táctil: zona de toque de 44 y letra de 16 (con menos,
+     Safari de iOS acerca la página al enfocar). */
+  @media (max-width: 56.2488rem), (pointer: coarse) {
+    .y-mem-q > input {
+      height: 44px;
+      font-size: max(16px, var(--fs-small));
+    }
+    /* El texto de ayuda sigue en la letra chica: así entra entero junto a los controles. */
+    .y-mem-q > input::placeholder {
+      font-size: var(--fs-small);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .y-mem-q > input:hover {
+      background: color-mix(in srgb, var(--ink-deep) 6%, transparent);
+    }
+  }
+
+  /* ── Todos tus recuerdos: la lista que se recorre ── */
   .y-mem-list {
     display: grid;
     margin: 0;
@@ -386,6 +674,33 @@
     box-shadow: inset 0 0 0 1.5px var(--c);
   }
 
+  /* ── Del punto a su hoja (View Transitions, `flyToSheet.ts`) ──
+     Una copia del punto, ya diamante, se pone sobre la red; en la hoja la
+     reemplaza su marca. Las dos llevan el nombre `y-mem-node` y el diamante viaja
+     con el par suave mientras la hoja entra deslizándose (la transición la mueve:
+     su propia animación se apaga). Sin la API o con menos movimiento no hay copia
+     ni nombres: la hoja entra como siempre. */
+  .y-mem-fly {
+    position: fixed;
+    z-index: 96;
+    border-radius: 2px;
+    background: var(--c);
+    transform: translate(-50%, -50%) rotate(45deg);
+    pointer-events: none;
+    view-transition-name: y-mem-node;
+  }
+  .y-mem-fly.is-hollow {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px var(--c);
+  }
+  .y-sheet:not(.is-leaving) .y-sheet-in.y-mem-via-node {
+    animation: none;
+    view-transition-name: y-mem-sheet;
+  }
+  .y-sheet:not(.is-leaving) .y-mem-via-node .y-mem-sheet-q .y-mem-mark {
+    view-transition-name: y-mem-node;
+  }
+
   /* ── La hoja del recuerdo ── */
   .y-mem-sheet {
     display: grid;
@@ -404,6 +719,7 @@
     font-weight: 400;
     font-size: var(--fs-sub);
     line-height: 1.4;
+    text-wrap: pretty;
   }
   .y-mem-source {
     display: grid;
@@ -433,5 +749,26 @@
   .y-mem-retry {
     justify-self: start;
     margin-top: var(--s2);
+  }
+}
+
+/* La hoja que entra con la transición de vista desliza como siempre (los
+   keyframes del kit, con el par suave). Fuera de la capa a propósito: las reglas
+   de transiciones de vista del kit (`kit.css`, el diamante viaja con el par
+   suave y los fundidos con `--d-fade`) no tienen capa y, si no, pisarían la
+   duración. El nombre propio le gana al `*` de esas reglas. */
+html[data-ui="v2"]::view-transition-new(y-mem-sheet) {
+  animation: y-sheet-in-x var(--d-smooth) var(--spring-smooth) both;
+}
+/* El diamante viaja por encima de la hoja que entra: si no, el navegador pinta
+   la hoja (que solo existe en la foto nueva) encima y el diamante se esconde
+   en el último tramo. */
+html[data-ui="v2"]::view-transition-group(y-mem-node) {
+  z-index: 1;
+}
+/* El corte de la hoja del kit: en angosto sube desde abajo. */
+@media (max-width: 40rem) {
+  html[data-ui="v2"]::view-transition-new(y-mem-sheet) {
+    animation-name: y-sheet-in-y;
   }
 }

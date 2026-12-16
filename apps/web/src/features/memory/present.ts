@@ -32,6 +32,12 @@ export function nodeMeta(node: MemNode, now: Date): string {
   return `${LAYER_SINGULAR[node.layer]} · ${formatEntryDate(node.date, now)}`;
 }
 
+/** Solo el cuándo, con mayúscula («Ayer», «Hace 2 días»): la franja de la pila. */
+export function nodeWhen(node: Pick<MemNode, "date">, now: Date): string {
+  const when = formatEntryDate(node.date, now);
+  return when.charAt(0).toUpperCase() + when.slice(1);
+}
+
 /** De dónde salió, en una línea. */
 export function sourceOf(node: Pick<MemNode, "layer" | "sessionId">): string {
   if (node.layer === "procedural") return "Lo fui notando con el tiempo.";

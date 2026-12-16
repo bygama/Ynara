@@ -212,6 +212,53 @@ describe("MemoriaView — diseño nuevo", () => {
     expect(within(fan).getByText("Los armo con lo que me cuentes.")).toBeInTheDocument();
   });
 
+  it("la pila trae lo más reciente salvo lo que ya está en la tarjeta", async () => {
+    const stack = document.createElement("div");
+    document.body.append(stack);
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner: null, stack, fan: null }, claim: () => () => {} }}
+      >
+        <ToastProvider>
+          <MemoriaView />
+        </ToastProvider>
+      </FrameSlotsContext.Provider>,
+    );
+    const quote = () => document.querySelector(".y-mem-quote")?.textContent ?? "";
+    const elected = quote();
+    expect(elected).not.toBe("");
+    // Ni el elegido ni sus vinculados (los dos están en la tarjeta).
+    const inCard = document.querySelector(".y-mem-card")?.textContent ?? "";
+    const titles = () =>
+      [...stack.querySelectorAll(".y-scard-title")].map((t) => t.textContent ?? "");
+    expect(titles().length).toBeGreaterThan(0);
+    for (const title of titles()) expect(inCard).not.toContain(title);
+    // Abrir una carta muestra su hoja sin cambiar el elegido: la carta sigue en la pila.
+    const before = titles();
+    await userEvent.click(within(stack).getAllByRole("button")[0] as HTMLElement);
+    expect(replaceState).toHaveBeenCalled();
+    expect(quote()).toBe(elected);
+    expect(titles()).toEqual(before);
+    stack.remove();
+  });
+
+  it("con un solo recuerdo la pila no aparece (sería el mismo de la tarjeta)", () => {
+    nodesQuery.data = listOf([FACT]);
+    const stack = document.createElement("div");
+    document.body.append(stack);
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner: null, stack, fan: null }, claim: () => () => {} }}
+      >
+        <ToastProvider>
+          <MemoriaView />
+        </ToastProvider>
+      </FrameSlotsContext.Provider>,
+    );
+    expect(stack).toBeEmptyDOMElement();
+    stack.remove();
+  });
+
   it("mientras llegan los recuerdos, la tarjeta de Temas no dice que no hay", () => {
     nodesQuery.isPending = true;
     nodesQuery.isSuccess = false;
@@ -300,6 +347,15 @@ describe("MemoriaView — diseño nuevo", () => {
     expect(within(list).getByRole("button", { name: /durmiendo/ })).toBeInTheDocument();
   });
 
+  it("hay un solo buscador y va en la barra de la red, con su nombre", () => {
+    renderView();
+    const search = screen.getByRole("searchbox", { name: "Buscar un recuerdo" });
+    expect(screen.getAllByRole("searchbox")).toHaveLength(1);
+    // Junto a los controles de la vista, no debajo de la lista.
+    const bar = screen.getByRole("group", { name: "Vista de la red" }).parentElement;
+    expect(bar).toContainElement(search);
+  });
+
   it("el buscador no distingue tildes y avisa si no hay nada", async () => {
     renderView();
     const search = screen.getByRole("searchbox");
@@ -308,6 +364,25 @@ describe("MemoriaView — diseño nuevo", () => {
     await userEvent.clear(search);
     await userEvent.type(search, "zzz");
     expect(screen.getByText("No encontré nada con eso.")).toHaveAttribute("role", "status");
+  });
+
+  it("buscar también baja en la red lo que no coincide; Enter elige el primero", async () => {
+    renderView();
+    const net = screen.getByRole("group", { name: /Red de recuerdos/ });
+    const fact = within(net).getByRole("button", { name: FACT.text });
+    const moment = within(net).getByRole("button", { name: MOMENT.text });
+    const search = screen.getByRole("searchbox");
+    await userEvent.type(search, "durmiendo");
+    // La red no se reordena: lo que no coincide baja, lo que coincide queda pleno.
+    expect(fact).toHaveClass("is-dim");
+    expect(moment).not.toHaveClass("is-dim");
+    expect(fact).not.toHaveClass("is-off");
+    await userEvent.keyboard("{Enter}");
+    expect(moment).toHaveAttribute("aria-current", "true");
+    // El buscador conserva el foco.
+    expect(search).toHaveFocus();
+    await userEvent.clear(search);
+    expect(fact).not.toHaveClass("is-dim");
   });
 
   it("la red es una sola parada de Tab y se recorre con las flechas", async () => {
