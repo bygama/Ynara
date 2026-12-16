@@ -7,6 +7,7 @@ import {
   OnboardingIntakeSchema,
   PreferencesPatchSchema,
   UserOutSchema,
+  UserPreferencesSchema,
   UserUpdateSchema,
 } from "./user";
 
@@ -258,6 +259,13 @@ describe("PreferencesPatchSchema", () => {
   it("rechaza un tema que no existe", () => {
     expect(() => PreferencesPatchSchema.parse({ theme: "sepia" })).toThrow();
   });
+
+  it("acepta los avisos por tipo, y null como «no tocar»", () => {
+    const body = { notify_reminders: false, notify_events: true, notify_daily: null };
+    expect(PreferencesPatchSchema.parse(body)).toEqual(body);
+    expect(() => PreferencesPatchSchema.parse({ notify_reminders: "si" })).toThrow();
+    expect(() => PreferencesPatchSchema.parse({ notify_weekly: true })).toThrow();
+  });
 });
 
 describe("UserOutSchema con los ajustes de Vos", () => {
@@ -280,5 +288,13 @@ describe("UserOutSchema con los ajustes de Vos", () => {
     expect(parsed.preferences.theme).toBe("system");
     expect(parsed.preferences.memory_paused).toBe(true);
     expect(parsed.preferences.interested_modes).toEqual(["vida"]);
+  });
+});
+
+describe("UserPreferencesSchema: avisos", () => {
+  it("lee los avisos por tipo, y una cuenta sin ellos sigue validando", () => {
+    const prefs = { notify_reminders: false, notify_events: true, notify_daily: false };
+    expect(UserPreferencesSchema.parse(prefs)).toEqual(prefs);
+    expect(UserPreferencesSchema.parse({})).toEqual({});
   });
 });
