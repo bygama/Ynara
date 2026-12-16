@@ -153,6 +153,19 @@ function ForgotForm({
           customNext={customNext}
         />
       }
+      after={
+        <div className="flex items-baseline gap-2 text-body-sm text-[var(--color-ink-soft)]">
+          <span>¿Ya te llegó un código?</span>
+          <Button
+            variant="subtle"
+            // Valida el mail sin pedir un código nuevo, que invalidaría el que ya llegó.
+            onClick={form.handleSubmit((values) => onHaveCode(values.email))}
+            className="text-body-sm"
+          >
+            Ya tengo un código
+          </Button>
+        </div>
+      }
     >
       <form
         id="forgot-form"
@@ -175,17 +188,6 @@ function ForgotForm({
           {passwordForgotErrorMessage(mutation.error)}
         </p>
       ) : null}
-      <div className="flex items-baseline gap-2 text-body-sm text-[var(--color-ink-soft)]">
-        <span>¿Ya te llegó un código?</span>
-        <Button
-          variant="subtle"
-          // Valida el mail sin pedir un código nuevo, que invalidaría el que ya llegó.
-          onClick={form.handleSubmit((values) => onHaveCode(values.email))}
-          className="text-body-sm"
-        >
-          Ya tengo un código
-        </Button>
-      </div>
     </StepShell>
   );
 }
@@ -287,6 +289,31 @@ function ResetForm({
       subtitle={PASSWORD_RESET_SENT_COPY}
       subtitleId={subtitleId}
       footer={<StepFooter onBack={onCancel} backLabel="Volver" customNext={customNext} />}
+      after={
+        <div className="flex flex-col gap-2">
+          <div className="flex items-baseline gap-2 text-body-sm text-[var(--color-ink-soft)]">
+            <span>¿No te llegó?</span>
+            {/* `aria-disabled` y no `disabled`: así el foco no se cae al `body` mientras espera. */}
+            <Button
+              variant="subtle"
+              onClick={() => {
+                if (!resendWaiting) resend.mutate();
+              }}
+              aria-disabled={resendWaiting}
+              className="text-body-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            >
+              {resendIn > 0
+                ? `Mandar otro código en ${formatWait(resendIn)}`
+                : "Mandar otro código"}
+            </Button>
+          </div>
+          {/* Región viva montada desde el principio: los lectores anuncian el cambio. */}
+          <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
+            {resend.isSuccess ? PASSWORD_RESET_RESENT_COPY : ""}
+            {resend.isError ? passwordForgotErrorMessage(resend.error) : ""}
+          </p>
+        </div>
+      }
     >
       <p className="text-body-sm text-[var(--color-ink-soft)]">
         Código para <span className="text-[var(--color-ink)]">{email}</span>.{" "}
@@ -338,27 +365,6 @@ function ResetForm({
           {formError}
         </p>
       ) : null}
-      <div className="flex flex-col gap-2 pt-2">
-        <div className="flex items-baseline gap-2 text-body-sm text-[var(--color-ink-soft)]">
-          <span>¿No te llegó?</span>
-          {/* `aria-disabled` y no `disabled`: así el foco no se cae al `body` mientras espera. */}
-          <Button
-            variant="subtle"
-            onClick={() => {
-              if (!resendWaiting) resend.mutate();
-            }}
-            aria-disabled={resendWaiting}
-            className="text-body-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          >
-            {resendIn > 0 ? `Mandar otro código en ${formatWait(resendIn)}` : "Mandar otro código"}
-          </Button>
-        </div>
-        {/* Región viva montada desde el principio: los lectores anuncian el cambio. */}
-        <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
-          {resend.isSuccess ? PASSWORD_RESET_RESENT_COPY : ""}
-          {resend.isError ? passwordForgotErrorMessage(resend.error) : ""}
-        </p>
-      </div>
     </StepShell>
   );
 }
