@@ -1,5 +1,6 @@
 import { formatEntryDate } from "@ynara/core/features/memory";
-import type { MemoryLayer } from "@ynara/shared-schemas";
+import { MODE_BY_ID } from "@ynara/core/features/modes";
+import type { MemoryLayer, Mode } from "@ynara/shared-schemas";
 import type { MemNode } from "./net";
 
 /** Cómo se llama un recuerdo de cada capa, en singular (rótulos de la tarjeta y la lista). */
@@ -38,13 +39,32 @@ export function nodeWhen(node: Pick<MemNode, "date">, now: Date): string {
   return when.charAt(0).toUpperCase() + when.slice(1);
 }
 
-/** De dónde salió, en una línea. */
-export function sourceOf(node: Pick<MemNode, "layer" | "sessionId">): string {
+/**
+ * De dónde salió, en una línea. Un momento dice en qué modo fue la charla si el
+ * resumen lo dejó (`presentDetail(...).mode`).
+ */
+export function sourceOf(node: Pick<MemNode, "layer" | "sessionId">, mode?: Mode): string {
   if (node.layer === "procedural") return "Lo fui notando con el tiempo.";
-  if (node.layer === "episodic") return "Un momento de una charla.";
+  if (node.layer === "episodic") {
+    return mode
+      ? `Un momento de una charla en ${MODE_BY_ID[mode].label}.`
+      : "Un momento de una charla.";
+  }
   return node.sessionId
     ? "Me lo contaste en una charla."
     : "Lo fui aprendiendo de lo que me contás.";
+}
+
+/**
+ * Desde cuántos caracteres un recuerdo deja de ser una frase y pasa a ser un
+ * resumen (los momentos llegan como un párrafo de dos a cinco oraciones). Una
+ * frase va como título; un resumen, como texto que se lee.
+ */
+const LONG_QUOTE_CHARS = 100;
+
+/** Si el recuerdo es un resumen largo (va en la letra de lectura, no de título). */
+export function isLongQuote(text: string): boolean {
+  return text.length > LONG_QUOTE_CHARS;
 }
 
 /** La forma y el color de cada capa en la red (sobre Noche profunda). */

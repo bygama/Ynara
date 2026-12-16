@@ -2,9 +2,11 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { isLongQuote } from "../present";
 
 /**
- * La cita del recuerdo elegido. Hasta seis renglones; si no entra, «Leer más» la
+ * La cita del recuerdo elegido. Una frase va como título; un resumen largo, en la
+ * letra de lectura (`isLongQuote`). Hasta seis renglones; si no entra, «Leer más» la
  * abre entera (y en el marco se recorre adentro de la tarjeta, que no crece sobre
  * el rincón). El padre le pone `key` por recuerdo: al cambiar de recuerdo vuelve
  * cerrada y se mide de nuevo.
@@ -28,7 +30,11 @@ export function MemoryQuote({ text }: { text: string }) {
 
   return (
     <>
-      <p ref={ref} id={id} className={cn("y-mem-quote", open && "is-open")}>
+      <p
+        ref={ref}
+        id={id}
+        className={cn("y-mem-quote", isLongQuote(text) && "is-long", open && "is-open")}
+      >
         «{text}»
       </p>
       {clamped || open ? (

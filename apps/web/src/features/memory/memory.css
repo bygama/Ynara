@@ -458,6 +458,12 @@
     /* Es el título de la carta: con `pretty`, a 1024 la última línea quedaba en dos palabras. */
     text-wrap: balance;
   }
+  /* Un resumen largo se lee como texto, no como título: seis renglones en negrita
+     pesan más que todo el resto de la pantalla. */
+  .y-mem-quote.is-long {
+    font-weight: 400;
+    text-wrap: pretty;
+  }
   /* Un recuerdo largo (un resumen de charla) no puede tapar el resto de la tarjeta:
      hasta seis renglones y «Leer más» (`MemoryQuote`). */
   .y-mem-card > .y-mem-quote:not(.is-open) {
@@ -721,36 +727,45 @@
     animation: none;
     view-transition-name: y-mem-sheet;
   }
-  .y-sheet:not(.is-leaving) .y-mem-via-node .y-mem-sheet-q .y-mem-mark {
+  .y-sheet:not(.is-leaving) .y-mem-via-node .y-mem-kind .y-mem-mark {
     view-transition-name: y-mem-node;
   }
 
-  /* ── La hoja del recuerdo ── */
+  /* ── La hoja del recuerdo ──
+     Debajo del título, el diamante de la capa (el que llega volando desde la red)
+     junto a qué es y cuándo. La cita va a todo el ancho: una frase, como título
+     (`--fs-sub`, el tamaño que suman las hojas); un resumen largo, en la letra de
+     lectura. Después los temas y, al final y en chico, de dónde salió y lo
+     sensible. Tres tamaños (sub, texto, chico) y dos pesos. */
+  .y-mem-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .y-mem-kind > .y-mem-mark {
+    margin: 0 2px;
+  }
   .y-mem-sheet {
     display: grid;
     gap: var(--s4);
   }
-  .y-mem-sheet-q {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--s3);
-  }
-  .y-mem-sheet-q > :last-child {
-    flex: 1;
-    min-width: 0;
-  }
-  .y-mem-sheet .y-mem-quote {
+  .y-mem-sheet > .y-mem-quote {
     font-weight: 400;
     font-size: var(--fs-sub);
-    line-height: 1.4;
+    line-height: 1.35;
+  }
+  .y-mem-sheet > .y-mem-quote.is-long {
+    font-size: var(--fs-body);
+    line-height: 1.6;
     text-wrap: pretty;
   }
   .y-mem-source {
     display: grid;
-    gap: 2px;
+    gap: var(--s1);
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
   }
   .y-mem-sensitive {
-    font-size: var(--fs-small);
     font-weight: 600;
     color: var(--ink-deep);
   }
@@ -759,10 +774,22 @@
     font-weight: 600;
     color: var(--accent-text);
   }
-  .y-mem-tags {
+  .y-mem-sheet-tags {
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  /* Los temas son datos, no controles: sin contorno ni los 34/44 px de un chip que
+     se toca (§7.7.4), para no prometer una acción que no existe. */
+  .y-mem-sheet-tags > .y-chip {
+    min-height: auto;
+    padding: var(--s1) var(--s3);
+    box-shadow: none;
+    background: var(--soft);
+    cursor: default;
+  }
+  .y-mem-sheet-tags > .y-chip::after {
+    content: none;
   }
   .y-mem-forget {
     margin-right: auto;
