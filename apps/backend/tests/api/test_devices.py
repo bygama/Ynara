@@ -11,6 +11,7 @@ Cubre:
 4. DELETE de un token ajeno/inexistente → 404 (sin oráculo).
 5. sin token → 401.
 6. body inválido (platform fuera del enum / token vacío / extra) → 422.
+7. ``platform=web`` → 422 (las suscripciones web van por ``/v1/push/subscriptions``).
 """
 
 from __future__ import annotations
@@ -133,7 +134,7 @@ async def test_unregister_device_204(db_session: AsyncSession) -> None:
             await client.post(
                 "/v1/devices",
                 headers=_bearer(user.id),
-                json={"platform": "web", "token": "to-del"},
+                json={"platform": "android", "token": "to-del"},
             )
             resp = await client.request(
                 "DELETE",
@@ -258,6 +259,25 @@ async def test_devices_without_token_401(db_session: AsyncSession) -> None:
 # ---------------------------------------------------------------------------
 # 6. body inválido → 422
 # ---------------------------------------------------------------------------
+
+
+async def test_register_web_platform_422(db_session: AsyncSession) -> None:
+    """``platform=web`` da 422: las suscripciones web van por ``/v1/push/subscriptions``."""
+    user = await _seed_user(db_session)
+    token = "https://fcm.googleapis.com/fcm/send/credencial"
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.post(
+                "/v1/devices", headers=_bearer(user.id), json={"platform": "web", "token": token}
+            )
+        assert resp.status_code == 422
+        assert "/v1/push/subscriptions" in resp.json()["detail"]
+        assert token not in resp.text
+        assert await _count_tokens(db_session, token=token) == 0
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.mark.parametrize(

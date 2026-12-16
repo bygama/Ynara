@@ -678,3 +678,42 @@ async def check_voice_tts_rate_limit(store: TokenStore, *, user_id: str) -> bool
         ttl_seconds=settings.voice_tts_window_seconds,
     )
     return count <= settings.voice_tts_max_requests
+
+
+# ---------------------------------------------------------------------------
+# Aviso de prueba (por user_id, ADR-042)
+# ---------------------------------------------------------------------------
+# Cada ``POST /v1/push/test`` manda un aviso a todos los dispositivos de la persona y un
+# pedido a cada servicio de push: un techo chico corta el abuso. fail-open si Redis cae.
+_PUSH_TEST_COUNTER_PREFIX = "push:ratelimit:test:"
+_PUSH_ACTION_COUNTER_PREFIX = "push:ratelimit:action:"
+
+
+def _push_test_counter_key(user_id: str) -> str:
+    # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
+    return f"{_PUSH_TEST_COUNTER_PREFIX}{user_id}"
+
+
+async def check_push_test_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si el aviso de prueba está permitido; ``False`` si excede el límite."""
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _push_test_counter_key(user_id),
+        ttl_seconds=settings.push_test_window_seconds,
+    )
+    return count <= settings.push_test_max_requests
+
+
+async def check_push_action_rate_limit(store: TokenStore, *, key: str) -> bool:
+    """``True`` si el botón de un aviso está permitido para ``key``; ``False`` si excede.
+
+    ``POST /v1/push/actions`` no tiene sesión (el token de acción es la autorización). El
+    router pasa ``ip:<ip>`` para los tokens que no sirven y ``user:<id>`` para los válidos,
+    así la basura no gasta el bucket de nadie. fail-open si Redis cae.
+    """
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        f"{_PUSH_ACTION_COUNTER_PREFIX}{key}",
+        ttl_seconds=settings.push_action_window_seconds,
+    )
+    return count <= settings.push_action_max_requests

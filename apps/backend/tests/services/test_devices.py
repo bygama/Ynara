@@ -28,6 +28,7 @@ from app.services.devices import (
     MAX_DEVICE_TOKENS_PER_USER,
     DeviceTokenStore,
     TooManyDeviceTokensError,
+    WebSubscriptionTokenError,
 )
 
 pytestmark = pytest.mark.integration
@@ -106,10 +107,10 @@ async def test_register_same_user_same_token_updates_last_seen(db_session: Async
     store = DeviceTokenStore(db_session, user.id)
 
     first, first_created = await store.register(
-        DeviceRegister(platform=DevicePlatform.WEB, token="dev-x")
+        DeviceRegister(platform=DevicePlatform.IOS, token="dev-x")
     )
     second, second_created = await store.register(
-        DeviceRegister(platform=DevicePlatform.WEB, token="dev-x")
+        DeviceRegister(platform=DevicePlatform.IOS, token="dev-x")
     )
 
     # Alta la primera; upsert del mismo token del mismo user la segunda (no alta).
@@ -117,6 +118,103 @@ async def test_register_same_user_same_token_updates_last_seen(db_session: Async
     assert second_created is False
     assert first["id"] == second["id"]
     assert await _count_tokens(db_session, token="dev-x") == 1
+
+
+async def test_register_rejects_the_web_platform(db_session: AsyncSession) -> None:
+    """Las suscripciones web entran solo por ``subscribe_web`` (con sus claves)."""
+    user = await _seed_user(db_session)
+
+    with pytest.raises(WebSubscriptionTokenError):
+        await DeviceTokenStore(db_session, user.id).register(
+            DeviceRegister(platform=DevicePlatform.WEB, token="https://fcm.googleapis.com/x")
+        )
+    assert await _count_tokens(db_session, token="https://fcm.googleapis.com/x") == 0
+
+
+async def test_register_does_not_take_over_a_web_subscription(db_session: AsyncSession) -> None:
+    """Un token de mobile igual a un endpoint web no le cambia la plataforma ni el dueño."""
+    owner = await _seed_user(db_session)
+    other = await _seed_user(db_session)
+    endpoint = "https://fcm.googleapis.com/fcm/send/abc"
+    await DeviceTokenStore(db_session, owner.id).subscribe_web(
+        endpoint=endpoint, p256dh="clave", auth="secreto"
+    )
+
+    with pytest.raises(WebSubscriptionTokenError):
+        await DeviceTokenStore(db_session, other.id).register(
+            DeviceRegister(platform=DevicePlatform.IOS, token=endpoint)
+        )
+    row = (
+        await db_session.execute(select(DeviceToken).where(DeviceToken.token == endpoint))
+    ).scalar_one()
+    assert row.platform is DevicePlatform.WEB
+    assert row.user_id == owner.id
+
+
+async def test_register_race_on_a_new_token_becomes_an_update(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otro pedido inserta el mismo token entre la búsqueda y el INSERT: no hay 500."""
+    first = await _seed_user(db_session)
+    second = await _seed_user(db_session)
+    await DeviceTokenStore(db_session, first.id).register(
+        DeviceRegister(platform=DevicePlatform.ANDROID, token="tok-carrera")
+    )
+    store = DeviceTokenStore(db_session, second.id)
+    real_find = store._find_by_token
+    calls = 0
+
+    async def _stale_find(token: str) -> DeviceToken | None:
+        # La primera búsqueda ve la tabla de antes del INSERT del otro pedido.
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real_find(token)
+
+    monkeypatch.setattr(store, "_find_by_token", _stale_find)
+
+    result, created = await store.register(
+        DeviceRegister(platform=DevicePlatform.IOS, token="tok-carrera")
+    )
+
+    assert created is False
+    assert await _count_tokens(db_session, token="tok-carrera") == 1
+    row = (
+        await db_session.execute(select(DeviceToken).where(DeviceToken.token == "tok-carrera"))
+    ).scalar_one()
+    assert row.user_id == second.id
+    assert row.platform is DevicePlatform.IOS
+    assert result["platform"] in (DevicePlatform.IOS, "ios")
+
+
+async def test_subscribe_web_race_on_a_new_endpoint_becomes_an_update(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La misma suscripción re-mandada en paralelo: la segunda actualiza las claves."""
+    user = await _seed_user(db_session)
+    endpoint = "https://updates.push.services.mozilla.com/wpush/v2/carrera"
+    await DeviceTokenStore(db_session, user.id).subscribe_web(
+        endpoint=endpoint, p256dh="vieja", auth="vieja"
+    )
+    store = DeviceTokenStore(db_session, user.id)
+    real_find = store._find_by_token
+    calls = 0
+
+    async def _stale_find(token: str) -> DeviceToken | None:
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real_find(token)
+
+    monkeypatch.setattr(store, "_find_by_token", _stale_find)
+
+    await store.subscribe_web(endpoint=endpoint, p256dh="nueva", auth="nueva")
+
+    rows = (
+        (await db_session.execute(select(DeviceToken).where(DeviceToken.token == endpoint)))
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    assert (rows[0].p256dh, rows[0].auth) == ("nueva", "nueva")
 
 
 # ---------------------------------------------------------------------------

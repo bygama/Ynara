@@ -27,6 +27,7 @@ from app.api.v1 import (
     memory,
     modes,
     onboarding,
+    push,
     reminders,
     sessions,
     tasks,
@@ -289,6 +290,7 @@ app.include_router(events.router, prefix="/v1", tags=["events"])
 app.include_router(tasks.router, prefix="/v1", tags=["tasks"])
 app.include_router(reminders.router, prefix="/v1", tags=["reminders"])
 app.include_router(devices.router, prefix="/v1", tags=["devices"])
+app.include_router(push.router, prefix="/v1", tags=["push"])
 app.include_router(today.router, prefix="/v1", tags=["today"])
 app.include_router(memory.router, prefix="/v1", tags=["memory"])
 app.include_router(modes.router, prefix="/v1", tags=["modes"])
