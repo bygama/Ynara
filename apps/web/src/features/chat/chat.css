@@ -211,6 +211,22 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* La lectura en voz alta y sus avisos: un aviso de la voz es una frase entera
+     («Llegaste al límite de voz de hoy.»), así que baja de renglón en vez de
+     cortarse con «…». «Parar» va con su palabra, sin ícono. El botón de adentro
+     queda a 2 px de la píldora por los cuatro lados (concéntrico). */
+  .y-chat-voice {
+    padding-block: 2px;
+    padding-right: 2px;
+  }
+  .y-chat-voice > span {
+    white-space: normal;
+    text-wrap: pretty;
+    padding-block: var(--s1);
+  }
+  .y-chat-voice > .y-btn {
+    flex: none;
+  }
   /* Un aviso breve debajo (sin conexión, copiado): solo cuando hay algo que decir. */
   .y-chat-note {
     text-align: center;
