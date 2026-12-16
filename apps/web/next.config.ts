@@ -26,6 +26,12 @@ const nextConfig: NextConfig = {
           googleClientId: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
         }),
       },
+      {
+        // El service worker de los avisos: que el navegador lo revise en cada carga, así
+        // una versión nueva entra sin esperar a que venza una caché.
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache" }],
+      },
     ];
   },
   // Next 16.5 escribe reglas propias en AGENTS.md en cada `next dev`; el contexto
