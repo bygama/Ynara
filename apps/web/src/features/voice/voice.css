@@ -1,14 +1,24 @@
 /* ============================================================
- * Voz del diseño nuevo (`FEATURES.newDesign`, PR 5): el póster tipográfico a
- * pantalla completa (DESIGN.md §8 y §12, demo `chat-voz.css → Voz`). Fondo en
- * superficie de marca (la capa usa `.y-brand-fill` del kit: acá no se escribe
- * ningún gradiente), letras blancas, el diamante blanco dentro de un cuadrado
- * redondeado con contorno blanco y destellos que se encienden con la voz
- * (`--level`). El diamante crece desde la muesca (o la barra) y vuelve a su
- * lugar al cerrar (`--ox`, `--oy`, `--os` los pone `VoiceHost`).
+ * Voz del diseño nuevo (`FEATURES.newDesign`): la esfera (DESIGN.md §8 y §12).
+ * Pantalla completa sobre fondo liso (blanco en Marfil, el lienzo en Noche), sin
+ * textura a los costados. Al centro, una esfera en el tinte del modo: el relleno
+ * es `.y-brand-fill` del kit (acá no se escribe ningún gradiente), el volumen
+ * sale de sombras internas, adentro va la marea (las ondas del territorio) y al
+ * centro el diamante blanco. Afuera, el aura: un anillo fino.
+ *
+ * Lo que se mueve lo escribe `VoiceScreen` cuadro a cuadro en el escenario:
+ * `--level` (0..1, el volumen real de la voz que se escucha o que suena) y
+ * `--turn` (grados, el giro de la marea). El estado va en `data-state`
+ * (`idle`, `listening`, `thinking`, `speaking`, `off`) y `data-live` marca que
+ * hay nivel en vivo (sin transición: ya llega suave).
+ *
+ * El diamante viaja desde la muesca (o la barra) con su color de origen; la
+ * esfera aparece detrás al llegar y al cerrar se va primero (`--ox`, `--oy`,
+ * `--os` y `data-voz` los pone `VoiceHost`).
  *
  * Convención (kit.css): `@layer components`, prefijo `y-voz-`, cortes de
- * `BREAKPOINTS`. Con menos movimiento no hay viaje ni destellos que se muevan.
+ * `BREAKPOINTS`. Con menos movimiento no hay viaje ni nivel: todo quieto, y el
+ * estado lo dice el texto.
  * ============================================================ */
 
 @keyframes y-voz-grow {
@@ -45,11 +55,22 @@
 }
 
 @layer components {
-  /* El diálogo lleva `.y-brand-fill` para que sus controles tomen el foco de la
-     marca, pero el relleno lo pinta su capa de fondo (`.y-voz-bg`), que entra y
-     sale con su propio fundido: el diálogo queda transparente (gana por
-     especificidad: `dialog.y-voz` sobre `.y-brand-fill`). */
+  /* El fondo lo pinta su capa (`.y-voz-bg`), que entra y sale con su propio
+     fundido: el diálogo queda transparente. Texto y foco, los de la casa. */
   dialog.y-voz {
+    /* El lado de la esfera: con presencia en un monitor y sin tapar el texto en
+       un celular chico. */
+    --orb: clamp(208px, min(34dvh, 30vw), 400px);
+    /* Renglones de la respuesta que entran sin correr la esfera (menos en una
+       pantalla baja). Ese alto se reserva siempre: la esfera no salta cuando
+       llega el texto. */
+    --voz-lines: 6;
+    /* El aura, el resplandor y el canto de la esfera: el tinte en Marfil; en
+       Noche, el color del modo aclarado (el tinte no se despega del lienzo
+       oscuro: 1,4–2,3:1; con el canto claro el borde del control pasa 3:1). */
+    --voz-aura: var(--tint);
+    --voz-glow: color-mix(in srgb, var(--tint) 50%, transparent);
+    --voz-rim: color-mix(in srgb, var(--on-brand) 14%, transparent);
     width: 100%;
     max-width: 100%;
     height: 100dvh;
@@ -58,8 +79,13 @@
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--on-brand);
+    color: var(--ink);
     overflow: hidden;
+  }
+  html.theme-dark dialog.y-voz {
+    --voz-aura: var(--mode-vis);
+    --voz-glow: color-mix(in srgb, var(--mode-vis) 22%, transparent);
+    --voz-rim: color-mix(in srgb, var(--mode-vis) 62%, transparent);
   }
   dialog.y-voz::backdrop {
     background: transparent;
@@ -80,20 +106,11 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    overflow: hidden;
+    background: var(--surface);
     animation: y-voz-in var(--d-fade) var(--ease-out) backwards;
   }
-  /* Las ondas del territorio van a un costado, afuera de la columna del texto
-     (DESIGN.md §2.8: ninguna onda bajo texto). En angosto no hay costado libre. */
-  .y-voz-waves {
-    position: absolute;
-    inset: 0 0 0 calc(50% + 300px);
-    display: none;
-  }
-  @media (min-width: 62.875rem) {
-    .y-voz-waves {
-      display: block;
-    }
+  html.theme-dark .y-voz-bg {
+    background: var(--bg);
   }
   .y-voz-top {
     display: flex;
@@ -106,42 +123,153 @@
     display: grid;
     justify-items: center;
     align-content: safe center;
-    gap: var(--s4);
-    padding: var(--s3) var(--s3) 0;
+    padding: 0 var(--s3);
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
   }
 
-  /* El diamante es el control: 168 px (136 en angosto). */
+  /* La esfera es el control. El margen le reserva el lugar al aura (hasta 1.24):
+     nada se corta contra el borde del escenario ni pasa por debajo del texto. */
   .y-voz-orb {
-    --mode-vis: var(--on-brand);
     position: relative;
     display: grid;
     place-items: center;
-    width: 168px;
-    height: 168px;
     flex: none;
+    width: var(--orb);
+    height: var(--orb);
+    margin: calc(var(--orb) * 0.15) calc(var(--orb) * 0.15) calc(var(--orb) * 0.15 + var(--s2));
     border-radius: 50%;
-    color: var(--on-brand);
+    touch-action: manipulation;
   }
   .y-voz-orb:focus-visible {
     border-radius: 50%;
   }
-  .y-voz-frame {
+  /* El cuerpo (aura + esfera) entra y sale entero; lo que late con la voz va en
+     sus hijos, así el botón y el diamante no cargan ninguna escala (el viaje se
+     mide sobre el diamante). */
+  .y-voz-body {
     position: absolute;
-    inset: 17%;
-    border-radius: 22%;
-    rotate: 45deg;
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--on-brand) 78%, transparent);
+    inset: 0;
     pointer-events: none;
+    transition:
+      opacity var(--d-fade) var(--ease-out),
+      scale var(--d-smooth) var(--spring-smooth);
   }
-  /* Mientras viaja (al abrir y al cerrar) conserva el color de su origen y recién
-     al llegar se aclara: el mismo diamante, no otro. */
-  dialog.y-voz[data-voz="grow"] .y-voz-orb,
-  dialog.y-voz.is-leaving .y-voz-orb {
+
+  /* El aura: un anillo fino alrededor. En espera, quieto y tenue. (El diamante
+     ya trae sus dos anillos al escuchar: un segundo anillo acá sobraba.) */
+  .y-voz-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--voz-aura);
+    opacity: 0.3;
+    scale: 1.1;
+    transition:
+      opacity var(--d-fade) var(--ease-out),
+      scale var(--d-smooth) var(--spring-smooth);
+  }
+
+  /* La esfera: el relleno de marca recortado en círculo, con luz arriba a la
+     izquierda, profundidad abajo a la derecha y una sombra de color que la
+     despega del fondo. */
+  .y-voz-sphere {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 50%;
+    box-shadow: 0 calc(var(--orb) * 0.1) calc(var(--orb) * 0.18) calc(var(--orb) * -0.08)
+      var(--voz-glow);
+    transition: scale var(--d-smooth) var(--spring-smooth);
+  }
+  .y-voz-sphere::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: 50%;
+    box-shadow:
+      inset calc(var(--orb) * 0.05) calc(var(--orb) * 0.06) calc(var(--orb) * 0.14)
+      calc(var(--orb) * -0.03) color-mix(in srgb, var(--on-brand) 34%, transparent),
+      inset calc(var(--orb) * -0.07) calc(var(--orb) * -0.09) calc(var(--orb) * 0.2)
+      calc(var(--orb) * -0.04) color-mix(in srgb, var(--c-profundo) 72%, transparent),
+      inset 0 0 0 1.5px var(--voz-rim);
+  }
+  /* La marea: las ondas del territorio, más grandes que la esfera y centradas en
+     ella, para poder girarlas sin que asome un borde (`--turn` lo escribe la
+     pantalla: lento al pensar, con la voz al hablar, quieto en lo demás). */
+  .y-voz-orb .y-voz-sphere .y-voz-tide {
+    inset: -60%;
+    opacity: 0.8;
+    rotate: calc(var(--turn, 0) * 1deg);
+  }
+
+  /* El diamante, blanco sobre la esfera. */
+  .y-voz-orb > .y-diamond {
+    --mode-vis: var(--on-brand);
+    width: 62%;
+    height: 62%;
+  }
+
+  /* ── Estados ── */
+  /* Escuchando: el aura se abre y se enciende con la voz de la persona; la
+     esfera apenas acompaña y el diamante queda quieto (no recibe el nivel). */
+  .y-voz-stage[data-state="listening"] .y-voz-ring {
+    opacity: calc(0.36 + var(--level, 0) * 0.64);
+    scale: calc(1.08 + var(--level, 0) * 0.16);
+  }
+  .y-voz-stage[data-state="listening"] .y-voz-sphere {
+    scale: calc(1 + var(--level, 0) * 0.035);
+  }
+  /* Pensando: el aura se recoge; gira la marea. */
+  .y-voz-stage[data-state="thinking"] .y-voz-ring {
+    opacity: 0.2;
+    scale: 1.06;
+  }
+  /* Hablando: la esfera late con la voz de Ynara; el aura queda abierta y quieta,
+     y solo se enciende apenas con la voz (manda una pieza por estado, §6.2). */
+  .y-voz-stage[data-state="speaking"] .y-voz-sphere {
+    scale: calc(1 + var(--level, 0) * 0.06);
+  }
+  .y-voz-stage[data-state="speaking"] .y-voz-ring {
+    opacity: calc(0.22 + var(--level, 0) * 0.3);
+    scale: 1.12;
+  }
+  /* Apagada (sin permiso, error, sin grabación): sin aura, sin color y con la
+     marea baja. Sin bajar la opacidad: sobre blanco el diamante perdería el 3:1. */
+  .y-voz-stage[data-state="off"] .y-voz-body {
+    filter: saturate(0.1);
+  }
+  .y-voz-stage[data-state="off"] .y-voz-ring {
+    opacity: 0;
+  }
+  .y-voz-stage[data-state="off"] .y-voz-orb .y-voz-tide {
+    opacity: 0.4;
+  }
+  /* Con nivel en vivo no hay transición: el nivel ya llega suave cuadro a cuadro. */
+  .y-voz-stage[data-live] :is(.y-voz-ring, .y-voz-sphere) {
+    transition: none;
+    will-change: scale, opacity;
+  }
+  .y-voz-stage:is([data-live], [data-state="thinking"]) .y-voz-tide {
+    will-change: rotate;
+  }
+
+  /* ── Entrada y salida ── */
+  /* Mientras viaja (al abrir y al cerrar) el diamante conserva el color de su
+     origen; la esfera espera escondida y aparece detrás al llegar, y recién ahí
+     el diamante se aclara. */
+  dialog.y-voz:is([data-voz="grow"], [data-voz="fade"]) .y-voz-orb > .y-diamond,
+  dialog.y-voz.is-leaving .y-voz-orb > .y-diamond {
     --mode-vis: inherit;
+  }
+  dialog.y-voz:is([data-voz="grow"], [data-voz="fade"]) .y-voz-body {
+    opacity: 0;
+    scale: 0.96;
+    transition: none;
   }
   dialog.y-voz[data-voz="grow"] .y-voz-orb > .y-diamond {
     animation: y-voz-grow var(--d-smooth) var(--spring-smooth) backwards;
@@ -149,16 +277,21 @@
   dialog.y-voz[data-voz="fade"] .y-voz-orb > .y-diamond {
     animation: y-voz-in var(--d-fade) var(--ease-out) backwards;
   }
-  dialog.y-voz[data-voz="grow"] :is(.y-voz-frame, .y-voz-glints) {
-    animation: y-voz-in var(--d-fade) var(--ease-out) var(--d-fade) backwards;
-  }
   .y-voz-orb.is-cut > .y-diamond {
     animation: y-voz-cut var(--d-snappy) var(--ease-out);
   }
 
-  /* Salida: lo demás se va primero; el diamante vuelve a su lugar (o se funde). */
+  /* Salida: la esfera y lo demás se van primero; el diamante vuelve a su lugar
+     (o se funde, si no hay adónde volver). */
   dialog.y-voz.is-leaving .y-voz-in {
     animation: y-voz-hold calc(var(--d-smooth) * 0.6) linear forwards;
+  }
+  dialog.y-voz.is-leaving .y-voz-body {
+    opacity: 0;
+    scale: 0.96;
+    transition:
+      opacity var(--d-exit) var(--ease-out),
+      scale var(--d-exit) var(--ease-out);
   }
   dialog.y-voz.is-leaving:not([data-voz="home"]) .y-voz-orb > .y-diamond {
     animation: y-voz-out var(--d-exit) var(--ease-out) forwards;
@@ -169,82 +302,8 @@
   dialog.y-voz.is-leaving[data-voz="home"] .y-voz-orb > .y-diamond {
     animation: y-voz-home calc(var(--d-smooth) * 0.6) var(--ease-out) forwards;
   }
-  dialog.y-voz.is-leaving :is(.y-voz-frame, .y-voz-glints) {
-    opacity: 0;
-  }
 
-  /* Destellos: cruces y diamantes chicos, quietos en reposo; con la voz se encienden. */
-  .y-voz-glints {
-    --gs: 1;
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-  .y-voz-glint {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 12px;
-    height: 12px;
-    margin: -6px;
-    translate: calc(var(--gx) * var(--gs)) calc(var(--gy) * var(--gs));
-    opacity: calc(0.2 + var(--level, 0) * var(--w, 0.7));
-  }
-  .y-voz-glint.is-x::before,
-  .y-voz-glint.is-x::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 0;
-    width: 1.5px;
-    height: 100%;
-    margin-left: -0.75px;
-    border-radius: 1px;
-    background: var(--on-brand);
-  }
-  .y-voz-glint.is-x::after {
-    rotate: 90deg;
-  }
-  .y-voz-glint.is-d::before {
-    content: "";
-    position: absolute;
-    inset: 3px;
-    border-radius: 22%;
-    rotate: 45deg;
-    background: var(--on-brand);
-  }
-  .y-voz-glint:nth-child(1) {
-    --gx: -150px;
-    --gy: -46px;
-    --w: 0.8;
-  }
-  .y-voz-glint:nth-child(2) {
-    --gx: 132px;
-    --gy: -96px;
-    --w: 0.55;
-  }
-  .y-voz-glint:nth-child(3) {
-    --gx: -118px;
-    --gy: 92px;
-    --w: 0.65;
-  }
-  .y-voz-glint:nth-child(4) {
-    --gx: 160px;
-    --gy: 52px;
-    --w: 0.9;
-  }
-  .y-voz-glint:nth-child(5) {
-    --gx: -40px;
-    --gy: -138px;
-    --w: 0.5;
-  }
-  .y-voz-glint:nth-child(6) {
-    --gx: 118px;
-    --gy: 78px;
-    --w: 0.75;
-  }
-
-  /* El texto: el estado, lo que dijiste (al terminar de transcribir) y la respuesta. */
+  /* ── El texto: el estado, lo que dijiste y la respuesta ── */
   .y-voz-copy {
     display: grid;
     justify-items: center;
@@ -253,31 +312,44 @@
     text-align: center;
     animation: y-voz-in var(--d-fade) var(--ease-out) backwards;
   }
+  /* Apagada dice un error entero (`voiceOffCopy`): se corta parejo, sin pasar
+     el ancho de la pista. */
   .y-voz-state {
+    max-width: 44ch;
     min-height: 1.5em;
     font-size: var(--fs-small);
-    color: var(--on-brand-soft);
+    color: var(--ink-soft);
+    text-wrap: balance;
   }
+  /* Reservado: dos renglones de lo que dijiste y los de la respuesta. */
   .y-voz-captions {
     display: grid;
     gap: var(--s2);
     width: 100%;
-    min-height: 5.5rem;
+    min-height: calc(3rem + var(--s2) + var(--voz-lines) * 1.75rem);
     align-content: start;
     text-align: start;
   }
-  .y-voz-said {
-    color: var(--on-brand-soft);
-  }
+  .y-voz-said,
   .y-voz-reply {
-    font: 400 var(--fs-sub) / 1.4 var(--font-body), "DM Sans", system-ui, sans-serif;
-    color: var(--on-brand);
-    text-wrap: pretty;
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 8;
-    line-clamp: 8;
     overflow: hidden;
+    text-wrap: pretty;
+  }
+  .y-voz-said {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+  /* La respuesta es un subtítulo, no la charla (esa queda en el chat): se corta
+     en los renglones reservados. */
+  .y-voz-reply {
+    -webkit-line-clamp: var(--voz-lines);
+    line-clamp: var(--voz-lines);
+    font: 400 var(--fs-sub) / 1.4 var(--font-body), "DM Sans", system-ui, sans-serif;
+    color: var(--ink);
   }
 
   .y-voz-bottom {
@@ -292,43 +364,46 @@
     min-height: 1.5em;
     text-align: center;
     font-size: var(--fs-small);
-    color: var(--on-brand-soft);
+    color: var(--ink-soft);
     text-wrap: pretty;
   }
-  /* Los botones sobre la marca: blancos, con el filete de la marca. El foco blanco
-     separado por el tinte (DESIGN.md §9.3) sale de globals.css, porque el diálogo
-     lleva `.y-brand-fill` y los controles son sus descendientes. */
-  .y-voz .y-icon-btn {
-    color: var(--on-brand);
-  }
-  .y-voz-type {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s2);
+  /* «Escribir en el chat»: el botón secundario del kit, con zona de toque de 44 px. */
+  .y-voz-bottom .y-voz-type {
     min-height: 44px;
-    padding: 0 var(--s3);
-    border-radius: var(--r-pill);
-    color: var(--on-brand);
-    box-shadow: inset 0 0 0 1px var(--on-brand-rule);
     font-size: var(--fs-small);
-    font-weight: 600;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .y-voz :is(.y-voz-type, .y-icon-btn):hover {
-      background: color-mix(in srgb, var(--on-brand) 14%, transparent);
-    }
   }
 
+  @media (max-height: 62rem) {
+    dialog.y-voz {
+      --voz-lines: 5;
+    }
+  }
+  @media (max-height: 48rem) {
+    dialog.y-voz {
+      --voz-lines: 3;
+    }
+  }
+  @media (max-height: 42rem) {
+    dialog.y-voz {
+      --voz-lines: 2;
+    }
+  }
   @media (max-width: 40rem) {
-    .y-voz-orb {
-      width: 136px;
-      height: 136px;
+    dialog.y-voz {
+      --orb: min(56vw, 30dvh, 232px);
     }
-    .y-voz-stage {
-      gap: var(--s3);
+  }
+  /* En un celular bajo la esfera ya es más chica: entra un renglón más. */
+  @media (max-width: 40rem) and (max-height: 42rem) {
+    dialog.y-voz {
+      --voz-lines: 3;
     }
-    .y-voz-glints {
-      --gs: 0.8;
+  }
+  /* El celular más chico (320 × 568): con tres renglones la respuesta pisaba el
+     botón de abajo. */
+  @media (max-width: 40rem) and (max-height: 37.5rem) {
+    dialog.y-voz {
+      --voz-lines: 2;
     }
   }
 }

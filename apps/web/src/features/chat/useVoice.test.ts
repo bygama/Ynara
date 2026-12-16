@@ -50,6 +50,7 @@ class FakeAudio {
   static last: FakeAudio | null = null;
   static playRejectsOnce: DOMException | null = null;
   src = "";
+  currentTime = 0;
   onended: (() => void) | null = null;
   onerror: (() => void) | null = null;
   play = vi.fn(() => {
@@ -368,9 +369,42 @@ describe("useVoice", () => {
 
     await recordOnce(result.current.press);
     await waitFor(() =>
-      expect(result.current.state).toEqual({ kind: "error", message: "La voz tardó demasiado." }),
+      expect(result.current.state).toEqual({
+        kind: "error",
+        message: "La voz tardó demasiado.",
+        code: "voice_timeout",
+      }),
     );
     expect(result.current.supported).toBe(true);
+  });
+
+  it("con la cuota del día agotada, pasa el code del backend junto al mensaje", async () => {
+    synthesizeMock.mockRejectedValue(
+      new VoiceError("voice_quota_exceeded", "Llegaste al límite de voz de hoy.", 429),
+    );
+    transcribeMock.mockResolvedValue("Hola");
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() =>
+      expect(result.current.state).toEqual({
+        kind: "error",
+        message: "Llegaste al límite de voz de hoy.",
+        code: "voice_quota_exceeded",
+      }),
+    );
+    // La cuota no apaga la voz: mañana vuelve.
+    expect(result.current.supported).toBe(true);
+  });
+
+  it("el silencio del destrabe no se revoca al desmontar (la URL vive toda la página)", () => {
+    const { result, unmount } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+    act(() => result.current.unlock());
+    unmount();
+    // Revocarla al desmontar la cortaba antes de cargar (StrictMode) y daba ERR_FILE_NOT_FOUND.
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 
   it("con la transcripción apagada en el backend, esconde el diamante", async () => {
@@ -381,7 +415,11 @@ describe("useVoice", () => {
 
     await recordOnce(result.current.press);
     await waitFor(() => expect(result.current.supported).toBe(false));
-    expect(result.current.state).toEqual({ kind: "error", message: "La voz no está disponible." });
+    expect(result.current.state).toEqual({
+      kind: "error",
+      message: "La voz no está disponible.",
+      code: "voice_disabled",
+    });
   });
 
   it("con la lectura apagada en el backend, sigue en texto sin error ni más pedidos", async () => {
@@ -414,6 +452,7 @@ describe("useVoice", () => {
       expect(result.current.state).toEqual({
         kind: "error",
         message: "No pude mandar lo que dijiste.",
+        code: "voice_not_sent",
       }),
     );
   });
@@ -730,5 +769,211 @@ describe("useVoice — bordes", () => {
       unmount();
       expect(signal?.aborted).toBe(true);
     });
+  });
+});
+
+describe("useVoice — nivel (la pantalla de voz)", () => {
+  /** Un `AudioContext` de mentira: el analizador devuelve una señal constante. */
+  function stubMicContext(signal = 0.2) {
+    const made: FakeContext[] = [];
+    class FakeContext {
+      state = "running";
+      source = { connect: vi.fn(), disconnect: vi.fn() };
+      analyser = {
+        fftSize: 0,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        getFloatTimeDomainData: (out: Float32Array) => out.fill(signal),
+      };
+      createMediaStreamSource = vi.fn(() => this.source);
+      createAnalyser = () => this.analyser;
+      resume = vi.fn(() => Promise.resolve());
+      close = vi.fn(() => {
+        calls.push("closeContext");
+        return Promise.resolve();
+      });
+      constructor() {
+        made.push(this);
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeContext);
+    return made;
+  }
+
+  /** Un `OfflineAudioContext` de mentira: decodifica a una rampa de 1 s (silencio → pico). */
+  function stubDecoder(decode?: () => Promise<unknown>) {
+    const ramp = new Float32Array(8000);
+    for (let i = 0; i < ramp.length; i++) ramp[i] = i / ramp.length;
+    class FakeOffline {
+      decodeAudioData = () => {
+        calls.push("decode");
+        return decode
+          ? decode()
+          : Promise.resolve({ numberOfChannels: 1, sampleRate: 8000, getChannelData: () => ramp });
+      };
+    }
+    vi.stubGlobal("OfflineAudioContext", FakeOffline);
+    return { numberOfChannels: 1, sampleRate: 8000, getChannelData: () => ramp };
+  }
+
+  it("sin `meter` (el chat) no crea ningún contexto de audio ni mide", async () => {
+    const made = stubMicContext();
+    stubDecoder();
+    transcribeMock.mockResolvedValue("Hola");
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta.") }),
+    );
+
+    await act(async () => result.current.press());
+    expect(result.current.state.kind).toBe("recording");
+    expect(result.current.level()).toBeNull();
+    now += 1000;
+    await act(async () => result.current.press());
+    await waitFor(() => expect(result.current.state.kind).toBe("speaking"));
+    await act(async () => {});
+    expect(result.current.level()).toBeNull();
+    expect(made).toHaveLength(0);
+    expect(calls).not.toContain("decode");
+  });
+
+  it("mide la toma sobre el mismo micrófono y cierra el contexto al terminarla", async () => {
+    const made = stubMicContext(0.2);
+    transcribeMock.mockResolvedValue("");
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn(), meter: true }));
+    const level = result.current.level;
+    expect(level()).toBeNull();
+
+    await act(async () => result.current.press());
+    expect(result.current.state.kind).toBe("recording");
+    // Un solo pedido de micrófono: el medidor escucha el stream de la toma.
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(made).toHaveLength(1);
+    const stream = await getUserMedia.mock.results[0]?.value;
+    expect(made[0]?.createMediaStreamSource).toHaveBeenCalledWith(stream);
+    // No va a los parlantes: el analizador no se conecta a nada.
+    expect(made[0]?.analyser.connect).not.toHaveBeenCalled();
+    const heard = level();
+    expect(heard).toBeGreaterThan(0);
+    expect(heard).toBeLessThanOrEqual(1);
+    // La función es la misma entre renders: se lee desde un rAF.
+    expect(result.current.level).toBe(level);
+
+    now += 1000;
+    await act(async () => result.current.press());
+    expect(made[0]?.close).toHaveBeenCalledOnce();
+    expect(track.stop).toHaveBeenCalled();
+    expect(level()).toBeNull();
+  });
+
+  it("con el contexto suspendido no inventa un nivel", async () => {
+    const made = stubMicContext();
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn(), meter: true }));
+    await act(async () => result.current.press());
+    const context = made[0];
+    if (!context) throw new Error("sin contexto");
+    context.state = "suspended";
+    expect(result.current.level()).toBeNull();
+    context.state = "running";
+    expect(result.current.level()).toBeGreaterThan(0);
+  });
+
+  it("al desmontar con la toma abierta, cierra el contexto", async () => {
+    const made = stubMicContext();
+    const { result, unmount } = renderHook(() => useVoice({ onTranscript: vi.fn(), meter: true }));
+    await act(async () => result.current.press());
+    unmount();
+    expect(made[0]?.close).toHaveBeenCalledOnce();
+  });
+
+  it("la respuesta: 0 hasta que suena, después sigue la envolvente, y medir no demora el audio", async () => {
+    stubMicContext();
+    stubDecoder();
+    transcribeMock.mockResolvedValue("Hola");
+    let deliver: (audio: Blob) => void = () => {};
+    synthesizeMock.mockImplementation(() => new Promise((resolve) => (deliver = resolve)));
+    const { result } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta."), meter: true }),
+    );
+
+    await recordOnce(result.current.press);
+    await waitFor(() => expect(synthesizeMock).toHaveBeenCalled());
+    expect(result.current.state.kind).toBe("speaking");
+    // El audio todavía no llegó: no suena nada.
+    expect(result.current.level()).toBe(0);
+
+    await act(async () => deliver(new Blob(["mp3"], { type: "audio/mpeg" })));
+    await waitFor(() => expect(calls).toContain("decode"));
+    await act(async () => {});
+    // El contexto del micrófono ya se cerró y el audio se pidió antes de decodificar.
+    expect(calls.indexOf("closeContext")).toBeLessThan(calls.lastIndexOf("play"));
+    expect(calls.lastIndexOf("play")).toBeLessThan(calls.indexOf("decode"));
+
+    const audio = FakeAudio.last;
+    if (!audio) throw new Error("sin audio");
+    audio.currentTime = 0;
+    expect(result.current.level()).toBe(0);
+    audio.currentTime = 0.5;
+    const middle = result.current.level() ?? 0;
+    audio.currentTime = 0.95;
+    const end = result.current.level() ?? 0;
+    expect(middle).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(middle);
+    expect(end).toBeLessThanOrEqual(1);
+
+    act(() => audio.onended?.());
+    expect(result.current.state.kind).toBe("idle");
+    expect(result.current.level()).toBeNull();
+  });
+
+  it("sin Web Audio (o si no se puede decodificar) no mide, y la voz sigue sin error", async () => {
+    transcribeMock.mockResolvedValue("Hola");
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    const { result, unmount } = renderHook(() =>
+      useVoice({ onTranscript: vi.fn().mockResolvedValue("Respuesta."), meter: true }),
+    );
+    await act(async () => result.current.press());
+    expect(result.current.state.kind).toBe("recording");
+    expect(result.current.level()).toBeNull();
+    now += 1000;
+    await act(async () => result.current.press());
+    await waitFor(() => expect(result.current.state.kind).toBe("speaking"));
+    await act(async () => {});
+    expect(result.current.level()).toBeNull();
+    unmount();
+
+    // Con Web Audio, pero un formato que no se deja decodificar.
+    stubDecoder(() => Promise.reject(new Error("formato")));
+    const again = renderHook(() => useVoice({ onTranscript: vi.fn(), meter: true }));
+    await act(async () => again.result.current.speakReply("Respuesta."));
+    await waitFor(() => expect(calls).toContain("decode"));
+    await act(async () => {});
+    expect(again.result.current.state.kind).toBe("speaking");
+    expect(again.result.current.level()).toBeNull();
+  });
+
+  it("la envolvente de una respuesta interrumpida no pisa la que suena después", async () => {
+    const decoded = stubDecoder();
+    const pending: ((buffer: unknown) => void)[] = [];
+    stubDecoder(() => new Promise((resolve) => pending.push(resolve)));
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    const { result } = renderHook(() => useVoice({ onTranscript: vi.fn(), meter: true }));
+
+    await act(async () => result.current.speakReply("Primera."));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    act(() => result.current.press());
+    expect(result.current.state.kind).toBe("idle");
+
+    await act(async () => result.current.speakReply("Segunda."));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => {});
+    const audio = FakeAudio.last;
+    if (!audio) throw new Error("sin audio");
+    audio.currentTime = 0.9;
+    // Llega tarde la de la primera: la segunda sigue sin envolvente.
+    await act(async () => pending[0]?.(decoded));
+    expect(result.current.level()).toBeNull();
+    await act(async () => pending[1]?.(decoded));
+    expect(result.current.level()).toBeGreaterThan(0);
   });
 });

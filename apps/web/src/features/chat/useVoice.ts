@@ -1,6 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  decodeEnvelope,
+  type Envelope,
+  type MicMeter,
+  openMicMeter,
+  sampleEnvelope,
+} from "@/lib/audioLevel";
 import { pickRecordingType, speakableText, synthesize, transcribe, VoiceError } from "@/lib/voice";
 
 /**
@@ -30,7 +37,14 @@ import { pickRecordingType, speakableText, synthesize, transcribe, VoiceError } 
  * captura abierta, iOS manda el audio al auricular. En reposo vuelve a `auto`,
  * para no dejarle ese modo al resto de la página.
  *
- * Regla 4a: ni el audio ni la transcripción se loguean.
+ * Con `meter` (la pantalla de voz) se mide además cuánto suena la toma y la
+ * respuesta, para dibujarlo (`level`): el micrófono, con un analizador sobre el
+ * mismo stream de la toma (nunca un segundo `getUserMedia`), y la respuesta,
+ * con una envolvente que se decodifica aparte del `<audio>`, que no pasa por
+ * Web Audio (así el destrabe de iOS queda como está). El chat no lo pide y no
+ * crea ningún contexto de audio.
+ *
+ * Regla 4a: ni el audio, ni la transcripción, ni los niveles se loguean.
  */
 
 export type VoiceState =
@@ -41,7 +55,8 @@ export type VoiceState =
   | { kind: "transcribing" }
   | { kind: "waiting" }
   | { kind: "speaking" }
-  | { kind: "error"; message: string };
+  /** `code`: el del backend (`VoiceError`), para quien quiera decirlo a su manera. */
+  | { kind: "error"; message: string; code?: string };
 
 type Options = {
   /**
@@ -51,7 +66,21 @@ type Options = {
    * tira un `VoiceError` y su mensaje se muestra.
    */
   onTranscript: (text: string) => Promise<string | null>;
+  /**
+   * Mide el nivel de la toma y de la respuesta (`level`). Lo pide la pantalla de
+   * voz, que lo dibuja; sin esto no se crea ningún contexto de audio.
+   */
+  meter?: boolean;
 };
+
+/**
+ * El nivel de ahora, de 0 a 1: la voz de la persona mientras graba, la de Ynara
+ * mientras suena (0 hasta que arranca el audio). `null` si no hay con qué
+ * medirlo (sin `meter`, sin Web Audio, la decodificación falló o todavía no
+ * terminó): quien dibuja usa su pulso de respaldo. Es una función estable, para
+ * leer cuadro a cuadro sin pasar por el estado de React.
+ */
+export type VoiceLevel = () => number | null;
 
 export type UseVoice = {
   state: VoiceState;
@@ -142,6 +171,14 @@ export function isVoiceSupported(): boolean {
 }
 
 /** Un WAV de 50 ms de silencio, para destrabar el `<audio>` dentro del gesto. */
+/**
+ * La URL del silencio del destrabe: una sola por página y nunca se revoca (son
+ * 444 bytes). Revocarla al desmontar la cortaba antes de que el `<audio>` la
+ * pidiera (el doble montaje de StrictMode, o cerrar la voz enseguida) y la
+ * consola marcaba `ERR_FILE_NOT_FOUND`.
+ */
+let silenceUrl: string | null = null;
+
 function silentWav(): Blob {
   const samples = 400; // 50 ms a 8 kHz, 8 bits, mono
   const buffer = new ArrayBuffer(44 + samples);
@@ -199,11 +236,21 @@ function isResting(kind: VoiceState["kind"]): boolean {
   return kind === "idle" || kind === "denied" || kind === "error";
 }
 
+/** El error de un pedido de voz: el mensaje del backend (y su `code`) o el respaldo. */
+function failedState(error: unknown, fallback: string): VoiceState {
+  return error instanceof VoiceError
+    ? { kind: "error", message: error.message, code: error.code }
+    : { kind: "error", message: fallback };
+}
+
 function isVoiceDisabled(error: unknown): boolean {
   return error instanceof VoiceError && error.code === "voice_disabled";
 }
 
-export function useVoice({ onTranscript }: Options): UseVoice {
+export function useVoice({
+  onTranscript,
+  meter = false,
+}: Options): UseVoice & { level: VoiceLevel } {
   const [state, setStateRaw] = useState<VoiceState>(IDLE);
   const [browserSupported] = useState(isVoiceSupported);
   // El backend tiene la transcripción apagada: el diamante no vuelve en esta pestaña.
@@ -232,10 +279,21 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   const abortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const unlockedRef = useRef(false);
-  const silenceUrlRef = useRef<string | null>(null);
   const speechUrlRef = useRef<string | null>(null);
+  // El nivel (solo con `meter`): el medidor de la toma, la envolvente de la
+  // respuesta que suena y si ya arrancó.
+  const meterOnRef = useRef(meter);
+  meterOnRef.current = meter;
+  const micMeterRef = useRef<MicMeter | null>(null);
+  const envelopeRef = useRef<Envelope | null>(null);
+  /** Sube en cada lectura: una envolvente que llega tarde no pisa la que suena ahora. */
+  const speechRef = useRef(0);
+  const playingRef = useRef(false);
 
   const releaseMic = useCallback(() => {
+    // El contexto del medidor se cierra con la toma, antes de que suene la respuesta.
+    micMeterRef.current?.close();
+    micMeterRef.current = null;
     if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
     stopTimerRef.current = null;
     const stream = streamRef.current;
@@ -245,6 +303,9 @@ export function useVoice({ onTranscript }: Options): UseVoice {
   }, []);
 
   const releaseSpeech = useCallback(() => {
+    speechRef.current += 1;
+    envelopeRef.current = null;
+    playingRef.current = false;
     const audio = audioRef.current;
     if (audio) {
       audio.onended = null;
@@ -266,8 +327,8 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     if (!audioRef.current) audioRef.current = new Audio();
     if (unlockedRef.current) return;
     const audio = audioRef.current;
-    silenceUrlRef.current ??= URL.createObjectURL(silentWav());
-    audio.src = silenceUrlRef.current;
+    silenceUrl ??= URL.createObjectURL(silentWav());
+    audio.src = silenceUrl;
     unlockedRef.current = true;
     // jsdom y algunos navegadores viejos devuelven `undefined` en vez de una promesa.
     const played = audio.play() as Promise<void> | undefined;
@@ -306,7 +367,18 @@ export function useVoice({ onTranscript }: Options): UseVoice {
           }
         };
         audio.src = speechUrlRef.current;
-        await audio.play();
+        const played = audio.play();
+        if (meterOnRef.current) {
+          // En paralelo, con el audio ya pedido: medir nunca demora la voz.
+          const speech = speechRef.current;
+          void decodeEnvelope(audioBlob).then((envelope) => {
+            if (speech === speechRef.current) envelopeRef.current = envelope;
+          });
+        }
+        await played;
+        if (!controller.signal.aborted && kindOf(stateRef) === "speaking") {
+          playingRef.current = true;
+        }
       } catch (error) {
         // Callado solo si cortamos nosotros (tocar, un envío escrito, desmontar).
         // Cualquier otro rechazo, aunque se llame AbortError, se muestra.
@@ -325,10 +397,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
           setState(IDLE);
           return;
         }
-        setState({
-          kind: "error",
-          message: error instanceof VoiceError ? error.message : PLAYBACK_FAILED,
-        });
+        setState(failedState(error, PLAYBACK_FAILED));
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
       }
@@ -350,10 +419,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
           backendOff.stt = true;
           setSttOff(true);
         }
-        setState({
-          kind: "error",
-          message: error instanceof VoiceError ? error.message : GENERIC,
-        });
+        setState(failedState(error, GENERIC));
         return;
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
@@ -369,10 +435,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
         reply = await onTranscriptRef.current(text);
       } catch (error) {
         if (!mountedRef.current || kindOf(stateRef) !== "waiting") return;
-        setState({
-          kind: "error",
-          message: error instanceof VoiceError ? error.message : GENERIC,
-        });
+        setState(failedState(error, GENERIC));
         return;
       }
       if (!mountedRef.current || kindOf(stateRef) !== "waiting") return;
@@ -462,6 +525,7 @@ export function useVoice({ onTranscript }: Options): UseVoice {
       return;
     }
     startedAtRef.current = performance.now();
+    if (meterOnRef.current) micMeterRef.current = openMicMeter(stream);
     setState({ kind: "recording" });
     stopTimerRef.current = setTimeout(
       () => {
@@ -533,6 +597,17 @@ export function useVoice({ onTranscript }: Options): UseVoice {
     if (current === "denied" || current === "error") setState(IDLE);
   }, [cancel, setState, stopSpeaking]);
 
+  const level = useCallback<VoiceLevel>(() => {
+    const current = kindOf(stateRef);
+    if (current === "recording") return micMeterRef.current?.read() ?? null;
+    if (current !== "speaking" || !meterOnRef.current) return null;
+    // El audio todavía no llegó: no suena nada, y no se inventa un pulso.
+    if (!playingRef.current) return 0;
+    const envelope = envelopeRef.current;
+    const audio = audioRef.current;
+    return envelope && audio ? sampleEnvelope(envelope, audio.currentTime) : null;
+  }, []);
+
   // Escape descarta la toma (o el pedido de permiso) sin mandarla.
   const listening = state.kind === "recording" || state.kind === "requesting";
   useEffect(() => {
@@ -564,11 +639,9 @@ export function useVoice({ onTranscript }: Options): UseVoice {
       if (recorder && recorder.state !== "inactive") recorder.stop();
       releaseMic();
       releaseSpeech();
-      if (silenceUrlRef.current) URL.revokeObjectURL(silenceUrlRef.current);
-      silenceUrlRef.current = null;
       setAudioSession("auto");
     };
   }, [releaseMic, releaseSpeech]);
 
-  return { state, supported, press, cancel, dismiss, speakReply, unlock: unlockPlayback };
+  return { state, supported, press, cancel, dismiss, speakReply, unlock: unlockPlayback, level };
 }
