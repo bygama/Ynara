@@ -11,6 +11,9 @@ export type AccountPrefs = {
   speak_replies: boolean;
   voice_speed: number;
   memory_paused: boolean;
+  notify_reminders: boolean;
+  notify_events: boolean;
+  notify_daily: boolean;
 };
 
 /** Lo que vale para una cuenta que nunca tocó estos ajustes. */
@@ -19,6 +22,11 @@ export const ACCOUNT_PREF_DEFAULTS: AccountPrefs = {
   speak_replies: false,
   voice_speed: 1,
   memory_paused: false,
+  // Los avisos por tipo arrancan prendidos (default de Pydantic): lo que decide si llegan
+  // es el interruptor del dispositivo.
+  notify_reminders: true,
+  notify_events: true,
+  notify_daily: true,
 };
 
 export const VOICE_SPEED_MIN = 0.8;
@@ -37,8 +45,8 @@ const SAVE_ERROR = "No pude guardarlo en tu cuenta. Probá de nuevo.";
  * que el servidor mergea). Muestra el cambio en el acto y, si el servidor lo
  * rechaza, vuelve atrás y avisa.
  *
- *  - `value`: manos libres, leer respuestas, velocidad de la voz y pausa de la
- *    memoria, con lo elegido acá encima de lo que trajo `me`.
+ *  - `value`: manos libres, leer respuestas, velocidad de la voz, pausa de la
+ *    memoria y los avisos por tipo, con lo elegido acá encima de lo que trajo `me`.
  *  - `set`: cambia uno de esos.
  *  - `save`: manda un parche de los que además tienen store local (tema, letra,
  *    contraste, movimiento). Si falla, `revert` deshace el cambio local, pero solo
@@ -58,6 +66,14 @@ export function useAccountPreferences(server: UserPreferences | undefined) {
     voice_speed: pending.voice_speed ?? server?.voice_speed ?? ACCOUNT_PREF_DEFAULTS.voice_speed,
     memory_paused:
       pending.memory_paused ?? server?.memory_paused ?? ACCOUNT_PREF_DEFAULTS.memory_paused,
+    notify_reminders:
+      pending.notify_reminders ??
+      server?.notify_reminders ??
+      ACCOUNT_PREF_DEFAULTS.notify_reminders,
+    notify_events:
+      pending.notify_events ?? server?.notify_events ?? ACCOUNT_PREF_DEFAULTS.notify_events,
+    notify_daily:
+      pending.notify_daily ?? server?.notify_daily ?? ACCOUNT_PREF_DEFAULTS.notify_daily,
   };
 
   /** Saca `key` de lo pendiente solo si sigue siendo `sent` (otro cambio pudo pisarlo). */

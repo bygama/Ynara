@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type Ref, useId } from "react";
 
 /**
  * Piezas chicas de «Vos» en el diseño nuevo (demo `views.js → setRow`, `toggle`,
@@ -8,10 +8,19 @@ import { type ReactNode, useId } from "react";
  * interruptor del kit. Los ids enlazan cada control con su rótulo y su bajada.
  */
 
-export function VosGroup({ title, children }: { title: string; children: ReactNode }) {
+export function VosGroup({
+  title,
+  anchor,
+  children,
+}: {
+  title: string;
+  /** El `id` de la sección, para llegar con un enlace (`/tu#avisos`). */
+  anchor?: string;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
-    <section className="y-section y-vos-group" aria-labelledby={id}>
+    <section id={anchor} className="y-section y-vos-group" aria-labelledby={id}>
       <h2 id={id} className="y-section-title">
         {title}
       </h2>
@@ -25,23 +34,37 @@ type RowProps = {
   sub?: ReactNode;
   /** El control, que recibe los ids de rótulo y bajada para enlazarse. */
   control?: (ids: { label: string; hint: string | undefined }) => ReactNode;
+  /**
+   * Para llevar el foco a la fila cuando su control desaparece (queda enfocable por
+   * código, no con Tab).
+   */
+  rowRef?: Ref<HTMLDivElement>;
+  /** La bajada cambia con lo que pasa: se anuncia sin interrumpir. */
+  liveSub?: boolean;
+  /** Una acción secundaria debajo de la bajada (el control queda a la derecha, solo). */
+  after?: ReactNode;
 };
 
-export function VosRow({ title, sub, control }: RowProps) {
+export function VosRow({ title, sub, control, rowRef, liveSub, after }: RowProps) {
   const id = useId();
   const label = `${id}-t`;
   const hint = sub ? `${id}-s` : undefined;
+  // Enfocable por código (no con Tab): se anuncia como un grupo con su rótulo y su bajada.
+  const focusable = rowRef
+    ? { role: "group", tabIndex: -1, "aria-labelledby": label, "aria-describedby": hint }
+    : {};
   return (
-    <div className="y-row y-vos-set">
+    <div ref={rowRef} {...focusable} className="y-row y-vos-set">
       <div className="y-row-main">
         <span id={label} className="y-row-title">
           {title}
         </span>
         {sub ? (
-          <span id={hint} className="y-row-sub">
+          <span id={hint} className="y-row-sub" aria-live={liveSub ? "polite" : undefined}>
             {sub}
           </span>
         ) : null}
+        {after}
       </div>
       {control?.({ label, hint })}
     </div>
@@ -54,10 +77,22 @@ type SwitchProps = {
   labelledBy: string;
   describedBy?: string;
   disabled?: boolean;
+  /**
+   * Ocupado: no responde, pero sigue en el orden del foco (`aria-disabled`). Con
+   * `disabled` el foco se perdería mientras espera.
+   */
+  busy?: boolean;
 };
 
 /** Interruptor del kit (`.y-switch`): un botón con `role="switch"`. */
-export function VosSwitch({ checked, onChange, labelledBy, describedBy, disabled }: SwitchProps) {
+export function VosSwitch({
+  checked,
+  onChange,
+  labelledBy,
+  describedBy,
+  disabled,
+  busy,
+}: SwitchProps) {
   return (
     <button
       type="button"
@@ -65,9 +100,12 @@ export function VosSwitch({ checked, onChange, labelledBy, describedBy, disabled
       aria-checked={checked}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
+      aria-disabled={busy || undefined}
       disabled={disabled}
       className="y-switch"
-      onClick={() => onChange(!checked)}
+      onClick={() => {
+        if (!busy) onChange(!checked);
+      }}
     />
   );
 }

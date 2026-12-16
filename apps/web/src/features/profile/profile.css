@@ -44,6 +44,11 @@
     }
   }
 
+  /* Un grupo al que se llega con un enlace (`/tu#avisos`) no queda debajo de la cabecera. */
+  .y-vos-group {
+    scroll-margin-top: var(--s6);
+  }
+
   /* Una fila de ajuste: rótulo y bajada a la izquierda, el control a la derecha.
      El rótulo baja de renglón antes que cortarse; un interruptor nunca. */
   .y-vos-set {
@@ -94,8 +99,13 @@
   }
   .y-vos-fieldset:disabled,
   .y-vos-set .y-switch:disabled,
+  .y-vos-set .y-switch[aria-disabled="true"],
   .y-vos-range:disabled {
     opacity: 0.5;
+  }
+  /* La acción de la bajada («Mandar uno de prueba», «Cómo»): debajo, alineada al texto. */
+  .y-vos-test {
+    justify-self: start;
   }
   .y-vos-retry {
     justify-self: start;
