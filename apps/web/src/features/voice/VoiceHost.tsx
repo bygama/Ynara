@@ -21,6 +21,12 @@ export type VoiceHostProps = {
   origin: HTMLElement | null;
 };
 
+/**
+ * Tope de la llegada: si el `animationend` del viaje no llega (pestaña oculta),
+ * la esfera aparece igual. Un poco más que `--d-smooth`.
+ */
+const ARRIVE_FALLBACK_MS = 700;
+
 /** El núcleo del diamante de un elemento (o el elemento mismo, si no tiene diamante). */
 function coreOf(el: Element | null): Element | null {
   return el?.querySelector(".y-diamond-core") ?? el;
@@ -49,10 +55,11 @@ function measure(dialog: HTMLElement, from: Element | null): boolean {
 }
 
 /**
- * La voz del diseño nuevo (DESIGN.md §8, «Voz — el póster tipográfico»): una
- * pantalla completa en superficie de marca que crece desde el diamante que se
- * tocó y vuelve a él al cerrar. Adentro, `VoiceScreen` (la toma, el turno y la
- * lectura, solo por `/v1/voice/*`).
+ * La voz del diseño nuevo (DESIGN.md §8, «Voz — la esfera»): una pantalla
+ * completa sobre fondo liso, con una esfera en el tinte del modo. El diamante
+ * viaja desde el que se tocó, la esfera aparece detrás al llegar, y al cerrar
+ * la esfera se va y el diamante vuelve a su lugar. Adentro, `VoiceScreen` (la
+ * toma, el turno y la lectura, solo por `/v1/voice/*`).
  *
  * Es un `<dialog>` modal: el foco queda adentro, Escape cierra (o, con una toma
  * en curso, la descarta sin mandarla) y el foco vuelve a quien la abrió.
@@ -68,12 +75,14 @@ export function VoiceHost({ open, onClose, origin }: VoiceHostProps) {
   // El contenido se carga al abrir (`lazy`): el viaje se mide cuando ya está.
   const [ready, setReady] = useState(false);
 
-  // El diamante de origen se aparta mientras su copia está en la voz.
-  useEffect(() => {
-    if (!open) return;
+  // El diamante de origen se aparta mientras su copia está en la voz: recién
+  // cuando la copia ya está montada (antes de pintar), así no hay un instante
+  // sin ninguno de los dos mientras carga el contenido.
+  useLayoutEffect(() => {
+    if (!open || !ready) return;
     const src = origin?.querySelector(".y-diamond") ?? origin;
     src?.classList.add("y-voz-src");
-  }, [open, origin]);
+  }, [open, ready, origin]);
 
   // El viaje del diamante. Corre con el diálogo ya abierto (`useAnimatedDialog`)
   // y el contenido montado, antes de pintar.
@@ -83,13 +92,21 @@ export function VoiceHost({ open, onClose, origin }: VoiceHostProps) {
     if (open) {
       dialog.dataset.voz = measure(dialog, coreOf(origin)) ? "grow" : "fade";
       const orb = dialog.querySelector(".y-voz-orb .y-diamond");
-      const onEnd = (event: Event) => {
-        if (event.target !== orb) return;
+      // Llegó: sin `data-voz`, la esfera aparece detrás y el diamante se aclara.
+      const arrive = () => {
         delete dialog.dataset.voz;
+        stop();
+      };
+      const onEnd = (event: Event) => {
+        if (event.target === orb) arrive();
+      };
+      const timer = window.setTimeout(arrive, ARRIVE_FALLBACK_MS);
+      const stop = () => {
         orb?.removeEventListener("animationend", onEnd);
+        window.clearTimeout(timer);
       };
       orb?.addEventListener("animationend", onEnd);
-      return () => orb?.removeEventListener("animationend", onEnd);
+      return stop;
     }
     // Al irse, vuelve a su origen (medido de nuevo: la pantalla pudo cambiar).
     if (dialog.open) {
@@ -112,7 +129,7 @@ export function VoiceHost({ open, onClose, origin }: VoiceHostProps) {
   return (
     <dialog
       ref={dialogRef}
-      className={cn("y-voz y-brand-fill", leaving && "is-leaving")}
+      className={cn("y-voz", leaving && "is-leaving")}
       aria-label="Hablar con Ynara"
       onCancel={(event) => {
         event.preventDefault();
@@ -121,9 +138,11 @@ export function VoiceHost({ open, onClose, origin }: VoiceHostProps) {
       }}
       // El navegador puede cerrar el diálogo solo (un segundo Escape sin gesto en
       // Chromium no pasa por `cancel`): React se entera, así la voz no queda abierta
-      // por dentro y oculta, y se puede volver a abrir.
-      onClose={() => {
-        if (open) onClose();
+      // por dentro y oculta, y se puede volver a abrir. Un `close` que llega con el
+      // diálogo abierto es el de un cierre anterior (Chromium lo entrega en el
+      // cuadro siguiente, y una pestaña oculta no pinta cuadros): no cierra nada.
+      onClose={(event) => {
+        if (open && !event.currentTarget.open) onClose();
       }}
     >
       <div ref={panelRef} className="y-voz-in">
