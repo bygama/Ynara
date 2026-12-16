@@ -773,7 +773,7 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
 
 - **Hoy — el día es finito.** Saludo, «Lo próximo», el hilo del día con eventos
   y recordatorios, como mucho **cinco** pendientes, y cierra con una línea. No
-  es un feed. Con `.duo`, hilo y pendientes lado a lado. La sugerencia de Ynara, con su «por qué», va en el «Ahora» del hilo. Rincón: atajos para pedirle a Ynara («¿Qué tengo hoy?», Hablar, «Recordame algo»); no repite lo que ya está en pantalla. Pila: lo próximo y los dos eventos siguientes; desde las 20 hs, «Cómo te fue hoy» va adelante y el panel no lo repite desde 1320 px (sin pila, es un enlace al cierre).
+  es un feed. Con `.duo`, hilo y pendientes lado a lado. La sugerencia de Ynara, con su «por qué», va en el «Ahora» del hilo. Los avisos se ofrecen ahí mismo, en el lugar de la sugerencia, una sola vez por dispositivo: cuando hay un recordatorio o un evento por delante y el navegador nunca pidió el permiso, «¿Te aviso a la hora?» con «Prender avisos» (pide el permiso en el mismo toque) y «Ahora no». Cualquier respuesta lo cierra para siempre; sin respuesta, se cae solo a los tres días. Al irse, el foco pasa al título del «Ahora» que entra. Rincón: atajos para pedirle a Ynara («¿Qué tengo hoy?», Hablar, «Recordame algo»); no repite lo que ya está en pantalla. Pila: lo próximo y los dos eventos siguientes; desde las 20 hs, «Cómo te fue hoy» va adelante y el panel no lo repite desde 1320 px (sin pila, es un enlace al cierre).
   Abanico: pendientes.
 - **Agenda — el mismo calendario en tres escalas.** Un segmentado en la
   cabecera elige **Día · Semana · Mes** (`?vista=semana|mes`; sin parámetro,
@@ -841,7 +841,23 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
 - **Vos — cuenta y preferencias.** Cabecera de marca; grupos de cuenta,
   apariencia (tema Marfil / Noche / sistema, tamaño de texto, movimiento), voz,
   memoria (pausar), tus datos (exportar, borrar) e instalar. Con `.duo`, en dos
-  columnas.
+  columnas. Grupo «Avisos» (`/tu#avisos`): «Avisos en este dispositivo» lee el
+  permiso y la suscripción reales del navegador, nunca un valor guardado;
+  prenderlo pide el permiso en el mismo toque y, mientras pide, el interruptor no
+  responde pero conserva el foco. Su bajada dice el estado («Para que te lleguen
+  aunque Ynara esté cerrada.» apagado, «Te llegan aunque Ynara esté cerrada.»
+  prendido) y, prendido, lleva debajo «Mandar uno de prueba». Recordatorios (a la
+  hora), Eventos (10 minutos antes) y Resumen de la mañana (8:30) son de la cuenta
+  y aparecen solo con el general prendido. Si el navegador no puede, en iPhone sin
+  instalar (con «Cómo», que abre los pasos), con el permiso bloqueado («Se
+  permiten desde los ajustes del sitio.») o con el servidor sin claves, la fila
+  general dice por qué y no hay interruptores. Un aviso se promete («te aviso»)
+  solo si este dispositivo lo va a recibir. El aviso de un recordatorio
+  lleva de título el texto del recordatorio y de cuerpo «Recordatorio · 19:34»,
+  con dos botones, «Hecho» y «En 10 minutos», que se resuelven sin abrir la app
+  (si no se puede, el toque abre Ynara). El de un evento no lleva botones: «En 10
+  minutos · 16:00 · Aula 3». Ícono: `icon-192`; insignia: `/icons/badge-96.png`,
+  el isotipo en blanco sobre transparente, que Android pinta en la barra de estado.
 - **Bienvenida — el póster del territorio.** Ondas detrás, del lado opuesto al texto. En el celular, la tarjeta abajo. En el marco, una columna medida del ancho del botón de Google (`min(25rem, 400px)`) en la mitad izquierda, con la marca y el paso arriba; todos los pasos arrancan a la misma altura (la del alta, centrada) y el cierre va al pie. Orden: titular → título → campos → acción de ancho completo → «o» y Google → aviso de privacidad → cambio a iniciar sesión. Titulares de los pósters de la guía: «Pensar mejor, recordar
   siempre.» en Marfil y «Orden que te acompaña.» en Noche.
 
