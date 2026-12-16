@@ -64,11 +64,11 @@ test.describe("alta en el celular (375×812)", () => {
     expect(field && create && field.y + field.height <= create.y + 1).toBe(true);
   });
 
-  test("la acción fija lleva el velo del kit, que en pantallas anchas no se dibuja", async ({
-    page,
-  }) => {
+  test("la acción fija lleva el velo del kit, que solo se dibuja pegada", async ({ page }) => {
     await page.goto("/onboarding/auth");
-    await expect(page.locator(".y-onb-veil")).toBeVisible();
+    await expect(page.locator(".y-onb-foot > .y-onb-veil")).toHaveCount(1);
+    // El alta entra entera en una pantalla ancha: la acción no queda pegada y el velo
+    // no se dibuja.
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.locator(".y-onb-veil")).toBeHidden();
   });
