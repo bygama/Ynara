@@ -39,7 +39,7 @@ describe("startersFor", () => {
     );
   });
 
-  it("no promete avisos que el producto no manda", () => {
+  it("no promete avisos que pueden no llegar", () => {
     for (const mode of MODES) {
       for (const hour of [9, 15, 22]) {
         for (const text of startersFor(mode, at(hour)).starters) {
