@@ -33,6 +33,11 @@ type Props = {
   onClose: () => void;
   /** Se olvidó el recuerdo (después de cerrar la hoja). */
   onForgotten?: () => void;
+  /**
+   * El recuerdo que se abrió desde un punto de la red: su hoja entra con la
+   * transición de vista, no con su animación. Otro recuerdo entra como siempre.
+   */
+  viaKey?: string | null;
 };
 
 /**
@@ -42,7 +47,7 @@ type Props = {
  * con confirmación. Lo sensible se rotula con su plazo. Si el recuerdo ya no está
  * (lo olvidaste, venció o el enlace es viejo), lo dice.
  */
-export function MemorySheet({ target, fallback, now, onClose, onForgotten }: Props) {
+export function MemorySheet({ target, fallback, now, onClose, onForgotten, viaKey = null }: Props) {
   // Mientras sale, la hoja sigue mostrando lo último que tuvo.
   const [last, setLast] = useState<SheetTarget | null>(target);
   if (
@@ -65,6 +70,7 @@ export function MemorySheet({ target, fallback, now, onClose, onForgotten }: Pro
       now={now}
       onClose={onClose}
       onForgotten={onForgotten}
+      viaNode={viaKey === nodeKey(shown.layer, shown.id)}
     />
   );
 }
@@ -76,7 +82,9 @@ function SheetFor({
   now,
   onClose,
   onForgotten,
+  viaNode,
 }: {
+  viaNode: boolean;
   target: SheetTarget;
   open: boolean;
   fallback: MemNode | undefined;
@@ -204,6 +212,7 @@ function SheetFor({
         title="Recuerdo"
         eyebrow={node && !gone ? nodeMeta(node, now) : undefined}
         footer={footer}
+        className={viaNode ? "y-mem-via-node" : undefined}
       >
         {gone ? (
           <div className="y-empty">

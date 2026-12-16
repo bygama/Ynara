@@ -4,16 +4,19 @@ import { type MemoryLayer, MemoryLayerSchema } from "@ynara/shared-schemas";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { BREAKPOINTS } from "@/components/frame/breakpoints";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS, memoryHref } from "@/components/frame/links";
 import { CornerChips } from "@/components/kit/CornerChips";
 import { FanCards } from "@/components/kit/FanCards";
+import { KitIcon } from "@/components/kit/KitIcon";
 import { Segmented } from "@/components/kit/Segmented";
 import { StackCards } from "@/components/kit/StackCards";
 import { RedPattern } from "@/components/kit/Textures";
 import { useMe } from "@/features/profile/api";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn } from "@/lib/cn";
 import { useUserStore } from "@/stores/user";
 import { useMemoryList } from "../api";
@@ -21,6 +24,7 @@ import {
   islands,
   type LayoutBox,
   type MemNode,
+  matchKeys,
   memoryLinks,
   NET_MAX_NODES,
   neighbors,
@@ -33,14 +37,20 @@ import {
   MEM_FILTERS,
   type MemFilter,
   nodeMeta,
+  nodeWhen,
   sensitiveLabel,
   sourceOf,
 } from "../present";
-import { MemoryNet } from "./MemoryNet";
+import { canFly, type Flight, flyToSheet } from "./flyToSheet";
+import { MemoryNet, type NetFrame } from "./MemoryNet";
 import { MemorySheet, type SheetTarget } from "./MemorySheet";
 import "../memory.css";
 
-/** El tamaño de la red sigue a la composición (los mismos cortes que `.y-duo`). */
+/**
+ * La caja de la red por composición (los mismos cortes que `.y-duo`), por si el
+ * lienzo no se puede medir (los tests): en el navegador el dibujo se calcula para
+ * el tamaño real (`MemoryNet`).
+ */
 const BOX_NARROW: LayoutBox = { width: 340, height: 340, rest: 64, push: 2400 };
 const BOX_MID: LayoutBox = { width: 560, height: 400, rest: 96, push: 6400 };
 const BOX_WIDE: LayoutBox = { width: 540, height: 500, rest: 104, push: 7600 };
@@ -63,6 +73,9 @@ function replaceUrl(url: string) {
   window.history.replaceState(null, "", url);
 }
 
+/** Cuánto después de cerrar se suelta la marca de «abierta desde la red» (la salida ya terminó). */
+const VIA_RELEASE_MS = 1000;
+
 /** Cuánto espera, como mucho, a que se cierren las hojas para mover el foco. */
 const FOCUS_WAIT_MS = 1500;
 
@@ -70,7 +83,8 @@ const FOCUS_WAIT_MS = 1500;
  * Memoria del diseño nuevo (demo `views.js → memoriaView`): la red al frente,
  * sobre Noche profunda (en el celular como una banda; en el marco, el panel
  * entero). Al lado (desde 1006 px) la tarjeta del recuerdo elegido con lo que
- * se vincula; debajo, todos los recuerdos con un buscador. Tocar uno abre su
+ * se vincula; debajo, todos los recuerdos. El buscador va en la barra de la red
+ * y filtra las dos (la red y la lista). Tocar uno abre su
  * hoja, que también se abre desde `/memoria?recuerdo=&capa=` (la paleta, el
  * chat). Rincón: filtros. Pila: los recuerdos más recientes. Abanico: temas.
  */
@@ -91,7 +105,18 @@ export function MemoriaView() {
   const [filter, setFilter] = useState<MemFilter>("all");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  // Un pedido de llevar la vista de la red a unos puntos (un tema, lo buscado).
+  const [frame, setFrame] = useState<NetFrame | null>(null);
+  const frameCount = useRef(0);
   const [now] = useState(() => new Date());
+  const reduced = useReducedMotion();
+  // El recuerdo cuya hoja se abrió desde la red (la lleva la transición de vista).
+  // Dura lo que esa hoja, salida incluida: si se soltara al cerrar, la hoja
+  // repetiría su entrada en el cuadro antes de salir. Otra hoja (la paleta, un
+  // enlace) no la hereda: `MemorySheet` la compara con lo que muestra.
+  const [via, setVia] = useState<{ key: string } | null>(null);
+  // La hoja que se abrió desde la red mientras la URL todavía no la trae.
+  const [opening, setOpening] = useState<UrlTarget | null>(null);
 
   const all = useMemo(() => (nodesQuery.data ? toNodes(nodesQuery.data) : []), [nodesQuery.data]);
   const netNodes = useMemo(() => all.slice(0, NET_MAX_NODES), [all]);
@@ -114,7 +139,12 @@ export function MemoriaView() {
 
   // La URL lleva el UUID. Un enlace viejo de una costumbre puede traer su `key`:
   // se la reconoce para abrirla igual y la URL pasa al UUID enseguida (abajo).
-  const urlTarget = targetFrom(params);
+  const fromUrl = targetFrom(params);
+  // Cuando la URL ya trae lo que se abrió desde la red, manda ella.
+  if (opening && fromUrl?.param === opening.param && fromUrl.layer === opening.layer) {
+    setOpening(null);
+  }
+  const urlTarget = fromUrl ?? opening;
   const fallback = urlTarget
     ? (byKey.get(nodeKey(urlTarget.layer, urlTarget.param)) ??
       (urlTarget.layer === "procedural"
@@ -138,13 +168,38 @@ export function MemoriaView() {
     if (legacyKey && fallback) replaceUrl(memoryHref(fallback.id, fallback.layer));
   }, [legacyKey, fallback]);
 
-  function open(key: string) {
+  /**
+   * Abre la hoja de un recuerdo. Desde la red, con el puntero (`from`), el punto
+   * viaja a la hoja; desde la lista, la pila o el teclado, la hoja entra sola.
+   */
+  function open(key: string, from: Flight | null = null, pick = true) {
     const node = byKey.get(key);
     if (!node) return;
-    setPicked(key);
-    replaceUrl(memoryHref(node.id, node.layer));
+    if (from === null || !canFly(reduced)) {
+      setVia(null);
+      if (pick) setPicked(key);
+      replaceUrl(memoryHref(node.id, node.layer));
+      return;
+    }
+    // La foto de llegada de la transición se toma con la hoja ya abierta, y la
+    // URL tarda un render en llegar a `useSearchParams`: la hoja se abre ya
+    // (`opening`, en el mismo cuadro) y la URL la alcanza después.
+    flyToSheet(from, () => {
+      flushSync(() => {
+        setVia({ key });
+        setPicked(key);
+        setOpening({ layer: node.layer, param: node.id });
+      });
+      replaceUrl(memoryHref(node.id, node.layer));
+    });
   }
-  const close = () => replaceUrl("/memoria");
+  const close = () => {
+    setOpening(null);
+    replaceUrl("/memoria");
+    // Ya fuera la hoja, la marca se suelta (salvo que otra la haya reemplazado).
+    const flown = via;
+    if (flown) window.setTimeout(() => setVia((v) => (v === flown ? null : v)), VIA_RELEASE_MS);
+  };
 
   // Después de olvidar, el foco va al buscador (lo que lo abrió ya no está). Se
   // espera a que se cierren la confirmación y la hoja, que devuelven el foco al salir.
@@ -170,12 +225,30 @@ export function MemoriaView() {
 
   const term = norm(search.trim());
   const listed = term ? shown.filter((n) => norm(n.text).includes(term)) : shown;
+  // Buscar también filtra la red: lo que no coincide baja, sin reordenar nada.
+  const matches = useMemo(() => matchKeys(netNodes, search), [netNodes, search]);
+  /** Lleva la vista de la red a esos recuerdos (con el resorte si fue un click). */
+  function show(keys: readonly string[], animate: boolean) {
+    frameCount.current += 1;
+    setFrame({ keys, id: frameCount.current, animate });
+  }
+  /** Enter en el buscador: elige el primero que coincide y la red lo centra. */
+  function pickFirstMatch() {
+    const first = term ? listed.find((n) => visible.has(n.key)) : undefined;
+    if (!first) return;
+    setPicked(first.key);
+    show([first.key], false);
+  }
   const related = current
     ? neighbors(current.key, links)
         .filter((r) => visible.has(r.key))
         .slice(0, 5)
         .map((r) => ({ ...r, node: byKey.get(r.key) }))
     : [];
+  // La pila: lo más reciente salvo lo que ya está en la tarjeta (el elegido y sus
+  // vinculados): un mismo dato, una vez.
+  const inCard = new Set([selected, ...related.map((r) => r.key)]);
+  const recent = all.filter((n) => !inCard.has(n.key)).slice(0, 3);
   const topics = useMemo(
     () =>
       islands(netNodes, links)
@@ -199,6 +272,7 @@ export function MemoriaView() {
   const sheet = (
     <MemorySheet
       target={target}
+      viaKey={via?.key ?? null}
       fallback={fallback}
       now={now}
       onClose={close}
@@ -281,17 +355,23 @@ export function MemoriaView() {
           />
         </FrameSlot>
         <FrameSlot name="stack">
-          <StackCards
-            memoryKey="mem-recientes"
-            label="Lo más reciente"
-            cards={all.slice(0, 3).map((n) => ({
-              id: n.key,
-              meta: nodeMeta(n, now),
-              title: n.text,
-              sub: sourceOf(n),
-              onClick: () => open(n.key),
-            }))}
-          />
+          {recent.length > 0 ? (
+            <StackCards
+              memoryKey="mem-recientes"
+              label="Lo más reciente"
+              cards={recent.map((n) => ({
+                id: n.key,
+                meta: nodeMeta(n, now),
+                // En la franja de atrás, solo el cuándo: el título necesita el ancho.
+                tabMeta: nodeWhen(n, now),
+                title: n.text,
+                sub: sourceOf(n),
+                // Abre su hoja sin cambiar el elegido: la carta sigue en la pila y
+                // el foco vuelve a ella al cerrar.
+                onClick: () => open(n.key, null, false),
+              }))}
+            />
+          ) : null}
         </FrameSlot>
         <FrameSlot name="fan">
           <FanCards
@@ -305,6 +385,8 @@ export function MemoriaView() {
                 setFilter("all");
                 const first = all.find((n) => t.keys.includes(n.key));
                 if (first) setPicked(first.key);
+                // La isla del tema, al centro de la red.
+                show(t.keys, true);
               },
             }))}
           />
@@ -333,6 +415,26 @@ export function MemoriaView() {
               visible={visible}
               selected={selected}
               box={box}
+              matches={matches}
+              frame={frame}
+              search={
+                // Un solo buscador: filtra la red (lo que no coincide baja) y la lista de abajo.
+                <span className="y-mem-q">
+                  <KitIcon name="buscar" size={16} />
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    placeholder="Buscar un recuerdo"
+                    aria-label="Buscar un recuerdo"
+                    autoComplete="off"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") pickFirstMatch();
+                    }}
+                  />
+                </span>
+              }
               onSelect={setPicked}
               onOpen={open}
             />
@@ -379,16 +481,6 @@ export function MemoriaView() {
             <h2 id="y-mem-all-t" className="y-section-title">
               Todos tus recuerdos
             </h2>
-            <input
-              ref={searchRef}
-              type="search"
-              className="y-mem-q"
-              placeholder="Buscar en tus recuerdos"
-              aria-label="Buscar en tus recuerdos"
-              autoComplete="off"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
             {listed.length === 0 ? (
               <p className="y-row-sub" role="status">
                 {term ? "No encontré nada con eso." : "No hay recuerdos de este tipo."}
