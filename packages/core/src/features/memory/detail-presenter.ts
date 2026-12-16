@@ -2,9 +2,11 @@ import type {
   EpisodicMemoryOut,
   MemoryItemOut,
   MemoryLayer,
+  Mode,
   ProceduralMemoryOut,
   SemanticMemoryOut,
 } from "@ynara/shared-schemas";
+import { MODE_DESCRIPTORS } from "../modes";
 import { humanizeKey } from "./timeline";
 
 export type DetailMeta = { label: string; value: string };
@@ -13,7 +15,8 @@ export type DetailMeta = { label: string; value: string };
  * Lo que el detalle muestra de un ítem, ya resuelto por capa para que el JSX no
  * tenga ramas. `quote` es el texto grande (el recuerdo en sí); `dateIso` la
  * fecha canónica; `meta` las filas de contexto; `tags` los tópicos/valores;
- * `note` un aviso cuando aplica (sensible, sin reforzar).
+ * `note` un aviso cuando aplica (sensible, sin reforzar); `mode` el modo de la
+ * charla de la que salió un momento, si el backend lo dejó y es uno conocido.
  */
 export type DetailPresentation = {
   quote: string;
@@ -23,14 +26,102 @@ export type DetailPresentation = {
   meta: DetailMeta[];
   tags: string[];
   note?: string;
+  mode?: Mode;
 };
 
-/** Convierte un dict (topics/value) en tags legibles `clave: valor`. */
-function tagsFromRecord(rec: Record<string, unknown>): string[] {
-  return Object.entries(rec).map(([k, v]) => {
-    const value = typeof v === "object" && v !== null ? JSON.stringify(v) : String(v);
-    return `${humanizeKey(k)}: ${value}`;
-  });
+/** Primera letra en mayúscula («ánimo bajo» → «Ánimo bajo»). */
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Los valores sueltos de un dato del backend, en texto: una lista o un objeto
+ * anidado se aplanan a sus hojas (nunca JSON, ni llaves ni comillas); `null`, lo
+ * vacío y lo que no es texto, número o sí/no se descarta.
+ */
+function leafValues(value: unknown): string[] {
+  if (value === null || value === undefined) return [];
+  if (Array.isArray(value)) return value.flatMap(leafValues);
+  if (typeof value === "object") return Object.values(value).flatMap(leafValues);
+  if (typeof value === "boolean") return [value ? "Sí" : "No"];
+  if (typeof value === "number") return Number.isFinite(value) ? [String(value)] : [];
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text ? [text] : [];
+  }
+  return [];
+}
+
+/**
+ * Un dato con rótulo, en texto: una lista, sus valores separados por coma; un
+ * objeto, cada subclave con su valor («desde 9 hs, hasta 11 hs»). Vacío si no
+ * queda nada que mostrar.
+ */
+function describeValue(value: unknown): string {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    return Object.entries(value)
+      .map(([key, inner]) => {
+        const text = describeValue(inner);
+        return text ? `${humanizeKey(key).toLowerCase()} ${text}` : "";
+      })
+      .filter(Boolean)
+      .join(", ");
+  }
+  return leafValues(value).join(", ");
+}
+
+/** El dato con su rótulo («Preferencia: mañana»), o nada si está vacío. */
+function labeled(key: string, value: unknown): string[] {
+  const text = describeValue(value);
+  return text ? [`${humanizeKey(key)}: ${text}`] : [];
+}
+
+/** Sin repetidos y en el orden en que llegaron (la lista los usa de `key`). */
+function unique(tags: string[]): string[] {
+  return [...new Set(tags)];
+}
+
+/**
+ * Los datos de una costumbre (`value`): ahí la clave es parte del contenido
+ * («Preferencia: mañana»), así que cada una va con su rótulo (`labeled`).
+ */
+function tagsFromValue(rec: Record<string, unknown>): string[] {
+  return unique(Object.entries(rec).flatMap(([key, value]) => labeled(key, value)));
+}
+
+/**
+ * Claves de `topics` que no se muestran como tema. El modo sale aparte, con su
+ * nombre (`modeFromTopics`). El tono, la emoción o el ánimo son lecturas que el
+ * resumen hace de la persona («vulnerable», «angustiado»): mostradas como una
+ * etiqueta suenan a diagnóstico, así que no van a la pantalla. Las claves las
+ * elige el modelo, así que se reconocen por palabra (`estado_emocional`, `mood`),
+ * sin atrapar otras que las contienen (`trabajo_autonomo`).
+ */
+const HIDDEN_TOPIC_KEY =
+  /^(modo|mode)$|(^|[_\s-])(tonos?|tones?|emoci\S*|emotion\S*|[aá]nimos?|sentim\S*|feelings?|moods?|humor)($|[_\s-])/;
+
+/**
+ * Los temas de un momento (`topics`, que arma el resumen con claves libres:
+ * `{"temas": ["trabajo", "salud"], "modo": "bienestar"}`). Una lista va como sus
+ * valores sueltos, cada uno un tema; un dato simple u objeto, con su rótulo
+ * («Proyecto: omi»). Lo de `HIDDEN_TOPIC_KEY` no se muestra.
+ */
+function tagsFromTopics(rec: Record<string, unknown>): string[] {
+  return unique(
+    Object.entries(rec).flatMap(([key, value]) => {
+      if (HIDDEN_TOPIC_KEY.test(key.trim().toLowerCase())) return [];
+      if (Array.isArray(value)) return leafValues(value).map(capitalize);
+      return labeled(key, value);
+    }),
+  );
+}
+
+/** El modo de la charla, si `topics` trae uno de los conocidos (`modo` o `mode`). */
+function modeFromTopics(rec: Record<string, unknown>): Mode | undefined {
+  const raw = rec.modo ?? rec.mode;
+  if (typeof raw !== "string") return undefined;
+  const id = raw.trim().toLowerCase();
+  return MODE_DESCRIPTORS.find((mode) => mode.id === id)?.id;
 }
 
 function presentSemantic(item: SemanticMemoryOut): DetailPresentation {
@@ -51,8 +142,11 @@ function presentEpisodic(item: EpisodicMemoryOut): DetailPresentation {
     dateIso: item.occurred_at,
     fromSession: true,
     meta: [{ label: "Retención", value: `${item.retention_days} días` }],
-    tags: tagsFromRecord(item.topics),
+    // En un recuerdo sensible los temas mismos pueden ser una lectura sobre la persona
+    // («estado de ánimo bajo»): no se rotulan (DESIGN.md §12).
+    tags: item.is_sensitive ? [] : tagsFromTopics(item.topics),
     note: item.is_sensitive ? "Recuerdo sensible — se guarda con cuidado extra." : undefined,
+    mode: modeFromTopics(item.topics),
   };
 }
 
@@ -62,7 +156,7 @@ function presentProcedural(item: ProceduralMemoryOut): DetailPresentation {
     dateIso: item.last_reinforced_at,
     fromSession: false,
     meta: [{ label: "Confianza", value: `${Math.round(item.confidence * 100)}%` }],
-    tags: tagsFromRecord(item.value),
+    tags: tagsFromValue(item.value),
     note: item.stale ? "Hace rato que no se refuerza." : undefined,
   };
 }

@@ -59,10 +59,16 @@ describe("presentDetail", () => {
     expect(presentDetail("semantic", semantic).meta).toEqual([]);
   });
 
-  it("episódica: marca recuerdo sensible y mapea topics a tags", () => {
+  it("episódica: marca el recuerdo sensible y no rotula sus temas", () => {
     const p = presentDetail("episodic", episodic);
     expect(p.quote).toBe(episodic.summary);
     expect(p.note).toMatch(/sensible/i);
+    expect(p.tags).toEqual([]);
+  });
+
+  it("episódica no sensible: mapea topics a tags", () => {
+    const p = presentDetail("episodic", { ...episodic, is_sensitive: false });
+    expect(p.note).toBeUndefined();
     expect(p.tags).toContain("Proyecto: omi");
   });
 
