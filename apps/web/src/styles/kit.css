@@ -1440,17 +1440,21 @@
     border-radius: var(--r-pill);
     background: var(--soft);
   }
+  /* El marcador toma la posición y el ancho de la opción elegida (`--x`, `--w`, que
+     mide `Segmented`); antes de medir, el reparto parejo. */
   .y-seg-ind {
     position: absolute;
     top: 3px;
     bottom: 3px;
-    left: 3px;
-    width: calc((100% - 6px) / var(--n, 2));
+    left: 0;
+    width: var(--w, calc((100% - 6px) / var(--n, 2)));
     border-radius: var(--r-pill);
     background: var(--surface);
     box-shadow: 0 1px 2px rgb(36 44 63 / 0.12);
-    transform: translateX(calc(var(--i, 0) * 100%));
-    transition: transform var(--d-smooth) var(--spring-smooth);
+    transform: translateX(var(--x, calc(3px + var(--i, 0) * 100%)));
+    transition:
+      transform var(--d-smooth) var(--spring-smooth),
+      width var(--d-smooth) var(--spring-smooth);
     pointer-events: none;
   }
   .y-seg button {
