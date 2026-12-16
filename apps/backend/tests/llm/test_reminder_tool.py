@@ -29,6 +29,15 @@ from app.llm.tools.reminder import (
 from app.schemas.reminder import ReminderCreate
 
 _VALID_WHEN = "2026-06-22T15:00:00-03:00"
+# Un "ahora" fijo anterior a todas las fechas de los tests: ``reminder.set`` rechaza una
+# hora que no es futura.
+_NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+
+def _now() -> datetime:
+    return _NOW
+
+
 _FROM = "2026-06-22T00:00:00-03:00"
 _TO = "2026-06-23T00:00:00-03:00"
 
@@ -71,7 +80,7 @@ class FakeReminderStore:
 class TestAgentSetReminder:
     async def test_valid_args_calls_store_with_reminder_create(self) -> None:
         store = FakeReminderStore(create_result={"id": "r-1", "text": "Dentista"})
-        tool = AgentSetReminderTool(store)  # type: ignore[arg-type]
+        tool = AgentSetReminderTool(store, now=_now)  # type: ignore[arg-type]
 
         result = await tool.execute({"text": "Dentista", "when": _VALID_WHEN})
 
@@ -83,6 +92,17 @@ class TestAgentSetReminder:
         assert payload.text == "Dentista"
         # ``when`` mapea a ``remind_at``.
         assert payload.remind_at == datetime.fromisoformat(_VALID_WHEN)
+
+    async def test_past_when_is_rejected_without_touching_the_store(self) -> None:
+        store = FakeReminderStore()
+        tool = AgentSetReminderTool(  # type: ignore[arg-type]
+            store, now=lambda: datetime(2026, 6, 22, 18, 0, tzinfo=UTC)
+        )
+
+        result = await tool.execute({"text": "Dentista", "when": _VALID_WHEN})
+
+        assert result["error"]["code"] == "invalid_arguments"
+        assert store.create_calls == []
 
     async def test_missing_text_returns_invalid_arguments(self) -> None:
         store = FakeReminderStore()
@@ -151,7 +171,9 @@ class TestAgentSetReminder:
 class TestNaiveWhenInUserZone:
     async def test_naive_when_takes_the_user_zone(self) -> None:
         store = FakeReminderStore()
-        tool = AgentSetReminderTool(store, tz="America/Argentina/Buenos_Aires")  # type: ignore[arg-type]
+        tool = AgentSetReminderTool(  # type: ignore[arg-type]
+            store, tz="America/Argentina/Buenos_Aires", now=_now
+        )
 
         result = await tool.execute({"text": "Tomar agua", "when": "2026-12-09T10:00:00"})
 
@@ -247,7 +269,7 @@ class TestReminderRegistry:
 
     async def test_registry_execute_set_via_registry(self) -> None:
         store = FakeReminderStore(create_result={"id": "r-via-reg"})
-        registry = reminder_registry(store)  # type: ignore[arg-type]
+        registry = reminder_registry(store, now=_now)  # type: ignore[arg-type]
 
         result = await registry.execute("reminder.set", {"text": "x", "when": _VALID_WHEN})
 

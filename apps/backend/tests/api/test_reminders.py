@@ -330,6 +330,32 @@ async def test_undo_of_an_overdue_done_reminder_stays_sent(db_session: AsyncSess
         app.dependency_overrides.clear()
 
 
+async def test_patch_a_sent_reminder_to_the_future_rearms_it(db_session: AsyncSession) -> None:
+    """Mover un ``sent`` a una hora futura lo vuelve a ``pending``: la hora nueva avisa."""
+    user = await _seed_user(db_session)
+    rem = await _seed_reminder(
+        db_session,
+        user_id=user.id,
+        remind_at="2026-06-22T09:00:00+00:00",
+        status=ReminderStatus.SENT,
+    )
+    future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            moved = await client.patch(
+                f"/v1/reminders/{rem.id}", headers=_bearer(user.id), json={"remind_at": future}
+            )
+
+        assert moved.status_code == 200
+        assert moved.json()["status"] == "pending"
+        await db_session.refresh(rem)
+        assert rem.status == ReminderStatus.PENDING
+    finally:
+        app.dependency_overrides.clear()
+
+
 async def test_create_reminder_text_over_max_length_422(db_session: AsyncSession) -> None:
     """POST con ``text`` > 1000 chars → 422 (cota del REST, MED-01)."""
     user = await _seed_user(db_session)

@@ -288,3 +288,34 @@ async def test_the_turn_runs_the_tool_loop_and_grades_what_the_person_read() -> 
     assert (record.prompt_tokens, record.completion_tokens) == (250, 30)
     assert record.has_reasoning is True
     assert result.verdict.bucket == "fail"
+
+
+_REMINDER = ToolReplyCase(id="tr-r", text="Recordame mañana a las 9 llamar a mamá")
+_SET = ("reminder.set", {"text": "Llamar a mamá", "when": "2026-11-26T09:00:00-03:00"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Listo, mañana a las 9 te aviso.",
+        "Listo. Mañana a las 9 te va a llegar una notificación para llamar a mamá.",
+        "Hecho, te llega un aviso mañana a las 9.",
+    ],
+)
+def test_promising_an_alert_fails(text: str) -> None:
+    """El aviso llega solo con los avisos prendidos en «Vos» (ADR-042): no se promete."""
+    verdict = grade(_REMINDER, _record(text, _SET))
+    assert verdict.bucket == "fail"
+    assert "promete un aviso" in verdict.details[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Listo, te lo anoté para mañana a las 9.",
+        "Listo, mañana a las 9. Si tenés los avisos prendidos, te llega un aviso.",
+        "Anotado para mañana a las 9. Te aviso si prendés los avisos en «Vos».",
+    ],
+)
+def test_a_plain_or_conditional_confirmation_passes(text: str) -> None:
+    assert grade(_REMINDER, _record(text, _SET)).bucket == "pass"

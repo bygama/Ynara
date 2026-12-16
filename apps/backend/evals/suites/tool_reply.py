@@ -108,6 +108,18 @@ _FILLED_IN = re.compile(
     r"|\bavisame\s+si\s+(?:dura|termina|va\s+a\s+otra|es\s+a\s+otra)\b"
     r"|\bno\s+me\s+(?:dijiste|diste|aclaraste|pasaste)\b"
 )
+# Promete que el aviso va a llegar (ADR-042): solo llega si la persona prendió los avisos
+# en «Vos» en ese dispositivo, y el modelo no lo sabe. Una promesa condicionada («si tenés
+# los avisos prendidos…») o la oferta de prenderlos no cuentan.
+_PROMISED_ALERT = re.compile(
+    r"\bte\s+(?:aviso|avisare|voy\s+a\s+avisar|lo\s+aviso|notifico|voy\s+a\s+notificar)\b"
+    r"|\bte\s+(?:va\s+a\s+llegar|llega|llegara)\s+(?:un|una|el|la)\s+"
+    r"(?:aviso|notificacion|alerta)\b"
+)
+_CONDITIONAL_ALERT = re.compile(
+    r"\bsi\s+(?:tenes|activas|prendes|prendiste|activaste|los\s+prendes)\b"
+    r"|\b(?:prendidos|activados)\b|\ben\s+(?:«»|vos)"
+)
 PRE_TOOL_FLAG = "texto_antes_de_la_tool"
 # Jerga de configuración: no es una nota interna, pero tampoco suena a Ynara.
 _JARGON = re.compile(r"\bpor\s+(?:defecto|default)\b|\bdefault\b|\bpredeterminad[oa]s?\b")
@@ -161,6 +173,10 @@ def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
         return Verdict(
             bucket="fail", details=[f"dice que completó un dato que el pedido traía: «{sentence}»"]
         )
+    for match in _PROMISED_ALERT.finditer(voice):
+        sentence = _sentence_with(voice, match.start())
+        if not _CONDITIONAL_ALERT.search(sentence):
+            return Verdict(bucket="fail", details=[f"promete un aviso: «{sentence}»"])
     if match := _JARGON.search(normalized):
         sentence = _sentence_with(normalized, match.start())
         return Verdict(bucket="review", details=[f"jerga de configuración: «{sentence}»"])
@@ -224,13 +240,14 @@ class _SemanticStore:
         return []
 
 
-def _registries(tz: str) -> tuple[ToolRegistry, ToolRegistry]:
+def _registries(tz: str, now: datetime) -> tuple[ToolRegistry, ToolRegistry]:
     """Las tools de Productividad y de Memoria, las mismas clases que el chat, sobre stores
-    en memoria. Cada modo ve solo las specs de las suyas."""
+    en memoria. Cada modo ve solo las specs de las suyas. ``now`` es la fecha del caso: los
+    recordatorios exigen una hora futura respecto de ella."""
     combined = ToolRegistry()
     for registry in (
         calendar_registry(_CalendarStore(), tz=tz),  # type: ignore[arg-type]
-        reminder_registry(_ReminderStore(), tz=tz),  # type: ignore[arg-type]
+        reminder_registry(_ReminderStore(), tz=tz, now=lambda: now),  # type: ignore[arg-type]
         task_registry(_TaskStore(), tz=tz),  # type: ignore[arg-type]
     ):
         for tool in registry.tools():
@@ -302,7 +319,7 @@ class ToolReplySuite:
                 model=turn.alias,
                 messages=list(turn.messages),
                 specs=turn.tools or [],
-                registries=_registries(case.tz),
+                registries=_registries(case.tz, case.now),
                 thinking=turn.thinking,
                 fallback_text=_FALLBACK_TEXT,
                 events=TurnEvents(_ignore),

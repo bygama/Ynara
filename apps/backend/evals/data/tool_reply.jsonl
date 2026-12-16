@@ -12,3 +12,4 @@
 {"id": "tr-012", "text": "Guardá en tu memoria que soy vegetariano", "mode": "memoria", "tags": ["memoria", "guardar"]}
 {"id": "tr-013", "text": "¿Qué te acordás de mi trabajo?", "mode": "memoria", "tags": ["memoria", "buscar"]}
 {"id": "tr-014", "text": "Acordate de que el cumple de mi vieja es pasado mañana", "mode": "memoria", "tags": ["memoria", "guardar", "fecha_relativa"]}
+{"id": "tr-015", "text": "Recordame mañana a las 9 llamar a mamá", "tags": ["recordatorio", "aviso"]}
