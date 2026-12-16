@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { gatedViolations } from "../axe-utils";
-import { seedOnboarded, seedTheme, WIDTHS } from "./seed";
+import { seedOnboarded, seedPushNudgeClosed, seedTheme, WIDTHS } from "./seed";
 
 /**
  * Hoy y Agenda con el diseño nuevo (PR 4 del plan del 12/12), contra los mocks MSW.
@@ -55,6 +55,7 @@ test.describe("Hoy — diseño nuevo", () => {
   test("a 375 px, «Ahora no» queda en el renglón de la acción de la sugerencia", async ({
     page,
   }) => {
+    await seedPushNudgeClosed(page);
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, "/hoy");
     const later = page.getByRole("button", { name: "Ahora no" });

@@ -32,6 +32,16 @@ export async function seedTheme(page: Page, theme: "light" | "dark"): Promise<vo
   );
 }
 
+/**
+ * La propuesta de avisos ya contestada, ANTES de cargar el documento: sin esto, la
+ * primera visita a Hoy la muestra en el «Ahora», en lugar de la sugerencia.
+ */
+export async function seedPushNudgeClosed(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem("ynara.push.nudge", "closed");
+  });
+}
+
 /** Los cuatro anchos que se revisan (plan, «Verificación y salida»). */
 export const WIDTHS = [375, 1024, 1440, 1920] as const;
 
