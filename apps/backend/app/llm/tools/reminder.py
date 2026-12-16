@@ -197,22 +197,42 @@ class _AgentListRemindersArgs(BaseModel):
         return self
 
 
+# Lo que el modelo sabe del aviso (ADR-042): llega solo si la persona prendió los avisos en
+# «Vos» en ese dispositivo, y el modelo no lo sabe. No puede prometerlo.
+_SET_REMINDER_DESCRIPTION = (
+    "Crea un recordatorio para una fecha y hora futura. Queda en Hoy; el aviso llega solo "
+    "si la persona tiene los avisos prendidos en este dispositivo (en «Vos»), y eso no lo "
+    "sabés: no prometas que le va a llegar."
+)
+
+
 class AgentSetReminderTool:
     """Crea un recordatorio REAL en ``reminders``.
 
     Escribe vía ``ReminderStore`` (ligado al ``user_id`` real): aislamiento estructural +
     idempotencia (un retry no duplica el aviso; ver ``ReminderStore.create_reminder``). El
     resultado es un dict serializable (``id`` + campos del recordatorio), NO el ORM.
+
+    La hora tiene que ser futura, igual que en ``reminder.update``: una pasada dejaría el
+    recordatorio vencido y el despacho lo daría por enviado en el minuto siguiente. ``now``
+    se inyecta en los tests y en los evals.
     """
 
     name = "reminder.set"
     namespace = _NAMESPACE
-    description = "Crea un recordatorio para una fecha y hora."
+    description = _SET_REMINDER_DESCRIPTION
 
-    def __init__(self, store: ReminderStore, *, tz: str = APP_TIMEZONE) -> None:
+    def __init__(
+        self,
+        store: ReminderStore,
+        *,
+        tz: str = APP_TIMEZONE,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self._store = store
         # Huso del usuario: una fecha sin offset de los args es hora local suya.
         self._tz = tz
+        self._now = now
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -225,6 +245,8 @@ class AgentSetReminderTool:
             )
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
+        if validated.when.tzinfo is None or validated.when <= self._now():
+            return tool_error("invalid_arguments", "when tiene que ser una hora futura")
 
         # ``when`` (contrato de la tool) mapea a ``remind_at`` (columna). Reusa el schema
         # de dominio ``ReminderCreate`` (un solo contrato): el store escribe lo mismo que
@@ -415,7 +437,12 @@ class AgentCancelReminderTool:
         return {"deleted": current}
 
 
-def reminder_registry(store: ReminderStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
+def reminder_registry(
+    store: ReminderStore,
+    *,
+    tz: str = APP_TIMEZONE,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> ToolRegistry:
     """Registry con las reminder tools REALES ligadas a ``store``.
 
     Espejo de ``calendar_registry(store)`` / ``task_registry(store)``: NO toca
@@ -426,14 +453,17 @@ def reminder_registry(store: ReminderStore, *, tz: str = APP_TIMEZONE) -> ToolRe
     ``ToolRegistry`` se importa acá adentro (no a nivel de módulo): ``registry.py`` importa
     ESTE módulo para los stubs del ``default_registry()``, así que un import top-level
     cerraría un ciclo. Cuando se llama a ``reminder_registry`` el ciclo ya está resuelto.
+
+    ``now`` (el reloj con que ``set`` y ``update`` exigen una hora futura) se inyecta en los
+    tests y en los evals, que corren con la fecha fija de cada caso.
     """
     from app.llm.tools.registry import ToolRegistry
 
     return ToolRegistry(
         [
-            AgentSetReminderTool(store, tz=tz),
+            AgentSetReminderTool(store, tz=tz, now=now),
             AgentListRemindersTool(store, tz=tz),
-            AgentUpdateReminderTool(store, tz=tz),
+            AgentUpdateReminderTool(store, tz=tz, now=now),
             AgentCancelReminderTool(store),
         ]
     )

@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.enums import ReminderStatus
@@ -61,7 +61,9 @@ class ReminderCreate(YnaraBaseModel):
     model_config = _WIRE_REQUEST_CONFIG
 
     text: _Text
-    remind_at: datetime
+    # Con huso (``AwareDatetime``): una hora sin offset es ambigua y el despacho compara
+    # contra un ``now`` en UTC. Sin huso -> 422 ``timezone_aware``.
+    remind_at: AwareDatetime
 
 
 class ReminderPatch(YnaraBaseModel):
@@ -76,7 +78,7 @@ class ReminderPatch(YnaraBaseModel):
     model_config = _WIRE_REQUEST_CONFIG
 
     text: _Text | None = None
-    remind_at: datetime | None = None
+    remind_at: AwareDatetime | None = None
     status: ReminderStatus | None = None
 
     @field_validator("status")

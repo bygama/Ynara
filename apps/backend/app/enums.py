@@ -153,7 +153,7 @@ class DevicePlatform(StrEnum):
     ``app/models/device_token.py`` (único consumidor por ahora, pero la migración lo
     crea explícitamente con ``create_type=False`` en la columna, mismo patrón que
     ``task_status_enum`` / ``event_status_enum``). Identifica el destino del envío
-    (FCM/APNS/web push), que hoy es un noop (sin proveedor real cableado).
+    (FCM/APNS/web push). Hoy solo `web` recibe avisos (Web Push, ADR-042).
     """
 
     IOS = "ios"

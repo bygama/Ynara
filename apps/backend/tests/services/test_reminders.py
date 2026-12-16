@@ -348,3 +348,58 @@ async def test_undo_done_keeps_overdue_reminders_sent(
 
     assert updated is not None
     assert updated["status"] == expected.value
+
+
+# ---------------------------------------------------------------------------
+# Mover un recordatorio ya despachado a una hora futura lo vuelve a armar (ADR-042)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("current", "patch", "expected"),
+    [
+        # sent movido al futuro → pending: el despacho lo vuelve a ver y avisa a la hora nueva.
+        (ReminderStatus.SENT, {"remind_at": "2026-12-13T09:00:00+00:00"}, ReminderStatus.PENDING),
+        # sent movido a otra hora pasada → sigue sent (no se despacha en el minuto siguiente).
+        (ReminderStatus.SENT, {"remind_at": "2026-12-12T10:00:00+00:00"}, ReminderStatus.SENT),
+        # sent con solo un cambio de texto → sigue sent.
+        (ReminderStatus.SENT, {"text": "Pagar la luz"}, ReminderStatus.SENT),
+        # Pedir otro estado en el mismo patch gana: cancelled se respeta.
+        (
+            ReminderStatus.SENT,
+            {"remind_at": "2026-12-13T09:00:00+00:00", "status": ReminderStatus.CANCELLED},
+            ReminderStatus.CANCELLED,
+        ),
+        # Un cancelled movido al futuro no se re-activa solo.
+        (
+            ReminderStatus.CANCELLED,
+            {"remind_at": "2026-12-13T09:00:00+00:00"},
+            ReminderStatus.CANCELLED,
+        ),
+    ],
+)
+async def test_moving_a_sent_reminder_to_the_future_rearms_it(
+    db_session: AsyncSession,
+    current: ReminderStatus,
+    patch: dict[str, object],
+    expected: ReminderStatus,
+) -> None:
+    user = await _seed_user(db_session)
+    store = ReminderStore(db_session, user.id)
+    created = await store.add_reminder(
+        ReminderCreate(text="Pagar", remind_at=_dt("2026-12-12T09:00:00+00:00"))
+    )
+    reminder_id = UUID(str(created["id"]))
+    reminder = await db_session.get(Reminder, reminder_id)
+    assert reminder is not None
+    reminder.status = current  # el despacho (sent) o la persona (cancelled)
+    await db_session.flush()
+
+    updates = {
+        key: _dt(value) if key == "remind_at" and isinstance(value, str) else value
+        for key, value in patch.items()
+    }
+    updated = await store.update_reminder(reminder_id, updates, now=_NOW)
+
+    assert updated is not None
+    assert updated["status"] == expected.value

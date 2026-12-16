@@ -368,12 +368,11 @@ class MemoryContext:
         procedural_store: Store procedural, o None si 'procedural' no esta en layers.
         _default_reg: Registry de tools del chat de produccion para el modo activo
             (ADR-022). A diferencia del playground (``default_registry()``, cero
-            efecto): trae las tools de agente REALES (``calendar``/``task``) de los
-            namespaces que el modo habilita en ``tools_enabled`` (escriben de verdad,
-            atomicas con el commit del turno) MAS los stubs ``not_wired`` de
-            ``reminder`` si esta habilitado (sin backend real todavia). Gateado
-            estrictamente por modo: para los modos del alias conversacional (``tools_enabled=[]``)
-            queda vacio. Lo arma ``build_chat_tool_registry``.
+            efecto): trae las tools de agente REALES (``calendar``/``task``/``reminder``)
+            de los namespaces que el modo habilita en ``tools_enabled`` (escriben de
+            verdad, atomicas con el commit del turno). Gateado estrictamente por modo:
+            para los modos del alias conversacional (``tools_enabled=[]``) queda vacio.
+            Lo arma ``build_chat_tool_registry``.
         _memory_reg: Registry con memory tools, o None si no procede.
         _query_embedder: El embedder que comparten los stores semantico y episodico, para
             embeddear el mensaje del turno una sola vez; None si ninguno de los dos esta.
@@ -451,11 +450,11 @@ def build_memory_context(
 
     ``_default_reg`` (ADR-022): se arma con ``build_chat_tool_registry(session,
     user_id, mode_cfg.tools_enabled)`` — las tools de agente REALES (``calendar`` /
-    ``task``) de los namespaces que el modo habilita (escriben de verdad en el turno,
-    atomicas con el commit) MAS los stubs ``not_wired`` de ``reminder`` si esta
-    habilitado. Reemplaza el ``default_registry()`` cero-efecto que se usaba antes (ese
-    sigue intacto para el playground observado, ADR-019). Gateado estrictamente por
-    modo: un modo del alias conversacional (``tools_enabled=[]``) obtiene un registry vacio.
+    ``task`` / ``reminder``) de los namespaces que el modo habilita (escriben de verdad en
+    el turno, atomicas con el commit). Reemplaza el ``default_registry()`` cero-efecto que
+    se usaba antes (ese sigue intacto para el playground observado, ADR-019). Gateado
+    estrictamente por modo: un modo del alias conversacional (``tools_enabled=[]``) obtiene
+    un registry vacio.
 
     Args:
         session: AsyncSession de la request actual.

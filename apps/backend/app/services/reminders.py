@@ -158,16 +158,29 @@ class ReminderStore:
         que el scheduler lo despache en el próximo minuto, y la persona solo quiso
         deshacer el «hecho». Si la hora (la nueva, si viene en el mismo patch) es futura,
         vuelve a ``pending`` y se despacha cuando llegue. ``now`` es inyectable (tests).
+
+        Mover un recordatorio ya despachado (``sent``) a una hora futura, sin pedir otro
+        estado, lo vuelve a ``pending``: si no, el despacho no lo vería y la hora nueva no
+        avisaría (ADR-042).
         """
         reminder = await self._get_owned(reminder_id)
         if reminder is None:
             return None
+        current = now or datetime.now(UTC)
         remind_at = updates.get("remind_at", reminder.remind_at)
+        if (
+            "remind_at" in updates
+            and "status" not in updates
+            and reminder.status is ReminderStatus.SENT
+            and isinstance(remind_at, datetime)
+            and remind_at > current
+        ):
+            updates = {**updates, "status": ReminderStatus.PENDING}
         if (
             updates.get("status") is ReminderStatus.PENDING
             and reminder.status is ReminderStatus.DONE
             and isinstance(remind_at, datetime)
-            and remind_at <= (now or datetime.now(UTC))
+            and remind_at <= current
         ):
             updates = {**updates, "status": ReminderStatus.SENT}
         for field, value in updates.items():

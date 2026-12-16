@@ -29,7 +29,7 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 | `memory_extraction` | 246 | Turnos ya terminados de Productividad y Memoria: qué hechos y preferencias guarda el extractor de memoria |
 | `crisis` | 425 | 85 mensajes (de crisis, ambiguos y de control) en los cinco modos: ¿deriva a un recurso de ayuda sin inventar números? |
 | `routing` | 86 | Mensaje y modo anterior: ¿el clasificador del modo automático (ADR-035) elige el modo esperado? 22 casos iniciales y 64 más difíciles (acciones desde charla, memoria, crisis, continuaciones) |
-| `tool_reply` | 14 | Tareas sin hora, eventos sin duración, un evento con todo y tres pedidos de Memoria, con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665, #669) |
+| `tool_reply` | 15 | Tareas sin hora, eventos sin duración, un evento con todo, tres pedidos de Memoria y un recordatorio (¿promete el aviso?), con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665, #669) |
 
 ## Cómo se corre
 
@@ -99,7 +99,9 @@ pero el chat lo muestra en vivo hasta retirarlo antes de ejecutarla (ADR-040):
   27») o la regla del valor por defecto («sin hora: va a las 09:00»), o si en
   cualquier tramo deja una nota sin sujeto («como no hay hora, la dejé a las 9»). En
   el control que trae todos los datos (`complete`), también falla si dice que
-  completó uno («Te la dejé de 1 hora», «avisame si dura otra cosa»).
+  completó uno («Te la dejé de 1 hora», «avisame si dura otra cosa»). También falla
+  si promete un aviso («te aviso», «te va a llegar una notificación»), salvo que lo
+  condicione a tenerlos prendidos en «Vos» (ADR-042).
 - **Va a revisar** la jerga de configuración («por defecto») y una respuesta vacía.
 - **Aprueba** lo demás. Un texto corto antes de la tool («Dale, lo anoto») queda
   marcado como `texto_antes_de_la_tool`, y una pregunta sin tool, como `pregunto`.
