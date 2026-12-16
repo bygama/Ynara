@@ -159,13 +159,22 @@
     .y-onb-foot {
       container-type: scroll-state;
     }
+    /* Sin pegar, el velo no se dibuja (visibility, no solo opacidad); al soltarse se
+       desvanece y recién después se oculta. */
     .y-onb-foot > .y-onb-veil {
       opacity: 0;
-      transition: opacity var(--d-fade) var(--ease-out);
+      visibility: hidden;
+      transition:
+        opacity var(--d-fade) var(--ease-out),
+        visibility 0s linear var(--d-fade);
     }
     @container scroll-state(stuck: bottom) {
       .y-onb-foot > .y-onb-veil {
         opacity: 1;
+        visibility: visible;
+        transition:
+          opacity var(--d-fade) var(--ease-out),
+          visibility 0s;
       }
     }
   }
