@@ -17,6 +17,7 @@ import {
 } from "react";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS } from "@/components/frame/links";
+import { RailActions } from "@/components/frame/RailActions";
 import { CornerChips } from "@/components/kit/CornerChips";
 import { FanCards } from "@/components/kit/FanCards";
 import { KitIcon } from "@/components/kit/KitIcon";
@@ -332,7 +333,18 @@ export function AgendaScreen() {
   const quickAdd = (
     <>
       <form className="y-agenda-add" onSubmit={submitQuick}>
-        <KitIcon name="nuevo" />
+        {/* El «+» abre la hoja de carga a mano (con lo escrito como título), en todos
+            los anchos: sin él, la hoja solo se alcanzaba desde el riel o un error. */}
+        <button
+          type="button"
+          className="y-agenda-hand y-press"
+          aria-label="Cargar a mano"
+          title="Cargar a mano"
+          aria-haspopup="dialog"
+          onClick={byHand}
+        >
+          <KitIcon name="nuevo" />
+        </button>
         <input
           ref={quickRef}
           type="text"
@@ -643,6 +655,12 @@ export function AgendaScreen() {
         </div>
       )}
 
+      {/* En el riel, en las tres vistas: el alta a mano (la hoja, con la hora que viene). */}
+      <RailActions
+        actions={[
+          { id: "evento", label: "Nuevo evento", icon: "nuevo", dialog: true, onClick: byHand },
+        ]}
+      />
       {/* En grilla el panel queda entero (sin rincón): la semana y el mes llegan hasta el
           domingo sin nada encima. Sus atajos están en la cabecera y en el campo global. */}
       <FrameSlot name="corner">
@@ -650,12 +668,6 @@ export function AgendaScreen() {
           <CornerChips
             title="Agenda rápida"
             chips={[
-              {
-                id: "sumar",
-                label: "Sumar evento",
-                primary: true,
-                onClick: () => quickRef.current?.focus(),
-              },
               { id: "hoy", label: "Hoy", onClick: jump(0) },
               { id: "manana", label: "Mañana", onClick: jump(1) },
               { id: "semana", label: "Semana que viene", onClick: jump(weekOf(day) + 7) },

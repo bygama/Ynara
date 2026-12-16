@@ -6,8 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BREAKPOINTS } from "@/components/frame/breakpoints";
+import { useFrameActions } from "@/components/frame/FrameContext";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS, memoryHref } from "@/components/frame/links";
+import { RailActions } from "@/components/frame/RailActions";
 import { CornerChips } from "@/components/kit/CornerChips";
 import { FanCards } from "@/components/kit/FanCards";
 import { KitIcon } from "@/components/kit/KitIcon";
@@ -280,10 +282,27 @@ export function MemoriaView() {
     />
   );
 
+  // En el riel, en todos los estados (también mientras cargan los recuerdos, así no
+  // parpadea): contarle algo para que lo guarde. Deja el comienzo en el campo global.
+  const { fillField } = useFrameActions();
+  const railActions = (
+    <RailActions
+      actions={[
+        {
+          id: "recordar",
+          label: "Recordar algo",
+          icon: "nuevo",
+          onClick: () => fillField("Recordá que "),
+        },
+      ]}
+    />
+  );
+
   if (nodesQuery.isPending || nodesQuery.isError || all.length === 0) {
     return (
       <>
         <div className={cn("y-col y-mem-view", framed && "is-framed y-panel-noche")}>
+          {railActions}
           <FrameSlot name="corner">{null}</FrameSlot>
           <FrameSlot name="stack">{null}</FrameSlot>
           <FrameSlot name="fan">
@@ -392,6 +411,8 @@ export function MemoriaView() {
             }))}
           />
         </FrameSlot>
+
+        {railActions}
 
         <div className="y-duo y-mem-layout">
           {head}
