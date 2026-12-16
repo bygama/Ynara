@@ -28,6 +28,7 @@ import { useToast } from "@/components/kit/ToastStack";
 import { MODE_BY_ID } from "@/components/ui/modes";
 import { useNewChatMode } from "@/features/chat/autoMode";
 import { useStartChat } from "@/features/chat/useStartChat";
+import { useWillNotify } from "@/features/push/useWillNotify";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { useLocalDay } from "@/hooks/useLocalDay";
 import { cn } from "@/lib/cn";
@@ -303,6 +304,7 @@ export function AgendaScreen() {
   // En la pila, un evento de varios días es una sola carta (no una por día).
   const stackAhead = aheadOf(true);
   const pendingReminders = allReminders.filter((r) => !r.done && dayDiff(r.at, now) >= 0);
+  const remindersNotify = useWillNotify("notify_reminders");
 
   // Las horas del día salen de lo que tiene hora; lo de días enteros cuenta como evento.
   const hours = timed(list);
@@ -721,7 +723,14 @@ export function AgendaScreen() {
                   sub: capitalize(formatWhen(r.at, now)),
                   onClick: jump(dayDiff(r.at, today)),
                 }))
-              : [{ id: "nada", title: "Nada para recordar", sub: "Pedímelo y te aviso." }]
+              : [
+                  {
+                    id: "nada",
+                    title: "Nada para recordar",
+                    // «Te aviso» solo si el aviso de verdad llega a este dispositivo.
+                    sub: remindersNotify ? "Pedímelo y te aviso." : "Pedímelo y lo anoto.",
+                  },
+                ]
           }
         />
       </FrameSlot>

@@ -6,8 +6,9 @@ import type { ModeId } from "@/components/ui/modes";
  * cinco bloques). La hora se lee al montar la pantalla, nunca con un reloj: un
  * chip no cambia solo al mediodía.
  *
- * Solo piden lo que el producto hace hoy: nada de avisos ni notificaciones (el
- * envío de recordatorios es un noop), ni promesas sobre la memoria. Los modos
+ * Solo piden lo que el producto hace seguro: nada de avisos ni notificaciones (el
+ * aviso llega solo si el dispositivo está suscripto, y el arranque no lo sabe), ni
+ * promesas sobre la memoria. Los modos
  * `conversacional` (estudio, bienestar, vida) no llaman tools: sus arranques
  * son de charla, no de agenda.
  */

@@ -156,7 +156,8 @@ export function describeAction(action: Action): Said | null {
       return done("Anotado en tus pendientes", args.title, when(args.scheduled_at));
     }
     case "reminder.set": {
-      // Sin «te aviso»: hoy el envío de recordatorios no llega a ningún lado.
+      // Sin «te aviso»: el aviso llega solo si este dispositivo está suscripto y los
+      // recordatorios están prendidos en Vos, y la tarjeta no lo sabe. En la duda, no promete.
       const what = quote(args.text);
       if (failed) return { text: sentence("No se pudo guardar el recordatorio", what), failed };
       if (result.created === false) return done("Ya estaba guardado el recordatorio", args.text);
