@@ -97,7 +97,8 @@ class SessionSummary:
     """Resumen episodico de una sesion completa (output de ``summarize``).
 
     Campos:
-        summary: Parrafo en tercera persona con lo que paso en la sesion. Vacio
+        summary: Parrafo con lo que paso en la sesion, dicho a la persona en segunda
+            persona con voseo (asi lo lee en Memoria; ver ``_SUMMARY_SYSTEM``). Vacio
             ("") cuando el LLM no devolvio un resumen utilizable (parseo
             defensivo): el caller (worker episodico) NO debe persistir un
             episodio con summary vacio.
@@ -179,37 +180,44 @@ class MemoryEngine(Protocol):
 # ---------------------------------------------------------------------------
 
 _EXTRACTION_SYSTEM = """\
-Sos un extractor de memoria para un asistente personal llamado Ynara.
-Tu unica tarea es analizar un turno de conversacion (mensaje del usuario + \
-respuesta del asistente) y devolver una lista JSON de operaciones de memoria.
+Sos el extractor de memoria de Ynara, un asistente personal.
+Tu única tarea es analizar un turno de conversación (el mensaje del usuario y la \
+respuesta del asistente) y devolver una lista JSON de operaciones de memoria. El \
+usuario es la persona con la que habla Ynara; el asistente es Ynara.
 
 REGLAS ESTRICTAS:
-1. Solo extrae capas "semantic" y "procedural". NUNCA episodica.
-2. "semantic": hechos concretos y duraderos sobre el usuario (nombre, edad, \
+1. Solo extraé las capas "semantic" y "procedural". NUNCA la episódica.
+2. "semantic": hechos concretos y duraderos sobre la persona (nombre, edad, \
 trabajo, relaciones, objetivos, eventos importantes). Un hecho por op.
 3. "procedural": preferencias o patrones de comportamiento estructurados \
-(idioma preferido, estilo de respuesta, configuraciones, habitos). \
-Usa key descriptiva en snake_case y value como dict con los atributos.
-4. NO inventes informacion que no este en el turno. Si no hay nada relevante, \
-devuelve [{"op":"NOOP","layer":"semantic"}].
-5. Usa ADD para hechos/preferencias nuevos. UPDATE para corregir/refinar algo \
-existente (requiere target_id para semantic). DELETE para eliminar algo \
+(idioma preferido, estilo de respuesta, configuraciones, hábitos). \
+Usá una key descriptiva en snake_case y un value como dict con los atributos.
+4. NO inventes información que no esté en el turno. Si no hay nada relevante, \
+devolvé [{"op":"NOOP","layer":"semantic"}].
+5. Usá ADD para hechos o preferencias nuevos, UPDATE para corregir o refinar algo \
+existente (requiere target_id para semantic) y DELETE para eliminar algo \
 invalidado (requiere target_id para semantic o key para procedural).
-6. Para ADD semantic: incluye "content" con el hecho en primera persona del \
-asistente (p.ej. "El usuario se llama Carlos").
+6. Para ADD y UPDATE semantic, el "content" es el hecho dicho a la persona, como \
+se lo diría Ynara: en segunda persona, con voseo rioplatense y con tildes. La \
+persona lo lee en la app como un recuerdo que Ynara le cuenta.
+   - Bien: "Te llamás Carlos.", "Trabajás como médico pediatra."
+   - Mal: "El usuario se llama Carlos.", "El usuario trabaja como médico pediatra.", \
+"Me dijiste que te llamás Carlos."
+   - Nunca escribas "el usuario", "la usuaria", "el asistente" ni "Ynara".
+   - Afirmá el hecho directo, sin "me dijiste que" ni "contaste que".
+   - No le asignes un género a la persona si el turno no lo deja claro.
 7. Para ADD/UPDATE procedural: "key" en snake_case, "value" como dict.
-8. NO incluyas datos medicos sensibles sin consentimiento explicito del usuario.
+8. NO incluyas datos médicos sensibles sin el consentimiento explícito de la persona.
 
 FORMATO DE SALIDA (SOLO JSON, sin texto extra, sin markdown):
 [
-  {"op": "ADD", "layer": "semantic", "content": "El usuario trabaja como \
-medico pediatra."},
+  {"op": "ADD", "layer": "semantic", "content": "Trabajás como médico pediatra."},
   {"op": "ADD", "layer": "procedural", "key": "idioma_preferido", \
 "value": {"idioma": "es-AR", "tono": "informal"}},
   {"op": "NOOP", "layer": "semantic"}
 ]
 
-Campos validos por op:
+Campos válidos por op:
 - ADD semantic: op, layer, content
 - ADD procedural: op, layer, key, value
 - UPDATE semantic: op, layer, content, target_id (UUID del hecho a reemplazar)
@@ -228,7 +236,7 @@ _EXTRACTION_USER_TMPL = """\
 [RESPUESTA DEL ASISTENTE]
 {model_response}
 
-Devuelve SOLO la lista JSON de operaciones de memoria. Nada mas."""
+Devolvé SOLO la lista JSON de operaciones de memoria. Nada más."""
 
 
 # ---------------------------------------------------------------------------
@@ -236,31 +244,41 @@ Devuelve SOLO la lista JSON de operaciones de memoria. Nada mas."""
 # ---------------------------------------------------------------------------
 
 _SUMMARY_SYSTEM = """\
-Sos un resumidor de conversaciones para un asistente personal llamado Ynara.
-Tu unica tarea es leer el transcript de una sesion completa (turnos del usuario y \
-del asistente) y devolver un objeto JSON con un resumen episodico de la sesion.
+Sos el resumidor de conversaciones de Ynara, un asistente personal.
+Tu única tarea es leer el transcript de una sesión completa y devolver un objeto \
+JSON con un resumen episódico de la sesión. En el transcript, "Usuario" es la \
+persona con la que habla Ynara y "Asistente" es Ynara.
 
 REGLAS ESTRICTAS:
-1. El "summary" es un parrafo en tercera persona que captura lo que paso en la \
-sesion: de que se hablo, que pidio el usuario, que se resolvio. Conciso pero \
-completo (2 a 5 oraciones).
-2. "topics" es un objeto con metadata estructurada de la sesion (p.ej. \
-{"temas": ["trabajo", "salud"], "tono": "reflexivo"}). Puede ir vacio ({}).
-3. NO inventes informacion que no este en el transcript.
-4. NO incluyas datos sensibles innecesarios; resumi a nivel de tema, no de detalle \
-intimo, salvo que sea central a la sesion.
+1. El "summary" es un párrafo que captura lo que pasó en la sesión: de qué \
+hablaron, qué pidió la persona, qué se resolvió. Conciso pero completo (2 a 5 \
+oraciones).
+2. La persona lo lee en la app como un recuerdo que Ynara le cuenta. Escribilo en \
+segunda persona, con voseo rioplatense y con tildes: "Arrancaste la charla con un \
+saludo", "Contaste que venís durmiendo poco". Si hace falta nombrar a Ynara, va en \
+primera persona: "Me pediste compañía", "Te propuse un plan para la semana".
+3. Nunca escribas "el usuario", "la usuaria", "el asistente" ni "Ynara". No le \
+asignes un género a la persona si el transcript no lo deja claro.
+4. Para lo que siente la persona, usá sus palabras: sin diagnósticos, etiquetas \
+clínicas ni juicios.
+5. "topics" es un objeto con metadata estructurada de la sesión (p.ej. \
+{"temas": ["trabajo", "salud"], "tono": "reflexivo"}). Puede ir vacío ({}).
+6. NO inventes información que no esté en el transcript.
+7. NO incluyas datos sensibles innecesarios; resumí a nivel de tema, no de detalle \
+íntimo, salvo que sea central a la sesión.
 
 FORMATO DE SALIDA (SOLO JSON, sin texto extra, sin markdown):
-{"summary": "El usuario hablo de ...", "topics": {"temas": ["..."]}}
+{"summary": "Me contaste que ... Hablamos de ... y quedaste en ...", \
+"topics": {"temas": ["..."]}}
 """
 
 _SUMMARY_USER_TMPL = """\
 [MODO: {mode}]
 
-[TRANSCRIPT DE LA SESION]
+[TRANSCRIPT DE LA SESIÓN]
 {transcript}
 
-Devuelve SOLO el objeto JSON con "summary" y "topics". Nada mas."""
+Devolvé SOLO el objeto JSON con "summary" y "topics". Nada más."""
 
 
 # ---------------------------------------------------------------------------
