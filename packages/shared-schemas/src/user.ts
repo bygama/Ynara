@@ -122,6 +122,11 @@ export const PreferencesPatchSchema = z
     speak_replies: z.boolean().nullable().optional(),
     voice_speed: VoiceSpeedSchema.nullable().optional(),
     memory_paused: z.boolean().nullable().optional(),
+    // Avisos por Web Push, por tipo (Pydantic: default `true`). El permiso del navegador y
+    // la suscripción son del dispositivo; estos tres son de la cuenta.
+    notify_reminders: z.boolean().nullable().optional(),
+    notify_events: z.boolean().nullable().optional(),
+    notify_daily: z.boolean().nullable().optional(),
   })
   .strict();
 export type PreferencesPatch = z.infer<typeof PreferencesPatchSchema>;
@@ -205,6 +210,10 @@ export const UserPreferencesSchema = z.object({
   speak_replies: z.boolean().optional(),
   voice_speed: VoiceSpeedSchema.optional(),
   memory_paused: z.boolean().optional(),
+  // Avisos por tipo: sin la clave valen `true` (el default de Pydantic).
+  notify_reminders: z.boolean().optional(),
+  notify_events: z.boolean().optional(),
+  notify_daily: z.boolean().optional(),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
