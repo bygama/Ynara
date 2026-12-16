@@ -166,14 +166,11 @@ test.describe("kit — la franja de las cartas de atrás de la pila", () => {
     expect(state).toMatchObject({ titleCut: false, metaShown: true, metaCut: false });
   });
 
-  test("si no entran los dos, queda el título entero y la meta no aparece", async ({ page }) => {
-    const state = await tabState(
-      page,
-      "Reunión con cátedra",
-      "El miércoles 16 de diciembre a las 16 hs",
-    );
-    expect(state.titleCut).toBe(false);
-    expect(state.metaShown).toBe(false);
+  test("si no entran los dos, la meta queda entera y el título se corta con «…»", async ({
+    page,
+  }) => {
+    const state = await tabState(page, "Reunión con cátedra", "El miércoles 16 a las 16 hs");
+    expect(state).toMatchObject({ titleCut: true, metaShown: true, metaCut: false });
   });
 
   test("un título largo se corta solo: nunca hay dos textos cortados a la vez", async ({
@@ -182,18 +179,18 @@ test.describe("kit — la franja de las cartas de atrás de la pila", () => {
     const state = await tabState(
       page,
       "Charlaron sobre cómo encarar el brief de Õmi. Quedaste en mover la entrega una semana.",
-      "Momento · ayer",
+      "Ayer",
     );
-    expect(state.titleCut).toBe(true);
-    expect(state.metaShown).toBe(false);
+    expect(state).toMatchObject({ titleCut: true, metaShown: true, metaCut: false });
   });
 
-  test("con la pila abierta vale lo mismo: la meta que no entra no asoma", async ({ page }) => {
-    const closed = await tabState(page, "Reunión con cátedra", "El miércoles 16 de diciembre");
-    const open = await tabState(page, "Reunión con cátedra", "El miércoles 16 de diciembre", true);
-    expect(open.stripHeight).toBeGreaterThan(closed.stripHeight);
-    expect(open.titleCut).toBe(false);
-    expect(open.metaShown).toBe(false);
+  test("con la pila abierta vale lo mismo: la meta entera, en la misma fila", async ({
+    page,
+  }) => {
+    const closed = await tabState(page, "Reunión con cátedra", "El miércoles 16 a las 16 hs");
+    const open = await tabState(page, "Reunión con cátedra", "El miércoles 16 a las 16 hs", true);
+    expect(open.stripHeight).toBeGreaterThanOrEqual(closed.stripHeight);
+    expect(open).toMatchObject({ titleCut: true, metaShown: true, metaCut: false });
   });
 });
 
