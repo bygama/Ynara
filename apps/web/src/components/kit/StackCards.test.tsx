@@ -60,6 +60,22 @@ describe("StackCards", () => {
     expect(back.style.getPropertyValue("--tint")).toBe("");
   });
 
+  it("la franja de atrás lleva el dato corto si lo hay; adelante, la meta entera", () => {
+    render(
+      <StackCards
+        memoryKey="t6"
+        label="Pila"
+        cards={[
+          { id: "a", meta: "El día", title: "Cómo te fue hoy" },
+          { id: "b", meta: "Lo próximo · mañana 16 hs", tabMeta: "Mañana 16 hs", title: "Reunión" },
+        ]}
+      />,
+    );
+    const back = screen.getByRole("button", { name: "Traer adelante: Reunión" });
+    expect(back.querySelector(".y-scard-tab span")).toHaveTextContent(/^Mañana 16 hs$/);
+    expect(back.querySelector(".y-scard-meta")).toHaveTextContent("Lo próximo · mañana 16 hs");
+  });
+
   it("recuerda cuál quedó adelante entre montajes, por clave", async () => {
     const { unmount } = render(<StackCards memoryKey="t4" label="Pila" cards={cards()} />);
     await userEvent.click(screen.getByRole("button", { name: "Traer adelante: Cena con Juli" }));

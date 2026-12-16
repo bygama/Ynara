@@ -150,7 +150,7 @@ describe("diseño nuevo — contraste medido de los casos de DESIGN.md v6 §2.8"
   });
 
   it("el subtítulo del abanico escalonado sobre el tinte al 9, 18 y 27 % con el suave", () => {
-    const stepped = block(kit, /@container fanslot \(min-height: 380px\)\s*\{/);
+    const stepped = block(kit, /@container fanslot \(min-height: 26\.75rem\)\s*\{/);
     const sub = /\.y-fcard-sub\s*\{\s*color:\s*([^;]+);/.exec(stepped)?.[1] ?? "--ink-soft";
     const color = resolve(sub, light);
     for (const mode of MODES) {

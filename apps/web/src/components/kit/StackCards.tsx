@@ -8,6 +8,11 @@ export type StackCard = {
   title: string;
   /** Dato chico arriba del título (y en la franja cuando la carta está atrás). */
   meta?: string;
+  /**
+   * El dato de la franja, si el de adelante es largo para ir junto al título
+   * («Lo próximo · mañana 16 hs» → «Mañana 16 hs»). Sin él, `meta`.
+   */
+  tabMeta?: string;
   sub?: string;
   /** Lo que corre al tocar la carta cuando está adelante. */
   onClick?: () => void;
@@ -82,7 +87,7 @@ export function StackCards({ memoryKey, label, cards, className }: Props) {
             <span className="y-scard-brand" aria-hidden />
             <span className="y-scard-tab" aria-hidden>
               <b>{card.title}</b>
-              {card.meta ? <span>{card.meta}</span> : null}
+              {(card.tabMeta ?? card.meta) ? <span>{card.tabMeta ?? card.meta}</span> : null}
             </span>
             <span className="y-scard-body">
               {card.meta ? <span className="y-scard-meta">{card.meta}</span> : null}

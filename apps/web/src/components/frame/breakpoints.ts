@@ -10,11 +10,14 @@
  *  - `duo` (≥ 1006 px): `.y-duo` pasa a dos columnas.
  *  - `side` (≥ 1320 px): la columna derecha con búsqueda, pila y abanico. Por
  *    debajo la pila y el abanico no existen: nada importante vive solo ahí.
+ *  - `wide` (≥ 1600 px): escritorio amplio. La letra sube un punto y las columnas,
+ *    la columna derecha y el campo se ensanchan (tokens en globals.css).
  *  - `narrowSheet` (≤ 640 px): las hojas suben desde abajo y se arrastran.
  */
 export const BREAKPOINTS = {
   framed: "(min-width: 56.25rem)",
   duo: "(min-width: 62.875rem)",
   side: "(min-width: 82.5rem)",
+  wide: "(min-width: 100rem)",
   narrowSheet: "(max-width: 40rem)",
 } as const;

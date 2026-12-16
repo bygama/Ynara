@@ -1,6 +1,7 @@
 "use client";
 
 import { AUTO_MODE } from "@ynara/shared-schemas";
+import { Waves } from "@/components/kit/Textures";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { useNewChatMode } from "../autoMode";
 import { useStartChat } from "../useStartChat";
@@ -42,6 +43,7 @@ export function ChatHomeV2() {
               startChat(newChatMode === AUTO_MODE ? AUTO_MODE : s.mode, s.text, { send: true })
             }
           />
+          <Waves floor />
         </div>
       </ChatLayout>
       <ChatSlots />

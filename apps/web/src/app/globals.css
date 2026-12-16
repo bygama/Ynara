@@ -326,6 +326,7 @@
   --breakpoint-frame: 56.25rem;
   --breakpoint-duo: 62.875rem;
   --breakpoint-side: 82.5rem;
+  --breakpoint-wide: 100rem;
 }
 
 /* ============================================================
@@ -1018,8 +1019,49 @@ html[data-ui="v2"] {
   --side-w: 300px;
   --corner-w: 300px;
   --corner-h: 176px;
+  /* El ancho de `.y-duo` (y de Memoria) con dos columnas. */
+  --col-duo: 1120px;
+  /* El campo global flotante. */
+  --dock-w: 460px;
 
   transition: --tint var(--d-smooth) var(--ease-out);
+}
+
+/* Escritorio amplio (≥ 1600 px, DESIGN.md §7.1): la interfaz crece con la pantalla en
+   vez de quedar del tamaño de una notebook en el medio de un monitor. Sube un punto la
+   letra (y con ella todo lo que está en rem: títulos, medida de lectura), se ensanchan
+   las columnas, la columna derecha y el campo, y el titular. Desde 2200 px, otro punto.
+   La preferencia de tamaño de texto de la persona (Vos) se conserva: chico, normal y
+   grande suben juntos. */
+@media (min-width: 100rem) {
+  html[data-ui="v2"] {
+    font-size: 17px;
+    --fs-title: clamp(2.5rem, 1.5rem + 1vw, 3.25rem);
+    --col-duo: clamp(1120px, 74vw, 1520px);
+    --col-chat: 880px;
+    --side-w: clamp(300px, 19vw, 400px);
+    /* Solo el valor de arranque: el marco lo pisa con el alto medido del rincón. En
+       rem, como el texto que lleva adentro. */
+    --corner-h: 11.5rem;
+    --dock-w: clamp(460px, 30vw, 600px);
+  }
+  html[data-ui="v2"].text-size-sm {
+    font-size: 16px;
+  }
+  html[data-ui="v2"].text-size-lg {
+    font-size: 19px;
+  }
+}
+@media (min-width: 137.5rem) {
+  html[data-ui="v2"] {
+    font-size: 18px;
+  }
+  html[data-ui="v2"].text-size-sm {
+    font-size: 17px;
+  }
+  html[data-ui="v2"].text-size-lg {
+    font-size: 20px;
+  }
 }
 
 @supports (transition-timing-function: linear(0, 1)) {
@@ -1129,7 +1171,7 @@ html[data-ui="v2"] :is(.y-surface-noche, .y-panel-noche) :focus-visible {
 
 /* Foco sobre la superficie de marca: el anillo de la casa es azul y sobre el azul
    no se ve. Ahí va blanco, separado por el tinte (blanco sobre el tinte ≥ 5,9:1).
-   También adentro del relleno de marca (`.y-brand-fill`, el fondo de la voz): los
+   También adentro del relleno de marca (`.y-brand-fill`, p. ej. el ícono de acción del chat): los
    controles tienen que ser descendientes de la capa para que aplique. */
 html[data-ui="v2"] .y-brand-surface :focus-visible,
 html[data-ui="v2"] .y-brand-fill :focus-visible,
