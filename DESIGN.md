@@ -613,6 +613,24 @@ panel, no el documento.**
   en `--grad-brand` con el ícono blanco que se desliza con smooth); entre 900 y
   1319 px suma la lupa (en 1320 la búsqueda pasa a la columna derecha). Al pie,
   el avatar de **Vos** (52 px).
+- **Accesos de la sección** (debajo de la píldora del riel, `RailActions`): una
+  segunda píldora del mismo material con uno o dos verbos de la pantalla en
+  íconos de 44 px. Chat: «Nueva conversación» y «Conversaciones»; Agenda: «Nuevo
+  evento»; Memoria: «Recordar algo» (deja «Recordá que » en el campo global);
+  Hoy: «Sumar un pendiente». Sin marcador ni relleno de marca, para no competir
+  con la sección activa ni con la insignia; la píldora de secciones no se mueve.
+  Si el acceso es el lugar donde ya estás (el inicio del chat), lleva
+  `aria-current` y solo la tinta plena, sin disco. Existe desde 900 px y con al
+  menos 40rem (640 px) de alto; con menos, o en el celular, la pantalla conserva
+  esos accesos en su lugar. Nada vive solo en el riel, y el riel no repite lo que
+  la pantalla ya muestra: un control de la pantalla pasa al riel solo si la
+  pantalla lo esconde (la cabecera del chat en el marco).
+- **Etiqueta del riel** (`.y-rail-tip`): cada control del riel (secciones, lupa,
+  Vos y accesos) muestra su nombre a la derecha del ícono, a `--s2`, sobre el
+  canal y sin correr nada: píldora `--panel-2` con `--elev-1`, texto `--fs-small`
+  en `--ink-deep`. Con el puntero entra con fundido (`--d-fast`, solo con puntero
+  fino); con el foco del teclado aparece sin animar. Es `aria-hidden`, porque el
+  nombre ya está en el `aria-label`; por eso el riel no lleva `title`.
 - **Panel principal**: el contenido de la sección. Abajo a la izquierda, flotando
   dentro del panel, el **campo global** («Decile algo a Ynara…», `--dock-h`,
   ancho `min(460px, …)`) con el selector de modo; el velo debajo (§4.6).
