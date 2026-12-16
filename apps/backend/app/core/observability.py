@@ -51,6 +51,9 @@ def _scrub_event(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
     - ``event['exception']['values'][*]['value']``: ofusca el mensaje de la
       excepción (un ``str(exc)`` nuestro puede traer contenido de usuario),
       preservando ``type`` y ``stacktrace`` para poder diagnosticar.
+    - ``event['spans'][*]``: ofusca ``description`` y ``data`` de cada span de una
+      transacción. Un span de ``httpx`` lleva la URL entera (el endpoint de Web Push es
+      una credencial de envío, ADR-042) y uno de SQL, la consulta con sus parámetros.
     - ``event['user']`` / ``event['server_name']`` / ``event['contexts']`` /
       ``event['extra']``: se dropean enteros (IP, email, id, infra del servidor y
       cualquier dato arbitrario que el SDK o nuestro código hayan adjuntado).
@@ -94,6 +97,18 @@ def _scrub_event(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
             for value in values:
                 if isinstance(value, dict) and "value" in value:
                     value["value"] = _SCRUBBED
+
+    # Spans de una transacción: la descripción de un span de httpx es "POST <url>" (con
+    # el endpoint de Web Push) y su ``data`` repite la URL; uno de SQL trae la consulta.
+    spans = event.get("spans")
+    if isinstance(spans, list):
+        for span in spans:
+            if not isinstance(span, dict):
+                continue
+            if "description" in span:
+                span["description"] = _SCRUBBED
+            if "data" in span:
+                span["data"] = _SCRUBBED
 
     # Contexto de usuario: lo dropeamos entero (IP, email, id no deben salir).
     event.pop("user", None)

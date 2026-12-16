@@ -102,6 +102,31 @@ def test_scrub_works_on_transaction_event() -> None:
     assert "server_name" not in scrubbed
 
 
+def test_scrub_obfuscates_span_description_and_data() -> None:
+    # Un span de httpx lleva "POST <url>" (el endpoint de Web Push es una credencial,
+    # ADR-042) y su data repite la URL; uno de SQL trae la consulta.
+    endpoint = "https://fcm.googleapis.com/fcm/send/credencial-secreta"
+    event = {
+        "type": "transaction",
+        "spans": [
+            {
+                "op": "http.client",
+                "description": f"POST {endpoint}",
+                "data": {"url": endpoint, "http.method": "POST"},
+            },
+            {"op": "db", "description": "SELECT * FROM reminders WHERE text = 'x'"},
+            "no es un span",
+        ],
+    }
+    scrubbed = _scrub_event(event, {})
+    http_span, db_span, _ = scrubbed["spans"]
+    assert http_span["description"] == "[scrubbed]"
+    assert http_span["data"] == "[scrubbed]"
+    assert http_span["op"] == "http.client"  # el tipo queda para diagnosticar
+    assert db_span["description"] == "[scrubbed]"
+    assert "credencial-secreta" not in repr(scrubbed)
+
+
 def test_scrub_tolerates_missing_request() -> None:
     event = {"level": "error", "message": "boom"}
     assert _scrub_event(event, {}) == {"level": "error", "message": "boom"}
