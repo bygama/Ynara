@@ -64,8 +64,9 @@ logger = logging.getLogger(__name__)
 # Marcador de origen NUEVO para ``audit_log`` (ADR-026 §2): distingue el seed del
 # onboarding de la consolidación (con el id del modelo en ``origin_model_id``) y de los
 # edits del dueño por HTTP (``origin_*`` todos ``None``). ``origin_tool`` es
-# ``String(80)`` libre -> sin enum ni migración. También es la llave del dedupe
-# semántico (ver ``_already_seeded``).
+# ``String(80)`` libre -> sin enum ni migración. También es la llave del
+# skip-if-seeded semántico (``_has_seeded_semantic``) y del dedupe procedural
+# (``_already_seeded``).
 ONBOARDING_AUDIT_ORIGIN = "onboarding"
 
 # Key procedural de la dedicación. Idempotente por key (``upsert`` ON CONFLICT).
@@ -83,17 +84,21 @@ class SeedCounts:
 
 
 def _mood_fact(mood: list[str], mood_free_text: str | None) -> str | None:
-    """Un (1) hecho semántico free-text del ánimo inicial, o ``None`` si no hay señal."""
+    """Un (1) hecho semántico free-text del ánimo inicial, o ``None`` si no hay señal.
+
+    Los hechos van en segunda persona con voseo: Memoria los muestra como una cita que
+    Ynara le dice a la persona (igual que la consolidación).
+    """
     moods = [m.strip() for m in mood if m.strip()]
     free = (mood_free_text or "").strip()
     if not moods and not free:
         return None
     if moods:
-        fact = f"Al iniciar el onboarding, el usuario se sentía: {', '.join(moods)}."
+        fact = f"Cuando arrancaste el onboarding te sentías: {', '.join(moods)}."
     else:
-        fact = "Al iniciar el onboarding, el usuario compartió cómo se sentía."
+        fact = "Cuando arrancaste el onboarding me contaste cómo te sentías."
     if free:
-        fact += f" En sus palabras: '{free}'."
+        fact += f" En tus palabras: “{free}”."
     return fact
 
 
@@ -103,13 +108,13 @@ def _about_facts(about: AboutYou | None) -> list[str]:
         return []
     facts: list[str] = []
     if about.study_what.strip():
-        facts.append(f"El usuario estudia {about.study_what.strip()}.")
+        facts.append(f"Estudiás {about.study_what.strip()}.")
     if about.work_what.strip():
-        facts.append(f"El usuario trabaja en {about.work_what.strip()}.")
+        facts.append(f"Trabajás en {about.work_what.strip()}.")
     if about.purpose.strip():
-        facts.append(f"El usuario quiere usar Ynara para {about.purpose.strip()}.")
+        facts.append(f"Querés usar Ynara para {about.purpose.strip()}.")
     if about.interests.strip():
-        facts.append(f"Al usuario le interesan: {about.interests.strip()}.")
+        facts.append(f"Te interesan: {about.interests.strip()}.")
     return facts
 
 
