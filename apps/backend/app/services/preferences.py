@@ -3,8 +3,8 @@
 Sin framework (regla de ``app/services/``): funciones puras sobre el ``dict`` de la
 columna, más ``paused_users`` (una consulta con la sesión que recibe). Las usan
 ``PATCH /v1/users/me`` (merge de ``PreferencesPatch``), el onboarding (merge de lo
-operativo), el chat y el cierre de sesiones (``memory_paused`` / ``paused_users``) y la
-voz (``voice_speed``).
+operativo), el chat y el cierre de sesiones (``memory_paused`` / ``paused_users``), la
+voz (``voice_speed``) y los despachos de avisos (``notify_enabled``).
 
 La columna es un ``dict`` libre: las filas viejas tienen ``{}`` y nada garantiza la forma
 de lo guardado, así que los lectores toleran un valor ausente o de otro tipo y caen al
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -80,3 +80,15 @@ def voice_speed(preferences: Mapping[str, Any] | None) -> float | None:
     if isinstance(raw, bool) or not isinstance(raw, int | float) or not math.isfinite(raw):
         return None
     return min(max(float(raw), VOICE_SPEED_MIN), VOICE_SPEED_MAX)
+
+
+NotifyKind = Literal["reminders", "events", "daily"]
+
+
+def notify_enabled(preferences: Mapping[str, Any] | None, kind: NotifyKind) -> bool:
+    """``True`` salvo que la persona haya apagado ese tipo de aviso (``notify_<kind>``).
+
+    Default prendido (ADR-042): una cuenta sin la clave, o con algo que no es ``false``,
+    recibe el aviso si tiene una suscripción. Solo un ``false`` guardado lo apaga.
+    """
+    return (preferences or {}).get(f"notify_{kind}") is not False

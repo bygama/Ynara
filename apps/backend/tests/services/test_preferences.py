@@ -10,7 +10,12 @@ from __future__ import annotations
 import pytest
 
 from app.schemas.user import PreferencesPatch
-from app.services.preferences import memory_paused, merge_preferences, voice_speed
+from app.services.preferences import (
+    memory_paused,
+    merge_preferences,
+    notify_enabled,
+    voice_speed,
+)
 
 _ONBOARDED = {
     "interested_modes": ["productividad", "estudio"],
@@ -111,3 +116,48 @@ class TestVoiceSpeed:
     )
     def test_reads_and_caps(self, prefs: dict[str, object] | None, expected: float | None) -> None:
         assert voice_speed(prefs) == expected
+
+
+class TestNotifyPreferences:
+    """``notify_reminders`` / ``notify_events`` / ``notify_daily`` (ADR-042)."""
+
+    def test_patch_saves_only_what_comes(self) -> None:
+        merged = merge_preferences(
+            {"notify_events": False, "theme": "dark"}, _patch(notify_daily=False)
+        )
+        assert merged == {"notify_events": False, "theme": "dark", "notify_daily": False}
+
+    def test_an_unrelated_patch_does_not_turn_them_back_on(self) -> None:
+        merged = merge_preferences({"notify_reminders": False}, _patch(theme="light"))
+        assert merged == {"notify_reminders": False, "theme": "light"}
+
+    def test_turning_one_back_on(self) -> None:
+        merged = merge_preferences({"notify_reminders": False}, _patch(notify_reminders=True))
+        assert merged == {"notify_reminders": True}
+
+    def test_non_boolean_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="notify_events"):
+            _patch(notify_events="tal vez")
+
+    @pytest.mark.parametrize(
+        ("prefs", "expected"),
+        [
+            (None, True),
+            ({}, True),  # default prendido
+            ({"notify_reminders": True}, True),
+            ({"notify_reminders": None}, True),
+            ({"notify_reminders": "false"}, True),  # solo el booleano apaga
+            ({"notify_reminders": False}, False),
+            ({"notify_events": False}, True),  # cada tipo es independiente
+        ],
+    )
+    def test_default_on_and_only_false_turns_off(
+        self, prefs: dict[str, object] | None, expected: bool
+    ) -> None:
+        assert notify_enabled(prefs, "reminders") is expected
+
+    def test_each_kind_reads_its_own_key(self) -> None:
+        prefs = {"notify_reminders": True, "notify_events": False, "notify_daily": False}
+        assert notify_enabled(prefs, "reminders") is True
+        assert notify_enabled(prefs, "events") is False
+        assert notify_enabled(prefs, "daily") is False
