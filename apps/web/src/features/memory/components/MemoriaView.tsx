@@ -43,6 +43,7 @@ import {
 } from "../present";
 import { canFly, type Flight, flyToSheet } from "./flyToSheet";
 import { MemoryNet, type NetFrame } from "./MemoryNet";
+import { MemoryQuote } from "./MemoryQuote";
 import { MemorySheet, type SheetTarget } from "./MemorySheet";
 import "../memory.css";
 
@@ -442,7 +443,7 @@ export function MemoriaView() {
 
           {current ? (
             <article className="y-mem-card">
-              <p className="y-mem-quote">«{current.text}»</p>
+              <MemoryQuote key={current.key} text={current.text} />
               <p className="y-small y-mem-meta">
                 {nodeMeta(current, now)}
                 {sensitiveLabel(current) ? ` · ${sensitiveLabel(current)}` : ""}

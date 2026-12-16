@@ -61,6 +61,17 @@
     /* Si la lista de vinculados se recorta, su borde de abajo se desvanece (dice
        que sigue). Sin recorte, el desvanecido cae en su relleno y en el de la
        última fila (vacíos). La máscara es alfa, no color. */
+    /* Abierta, la cita cede como los vinculados: se recorre adentro y la tarjeta no
+       crece sobre el rincón. Su borde de abajo se desvanece si sigue. */
+    .y-mem-view.is-framed .y-mem-card > .y-mem-quote.is-open {
+      flex: 0 1 auto;
+      min-height: 6lh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-bottom: var(--s2);
+      -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--s3)), transparent);
+      mask: linear-gradient(180deg, #000 calc(100% - var(--s3)), transparent);
+    }
     .y-mem-view.is-framed .y-mem-card > .y-mem-rel {
       padding-bottom: var(--s2);
       -webkit-mask: linear-gradient(180deg, #000 calc(100% - var(--s3)), transparent);
@@ -446,6 +457,19 @@
     overflow-wrap: anywhere;
     /* Es el título de la carta: con `pretty`, a 1024 la última línea quedaba en dos palabras. */
     text-wrap: balance;
+  }
+  /* Un recuerdo largo (un resumen de charla) no puede tapar el resto de la tarjeta:
+     hasta seis renglones y «Leer más» (`MemoryQuote`). */
+  .y-mem-card > .y-mem-quote:not(.is-open) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+    overflow: hidden;
+  }
+  /* Pegado a la cita que abre o cierra, no al aire entre bloques de la tarjeta. */
+  .y-mem-card > .y-mem-more {
+    margin-top: calc(var(--s2) * -1);
   }
   .y-mem-meta {
     color: var(--ink-soft);
