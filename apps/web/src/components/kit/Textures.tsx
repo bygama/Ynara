@@ -16,11 +16,18 @@ export type WavesTone = "auto" | "claro" | "noche" | "luz";
 export function Waves({
   tone = "auto",
   side = "end",
+  floor = false,
   className,
 }: {
   tone?: WavesTone;
   /** Solo con `luz`: de qué lado van (el opuesto al texto). */
   side?: "start" | "end";
+  /**
+   * Al pie: en vez de cubrir a su contenedor, va en el flujo después del
+   * contenido y ocupa el aire libre hasta el borde del panel. Solo en el marco;
+   * el contenedor es una columna flex.
+   */
+  floor?: boolean;
   className?: string;
 }) {
   return (
@@ -29,6 +36,7 @@ export function Waves({
       className={cn(
         "y-waves",
         `is-${tone}`,
+        floor && "is-floor",
         tone === "luz" && side === "start" && "is-start",
         className,
       )}

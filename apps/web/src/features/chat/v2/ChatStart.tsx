@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { type CSSProperties, useState } from "react";
 import { KitIcon } from "@/components/kit/KitIcon";
-import { Waves } from "@/components/kit/Textures";
 import type { ModeId } from "@/components/ui/modes";
 import { useChatStore } from "../store";
 import { recentConversations } from "./recents";
@@ -39,7 +38,6 @@ export function ChatStart({ mode, onSuggestion, excludeId, disabled = false }: P
   return (
     <div className="y-chat-start">
       <div className="y-chat-hero">
-        <Waves />
         <h1 className="y-title">¿De qué hablamos?</h1>
       </div>
       <ul className="y-chat-prompts" aria-label="Sugerencias para arrancar">

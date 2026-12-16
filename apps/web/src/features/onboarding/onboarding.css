@@ -123,6 +123,43 @@
   @media (min-width: 56.25rem) {
     .y-poster-card.y-onb-card:not(.y-onb-outro) {
       margin-top: 0;
+      flex: none;
+    }
+    /* La tarjeta crece con la pantalla, entre 30 y 37,5 rem: en rem y no en px porque
+       la letra también crece y así el renglón conserva sus caracteres. Con la letra
+       base mide 480 px hasta 1600 de ancho y 600 como mucho; desde 1600 (17 px), de
+       510 a 637 px; desde 2200 (18 px), de 660 a 675 px como mucho. */
+    .y-poster-card.y-onb-card {
+      width: min(clamp(30rem, 30vw, 37.5rem), 100%);
+    }
+    /* En una pantalla alta el formulario baja con ella (hasta 160 px) en vez de quedar
+       pegado arriba con media pantalla vacía debajo; en 800 px de alto sigue arriba. Dos
+       separadores se reparten el aire que sobra: el de arriba se lleva casi todo hasta
+       su tope, así los pasos cortos arrancan a la misma altura (el título no salta) y un
+       paso largo sube lo que haga falta para entrar sin scroll. */
+    .y-onb-main::before,
+    .y-onb-main::after {
+      content: "";
+      flex: 1 1 0;
+      min-height: 0;
+    }
+    .y-onb-main::before {
+      flex-grow: 9;
+      max-height: clamp(0px, calc((100dvh - 50rem) * 0.45), 10rem);
+    }
+    /* En pantallas anchas el margen del póster crece con ellas: la tarjeta no queda
+       arrinconada contra el borde izquierdo. */
+    .y-poster.y-onb-poster {
+      padding-inline: clamp(var(--s4), 8vw, 15rem);
+    }
+    /* Las ondas van del lado opuesto a la tarjeta y se desvanecen hacia ella: acá no
+       hay opciones debajo, así que no hace falta apagarlas como en el celular. Y crecen
+       con la pantalla, para que el territorio no quede chico en un monitor grande. */
+    .y-poster.y-onb-poster.has-opts .y-poster-waves {
+      opacity: 0.7;
+    }
+    .y-poster.y-onb-poster .y-waves.y-poster-waves {
+      background-size: min(2200px, 95vw) auto;
     }
     /* El alta entra entera en 1280×800, con «Crear cuenta» a la vista: el titular de la
        guía va en dos renglones y al tamaño del celular, y la tarjeta respira un poco
@@ -131,7 +168,9 @@
       max-width: none;
       font-size: 2.5rem;
     }
+    /* Siempre en dos renglones, como en el póster, aunque la tarjeta dé para uno. */
     .y-onb-tagline em {
+      display: block;
       white-space: nowrap;
     }
     .y-poster-card.y-onb-card:has(> .y-onb-tagline) {

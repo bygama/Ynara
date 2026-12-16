@@ -623,7 +623,7 @@
   }
   @media (min-width: 62.875rem) {
     .y-duo {
-      width: min(1120px, 100%);
+      width: min(var(--col-duo), 100%);
       grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
       column-gap: var(--s6);
     }
@@ -853,8 +853,8 @@
     --rule: rgb(243 240 234 / 0.25);
     --rule-strong: rgb(243 240 234 / 0.45);
   }
-  /* Relleno de marca para piezas chicas (el ícono de una tarjeta de acción, el
-     fondo de la voz): el gradiente del modo con letras blancas, sin las ondas ni
+  /* Relleno de marca para piezas chicas (el ícono de una tarjeta de acción, la
+     esfera de la voz): el gradiente del modo con letras blancas, sin las ondas ni
      el radio de `.y-brand-surface`. Redeclara `--grad-brand` por lo mismo que la
      superficie: así un `--tint` en línea (uno de los `--tint-*`) cambia el relleno. */
   .y-brand-fill {
@@ -882,6 +882,10 @@
   }
   .y-waves.is-claro {
     background-image: url("/textures/territorio-claro.svg");
+  }
+  /* «Al pie»: solo existe en el marco (más abajo, en su corte). */
+  .y-waves.is-floor {
+    display: none;
   }
   /* Las ondas se desvanecen en sus cuatro bordes (nada de cortes rectos). */
   .y-waves:not(.is-luz) {
@@ -1028,10 +1032,8 @@
     padding: 16px 20px;
     transition: opacity var(--d-fade) var(--ease-out);
   }
-  /* Atrás solo se ve la franja de arriba: una línea con el título y, si entran los dos
-     enteros, la meta. Cada renglón mide lo que la franja: cuando no entran, la meta baja
-     a un segundo renglón que queda afuera y el título usa todo el ancho, así nunca hay
-     dos textos cortados a la vez. */
+  /* Atrás solo se ve la franja de arriba, una fila: marca + título + un dato. El dato
+     va entero y fijo a la derecha; el título toma lo que queda y se corta con «…». */
   .y-scard-tab {
     position: absolute;
     left: 0;
@@ -1040,8 +1042,6 @@
     z-index: 1;
     height: var(--peek);
     display: flex;
-    flex-wrap: wrap;
-    align-content: flex-start;
     align-items: center;
     gap: 0 var(--s2);
     padding: 0 20px;
@@ -1061,7 +1061,8 @@
     color: var(--ink-deep);
   }
   .y-scard-tab span {
-    flex: 0 0 auto;
+    flex: none;
+    margin-left: auto;
     color: var(--ink-soft);
   }
   .y-scard:not(.is-front) .y-scard-tab {
@@ -1226,16 +1227,24 @@
       font-size: var(--fs-body);
     }
   }
-  /* Con mucho alto: escalonadas hacia arriba, cada una muestra su título. */
-  @container fanslot (min-height: 380px) {
+  /* Con mucho alto: escalonadas hacia arriba, cada una muestra su título y su dato.
+     El paso entre cartas sale del texto que tiene que asomar (relleno de 14, un renglón
+     de título, 2 de separación, un renglón de subtítulo) más 8 px: los 2° de giro bajan
+     el borde izquierdo de la carta de atrás unos 6 px sobre la de adelante. Crece con
+     la letra (17 y 18 px en escritorio amplio). La carta mide 120: la de adelante
+     muestra dos renglones de título y el dato aun con la letra grande. El corte, en rem
+     por lo mismo: es el alto en que cuatro cartas, con el giro y abiertas por el hover,
+     quedan debajo de la cabecera (medido a 16, 17 y 18 px). */
+  @container fanslot (min-height: 26.75rem) {
     .y-fcard {
+      --fan-step: calc(24px + 1.35 * var(--fs-body) + 1.5 * var(--fs-small));
       left: var(--s3);
       right: var(--s3);
-      bottom: max(var(--s3), (100% - 150px - (var(--n, 3) - 1) * 58px) / 2);
+      bottom: max(var(--s3), (100% - 120px - (var(--n, 3) - 1) * var(--fan-step)) / 2);
       width: auto;
-      height: 150px;
+      height: 120px;
       rotate: calc(var(--k, 0) * -2deg);
-      translate: 0 calc(var(--k, 0) * -58px);
+      translate: 0 calc(var(--k, 0) * -1 * var(--fan-step));
       transform-origin: 50% 100%;
     }
     .y-fcard.is-back {
@@ -1245,16 +1254,23 @@
     .y-fcard.is-back > * {
       opacity: 1;
     }
+    /* En las de atrás asoma un renglón de título; la de adelante tiene lugar para dos. */
     .y-fcard-title {
+      -webkit-line-clamp: 1;
+    }
+    .y-fcard:not(.is-back) .y-fcard-title {
       -webkit-line-clamp: 2;
     }
     /* Sobre el tinte al 18–27 % el secundario no llega a 4,5:1 (§2.8): va en tinta. */
     .y-fcard-sub {
       color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .y-fan:is(:hover, :focus-within) .y-fcard {
       rotate: calc(var(--k, 0) * -2deg);
-      translate: 0 calc(var(--k, 0) * -62px);
+      translate: 0 calc(var(--k, 0) * -1 * (var(--fan-step) + 4px));
     }
   }
   /* Poco alto: lista legible, la de adelante primero. */
@@ -1307,10 +1323,14 @@
     grid-template-rows: auto minmax(0, 1fr) auto;
     gap: 10px;
   }
+  /* Tres filas de chips. La fila se cuenta en rem (34 px con la letra base) porque el
+     texto crece con ella en escritorio amplio: así la sugerencia (dos renglones de
+     rótulo y dos de porqué, más abajo) y una fila de chips entran en la primera página
+     también a 17 y 18 px. Nunca menos de 34 px por fila (con la letra chica). */
   .y-cc-view {
     overflow: hidden;
     margin-inline: -4px;
-    max-height: calc(3 * 34px + 2 * var(--s2) + 8px);
+    max-height: calc(3 * max(34px, 2.125rem) + 2 * var(--s2) + 8px);
   }
   .y-cc-track {
     display: flex;
@@ -1354,6 +1374,14 @@
     border-radius: 20px;
     text-align: start;
     line-height: 1.2;
+  }
+  /* Dos renglones cada uno como mucho: la sugerencia nunca empuja a los demás chips
+     fuera de la página (el texto entero sigue en el nombre y la descripción). */
+  .y-cchip.has-sub > * {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .y-cchip-sub {
     font-size: var(--fs-tab);
@@ -1637,7 +1665,7 @@
       opacity var(--d-fade) var(--ease-out),
       transform var(--d-exit) var(--ease-out);
     /* El aviso conserva el anillo de la casa también adentro del relleno de marca
-       (el diálogo de voz lleva `.y-brand-fill` y los avisos se dibujan adentro).
+       (cualquier `.y-brand-fill` que contenga un aviso; el diálogo de voz ya no lo lleva).
        Ahí el anillo de la marca (globals.css, sin capa) lee `--tint` para el hueco
        y `--on-brand` para el anillo: blanco sobre el aviso de Noche no se veía.
        Acá se redeclaran con los colores del anillo de la casa. El aviso no usa
@@ -2411,6 +2439,10 @@
     .y-frame {
       position: fixed;
       inset: 16px;
+      /* En un monitor ultra ancho el marco no se estira sin límite: queda centrado,
+         con el territorio a los costados. */
+      max-width: 2560px;
+      margin-inline: auto;
       z-index: 1;
       display: grid;
       grid-template-columns: var(--rail-w) minmax(0, 1fr);
@@ -2524,24 +2556,107 @@
       border-radius: var(--panel-r);
       box-shadow: var(--glass-light), var(--elev-2);
     }
+    /* El telón del panel: la textura de la pantalla, grande y quieta, detrás del
+       contenido (DESIGN.md §9.4). Es del panel, no del contenido: no scrollea con
+       él y crece con la pantalla. Lo lleva Agenda, cuya trama es tenue y aguanta
+       texto encima; Hoy y el inicio del chat llevan el territorio al pie (más
+       abajo), Vos lo lleva en su cabecera, Memoria tiene la red real sobre Noche
+       profunda y el chat con mensajes no lleva ninguna. */
+    .y-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+    /* Hoy y el inicio del chat: el territorio al pie (`<Waves floor />`). Va en el
+       flujo, después del contenido, y ocupa el aire que queda libre hasta el borde
+       del panel: crece cuando el día está liviano y se achica cuando se llena, así
+       el texto nunca queda encima (a plena fuerza, la tinta suave y el azul de
+       texto bajan a 3:1). Sangra hasta los bordes con los `--bleed-*` del
+       contenedor y se desvanece hacia arriba. */
+    .y-waves.is-floor {
+      display: block;
+      position: relative;
+      inset: auto;
+      flex: 1 0 var(--bleed-b, 0px);
+      margin: 0 calc(-1 * var(--bleed-r, 0px)) calc(-1 * var(--bleed-b, 0px))
+        calc(-1 * var(--bleed-l, 0px));
+      overflow: hidden;
+      background: none;
+      opacity: 0.85;
+      -webkit-mask: linear-gradient(180deg, transparent, #000 min(62%, 260px));
+      mask: linear-gradient(180deg, transparent, #000 min(62%, 260px));
+    }
+    /* El dibujo va anclado abajo y a escala del ancho: el alto libre lo descubre
+       más o menos, pero no lo estira ni lo recorta distinto. */
+    .y-waves.is-floor::before {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      aspect-ratio: 1330 / 800;
+      background: url("/textures/territorio-claro.svg") no-repeat 100% 0 / cover;
+    }
+    html.theme-dark .y-waves.is-floor::before {
+      background-image: url("/textures/territorio-noche.svg");
+    }
+    /* En Noche, `html.theme-dark .y-waves.is-auto` (más específica) le devolvería al
+       elemento su propio fondo, que sin el `no-repeat / cover` de la base se repite
+       en mosaico detrás del dibujo y deja costuras. El dibujo es solo el `::before`.
+       Sobre el panel de Noche las ondas se leen más apagadas que en Marfil: van
+       enteras. */
+    html.theme-dark .y-waves.is-floor {
+      background-image: none;
+      opacity: 1;
+    }
+    /* Agenda: la trama «Continuidad» en el tinte, a todo el ancho, detrás del día. */
+    .y-panel[data-route="agenda"]::before {
+      background: var(--tint);
+      opacity: 0.1;
+      -webkit-mask:
+        url("/textures/trama.svg") 50% 100% / 100% 58% no-repeat,
+        linear-gradient(180deg, transparent 40%, #000 70%);
+      mask:
+        url("/textures/trama.svg") 50% 100% / 100% 58% no-repeat,
+        linear-gradient(180deg, transparent 40%, #000 70%);
+      -webkit-mask-composite: source-in;
+      mask-composite: intersect;
+    }
+    html.theme-dark .y-panel[data-route="agenda"]::before {
+      background: var(--c-lavanda);
+      opacity: 0.14;
+    }
+    /* Memoria no lleva telón: la red real, sobre Noche profunda, ya es el momento de
+       marca, y una red dibujada alrededor suma nodos y diamantes falsos que se
+       confunden con los recuerdos. */
+
     .y-main {
       --pb: calc(var(--dock-h) + 2 * var(--s4) + var(--s5));
       /* La muesca (mordisco de 32 px de radio, 20 px adentro del borde) nunca pisa
          el contenido. */
-      padding: var(--s6) var(--s4) var(--pb) calc(20px + 32px + var(--s2));
+      --pl: calc(20px + 32px + var(--s2));
+      --pr: var(--s4);
+      /* Lo que sangra hasta el borde del panel (el territorio al pie) lee de acá
+         cuánto relleno tiene que cruzar. */
+      --bleed-l: var(--pl);
+      --bleed-r: var(--pr);
+      --bleed-b: var(--pb);
+      padding: var(--s6) var(--pr) var(--pb) var(--pl);
     }
     /* Con rincón, la columna se corre a la izquierda y nunca pasa por debajo de él;
        con `.y-duo` la secundaria ya no pasa por el rincón. */
     .y-panel.has-corner > .y-main {
       --pb: calc(var(--corner-h) + var(--gap) + var(--s5));
-      padding-right: calc(var(--corner-w) + var(--gap) + var(--s3));
+      --pr: calc(var(--corner-w) + var(--gap) + var(--s3));
     }
     .y-panel.has-corner > .y-main:has(.y-duo) {
-      padding-right: var(--s5);
+      --pr: var(--s5);
     }
     /* Chat: el contenido llena el panel (trae su propio compositor). */
     .y-panel[data-route="chat"] > .y-main {
-      padding: 0 0 0 calc(20px + 32px + var(--s2));
+      --bleed-r: 0px;
+      --bleed-b: 0px;
+      padding: 0 0 0 var(--pl);
     }
     /* Memoria en escritorio: el panel entero en Noche profundo. La pantalla pone
        `.y-panel-noche` en su raíz y el panel (y su velo) la siguen. */
@@ -2587,10 +2702,10 @@
       left: var(--s4);
       bottom: var(--s4);
       z-index: 2;
-      width: min(460px, 100% - 2 * var(--s4));
+      width: min(var(--dock-w), 100% - 2 * var(--s4));
     }
     .y-panel.has-corner > .y-dock {
-      width: min(460px, 100% - var(--corner-w) - var(--gap) - 2 * var(--s4));
+      width: min(var(--dock-w), 100% - var(--corner-w) - var(--gap) - 2 * var(--s4));
     }
 
     /* La muesca: un mordisco del color del canal sobre el borde izquierdo del
@@ -2710,7 +2825,7 @@
   /* Columna derecha (≥ 1320 px): búsqueda, pila y abanico, con el mismo canal. */
   @media (min-width: 82.5rem) {
     .y-app {
-      --corner-w: clamp(250px, 21vw, 300px);
+      --corner-w: clamp(250px, 21vw, 380px);
     }
     .y-frame {
       grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--side-w);
@@ -2754,6 +2869,17 @@
     }
     .y-toasts {
       right: calc(16px + 2 * var(--gap) + var(--side-w));
+    }
+  }
+  /* Escritorio amplio (≥ 1600 px): el contenido ya no se centra con aire a los dos
+     lados, así que se separa un poco más de la muesca y del borde del panel. Los
+     tamaños que crecen ahí son tokens (globals.css). */
+  @media (min-width: 100rem) {
+    .y-panel:not([data-route="chat"]) > .y-main {
+      --pl: calc(20px + 32px + var(--s5));
+    }
+    .y-panel.has-corner > .y-main:has(.y-duo) {
+      --pr: var(--s6);
     }
   }
   .y-stack-slot[data-empty],

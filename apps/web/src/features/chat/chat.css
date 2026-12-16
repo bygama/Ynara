@@ -227,24 +227,28 @@
     gap: var(--s5);
     padding-block: var(--s4);
   }
-  /* El titular sobre el territorio: las ondas van del lado opuesto al texto y se
-     desvanecen en sus bordes (DESIGN.md §9.4); en angosto no hay lugar sin texto,
-     así que no van. */
+  /* El inicio lleva el territorio al pie (`<Waves floor />`, kit.css): con un
+     separador igual arriba, las sugerencias siguen centradas en el aire que queda
+     y el territorio llega hasta abajo del compositor. */
+  @media (min-width: 56.25rem) {
+    .y-chat-scroll:has(> .y-waves.is-floor) {
+      --bleed-b: calc(var(--composer-h) + var(--s4));
+    }
+    .y-chat-scroll:has(> .y-waves.is-floor)::before {
+      content: "";
+      flex: 1 1 0;
+    }
+    .y-chat-scroll > .y-waves.is-floor {
+      flex-shrink: 1;
+    }
+    .y-chat-scroll:has(> .y-waves.is-floor) > .y-chat-start {
+      margin-block: 0;
+    }
+  }
+  /* El titular del inicio. */
   .y-chat-hero {
     position: relative;
-    isolation: isolate;
     padding-block: var(--s5) var(--s3);
-  }
-  .y-chat-hero > .y-waves {
-    display: none;
-    inset: calc(-1 * var(--s4)) 0 calc(-1 * var(--s3)) 52%;
-    z-index: -1;
-    opacity: 0.75;
-  }
-  @media (min-width: 56.25rem) {
-    .y-chat-hero > .y-waves {
-      display: block;
-    }
   }
   .y-chat-hero > .y-title {
     position: relative;
