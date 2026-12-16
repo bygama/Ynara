@@ -74,6 +74,11 @@ const EXTRA_SHAPES = {
     { type: "path", d: "M7 17h7l10-8v26l-10-8H7Z" },
     { type: "path", d: "M30 17l9 10M39 17l-9 10" },
   ],
+  // Las conversaciones de antes (el riel del Chat): un reloj que vuelve atrás.
+  historial: [
+    { type: "path", d: "M9.5 26A13 13 0 1 0 12 14" },
+    { type: "path", d: "M10 7v7h7M22 15v8l5 3" },
+  ],
 } as const satisfies Record<string, readonly IconShape[]>;
 
 export type KitIconName = IconName | keyof typeof EXTRA_SHAPES;

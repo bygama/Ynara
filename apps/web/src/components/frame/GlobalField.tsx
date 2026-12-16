@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, forwardRef, useState } from "react";
+import { type FormEvent, forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { useNewChatMode } from "@/features/chat/autoMode";
 import { useStartChat } from "@/features/chat/useStartChat";
@@ -13,10 +13,33 @@ import { ModePicker, type ModePickerHandle } from "./ModePicker";
  * trae su compositor). Lleva el selector de modo; al enviar abre una
  * conversación nueva con ese texto (en Auto o en el modo elegido). La voz vive
  * en la muesca, no acá.
+ *
+ * Su manija abre el selector de modo (`open`) y deja un comienzo escrito, con el
+ * foco y el cursor al final (`fill`), para los accesos que arrancan una frase
+ * («Recordá que »). Nada se manda solo.
  */
-export const GlobalField = forwardRef<ModePickerHandle, { className?: string }>(
+export type GlobalFieldHandle = ModePickerHandle & { fill: (text: string) => void };
+
+export const GlobalField = forwardRef<GlobalFieldHandle, { className?: string }>(
   function GlobalField({ className }, ref) {
     const [text, setText] = useState("");
+    const pickerRef = useRef<ModePickerHandle>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+    useImperativeHandle(
+      ref,
+      () => ({
+        open: () => pickerRef.current?.open(),
+        fill: (value: string) => {
+          setText(value);
+          const input = inputRef.current;
+          if (!input) return;
+          input.focus();
+          // El valor llega con el render: el cursor va al final en el cuadro siguiente.
+          requestAnimationFrame(() => input.setSelectionRange(value.length, value.length));
+        },
+      }),
+      [],
+    );
     const startChat = useStartChat();
     const mode = useNewChatMode();
     const hasText = text.trim().length > 0;
@@ -31,8 +54,9 @@ export const GlobalField = forwardRef<ModePickerHandle, { className?: string }>(
 
     return (
       <form className={cn("y-dock", hasText && "has-text", className)} onSubmit={onSubmit}>
-        <ModePicker ref={ref} />
+        <ModePicker ref={pickerRef} />
         <input
+          ref={inputRef}
           type="text"
           value={text}
           onChange={(event) => setText(event.target.value)}
