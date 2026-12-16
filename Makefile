@@ -8,7 +8,7 @@
         test test-web test-mobile test-backend \
         lint lint-js lint-py format format-js format-py \
         migrate migrate-create migrate-up migrate-down migrate-check \
-        clean reset-memory seed export-user-data \
+        clean reset-memory seed seed-muestra export-user-data \
         docker-dev-up docker-dev-down \
         doctor
 
@@ -133,6 +133,9 @@ reset-memory: ## DESTRUCTIVO: borra la memoria del dueño del token (preview + c
 
 seed: ## Crea un usuario sintético con eventos y recordatorios por la API (solo localhost)
 	bash scripts/seed-db.sh $(ARGS)
+
+seed-muestra: ## Crea la cuenta de muestra (persona de la demo: ~3 semanas de agenda, pendientes, recordatorios y memoria) por la API (solo localhost)
+	bash scripts/seed-db.sh --sample $(ARGS)
 
 export-user-data: ## Exporta la cuenta del dueño del token a exports/*.json (GET /v1/users/me/export; --memory-only para solo memoria)
 	bash scripts/export-user-data.sh $(ARGS)
