@@ -79,6 +79,11 @@ class PreferencesPatch(YnaraBaseModel):
     por campo, y nunca pisa ``interested_modes`` ni otra clave del onboarding. ``null``
     en un campo es lo mismo que no mandarlo. ``memory_paused`` pausa la memoria: no se
     consolida el turno y las tools ``memory.*`` responden «en pausa».
+
+    ``notify_reminders``, ``notify_events`` y ``notify_daily`` prenden o apagan cada tipo
+    de aviso por Web Push (ADR-042). Valen ``true`` mientras la persona no los apague: el
+    default vive en el lector (``app.services.preferences.notify_enabled``), no acá, porque
+    un ``true`` por default se guardaría en cada PATCH y pisaría un ``false`` guardado.
     """
 
     model_config = _PREFS_REQUEST_CONFIG
@@ -89,6 +94,9 @@ class PreferencesPatch(YnaraBaseModel):
     speak_replies: bool | None = None
     voice_speed: float | None = Field(default=None, ge=VOICE_SPEED_MIN, le=VOICE_SPEED_MAX)
     memory_paused: bool | None = None
+    notify_reminders: bool | None = None
+    notify_events: bool | None = None
+    notify_daily: bool | None = None
 
 
 class UserUpdate(YnaraBaseModel):
