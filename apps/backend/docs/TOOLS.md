@@ -32,8 +32,9 @@
 > `calendar_events` / `tasks` /
 > `reminders` dentro del turno (atómico con su commit) y el modelo confirma la acción en su
 > respuesta. `reminder.*` tiene además un scheduler (`dispatch_due_reminders`, beat 1 min)
-> que despacha los recordatorios vencidos vía un `NotificationDelivery` (hoy noop: no hay
-> push ni correo, así que no llega ningún aviso).
+> que despacha los recordatorios vencidos y les manda el aviso por Web Push (ADR-042) a
+> quien tenga los avisos prendidos en «Vos»; el modelo no sabe si los tiene, así que no
+> promete que el aviso llegue.
 > `memory.*` está **implementado** (M7, mergeado).
 >
 > **Tres superficies, tres registries** (mismo patrón para `calendar.*` / `task.*` /
@@ -242,10 +243,12 @@
   store. Desde ADR-022 corre **síncrona en el chat** (productividad): commitea atómica con
   el turno. **Idempotente**: deduplica por la tupla natural `(user_id, text, remind_at)` →
   un reintento NO crea el aviso dos veces. El scheduler `dispatch_due_reminders` (beat 1 min)
-  despacha los vencidos vía `NotificationDelivery` (hoy noop) y los pasa a `sent`. Devuelve
+  despacha los vencidos, les manda el aviso por Web Push (ADR-042) y los pasa a `sent`. La
+  descripción le dice al modelo que el aviso llega solo con los avisos prendidos en «Vos»
+  en ese dispositivo y que no lo prometa. Devuelve
   el recordatorio serializado (`id` + campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
-- **Errores**: `invalid_arguments` (texto vacío o > 200, `when` no-ISO/epoch, `user_id` u
-  otro extra).
+- **Errores**: `invalid_arguments` (texto vacío o > 200, `when` no-ISO/epoch, `when` que no
+  es futuro —igual que `reminder.update`—, `user_id` u otro extra).
 - **Stub (playground observado)**: la versión del `default_registry()` valida args y
   devuelve `not_wired` (cero efecto).
 
@@ -271,7 +274,7 @@
 - **Efecto**: `ReminderStore.update_reminder` (el del `PATCH /v1/reminders/{id}`). Solo
   escribe lo que cambia de verdad. Si `when` mueve la hora, el aviso vuelve a `pending`
   y uno ya enviado o cancelado se dispara a la hora nueva; la misma hora no lo re-arma
-  (el `PATCH` REST tampoco deja volver un `sent` a `pending`). Devuelve el recordatorio
+  (el `PATCH` REST hace lo mismo con un `sent` movido a una hora futura). Devuelve el recordatorio
   serializado y `changed` (`false` si nada cambió).
 - **Errores**: `invalid_arguments` (id que no es UUID, nada que cambiar, texto vacío,
   `when` no-ISO/epoch, pasado o ahora); `not_found` (inexistente o ajeno).

@@ -236,6 +236,9 @@ escrituras toman la fila con `FOR UPDATE`.
 | `speak_replies` | bool | `PATCH` | el front (leer las respuestas del chat) |
 | `voice_speed` | número 0.8–1.3 | `PATCH` | `POST /v1/voice/speech` (acotada otra vez al leerla) |
 | `memory_paused` | bool | `PATCH` | `/v1/chat` y `/v1/chat/stream`: sin `consolidate_turn` y con `memory.add` / `memory.update` en pausa |
+| `notify_reminders` | bool (ausente = `true`) | `PATCH` | `dispatch_due_reminders`: con `false` no manda el aviso del recordatorio (ADR-042) |
+| `notify_events` | bool (ausente = `true`) | `PATCH` | `dispatch_event_alerts`: con `false` no avisa antes de un evento |
+| `notify_daily` | bool (ausente = `true`) | `PATCH` | `dispatch_daily_brief`: con `false` no manda «Tu día» |
 
 Un `PATCH` de `a11y` sobre una cuenta sin `a11y` lo completa con `md` / `false` / `auto`:
 el front valida los tres campos juntos.
@@ -446,22 +449,26 @@ retry de la pasada async del agente no crea el mismo to-do dos veces.
 ### device_tokens
 
 **OPERATIVA**, no sagrada (sin 🔴): device tokens de push (FCM/APNS/web push) de los
-dispositivos del usuario. El scheduler de recordatorios (`app/workflows/reminder_dispatch.py`)
-los carga para despachar avisos vía el `NotificationDelivery` (hoy un noop, sin proveedor
-real cableado; no hay Web Push, push móvil ni correo por decisión del 2026-11-29 y
-ningún cliente registra tokens todavía). Modelo en `app/models/device_token.py` (`UUIDPKMixin` + `TimestampMixin`).
-Agregada en la migración `20260625_1100_device_tokens_table`.
+dispositivos del usuario. Una suscripción de Web Push (ADR-042) es una fila `web` con el
+endpoint en `token` y sus claves en `p256dh` y `auth` (la guarda `POST /v1/push/subscriptions`);
+los despachos de `app/workflows/` (`reminder_dispatch`, `event_alerts`, `daily_brief`) le
+mandan los avisos y borran las que el servicio de push da por muertas (404/410). Los
+tokens de mobile no tienen claves y hoy no reciben nada. Modelo en `app/models/device_token.py` (`UUIDPKMixin` + `TimestampMixin`).
+Agregada en la migración `20260625_1100_device_tokens_table`; `p256dh` y `auth`, en
+`20261216_1200_device_tokens_web_push_keys`, que también lleva `token` de 512 a 2048.
 
 Privacidad (regla #4): el `token` ES una credencial de envío — el unregister va por **body**
-(no por path, no aparece en URLs/logs) y el notifier loguea SOLO `len(tokens)`, nunca el
-token. `DeviceTokenOut` no expone `user_id`.
+(no por path, no aparece en URLs/logs) y la entrega loguea solo conteos, nunca el token.
+`DeviceTokenOut` no expone `user_id` ni las claves.
 
 | Columna | Tipo | Notas |
 |---|---|---|
 | `id` | UUID PK | `gen_random_uuid()` |
 | `user_id` | UUID FK → users.id, ON DELETE CASCADE | indexed btree |
 | `platform` | `device_platform_enum` NOT NULL | ios / android / web |
-| `token` | VARCHAR(512) NOT NULL UNIQUE | Token de push; UNIQUE global (un re-registro re-asigna el dueño, no duplica) |
+| `token` | VARCHAR(2048) NOT NULL UNIQUE | Token de push o endpoint de Web Push; UNIQUE global (un re-registro re-asigna el dueño, no duplica). 2048 porque un endpoint de WNS (Edge en Windows) puede pasar los 512 |
+| `p256dh` | VARCHAR(128) NULL | Web Push: la clave pública P-256 del navegador (base64url). `NULL` en mobile |
+| `auth` | VARCHAR(64) NULL | Web Push: el secreto de 16 bytes de la suscripción (base64url). `NULL` en mobile |
 | `last_seen_at` | TIMESTAMPTZ NOT NULL DEFAULT now() | Último registro/visto del dispositivo |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
@@ -477,7 +484,7 @@ duplica; `DeviceTokenStore.register` hace upsert por token (re-asigna `user_id`/
 **OPERATIVA**, no sagrada (sin 🔴): recordatorios por-tiempo del usuario. El tool
 `reminder.set` / `reminder.list` (`app/llm/tools/reminder.py`) los crea/lista y el scheduler
 (`app/workflows/reminder_dispatch.py`, beat cada minuto) despacha los vencidos (`remind_at <=
-now`) marcándolos `sent`. Tabla **DEDICADA** (NO se reusan `tasks`): un recordatorio es un
+now`), les manda el aviso por Web Push y los marca `sent`. Tabla **DEDICADA** (NO se reusan `tasks`): un recordatorio es un
 aviso por-tiempo, no una prioridad del día. Modelo en `app/models/reminder.py` (`UUIDPKMixin`
 + `TimestampMixin`). Agregada en la migración `20260625_1200_reminders_table`.
 
@@ -491,7 +498,7 @@ loguea.
 | `user_id` | UUID FK → users.id, ON DELETE CASCADE | indexed btree |
 | `text` | VARCHAR NOT NULL | Texto del recordatorio (min 1 en el schema) |
 | `remind_at` | TIMESTAMPTZ NOT NULL | Cuándo avisar (instante con offset) |
-| `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled / done. Arranca `pending`; el scheduler lo pasa a `sent` al vencer, aunque el aviso no se entregue (notifier noop, sin push); el usuario puede pasarlo a `cancelled` o a `done` (lo cerró desde Hoy; deshacer es volver a `pending`). Solo se despachan los `pending` |
+| `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled / done. Arranca `pending`; el scheduler lo pasa a `sent` al vencer: `sent` es «vencido y despachado», no «llegó a un dispositivo» (sin suscripciones, con `notify_reminders` en `false`, con el envío fallido o vencido hace más de 30 minutos también queda `sent`; solo un error pasajero en todas las suscripciones lo deja `pending` para el minuto siguiente, ADR-042). Un `PATCH` que mueve un `sent` a una hora futura lo vuelve a `pending`; el usuario puede pasarlo a `cancelled` o a `done` (lo cerró desde Hoy; deshacer es volver a `pending`). Solo se despachan los `pending` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Índices**:
