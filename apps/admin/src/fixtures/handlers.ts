@@ -105,6 +105,9 @@ export const adminHandlers = [
   // POST /v1/auth/token  → TokenOut fake (login acepta cualquier credencial en dev).
   http.post(apiUrl("/v1/auth/token"), () => HttpResponse.json(DEV_TOKEN)),
 
+  // POST /v1/auth/google  → mismo TokenOut fake (ingreso con Google en dev).
+  http.post(apiUrl("/v1/auth/google"), () => HttpResponse.json(DEV_TOKEN)),
+
   // GET /v1/auth/me  → UserOut fake (identidad del operador en dev).
   http.get(apiUrl("/v1/auth/me"), () => HttpResponse.json(DEV_ME)),
 
