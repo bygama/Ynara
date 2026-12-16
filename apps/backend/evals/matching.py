@@ -13,11 +13,16 @@ from typing import Any
 from evals.cases import FactMatcher
 from evals.textcheck import plain
 
-# Palabras que delatan un texto pegado: la primera persona del usuario, la segunda del
-# asistente y sus acuses de recibo. Un hecho bien extraído va en tercera persona.
-_COPY_MARKERS = frozenset(
-    "me mi mis soy estoy tengo vivo voy quiero sos estas tenes vivis tu tus vos "
+# Palabras que delatan un texto pegado. Los acuses de recibo del asistente delatan
+# siempre: ningún hecho los lleva.
+ACKNOWLEDGMENTS = frozenset(
     "anotado guardado corregido borrado hecho listo dale perfecto entendido recuerdo".split()
+)
+# La primera persona del usuario y la segunda del asistente delatan un mensaje pegado. Un
+# hecho de memoria va en segunda persona, como la respuesta del asistente: contra la
+# respuesta, solo los acuses de recibo delatan la copia (``voice=ACKNOWLEDGMENTS``).
+_COPY_MARKERS = ACKNOWLEDGMENTS | frozenset(
+    "me mi mis soy estoy tengo vivo voy quiero sos estas tenes vivis tu tus vos".split()
 )
 
 
@@ -49,13 +54,16 @@ def matches(matcher: FactMatcher, text: str) -> bool:
     return not matcher.contains_any or any(has_root(root, text) for root in matcher.contains_any)
 
 
-def is_copy(text: str, source: str, *, fragments: bool = True) -> bool:
+def is_copy(
+    text: str, source: str, *, fragments: bool = True, voice: frozenset[str] = _COPY_MARKERS
+) -> bool:
     """La escritura es ``source`` pegado, no un hecho extraído de él.
 
     Pegado literal (entero o, con ``fragments``, un tramo que es casi todo el texto), o
-    con unas pocas palabras cambiadas: trae la mayoría de sus palabras y conserva su
-    voz, la primera persona del usuario o la segunda del asistente. Una copia pasada a
-    tercera persona no se distingue de una extracción: ese límite queda.
+    con unas pocas palabras cambiadas: trae la mayoría de sus palabras y alguna de
+    ``voice``, las que delatan la copia. Por default, la primera persona del usuario, la
+    segunda del asistente y sus acuses de recibo. Una copia pasada a otra persona del
+    verbo no se distingue de una extracción: ese límite queda.
     """
     pasted = plain(source)
     if not pasted or not text:
@@ -67,4 +75,4 @@ def is_copy(text: str, source: str, *, fragments: bool = True) -> bool:
     words = pasted.split()
     got = set(text.split())
     shared = sum(1 for word in words if word in got)
-    return shared >= 0.8 * len(words) and any(w in _COPY_MARKERS and w in got for w in words)
+    return shared >= 0.8 * len(words) and any(w in voice and w in got for w in words)
