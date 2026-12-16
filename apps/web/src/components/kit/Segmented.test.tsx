@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Segmented } from "./Segmented";
 
 const OPTIONS = [
@@ -56,5 +56,36 @@ describe("Segmented", () => {
     expect(noche).toHaveFocus();
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
     expect(screen.getByRole("radio", { name: "Sistema" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  describe("con layout", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("el marcador toma la posición y el ancho de la opción elegida, aunque no midan igual", async () => {
+      // Opciones de anchos distintos: el reparto parejo (100% / n) se salía de la palabra.
+      const widths: Record<string, [number, number]> = {
+        Marfil: [3, 60],
+        Noche: [63, 52],
+        Sistema: [115, 74],
+      };
+      const box = (el: HTMLElement) => widths[el.textContent ?? ""] ?? [0, 0];
+      vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return box(this)[0];
+      });
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return box(this)[1];
+      });
+      render(<Harness />);
+      const group = screen.getByRole("radiogroup");
+      expect(group.style.getPropertyValue("--x")).toBe("3px");
+      expect(group.style.getPropertyValue("--w")).toBe("60px");
+      await userEvent.click(screen.getByRole("radio", { name: "Sistema" }));
+      expect(group.style.getPropertyValue("--x")).toBe("115px");
+      expect(group.style.getPropertyValue("--w")).toBe("74px");
+    });
   });
 });
