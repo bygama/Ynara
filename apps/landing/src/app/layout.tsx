@@ -33,8 +33,8 @@ const jsonLd = {
       offers: {
         "@type": "AggregateOffer",
         lowPrice: "0",
-        highPrice: "6",
-        priceCurrency: "USD",
+        highPrice: "6900",
+        priceCurrency: "ARS",
         offerCount: pricing.plans.length,
         availability: "https://schema.org/PreOrder",
       },
