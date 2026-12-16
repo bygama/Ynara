@@ -8,8 +8,11 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { LivingField } from "@/components/ui/LivingField";
 import { YnaraWordmark } from "@/components/ui/YnaraWordmark";
+import { GoogleSignInButton } from "@/features/auth/components/GoogleSignInButton";
+import { googleLoginErrorMessage, useGoogleLogin } from "@/features/auth/hooks/useGoogleLogin";
 import { loginErrorMessage, useLogin } from "@/features/auth/hooks/useLogin";
 import { LoginRequest, type LoginRequestT } from "@/features/auth/schemas";
+import { env } from "@/lib/env";
 import { useThemeStore } from "@/stores/theme";
 
 /**
@@ -85,49 +88,89 @@ function LoginForm() {
     reason === "forbidden" && !serverError ? "Necesitás permisos de admin" : null;
 
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-subtitle text-[var(--color-ink-deep)]">Iniciá sesión</h1>
-        <p className="text-body-sm text-[var(--color-ink-soft)]">
-          Acceso al panel de soberanía de Ynara.
-        </p>
-      </header>
+    <div className="flex flex-col gap-6">
+      <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="flex flex-col gap-6">
+        <header className="flex flex-col gap-1">
+          <h1 className="text-subtitle text-[var(--color-ink-deep)]">Iniciá sesión</h1>
+          <p className="text-body-sm text-[var(--color-ink-soft)]">
+            Acceso al panel de soberanía de Ynara.
+          </p>
+        </header>
 
-      <div className="flex flex-col gap-5">
-        <Field
-          label="EMAIL"
-          type="email"
-          autoComplete="email"
-          autoFocus
-          placeholder="vos@ynara.app"
-          error={form.formState.errors.email?.message}
-          {...form.register("email")}
-        />
-        <Field
-          label="CONTRASEÑA"
-          type="password"
-          autoComplete="current-password"
-          placeholder="Tu contraseña"
-          error={form.formState.errors.password?.message}
-          {...form.register("password")}
-        />
+        <div className="flex flex-col gap-5">
+          <Field
+            label="EMAIL"
+            type="email"
+            autoComplete="email"
+            autoFocus
+            placeholder="vos@ynara.app"
+            error={form.formState.errors.email?.message}
+            {...form.register("email")}
+          />
+          <Field
+            label="CONTRASEÑA"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Tu contraseña"
+            error={form.formState.errors.password?.message}
+            {...form.register("password")}
+          />
+        </div>
+
+        {forbiddenNotice ? (
+          <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
+            {forbiddenNotice}
+          </p>
+        ) : null}
+        {serverError ? (
+          <p role="alert" className="text-body-sm text-[var(--color-error)]">
+            {serverError}
+          </p>
+        ) : null}
+
+        <Button type="submit" fullWidth disabled={mutation.isPending}>
+          {mutation.isPending ? "Entrando…" : "Entrar"}
+        </Button>
+      </form>
+      {env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ? (
+        <GoogleSignIn clientId={env.NEXT_PUBLIC_GOOGLE_CLIENT_ID} />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * «Entrar con Google» (ADR-032 D1), debajo del form con un «o» de separador. Solo existe
+ * con `NEXT_PUBLIC_GOOGLE_CLIENT_ID`; sin él, ni se carga el script de Google. Misma
+ * sesión y mismo guard que el login con contraseña.
+ */
+function GoogleSignIn({ clientId }: { clientId: string }) {
+  const router = useRouter();
+  const mutation = useGoogleLogin();
+
+  const onCredential = (credential: string) => {
+    if (mutation.isPending) return;
+    mutation.mutate(credential, { onSuccess: () => router.replace("/") });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p aria-hidden className="text-caption text-center text-[var(--color-ink-muted)]">
+        o
+      </p>
+      {/* Con un ingreso en curso el botón queda inerte: sin clics ni foco. */}
+      <div inert={mutation.isPending} className={mutation.isPending ? "opacity-50" : undefined}>
+        <GoogleSignInButton clientId={clientId} onCredential={onCredential} />
       </div>
-
-      {forbiddenNotice ? (
-        <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
-          {forbiddenNotice}
-        </p>
-      ) : null}
-      {serverError ? (
+      <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
+        {mutation.isPending ? "Entrando con Google…" : ""}
+      </p>
+      {mutation.isError ? (
         <p role="alert" className="text-body-sm text-[var(--color-error)]">
-          {serverError}
+          {googleLoginErrorMessage(mutation.error)}
         </p>
       ) : null}
-
-      <Button type="submit" fullWidth disabled={mutation.isPending}>
-        {mutation.isPending ? "Entrando…" : "Entrar"}
-      </Button>
-    </form>
+    </div>
   );
 }
 

@@ -13,23 +13,37 @@ function buildAdminSecurityHeaders() {
     apiOrigin = null;
   }
 
+  // Google Identity Services (ADR-032 D7), solo con client id: igual que la web, la CSP
+  // suma únicamente los orígenes del botón. Se lee en `next build`.
+  const google = Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim());
+
   const connectSources = ["'self'"];
+  if (google) connectSources.push("https://accounts.google.com/gsi/");
   if (apiOrigin) connectSources.push(apiOrigin);
   if (!isProd) connectSources.push("ws:", "wss:");
 
-  const scriptSrc = isProd ? "'self' 'unsafe-inline'" : "'self' 'unsafe-inline' 'unsafe-eval'";
+  const scriptSources = isProd
+    ? ["'self'", "'unsafe-inline'"]
+    : ["'self'", "'unsafe-inline'", "'unsafe-eval'"];
+  const styleSources = ["'self'", "'unsafe-inline'"];
+  if (google) {
+    scriptSources.push("https://accounts.google.com/gsi/client");
+    styleSources.push("https://accounts.google.com/gsi/style");
+  }
   const cspDirectives = [
     "default-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
-    `script-src ${scriptSrc}`,
-    "style-src 'self' 'unsafe-inline'",
+    `script-src ${scriptSources.join(" ")}`,
+    `style-src ${styleSources.join(" ")}`,
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src ${connectSources.join(" ")}`,
   ];
+  // El botón vive en un iframe de accounts.google.com; sin `frame-src` rige `default-src`.
+  if (google) cspDirectives.push("frame-src 'self' https://accounts.google.com/gsi/");
   if (isProd) cspDirectives.push("upgrade-insecure-requests");
 
   const headers = [

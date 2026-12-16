@@ -14,6 +14,11 @@ const ClientEnvSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),
+  // Client ID de Google (el mismo de la web). Sin él no hay botón «Entrar con Google».
+  NEXT_PUBLIC_GOOGLE_CLIENT_ID: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || undefined),
 });
 
 export type ClientEnv = z.infer<typeof ClientEnvSchema>;
@@ -26,6 +31,7 @@ export type ClientEnv = z.infer<typeof ClientEnvSchema>;
 const rawEnv = {
   NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
   NEXT_PUBLIC_ENABLE_MOCKS: process.env.NEXT_PUBLIC_ENABLE_MOCKS,
+  NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
 };
 
 const parsed = ClientEnvSchema.safeParse(rawEnv);
