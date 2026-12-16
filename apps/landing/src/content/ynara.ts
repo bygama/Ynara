@@ -153,28 +153,23 @@ export const pricing = {
   eyebrow: "Precio",
   wordmark: "Gratuito",
   statement:
-    "Los tres pilares y la memoria reciente, gratis para siempre. Premium suma memoria extendida, funciones avanzadas y multidispositivo por USD 4–6 al mes.",
+    "Todo Ynara, gratis para siempre. Premium suma más uso de chat y de voz por día, por $6.900 al mes.",
   title: "Empezás gratis. Subís cuando quieras.",
-  lead: "Lo esencial gratis, para siempre. La suscripción suma memoria extendida y funciones avanzadas.",
+  lead: "Todas las funciones, gratis para siempre. La suscripción suma más uso por día.",
   plans: [
     {
       name: "Gratuito",
       price: "$0",
       period: "para siempre",
-      features: ["Los tres pilares", "Memoria reciente", "Un dispositivo"],
+      features: ["Todas las funciones", "Tu memoria, cifrada", "Uso diario de chat y voz"],
       cta: "Quiero sumarme",
       featured: false,
     },
     {
       name: "Premium",
-      price: "USD 4–6",
+      price: "$6.900",
       period: "por mes",
-      features: [
-        "Memoria extendida",
-        "Funciones avanzadas",
-        "Multidispositivo",
-        "Prioridad de respuesta",
-      ],
+      features: ["Todo lo del gratuito", "Más uso de chat por día", "Más uso de voz por día"],
       cta: "Quiero sumarme",
       featured: true,
     },
