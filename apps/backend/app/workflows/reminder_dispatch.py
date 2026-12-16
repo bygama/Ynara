@@ -1,57 +1,139 @@
-"""Worker de despacho de recordatorios vencidos (PR-C).
+"""Despacho de los recordatorios vencidos, con su aviso por Web Push (ADR-042).
 
-Scan GLOBAL por-tiempo (NO por-usuario, igual que ``purge_episodic_memory`` /
-``purge_audit_log``): busca los recordatorios ``pending`` cuya hora ya llegó
-(``remind_at <= now``) y los despacha vía el ``NotificationDelivery`` inyectado (hoy un
-noop), marcándolos ``sent``.
+Scan GLOBAL por tiempo (cada minuto vía beat): toma los ``pending`` cuya hora llegó
+(``remind_at <= now``), le manda el aviso a la persona y los pasa a ``sent``.
 
-Reglas (regla #3 de ``AGENTS.md`` + perímetro regla #4):
+``sent`` quiere decir **vencido y despachado**, no «llegó a un dispositivo»: se marca
+igual si la persona apagó los avisos de recordatorios, si no tiene ninguna suscripción,
+si el aviso falló o si el recordatorio venció hace más de ``MAX_AGE`` (un worker caído
+no despierta a nadie con avisos viejos al volver). La única excepción es un envío en el
+que todas las suscripciones dieron un error pasajero (429, 5xx o la red): el
+recordatorio queda ``pending`` y se reintenta el minuto siguiente, hasta ``MAX_AGE``.
 
-1. UPDATE de ``reminders.status`` (tabla OPERATIVA, no sagrada) + side-effect de envío
-   (noop por ahora). Scan GLOBAL: ``WHERE status='pending' AND remind_at<=now``, servido
-   por el índice ``ix_reminders_status_remind_at``.
-2. NO toca el SCHEMA: opera sobre columnas existentes.
-3. Para cada vencido carga los device tokens del DUEÑO
-   (``DeviceTokenStore(session, reminder.user_id)``) y los pasa al notifier. El notifier
-   loguea SOLO ``len(tokens)`` (regla #4: jamás el ``text`` ni los tokens).
-4. Mismo patrón Celery que ``episodic_retention.py``: cuerpo ``_async_`` con ``session``
-   inyectable para tests + engine ``NullPool`` en prod + ``try/except`` que NO tumba el
-   worker + logs SOLO de conteos. El commit es POR recordatorio (despacho atómico, LOW-02),
-   no por lote: el scan sigue por lotes pero cada SENT se confirma apenas se manda el aviso,
-   así un fallo a mitad no re-despacha los ya enviados.
-5. ``now`` y ``notifier`` inyectables (``notifier or build_notifier()``) para tests
-   deterministas.
+Reglas:
 
-PREDICADO ``<=`` (no ``<``): un recordatorio exacto en su hora (``remind_at == now``) SÍ
-se despacha (ya venció). Un recordatorio a futuro (``remind_at > now``) queda intacto.
+1. Una sola pasada por corrida, de hasta ``DISPATCH_BATCH_SIZE``: lo que quede, o lo que
+   se reintenta, va en la corrida siguiente (así una fila que falla no se vuelve a elegir
+   en un loop dentro de la misma corrida).
+2. Cada recordatorio se toma con ``SELECT ... FOR UPDATE SKIP LOCKED`` de a uno y se
+   commitea apenas se despacha: dos corridas superpuestas no mandan el mismo aviso, y
+   el commit de uno no suelta el lock de los demás del lote.
+3. Fallo aislado: cada recordatorio corre en su savepoint; si uno falla se loguea su id y
+   el tipo de la excepción, y sigue el próximo.
+4. Regla 4a: se loguean ids opacos y conteos. Nunca el texto, los endpoints ni el
+   token de acción.
 
-CADENCIA (beat): cada minuto (``timedelta(minutes=1)``, ver ``celery_app.py``).
+El aviso lleva el texto como título, «Recordatorio · HH:MM» (la hora local de la persona)
+como cuerpo y los botones «Hecho» y «En 10 minutos», con un token de acción de un solo
+uso (``app/core/push_action_token.py``) que el service worker manda a
+``POST /v1/push/actions``.
+
+``session``, ``now`` y ``notifier`` se inyectan en los tests.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.core.push_action_token import create_push_action_token
 from app.enums import ReminderStatus
 from app.models.reminder import Reminder
-from app.services.devices import DeviceTokenStore
-from app.services.notifications import NotificationDelivery, build_notifier
+from app.models.user import User
+from app.services.notifications import NotificationDelivery, PushAction, PushMessage
+from app.services.preferences import notify_enabled
 from app.workers.celery_app import celery_app
 from app.workflows._engine import worker_session
+from app.workflows._push import notifier_for, push_to_user, user_zone
 
 logger = logging.getLogger(__name__)
 
-# Filas por lote del scan (acota cuántos vencidos se traen por SELECT). El commit es por
-# recordatorio (no por lote, LOW-02): el lote solo limita el fan-out de cada query; el
-# progreso se preserva apenas se confirma cada SENT, así un kill por time-limit no pierde ni
-# re-despacha lo ya enviado.
-DISPATCH_BATCH_SIZE = 100
+DISPATCH_BATCH_SIZE = 200
+# Un recordatorio vencido hace más que esto se marca ``sent`` sin avisar.
+MAX_AGE = timedelta(minutes=30)
+# Cuánto guarda el servicio de push el aviso si el dispositivo está apagado.
+_REMINDER_TTL_S = 30 * 60
+# Los botones del aviso (contrato con la web); ``action`` es lo que recibe /v1/push/actions.
+REMINDER_ACTIONS = (
+    PushAction(action="done", title="Hecho"),
+    PushAction(action="snooze", title="En 10 minutos"),
+)
+
+
+@dataclass
+class _Tally:
+    dispatched: int = 0
+    pushed: int = 0
+    retried: int = 0
+    failed: int = 0
+
+
+def reminder_message(
+    reminder_id: UUID, text: str, remind_local: datetime, *, action_token: str
+) -> PushMessage:
+    """El aviso de un recordatorio (contrato con la web): el texto como título (hasta 80
+    caracteres, con «…»), «Recordatorio · HH:MM» como cuerpo, los botones y su token, a
+    ``/hoy``. ``remind_local`` es la hora del recordatorio en el huso de la persona.
+    """
+    return PushMessage(
+        title=text,
+        body=f"Recordatorio · {remind_local:%H:%M}",
+        url="/hoy",
+        tag=f"reminder:{reminder_id}",
+        ttl=_REMINDER_TTL_S,
+        urgency="high",
+        actions=REMINDER_ACTIONS,
+        action_token=action_token,
+    )
+
+
+async def _dispatch_one(
+    db: AsyncSession,
+    reminder_id: UUID,
+    *,
+    now: datetime,
+    notifier: NotificationDelivery,
+    settings: Settings,
+    tally: _Tally,
+) -> None:
+    stmt = (
+        select(Reminder)
+        .where(Reminder.id == reminder_id, Reminder.status == ReminderStatus.PENDING)
+        .with_for_update(skip_locked=True)
+    )
+    reminder = (await db.execute(stmt)).scalar_one_or_none()
+    if reminder is None:
+        return  # lo tomó otra corrida, o cambió de estado
+    if now - reminder.remind_at <= MAX_AGE:
+        user = (
+            await db.execute(
+                select(User.preferences, User.time_zone).where(User.id == reminder.user_id)
+            )
+        ).one()
+        if notify_enabled(user.preferences, "reminders"):
+            message = reminder_message(
+                reminder.id,
+                reminder.text,
+                reminder.remind_at.astimezone(user_zone(user.time_zone)),
+                action_token=create_push_action_token(
+                    user_id=reminder.user_id, reminder_id=reminder.id, settings=settings, now=now
+                ),
+            )
+            report = await push_to_user(db, reminder.user_id, message, notifier)
+            tally.pushed += report.sent
+            if report.only_transient_failures:
+                tally.retried += 1
+                return  # queda pending: el minuto siguiente se reintenta
+    reminder.status = ReminderStatus.SENT
+    await db.flush()
+    tally.dispatched += 1
 
 
 async def _async_dispatch_due_reminders(
@@ -62,80 +144,75 @@ async def _async_dispatch_due_reminders(
     notifier: NotificationDelivery | None = None,
     batch_size: int = DISPATCH_BATCH_SIZE,
 ) -> int:
-    """Despacha los recordatorios vencidos y los marca ``sent``. Retorna #despachados.
+    """Despacha los recordatorios vencidos y devuelve cuántos pasaron a ``sent``.
 
-    Para cada vencido: carga los device tokens del dueño → ``notifier.send_many`` →
-    ``status=sent``. ``now`` y ``notifier`` son inyectables (tests deterministas; default
-    reloj real + noop). Si ``session`` se inyecta (tests) se usa directamente y NO se
-    commitea (el fixture controla el rollback). Si es ``None`` (worker Celery en prod) se
-    construye el engine con ``NullPool``, se commitea POR recordatorio (despacho atómico,
-    LOW-02) y se dispone el engine.
+    Con ``session`` inyectada (tests) no commitea: el fixture hace el rollback.
     """
     current = now or datetime.now(UTC)
-    notify = notifier or build_notifier()
-
-    async def _run(db: AsyncSession, *, commit: bool) -> int:
-        dispatched = 0
-        while True:
-            stmt = (
-                select(Reminder)
-                .where(
-                    Reminder.status == ReminderStatus.PENDING,
-                    Reminder.remind_at <= current,
-                )
-                .order_by(Reminder.remind_at.asc())
-                .limit(batch_size)
-            )
-            due = list((await db.execute(stmt)).scalars().all())
-            if not due:
-                break
-            for reminder in due:
-                # Tokens del DUEÑO del recordatorio (no del store global): aislamiento.
-                tokens = [
-                    str(item["token"])
-                    for item in await DeviceTokenStore(db, reminder.user_id).list_for_user()
-                ]
-                # El notifier loguea SOLO len(tokens) (regla #4): ni el text ni los tokens.
-                await notify.send_many(tokens=tokens, text=reminder.text)
-                reminder.status = ReminderStatus.SENT
-                # Despacho ATÓMICO por fila (LOW-02): flush + commit POR recordatorio, no por
-                # lote. Si el lote fallaba a mitad, el commit por lote podía re-marcar SENT y
-                # re-despachar en el próximo scan los que YA se habían enviado; commitear cada
-                # fila apenas se marca SENT acota el blast radius a, como mucho, un re-envío del
-                # ÚNICO recordatorio en vuelo al momento del fallo (los previos quedan firmes).
-                await db.flush()
-                if commit:
-                    await db.commit()
-                dispatched += 1
-        return dispatched
-
-    if session is not None:
-        # Modo test: sesión inyectada, NO commitear (rollback del fixture). El loop igual
-        # termina (los vencidos pasan a SENT en el flush y dejan de matchear el WHERE).
-        return await _run(session, commit=False)
-
-    # Modo producción: engine NullPool efímero; commit POR recordatorio (el commit final de
-    # worker_session queda no-op) y worker_session dispone el engine.
     cfg = settings or get_settings()
-    async with worker_session(cfg) as db_session:
-        return await _run(db_session, commit=True)
+
+    async def _run(db: AsyncSession, notify: NotificationDelivery, *, commit: bool) -> int:
+        ids = list(
+            (
+                await db.execute(
+                    select(Reminder.id)
+                    .where(
+                        Reminder.status == ReminderStatus.PENDING,
+                        Reminder.remind_at <= current,
+                    )
+                    .order_by(Reminder.remind_at.asc())
+                    .limit(batch_size)
+                )
+            ).scalars()
+        )
+        tally = _Tally()
+        for reminder_id in ids:
+            try:
+                async with db.begin_nested():
+                    await _dispatch_one(
+                        db,
+                        reminder_id,
+                        now=current,
+                        notifier=notify,
+                        settings=cfg,
+                        tally=tally,
+                    )
+            except Exception as exc:
+                tally.failed += 1
+                logger.error(
+                    "dispatch_due_reminders: falló reminder_id=%s: %s",
+                    reminder_id,
+                    type(exc).__name__,
+                )
+            if commit:
+                await db.commit()
+        logger.info(
+            "dispatch_due_reminders: due=%d dispatched=%d pushed=%d retried=%d failed=%d",
+            len(ids),
+            tally.dispatched,
+            tally.pushed,
+            tally.retried,
+            tally.failed,
+        )
+        return tally.dispatched
+
+    async with notifier_for(cfg, notifier) as notify:
+        if session is not None:
+            return await _run(session, notify, commit=False)
+        async with worker_session(cfg) as db_session:
+            return await _run(db_session, notify, commit=True)
 
 
 @celery_app.task(bind=True, name="workflows.dispatch_due_reminders")
 def dispatch_due_reminders(self) -> None:  # bind=True, self no se usa (sin retry)
     """Task Celery: despacha los recordatorios vencidos (cada minuto vía beat).
 
-    Job GLOBAL de mantenimiento, sin argumentos (despacha por tiempo, no por usuario). El
-    cuerpo async corre con ``asyncio.run`` (worker prefork). Todo va en ``try/except``: un
-    fallo NO tumba el worker y se loguea SOLO el conteo, SIN datos de usuario (regla #4).
+    Un fallo no tumba el worker; se loguea solo el tipo de la excepción (regla 4a).
     """
     try:
         dispatched = asyncio.run(_async_dispatch_due_reminders())
         logger.info("dispatch_due_reminders: dispatched=%d", dispatched)
     except Exception as exc:
-        # Regla: el worker NUNCA muere por un fallo del despacho.
-        # regla #4: logger.error (NO logger.exception): el traceback / str(exc) podría
-        # arrastrar contenido de usuario a los logs. Se loguea solo el TIPO de excepción.
         logger.error(
             "dispatch_due_reminders: fallo al despachar recordatorios: %s (sin datos de usuario)",
             type(exc).__name__,

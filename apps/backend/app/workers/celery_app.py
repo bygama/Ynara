@@ -128,13 +128,28 @@ celery_app.conf.beat_schedule = {
         "task": "workflows.purge_episodic_memory",
         "schedule": timedelta(days=_EPISODIC_RETENTION_INTERVAL_DAYS),
     },
-    # Despacho de recordatorios vencidos (PR-C): cada minuto busca los ``pending`` cuya
-    # hora llegó (``remind_at <= now``) y los despacha (noop por ahora), marcándolos
-    # ``sent``. Cadencia fina (1 min) porque un recordatorio debe avisar cerca de su hora,
-    # a diferencia de la retention (diaria/mensual).
+    # Avisos por Web Push (ADR-042). Cada uno lleva ``expires``: si el worker estuvo caído
+    # o atrasado, la corrida vieja se descarta en vez de juntarse con la siguiente (la
+    # próxima ya cubre lo mismo).
+    #
+    # Recordatorios vencidos: cada minuto toma los ``pending`` cuya hora llegó, manda el
+    # aviso y los pasa a ``sent``. Cadencia fina porque el aviso tiene que llegar a horario.
     "dispatch-due-reminders-every-minute": {
         "task": "workflows.dispatch_due_reminders",
         "schedule": timedelta(minutes=1),
+        "options": {"expires": 55},
+    },
+    # Eventos: cada minuto, el aviso de los que empiezan en ~10 minutos.
+    "dispatch-event-alerts-every-minute": {
+        "task": "workflows.dispatch_event_alerts",
+        "schedule": timedelta(minutes=1),
+        "options": {"expires": 55},
+    },
+    # Resumen de la mañana: cada 5 minutos, a quien en su hora local pasó las 08:30.
+    "dispatch-daily-brief-every-5-minutes": {
+        "task": "workflows.dispatch_daily_brief",
+        "schedule": timedelta(minutes=5),
+        "options": {"expires": 280},
     },
     # Cierre de sesiones de chat inactivas: cada 5 minutos cierra las que llevan
     # SESSION_IDLE_CLOSE_MINUTES (+ un margen) sin turnos y encola su consolidacion

@@ -1,0 +1,326 @@
+"""Tests del aviso antes de un evento (``dispatch_event_alerts``, ADR-042)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.token_store import InMemoryTokenStore, TokenStoreUnavailableError
+from app.enums import EventStatus
+from app.models.calendar_event import CalendarEvent
+from app.services.notifications import DeliveryReport
+from app.workflows.event_alerts import (
+    _async_dispatch_event_alerts,
+    claim_key,
+    dispatch_event_alerts,
+    event_message,
+    lead_text,
+    minutes_until,
+)
+from tests.workflows.push_fakes import FakeNotifier, seed_user, seed_web_subscription
+
+_NOW = datetime(2026, 12, 16, 18, 20, tzinfo=UTC)
+
+
+class TestTaskWrapper:
+    def test_does_not_propagate_if_async_raises(self) -> None:
+        with (
+            patch(
+                "app.workflows.event_alerts._async_dispatch_event_alerts", new_callable=AsyncMock
+            ) as mock_async,
+            patch("app.workflows.event_alerts.logger.error") as mock_log,
+        ):
+            mock_async.side_effect = RuntimeError("caido")
+            assert dispatch_event_alerts() is None
+            mock_log.assert_called_once()
+
+
+def test_message_follows_the_contract() -> None:
+    event_id = uuid.uuid4()
+    start = datetime(2026, 12, 16, 18, 30, tzinfo=UTC)
+    message = event_message(event_id, "Dentista", start, now=start - timedelta(minutes=10))
+    assert (message.title, message.body, message.url, message.tag) == (
+        "Dentista",
+        "En 10 minutos · 18:30",
+        "/agenda",
+        f"event:{event_id}",
+    )
+    assert message.ttl == 600  # el servicio de push lo guarda hasta que empieza
+
+
+@pytest.mark.parametrize(
+    ("left", "text"),
+    [
+        (timedelta(minutes=10), "En 10 minutos"),
+        (timedelta(minutes=4, seconds=40), "En 5 minutos"),
+        (timedelta(minutes=2), "En 2 minutos"),
+        (timedelta(seconds=90), "En 2 minutos"),
+        (timedelta(minutes=1), "En 1 minuto"),
+        (timedelta(seconds=30), "En 1 minuto"),
+        (timedelta(seconds=29), "Ahora"),
+        (timedelta(0), "Ahora"),
+    ],
+)
+def test_lead_text_says_the_real_minutes(left: timedelta, text: str) -> None:
+    assert lead_text(minutes_until(_NOW + left, _NOW)) == text
+
+
+@pytest.mark.parametrize(
+    ("location", "body"),
+    [
+        ("Aula 3", "En 10 minutos · 18:30 · Aula 3"),
+        (None, "En 10 minutos · 18:30"),
+        ("", "En 10 minutos · 18:30"),
+        ("   ", "En 10 minutos · 18:30"),
+    ],
+)
+def test_the_body_carries_the_place_only_if_there_is_one(location: str | None, body: str) -> None:
+    start = datetime(2026, 12, 16, 18, 30, tzinfo=UTC)
+    message = event_message(
+        uuid.uuid4(), "Clase", start, now=start - timedelta(minutes=10), location=location
+    )
+    assert message.body == body
+    assert message.actions == ()
+    assert message.action_token is None
+
+
+def test_an_event_starting_now_keeps_a_one_minute_ttl() -> None:
+    message = event_message(uuid.uuid4(), "Dentista", _NOW, now=_NOW)
+    assert message.body == "Ahora · 18:20"
+    assert message.ttl == 60
+
+
+def test_claim_key_changes_when_the_event_moves() -> None:
+    event_id = uuid.uuid4()
+    assert claim_key(event_id, _NOW) != claim_key(event_id, _NOW + timedelta(hours=1))
+
+
+async def _seed_event(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    title: str = "Dentista",
+    start_at: datetime,
+    status: EventStatus = EventStatus.CONFIRMED,
+    all_day: bool = False,
+    location: str | None = None,
+) -> CalendarEvent:
+    event = CalendarEvent(
+        user_id=user_id,
+        title=title,
+        start_at=start_at,
+        duration_min=30,
+        status=status,
+        all_day=all_day,
+        location=location,
+    )
+    session.add(event)
+    await session.flush()
+    await session.refresh(event)
+    return event
+
+
+@pytest.mark.integration
+async def test_alerts_once_for_events_ten_minutes_ahead(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session, time_zone="America/Argentina/Buenos_Aires")
+    endpoint = await seed_web_subscription(db_session, user.id)
+    soon = await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+    await _seed_event(db_session, user.id, title="Lejos", start_at=_NOW + timedelta(minutes=30))
+    await _seed_event(
+        db_session,
+        user.id,
+        title="Cancelado",
+        start_at=_NOW + timedelta(minutes=10),
+        status=EventStatus.CANCELLED,
+    )
+    await _seed_event(
+        db_session,
+        user.id,
+        title="Todo el día",
+        start_at=_NOW + timedelta(minutes=10),
+        all_day=True,
+    )
+
+    store = InMemoryTokenStore()
+    notifier = FakeNotifier()
+    sent = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=store
+    )
+    # Las corridas siguientes ven el mismo evento en la ventana: la marca no repite.
+    again = [
+        await _async_dispatch_event_alerts(
+            session=db_session, now=_NOW + timedelta(minutes=m), notifier=notifier, store=store
+        )
+        for m in (1, 5, 10)
+    ]
+
+    assert (sent, again) == (1, [0, 0, 0])
+    [(targets, message)] = notifier.calls
+    assert [t.endpoint for t in targets] == [endpoint]
+    assert message.title == "Dentista"
+    assert message.body == "En 10 minutos · 15:30"  # hora de Buenos Aires
+    assert message.tag == f"event:{soon.id}"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("start", "alerts"),
+    [
+        (timedelta(0), True),  # empieza justo ahora: «Ahora»
+        (timedelta(minutes=10, seconds=59), True),
+        (timedelta(minutes=11), False),  # el borde de arriba es abierto
+        (timedelta(seconds=-1), False),  # ya empezó
+    ],
+)
+async def test_window_edges(db_session: AsyncSession, start: timedelta, alerts: bool) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    await _seed_event(db_session, user.id, start_at=_NOW + start)
+
+    notifier = FakeNotifier()
+    sent = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert sent == (1 if alerts else 0)
+
+
+@pytest.mark.integration
+async def test_a_lost_run_still_alerts_with_the_real_minutes(db_session: AsyncSession) -> None:
+    """La corrida de 10 minutos antes no corrió: la de 7 minutos antes avisa «En 7 minutos»."""
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+
+    notifier = FakeNotifier()
+    sent = await _async_dispatch_event_alerts(
+        session=db_session,
+        now=_NOW + timedelta(minutes=3),
+        notifier=notifier,
+        store=InMemoryTokenStore(),
+    )
+    assert sent == 1
+    assert notifier.messages[0].body == "En 7 minutos · 18:30"
+
+
+@pytest.mark.integration
+async def test_an_event_created_five_minutes_before_alerts(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=5))
+
+    notifier = FakeNotifier()
+    sent = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert sent == 1
+    assert notifier.messages[0].body == "En 5 minutos · 18:25"
+
+
+@pytest.mark.integration
+async def test_the_alert_body_carries_the_event_place(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10), location="Aula 3")
+
+    notifier = FakeNotifier()
+    await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert notifier.messages[0].body == "En 10 minutos · 18:30 · Aula 3"
+
+
+@pytest.mark.integration
+async def test_a_failed_send_releases_the_mark_and_the_next_run_retries(
+    db_session: AsyncSession,
+) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+    store = InMemoryTokenStore()
+
+    def _boom(targets: object) -> DeliveryReport:
+        raise RuntimeError("se cayó la red")
+
+    failed = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=FakeNotifier(_boom), store=store
+    )
+    notifier = FakeNotifier()
+    retried = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW + timedelta(minutes=1), notifier=notifier, store=store
+    )
+
+    assert (failed, retried) == (0, 1)
+    assert notifier.messages[0].body == "En 9 minutos · 18:30"
+
+
+@pytest.mark.integration
+async def test_only_transient_failures_release_the_mark(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    event = await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+    store = InMemoryTokenStore()
+
+    transient = FakeNotifier(lambda targets: DeliveryReport(retry=len(targets)))
+    await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=transient, store=store
+    )
+    assert not await store.has_flag(claim_key(event.id, event.start_at))
+
+    notifier = FakeNotifier()
+    sent = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW + timedelta(minutes=1), notifier=notifier, store=store
+    )
+    assert sent == 1
+
+
+@pytest.mark.integration
+async def test_a_sent_alert_keeps_the_mark(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    event = await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+    store = InMemoryTokenStore()
+
+    await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=FakeNotifier(), store=store
+    )
+    assert await store.has_flag(claim_key(event.id, event.start_at))
+
+
+@pytest.mark.integration
+async def test_notify_events_off_or_no_subscription_sends_nothing(
+    db_session: AsyncSession,
+) -> None:
+    muted = await seed_user(db_session, preferences={"notify_events": False})
+    await seed_web_subscription(db_session, muted.id)
+    await _seed_event(db_session, muted.id, start_at=_NOW + timedelta(minutes=10))
+    no_device = await seed_user(db_session)
+    await _seed_event(db_session, no_device.id, start_at=_NOW + timedelta(minutes=10))
+
+    notifier = FakeNotifier()
+    sent = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert sent == 0
+    assert notifier.calls == []
+
+
+@pytest.mark.integration
+async def test_without_redis_nothing_is_sent(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+
+    class _NoRedis(InMemoryTokenStore):
+        async def claim_flag(self, key: str, *, ttl_seconds: int) -> bool:
+            raise TokenStoreUnavailableError("token store no disponible")
+
+    notifier = FakeNotifier()
+    sent = await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=_NoRedis()
+    )
+    assert sent == 0
+    assert notifier.calls == []
