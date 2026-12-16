@@ -38,6 +38,10 @@ WezTerm, ConEmu).
   `make seed ARGS="--credentials-file exports/demo-credenciales.txt"`.
   Para usarlas en reset y export, cargalas en el entorno del shell:
   `set -a; . exports/demo-credenciales.txt; set +a`.
+  Para mostrar el producto, la cuenta de muestra (agenda de ~3 semanas,
+  pendientes, recordatorios y memoria, fechas relativas a hoy):
+  `make seed-muestra ARGS="--credentials-file exports/muestra-credenciales.txt"`
+  (`ARGS="--dry-run"` solo imprime lo que mandaría).
 - Reset de memoria local (DESTRUCTIVO, borra la del dueño del token):
   `make reset-memory` (con `ARGS="--dry-run"` solo muestra los
   conteos).

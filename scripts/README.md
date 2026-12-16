@@ -15,7 +15,16 @@ revisión.
   `--with-memory` el onboarding siembra también memoria. La contraseña no
   se imprime salvo `--show-password`, o se guarda con
   `--credentials-file`. Solo corre contra localhost salvo
-  `--allow-remote`.
+  `--allow-remote`. Con `--sample` (`make seed-muestra`) carga en cambio la
+  **cuenta de muestra** para mostrar el producto: la persona de la demo
+  (Mateo, diseñador en una agencia que cursa de noche y escribe la tesis)
+  con 22 eventos en hora de Buenos Aires (8 series semanales de 3 semanas,
+  con la semana tipo, y puntuales de la semana pasada y las próximas dos,
+  uno de día completo), 10 pendientes (2 hechos, 1 vencido), 8
+  recordatorios (1 hecho, 1 vencido) y memoria vía el onboarding; las
+  fechas son relativas a hoy. Todo por la API: no hay charlas ni memoria
+  episódica, porque no se crean sin inferencia. `--dry-run` imprime los
+  requests sin llamar a la API.
 - `reset-memory.sh` — **DESTRUCTIVO**. Borra toda la memoria del
   usuario dueño del token con el flujo real de `POST /v1/memory/wipe`:
   preview con los conteos, confirmación escribiendo `borrar` y execute

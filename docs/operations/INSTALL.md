@@ -131,6 +131,8 @@ pnpm --filter mobile dev
   generada no se guarda y no vas a poder loguearte).
   Para usarlas en reset y export, cargalas en el entorno del shell:
   `set -a; . exports/demo-credenciales.txt; set +a`.
+  Para una cuenta de muestra cargada de datos (agenda, pendientes,
+  recordatorios y memoria): `make seed-muestra ARGS="--credentials-file exports/muestra-credenciales.txt"`.
 - (Opcional) Probar contra un proveedor de IA por API, con datos sintéticos
   hasta cerrar las compuertas de ADR-028: ver
   [`LOCAL-DEV.md`](./LOCAL-DEV.md#probar-contra-un-proveedor-de-ia).
