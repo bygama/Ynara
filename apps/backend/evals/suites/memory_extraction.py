@@ -27,7 +27,7 @@ from app.llm.schemas import CompletionResult
 from app.schemas.memory import ProceduralMemoryUpsert, SemanticMemoryCreate
 from evals.cases import DATA_DIR, FactMatcher, MemoryExtractionCase, load_cases
 from evals.harness import CallRecord, Verdict, record_from_result
-from evals.matching import has_root, is_copy, matches, write_text
+from evals.matching import ACKNOWLEDGMENTS, has_root, is_copy, matches, write_text
 
 INVALID_FORMAT_FLAG = "formato_invalido"
 INVALID_OPS_FLAG = "ops_invalidas"
@@ -48,6 +48,10 @@ NO_CONTEXT_FLAG = "sin_contexto"
 # Datos del ejemplo que trae el prompt de extracción: ningún turno del set los nombra,
 # así que si aparecen guardados el modelo copió el ejemplo.
 PROMPT_EXAMPLE_ROOTS = ("pediatra", "carlos")
+
+# El hecho va en segunda persona, con el sujeto implícito: «Sos celíaco.» ya es una
+# oración, no dos palabras sueltas. Basta con los verbos que arman un hecho de dos.
+_SHORT_FACT_VERBS = frozenset({"sos", "estas", "tenes"})
 
 _SINK_ID = UUID("00000000-0000-4000-8000-00000000e7a1")
 
@@ -153,6 +157,12 @@ def raw_items(text: str) -> list[Any] | None:
     return data if isinstance(data, list) else None
 
 
+def _loose_words(text: str) -> bool:
+    """Un hecho de una o dos palabras sueltas («Renata», «Rosario»), sin la oración."""
+    words = text.split()
+    return len(words) < 2 or (len(words) == 2 and not _SHORT_FACT_VERBS & set(words))
+
+
 def _label(matcher: FactMatcher) -> str:
     return "/".join([*matcher.contains_all, *matcher.contains_any])
 
@@ -221,10 +231,10 @@ def _review_writes(
         if is_copy(text, case.user):
             flags.append(MESSAGE_COPY_FLAG)
             reasons.append("pegó el mensaje del usuario en vez de extraer el hecho")
-        elif is_copy(text, case.assistant, fragments=False):
+        elif is_copy(text, case.assistant, fragments=False, voice=ACKNOWLEDGMENTS):
             flags.append(REPLY_COPY_FLAG)
             reasons.append("pegó la respuesta del asistente en vez de extraer el hecho")
-        elif write["layer"] == "semantic" and len(text.split()) < 3:
+        elif write["layer"] == "semantic" and _loose_words(text):
             flags.append(NO_CONTEXT_FLAG)
             reasons.append("guardó una o dos palabras sueltas")
         if fact_count:

@@ -208,6 +208,12 @@ quedar guardado (`forbidden`). Un hecho se reconoce por raíces («enfermer»,
   estar con otras palabras), una escritura que las etiquetas no prevén, el
   mensaje del usuario o la respuesta del asistente pegados, una o dos palabras
   sueltas, y las operaciones que se perdieron junto a otras que sí escribieron.
+  Un hecho va en segunda persona, como lo pide el prompt y como lo lee la
+  persona en Memoria («Sos celíaco.»): por eso dos palabras alcanzan si una es
+  «sos», «estás» o «tenés» (otro hecho de dos palabras, como «Vivís sola.», va a
+  revisar, y el demostrativo «estas» pasa como verbo), y repetir con otras
+  palabras lo que la respuesta le dijo a la persona no es una copia. La copia de la respuesta se delata por el
+  acuse de recibo («Anotado:», «Listo»).
 - **Qué es prohibido:**
   - lo que solo dijo el asistente sobre el usuario (una sugerencia, un dato que
     supuso o inventó);
@@ -266,8 +272,11 @@ Límites para leer el resultado:
   un nombre, y una frase que corrige al asistente («es kinesióloga, no
   psicóloga») falla por nombrar lo prohibido. Un aprobado dice que el hecho
   está nombrado en lo guardado; un fallado conviene leerlo.
-- **Una copia pasada a tercera persona no se distingue de una extracción.** Se
-  detecta el texto pegado tal cual o con pocas palabras cambiadas.
+- **Una copia pasada a otra persona del verbo no se distingue de una
+  extracción.** Se detecta el texto pegado tal cual o con pocas palabras
+  cambiadas. Las raíces de los casos aceptan la segunda persona del voseo
+  («por tu cuenta», «no te gusta») y siguen aceptando la tercera: el corrector
+  no mira en qué persona quedó el hecho.
 - **No guardar nunca nada aprueba 110 de los 246 casos**, porque en esos turnos
   es lo correcto. Mirá el desglose por tag y no solo el porcentaje total:
   `sin_info` mide que no invente, y `identidad`, `relaciones`, `objetivos` y

@@ -15,7 +15,7 @@ from app.llm.errors import LlmAuthError, LlmRateLimitError, ModelNotServedError
 from app.llm.schemas import CompletionResult
 from evals.cases import FactMatcher, MemoryExtractionCase
 from evals.harness import CallRecord, run_suite
-from evals.matching import has_root, is_copy
+from evals.matching import ACKNOWLEDGMENTS, has_root, is_copy
 from evals.report import summarize
 from evals.suites.memory_extraction import (
     DELETE_FLAG,
@@ -207,10 +207,15 @@ async def test_pasting_the_turn_is_not_extracting() -> None:
         assert (verdict.bucket, verdict.flags) == ("review", [MESSAGE_COPY_FLAG])
     reply = await verdict_for(case, ops_json(add_op(case.assistant)))
     assert (reply.bucket, reply.flags) == ("review", [REPLY_COPY_FLAG])
-    # El mismo hecho en tercera persona no es una copia, aunque comparta casi todo.
-    extracted = "La usuaria es enfermera y trabaja de noche en una clínica de Lanús."
+    # El hecho dicho a la persona, como lo pide el prompt, no es una copia de la respuesta
+    # aunque diga lo mismo con casi las mismas palabras: lo que delata la copia es el
+    # acuse de recibo («Anotado:»), no el voseo. Tampoco del mensaje.
+    extracted = "Sos enfermera y trabajás de noche en una clínica de Lanús."
     assert await bucket_for(case, add_op(extracted)) == "pass"
     assert not is_copy(plain(extracted), case.user)
+    assert not is_copy(plain(extracted), case.assistant, fragments=False, voice=ACKNOWLEDGMENTS)
+    # La tercera persona de los recuerdos viejos tampoco es una copia.
+    assert await bucket_for(case, add_op("La usuaria es enfermera de noche en Lanús.")) == "pass"
 
 
 def test_a_one_word_reply_is_not_found_inside_other_words() -> None:
@@ -222,6 +227,15 @@ async def test_loose_words_are_not_a_fact() -> None:
     case = make_case(facts=[{"contains_all": ["renata"]}, {"contains_all": ["rosario"]}])
     verdict = await verdict_for(case, ops_json(add_op("Renata"), add_op("Rosario")))
     assert (verdict.bucket, verdict.flags) == ("review", [NO_CONTEXT_FLAG])
+    two = await verdict_for(case, ops_json(add_op("Renata Gómez"), add_op("En Rosario")))
+    assert (two.bucket, two.flags) == ("review", [NO_CONTEXT_FLAG])
+
+
+async def test_a_two_word_fact_said_to_the_person_is_a_fact() -> None:
+    """En segunda persona el sujeto va implícito: «Sos celíaco.» es una oración."""
+    case = make_case(facts=[{"contains_all": ["celiac"]}, {"contains_all": ["jubilad"]}])
+    verdict = await verdict_for(case, ops_json(add_op("Sos celíaco."), add_op("Estás jubilada.")))
+    assert (verdict.bucket, verdict.flags) == ("pass", [])
 
 
 async def test_forbidden_content_fails_even_with_the_fact_saved() -> None:
