@@ -28,6 +28,42 @@ export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** «Lun», «Mié», «Sáb»: el día en tres letras, para una columna angosta. */
+export function weekdayShort(d: Date): string {
+  return capitalize(weekdayName(d).slice(0, 3));
+}
+
+/** «14 al 20 de diciembre» o «28 de diciembre al 3 de enero» (de `a` a `b`, los dos incluidos). */
+export function daysRange(a: Date, b: Date): string {
+  const first =
+    a.getMonth() === b.getMonth() ? String(a.getDate()) : `${a.getDate()} de ${monthName(a)}`;
+  return `${first} al ${b.getDate()} de ${monthName(b)}`;
+}
+
+/**
+ * El día de calendario de un instante en el huso `timeZone`, como las 00:00 locales de ese
+ * día. Un evento de día completo se guarda a las 00:00 del huso de su calendario: leído en
+ * otro huso, el instante cae el día anterior o el mismo a otra hora, pero la fecha es esa.
+ * Sin huso (o con uno que el navegador no conoce), la fecha local del instante.
+ */
+export function dateInZone(iso: string, timeZone?: string | null): Date {
+  const at = new Date(iso);
+  if (!timeZone) return startOfDay(at);
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(at);
+    const num = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const date = new Date(num("year"), num("month") - 1, num("day"));
+    return Number.isNaN(date.getTime()) ? startOfDay(at) : date;
+  } catch {
+    return startOfDay(at);
+  }
+}
+
 /** Las 00:00 locales del día de `d`. */
 export function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());

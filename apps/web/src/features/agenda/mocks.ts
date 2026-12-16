@@ -46,7 +46,16 @@ const EVENT_IDS = {
   catedra: "0193d001-0000-4000-8000-000000000003",
   tesis: "0193d001-0000-4000-8000-000000000004",
   cumple: "0193d001-0000-4000-8000-000000000005",
+  desayuno: "0193d001-0000-4000-8000-000000000006",
+  banco: "0193d001-0000-4000-8000-000000000007",
+  lectura: "0193d001-0000-4000-8000-000000000008",
+  entrega: "0193d001-0000-4000-8000-000000000009",
+  viaje: "0193d001-0000-4000-8000-00000000000a",
+  yoga: "0193d001-0000-4000-8000-00000000000b",
 } as const;
+
+/** El huso del navegador, para la serie (ADR-023: `recurrence` pide `time_zone`). */
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** ISO (UTC) del día `dayOffset` (0 = lunes) a las `hour:minute` locales de la semana de `now`. */
 function atWeekDay(now: Date, dayOffset: number, hour: number, minute: number): string {
@@ -60,6 +69,10 @@ function atWeekDay(now: Date, dayOffset: number, hour: number, minute: number): 
  * Eventos demo, fechados relativo a la semana de `now` para que las vistas
  * día/semana se vean vivas (wireframes 10/11): un par de bloques de estudio, uno
  * de bienestar, una reunión y algo de la vida. Mezcla de modos y un `tentative`.
+ * Para las grillas de Semana y Mes: un lunes cargado (seis eventos, dos que se
+ * pisan), un día completo, un viaje de tres días que sigue en la semana que viene,
+ * una serie semanal y el cumple, que cruza la medianoche. Lo nuevo cae el lunes, el
+ * martes o es de días enteros: a partir del miércoles, «lo próximo» sigue igual.
  */
 export function buildEvents(now: Date): AgendaEvent[] {
   return [
@@ -107,6 +120,64 @@ export function buildEvents(now: Date): AgendaEvent[] {
       mode: "vida",
       status: "confirmed",
       location: "Casa de Caro",
+    },
+    {
+      id: EVENT_IDS.desayuno,
+      title: "Desayuno de equipo",
+      start_at: atWeekDay(now, 0, 8, 0),
+      duration_min: 60,
+      mode: "productividad",
+      status: "confirmed",
+      location: null,
+    },
+    {
+      id: EVENT_IDS.banco,
+      title: "Llamada con el banco",
+      start_at: atWeekDay(now, 0, 10, 30),
+      duration_min: 30,
+      mode: "productividad",
+      status: "confirmed",
+      location: null,
+    },
+    {
+      id: EVENT_IDS.lectura,
+      title: "Lectura de Redes",
+      start_at: atWeekDay(now, 0, 20, 0),
+      duration_min: 60,
+      mode: "estudio",
+      status: "confirmed",
+      location: null,
+    },
+    {
+      id: EVENT_IDS.entrega,
+      title: "Entrega del TP de Redes",
+      start_at: atWeekDay(now, 1, 0, 0),
+      duration_min: 24 * 60,
+      all_day: true,
+      mode: "estudio",
+      status: "confirmed",
+      location: null,
+    },
+    {
+      id: EVENT_IDS.viaje,
+      title: "Viaje a Córdoba",
+      start_at: atWeekDay(now, 5, 0, 0),
+      duration_min: 3 * 24 * 60,
+      all_day: true,
+      mode: "vida",
+      status: "confirmed",
+      location: "Córdoba",
+    },
+    {
+      id: EVENT_IDS.yoga,
+      title: "Yoga",
+      start_at: atWeekDay(now, 0, 7, 0),
+      duration_min: 60,
+      mode: "bienestar",
+      status: "confirmed",
+      location: null,
+      time_zone: localZone(),
+      recurrence: ["RRULE:FREQ=WEEKLY"],
     },
   ];
 }
@@ -250,6 +321,10 @@ export const agendaHandlers = [
       mode: parsed.data.mode ?? null,
       status: "confirmed",
       location: parsed.data.location ?? null,
+      // Calendario v2 (ADR-023): lo que el contrato acepta, el mock lo guarda.
+      ...(parsed.data.all_day ? { all_day: true } : {}),
+      ...(parsed.data.time_zone ? { time_zone: parsed.data.time_zone } : {}),
+      ...(parsed.data.recurrence?.length ? { recurrence: parsed.data.recurrence } : {}),
     };
     getStore().push(created);
     return HttpResponse.json(created, { status: 201 });

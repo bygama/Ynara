@@ -3,8 +3,8 @@
 import { type CSSProperties, useState } from "react";
 import { DragSheet } from "@/components/kit/DragSheet";
 import { MODE_BY_ID } from "@/components/ui/modes";
-import { type DayEvent, isGoogleEvent } from "./day";
-import { capitalize, formatDuration, hhmm, relativeDay } from "./time";
+import { type DayEvent, isGoogleEvent, isSpanning, lastDay, plural } from "./day";
+import { capitalize, dayDiff, formatDuration, hhmm, relativeDay } from "./time";
 
 type Props = {
   event: DayEvent | null;
@@ -13,6 +13,31 @@ type Props = {
   /** Borrar con deshacer (la ventana la maneja quien abre la hoja). */
   onDelete: (event: DayEvent) => void;
 };
+
+/** «De hoy», «Del viernes» (de + el = del). */
+const fromDay = (rel: string) => (rel.startsWith("el ") ? `Del ${rel.slice(3)}` : `De ${rel}`);
+/** «a mañana», «al domingo» (a + el = al). */
+const toDay = (rel: string) => (rel.startsWith("el ") ? `al ${rel.slice(3)}` : `a ${rel}`);
+
+/**
+ * Cuándo es: «Hoy, de 10:00 a 11:30 (1 h 30 min)»; de día completo, «Hoy, todo el día» o
+ * «Del viernes al domingo, todo el día (3 días)»; con hora y de más de un día, de qué
+ * día y hora a cuál.
+ */
+function whenText(event: DayEvent, now: Date): string {
+  const first = relativeDay(event.start, now);
+  if (!isSpanning(event)) {
+    const mins = Math.round((event.end.getTime() - event.start.getTime()) / 60_000);
+    return `${capitalize(first)}, de ${hhmm(event.start)} a ${hhmm(event.end)} (${formatDuration(mins)})`;
+  }
+  const last = lastDay(event);
+  const days = dayDiff(last, event.start) + 1;
+  if (event.allDay) {
+    if (days === 1) return `${capitalize(first)}, todo el día`;
+    return `${fromDay(first)} ${toDay(relativeDay(last, now))}, todo el día (${plural(days, "día", "días")})`;
+  }
+  return `${fromDay(first)} ${hhmm(event.start)} ${toDay(relativeDay(event.end, now))} ${hhmm(event.end)}`;
+}
 
 /**
  * La hoja de un evento, en lectura (plan del 12/12): cuándo, dónde, el modo y si se
@@ -28,12 +53,7 @@ export function EventSheet({ event: open, now, onClose, onDelete }: Props) {
   const readOnly = event ? isGoogleEvent(event.master) : false;
   const rows: [string, string][] = event
     ? [
-        [
-          "Cuándo",
-          `${capitalize(relativeDay(event.start, now))}, de ${hhmm(event.start)} a ${hhmm(event.end)} (${formatDuration(
-            Math.round((event.end.getTime() - event.start.getTime()) / 60_000),
-          )})`,
-        ],
+        ["Cuándo", whenText(event, now)],
         ...(event.location ? ([["Dónde", event.location]] as [string, string][]) : []),
         ["Modo", event.mode ? MODE_BY_ID[event.mode].label : "Sin modo"],
         ...(event.recurring
