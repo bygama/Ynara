@@ -21,6 +21,10 @@ Decisiones de diseño:
     propia fila, sin vector de enumeración ni de DoS. Omisión deliberada.
 
 (5) Mirror sin nada de más: ``DeviceTokenOut`` NO expone ``user_id``.
+
+(6) **Solo mobile** (ADR-042): ``platform=web``, o un token que ya es una suscripción de
+    Web Push, da 422. Las suscripciones web entran con sus claves por
+    ``POST /v1/push/subscriptions``.
 """
 
 from __future__ import annotations
@@ -29,7 +33,11 @@ from fastapi import APIRouter, HTTPException, Response, status
 
 from app.core.deps import CurrentUser, DbSession
 from app.schemas.device import DeviceRegister, DeviceTokenOut, DeviceUnregister
-from app.services.devices import DeviceTokenStore, TooManyDeviceTokensError
+from app.services.devices import (
+    DeviceTokenStore,
+    TooManyDeviceTokensError,
+    WebSubscriptionTokenError,
+)
 
 router = APIRouter()
 
@@ -39,6 +47,9 @@ _NOT_FOUND_DETAIL = "device token no encontrado"
 
 # Detail genérico del 429 del cap de tokens por usuario (regla #4: sin datos del usuario).
 _TOO_MANY_TOKENS_DETAIL = "demasiados device tokens registrados"
+
+# Detail del 422 de una suscripción web: no repite el token (es una credencial).
+_WEB_SUBSCRIPTION_DETAIL = "las suscripciones web se registran en /v1/push/subscriptions"
 
 
 @router.post("/devices", response_model=DeviceTokenOut)
@@ -57,6 +68,7 @@ async def register_device(
       decide atómicamente, sin un read previo (sin TOCTOU).
     - **429** si el usuario ya alcanzó ``MAX_DEVICE_TOKENS_PER_USER`` y registra uno NUEVO
       (un re-registro de uno existente nunca da 429).
+    - **422** con ``platform=web`` o con un token que ya es una suscripción de Web Push.
     - Commitea y devuelve el ``DeviceTokenOut``.
 
     Returns:
@@ -69,6 +81,11 @@ async def register_device(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=_TOO_MANY_TOKENS_DETAIL,
+        ) from None
+    except WebSubscriptionTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=_WEB_SUBSCRIPTION_DETAIL,
         ) from None
     await session.commit()
 
