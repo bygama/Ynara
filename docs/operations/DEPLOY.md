@@ -11,6 +11,8 @@ procedimiento está en [Coolify](#coolify). Las secciones [Web (Vercel)](#web-ve
 Tunnel, que no está en uso.
 
 - **Web** → Coolify en el VPS, `https://yanarapp.mateogs.tech` (Next.js 16).
+- **Admin** → Coolify en el VPS, `https://ynara-admin.mateogs.tech` (Next.js 16, panel
+  interno de ADR-017: solo agregados, nunca contenido de usuario).
 - **Landing** → Coolify en el VPS, `https://ynara.mateogs.tech`, desde otro repositorio (ver [Coolify](#coolify)).
 - **Mobile** → Expo EAS Build (iOS + Android).
 - **Backend** → Coolify en el VPS, sin GPU, detrás de Traefik:
@@ -208,6 +210,39 @@ sus recursos, no se reinicia Coolify y no se publican puertos en el host
 | Dockerfile | `infra/docker/Dockerfile.web` |
 | Dominio | `https://yanarapp.mateogs.tech`, en el puerto 3000 |
 
+**Admin.** Recurso de tipo Dockerfile, igual que la web:
+
+| Campo | Valor |
+|---|---|
+| Repositorio | El mismo, con la base `/` |
+| Dockerfile | `infra/docker/Dockerfile.admin` |
+| Dominio | `https://ynara-admin.mateogs.tech`, en el puerto 3000 |
+| Build variable | `NEXT_PUBLIC_API_URL=https://ynara-api.mateogs.tech` (se inlinea al compilar) |
+
+Para que el panel funcione, en el backend:
+
+- `CORS_ORIGINS` suma el origen del admin, separado por coma:
+  `https://yanarapp.mateogs.tech,https://ynara-admin.mateogs.tech`.
+- `ADMIN_BOOTSTRAP_IDS` lleva el id de la cuenta que entra al panel (o varios, por
+  coma). Ese id sale de la app con la sesión abierta, en la consola del navegador:
+  `JSON.parse(sessionStorage.getItem("ynara.user")).state.userId`.
+- Opcional: `ADMIN_ALLOWED_IPS` con las IP o rangos desde los que se entra; vacía, se
+  entra desde cualquier IP con una cuenta admin.
+
+El login del panel es con mail y contraseña, y con «Entrar con Google» si el build lleva
+`NEXT_PUBLIC_GOOGLE_CLIENT_ID` (abajo). Cualquier rechazo del panel responde el mismo 401,
+sin decir el motivo.
+
+- `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (variable de build, *Build time* prendido y *Standard
+  build arguments*, como `NEXT_PUBLIC_API_URL`): el mismo client id que la web y que
+  `GOOGLE_CLIENT_ID` del backend. Es público. Sin ella no aparece el botón y el login queda
+  con mail y contraseña. Next la inlinea al compilar: cambiarla obliga a redeployar.
+- En Google Cloud, el cliente OAuth tiene que sumar `https://ynara-admin.mateogs.tech` a
+  los *Orígenes autorizados de JavaScript*.
+- «Entrar con Google» usa el mismo `POST /v1/auth/google` que la web: ahí un mail
+  desconocido crea una cuenta común de Ynara. No da acceso al panel (el gate sigue siendo
+  `ADMIN_BOOTSTRAP_IDS` / `is_admin`), pero deja la cuenta creada.
+
 **Landing.** No sale de este repo: es el recurso `ynara-webmaster` del proyecto
 *my-first-project* de Coolify, desde la rama `master` de otro repositorio. Responde en
 `https://ynara.mateogs.tech`. `apps/landing` de este repo no se despliega.
@@ -250,7 +285,8 @@ que el compose nombra con `${VAR}`.
     hasta que el worker con la task esté deployado; recién ahí se pasa a `smtp`.
     Con `off`, pedir el código responde 503.
   - Las de los avisos por Web Push (ADR-042): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
-    (un secreto) y `VAPID_SUBJECT` (`mailto:` con un mail del equipo). Las tres juntas
+    (un secreto) y `VAPID_SUBJECT` (`https://yanarapp.mateogs.tech`, o `mailto:` con un
+    mail del equipo). Las tres juntas
     o ninguna; vacías, la web dice que los avisos no están disponibles. El par se
     genera una sola vez, en la máquina del dueño, desde `apps/backend`:
 
