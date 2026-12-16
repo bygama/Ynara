@@ -184,9 +184,7 @@ test.describe("kit — la franja de las cartas de atrás de la pila", () => {
     expect(state).toMatchObject({ titleCut: true, metaShown: true, metaCut: false });
   });
 
-  test("con la pila abierta vale lo mismo: la meta entera, en la misma fila", async ({
-    page,
-  }) => {
+  test("con la pila abierta vale lo mismo: la meta entera, en la misma fila", async ({ page }) => {
     const closed = await tabState(page, "Reunión con cátedra", "El miércoles 16 a las 16 hs");
     const open = await tabState(page, "Reunión con cátedra", "El miércoles 16 a las 16 hs", true);
     expect(open.stripHeight).toBeGreaterThanOrEqual(closed.stripHeight);
