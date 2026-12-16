@@ -203,12 +203,13 @@ antes de fusionar duplicados (por ejemplo, "borrar cuenta" apareció en cuatro).
       El config no coincide con lo medido en ADR-012 y el contexto puede
       truncarse. Tampoco se versiona la configuración del servidor de modelos.
       **S** [V+] (SCALE-03, AI-23)
-- [ ] **M-41 · Los recordatorios se marcan como enviados sin entregarse.** El
+- [x] **M-41 · Los recordatorios se marcan como enviados sin entregarse.** El
       notifier es un noop y el scheduler pone `SENT` aunque no haya dispositivos.
       No hay push, Web Push ni email. Es la promesa central del producto.
       `apps/backend/app/workflows/reminder_dispatch.py:99-100`. **L** [V+]
       (REL-12, REL-13, UX-11, MOB-06, AI-31, CON-04, CON-05)
       *(Decidido el 2026-11-29: no se suma ningún canal de aviso, ni Web Push, ni push móvil, ni correo. El notifier sigue siendo un noop y `sent` quiere decir que el recordatorio venció, documentado en `ENDPOINTS.md`, `MODELS.md` y `TOOLS.md`. Falta reescribir la promesa.)*
+      *(Revertido el 2026-12-16 por [ADR-042](../architecture/adrs/ADR-042-avisos-por-web-push.md): los avisos van por Web Push, con el payload cifrado de punta a punta. Avisan los recordatorios a su hora, los eventos 10 minutos antes y el resumen de la mañana, cada uno con su preferencia en «Vos». `sent` sigue queriendo decir «vencido y despachado». Push móvil y correo siguen afuera.)*
 
 ### 1.7 Calidad de la memoria y de la IA
 
@@ -471,7 +472,8 @@ Las fases son secuenciales; dentro de cada una, el trabajo se puede repartir.
 - [ ] Correcciones cortas de alto impacto: M-32, M-39, M-40, M-52, M-57, y
       M-13, M-31, M-50 y M-51 (detalle reservado).
 - [ ] Reescribir el copy público contra lo que existe (M-16, M-72), incluida la
-      promesa de avisar a tiempo, que ya no se cumple con avisos (M-41).
+      promesa de avisar a tiempo: con ADR-042 se cumple en la web con los avisos
+      prendidos, no en mobile (M-41).
 
 ### Fase 2 — Que funcione con usuarios reales
 
