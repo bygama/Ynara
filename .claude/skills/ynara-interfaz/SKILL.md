@@ -35,7 +35,7 @@ La referencia viva es la demo, `docs/prototypes/demo/`.
   **Diamante** = presencia de Ynara · **Nodo** = una idea o recuerdo · **Vínculo** = hilo entre dos nodos ·
   **Bifurcación** = la Y. Y sus texturas: red de memoria, trama «Continuidad», campo de nodos, territorio.
 - **Degradados: lista cerrada** (`DESIGN.md` §2.6): `--grad-brand` (superficie de marca, carta de
-  adelante de la pila, chip primario, marcador del riel, ícono de acción, la voz), `--grad-isotipo`
+  adelante de la pila, chip primario, marcador del riel, ícono de acción, la esfera de la voz), `--grad-isotipo`
   (insignia y logo), `--grad-noche` (Memoria), el halo del diamante, el velo y el fondo vivo.
   Nunca texto, bordes ni el botón principal común en degradado.
 - **Voz:** rioplatense, voseo, frases cortas, sin tics de chatbot, sin emojis, sin meta-relato.
@@ -56,6 +56,7 @@ Antes de dar por terminada una pantalla, contar. Si se pasa, sacar, no achicar.
 | Bloques por pantalla sin scroll | 5 como mucho (título cuenta) |
 | Niveles de revelado | 2: lo frecuente a la vista, el resto en una hoja |
 | Fila de lista | marca + título + un dato. Lo demás va en la hoja |
+| Bloque de grilla | nodo + título + hora |
 | Filetes | solo entre filas de una misma lista; los bloques se separan con aire |
 | Espacios | 4 · 8 · 16 · 24 · 40 · 64, nada intermedio |
 | Radios | 12 (inputs, filas) · 20 (abanico, modal) · 24 (marca, pila) · 28 (paneles) · 36 (marco) · pill |
@@ -84,7 +85,7 @@ permanente (va en el vacío o en el primer uso), un mismo dato dos veces en pant
   ni ancho, alto o posición. El color puede cambiar con una transición de 150 ms.
 - **Lo que responde a la persona va con transición** (interrumpible). Keyframes solo para entradas
   únicas (`--rise`, `--fade-in`) y los estados del diamante.
-- **Loops: solo el diamante** (respira, piensa, habla). Nada más late ni gira sin fin.
+- **Loops: solo el diamante** (respira, piensa, habla) y la marea de la esfera de la voz (gira lenta al pensar, con la voz al hablar). Nada más late ni gira sin fin.
 - **No se anima:** lo que se dispara con teclado, la paleta de comandos, agregar o tachar en una lista más allá del propio tilde, lo que se usa decenas de veces por día. El cambio de tema es un fundido de pantalla y nada más.
 - **Una sola cosa se mueve por estado.**
 - **Cambiar de pantalla:** el marco, el riel, la barra y el campo no se reconstruyen ni se funden; solo entra el contenido (fundido escalonado de 35 ms, 6 elementos como mucho).
@@ -102,10 +103,12 @@ hilo del día, es el botón de voz, piensa cuando piensa. Tiene estados (`idle`,
 `listening`, `thinking`, `speaking`) y cada uno mueve una sola propiedad.
 
 La **identidad entera se usa en pocos lugares**, uno por pantalla (el cromo del marco no
-cuenta): «Lo próximo» en superficie de marca, la voz como póster tipográfico,
+cuenta): «Lo próximo» en superficie de marca, la voz como una esfera en el tinte del modo (marea adentro, diamante blanco) sobre fondo liso,
 Memoria sobre Noche profunda, la cabecera de Vos, la bienvenida como póster del
-territorio. Texturas tenues y quietas: territorio detrás del saludo de Hoy, trama
-detrás del hilo de la Agenda, red en Memoria.
+territorio. Texturas quietas: en el marco son de la pantalla entera, no de un rincón.
+La trama (Agenda) es el telón del panel, tenue, y aguanta texto encima; Memoria no
+lleva telón en el marco (la red real ya es el momento de marca). El territorio (Hoy, inicio del chat) va al pie, en el aire libre debajo del
+contenido, y **nunca debajo del texto** (`DESIGN.md` §9.4).
 
 **Superficie de marca**: `--grad-brand` en el tinte, letras blancas (`--on-brand`),
 secundario en `--on-brand-soft`. Las ondas se desvanecen hacia el lado del texto y **no pasan
@@ -116,12 +119,15 @@ En Memoria, ni el azul de texto ni el secundario se apoyan en el pico de la esqu
 (tinte ≤ 35 % en Marfil y ≤ 55 % en Noche si algo de texto cae ahí, sin capa blanca encima).
 En el abanico escalonado el subtítulo va en `--ink`, no en `--ink-soft`.
 
-El **hilo**: toda secuencia en el tiempo (el día, la agenda) se dibuja como un
-vínculo vertical con nodos. Es la gramática de la marca aplicada a los datos.
+El **hilo**: toda secuencia en el tiempo (el día de Hoy, la vista Día de la
+Agenda, la semana en el celular) se dibuja como un vínculo vertical con nodos. Es
+la gramática de la marca aplicada a los datos. Las grillas de Semana y Mes de la
+Agenda conservan el nodo del modo en cada evento y el diamante en el ahora; el
+bloque va en el tinte mezclado con la superficie, con texto en tinta.
 
 ## 5. Antes de entregar
 
-1. Contar contra la tabla de densidad en 375, 1024, 1440 y 1920 px.
+1. Contar contra la tabla de densidad en 375, 1024, 1440, 1920 y 2560 px.
 2. Sacar una cosa más («mirarse al espejo y quitarse un accesorio»).
 3. Recorrer con teclado. Probar Marfil y Noche, y movimiento reducido.
 4. Medir el contraste de lo nuevo (texto sobre tinte, sobre mezclas, sobre Noche profunda) con los hex reales, no a ojo.
@@ -168,7 +174,7 @@ Aprendido de ChatGPT, Claude, Granola, Family, Gemini y los componentes de IA de
 - **Autoría visible.** Lo que la persona dijo va en tinta plena y nodo lleno; lo que Ynara infirió, en tinta suave y nodo hueco, hasta que la persona lo confirma.
 - **El día es finito.** Hoy muestra como mucho cinco pendientes y cierra con una línea. No es un feed.
 - **Razonamiento y herramientas:** plegados por defecto; el diamante piensa con el paso en curso; una tarjeta por acción, con su estado y deshacer.
-- **La voz tiene cinco estados** y cada uno mueve una sola propiedad: en espera, escuchando, pensando, hablando e interrumpida.
+- **La voz tiene cinco estados** y en cada uno manda una pieza: en espera (quieta), escuchando (el aura con el volumen real de la persona), pensando (gira la marea), hablando (la esfera late con el volumen real de la respuesta) e interrumpida (el diamante se pliega). Apagada: desaturada, y el texto dice qué pasa.
 - **Guardar algo es un momento raro:** la primera vez de la sesión, el dato viaja como diamante hasta Memoria. Después, silencio.
 - El chat se queda pegado abajo; el botón para bajar aparece solo si la persona subió.
 
@@ -182,7 +188,9 @@ el botón «Recordar» que se transforma en «Recordado» · recorrer el tiempo 
 
 Ynara es una aplicación integral: escritorio y móvil se ven bien los dos, con diferencias claras.
 Tres cortes: **900 px** (móvil ↔ marco), **1006 px** (`.duo` en dos columnas), **1320 px**
-(columna derecha con pila y abanico). Detalle y medidas en `DESIGN.md` §7.
+(columna derecha con pila y abanico). Desde **1600 px** no cambia la estructura pero crece
+todo (base de 17 px, columnas, rincón y campo), para que el panel no quede vacío. Detalle y
+medidas en `DESIGN.md` §7.
 
 | | Móvil (< 900 px) | Escritorio: el marco (≥ 900 px) |
 |---|---|---|

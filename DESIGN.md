@@ -69,8 +69,9 @@ actuar.
 ## 2. Color
 
 Identidad cromática: familia **azul → violeta** sobre dos temas, **Marfil**
-(claro) y **Noche** (oscuro). Nunca blanco puro de lienzo, nunca negro puro. No
-existen en la marca: ámbar, verde, jade.
+(claro) y **Noche** (oscuro). Nunca blanco puro de lienzo, nunca negro puro
+(única excepción: el fondo liso de la voz en Marfil, `--surface`, para que la
+esfera sea lo único con color, §8). No existen en la marca: ámbar, verde, jade.
 
 ### 2.1 Tema dual
 
@@ -160,7 +161,9 @@ el color del modo activo (diamante, nodos y tinte son el mismo modo).
 
 Sí: superficie de marca (§9.3), carta de adelante de la pila, chip primario o
 presionado del rincón, marcador activo del riel, día elegido en la tira de la
-Agenda, botón de enviar del chat, ícono de las tarjetas de acción, burbuja
+Agenda, hoy en las grillas de Semana y Mes, los bloques de evento de esas
+grillas (el `--tint-<modo>` mezclado con `--surface`: 14 % en Marfil, 42 % en
+Noche; lo que ya pasó, 6 % / 16 %; texto en `--ink`, AA medido ≥ 4,99:1), botón de enviar del chat, ícono de las tarjetas de acción, burbuja
 propia del chat (tinte al 12 % sobre suave), la segunda carta de la pila (10 %;
 la tercera queda en suave), las cartas de atrás del abanico (del 9 % en el
 escalón al 60 % en el abanico clásico, donde no llevan texto), la trama de la
@@ -178,7 +181,7 @@ abre **a una lista cerrada**; todo lo que no está en la lista sigue plano:
 
 | Token | Valor | Dónde |
 |---|---|---|
-| `--grad-brand` | `linear-gradient(135deg, var(--tint) 0%, color-mix(in srgb, var(--tint) 62%, var(--c-profundo)) 100%)` | Superficie de marca, carta de adelante de la pila, chip primario/presionado, marcador del riel, ícono de acción del chat, filete de 3 px de la paleta, la voz |
+| `--grad-brand` | `linear-gradient(135deg, var(--tint) 0%, color-mix(in srgb, var(--tint) 62%, var(--c-profundo)) 100%)` | Superficie de marca, carta de adelante de la pila, chip primario/presionado, marcador del riel, ícono de acción del chat, filete de 3 px de la paleta, la esfera de la voz (solo la esfera: el fondo de la voz es liso) |
 | `--grad-isotipo` | `linear-gradient(140deg, var(--c-azul) 15%, var(--c-violeta) 100%)` | La insignia del isotipo en el riel y el logo |
 | `--grad-noche` | `radial-gradient(120% 90% at 85% 10%, rgb(92 111 179 / .32), transparent 60%), radial-gradient(90% 80% at 10% 100%, rgb(129 101 163 / .26), transparent 60%), #1D2335` | El panel de Memoria en escritorio, la banda de la red en móvil, la bienvenida en Noche |
 | (halo) | `radial-gradient(closest-side, color-mix(in srgb, var(--mode-vis) 30%, transparent), transparent)` | El halo del diamante |
@@ -275,7 +278,7 @@ la que vale para la app):
 
 | Caso | Demo | Medido | Regla v6 |
 |---|---|---|---|
-| Campo sobre la superficie de marca (voz): capa blanca `.14`, placeholder blanco .85 | texto 4,38 (vida) – 5,71; placeholder 3,65 – 4,67 | ✗ el texto en vida y bienestar; el placeholder en 4 de los 5 modos (solo estudio pasa) | Capa blanca **≤ .10** y placeholder en `--on-brand` pleno: peor caso 4,75 para los dos |
+| Campo sobre la superficie de marca (histórico: la voz ya no es superficie de marca): capa blanca `.14`, placeholder blanco .85 | texto 4,38 (vida) – 5,71; placeholder 3,65 – 4,67 | ✗ el texto en vida y bienestar; el placeholder en 4 de los 5 modos (solo estudio pasa) | Capa blanca **≤ .10** y placeholder en `--on-brand` pleno: peor caso 4,75 para los dos |
 | Subtítulo del abanico escalonado en `--ink-soft` sobre el tinte al 18 % y 27 % (Marfil) | 4,30–4,42 y 3,99–4,14 | ✗ | En el escalón el subtítulo va en `--ink` (≥ 7,97) |
 | Ondas `.waves-luz` debajo de texto (blanco .6 × opacidad .55 × alfa del SVG). Calculado con el alfa de los stops del SVG, sin solapes ni medición en píxel | cintas (alfa ≤ .37, capa ≈ .12): blanco 4,56–5,97, blanco .85 3,80–4,84; destellos (alfa ≤ .95, capa ≈ .31): blanco 3,08–3,72 | ✗ con texto secundario sobre cintas y con cualquier texto sobre destellos | **Ninguna onda pasa por debajo del texto**: las ondas van del lado opuesto al texto, con la máscara que las desvanece hacia él. Para blanco pleno la capa no pasa de .12 (vida); para `--on-brand-soft`, de .03 |
 | Esquina encendida de Memoria con texto encima (tabla de arriba) | tinte 50–70 %, tarjeta con capa blanca .05 | ✗ el azul de texto en casi todos los casos; el secundario con la tarjeta en Marfil | Ni el azul de texto ni el secundario se apoyan en el pico de la esquina; si algo de texto cae ahí, el tinte no pasa del **35 % en Marfil** (azul de texto 4,54 sobre la niebla) ni del **55 % en Noche** (5,13), y sin capa blanca encima. Se confirma midiendo en píxel en la pantalla real |
@@ -342,7 +345,7 @@ Reglas duras:
 |---|---|
 | `--s1`…`--s6` | `4 · 8 · 16 · 24 · 40 · 64 px` |
 | `--col` | **560 px** — la columna de contenido en móvil y en el marco angosto, 45–70 caracteres por línea |
-| `--col-chat` | **768 px** — la columna de lectura del chat en el marco (§7.5) |
+| `--col-chat` | **768 px** (880 px desde 1600 px) — la columna de lectura del chat en el marco (§7.5) |
 | `--measure-prose` | **62ch** — el ancho máximo de la prosa de una respuesta del chat, dentro de `--col-chat` |
 | `--top-h` | `56px` — la cabecera (móvil) |
 | `--bar-h` | `64px` — la barra inferior (móvil) |
@@ -443,6 +446,7 @@ Antes de dar por terminada una pantalla, contar. Si se pasa, sacar, no achicar.
 | Bloques por pantalla sin scroll | 5 como mucho (el título cuenta) |
 | Niveles de revelado | 2: lo frecuente a la vista, el resto en una hoja |
 | Fila de lista | marca + título + un dato. Lo demás va en la hoja |
+| Bloque de grilla (Agenda) | nodo + título + hora; si no entra, el título solo. Lo demás va en la hoja |
 | Cartas en la pila / en el abanico | 3 / 4 |
 | Zona de toque | 44 px en móvil y en puntero grueso, 24 px mínimo en escritorio, sin huecos muertos |
 
@@ -503,7 +507,9 @@ adelante entran juntos. `--rise-y` = 8 px: el único «aparece desde abajo»
 
 ### 6.2 Reglas
 
-- **Una sola cosa se mueve por estado.**
+- **Una sola cosa se mueve por estado.** En la voz manda una pieza por estado
+  (el aura al escuchar, la marea al pensar, la esfera al hablar) y lo demás
+  apenas acompaña (escala ≤ 1.04).
 - **Solo `transform`, `opacity`, `scale`, `rotate`, `translate`**, más el
   fundido de `--tint`. Nunca `transition: all`, ni ancho, alto o posición. El
   color puede transicionar en 150 ms. `filter` y `backdrop-filter`, estáticos.
@@ -533,7 +539,9 @@ adelante entran juntos. `--rise-y` = 8 px: el único «aparece desde abajo»
   decenas de veces por día. El cambio de tema es un fundido de pantalla y nada
   más.
 - **Loops**: solo el diamante (respira en reposo, gira pensando, late
-  hablando). Ningún otro elemento late, parpadea ni gira sin fin.
+  hablando) y, en la voz, la marea de la esfera (gira lenta, unos 14°/s, mientras piensa, con el diamante quieto adentro, y con el volumen de la respuesta mientras habla). Ningún
+  otro elemento late, parpadea ni gira sin fin. Con menos movimiento, la marea
+  queda quieta.
 - **Nada de saltos de layout**: reservar el alto de lo que va a aparecer.
 - Hover solo dentro de `@media (hover: hover) and (pointer: fine)`.
 - **Menos movimiento** (`prefers-reduced-motion` y el ajuste de Vos): todo
@@ -559,8 +567,15 @@ diferencias claras.
 | **1006 px** | La `.duo` pasa a dos columnas |
 | **1320 px** | Aparece la columna derecha (`html.has-side`): búsqueda, pila y abanico |
 
-Más un ajuste de medida (no de estructura): entre 900 y 1005 px el rincón mide
-240 px.
+Más dos ajustes de medida (no de estructura):
+
+- Entre 900 y 1005 px el rincón mide 240 px.
+- **Escritorio amplio, desde 1600 px**: la estructura es la misma y todo crece
+  para que el panel no quede vacío. La base tipográfica pasa de 16 a 17 px (18
+  desde 2200 px; los tamaños de texto de accesibilidad suben a la par), el
+  título llega a 3,25 rem (55 px) y crecen la `.duo`, la columna del chat, la columna
+  derecha, el rincón y el campo (§7.4). El marco no pasa de 2560 px de ancho:
+  más allá queda centrado.
 
 ### 7.2 Móvil (< 900 px)
 
@@ -614,7 +629,9 @@ panel, no el documento.**
   debajo de él.
 - **Columna derecha** (`--side-w` 300 px, desde 1320 px): una píldora de
   búsqueda (52 px, abre la paleta, ⌘K), la **pila** pegada debajo y el
-  **abanico** ocupando el alto que sobra, con el mismo canal entre los tres.
+  **abanico** ocupando el alto que sobra, con el mismo canal entre los tres (si la
+  pantalla no tiene nada que poner ahí, como Hoy sin nada para después, el
+  abanico no está y la columna termina en la pila).
   **Por debajo de 1320 px la pila y el abanico no existen**: nada importante
   vive solo ahí.
 
@@ -625,13 +642,17 @@ panel, no el documento.**
 | — (margen del dispositivo) | 16 px |
 | `--gap` (canal) | 14 px |
 | `--rail-w` | 72 px |
-| `--side-w` | 300 px |
+| `--side-w` | 300 px · 1600+ `clamp(300px, 19vw, 400px)` |
 | `--frame-r` / `--panel-r` | 36 / 28 px |
 | `--frame-out` (afuera) | Marfil `#E4DFD5` · Noche `#141925` |
 | `--canal` | Marfil `#EBE7DF` · Noche `#191F2E` |
 | `--panel` / `--panel-2` | `--bg` / `--surface` |
-| `--corner-w` | 300 px · 1320+ `clamp(250px, 21vw, 300px)` · 900–1319 280 px · 900–1005 240 px |
+| `--corner-w` | 300 px · 1320+ `clamp(250px, 21vw, 380px)` · 900–1319 280 px · 900–1005 240 px |
 | `--corner-h` | el alto real del rincón (lo mide el código), mínimo 112 px |
+| `--col-duo` | 1120 px · 1600+ `clamp(1120px, 74vw, 1520px)` |
+| `--col-chat` | 768 px · 1600+ 880 px |
+| `--dock-w` (el campo global) | 460 px · 1600+ `clamp(460px, 30vw, 600px)` |
+| — (ancho máximo del marco) | 2560 px, centrado |
 
 ### 7.5 La grilla de dos columnas (`.duo`)
 
@@ -640,10 +661,13 @@ Para que el panel use el ancho: `.duo` con `.duo-main` y `.duo-side` (y
 
 - Menos de 1006 px: una columna igual a `--col`.
 - Desde 1006 px: `minmax(0, 1.5fr) minmax(0, 1fr)`, `column-gap` `--s6`, ancho
-  `min(1120px, 100%)`.
+  `min(var(--col-duo), 100%)` (1120 px; en escritorio amplio crece, §7.4).
 - La secundaria va **arriba a la derecha** y el rincón **abajo a la derecha**:
   tenela corta o con su propio alto máximo.
 - El chat no usa `.duo`: usa una sola columna de lectura ancha (`--col-chat`).
+- Las grillas de Semana y Mes de la Agenda van en `.duo-full` y sin rincón; la
+  Semana scrollea en su propia caja, que llega hasta el velo del campo global
+  (un solo scroll).
 
 ### 7.6 Reglas de estructura
 
@@ -673,8 +697,7 @@ Para que el panel use el ancho: `.duo` con `.duo-main` y `.duo-side` (y
 
 Hasta 3 cartas superpuestas como una billetera. Carta de 168 px, radio 24, cada
 una de atrás corrida 44 px hacia arriba y 4,5 % más chica. La de adelante va en
-`--grad-brand` con letras blancas y su título en `--fs-sub`; las de atrás
-muestran en su franja una línea con título y dato (la segunda sobre tinte al
+`--grad-brand` con letras blancas y su título en `--fs-sub`; las de atrás muestran en su franja una línea con título y dato: el dato va entero a la derecha y el título se corta con «…» (si el dato de adelante es largo, la franja lleva uno corto, `tabMeta`) (la segunda sobre tinte al
 10 %, la tercera sobre suave). Al pasar
 el puntero o con foco, la pila se abre a 62 px con smooth. Tocar una de atrás la
 trae adelante (sube de capa a mitad del viaje); tocar la de adelante abre lo
@@ -686,8 +709,8 @@ Hasta 4 cartas y un botón circular de 40 px. Se acomoda al alto que tiene:
 
 | Alto del hueco | Forma |
 |---|---|
-| ≥ 380 px | Escalón: cartas de 150 px que suben de a 58 px con -2° cada una, todas con su título |
-| 300–379 px | Abanico: cartas de hasta 210 × 200 px que rotan -12° cada una (-17° al pasar el puntero); solo la de adelante muestra texto |
+| ≥ 26,75 rem (428 px con la letra base) | Escalón: cartas de 120 px que suben de a un renglón de título más uno de dato (`--fan-step`, 67 px con la letra base), con -2° cada una; en las de atrás, el título en un renglón |
+| 300 px – 26,75 rem | Abanico: cartas de hasta 210 × 200 px que rotan -12° cada una (-17° al pasar el puntero); solo la de adelante muestra texto |
 | < 300 px | Lista: la de adelante primero, título y dato en una línea cada uno |
 
 Las de atrás llevan el tinte del modo, no un gris. En el escalón, el subtítulo
@@ -706,7 +729,7 @@ de cada carta va en `--ink`, no en `--ink-soft` (§2.8).
 #### 7.7.4 Rincón (`CornerChips`)
 
 Un título (Space Grotesk, `--fs-body`) y chips de 34 px (44 en táctil) que
-llenan hasta 3 filas; el paginado (rayitas de 28 × 24 px) aparece solo si no
+llenan hasta 3 filas (la fila se cuenta en rem: `max(34px, 2.125rem)`; el chip con porqué muestra 2 renglones de rótulo y 2 de porqué como mucho); el paginado (rayitas de 28 × 24 px) aparece solo si no
 entran. El chip primario o presionado va en `--grad-brand`. Sin rincón, el panel
 queda entero.
 
@@ -734,14 +757,36 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
 
 - **Hoy — el día es finito.** Saludo, «Lo próximo», el hilo del día con eventos
   y recordatorios, como mucho **cinco** pendientes, y cierra con una línea. No
-  es un feed. Con `.duo`, hilo y pendientes lado a lado. Rincón: sugerencias
-  para Ynara (con su «por qué»). Pila: lo próximo y los dos eventos siguientes.
+  es un feed. Con `.duo`, hilo y pendientes lado a lado. La sugerencia de Ynara, con su «por qué», va en el «Ahora» del hilo. Rincón: atajos para pedirle a Ynara («¿Qué tengo hoy?», Hablar, «Recordame algo»); no repite lo que ya está en pantalla. Pila: lo próximo y los dos eventos siguientes; desde las 20 hs, «Cómo te fue hoy» va adelante y el panel no lo repite desde 1320 px (sin pila, es un enlace al cierre).
   Abanico: pendientes.
-- **Agenda — la tira de días y el hilo.** Toda secuencia en el tiempo se dibuja
-  como un vínculo vertical con nodos (el hilo). Tira de días y semanas, alta en
-  lenguaje natural («Dentista mañana 19 hs») con vista previa antes de crear.
-  No hay vistas de Semana ni Mes en grilla, ni Lista. Rincón: alta rápida y
-  atajos. Pila: los próximos días con eventos. Abanico: recordatorios.
+- **Agenda — el mismo calendario en tres escalas.** Un segmentado en la
+  cabecera elige **Día · Semana · Mes** (`?vista=semana|mes`; sin parámetro,
+  Día, que es la de entrada); las flechas mueven una semana (Día y Semana) o un
+  mes (Mes), «Hoy» vuelve a hoy y el día elegido se conserva al cambiar de
+  vista. **Día**: la tira de días y el hilo del día elegido (toda secuencia en
+  el tiempo es un vínculo vertical con nodos), con el resumen «Tu día» al
+  costado. **Semana** (desde el marco): grilla de lunes a domingo con el eje de
+  horas, una fila «Todo el día» arriba y el diamante en la hora actual; cada
+  evento es un bloque en el tinte de su modo mezclado con la superficie (texto
+  en tinta, sin borde lateral ni gradiente), los que se pisan se reparten el
+  ancho y tocar un hueco propone un evento a esa hora. El bloque es un solo texto, la hora y después el título, recortado a lo que entra; si los que se pisan dejan el carril por debajo de 4 rem, el bloque muestra solo la hora (el título queda en su nombre accesible y en la hoja); la grilla
+  scrollea en su caja con un velo arriba y al pie cuando hay más. En el celular, la semana
+  es una lista por día con la gramática del hilo; en la semana de hoy, la lista
+  arranca en hoy (los días que pasaron se abren desde su cabecera). **Mes**: las semanas que tocan el
+  mes (cuatro a seis), lunes primero, con filetes finos; el título de Semana va con los meses cortos cuando la semana cruza de mes o lleva el año («28 dic al 3 ene 2027»; el lector de pantalla lo oye entero), y la tira queda a la misma altura en las tres vistas (en el celular, en Día, «Hoy» va en el renglón de la fecha para no quitarle ancho al título); en la pila, un evento de varios días es una sola carta; las filas se reparten
+  el alto hasta el velo del campo global y cada día muestra los renglones «nodo
+  + título» que entran (lo de días enteros primero) y «+N más» (o «N eventos»
+  si no entra ninguno); al abrir, la semana de hoy queda a la vista; en el
+  celular, puntos.
+  Tocar un día lo abre en Día. Lo de días enteros (día completo o 24 h o más)
+  va en la fila de arriba (Semana), primero (Mes) y al tope del hilo como «Todo
+  el día» (Día). Semana y Mes ocupan las dos columnas (`.duo-full`) y no llevan
+  rincón; el alta en lenguaje natural («Dentista mañana 19 hs», con vista
+  previa antes de crear) está en Día; Semana y Mes no llevan campo propio
+  (tocar un hueco de la semana propone un evento; para escribir está el campo
+  global). No hay Lista ni arrastrar
+  para mover (cambiar un evento se le pide a Ynara). Rincón (solo en Día): alta
+  rápida y atajos. Pila: los próximos días con eventos. Abanico: recordatorios.
 - **Chat — editorial, no mensajería.** La respuesta sin burbuja, a medida de
   lectura; lo de la persona en una burbuja con el tinte. Columna `--col-chat`,
   velo bajo el compositor. Streaming interrumpible. El chat se queda pegado
@@ -749,15 +794,34 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   `aria-live="polite"` sobre el mensaje en curso. Pila: charlas recientes (la
   activa adelante). Abanico: recuerdos usados en la charla. Rincón: casos de
   uso por modo.
-- **Voz — el póster tipográfico.** Pantalla completa en superficie de marca: el
-  diamante blanco dentro de un cuadrado redondeado con contorno blanco, ondas y
-  destellos que se encienden con la voz. El diamante **crece desde la muesca**
-  (escritorio) o la barra (móvil) y conserva el color de su origen hasta llegar.
-  Controles: el diamante, una salida y el teclado como secundario.
+- **Voz — la esfera.** Pantalla completa sobre fondo liso (`--surface` en Marfil;
+  en Noche, el lienzo `--bg`), sin textura. Al centro, una esfera en el tinte del
+  modo (`--grad-brand`, con volumen de sombras internas y una sombra de color
+  debajo), con la marea adentro (las ondas del territorio, recortadas por el
+  círculo) y el diamante blanco al centro; afuera, el aura (un anillo fino en el
+  tinte). Se mueve con el volumen **real**: el del micrófono al escuchar y el del
+  audio de la respuesta al hablar. El diamante **viaja desde la muesca**
+  (escritorio) o la barra (móvil) con el color de su origen; la esfera aparece
+  detrás al llegar y recién ahí el diamante se aclara. Al salir, la esfera se va
+  primero. Debajo, el estado, lo que dijiste y la respuesta (`--fs-sub`).
+  Controles: la esfera, una salida y el teclado como secundario.
 - **Memoria — la red al frente.** Sobre Noche profunda. Cada nodo es un recuerdo
-  real; el elegido se vuelve diamante. Con `.duo`, la red ancha con la lista
-  debajo y la tarjeta del recuerdo al costado. Rincón: filtros (Todo, Hechos,
-  Momentos, Costumbres). Pila: recuerdos recientes. Abanico: temas.
+  real; el elegido se vuelve diamante. Con `.duo`, el titular, la red ancha y la lista a la izquierda; la tarjeta del recuerdo arriba a la derecha, quieta y nunca más alta que el aire sobre el rincón (los vinculados se recorren adentro). Rincón: filtros (Todo, Hechos,
+  Momentos, Costumbres). Pila: recuerdos recientes, salvo lo que ya está en la tarjeta (el elegido y sus vinculados); tocar una carta abre su hoja sin cambiar el elegido. En la franja de atrás, solo el cuándo. Abanico: temas.
+  La red es un lienzo que se recorre, como un grafo: arrastrar el fondo lo
+  mueve, Ctrl/⌘ + rueda o el pellizco acercan hacia el cursor (la rueda sola es
+  de la página; en el celular un dedo scrollea y, con zoom, mueve el lienzo) y una barra abajo a la izquierda lleva el buscador y tres controles que acercan, alejan y encuadran (doble click
+  en el fondo, o `0`, también encuadra). Los puntos y los rótulos no crecen con
+  el zoom: crece el espacio entre ellos. Pasar el cursor por un punto (o
+  enfocarlo) deja pleno su vecindario, enciende sus vínculos, baja el resto a .3
+  y muestra su rótulo (las primeras palabras del recuerdo); desde zoom 1,6 se
+  leen todos, y el que pisaría a otro, a un punto encendido o a la barra, o no entra entero en la ventana, no se dibuja (con la vista movida, el borde se desvanece en `--s3`). El de lo que se mira va siempre: si a los costados no entra, prueba arriba y abajo (centrado o corrido, adentro de la ventana) y, sin lugar libre, va donde menos tapa. Lo que se mira y lo buscado evitan también los puntos bajados si hay otro lugar. Los nombres de isla tampoco pisan puntos ni se pegan entre sí; contra el borde de la ventana se corren hacia adentro, y si igual no entran, no se dibujan. Solo puede quedar sin nombre, por debajo de 900 px, una isla de dos puntos o menos; una de tres o más lleva siempre su nombre. Un punto se arrastra (4 px
+  separan arrastre de click) y queda donde lo dejaste durante la visita;
+  encuadrar lo devuelve. El tamaño del punto crece con sus vínculos. Un solo buscador, en la barra de la red: baja lo que no coincide sin reordenar y filtra la lista; Enter elige y centra el primero. La red
+  se teje la primera vez de la sesión; tocar un punto lo lleva como diamante a
+  su hoja (View Transitions). Teclado: una parada de Tab, flechas, Inicio/Fin,
+  Enter, `+`/`-`/`0`, Escape suelta el vecindario. Los vínculos son derivados
+  (tema y misma charla), no enlaces entre notas.
 - **Vos — cuenta y preferencias.** Cabecera de marca; grupos de cuenta,
   apariencia (tema Marfil / Noche / sistema, tamaño de texto, movimiento), voz,
   memoria (pausar), tus datos (exportar, borrar) e instalar. Con `.duo`, en dos
@@ -777,10 +841,10 @@ momento:
 
 | Pantalla | Momento |
 |---|---|
-| Hoy | «Lo próximo» como superficie de marca (con la cuenta regresiva en `--fs-title`); con la columna derecha, es la carta de adelante de la pila y no se repite en el panel. Territorio y campo de nodos detrás del saludo, muy tenues |
-| Agenda | El día elegido en el tinte; la trama detrás del hilo |
-| Chat | El inicio sobre el territorio; el tinte en la burbuja propia y en enviar |
-| Voz | Pantalla completa en superficie de marca |
+| Hoy | «Lo próximo» como superficie de marca (con la cuenta regresiva en `--fs-title`); con la columna derecha, es la carta de adelante de la pila y no se repite en el panel. En el marco, el territorio al pie del panel, en el aire que deja libre el día |
+| Agenda | El día elegido (Día) o el de hoy (Semana y Mes) en el tinte; la trama detrás (en el marco, a todo el panel) |
+| Chat | El inicio con el territorio al pie; el tinte en la burbuja propia y en enviar |
+| Voz | La esfera en el tinte del modo, con la marea adentro y el diamante blanco, sobre fondo liso |
 | Memoria | La red sobre Noche profunda (§9.5) |
 | Vos | La cabecera como superficie de marca, con la insignia del póster (el isotipo dentro de un cuadrado redondeado de contorno blanco) |
 | Bienvenida | El póster del territorio |
@@ -817,6 +881,12 @@ halo, dos anillos y el núcleo (34 % de la caja, radio 22 %, rotado 45°, en
 
 Más el estado **interrumpido** de la voz (§12).
 
+En la voz, el diamante va blanco al centro de la esfera y queda en su estado
+con el nivel fijo en 0, sin anillos que crecen ni núcleo que late. El volumen
+real (el del micrófono de la toma, con un analizador sobre el mismo stream, y el
+de la envolvente del audio de la respuesta) lo llevan el aura al escuchar y la
+esfera al hablar.
+
 ### 9.2 El fondo vivo
 
 Segundo plano, casi invisible: la **red de memoria** (nodos y vínculos) como
@@ -848,13 +918,27 @@ El póster tipográfico de la guía hecho componente (`BrandSurface`): fondo
 
 | Textura | Archivo | Cómo se pinta | Dónde |
 |---|---|---|---|
-| **Territorio** (ondas con nodos y destellos) | `territorio-claro.svg`, `territorio-noche.svg` | Capa absoluta; la versión sigue al tema. Sobre la superficie de marca, como máscara de blanco .6 a opacidad .55 (`.waves-luz`). Fuera de ella, desvanecida en sus cuatro bordes con máscara (nunca un corte recto) | Bienvenida, encabezado de Hoy (a .75, en una esquina, detrás del saludo), inicio del chat, superficies de marca, afuera del marco en escritorio (.45 Marfil, .5 Noche) |
-| **Trama «Continuidad»** (flujo paralelo) | `trama.svg` | Máscara sobre `currentColor`, opacidad .22 por defecto | El día de la Agenda: en `--tint` a .07 (Marfil) o lavanda a .12 (Noche), detrás del hilo |
-| **Campo de nodos** | `campo-nodos.svg` | Máscara sobre `currentColor`, opacidad .35 por defecto | Hoy, detrás del encabezado, a .12 |
-| **Red de memoria** (nodos y vínculos con diamantes violeta) | `red.svg`, `red-noche.svg` | Fondo en mosaico de 320 px (dispersa 410 px, densa 186 px), opacidad .5; la versión de Noche en Noche | Memoria (a .1–.16, desvanecida hacia el centro para no competir con la red real) |
+| **Territorio** (ondas con nodos y destellos) | `territorio-claro.svg`, `territorio-noche.svg` | Capa absoluta; la versión sigue al tema. Sobre la superficie de marca, como máscara de blanco .6 a opacidad .55 (`.waves-luz`). Fuera de ella, desvanecida en sus cuatro bordes con máscara (nunca un corte recto). **Al pie** (`<Waves floor />`, solo en el marco): va en el flujo, después del contenido, sangra hasta los bordes del panel y se desvanece hacia arriba | Bienvenida, superficies de marca, afuera del marco en escritorio (.45 Marfil, .5 Noche). Al pie, a .85 en Marfil y a 1 en Noche: Hoy y el inicio del chat |
+| **Trama «Continuidad»** (flujo paralelo) | `trama.svg` | Máscara sobre `currentColor`, opacidad .22 por defecto | El día de la Agenda: en `--tint` a .07 (Marfil) o lavanda a .12 (Noche), detrás del hilo. En el marco es el telón del panel: a todo el ancho, al pie, a .10 (Marfil) o .14 (Noche) |
+| **Campo de nodos** | `campo-nodos.svg` | Máscara sobre `currentColor`, opacidad .35 por defecto | Sin pantalla que lo use hoy (el territorio ya trae sus nodos); queda en el kit |
+| **Red de memoria** (nodos y vínculos con diamantes violeta) | `red.svg`, `red-noche.svg` | Fondo en mosaico de 320 px (dispersa 410 px, densa 186 px), opacidad .5; la versión de Noche en Noche | Memoria en el celular (a .1–.16, desvanecida hacia el centro). En el marco no va: la red real sobre Noche profunda ya es el momento de marca |
 
 Las texturas son capas `aria-hidden`, sin eventos y quietas. Una sola textura
 por bloque.
+
+**En el marco la textura es de la pantalla entera, no de un rincón.** Hay dos
+formas, según cuánto pese la textura:
+
+- **Telón del panel** (`.y-panel::before`): fijo detrás del contenido, no
+  scrollea. Solo para texturas que aguantan texto encima: la trama (líneas
+  finas a .10–.14). Memoria no lleva telón.
+- **Territorio al pie**: el territorio (a .85 en Marfil, a 1 en Noche) no aguanta texto encima (la tinta
+  suave y el azul de texto bajan a 3:1 sobre sus ondas más oscuras; para pasar
+  AA habría que bajarlo a .30). Por eso no es un telón: ocupa el aire libre
+  debajo del contenido. Con el día liviano es un paisaje de medio panel; cuando
+  el contenido llena el panel queda solo su pie, al final del scroll. El dibujo
+  va anclado abajo y a escala del ancho, así el alto libre lo descubre más o
+  menos sin estirarlo.
 
 ### 9.5 Noche profunda
 
@@ -907,8 +991,13 @@ activa. Fallback Lucide solo para utilitarios que el set no cubra, mismo grosor.
 - **Razonamiento y herramientas** plegados por defecto: el diamante en
   `thinking` con el paso en curso («Buscando en tu agenda»); una tarjeta por
   acción, con su estado y deshacer.
-- **La voz tiene cinco estados** y cada uno mueve una sola propiedad: en
-  espera, escuchando, pensando, hablando e interrumpida.
+- **La voz tiene cinco estados**, y en cada uno manda una sola pieza: en
+  espera (quieta; el diamante respira), escuchando (el aura se abre con el
+  volumen real de la persona), pensando (gira la marea; el diamante queda quieto), hablando (la esfera
+  late con el volumen real de la respuesta; el aura queda abierta y solo se
+  enciende apenas) e
+  interrumpida (el diamante se pliega en una línea). Sin permiso, con error o
+  sin grabación, la esfera queda apagada (desaturada, sin aura) y el texto dice qué pasa en una línea, con una salida concreta abajo que no repite el botón «Escribir en el chat».
 - **Guardar algo es un momento raro**: la primera vez de la sesión, el dato
   viaja como diamante hasta Memoria. Después, silencio.
 - **Lo sensible se rotula**: «Sensible · se borra a los N días».
@@ -922,7 +1011,7 @@ activa. Fallback Lucide solo para utilitarios que el set no cubra, mismo grosor.
 ❌ hex hardcodeado (siempre token) · ❌ Space Grotesk en body · ❌ animar
 `width/height/top/left` · ❌ `transition: all` · ❌ `outline: none` sin
 reemplazo · ❌ sombra + borde a la vez · ❌ disabled sin explicación · ❌ toast
-para error de form (va inline) · ❌ loops fuera del diamante · ❌ texto blanco
+para error de form (va inline) · ❌ loops fuera del diamante (y de la marea de la voz, §6.2) · ❌ texto blanco
 sobre `--m-*` · ❌ curvas o duraciones fuera de los pares del §6.1 · ❌ texto
 encima de las ondas.
 
@@ -953,14 +1042,14 @@ escalonado en más de una lista por pantalla · gradiente en cada botón.
 | Velo | — | `.fade-floor` bajo todo campo flotante (§4.6) | agrega |
 | Estructura de escritorio | barra lateral de 232 px con nombres, «Recientes», buscar y modo | **marco de paneles**: riel de 72 px con insignia, muesca con el diamante, rincón, columna derecha con pila y abanico (§7.3) | reemplaza |
 | Cortes | un umbral: 900 px | **900 / 1006 / 1320** (+ ajuste del rincón a 1005) | amplía |
-| Columna | 560 px en toda la app | 560 en móvil; `.duo` desde 1006; `--col-chat` en el marco | amplía |
+| Columna | 560 px en toda la app | 560 en móvil; `.duo` desde 1006; `--col-chat` en el marco; desde 1600 px todo crece (§7.1) | amplía |
 | Radios | uno: 12 px (+ pill) | por nivel: 12 / 20 / 24 / 28 / 36 / pill (§4.2) | amplía |
 | Modo | fila en la barra lateral o bandeja | **selector dentro del campo** (global y compositor); «Auto» con diamante hueco | reemplaza |
 | Buscar | fila en la barra lateral; en móvil, escribiéndole a Ynara | **paleta ⌘K** desde la lupa o la búsqueda de la columna | reemplaza |
 | Diamante | late cuando piensa | **cinco estados** como componente (§9.1) | define |
 | Componentes | — | pila, abanico, rincón, `BrandSurface`, `YnaraDiamond`, hojas con arrastre, avisos apilados (§7.7) | agrega |
 | Memoria usada | «Usé N recuerdos» (la demo también) | «Tenía a mano N recuerdos» (la app) | renombra |
-| Voz | diamante y frase | **póster tipográfico** a pantalla completa, que crece desde la muesca | reemplaza |
+| Voz | diamante y frase | **la esfera** en el tinte del modo sobre fondo liso (marea adentro, diamante blanco, aura), que se mueve con el volumen real; el diamante viaja desde la muesca | reemplaza |
 | Bienvenida | — | póster del territorio con los titulares de la guía | define |
 | Sección personal | «Vos» | «Vos» en la app (la demo dice «Tú»; no se toma de ahí) | conserva |
 | Tipografía, espacios, densidad, iconografía, logo | — | iguales, con los ajustes nombrados en §3 y §5 | conserva |
