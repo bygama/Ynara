@@ -19,26 +19,8 @@
     position: relative;
     z-index: 1;
   }
-  /* El territorio y el campo de nodos van del lado opuesto al saludo y no pasan
-     por debajo del texto (DESIGN.md v6 §2.8; axe mide el campo como fondo y la
-     fecha quedaba en 4,4:1): solo con el panel ancho (≥ 1320 px), en el 40 % de la
-     derecha. Más angosto, el saludo llega hasta ahí y no van. */
-  .y-hoy-waves,
-  .y-hoy-field {
-    display: none;
-  }
-  @media (min-width: 82.5rem) {
-    .y-hoy-waves {
-      display: block;
-      inset: -12px 0 -32px 60%;
-      opacity: 0.75;
-    }
-    .y-hoy-field {
-      display: block;
-      inset: -24px 0 -16px 60%;
-      opacity: 0.12;
-    }
-  }
+  /* El territorio de Hoy es el telón del panel (kit.css, `.y-panel::before`): un
+     paisaje al pie, lejos del saludo. */
 
   /* ───────── «Lo próximo»: superficie de marca con la cuenta regresiva ───────── */
   .y-hoy-next {
@@ -235,9 +217,12 @@
     padding: 0;
     list-style: none;
   }
-  /* Con la columna derecha, «Para después» lo dice el abanico. */
+  /* Con la columna derecha, «Para después» lo dice el abanico y, a la noche, «Cómo te
+     fue hoy» la carta de adelante de la pila. Si el cierre queda sin nada, no deja aire. */
   @media (min-width: 82.5rem) {
-    .y-hoy-later {
+    .y-hoy-later,
+    .y-hoy-recap.is-in-stack,
+    .y-hoy-fin:has(> .is-in-stack:only-child) {
       display: none;
     }
   }

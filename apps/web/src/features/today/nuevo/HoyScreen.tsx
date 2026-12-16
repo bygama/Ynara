@@ -22,7 +22,7 @@ import { FanCards } from "@/components/kit/FanCards";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { glint } from "@/components/kit/micro";
 import { StackCards } from "@/components/kit/StackCards";
-import { NodeField, Waves } from "@/components/kit/Textures";
+import { Waves } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
 import { useDayEvents, useDayReminders, useSetReminderDone } from "@/features/agenda/nuevo/data";
 import { type DayEvent, firstGap, nowLine, onDay, upcoming } from "@/features/agenda/nuevo/day";
@@ -72,6 +72,16 @@ const RECAP_HOUR = 20;
  * la hoja de ese pendiente.
  */
 export function HoyScreen() {
+  return (
+    <>
+      <HoyContent />
+      {/* El territorio, al pie: ocupa el aire que deja libre el día. */}
+      <Waves floor />
+    </>
+  );
+}
+
+function HoyContent() {
   const localDay = useToday();
   const today = useMemo(() => startOfDay(localDay), [localDay]);
   const now = useNow();
@@ -166,8 +176,8 @@ export function HoyScreen() {
     });
   // La sugerencia se va recién cuando el evento existe; si falla, queda; si se
   // deshace, vuelve.
-  // Un toque por vez: mientras se crea, otro toque (del «Ahora» o del rincón) no
-  // crea un segundo evento. La ref corta aunque los dos toques lleguen antes de pintar.
+  // Un toque por vez: mientras se crea, otro toque no crea un segundo evento. La ref
+  // corta aunque los dos toques lleguen antes de pintar.
   const blocking = useRef(false);
   const accept = async (s: Suggestion, at: Date) => {
     if (blocking.current) return;
@@ -320,6 +330,8 @@ export function HoyScreen() {
       title: e.title,
       sub: `${hhmm(e.start)}${e.location ? ` · ${e.location}` : ""}`,
       onClick: () => setOpenEvent(e),
+      // En la franja de atrás, solo el cuándo: con «Lo próximo ·» el título no entraba.
+      tabMeta: e === first ? capitalize(countdown(e.start, now)) : undefined,
       tint: e.mode ? `var(--tint-${e.mode})` : undefined,
     })),
   ];
@@ -327,8 +339,6 @@ export function HoyScreen() {
   return (
     <div className="y-duo y-hoy">
       <div className="y-duo-full y-hoy-head">
-        <Waves className="y-hoy-waves" />
-        <NodeField className="y-hoy-field" />
         <div className="y-head">
           <p className="y-section-title">{longDate(now)}</p>
           <h1 className="y-title y-rise">
@@ -456,7 +466,13 @@ export function HoyScreen() {
         <div className="y-hoy-fin">
           {allDone ? <p className="y-fin">Eso es todo por hoy.</p> : null}
           {recap.data ? (
-            <button type="button" className="y-link-btn" onClick={() => setRecapOpen(true)}>
+            // A la noche es la carta de adelante de la pila: desde 1320 px el panel no
+            // la repite (today.css). Sin pila, es este enlace.
+            <button
+              type="button"
+              className={night ? "y-link-btn y-hoy-recap is-in-stack" : "y-link-btn y-hoy-recap"}
+              onClick={() => setRecapOpen(true)}
+            >
               Cómo te fue hoy
             </button>
           ) : null}
@@ -486,26 +502,13 @@ export function HoyScreen() {
         ) : null}
       </div>
 
+      {/* La sugerencia vive en el «Ahora» del hilo y «Cómo te fue hoy», en el panel o en
+          la pila: el rincón no los repite (un dato, una vez en pantalla). Sin «Un rato
+          de foco»: la cuarta fila de atajos sobraba en Hoy; queda en el rincón de Agenda. */}
       <FrameSlot name="corner">
         <CornerChips
           title="Pedile a Ynara"
           chips={[
-            // La sugerencia del «Ahora», con su porqué debajo (rincón ≥ 900 px). El
-            // rótulo dice la acción, como el botón del «Ahora». Mientras se crea el
-            // evento no está: un segundo toque no crea otro.
-            ...(suggestion && agendaReady && !createEvent.isPending
-              ? [
-                  {
-                    id: `sugerencia-${suggestion.id}`,
-                    label: `${blockLabel ?? "Hablarlo con Ynara"}: ${suggestion.title}`,
-                    sub: `Por qué: ${suggestion.why}`,
-                    onClick: () =>
-                      gap
-                        ? void accept(suggestion, gap)
-                        : startChat(suggestion.mode ?? chatMode, suggestion.title),
-                  },
-                ]
-              : []),
             {
               id: "que-tengo",
               label: "¿Qué tengo hoy?",
@@ -517,14 +520,6 @@ export function HoyScreen() {
               label: "Recordame algo",
               onClick: () => startChat(chatMode, "Recordame "),
             },
-            {
-              id: "foco",
-              label: "Un rato de foco",
-              onClick: () => startChat(chatMode, "Bloqueame una hora de foco mañana a las 9"),
-            },
-            ...(recap.data
-              ? [{ id: "recap", label: "Cómo te fue hoy", onClick: () => setRecapOpen(true) }]
-              : []),
           ]}
         />
       </FrameSlot>
@@ -533,22 +528,22 @@ export function HoyScreen() {
           <StackCards memoryKey="hoy-proximo" label="Lo que viene" cards={stackCards} />
         ) : null}
       </FrameSlot>
+      {/* Sin nada para después, el abanico no está: una carta que no lleva a ningún lado
+          dejaba un panel alto y vacío. La columna termina en la pila. */}
       <FrameSlot name="fan">
-        <FanCards
-          title="Para después"
-          cards={
-            later.length
-              ? later.slice(0, 4).map((t) => ({
-                  id: t.id,
-                  title: t.title,
-                  sub: t.scheduled_at
-                    ? capitalize(relativeDay(new Date(t.scheduled_at), now))
-                    : undefined,
-                  onClick: () => setOpenTask(t),
-                }))
-              : [{ id: "nada", title: "Nada para después", sub: "Lo de hoy está en la lista." }]
-          }
-        />
+        {later.length ? (
+          <FanCards
+            title="Para después"
+            cards={later.slice(0, 4).map((t) => ({
+              id: t.id,
+              title: t.title,
+              sub: t.scheduled_at
+                ? capitalize(relativeDay(new Date(t.scheduled_at), now))
+                : undefined,
+              onClick: () => setOpenTask(t),
+            }))}
+          />
+        ) : null}
       </FrameSlot>
 
       <TaskSheet
