@@ -88,6 +88,14 @@ services:
       MAIL_SMTP_USER: ${MAIL_SMTP_USER:-}
       MAIL_SMTP_PASSWORD: ${MAIL_SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      # Avisos por Web Push (ADR-042), en api, worker y beat por el ancla. Las tres juntas
+      # o ninguna: vacías apagan los avisos (GET /v1/push/config da public_key: null).
+      # Claves VAPID en base64url sin padding: la pública es el punto P-256 sin
+      # comprimir (65 bytes) y la privada el escalar de 32 bytes, un secreto. El
+      # subject es mailto: o https://.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     depends_on:
       postgres:
         condition: service_healthy
