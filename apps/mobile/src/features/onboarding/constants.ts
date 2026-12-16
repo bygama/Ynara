@@ -26,8 +26,8 @@ export const STEP_COPY: Record<
     subtitle: "Elegí lo que aplique. Te voy a entender mejor.",
   },
   modos: {
-    eyebrow: "Paso 4 — Para qué te sirvo",
-    title: "¿Para qué te puedo servir?",
+    eyebrow: "Paso 4 — Con qué te ayudo",
+    title: "¿Con qué te puedo ayudar?",
     subtitle: "Empezás por lo que te interese. Después abrís más.",
   },
   "sobre-vos": {

@@ -25,7 +25,7 @@ const STEP_TITLES = {
   nombre: "¿Cómo te llamo?",
   // Con el nombre del paso 2 («Mateo»), dos títulos lo usan.
   dia: "¿Cómo viene tu día, Mateo?",
-  modos: "¿Para qué te puedo servir?",
+  modos: "¿Con qué te puedo ayudar?",
   "sobre-vos": "Mateo, contame un poco de vos",
   a11y: "Ajustemos cómo se lee.",
 } as const;
