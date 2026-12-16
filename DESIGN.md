@@ -695,7 +695,7 @@ Para que el panel use el ancho: `.duo` con `.duo-main` y `.duo-side` (y
 
 Hasta 3 cartas superpuestas como una billetera. Carta de 168 px, radio 24, cada
 una de atrás corrida 44 px hacia arriba y 4,5 % más chica. La de adelante va en
-`--grad-brand` con letras blancas y su título en `--fs-sub`; las de atrás muestran en su franja una línea con título y dato: el dato va entero a la derecha y el título se corta con «…» (si el dato de adelante es largo, la franja lleva uno corto, `tabMeta`) (la segunda sobre tinte al
+`--grad-brand` con letras blancas y su título en `--fs-sub`, que se corta con «…» si no entra (tres renglones con subtítulo, cuatro sin él); las de atrás muestran en su franja una línea con título y dato: el dato va entero a la derecha y el título se corta con «…» (si el dato de adelante es largo, la franja lleva uno corto, `tabMeta`) (la segunda sobre tinte al
 10 %, la tercera sobre suave). Al pasar
 el puntero o con foco, la pila se abre a 62 px con smooth. Tocar una de atrás la
 trae adelante (sube de capa a mitad del viaje); tocar la de adelante abre lo
@@ -804,7 +804,7 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   primero. Debajo, el estado, lo que dijiste y la respuesta (`--fs-sub`).
   Controles: la esfera, una salida y el teclado como secundario.
 - **Memoria — la red al frente.** Sobre Noche profunda. Cada nodo es un recuerdo
-  real; el elegido se vuelve diamante. Con `.duo`, el titular, la red ancha y la lista a la izquierda; la tarjeta del recuerdo arriba a la derecha, quieta y nunca más alta que el aire sobre el rincón (los vinculados se recorren adentro). Rincón: filtros (Todo, Hechos,
+  real; el elegido se vuelve diamante. Con `.duo`, el titular, la red ancha y la lista a la izquierda; la tarjeta del recuerdo arriba a la derecha, quieta y nunca más alta que el aire sobre el rincón (los vinculados se recorren adentro). La cita del recuerdo va hasta seis renglones; si no entra, «Leer más» la abre entera, y en el marco se recorre adentro de la tarjeta. Rincón: filtros (Todo, Hechos,
   Momentos, Costumbres). Pila: recuerdos recientes, salvo lo que ya está en la tarjeta (el elegido y sus vinculados); tocar una carta abre su hoja sin cambiar el elegido. En la franja de atrás, solo el cuándo. Abanico: temas.
   La red es un lienzo que se recorre, como un grafo: arrastrar el fondo lo
   mueve, Ctrl/⌘ + rueda o el pellizco acercan hacia el cursor (la rueda sola es
