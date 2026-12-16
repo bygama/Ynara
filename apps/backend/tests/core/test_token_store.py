@@ -924,3 +924,37 @@ async def test_reset_code_redis_falla_cerrado() -> None:
         await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5)
     with pytest.raises(TokenStoreUnavailableError):
         await store.drop_password_reset_code("user-A")
+
+
+# ---------- Marca de una sola vez de los avisos (ADR-042) ----------
+
+
+async def test_claim_flag_inmemory_una_sola_vez_y_expira() -> None:
+    store = InMemoryTokenStore()
+    assert await store.claim_flag("push:daily:u:2026-12-16", ttl_seconds=10) is True
+    assert await store.claim_flag("push:daily:u:2026-12-16", ttl_seconds=10) is False
+    assert await store.has_flag("push:daily:u:2026-12-16") is True
+    store.advance(11)
+    assert await store.claim_flag("push:daily:u:2026-12-16", ttl_seconds=10) is True
+
+
+async def test_claim_flag_redis_es_set_nx_ex() -> None:
+    redis = MagicMock()
+    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    results = iter([True, None])
+
+    async def _set(*args: object, **kwargs: object) -> object:
+        calls.append((args, kwargs))
+        return next(results)
+
+    redis.set = _set
+    store = RedisTokenStore(redis)
+    assert await store.claim_flag("push:event:x", ttl_seconds=60) is True
+    assert await store.claim_flag("push:event:x", ttl_seconds=60) is False
+    assert calls[0] == (("push:event:x", "1"), {"nx": True, "ex": 60})
+
+
+async def test_claim_flag_falla_cerrado_sin_redis() -> None:
+    store = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(TokenStoreUnavailableError):
+        await store.claim_flag("push:event:x", ttl_seconds=60)

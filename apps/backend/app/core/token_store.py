@@ -365,6 +365,16 @@ class TokenStore(Protocol):
         """``True`` si la flag existe (y no expiró)."""
         ...
 
+    async def claim_flag(self, key: str, *, ttl_seconds: int) -> bool:
+        """Setea la flag solo si no existe (``SET NX EX``); ``True`` si la tomó este llamado.
+
+        Es el "una sola vez" de los avisos (ADR-042): el aviso de un evento o el resumen
+        de la mañana se reclaman antes de mandarse. Falla **cerrado**: sin Redis levanta
+        ``TokenStoreUnavailableError`` y el caller no manda (mejor un aviso de menos que
+        uno repetido cada minuto).
+        """
+        ...
+
     async def delete(self, *keys: str) -> None:
         """Borra una o más keys (idempotente)."""
         ...
@@ -690,6 +700,15 @@ class RedisTokenStore:
             _report_degraded("has_flag", exc)
             return False
 
+    async def claim_flag(self, key: str, *, ttl_seconds: int) -> bool:
+        _require_positive_ttl(ttl_seconds)
+        try:
+            res = await self._redis.set(key, "1", nx=True, ex=ttl_seconds)
+        except Exception as exc:  # fail-CLOSED: sin la marca, no se manda el aviso.
+            _report_degraded("claim_flag", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+        return res is True
+
     async def delete(self, *keys: str) -> None:
         if not keys:
             return
@@ -889,6 +908,14 @@ class InMemoryTokenStore:
     async def has_flag(self, key: str) -> bool:
         self._purge_expired()
         return key in self._flags
+
+    async def claim_flag(self, key: str, *, ttl_seconds: int) -> bool:
+        _require_positive_ttl(ttl_seconds)
+        self._purge_expired()
+        if key in self._flags:
+            return False
+        self._flags[key] = self._now() + ttl_seconds
+        return True
 
     async def delete(self, *keys: str) -> None:
         for key in keys:
