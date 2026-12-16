@@ -10,8 +10,11 @@ type Props = {
   /** Pedido de cierre (Escape, fondo, «Cerrar», arrastre): el padre pone `open` en false. */
   onClose: () => void;
   title: string;
-  /** Dato chico debajo del título (va como bajada, no como rótulo arriba). */
-  eyebrow?: string;
+  /**
+   * Dato chico debajo del título (va como bajada, no como rótulo arriba). Puede
+   * llevar una marca junto al texto (el diamante de un recuerdo).
+   */
+  eyebrow?: ReactNode;
   children: ReactNode;
   /** Acciones al pie (botones). */
   footer?: ReactNode;

@@ -9,7 +9,7 @@ import { useToast } from "@/components/kit/ToastStack";
 import { cn } from "@/lib/cn";
 import { useDeleteMemory, useMemoryRef, usePatchMemory } from "../api";
 import { type MemNode, nodeFromItem, nodeKey } from "../net";
-import { LAYER_NODE_CLASS, nodeMeta, sensitiveLabel, sourceOf } from "../present";
+import { isLongQuote, LAYER_NODE_CLASS, nodeMeta, sensitiveLabel, sourceOf } from "../present";
 
 /**
  * El recuerdo que pide la URL. `id` es el UUID (lo único que va a la URL); `ref`
@@ -42,10 +42,13 @@ type Props = {
 
 /**
  * La hoja del recuerdo (demo `views.js → memorySheet`), que reemplaza a
- * `/memoria/[id]` en el diseño nuevo. Se lee primero; «Corregir» solo en los
- * hechos (los momentos no se editan y las costumbres son un objeto); «Olvidar»
- * con confirmación. Lo sensible se rotula con su plazo. Si el recuerdo ya no está
- * (lo olvidaste, venció o el enlace es viejo), lo dice.
+ * `/memoria/[id]` en el diseño nuevo. Se lee primero: debajo del título, el
+ * diamante de la capa con qué es y cuándo; la cita a todo el ancho (una frase
+ * como título, un resumen en la letra de lectura); los temas; y de dónde salió,
+ * con lo sensible rotulado con su plazo. «Corregir» solo en los hechos (los
+ * momentos no se editan y las costumbres son un objeto); «Olvidar» con
+ * confirmación. Si el recuerdo ya no está (lo olvidaste, venció o el enlace es
+ * viejo), lo dice.
  */
 export function MemorySheet({ target, fallback, now, onClose, onForgotten, viaKey = null }: Props) {
   // Mientras sale, la hoja sigue mostrando lo último que tuvo.
@@ -210,7 +213,14 @@ function SheetFor({
         open={open}
         onClose={onClose}
         title="Recuerdo"
-        eyebrow={node && !gone ? nodeMeta(node, now) : undefined}
+        eyebrow={
+          node && !gone ? (
+            <span className="y-mem-kind">
+              <i className={cn("y-mem-mark is-sm", LAYER_NODE_CLASS[node.layer])} aria-hidden />
+              {nodeMeta(node, now)}
+            </span>
+          ) : undefined
+        }
         footer={footer}
         className={viaNode ? "y-mem-via-node" : undefined}
       >
@@ -239,56 +249,54 @@ function SheetFor({
           )
         ) : (
           <div className="y-mem-sheet">
-            <div className="y-mem-sheet-q">
-              <i className={cn("y-mem-mark", LAYER_NODE_CLASS[node.layer])} aria-hidden />
-              {editing ? (
-                <div className="y-field">
-                  <textarea
-                    className="y-textarea"
-                    rows={4}
-                    maxLength={4096}
-                    aria-label="Texto del recuerdo"
-                    aria-invalid={fieldError ? true : undefined}
-                    aria-describedby={fieldError ? errId : undefined}
-                    value={draft}
-                    // biome-ignore lint/a11y/noAutofocus: al tocar «Corregir» se escribe acá.
-                    autoFocus
-                    onChange={(event) => {
-                      setDraft(event.target.value);
-                      if (event.target.value.trim()) setEmpty(false);
-                    }}
-                  />
-                  {fieldError ? (
-                    <p id={errId} className="y-field-error" role="alert">
-                      {fieldError}
-                    </p>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="y-mem-quote">«{node.text}»</p>
-              )}
-            </div>
+            {editing ? (
+              <div className="y-field">
+                <textarea
+                  className="y-textarea"
+                  rows={4}
+                  maxLength={4096}
+                  aria-label="Texto del recuerdo"
+                  aria-invalid={fieldError ? true : undefined}
+                  aria-describedby={fieldError ? errId : undefined}
+                  value={draft}
+                  // biome-ignore lint/a11y/noAutofocus: al tocar «Corregir» se escribe acá.
+                  autoFocus
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    if (event.target.value.trim()) setEmpty(false);
+                  }}
+                />
+                {fieldError ? (
+                  <p id={errId} className="y-field-error" role="alert">
+                    {fieldError}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className={cn("y-mem-quote", isLongQuote(node.text) && "is-long")}>
+                «{node.text}»
+              </p>
+            )}
             {!editing && saved ? (
               <p className="y-mem-saved" role="status">
                 Listo, lo corregí.
               </p>
             ) : null}
-            {!editing ? (
-              <div className="y-mem-source">
-                <span className="y-section-title">De dónde salió</span>
-                <span>{sourceOf(node)}</span>
-                {sensitive ? <span className="y-mem-sensitive">{sensitive}</span> : null}
-                {extra?.note && !sensitive ? <span className="y-note">{extra.note}</span> : null}
-              </div>
-            ) : null}
             {!editing && extra && extra.tags.length > 0 ? (
-              <ul className="y-chips y-mem-tags" aria-label="Sobre qué">
+              <ul className="y-chips y-mem-sheet-tags" aria-label="Sobre qué">
                 {extra.tags.map((tag) => (
                   <li key={tag} className="y-chip">
                     {tag}
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {!editing ? (
+              <p className="y-mem-source">
+                <span>{sourceOf(node, extra?.mode)}</span>
+                {sensitive ? <span className="y-mem-sensitive">{sensitive}</span> : null}
+                {extra?.note && !sensitive ? <span>{extra.note}</span> : null}
+              </p>
             ) : null}
           </div>
         )}

@@ -70,7 +70,19 @@ const EXTRA_FACTS: readonly (readonly [string, string | null, number])[] = [
   ["Estás leyendo un libro de ajedrez para principiantes.", MEMORY_IDS.sessPlanes, 10],
 ];
 
-const EXTRA_MOMENTS: readonly (readonly [string, string, number, boolean])[] = [
+/**
+ * Momentos de relleno: resumen, charla, hace cuántos días, si es sensible y,
+ * opcional, los `topics` tal como los arma el backend (los dos últimos copian la
+ * forma real: un resumen largo en tercera persona y `topics` con `modo`, `tono` y
+ * la lista de `temas`).
+ */
+const EXTRA_MOMENTS: readonly (readonly [
+  string,
+  string,
+  number,
+  boolean,
+  Record<string, unknown>?,
+])[] = [
   [
     "Repasaron los temas del parcial y armaste un plan de estudio de cuatro días.",
     MEMORY_IDS.sessEstudio,
@@ -111,6 +123,28 @@ const EXTRA_MOMENTS: readonly (readonly [string, string, number, boolean])[] = [
     false,
   ],
   ["Quedaste en ver una película con Sofi el finde.", MEMORY_IDS.sessPlanes, 11, false],
+  [
+    "El usuario contó que viene con poca energía y que le cuesta arrancar a la mañana. El asistente lo escuchó con calma, le agradeció la confianza y le preguntó desde cuándo se siente así. Quedaron en retomarlo en otra charla, sin apurar nada.",
+    MEMORY_IDS.sessSalud,
+    1,
+    true,
+    {
+      modo: "bienestar",
+      tono: "vulnerable",
+      temas: ["ánimo bajo", "búsqueda de compañía"],
+    },
+  ],
+  [
+    "El usuario repasó con el asistente las mejoras que quiere para la app: que el modo voz se sienta más vivo, que el diamante transmita mejor que es Ynara y que la versión web funcione bien en el celular de los que no tienen Android. También comentó que la está probando con un equipo de la facultad y que el feedback fue bueno, aunque pidieron menos texto en las pantallas. El asistente resumió los puntos y ofreció guardarlos como tareas para la semana, sin que el usuario respondiera todavía.",
+    MEMORY_IDS.sessBrief,
+    1,
+    false,
+    {
+      modo: "productividad",
+      tono: "entusiasta",
+      temas: ["mejoras de la app", "modo voz", "pruebas con usuarios"],
+    },
+  ],
 ];
 
 const EXTRA_HABITS: readonly (readonly [string, Record<string, unknown>, number])[] = [
@@ -195,7 +229,7 @@ export function buildMemoryList(now: Date): MemoryList {
       created_at: ago(now, { days: 6 }),
       updated_at: ago(now, { days: 6 }),
     },
-    ...EXTRA_MOMENTS.map(([summary, session, days, sensitive], i) => ({
+    ...EXTRA_MOMENTS.map(([summary, session, days, sensitive, topics = {}], i) => ({
       id: extraId(2, i + 1),
       user_id: USER_ID,
       session_id: session,
@@ -203,7 +237,7 @@ export function buildMemoryList(now: Date): MemoryList {
       is_sensitive: sensitive,
       retention_days: sensitive ? 30 : 365,
       occurred_at: ago(now, { days, hours: i + 1 }),
-      topics: {},
+      topics,
       created_at: ago(now, { days, hours: i + 1 }),
       updated_at: ago(now, { days, hours: i + 1 }),
     })),

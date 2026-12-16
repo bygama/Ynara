@@ -39,7 +39,6 @@ import {
   nodeMeta,
   nodeWhen,
   sensitiveLabel,
-  sourceOf,
 } from "../present";
 import { canFly, type Flight, flyToSheet } from "./flyToSheet";
 import { MemoryNet, type NetFrame } from "./MemoryNet";
@@ -365,8 +364,9 @@ export function MemoriaView() {
                 meta: nodeMeta(n, now),
                 // En la franja de atrás, solo el cuándo: el título necesita el ancho.
                 tabMeta: nodeWhen(n, now),
+                // Sin bajada: «Un momento de una charla» repetía el «Momento» de arriba,
+                // y así el título tiene un renglón más. De dónde salió está en la hoja.
                 title: n.text,
-                sub: sourceOf(n),
                 // Abre su hoja sin cambiar el elegido: la carta sigue en la pila y
                 // el foco vuelve a ella al cerrar.
                 onClick: () => open(n.key, null, false),
@@ -444,11 +444,12 @@ export function MemoriaView() {
           {current ? (
             <article className="y-mem-card">
               <MemoryQuote key={current.key} text={current.text} />
+              {/* Qué es, cuándo y si es sensible, en un renglón. De dónde salió va en
+                  la hoja: acá repetía el tipo («Momento» y «Un momento de una charla»). */}
               <p className="y-small y-mem-meta">
                 {nodeMeta(current, now)}
                 {sensitiveLabel(current) ? ` · ${sensitiveLabel(current)}` : ""}
               </p>
-              <p className="y-row-sub">{sourceOf(current)}</p>
               {related.length > 0 ? (
                 <div className="y-mem-rel">
                   {related.map((r) =>

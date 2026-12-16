@@ -1245,13 +1245,17 @@
      la letra (17 y 18 px en escritorio amplio). La carta mide 120: la de adelante
      muestra dos renglones de título y el dato aun con la letra grande. El corte, en rem
      por lo mismo: es el alto en que cuatro cartas, con el giro y abiertas por el hover,
-     quedan debajo de la cabecera (medido a 16, 17 y 18 px). */
+     quedan debajo de la cabecera (medido a 16, 17 y 18 px).
+     El escalón va anclado arriba, `--s5` debajo de la cabecera (el lugar que piden el
+     giro y el hover de la carta de atrás para no tocar el botón): con más alto, lo
+     que sobra queda abajo, al final, y no como un hueco entre el título y las
+     cartas. */
   @container fanslot (min-height: 26.75rem) {
     .y-fcard {
       --fan-step: calc(24px + 1.35 * var(--fs-body) + 1.5 * var(--fs-small));
       left: var(--s3);
       right: var(--s3);
-      bottom: max(var(--s3), (100% - 120px - (var(--n, 3) - 1) * var(--fan-step)) / 2);
+      bottom: max(var(--s3), 100% - 120px - (var(--n, 3) - 1) * var(--fan-step) - var(--s5));
       width: auto;
       height: 120px;
       rotate: calc(var(--k, 0) * -2deg);
