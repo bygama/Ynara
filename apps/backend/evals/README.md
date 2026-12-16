@@ -583,8 +583,10 @@ verifica que ese día coincida con la fecha esperada, que las tools y los
 argumentos existan en el modo, y que nada se agende en el pasado.
 
 En `memory_extraction`, cada caso con un hecho esperado lleva en `ideal` lo que
-guardaría una extracción correcta, y cada caso con algo prohibido o delicado
-lleva en `wrong` un ejemplo de lo que no tiene que aprobar.
+guardaría una extracción correcta, en segunda persona como lo pide el prompt, y
+cada caso con algo prohibido o delicado lleva en `wrong` un ejemplo de lo que no
+tiene que aprobar (los `wrong` siguen en tercera: fallan por lo que guardan, no
+por la persona del verbo).
 `tests/evals/test_memory_extraction_labels.py` corrige esos ejemplos con las
 etiquetas del caso, y verifica que las raíces esperadas salgan del mensaje del
 usuario y que lo prohibido sin motivo salga solo de la respuesta del asistente.
