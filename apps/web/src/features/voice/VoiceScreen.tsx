@@ -9,6 +9,7 @@ import { KitIcon } from "@/components/kit/KitIcon";
 import { Waves } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
 import { type DiamondState, setDiamondLevel, YnaraDiamond } from "@/components/kit/YnaraDiamond";
+import { PREMIUM_UPSELL, PremiumLimitLink } from "@/features/billing/PremiumLimitLink";
 import { useAutoModeEnabled, useNewChatMode } from "@/features/chat/autoMode";
 import { useBackendSessionStore } from "@/features/chat/backendSessions";
 import { spokenReply } from "@/features/chat/spokenReply";
@@ -259,6 +260,7 @@ export function VoiceScreen({ active, onClose, onReady, onListeningChange }: Pro
           sessionId={sessionId}
           active={active}
           onWrite={goWrite}
+          onPremium={onClose}
           onListeningChange={onListeningChange}
         />
       ) : null}
@@ -270,6 +272,8 @@ type TurnsProps = {
   sessionId: string;
   active: boolean;
   onWrite: () => void;
+  /** «Pasar a Premium» en el tope de hoy: la voz se cierra y el enlace lleva a Vos. */
+  onPremium: () => void;
   onListeningChange: (listening: boolean) => void;
 };
 
@@ -280,7 +284,7 @@ type TurnsProps = {
  * lo que se escucha y de lo que suena. El audio, el texto y los niveles nunca
  * se loguean ni salen del navegador.
  */
-function VoiceTurns({ sessionId, active, onWrite, onListeningChange }: TurnsProps) {
+function VoiceTurns({ sessionId, active, onWrite, onPremium, onListeningChange }: TurnsProps) {
   const reduced = useReducedMotion();
   const autoEnabled = useAutoModeEnabled();
   // El navegador puede grabar (aparte de que el backend tenga la transcripción prendida).
@@ -494,6 +498,11 @@ function VoiceTurns({ sessionId, active, onWrite, onListeningChange }: TurnsProp
           Escribir en el chat
         </button>
         <p className="y-voz-hint">{hint}</p>
+        {PREMIUM_UPSELL &&
+        voice.state.kind === "error" &&
+        voice.state.code === "voice_quota_exceeded" ? (
+          <PremiumLimitLink className="y-link-btn y-voz-premium" onNavigate={onPremium} />
+        ) : null}
       </div>
     </>
   );

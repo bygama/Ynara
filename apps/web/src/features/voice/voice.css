@@ -367,6 +367,14 @@
     color: var(--ink-soft);
     text-wrap: pretty;
   }
+  /* «Pasar a Premium» en el tope de hoy: el enlace del kit, a la altura de la pista y
+     con el peso del enlace del tope del chat (una acción, una forma). */
+  .y-voz-bottom .y-voz-premium {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
   /* «Escribir en el chat»: el botón secundario del kit, con zona de toque de 44 px. */
   .y-voz-bottom .y-voz-type {
     min-height: 44px;

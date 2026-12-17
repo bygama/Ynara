@@ -1,6 +1,7 @@
 "use client";
 
 import { CHAT_DAILY_LIMIT_CODE, chatDailyLimitCopy, chatErrorCopy } from "@ynara/shared-schemas";
+import { PREMIUM_UPSELL, PremiumLimitLink } from "@/features/billing/PremiumLimitLink";
 import { cn } from "@/lib/cn";
 import {
   clockTime,
@@ -70,6 +71,15 @@ export function TurnFailure({
       <p className="min-w-0 px-2 text-body-sm text-[var(--color-ink-soft)]">
         {failureText(errorCode, retryAt, long)}
       </p>
+      {/* El tope de hoy con el plan gratuito: el camino a más uso, al lado. */}
+      {PREMIUM_UPSELL && errorCode === CHAT_DAILY_LIMIT_CODE ? (
+        <PremiumLimitLink
+          className={cn(
+            TEXT_ACTION,
+            "text-[var(--color-accent-text)] hover:text-[var(--color-accent-text)]",
+          )}
+        />
+      ) : null}
       {onRetry && !long ? (
         <button
           type="button"

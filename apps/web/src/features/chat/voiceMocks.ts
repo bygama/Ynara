@@ -1,4 +1,5 @@
 import { HttpResponse, http } from "msw";
+import { billingMockSeed } from "@/features/billing/mocks";
 import { env } from "@/lib/env";
 
 /**
@@ -63,6 +64,14 @@ export const voiceHandlers = [
     const type = (request.headers.get("content-type") ?? "").split(";", 1)[0]?.trim() ?? "";
     if (!ACCEPTED.has(type)) {
       return voiceError(415, "unsupported_media_type", "Ese formato de audio no está soportado.");
+    }
+    // El tope de hoy, sembrado (`ynara.billing.mock` → `voiceLimit`).
+    if (billingMockSeed().voiceLimit) {
+      return voiceError(
+        429,
+        "voice_quota_exceeded",
+        "Llegaste al límite de voz de hoy. Podés seguir escribiendo.",
+      );
     }
     const audio = await request.arrayBuffer();
     if (audio.byteLength === 0) {
