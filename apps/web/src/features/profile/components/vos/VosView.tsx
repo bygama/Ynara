@@ -12,6 +12,7 @@ import { Segmented } from "@/components/kit/Segmented";
 import { StackCards } from "@/components/kit/StackCards";
 import { useToast } from "@/components/kit/ToastStack";
 import { YnaraMark } from "@/components/ui/YnaraMark";
+import { GuideSheet } from "@/features/guide/GuideSheet";
 import { IosInstallSheet } from "@/features/install/components/IosInstallSheet";
 import { useInstall } from "@/features/install/useInstall";
 import { useMe, useUpdateMe } from "@/features/profile/api";
@@ -105,6 +106,7 @@ export function VosView() {
   const install = useInstall();
 
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   // ── Apariencia: en el acto, y a la cuenta ─────────────────────────────────
   function pickTheme(next: ThemePreference) {
@@ -383,6 +385,25 @@ export function VosView() {
               />
             )}
           />
+        </VosGroup>
+
+        <VosGroup title="Ayuda">
+          <VosRow
+            title="Cómo usar Ynara"
+            sub="Lo que podés pedirme, con ejemplos."
+            control={() => (
+              <button
+                type="button"
+                className="y-btn y-btn-ghost y-btn-sm"
+                aria-haspopup="dialog"
+                aria-label="Ver cómo usar Ynara"
+                onClick={() => setGuideOpen(true)}
+              >
+                Ver
+              </button>
+            )}
+          />
+          <GuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
         </VosGroup>
 
         <VosDataGroup
