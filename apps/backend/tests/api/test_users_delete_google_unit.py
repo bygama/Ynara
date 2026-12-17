@@ -33,6 +33,16 @@ from app.core.token_store import InMemoryTokenStore, TokenStoreUnavailableError
 from app.main import app
 from app.models.user import User
 
+
+@pytest.fixture(autouse=True)
+def _no_billing(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """La baja en Mercado Pago antes de borrar (ADR-043 D7) se prueba contra Postgres en
+    ``test_billing_integration.py``; acá se aísla para fijar el único ``DELETE``."""
+    cancel = AsyncMock()
+    monkeypatch.setattr("app.api.v1.users.cancel_for_account_deletion", cancel)
+    return cancel
+
+
 _URL = "/v1/users/me"
 _CHALLENGE_URL = "/v1/users/me/delete-challenge"
 _SUB = "google-sub-sintetico"
