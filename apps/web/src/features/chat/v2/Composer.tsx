@@ -92,10 +92,20 @@ export function Composer({
     if (ref.current) resize(ref.current);
   }, [resize]);
 
+  // Un `?q=` que llega escrito: el foco y el cursor al final, para seguir escribiendo.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !initialText) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [initialText]);
+
   const trimmed = text.trim();
   const length = withQuote(quote, text).length;
   const tooLong = length > CHAT_TEXT_MAX_LENGTH;
-  const canSend = trimmed.length > 0 && !tooLong && !busy && online;
+  // Un comienzo de frase («Cumplo años el ») sin completar no se manda.
+  const unfinished = /\s$/.test(initialText) && text === initialText;
+  const canSend = trimmed.length > 0 && !unfinished && !tooLong && !busy && online;
 
   const send = () => {
     if (!canSend) return;

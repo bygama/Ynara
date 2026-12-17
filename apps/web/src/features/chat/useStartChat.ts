@@ -49,6 +49,7 @@ export function takeFirstMessage(sessionId: string): string | undefined {
  * backend ofrece «Automático»: el primer ingreso no lo sabe hasta que llega el
  * catálogo, y la conversación que se abre en ese rato quedaría fija. Si el
  * backend no lo ofrece, el turno sale en el modo de la sesión (`chatTurnTarget`).
+ * Con `pinned`, un modo dado queda fijo aunque la persona prefiera «Automático».
  */
 export function useStartChat() {
   const router = useRouter();
@@ -57,10 +58,16 @@ export function useStartChat() {
   const preferAuto = useActiveModeStore((s) => s.auto);
 
   return useCallback(
-    (mode: ChatRequestMode, prefill?: string, { send = false }: { send?: boolean } = {}) => {
+    (
+      mode: ChatRequestMode,
+      prefill?: string,
+      { send = false, pinned = false }: { send?: boolean; pinned?: boolean } = {},
+    ) => {
       const tint = mode === AUTO_MODE ? activeMode : mode;
+      // `pinned`: sale en ese modo aunque la persona prefiera «Automático» (contarle algo
+      // para que lo guarde tiene que ir a Productividad, que es la que escribe memoria).
       const id =
-        mode === AUTO_MODE || preferAuto
+        mode === AUTO_MODE || (preferAuto && !pinned)
           ? createSession(tint, { auto: true })
           : createSession(tint);
       const trimmed = prefill?.trim();
@@ -69,7 +76,11 @@ export function useStartChat() {
         router.push(`/chat/${id}`);
         return;
       }
-      const url = trimmed ? `/chat/${id}?q=${encodeURIComponent(trimmed)}` : `/chat/${id}`;
+      // Un comienzo de frase («Recordame ») conserva su espacio final: la persona
+      // sigue escribiendo sin agregarlo.
+      const url = trimmed
+        ? `/chat/${id}?q=${encodeURIComponent(prefill?.trimStart() ?? trimmed)}`
+        : `/chat/${id}`;
       router.push(url);
     },
     [createSession, router, activeMode, preferAuto],

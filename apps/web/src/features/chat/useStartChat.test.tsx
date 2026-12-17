@@ -32,6 +32,30 @@ beforeEach(() => {
 });
 
 describe("useStartChat", () => {
+  it("con `pinned`, el modo dado queda fijo aunque la persona prefiera «Automático»", () => {
+    useAutoModeStore.setState({ enabled: true });
+    const { result } = renderHook(() => useStartChat());
+    result.current("productividad", "Cumplo años el ", { pinned: true });
+    const id =
+      String(push.mock.lastCall?.[0])
+        .replace(/^\/chat\//, "")
+        .split("?")[0] ?? "";
+    const session = useChatStore.getState().sessions[id];
+    expect(session).toMatchObject({ mode: "productividad" });
+    expect(session?.requestMode).toBeUndefined();
+    if (!session) throw new Error("sin sesión");
+    expect(chatTurnTarget(session, null, { autoEnabled: true })).toEqual({
+      mode: "productividad",
+      session_id: null,
+    });
+  });
+
+  it("un comienzo de frase llega al campo con su espacio final, sin mandarse", () => {
+    const { result } = renderHook(() => useStartChat());
+    result.current("productividad", "  Cumplo años el ");
+    expect(push.mock.lastCall?.[0]).toMatch(/^\/chat\/[^?]+\?q=Cumplo%20a%C3%B1os%20el%20$/);
+  });
+
   it("una conversación que arranca en el modo de un pedido sale en «Automático», teñida por ese modo", () => {
     useAutoModeStore.setState({ enabled: true });
     const session = start("estudio");
