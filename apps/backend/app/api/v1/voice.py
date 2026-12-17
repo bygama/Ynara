@@ -69,11 +69,13 @@ import logging
 import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from starlette.requests import ClientDisconnect
 from starlette.types import Receive, Scope, Send
 
@@ -106,6 +108,7 @@ from app.llm.errors import (
 )
 from app.models.user import User
 from app.schemas.voice import SpeechRequest, TranscriptionOut
+from app.services.plans import PlanLimits, effective_plan, plan_limits
 from app.services.preferences import voice_speed
 
 router = APIRouter()
@@ -293,12 +296,50 @@ class _SpeechResponse(StreamingResponse):
             await self._on_finish()
 
 
+VoiceLimitsLoader = Callable[[], Awaitable[PlanLimits]]
+
+# Cuánto se espera a la base por el plan antes de seguir con los topes gratuitos: un SELECT
+# por PK; más que esto es una base con problemas.
+_PLAN_READ_TIMEOUT_S = 1.0
+
+
+def get_voice_limits_loader(session: DbSession, user_id: CurrentUser) -> VoiceLimitsLoader:
+    """Dependencia que devuelve cómo leer los topes de voz del plan del usuario (ADR-043).
+
+    Devuelve una función, como ``get_voice_speed_loader``, para que la lectura corra recién
+    después de los chequeos baratos. Lee ``users.premium_until`` y cierra la sesión: el
+    pedido no retiene una conexión del pool mientras habla el proveedor. Si la lectura
+    falla o tarda más de ``_PLAN_READ_TIMEOUT_S``, los topes gratuitos (los de siempre): la
+    voz no se cae por el plan. Se loguea solo el tipo del error (regla #4a).
+    """
+
+    async def load() -> PlanLimits:
+        premium_until = None
+        try:
+            async with asyncio.timeout(_PLAN_READ_TIMEOUT_S):
+                premium_until = await session.scalar(
+                    select(User.premium_until).where(User.id == user_id)
+                )
+        except Exception as exc:
+            logger.warning("voice plan: no se pudo leer el plan: %s", type(exc).__name__)
+        finally:
+            with contextlib.suppress(Exception):
+                await session.close()
+        return plan_limits(effective_plan(premium_until, datetime.now(UTC)), get_settings())
+
+    return load
+
+
+VoiceLimitsDep = Annotated[VoiceLimitsLoader, Depends(get_voice_limits_loader)]
+
+
 @router.post("/voice/transcriptions", response_model=TranscriptionOut, status_code=200)
 async def transcribe(
     request: Request,
     user_id: CurrentUser,
     store: TokenStoreDep,
     speech_to_text: SpeechToTextDep,
+    load_limits: VoiceLimitsDep,
 ) -> TranscriptionOut | Response:
     """Transcribe el audio del body (crudo, con su ``Content-Type``) y devuelve el texto.
 
@@ -338,7 +379,8 @@ async def transcribe(
             outcome=outcome,
         )
 
-    limit = settings.voice_daily_audio_seconds
+    # El tope del día es el del plan (ADR-043): sin Premium, ``VOICE_DAILY_AUDIO_SECONDS``.
+    limit = (await load_limits()).voice_audio_seconds
     # Chequeo barato antes de leer el audio: si el día ya está agotado, ni se sube.
     if await stt_seconds_used(store, user_id=str(user_id)) >= limit:
         log("bytes=-", _QUOTA_EXCEEDED)
@@ -440,6 +482,7 @@ async def speak(
     store: TokenStoreDep,
     text_to_speech: TextToSpeechDep,
     load_speed: VoiceSpeedDep,
+    load_limits: VoiceLimitsDep,
 ) -> StreamingResponse:
     """Sintetiza ``body.text`` y devuelve el audio en streaming (``audio/mpeg``).
 
@@ -478,8 +521,10 @@ async def speak(
         )
 
     speed = await load_speed()
+    # El tope del día es el del plan (ADR-043): sin Premium, ``VOICE_DAILY_SPEECH_CHARS``.
+    limits = await load_limits()
     reservation = await reserve_speech_chars(
-        store, user_id=str(user_id), chars=chars, limit=settings.voice_daily_speech_chars
+        store, user_id=str(user_id), chars=chars, limit=limits.voice_speech_chars
     )
     if reservation is None:
         log(_QUOTA_EXCEEDED)

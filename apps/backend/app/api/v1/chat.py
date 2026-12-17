@@ -53,6 +53,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -95,6 +96,7 @@ from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.chat import AUTO_MODE, Action, ChatHttpRequest, ChatHttpResponse
 from app.services.chat import ChatService, TurnNotReplaceableError, crisis_fallback
+from app.services.plans import PlanLimits, effective_plan, plan_limits
 from app.services.preferences import memory_paused
 from app.services.usage import (
     LOCK_WAIT_SECONDS,
@@ -123,6 +125,17 @@ _CLIENT_RESULT_LIST_LIMIT = 50
 _RESULT_LIST_KEYS = ("events", "tasks")
 
 
+async def _plan_limits(session: AsyncSession, user_id: UUID) -> PlanLimits:
+    """Los topes del plan del usuario (ADR-043): los de siempre salvo que tenga Premium.
+
+    Lee la fila por PK con ``session.get``: el turno la reusa del identity map
+    (``_memory_paused`` y ``ChatService`` leen la misma). Sin fila, el plan gratuito.
+    """
+    user = await session.get(User, user_id)
+    premium_until = user.premium_until if user is not None else None
+    return plan_limits(effective_plan(premium_until, datetime.now(UTC)), get_settings())
+
+
 async def _check_daily_limit(session: AsyncSession, user_id: UUID) -> DailyLimitCheck:
     """El chequeo del tope diario del usuario (en plata, o en tokens), con el lock tomado.
 
@@ -133,12 +146,12 @@ async def _check_daily_limit(session: AsyncSession, user_id: UUID) -> DailyLimit
     tras ``Retry-After``). El ``now`` del resultado es el que recibe ``run_turn``.
     """
     try:
-        settings = get_settings()
+        limits = await _plan_limits(session, user_id)
         return await over_daily_limit(
             session,
             user_id=user_id,
-            limit=settings.chat_daily_token_limit,
-            cost_limit_usd=settings.chat_daily_cost_limit_usd,
+            limit=limits.chat_token_limit,
+            cost_limit_usd=limits.chat_cost_limit_usd,
         )
     except TurnInProgressError:
         raise too_many_requests(math.ceil(LOCK_WAIT_SECONDS)) from None

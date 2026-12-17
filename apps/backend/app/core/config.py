@@ -14,7 +14,7 @@ from functools import lru_cache
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     NoDecode,
@@ -32,6 +32,9 @@ from app.core.llm_providers import (
     validate_provider_list,
 )
 from app.core.urls import validated_base_url
+
+# La API de Mercado Pago (ADR-043): la única válida en production.
+_MP_API_BASE_URL = "https://api.mercadopago.com"
 
 __all__ = ["LLM_API_KEY_PREFIX", "LlmProvider", "Settings", "get_settings"]
 
@@ -857,6 +860,153 @@ class Settings(BaseSettings):
         if not self.vapid_subject.startswith(("mailto:", "https://")):
             raise ValueError("VAPID_SUBJECT tiene que empezar con mailto: o https://")
         return self
+
+    # ---------- Planes y cobro con Mercado Pago (ADR-043) ----------
+    # Premium = solo más uso: los topes diarios de chat y voz de la cuenta Premium. Los de
+    # la gratuita son los de siempre (``CHAT_DAILY_*``, ``VOICE_DAILY_*``). Cada uno vale
+    # aunque el cobro esté apagado (así funciona el otorgamiento manual del admin) y tiene
+    # que ser al menos el de la gratuita: si se configura uno menor, no arranca; si no se
+    # configura y el de la gratuita se subió por encima del default, toma el de la gratuita.
+    premium_chat_daily_token_limit: int = Field(
+        600_000, gt=0, alias="PREMIUM_CHAT_DAILY_TOKEN_LIMIT"
+    )
+    # Vacío lo apaga, como ``CHAT_DAILY_COST_LIMIT_USD``: todo cuenta en tokens.
+    premium_chat_daily_cost_limit_usd: float | None = Field(
+        6.0, gt=0, alias="PREMIUM_CHAT_DAILY_COST_LIMIT_USD"
+    )
+    premium_voice_daily_audio_seconds: int = Field(
+        5400, gt=0, alias="PREMIUM_VOICE_DAILY_AUDIO_SECONDS"
+    )
+    premium_voice_daily_speech_chars: int = Field(
+        60_000, gt=0, alias="PREMIUM_VOICE_DAILY_SPEECH_CHARS"
+    )
+    # Interruptor de las ALTAS. Apagado (default): ``/v1/billing/checkout`` responde 404 y
+    # nadie se suscribe. La baja, ``/sync``, el webhook y la reconciliación no dependen de
+    # él sino de las credenciales (``billing_provider_configured``): apagar el cobro con
+    # suscripciones vivas no deja a nadie sin poder darse de baja. Sin credenciales, todo
+    # responde 404 y nadie le habla a Mercado Pago; ``/v1/billing/me`` responde igual.
+    billing_enabled: bool = Field(False, alias="BILLING_ENABLED")
+    # Access token de la cuenta vendedora de Mercado Pago y la clave secreta del webhook.
+    # Secretos (regla #2): nunca en logs ni en respuestas. En production con el cobro
+    # prendido, faltar cualquiera de los dos no arranca.
+    mp_access_token: SecretStr = Field(SecretStr(""), alias="MP_ACCESS_TOKEN")
+    mp_webhook_secret: SecretStr = Field(SecretStr(""), alias="MP_WEBHOOK_SECRET")
+    # En production tiene que ser exactamente la API real (no se apunta el token a otro host).
+    mp_api_base_url: str = Field(_MP_API_BASE_URL, alias="MP_API_BASE_URL")
+    # Origen de la web: la vuelta del checkout es ``{WEB_APP_URL}/tu?plan=vuelta``. En
+    # production con el cobro prendido tiene que ser https y no local.
+    web_app_url: str = Field("http://localhost:3000", alias="WEB_APP_URL")
+    # Precio de Premium por mes, en pesos. Vive acá y no en cada fila: va al preapproval.
+    billing_premium_price_ars: int = Field(6900, gt=0, alias="BILLING_PREMIUM_PRICE_ARS")
+    # Días de gracia sobre la fecha del próximo cobro: si el cobro de un mes se demora,
+    # Premium sigue esos días hasta que Mercado Pago informe el pago.
+    billing_grace_days: int = Field(3, ge=0, le=30, alias="BILLING_GRACE_DAYS")
+    # Rate-limit de ``POST /v1/billing/checkout`` y ``/sync``, un bucket por usuario: cada
+    # pedido le habla a Mercado Pago. La baja no se frena (Res. 316/2018: baja simple).
+    # fail-open si Redis cae.
+    billing_checkout_max_requests: int = Field(10, gt=0, alias="BILLING_CHECKOUT_MAX_REQUESTS")
+    billing_checkout_window_seconds: int = Field(600, gt=0, alias="BILLING_CHECKOUT_WINDOW_SECONDS")
+
+    @field_validator("premium_chat_daily_cost_limit_usd", mode="before")
+    @classmethod
+    def _empty_premium_cost_limit_is_off(cls, v: object) -> object:
+        """``PREMIUM_CHAT_DAILY_COST_LIMIT_USD=`` (vacío) apaga el tope en plata de Premium."""
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+    @field_validator("mp_access_token", "mp_webhook_secret")
+    @classmethod
+    def _strip_mp_secret(cls, value: SecretStr) -> SecretStr:
+        """Sin espacios alrededor; vacío cuenta como faltante."""
+        return SecretStr(value.get_secret_value().strip())
+
+    @field_validator("mp_api_base_url", "web_app_url", mode="before")
+    @classmethod
+    def _empty_billing_url_is_default(cls, value: object, info: ValidationInfo) -> object:
+        """Vacía (``WEB_APP_URL:-`` en el compose) es el default, no una URL inválida."""
+        if isinstance(value, str) and not value.strip() and info.field_name is not None:
+            return cls.model_fields[info.field_name].default
+        return value
+
+    @field_validator("mp_api_base_url", "web_app_url")
+    @classmethod
+    def _validate_billing_url(cls, value: str) -> str:
+        """https con host (http solo local), sin ``/`` final, query ni credenciales."""
+        return validated_base_url(value)
+
+    @model_validator(mode="after")
+    def _validate_plan_limits(self) -> Settings:
+        """Cada tope de Premium es al menos el de la cuenta gratuita.
+
+        Uno configurado menor no arranca. Uno con su default, menor porque se subió el de
+        la gratuita, toma el de la gratuita: así subir un tope gratuito con el cobro apagado
+        no rompe el arranque. Un tope en plata ``None`` (apagado) no tiene techo en plata.
+        """
+        pairs = (
+            ("premium_chat_daily_token_limit", self.chat_daily_token_limit),
+            ("premium_voice_daily_audio_seconds", self.voice_daily_audio_seconds),
+            ("premium_voice_daily_speech_chars", self.voice_daily_speech_chars),
+        )
+        for name, free in pairs:
+            if getattr(self, name) < free:
+                if name in self.model_fields_set:
+                    raise ValueError(f"{name.upper()} no puede ser menor que el de la gratuita")
+                setattr(self, name, free)
+        free_cost = self.chat_daily_cost_limit_usd
+        premium_cost = self.premium_chat_daily_cost_limit_usd
+        if premium_cost is not None and (free_cost is None or premium_cost < free_cost):
+            if "premium_chat_daily_cost_limit_usd" in self.model_fields_set:
+                raise ValueError(
+                    "PREMIUM_CHAT_DAILY_COST_LIMIT_USD no puede ser menor que el de la gratuita"
+                )
+            self.premium_chat_daily_cost_limit_usd = free_cost
+        return self
+
+    @property
+    def billing_provider_configured(self) -> bool:
+        """Hay un access token de Mercado Pago: baja, sync y reconciliación pueden andar."""
+        return bool(self.mp_access_token.get_secret_value())
+
+    @model_validator(mode="after")
+    def _require_billing_config(self) -> Settings:
+        """En production: la API de Mercado Pago es la real y, con el cobro prendido, hay
+        credenciales y una web pública (https, no local) para la vuelta del checkout.
+
+        El error nunca incluye el valor de un secreto.
+        """
+        if self.environment != "production":
+            return self
+        if self.mp_api_base_url != _MP_API_BASE_URL:
+            raise ValueError(f"En production MP_API_BASE_URL tiene que ser {_MP_API_BASE_URL}")
+        if not self.billing_enabled:
+            return self
+        missing = [
+            alias
+            for alias, value in (
+                ("MP_ACCESS_TOKEN", self.mp_access_token.get_secret_value()),
+                ("MP_WEBHOOK_SECRET", self.mp_webhook_secret.get_secret_value()),
+            )
+            if not value
+        ]
+        if missing:
+            raise ValueError(f"BILLING_ENABLED=true necesita {', '.join(missing)}")
+        web = urlsplit(self.web_app_url)
+        if web.scheme != "https" or _is_local_host(web.hostname or ""):
+            raise ValueError("BILLING_ENABLED=true necesita WEB_APP_URL con https y no local")
+        return self
+
+
+def _is_local_host(host: str) -> bool:
+    """``localhost`` (y sus subdominios) o una IP de loopback, privada o sin ruta."""
+    host = host.lower().strip("[]")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private or address.is_unspecified
 
 
 @lru_cache

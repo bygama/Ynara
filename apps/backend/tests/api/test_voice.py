@@ -16,6 +16,7 @@ import contextlib
 import logging
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -51,6 +52,7 @@ from app.llm.errors import (
 )
 from app.main import app
 from app.schemas.voice import SpeechRequest
+from app.services.plans import Plan, PlanLimits, plan_limits
 
 # Datos sintéticos con forma de dato de usuario: nunca pueden aparecer en los logs.
 _TRANSCRIPT = "mañana tengo turno con la psicóloga a las diez"
@@ -125,6 +127,8 @@ def _voice_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     app.state.token_store = InMemoryTokenStore()
     # Sin DB: la velocidad de la voz del usuario sale de este loader (sin ajuste guardado).
     _use_speed(None)
+    # Sin DB: el plan del usuario es el gratuito (los topes de siempre).
+    _use_plan(Plan.FREE)
     yield
     app.dependency_overrides.clear()
 
@@ -144,6 +148,20 @@ def _use_speed(speed: float | None) -> list[int]:
 
     app.dependency_overrides[voice.get_voice_speed_loader] = lambda: load
     return reads
+
+
+async def _free_limits() -> PlanLimits:
+    """Loader de los topes para llamar a ``voice.speak`` directo: el plan gratuito."""
+    return plan_limits(Plan.FREE, voice.get_settings())
+
+
+def _use_plan(plan: Plan) -> None:
+    """El plan que ven los endpoints de voz; los topes salen de la config parcheada."""
+
+    async def load() -> PlanLimits:
+        return plan_limits(plan, voice.get_settings())
+
+    app.dependency_overrides[voice.get_voice_limits_loader] = lambda: load
 
 
 def _use_settings(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> None:
@@ -531,7 +549,12 @@ async def test_client_disconnect_closes_the_provider_stream(
     scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "POST", "headers": []}
     with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
         response = await voice.speak(
-            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts, _no_speed
+            SpeechRequest(text="hola"),
+            uuid.uuid4(),
+            InMemoryTokenStore(),
+            tts,
+            _no_speed,
+            _free_limits,
         )
         with contextlib.suppress(Exception):
             await response(scope, receive, send)  # type: ignore[arg-type]
@@ -626,7 +649,12 @@ async def test_client_gone_before_the_body_still_closes_the_provider_stream(
     scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "POST", "headers": []}
     with caplog.at_level(logging.INFO, logger="app.api.v1.voice"):
         response = await voice.speak(
-            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts, _no_speed
+            SpeechRequest(text="hola"),
+            uuid.uuid4(),
+            InMemoryTokenStore(),
+            tts,
+            _no_speed,
+            _free_limits,
         )
         with contextlib.suppress(Exception):
             await response(scope, receive, send)  # type: ignore[arg-type]
@@ -1038,7 +1066,12 @@ async def test_the_provider_stream_closes_if_the_handoff_to_the_response_fails(
 
     with pytest.raises(asyncio.CancelledError):
         await voice.speak(
-            SpeechRequest(text="hola"), uuid.uuid4(), InMemoryTokenStore(), tts, _no_speed
+            SpeechRequest(text="hola"),
+            uuid.uuid4(),
+            InMemoryTokenStore(),
+            tts,
+            _no_speed,
+            _free_limits,
         )
 
     [stream] = tts.streams
@@ -1136,3 +1169,77 @@ async def test_speed_loader_reads_and_caps_the_preference() -> None:
 
     session.get = AsyncMock(return_value=None)
     assert await voice.get_voice_speed_loader(session, uuid.uuid4())() is None
+
+
+# ---------- topes por plan (ADR-043) ----------
+
+
+async def test_premium_transcription_uses_the_premium_quota(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Con Premium el tope del STT es ``PREMIUM_VOICE_DAILY_AUDIO_SECONDS``: el segundo
+    pedido, que con el tope gratuito daría 429, pasa."""
+    _use_settings(monkeypatch, VOICE_DAILY_AUDIO_SECONDS=3, PREMIUM_VOICE_DAILY_AUDIO_SECONDS=10)
+    _use_plan(Plan.PREMIUM)
+    stt = _RecordingSpeechToText(seconds=2.5)
+    headers = _bearer()
+
+    first = await _transcribe(stt, headers=headers)
+    second = await _transcribe(stt, headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+
+async def test_premium_speech_uses_the_premium_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_settings(
+        monkeypatch,
+        VOICE_DAILY_SPEECH_CHARS=2 * len(_SPEECH_TEXT) - 1,
+        PREMIUM_VOICE_DAILY_SPEECH_CHARS=10 * len(_SPEECH_TEXT),
+    )
+    _use_plan(Plan.PREMIUM)
+    tts = FakeTextToSpeech()
+    headers = _bearer()
+
+    first = await _speak(tts, headers=headers)
+    second = await _speak(tts, headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+
+async def test_limits_loader_reads_the_plan_and_closes_the_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _settings()
+    monkeypatch.setattr("app.api.v1.voice.get_settings", lambda: settings)
+    session = MagicMock()
+    session.close = AsyncMock()
+
+    session.scalar = AsyncMock(return_value=datetime(2999, 1, 1, tzinfo=UTC))
+    limits = await voice.get_voice_limits_loader(session, uuid.uuid4())()
+    assert limits == plan_limits(Plan.PREMIUM, settings)
+    session.close.assert_awaited_once()
+
+    session.scalar = AsyncMock(return_value=None)
+    assert await voice.get_voice_limits_loader(session, uuid.uuid4())() == plan_limits(
+        Plan.FREE, settings
+    )
+
+
+async def test_limits_loader_falls_back_to_free_when_the_db_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Si la base falla, los topes gratuitos (los de siempre): la voz no se cae."""
+    settings = _settings()
+    monkeypatch.setattr("app.api.v1.voice.get_settings", lambda: settings)
+    session = MagicMock()
+    session.scalar = AsyncMock(side_effect=OperationalError("select", {}, Exception("caída")))
+    session.close = AsyncMock()
+
+    with caplog.at_level(logging.WARNING, logger="app.api.v1.voice"):
+        limits = await voice.get_voice_limits_loader(session, uuid.uuid4())()
+
+    assert limits == plan_limits(Plan.FREE, settings)
+    assert "OperationalError" in caplog.text
+    session.close.assert_awaited_once()

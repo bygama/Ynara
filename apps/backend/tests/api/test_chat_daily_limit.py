@@ -52,6 +52,7 @@ def stubbed() -> Iterator[SimpleNamespace]:
     """Deps por override, la DB afuera y el chequeo del tope parcheado."""
     llm = FakeLlmClient(models=frozenset({"conversacional", "agente"}))
     db = MagicMock()
+    db.get = AsyncMock(return_value=None)  # sin fila del usuario: el plan gratuito
 
     async def _override_db() -> AsyncIterator[MagicMock]:
         yield db
@@ -99,6 +100,34 @@ async def test_over_the_limit_answers_429_before_the_model(
     assert kwargs["user_id"] == user_id
     assert kwargs["limit"] == get_settings().chat_daily_token_limit
     assert kwargs["cost_limit_usd"] == get_settings().chat_daily_cost_limit_usd
+
+
+@pytest.mark.parametrize(
+    "premium_until",
+    [None, datetime(2020, 1, 1, tzinfo=UTC)],
+    ids=["sin-premium", "premium-vencido"],
+)
+async def test_without_premium_the_limit_is_the_free_one(
+    stubbed: SimpleNamespace, premium_until: datetime | None
+) -> None:
+    """Sin Premium (o vencido), el tope es el de siempre: ``CHAT_DAILY_*`` (ADR-043)."""
+    stubbed.db.get = AsyncMock(return_value=SimpleNamespace(premium_until=premium_until))
+    await _post("/v1/chat", uuid.uuid4())
+
+    kwargs = stubbed.over.await_args.kwargs
+    assert kwargs["limit"] == get_settings().chat_daily_token_limit
+    assert kwargs["cost_limit_usd"] == get_settings().chat_daily_cost_limit_usd
+
+
+async def test_premium_gets_the_premium_limit(stubbed: SimpleNamespace) -> None:
+    """Con ``premium_until`` futuro, el tope es el de Premium (aunque el cobro esté apagado)."""
+    until = datetime(2999, 1, 1, tzinfo=UTC)
+    stubbed.db.get = AsyncMock(return_value=SimpleNamespace(premium_until=until))
+    await _post("/v1/chat", uuid.uuid4())
+
+    kwargs = stubbed.over.await_args.kwargs
+    assert kwargs["limit"] == get_settings().premium_chat_daily_token_limit
+    assert kwargs["cost_limit_usd"] == get_settings().premium_chat_daily_cost_limit_usd
 
 
 def test_daily_limit_message_is_spanish_and_has_no_internals() -> None:
