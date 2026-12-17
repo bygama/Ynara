@@ -270,6 +270,20 @@
     position: relative;
     max-width: 14ch;
   }
+  /* El saludo de la primera vez: Ynara escribe primero. La bajada va en la medida
+     de lectura. */
+  .y-chat-greet {
+    display: grid;
+    gap: var(--s2);
+  }
+  .y-chat-greet > .y-title {
+    max-width: none;
+  }
+  .y-chat-greet-text {
+    max-width: var(--measure-prose);
+    color: var(--ink);
+    text-wrap: pretty;
+  }
   /* Sugerencias por modo: filas con su modo; en móvil cuatro, en el marco seis en
      dos columnas. */
   .y-chat-prompts {

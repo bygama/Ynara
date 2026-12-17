@@ -19,7 +19,7 @@ type Props = {
  * La cabecera del Chat (demo `chat.js → chat-head`): el título de la charla en
  * tinta suave, leer las respuestas en voz alta (el mismo ajuste que en «Vos»), el
  * historial y «Nueva conversación». El modo no se repite: está en el compositor. El título es el `h1` de la pantalla solo cuando hay charla; en
- * el inicio, el `h1` es «¿De qué hablamos?».
+ * el inicio, el `h1` es «¿De qué hablamos?» (o el saludo de Ynara, la primera vez).
  */
 export function ChatHead({ title, sessionId }: Props) {
   const [historyOpen, setHistoryOpen] = useState(false);

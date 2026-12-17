@@ -17,10 +17,14 @@ export const CHAT_SUGGESTIONS: readonly ChatSuggestion[] = [
   { mode: "vida", label: "Charlar", text: "Recomendame una serie para el finde" },
 ];
 
-/** Las del modo en que se está, primero; el resto en su orden. */
-export function suggestionsFor(mode: ModeId): ChatSuggestion[] {
+/**
+ * Las de esos modos primero (en el orden de los modos: el del modo en que se está,
+ * o los que eligió en la bienvenida); el resto en su orden.
+ */
+export function suggestionsFor(modes: ModeId | readonly ModeId[]): ChatSuggestion[] {
+  const first = typeof modes === "string" ? [modes] : modes;
   return [
-    ...CHAT_SUGGESTIONS.filter((s) => s.mode === mode),
-    ...CHAT_SUGGESTIONS.filter((s) => s.mode !== mode),
+    ...first.flatMap((m) => CHAT_SUGGESTIONS.filter((s) => s.mode === m)),
+    ...CHAT_SUGGESTIONS.filter((s) => !first.includes(s.mode)),
   ];
 }
