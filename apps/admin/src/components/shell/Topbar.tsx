@@ -44,10 +44,11 @@ export function Topbar() {
 
   return (
     <header className="sticky top-0 z-[var(--z-topbar)] flex h-16 items-center gap-4 border-b border-[var(--color-border)] bg-[var(--color-glass)] px-6 backdrop-blur-md">
-      {/* Izquierda: lockup + divider + breadcrumb. */}
-      <div className="flex min-w-0 items-center gap-3">
-        <YnaraWordmark height={24} variant={wordmarkVariant} />
-        <span aria-hidden className="h-5 w-px bg-[var(--color-border)]" />
+      {/* Izquierda: lockup + divider + breadcrumb. La miga comparte la base del
+          nombre del lockup; el divisor va centrado. */}
+      <div className="flex min-w-0 items-baseline gap-3">
+        <YnaraWordmark height={23} variant={wordmarkVariant} />
+        <span aria-hidden className="h-5 w-px self-center bg-[var(--color-border)]" />
         <nav aria-label="Ubicación" className="min-w-0">
           <span className="truncate text-caption text-[var(--color-ink-soft)]">{crumb}</span>
         </nav>
