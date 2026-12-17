@@ -73,7 +73,6 @@ export function Preloader() {
       gsap.set(q(".pl-line"), { strokeDashoffset: R });
       gsap.set(q(".pl-mark"), { opacity: 0, scale: 0.62 });
       gsap.set(q(".pl-glow"), { opacity: 0, scale: 0.4 });
-      gsap.set(q(".pl-word"), { opacity: 0, y: 14 });
       gsap.set(q(".pl-bar i"), { scaleX: 0, transformOrigin: "left" });
 
       // LCP: el telón se acorta para que `signalDone` (label "lift", que dispara
@@ -103,8 +102,8 @@ export function Preloader() {
           { opacity: 0, duration: 0.3, ease: "power2.in" },
           "<+0.05",
         )
-        .to(q(".pl-word"), { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" }, "-=0.2")
-        .to(q(".pl-bar i"), { scaleX: 1, duration: 0.35, ease: "power2.inOut" }, "-=0.25")
+        // La barra arranca donde arrancaba cuando el nombre entraba antes que ella.
+        .to(q(".pl-bar i"), { scaleX: 1, duration: 0.35, ease: "power2.inOut" }, "-=0.1")
         .addLabel("lift", "+=0.08")
         .call(signalDone, undefined, "lift")
         .to(q(".pl-content"), { y: -24, opacity: 0, duration: 0.5, ease: "power3.in" }, "lift")
@@ -173,13 +172,12 @@ export function Preloader() {
             <circle className="pl-core" cx={C} cy={C} r="4" fill="#ffffff" opacity="0" />
           </svg>
           <div className="pl-mark -translate-x-1/2 -translate-y-1/2 absolute left-1/2 top-1/2">
-            <YnaraMark size={61} variant="gradient" />
+            {/* Marfil: el isotipo a color no va sobre oscuro (DESIGN.md §11.1). Sin
+                el nombre: el héroe lo muestra enseguida, con el lockup oficial. */}
+            <YnaraMark size={61} variant="ivory" />
           </div>
         </div>
 
-        <p className="pl-word font-display text-2xl font-semibold tracking-tight text-text-bright">
-          Ynara
-        </p>
         <div className="pl-bar mt-5 h-[2px] w-28 overflow-hidden rounded-full bg-white/10">
           <i className="block h-full w-full bg-[var(--c-blue-bright)]" />
         </div>

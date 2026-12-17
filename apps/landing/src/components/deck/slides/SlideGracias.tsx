@@ -1,14 +1,13 @@
 "use client";
 
 import { Slide } from "@/components/deck/Slide";
-import { YnaraMark } from "@/components/ui/YnaraMark";
+import { YnaraLockup } from "@/components/ui/YnaraLockup";
 import { dGracias } from "@/content/deck";
 import "./SlideGracias.css";
 
 /**
  * L19 · Gracias — cierre humano y bookend de la portada. Mundo oscuro. El logo de
- * la marca GRANDE (lockup colosal: isotipo marfil + wordmark, misma proporción
- * canónica que la L01), "Gracias" como remate arriba y los nombres del equipo al
+ * la marca GRANDE (el lockup oficial en marfil, colosal, igual que en la L01), "Gracias" como remate arriba y los nombres del equipo al
  * pie. El deck abre y cierra sobre el mismo lockup.
  */
 export function SlideGracias({ index }: { index: number }) {
@@ -20,8 +19,7 @@ export function SlideGracias({ index }: { index: number }) {
         </p>
 
         <div className="sgr__lockup" data-reveal>
-          <YnaraMark className="sgr__mark" size={130} variant="ivory" />
-          <span className="sgr__wordmark">{dGracias.wordmark}</span>
+          <YnaraLockup fluid tone="dark" className="sgr__mark" />
         </div>
       </div>
 

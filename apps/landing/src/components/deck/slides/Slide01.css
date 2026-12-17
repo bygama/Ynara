@@ -32,33 +32,22 @@
   text-shadow: var(--deck-halo);
 }
 
-/* Lockup: isotipo dimensionado en `em` relativo al wordmark → SIEMPRE la misma
-   proporción canónica: width 1.3125em, gap 0.625em, align baseline. */
 .s01__lockup {
   display: flex;
-  align-items: baseline;
   justify-content: center;
-  gap: 0.625em;
   font-size: clamp(3.5rem, 0.9rem + 14vw, 14rem);
+  /* Clear-space de marca (DESIGN.md §11.1): un tronco de la Y (0.2835em del
+     nombre) entre la promesa y el diamante. */
+  margin-top: 0.2835em;
 }
+/* El lockup oficial (<YnaraLockup fluid>): 4.342em de ancho = el nombre al
+   font-size del bloque. En marfil: el de color se disuelve contra el campo
+   oscuro. La sombra de contacto lo despega de las crestas claras de las ondas. */
 .s01__mark {
-  width: 1.3125em;
+  width: 4.342em;
+  max-width: 100%;
   height: auto;
-  /* Isotipo MARFIL (mono ivory): el gradiente azul se disolvía contra el campo
-     oscuro (el cuerpo azul tiene casi el mismo valor que el navy → no se leía).
-     En marfil contrasta pleno; una sombra de contacto lo despega de las crestas
-     claras de las ondas. */
   filter: drop-shadow(0 6px 24px rgb(10 12 18 / 0.6));
-}
-.s01__wordmark {
-  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
-  font-size: 1em;
-  line-height: 0.8;
-  letter-spacing: -0.06em;
-  /* Wordmark en marfil (no blanco puro): respeta la paleta del mundo oscuro. */
-  color: var(--deck-fg);
-  text-shadow: var(--deck-halo-strong);
 }
 
 .s01__foot {

@@ -155,7 +155,7 @@ export function SiteNav() {
             : "linear-gradient(to bottom, color-mix(in srgb, var(--c-void) 70%, transparent) 0%, transparent 100%)",
         }}
       />
-      <div className="flex items-center justify-between px-[var(--gutter)] py-[clamp(1.25rem,4vh,2.25rem)]">
+      <div className="flex items-baseline justify-between px-[var(--gutter)] py-[clamp(1.25rem,4vh,2.25rem)]">
         <a
           ref={brandRef}
           href="#top"

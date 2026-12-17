@@ -1,8 +1,8 @@
 "use client";
 
 import { Fragment, useRef } from "react";
-import { YnaraMark } from "@/components/ui/YnaraMark";
-import { hero, site } from "@/content/ynara";
+import { YnaraLockup } from "@/components/ui/YnaraLockup";
+import { hero } from "@/content/ynara";
 import { gsap, reducedMotion, registerGsap, useGSAP } from "@/lib/motion";
 import { lineReveal } from "@/lib/reveal";
 import "./Hero.css";
@@ -40,11 +40,10 @@ export function Hero() {
       registerGsap();
 
       const eyebrow = root.querySelector(".hero-eyebrow");
-      // Split sólo sobre el wordmark VISIBLE (.hero-wordmark-text), no sobre el
-      // <h1> entero: así el <span class="sr-only"> con la propuesta de valor
-      // (SEO/a11y) no entra en el SplitText ni rompe el mask de líneas.
-      const word = root.querySelector(".hero-wordmark-text");
-      const mark = root.querySelector(".hero-wordmark-mark");
+      // El lockup es un SVG: el nombre sube desde abajo del borde del propio SVG
+      // (que lo recorta, como el mask de líneas) y el isotipo crece en su lugar.
+      const word = root.querySelector(".hero-wordmark .ynara-lockup__name");
+      const mark = root.querySelector(".hero-wordmark .ynara-lockup__mark");
       const value = root.querySelector<HTMLElement>(".hero-value");
       const aux = gsap.utils.toArray<HTMLElement>(root.querySelectorAll(".hero-aux"));
 
@@ -61,8 +60,11 @@ export function Hero() {
       const valueTween = value
         ? lineReveal(value, { y: "130%", rot: 2.2, dur: 1.1, stagger: 0.12, immediate: true })
         : null;
+      // Mismo gesto que el lineReveal de antes: 118 % del alto del nombre (≈470
+      // unidades del viewBox), 2° de giro, 1.5 s en power3.inOut.
+      if (word) gsap.set(word, { y: 470, rotation: 2, transformOrigin: "0% 100%" });
       const wordTween = word
-        ? lineReveal(word, { y: "118%", rot: 2, dur: 1.5, stagger: 0, immediate: true })
+        ? gsap.to(word, { y: 0, rotation: 0, duration: 1.5, ease: "power3.inOut", paused: true })
         : null;
 
       const play = () => {
@@ -126,22 +128,12 @@ export function Hero() {
 
             <p className="hero-badge hero-aux">{hero.badge}</p>
           </div>
-          {/* El <h1> incluye la propuesta de valor para SEO/a11y sin alterar el
-              look: "Ynara" sigue siendo lo único visible; el valor va en sr-only.
-              El isotipo acompaña al wordmark (no reemplaza YnaraLockup — ese es
-              el lockup chico de UI; acá es tratamiento heroico, proporción propia). */}
+          {/* Lo que se ve es el lockup oficial, colosal, en marfil por el mundo
+              oscuro del héroe; lo que leen los buscadores y los lectores de
+              pantalla es el texto del <h1>, con el nombre y la propuesta de valor. */}
           <h1 className="hero-wordmark">
-            <span className="hero-wordmark-row">
-              {/* Decorativo: el nombre ya lo dice el texto de al lado. Misma
-                  proporción/disposición que YnaraLockup (isotipo 1.3125× el
-                  wordmark, baseline, gap 0.625em) — acá en ivory por ser sobre
-                  el mundo oscuro del hero (ver YnaraLockup tone="dark"). */}
-              <span aria-hidden="true" className="hero-wordmark-mark">
-                <YnaraMark size={160} variant="ivory" />
-              </span>
-              <span className="hero-wordmark-text">{site.name}</span>
-            </span>
-            <span className="sr-only"> — tu asistente personal con memoria</span>
+            <YnaraLockup fluid decorative tone="dark" className="hero-lockup" />
+            <span className="sr-only">Ynara — tu asistente personal con memoria</span>
           </h1>
         </div>
       </div>

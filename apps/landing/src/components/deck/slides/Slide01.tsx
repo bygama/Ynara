@@ -1,13 +1,12 @@
 "use client";
 
 import { Slide } from "@/components/deck/Slide";
-import { YnaraMark } from "@/components/ui/YnaraMark";
+import { YnaraLockup } from "@/components/ui/YnaraLockup";
 import { d01 } from "@/content/deck";
 import "./Slide01.css";
 
 /**
- * L01 · Presentarnos — portada. Mundo oscuro. Lockup isotipo marfil + wordmark
- * colosal "Ynara", la tagline arriba y SÓLO los nombres del equipo al pie (sin
+ * L01 · Presentarnos — portada. Mundo oscuro. El lockup oficial en marfil, colosal, la tagline arriba y SÓLO los nombres del equipo al pie (sin
  * rótulo institucional: la portada es marca + autores, nada más).
  */
 export function Slide01({ index }: { index: number }) {
@@ -21,8 +20,7 @@ export function Slide01({ index }: { index: number }) {
         </p>
 
         <div className="s01__lockup" data-reveal>
-          <YnaraMark className="s01__mark" size={130} variant="ivory" />
-          <span className="s01__wordmark">{d01.wordmark}</span>
+          <YnaraLockup fluid tone="dark" className="s01__mark" />
         </div>
       </div>
 
