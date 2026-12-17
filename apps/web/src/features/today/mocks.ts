@@ -85,35 +85,37 @@ function getStore(): Task[] {
 
 /** UUIDs estables de las sugerencias demo. */
 const SUGGESTION_IDS = {
-  foco: "0193c002-0000-4000-8000-000000000001",
-  pausa: "0193c002-0000-4000-8000-000000000002",
-  reunion: "0193c002-0000-4000-8000-000000000003",
+  preparar: "0193c002-0000-4000-8000-000000000001",
+  productividad: "0193c002-0000-4000-8000-000000000002",
+  estudio: "0193c002-0000-4000-8000-000000000003",
 } as const;
 
 /**
- * Sugerencias demo ("Ynara sugiere", wireframe 06/07). Cada una con su
- * **porqué** y el modo que la tinta. Read-only (las genera el LLM real a
- * futuro), así que no necesitan store mutable.
+ * Sugerencias demo, con la forma de las del backend (`services/today.py`,
+ * `build_suggestions`): primero «Preparate para X» por un pendiente con horario
+ * (`mode: null`) y, de relleno, el consejo de cada modo elegido en la bienvenida
+ * (con su modo). El front las distingue por eso: solo la primera bloquea un rato.
+ * Read-only, así que no necesitan store mutable.
  */
 export function buildSuggestions(): Suggestion[] {
   return [
     {
-      id: SUGGESTION_IDS.foco,
-      title: "Bloque de foco 10:30–12:00",
-      why: "90 min sin notificaciones para la propuesta Õmi",
+      id: SUGGESTION_IDS.preparar,
+      title: "Preparate para Revisar briefs de la semana",
+      why: "Es una de tus próximas prioridades agendadas.",
+      mode: null,
+    },
+    {
+      id: SUGGESTION_IDS.productividad,
+      title: "Armá la lista de hoy",
+      why: "Lo elegiste para agendar, recordar y ejecutar.",
       mode: "productividad",
     },
     {
-      id: SUGGESTION_IDS.pausa,
-      title: "Pausá 10 min · estirá",
-      why: "Llevás 90 min en pantalla",
-      mode: "bienestar",
-    },
-    {
-      id: SUGGESTION_IDS.reunion,
-      title: "Preparar reunión 16:30",
-      why: "Los briefs ya están cargados en el chat",
-      mode: "productividad",
+      id: SUGGESTION_IDS.estudio,
+      title: "Repasá lo que estás estudiando",
+      why: "Lo elegiste para que te explique y te acompañe a estudiar.",
+      mode: "estudio",
     },
   ];
 }
