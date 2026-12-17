@@ -45,6 +45,8 @@ schemas Pydantic.
 | `ReminderStatus` | `reminder_status_enum` | pending, sent, cancelled, done | `reminders.status` (dueño, único consumidor) |
 | `EventSource` | `event_source_enum` | ynara, google | `calendar_events.source` (dueño, único consumidor) |
 | `GoogleCalendarLinkStatus` | `google_calendar_link_status_enum` | connected, revoked, error | `google_calendar_links.status` (dueño, único consumidor) |
+| `SubscriptionProvider` | `subscription_provider_enum` | mercadopago | `subscriptions.provider` (dueño, único consumidor) |
+| `SubscriptionStatus` | `subscription_status_enum` | pending, authorized, paused, cancelled | `subscriptions.status` (dueño, único consumidor) |
 
 ## Tablas sagradas 🔴
 
@@ -215,6 +217,7 @@ familia entera vía `sid` + blocklist por `jti` — #142).
 | `is_admin` | BOOLEAN NOT NULL DEFAULT false | Gate del panel admin interno (`/v1/admin/*`). `server_default=false` para no romper filas existentes. Bootstrap inicial (antes de poblar la columna) vía `ADMIN_BOOTSTRAP_IDS` en `get_current_admin`; esta flag es la fuente de verdad persistente. Agregada en la migración `20260619_1200_add_is_admin_and_admin_audit` |
 | `time_zone` | VARCHAR(64) NOT NULL DEFAULT 'UTC' | Huso horario IANA del usuario (p.ej. `America/Argentina/Buenos_Aires`). `server_default='UTC'` para no romper filas existentes (sin backfill). Lo usa el preámbulo de fecha/hora del chat (resolver fechas relativas en SU huso) y el dashboard "Hoy" (recap del día local). Validación IANA en el boundary Pydantic (`validate_iana_tz`), no a nivel DB. Agregada en la migración `20260625_1000_users_time_zone` |
 | `retention_sensitive_days` | INTEGER NOT NULL DEFAULT 180 | TTL configurable por usuario para episódica con `is_sensitive=true`. Rango 30-365 (constraint) |
+| `premium_until` | TIMESTAMPTZ | Plan Premium (ADR-043): la cuenta es Premium mientras `premium_until > now()`; NULL o una fecha pasada es la gratuita. Lo extiende un cobro de Mercado Pago (`apply_preapproval`, nunca lo acorta) o lo pone el admin (`PATCH /v1/admin/users/plan`). Agregada en la migración `20261216_1300_users_premium_until_subscriptions` |
 | `preferences` | JSONB NOT NULL DEFAULT `'{}'` | Ajustes **operativos** de la cuenta (no memoria): las claves de abajo. Agregada en la migración `20260628_1200_users_preferences` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
@@ -585,6 +588,33 @@ solo contadores y el id del modelo, nunca texto.
 **Constraints**: `ck_llm_usage_daily_<contador>_non_negative` (`>= 0`) sobre
 `prompt_tokens`, `completion_tokens`, `calls`, `unknown_calls`, `cache_read_tokens`,
 `cache_write_tokens` y `cost_micros`.
+
+### subscriptions
+
+**OPERATIVA**, no sagrada (sin 🔴): una suscripción a Premium con Mercado Pago (ADR-043).
+Modelo en `app/models/subscription.py`; agregada en la migración
+`20261216_1300_users_premium_until_subscriptions`. El `id` es también el
+`external_reference` que se le manda a Mercado Pago: un id opaco, nunca el `user_id` ni el
+mail. La escribe `app/services/billing.py` (el checkout crea la fila `pending`; webhook,
+`/sync` y la reconciliación diaria la actualizan con `apply_preapproval`, el único lugar que
+aplica un preapproval, con `SELECT … FOR UPDATE`). `cancelled` es terminal: un preapproval
+viejo aplicado tarde no la revive.
+
+Privacidad (regla #4): sin mail, sin monto y sin datos de tarjeta. El mail del pagador va
+a Mercado Pago en el checkout y no se guarda.
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `id` | UUID PK | `gen_random_uuid()`; es el `external_reference` |
+| `user_id` | UUID FK → users.id, ON DELETE CASCADE | indexed btree |
+| `provider` | `subscription_provider_enum` NOT NULL | Hoy solo `mercadopago` |
+| `provider_id` | VARCHAR(64) UNIQUE | Id del preapproval; NULL hasta que Mercado Pago lo crea |
+| `status` | `subscription_status_enum` NOT NULL | pending / authorized / paused / cancelled |
+| `next_payment_date` | TIMESTAMPTZ | Próximo cobro según Mercado Pago |
+| `cancelled_at` | TIMESTAMPTZ | Cuándo se dio de baja (acá o en Mercado Pago) |
+| `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
+
+**Índices**: `ix_subscriptions_user_id` (btree) y `uq_subscriptions_provider_id` (único).
 
 ## Migración inicial
 

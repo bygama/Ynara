@@ -38,6 +38,7 @@ from app.enums import (
     GoogleCalendarLinkStatus,
     MemoryLayer,
     Mode,
+    SubscriptionStatus,
     TurnRole,
 )
 from app.llm.clients.embedding import FakeEmbeddingClient
@@ -58,6 +59,7 @@ from app.models.llm_usage import LlmUsageDaily
 from app.models.memory import EpisodicMemory, ProceduralMemory, SemanticMemory
 from app.models.reminder import Reminder
 from app.models.session import ChatSession
+from app.models.subscription import Subscription
 from app.models.task import Task
 from app.models.user import User
 from app.schemas.calendar_event import EventCreate
@@ -96,6 +98,7 @@ _CHILD_TABLES = (
     (AdminAudit, AdminAudit.admin_id),
     (LlmUsageDaily, LlmUsageDaily.user_id),
     (GoogleCalendarLink, GoogleCalendarLink.user_id),
+    (Subscription, Subscription.user_id),
 )
 
 
@@ -188,6 +191,16 @@ async def _seed_account(session: AsyncSession, user: User, *, tag: str) -> None:
             refresh_token_enc=b"blob-sintetico-sin-token-real",
             status=GoogleCalendarLinkStatus.CONNECTED,
             connected_at=datetime(2026, 12, 3, 9, 0, tzinfo=UTC),
+        )
+    )
+    # Suscripción a Premium (ADR-043): sin mail ni monto; el id del proveedor es sintético.
+    session.add(
+        # Ya dada de baja: la baja en Mercado Pago antes de borrar se prueba en
+        # ``test_billing_integration.py``; acá solo importa que la fila cae en cascada.
+        Subscription(
+            user_id=user.id,
+            provider_id=f"pre-{tag}-{uuid.uuid4().hex[:8]}",
+            status=SubscriptionStatus.CANCELLED,
         )
     )
     await session.flush()
