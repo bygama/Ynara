@@ -296,6 +296,25 @@ que el compose nombra con `${VAR}`.
 
     Cambiar el par invalida todas las suscripciones: cada navegador tiene que volver a
     prender los avisos en «Vos».
+  - Las del cobro con Mercado Pago (ADR-043), solo cuando se prenda: `BILLING_ENABLED`
+    en `true`, `MP_ACCESS_TOKEN` y `MP_WEBHOOK_SECRET` (secretos, de la aplicación de
+    Mercado Pago del vendedor) y `WEB_APP_URL` (el origen https de la web, sin barra
+    final: la vuelta del checkout es `{WEB_APP_URL}/tu?plan=vuelta`). En production,
+    `BILLING_ENABLED=true` sin alguna de las tres no arranca. Apagado (default) no hace
+    falta ninguna y los topes de Premium igual valen para las cuentas a las que el admin
+    les dé Premium. Antes de prenderlo, ver lo que falta en ADR-043 (credenciales,
+    cuentas de prueba, la URL pública del webhook, `/privacidad` y el botón de
+    arrepentimiento). El webhook se configura en el panel de Mercado Pago con
+    `https://ynara-api.mateogs.tech/v1/billing/webhooks/mercadopago`; si no llega, la
+    reconciliación diaria del `beat` y el `/sync` de la vuelta del checkout aplican igual
+    los cobros.
+    `BILLING_ENABLED` decide solo las altas: con `MP_ACCESS_TOKEN` cargado, la baja, el
+    `/sync`, el webhook, la reconciliación y la baja al borrar una cuenta siguen andando
+    aunque el cobro esté apagado. **No saques las credenciales mientras haya
+    suscripciones vivas**: sin ellas nadie puede darse de baja y borrar una cuenta con una
+    suscripción viva da 503. En production, `MP_API_BASE_URL` (default
+    `https://api.mercadopago.com`) no se puede cambiar, y `WEB_APP_URL` no puede ser
+    `localhost` ni una IP local.
 
   El resto tiene default en el compose.
 

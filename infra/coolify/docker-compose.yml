@@ -96,6 +96,15 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Planes y cobro con Mercado Pago (ADR-043). Apagado por default: con false, nadie le
+      # habla a Mercado Pago y los endpoints de cobro dan 404. Prenderlo en production
+      # exige MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET (secretos) y WEB_APP_URL https (la vuelta
+      # del checkout). Los topes de Premium (PREMIUM_*) y el precio tienen default en el
+      # código; valen también con el cobro apagado (Premium otorgado por el admin).
+      BILLING_ENABLED: ${BILLING_ENABLED:-false}
+      MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
+      MP_WEBHOOK_SECRET: ${MP_WEBHOOK_SECRET:-}
+      WEB_APP_URL: ${WEB_APP_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
