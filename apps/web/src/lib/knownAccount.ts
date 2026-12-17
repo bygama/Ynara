@@ -3,8 +3,8 @@
  * directo en «Iniciar sesión» en lugar de en «Crear cuenta».
  *
  * Es un dato del navegador, no de la persona: guarda un "1", sin mail ni id. No
- * mantiene la sesión abierta (la sesión sigue en `sessionStorage` y se va al
- * cerrar la pestaña). Si el navegador bloquea el almacenamiento, todo sigue
+ * mantiene la sesión abierta (la sesión vive aparte, en `ynara.user`, y se va
+ * al salir). Si el navegador bloquea el almacenamiento, todo sigue
  * andando como antes: se arranca en «Crear cuenta».
  */
 const KNOWN_ACCOUNT_KEY = "ynara.known-account";
