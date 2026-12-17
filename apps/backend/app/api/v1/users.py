@@ -27,6 +27,7 @@ import asyncio
 import hmac
 import logging
 import secrets
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -42,6 +43,7 @@ from app.core.deps import (
     DbSession,
     GoogleCalendarClientDep,
     GoogleVerifierDep,
+    MercadoPagoClientDep,
     TokenStoreDep,
     get_embedder,
     get_reranker,
@@ -60,11 +62,13 @@ from app.core.security import (
     verify_password,
 )
 from app.core.token_store import TokenStore, TokenStoreUnavailableError
+from app.integrations.mercadopago import MercadoPagoError
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.models.user import User
 from app.schemas.user import AccountDeleteRequest, DeleteChallengeOut, UserOut, UserUpdate
 from app.services.account_export import AccountExportService, AccountNotFoundError
+from app.services.billing import BillingUnavailableError, cancel_for_account_deletion
 from app.services.google_calendar import GoogleCalendarService
 from app.services.preferences import merge_preferences
 
@@ -262,6 +266,7 @@ async def delete_me(
     store: TokenStoreDep,
     verifier: GoogleVerifierDep,
     calendar_client: GoogleCalendarClientDep,
+    mercadopago_client: MercadoPagoClientDep,
 ) -> Response:
     """Borra la cuenta propia y todo lo que cuelga de ella. 204 No Content.
 
@@ -282,6 +287,10 @@ async def delete_me(
       fail-open si Redis cae.
     - 401 si el token falta / es inválido, **o** si el ``sub`` válido ya no tiene fila
       (identidad propia caduca, mismo criterio que ``/v1/auth/me``; nunca 404).
+    - Mercado Pago (ADR-043): las suscripciones vivas (``pending``, ``authorized``,
+      ``paused``) se dan de baja allá ANTES de borrar, aunque ``BILLING_ENABLED`` esté
+      apagado: si no, la persona seguiría pagando. Si Mercado Pago falla, o hay una viva y
+      no hay credenciales, **503** y no se borra nada (se puede reintentar).
     - Google Calendar (ADR-041 D6): si hay conexión, se revoca su token en Google antes de borrar
       (best-effort); la conexión y los eventos importados caen con el resto, por cascada.
     - Borrado: un ``DELETE`` Core sobre ``users`` (no ``session.delete``, que cargaría
@@ -327,6 +336,27 @@ async def delete_me(
             )
     else:
         await _confirm_with_google(user, body.google_credential or "", verifier, store)
+
+    # Mercado Pago (ADR-043): la baja va ANTES de borrar y NO es best-effort (un cobro que
+    # sigue es peor que un borrado que hay que reintentar).
+    try:
+        await cancel_for_account_deletion(
+            session,
+            user_id=user_id,
+            client=mercadopago_client,
+            settings=settings,
+            now=datetime.now(UTC),
+        )
+    except (BillingUnavailableError, MercadoPagoError) as exc:
+        logger.warning("account delete: billing cancel failed: %s", type(exc).__name__)
+        # Con código: la web distingue esta falla de la de Google (los dos son 503).
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "billing_cancel_failed",
+                "message": "No se pudo dar de baja la suscripción; no se borró nada.",
+            },
+        ) from None
 
     # Google Calendar (ADR-041 D6): se revoca el token ANTES de borrar, porque después el
     # refresh token cifrado ya no existe. Best-effort: si Google no responde se sigue igual.

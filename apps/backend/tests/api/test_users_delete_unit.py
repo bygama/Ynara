@@ -42,6 +42,16 @@ from app.core.token_store import InMemoryTokenStore
 from app.main import app
 from app.models.user import User
 
+
+@pytest.fixture(autouse=True)
+def _no_billing(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """La baja en Mercado Pago antes de borrar (ADR-043 D7) se prueba contra Postgres en
+    ``test_billing_integration.py``; acá se aísla para fijar el único ``DELETE``."""
+    cancel = AsyncMock()
+    monkeypatch.setattr("app.api.v1.users.cancel_for_account_deletion", cancel)
+    return cancel
+
+
 _PASSWORD = "contrasena-sintetica-42"
 # Una sola vez por módulo: bcrypt es caro a propósito.
 _PASSWORD_HASH = hash_password(_PASSWORD)
