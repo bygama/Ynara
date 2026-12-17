@@ -1,3 +1,4 @@
+import { AdminPlanInSchema } from "@ynara/shared-schemas";
 import { delay, HttpResponse, http } from "msw";
 import { ModeId, RangeId } from "@/features/_shared/schemas";
 import {
@@ -181,6 +182,25 @@ export const adminHandlers = [
       invite.id === target.id ? { ...invite, is_active: false, status: "inactive" } : invite,
     );
     return new HttpResponse(null, { status: 204 });
+  }),
+
+  // ── Planes (ADR-043) ────────────────────────────────────────────────────
+  // PATCH /v1/admin/users/plan  → 200 con el plan que quedó; 422 si no valida; 404 si
+  // no hay cuenta con ese mail (en dev, cualquier mail que empiece con "nadie").
+  http.patch(apiUrl("/v1/admin/users/plan"), async ({ request }) => {
+    const parsed = AdminPlanInSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return HttpResponse.json({ detail: "datos inválidos" }, { status: 422 });
+    }
+    if (parsed.data.email.startsWith("nadie")) {
+      return HttpResponse.json(
+        { detail: { code: "user_not_found", message: "No hay una cuenta con ese mail." } },
+        { status: 404 },
+      );
+    }
+    const { premium_until } = parsed.data;
+    const premium = premium_until !== null && new Date(premium_until).getTime() > Date.now();
+    return HttpResponse.json({ plan: premium ? "premium" : "free", premium_until });
   }),
 
   // POST /v1/admin/playground — eco determinista con latencia simulada.
