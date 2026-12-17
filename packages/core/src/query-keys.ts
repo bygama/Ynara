@@ -64,6 +64,10 @@ export const qk = {
     /** Estado de los avisos en este dispositivo (permiso y suscripción del navegador). */
     device: () => ["push", "device"] as const,
   },
+  billing: {
+    /** El plan, la suscripción y el uso de hoy (`GET /v1/billing/me`, ADR-043). */
+    me: () => ["billing", "me"] as const,
+  },
   integrations: {
     /** Estado de Google Calendar (`GET /v1/integrations/google-calendar`, ADR-041). */
     googleCalendar: () => ["integrations", "google-calendar"] as const,
