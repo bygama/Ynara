@@ -32,7 +32,17 @@ configureApi({
     return readPersistedSessionField("token");
   },
   refreshSession: async () => {
-    const rt = useUserStore.getState().refreshToken ?? readPersistedSessionField("refreshToken");
+    // Otra pestaña pudo haber renovado la sesión antes de que llegue su evento
+    // `storage`: si el refresh guardado no es el de memoria, se adopta ese en vez
+    // de gastar uno viejo (reusarlo revoca la familia en el backend).
+    const inMemory = useUserStore.getState().refreshToken;
+    const stored = readPersistedSessionField("refreshToken");
+    if (inMemory && stored && stored !== inMemory) {
+      await useUserStore.persist.rehydrate();
+      const adopted = useUserStore.getState().token;
+      if (adopted) return adopted;
+    }
+    const rt = useUserStore.getState().refreshToken ?? stored;
     if (!rt) return null;
     try {
       const next = await refreshAuthToken(rt);

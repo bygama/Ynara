@@ -27,6 +27,25 @@ describe("useUserStore (web)", () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 
+  it("se pone al día cuando otra pestaña renueva o cierra la sesión", async () => {
+    useUserStore.getState().setAuth({ userId: "user-1", token: "tok-a", refreshToken: "rt-1" });
+
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        state: { userId: "user-1", token: "tok-b", refreshToken: "rt-2" },
+        version: 0,
+      }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: KEY }));
+    await vi.waitFor(() => expect(useUserStore.getState().refreshToken).toBe("rt-2"));
+    expect(useUserStore.getState().token).toBe("tok-b");
+
+    localStorage.setItem(KEY, JSON.stringify({ state: { userId: null, token: null }, version: 0 }));
+    window.dispatchEvent(new StorageEvent("storage", { key: KEY }));
+    await vi.waitFor(() => expect(useUserStore.getState().token).toBeNull());
+  });
+
   it("muda una sesión vieja de sessionStorage a localStorage al cargar", async () => {
     sessionStorage.setItem(KEY, persisted("tok-viejo"));
     vi.resetModules();
