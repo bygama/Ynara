@@ -7,6 +7,7 @@ import {
 } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
 import { env } from "@/lib/env";
+import { accountMockSeed } from "@/lib/mockAccount";
 import { startOfWeek } from "./format";
 
 /**
@@ -189,7 +190,8 @@ let store: StoredEvent[] | null = null;
 
 /** Store mutable cacheado: seedea una sola vez y persiste mutaciones en la sesión. */
 function getStore(): StoredEvent[] {
-  if (!store) store = buildEvents(new Date());
+  // Una cuenta nueva (`ynara.mock.cuenta`, `lib/mockAccount.ts`) arranca sin eventos.
+  if (!store) store = accountMockSeed() === "demo" ? buildEvents(new Date()) : [];
   return store;
 }
 
