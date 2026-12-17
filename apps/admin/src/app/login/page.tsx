@@ -43,7 +43,7 @@ export default function LoginPage() {
       </div>
 
       <div className="flex w-full max-w-[400px] flex-col items-center gap-8">
-        <YnaraWordmark height={28} variant={wordmarkVariant} />
+        <YnaraWordmark height={29} variant={wordmarkVariant} />
 
         <Card className="w-full">
           <Suspense fallback={null}>
