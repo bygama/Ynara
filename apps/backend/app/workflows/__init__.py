@@ -23,6 +23,7 @@ paquete por sí solo. Cubierto por ``tests/workers/test_task_registration.py``.
 from app.workflows import (
     agent_pass,
     audit_retention,
+    billing_reconcile,
     consolidation,
     daily_brief,
     decay,
@@ -38,6 +39,7 @@ from app.workflows import (
 __all__ = [
     "agent_pass",
     "audit_retention",
+    "billing_reconcile",
     "consolidation",
     "daily_brief",
     "decay",

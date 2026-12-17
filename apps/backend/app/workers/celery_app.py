@@ -174,6 +174,16 @@ celery_app.conf.beat_schedule = {
         "task": "workflows.sync_google_calendars",
         "schedule": timedelta(minutes=30),
     },
+    # Cobro con Mercado Pago (ADR-043): una vez por día encola la reconciliación de cada
+    # suscripción viva, para no depender de que lleguen los webhooks. Sin credenciales de
+    # Mercado Pago no hace nada (con el cobro apagado y credenciales, sigue: ADR-043 D7).
+    # ``expires``: si el worker estuvo caído, la corrida vieja se descarta y la del día
+    # siguiente cubre lo mismo.
+    "reconcile-subscriptions-daily": {
+        "task": "workflows.reconcile_subscriptions",
+        "schedule": timedelta(days=1),
+        "options": {"expires": 3600},
+    },
 }
 
 # Autodiscovery de tasks en app.workflows. Busca un app.workflows.tasks que no
