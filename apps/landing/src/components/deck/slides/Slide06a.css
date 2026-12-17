@@ -9,27 +9,18 @@
   gap: clamp(1.1rem, 2.8vh, 2rem);
 }
 
-/* Lockup HEROICO: proporción canónica (isotipo 1.3125em, baseline, gap 0.625em),
-   wordmark 700/-0.06em. El isotipo gradiente lee pleno sobre el campo claro. */
+/* El lockup oficial a color: lee pleno sobre el campo claro. */
 .s06a__lockup {
   display: flex;
-  align-items: baseline;
-  gap: 0.625em;
   font-size: clamp(3rem, 1rem + 7vw, 6.5rem);
 }
+/* El lockup oficial (<YnaraLockup fluid>): 4.342em = el nombre al font-size. */
 .s06a__mark {
-  width: 1.3125em;
+  width: 4.342em;
+  max-width: 100%;
   height: auto;
-  /* sombra de contacto suave para asentar el isotipo sobre el campo. */
+  /* sombra de contacto suave para asentar el lockup sobre el campo. */
   filter: drop-shadow(0 8px 22px rgb(27 34 51 / 0.22));
-}
-.s06a__wordmark {
-  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
-  font-size: 1em;
-  line-height: 0.8;
-  letter-spacing: -0.06em;
-  color: var(--deck-fg);
 }
 
 .s06a__etymology {

@@ -60,32 +60,18 @@
     font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase;
     color: var(--c-acc); opacity: 0.85;
   }
-  /* el wordmark colosal, anclado abajo */
+  /* el lockup colosal, anclado abajo. El font-size es el cuerpo del nombre:
+     el lockup entero mide 4.342em de ancho. */
   .hero-wordmark {
     margin: 0;
-    font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-    font-weight: 700;
-    /* Bajado ~40% vs. el wordmark-solo (era clamp(5rem,19vw,21rem)): con el
-       isotipo delante a proporción de lockup (1.3125em + 0.625em de gap), la
-       fila entera pesa ~1.9375em más — sin este ajuste el margen derecho se
-       come esa diferencia y queda asimétrico contra el izquierdo. */
     font-size: clamp(3rem, 11.5vw, 12.5rem);
-    line-height: 0.82;
-    letter-spacing: -0.05em;
-    color: var(--c-text-bright);
   }
-  /* span visible del wordmark — caja de bloque para que SplitText mida líneas
-     igual que el <h1> previo (el sr-only hermano queda fuera del split). */
-  .hero-wordmark-text { display: block; }
-  /* fila isotipo + wordmark: MISMA proporción/disposición que YnaraLockup
-     (isotipo = 1.3125× el cuerpo del wordmark, baseline, gap = 0.625em) —
-     acá vía em puro para heredar el clamp() del font-size del <h1> y quedar
-     fluido en cualquier tamaño, igual que en nav/footer/deck. */
-  .hero-wordmark-row { display: flex; align-items: baseline; gap: 0.625em; }
-  .hero-wordmark-mark { display: block; flex-shrink: 0; width: 1.3125em; height: 1.3125em; }
-  .hero-wordmark-mark svg { display: block; width: 100%; height: 100%; }
+  /* El lockup oficial (<YnaraLockup fluid>): 4.342em de ancho = el nombre al
+     font-size del <h1>, así hereda el clamp() y queda fluido en cualquier tamaño. */
+  .hero-lockup { width: 4.342em; max-width: 100%; height: auto; }
   @media (max-width: 767px) {
     .hero-grid { padding-top: 14svh; }
     .hero-value { font-size: clamp(1.5rem, 6.5vw, 2.2rem); max-width: 100%; }
+    /* En el celular el lockup topa en el ancho de la columna (max-width: 100%). */
     .hero-wordmark { font-size: clamp(4.5rem, 28vw, 9rem); }
   }

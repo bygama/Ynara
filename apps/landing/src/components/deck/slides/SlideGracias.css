@@ -26,28 +26,21 @@
   text-shadow: var(--deck-halo);
 }
 
-/* Lockup colosal: misma proporción canónica que la portada (width 1.3125em,
-   gap 0.625em, align baseline). El logo, grande, sella la marca. */
+/* Lockup colosal, igual que la portada: el logo, grande, sella la marca. */
 .sgr__lockup {
   display: flex;
-  align-items: baseline;
   justify-content: center;
-  gap: 0.625em;
   font-size: clamp(3.5rem, 0.9rem + 14vw, 14rem);
+  /* Clear-space de marca (DESIGN.md §11.1): un tronco de la Y entre «Gracias» y
+     el diamante, como en la portada. */
+  margin-top: 0.2835em;
 }
+/* El lockup oficial (<YnaraLockup fluid>), igual que en la L01. */
 .sgr__mark {
-  width: 1.3125em;
+  width: 4.342em;
+  max-width: 100%;
   height: auto;
   filter: drop-shadow(0 6px 24px rgb(10 12 18 / 0.6));
-}
-.sgr__wordmark {
-  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
-  font-size: 1em;
-  line-height: 0.8;
-  letter-spacing: -0.06em;
-  color: var(--deck-fg);
-  text-shadow: var(--deck-halo-strong);
 }
 
 .sgr__foot {

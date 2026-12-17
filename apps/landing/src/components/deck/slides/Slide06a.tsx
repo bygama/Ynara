@@ -5,14 +5,14 @@ import { useSlideActive } from "@/components/deck/deck-context";
 import { DeckLivingField } from "@/components/deck/living-field/DeckLivingField";
 import { Slide } from "@/components/deck/Slide";
 import { emphasizeYnara } from "@/components/deck/ynara-emphasis";
-import { YnaraMark } from "@/components/ui/YnaraMark";
+import { YnaraLockup } from "@/components/ui/YnaraLockup";
 import { d06a } from "@/content/deck";
 import "./Slide06a.css";
 
 /**
- * L06a · Desarrollo de la marca — NOMBRE E ISOTIPO. Mundo oscuro, registro NODOS.
+ * L06a · Desarrollo de la marca — NOMBRE E ISOTIPO. Mundo marfil, registro NODOS.
  * Fondo: el CAMPO VIVO de la app (el mismo del home), montado como backdrop. El
- * lockup heroico (isotipo gradiente + wordmark, proporción canónica), la etimología
+ * lockup oficial a color (sobre el campo claro, DESIGN.md §11.1), la etimología
  * y el significado (figura / diamante). Entra en cascada.
  */
 export function Slide06a({ index }: { index: number }) {
@@ -22,8 +22,7 @@ export function Slide06a({ index }: { index: number }) {
       <DeckEyebrow>{d06a.eyebrow}</DeckEyebrow>
 
       <div className="s06a__lockup" data-reveal>
-        <YnaraMark className="s06a__mark" size={120} variant="gradient" />
-        <span className="s06a__wordmark">{d06a.wordmark}</span>
+        <YnaraLockup fluid tone="light" className="s06a__mark" />
       </div>
 
       <p className="deck-lead s06a__etymology" data-reveal>

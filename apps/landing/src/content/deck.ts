@@ -269,7 +269,6 @@ export const REGISTER_ACCENT: Record<DeckRegister, string> = {
 
 // L01 · Presentarnos
 export const d01 = {
-  wordmark: site.name,
   tagline: site.tagline, // "Tu asistente personal con memoria."
   authors: ["Facundo Álvarez", "Mateo García", "Mateo Sonzogni"],
 } as const;
@@ -340,7 +339,6 @@ export const d05 = {
 // L06a · Desarrollo de marca — NOMBRE E ISOTIPO (lockup + etimología + significado).
 export const d06a = {
   eyebrow: "Nombre e isotipo",
-  wordmark: site.name,
   etymology: "De una raíz celta: uno, único. La única presencia que necesitás.",
   notes: [
     { k: "La figura", v: "Una Y que es un brote abriéndose. Memoria que crece." },
@@ -610,6 +608,5 @@ export const d18 = {
 // L19 · Gracias — cierre humano. Mundo oscuro. Logo grande + nombres del equipo.
 export const dGracias = {
   word: "Gracias",
-  wordmark: site.name,
   authors: ["Facundo Álvarez", "Mateo García", "Mateo Sonzogni"],
 } as const;
