@@ -12,6 +12,7 @@ import {
 } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
 import { agendaHandlers } from "@/features/agenda/mocks";
+import { billingHandlers, billingMockSeed } from "@/features/billing/mocks";
 import { cannedActions, cannedReply, isAgentMode } from "@/features/chat/constants";
 import { voiceHandlers } from "@/features/chat/voiceMocks";
 import { integrationsHandlers } from "@/features/integrations/mocks";
@@ -281,6 +282,17 @@ export const handlers = [
   // agente). El wire sigue el contrato cerrado en #61 que consume
   // `createSseParser` (sse.ts).
   http.post(apiUrl("/v1/chat/stream"), async ({ request }) => {
+    // El tope de hoy, sembrado (`ynara.billing.mock` → `chatLimit`): el 429 del backend.
+    if (billingMockSeed().chatLimit) {
+      return HttpResponse.json(
+        {
+          error: "daily_limit_reached",
+          detail:
+            "Llegaste al tope de uso de hoy. Vas a poder seguir charlando desde la medianoche (hora de Argentina).",
+        },
+        { status: 429, headers: { "Retry-After": "18000" } },
+      );
+    }
     const json = await request.json().catch(() => null);
     const parsed = ChatRequestSchema.safeParse(json);
     if (!parsed.success) {
@@ -363,4 +375,7 @@ export const handlers = [
 
   // Avisos por Web Push: config, suscripciones y prueba.
   ...pushHandlers,
+
+  // Planes (ADR-043): el plan, el pago (sin Mercado Pago), la vuelta y la baja.
+  ...billingHandlers,
 ];

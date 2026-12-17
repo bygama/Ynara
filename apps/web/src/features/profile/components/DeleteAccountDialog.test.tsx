@@ -582,6 +582,21 @@ describe("deleteAccountErrorMessage", () => {
     expect(deleteAccountErrorMessage(new ApiError(403, {}))).toBe("La contraseña no es correcta.");
   });
 
+  it("el 503 de Mercado Pago avisa que no se borró nada, con contraseña o con Google", () => {
+    const billing = new ApiError(503, {
+      detail: { code: "billing_cancel_failed", message: "x" },
+    });
+    const text = "No pudimos borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.";
+    expect(deleteAccountErrorMessage(billing)).toBe(text);
+    expect(deleteAccountErrorMessage(billing, "google")).toBe(text);
+  });
+
+  it("un 503 sin código sigue con su copy de siempre", () => {
+    expect(deleteAccountErrorMessage(new ApiError(503, {}))).toBe(
+      "No se pudo borrar tu cuenta. Intentá de nuevo.",
+    );
+  });
+
   it("429 sin Retry-After legible no inventa un plazo", () => {
     expect(deleteAccountErrorMessage(new ApiError(429, null))).toBe(
       "Hubo varios intentos hace poco. Probá de nuevo en un rato.",

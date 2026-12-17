@@ -28,6 +28,11 @@ const ClientEnvSchema = z.object({
   NEXT_PUBLIC_NEW_DESIGN: z
     .preprocess((v) => (v === "" ? undefined : v), z.enum(["true", "false"]).default("false"))
     .transform((v) => v === "true"),
+  // Plan pago (ADR-043), solo para desarrollo: con los mocks prendidos, `true` muestra
+  // el grupo «Plan», el paywall y el enlace del tope. En producción no hace nada.
+  NEXT_PUBLIC_PAID_PLAN: z
+    .preprocess((v) => (v === "" ? undefined : v), z.enum(["true", "false"]).default("false"))
+    .transform((v) => v === "true"),
 });
 
 export type ClientEnv = z.infer<typeof ClientEnvSchema>;
@@ -42,6 +47,7 @@ const rawEnv = {
   NEXT_PUBLIC_ENABLE_MOCKS: process.env.NEXT_PUBLIC_ENABLE_MOCKS,
   NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
   NEXT_PUBLIC_NEW_DESIGN: process.env.NEXT_PUBLIC_NEW_DESIGN,
+  NEXT_PUBLIC_PAID_PLAN: process.env.NEXT_PUBLIC_PAID_PLAN,
 };
 
 const parsed = ClientEnvSchema.safeParse(rawEnv);

@@ -32,10 +32,10 @@ import {
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
-import { PaywallSheet } from "../PaywallSheet";
 import { TEXT_SIZE_OPTIONS } from "../tu-options";
 import { VosGroup, VosRow, VosSwitch } from "./parts";
 import { VosDataGroup } from "./VosDataGroup";
+import { VosPlanGroup } from "./VosPlanGroup";
 import { VosPushGroup } from "./VosPushGroup";
 import "../../profile.css";
 
@@ -73,8 +73,8 @@ const SPEED_COMMIT_MS = 500;
  * razonamiento, retención, exportar, borrar memoria y cuenta, instalar, cerrar
  * sesión) más lo que viaja con la cuenta: voz y su velocidad, manos libres, leer
  * las respuestas, pausar la memoria y los avisos (con el interruptor del
- * dispositivo). El tema y la accesibilidad se aplican en el acto (store local) y
- * además se guardan en la cuenta.
+ * dispositivo) y, con `FEATURES.paidPlan`, el plan (ADR-043). El tema y la
+ * accesibilidad se aplican en el acto (store local) y además se guardan en la cuenta.
  */
 // react-doctor-disable-next-line react-doctor/no-giant-component
 export function VosView() {
@@ -105,7 +105,6 @@ export function VosView() {
   const install = useInstall();
 
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [paywallOpen, setPaywallOpen] = useState(false);
 
   // ── Apariencia: en el acto, y a la cuenta ─────────────────────────────────
   function pickTheme(next: ThemePreference) {
@@ -247,21 +246,6 @@ export function VosView() {
               }
             }}
           />
-          {FEATURES.paidPlan ? (
-            <VosRow
-              title="Plan gratis"
-              control={() => (
-                <button
-                  type="button"
-                  className="y-btn y-btn-ghost y-btn-sm"
-                  aria-haspopup="dialog"
-                  onClick={() => setPaywallOpen(true)}
-                >
-                  Subir a Premium
-                </button>
-              )}
-            />
-          ) : null}
           <VosRow
             title="Cerrar sesión"
             sub="Para seguir, vas a tener que entrar de nuevo."
@@ -277,6 +261,8 @@ export function VosView() {
             )}
           />
         </VosGroup>
+
+        {FEATURES.paidPlan ? <VosPlanGroup accountEmail={me.data?.email} /> : null}
 
         <VosGroup title="Apariencia">
           <VosRow
@@ -441,9 +427,6 @@ export function VosView() {
         confirm="Cerrar sesión"
         onConfirm={logout}
       />
-      {FEATURES.paidPlan ? (
-        <PaywallSheet open={paywallOpen} onClose={() => setPaywallOpen(false)} />
-      ) : null}
     </div>
   );
 }

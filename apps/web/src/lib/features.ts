@@ -11,8 +11,10 @@ export const FEATURES: Record<"avisos" | "checkin" | "paidPlan" | "newDesign", b
   avisos: shouldEnableMocks,
   /** Check-in matinal (CON-09): hoy no guarda nada. */
   checkin: false,
-  /** Plan pago (CON-10): no hay cobro ni plan real. */
-  paidPlan: false,
+  /** Plan pago (CON-10, ADR-043): el grupo «Plan» de Vos, el paywall y el enlace del
+   *  tope. Apagado en producción hasta prender el cobro; para probarlo, con los mocks
+   *  y `NEXT_PUBLIC_PAID_PLAN=true`. */
+  paidPlan: shouldEnableMocks && env.NEXT_PUBLIC_PAID_PLAN,
   /** Diseño nuevo (la demo en la app, plan del 12/12): el marco con riel, muesca,
    *  rincón y columna derecha, la paleta ⌘K en lugar de `/buscar` y Marfil por
    *  defecto. Apagado, la app es la de siempre. Sale de `NEXT_PUBLIC_NEW_DESIGN`. */
