@@ -1008,8 +1008,15 @@ activa. Fallback Lucide solo para utilitarios que el set no cubra, mismo grosor.
   app-icon, nunca inline en un lockup. En la insignia del riel y en las
   superficies de marca, el isotipo va en blanco.
 - **Lockup símbolo + wordmark** con baseline compartida (los pies de la Y caen
-  sobre la baseline del texto), nunca centrado a mano.
-- **Clear-space**: aire mínimo alrededor ≥ la altura del símbolo.
+  sobre la baseline del texto), nunca centrado a mano. Los lockups salen de
+  [`docs/brand/logos/`](./docs/brand/logos/README.md): «Ynara» en Space
+  Grotesk 600 pasado a trazos y, entre el isotipo y el nombre, el ancho del
+  tronco de la Y. En código se usa el componente del logo, nunca isotipo +
+  texto armados a mano.
+- **Clear-space**: la unidad es el tronco de la Y (el mismo aire que separa
+  el isotipo del nombre, ≈ 0,2 × el alto del símbolo). En las piezas de marca
+  (póster, deck, redes, impresos), aire mínimo alrededor ≥ un tronco; en el
+  cromo de la interfaz (cabecera, barra lateral, panel), ≥ medio.
 - **Contraste**: jamás el símbolo a color sobre Noche — ahí va mono-light.
 
 ---
