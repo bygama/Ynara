@@ -11,6 +11,7 @@ import type {
 import { MemoryWipeConfirmSchema } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
 import { env } from "@/lib/env";
+import { accountMockSeed } from "@/lib/mockAccount";
 
 /**
  * Handlers MSW + fixtures de la memoria.
@@ -295,9 +296,48 @@ const VALID_LAYERS = new Set(["semantic", "episodic", "procedural"]);
  * de la lista. En el backend real esto vive en Postgres; un full reload resetea
  * el mock. NO persiste fuera de la sesión.
  */
+/**
+ * Lo que deja la bienvenida (`onboarding_seed.py`): un hecho por cada respuesta de
+ * «sobre vos», sin charla de origen. Es la memoria de una cuenta casi vacía.
+ */
+export function buildOnboardingMemoryList(now: Date): MemoryList {
+  const fact = (n: number, content: string): SemanticMemoryOut => ({
+    id: `0193f00${n}-0000-7000-8000-0000000000b${n}`,
+    user_id: USER_ID,
+    content,
+    importance: 50,
+    source_session_id: null,
+    created_at: ago(now, { hours: n }),
+    updated_at: ago(now, { hours: n }),
+  });
+  const semantic = [
+    fact(1, "Estudiás Diseño en la facu."),
+    fact(2, "Trabajás medio día en un estudio."),
+    fact(3, "Querés ordenar mejor tus semanas."),
+  ];
+  return {
+    semantic: { items: semantic, total: semantic.length },
+    episodic: { items: [], total: 0 },
+    procedural: { items: [], total: 0 },
+  };
+}
+
+/** La memoria de la cuenta que simula el mock (`lib/mockAccount.ts`). */
+function seededMemoryList(now: Date): MemoryList {
+  const account = accountMockSeed();
+  if (account === "nueva") {
+    return {
+      semantic: { items: [], total: 0 },
+      episodic: { items: [], total: 0 },
+      procedural: { items: [], total: 0 },
+    };
+  }
+  return account === "casi-vacia" ? buildOnboardingMemoryList(now) : buildMemoryList(now);
+}
+
 let store: MemoryList | null = null;
 function getStore(): MemoryList {
-  if (store === null) store = buildMemoryList(new Date());
+  if (store === null) store = seededMemoryList(new Date());
   return store;
 }
 

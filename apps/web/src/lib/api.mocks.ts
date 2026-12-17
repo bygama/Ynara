@@ -21,6 +21,7 @@ import { getCurrentUser, profileHandlers } from "@/features/profile/mocks";
 import { pushHandlers } from "@/features/push/mocks";
 import { todayHandlers } from "@/features/today/mocks";
 import { env } from "./env";
+import { accountMockSeed } from "./mockAccount";
 import { AVAILABLE_MODES } from "./modes";
 
 // `mode: "auto"` (ADR-035): el mock no clasifica; responde Vida, el modo por
@@ -353,6 +354,35 @@ export const handlers = [
         [CHAT_SESSION_HEADER]: sessionId,
       },
     });
+  }),
+
+  // GET /v1/sessions -> SessionListPage ({ items, total }), la más reciente primero y
+  // cortada en `limit`. La cuenta de demostración tiene tres charlas; una nueva
+  // (`lib/mockAccount.ts`), ninguna: así el inicio del chat la saluda.
+  http.get(apiUrl("/v1/sessions"), ({ request }) => {
+    const url = new URL(request.url);
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || offset < 0) {
+      return errorResponse({ error: "validation", detail: "limit u offset fuera de rango" }, 422);
+    }
+    const modes: Mode[] = ["productividad", "estudio", "vida"];
+    const all =
+      accountMockSeed() === "demo"
+        ? modes.map((mode, i) => {
+            const at = new Date(Date.now() - (i + 1) * 86_400_000).toISOString();
+            return {
+              id: `0193f0c0-0000-7000-8000-00000000000${i + 1}`,
+              user_id: "0193f000-0000-7000-8000-000000000001",
+              mode,
+              started_at: at,
+              ended_at: at,
+              created_at: at,
+              updated_at: at,
+            };
+          })
+        : [];
+    return HttpResponse.json({ items: all.slice(offset, offset + limit), total: all.length });
   }),
 
   // Voz (ADR-029): transcripción y síntesis. Handlers viven con el chat.
