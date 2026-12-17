@@ -1952,7 +1952,7 @@
 
   /* ───────── Bienvenida: el póster del territorio ─────────
      <div class="y-poster [has-opts]"><Waves className="y-poster-waves" />
-       <div class="y-poster-brand">…</div><div class="y-poster-card">…</div></div>
+       <YnaraWordmarkThemed /><div class="y-poster-card">…</div></div>
      Las ondas quedan del lado opuesto a la tarjeta y se desvanecen hacia ella
      (ninguna onda bajo texto): arriba en el celular, a la derecha desde 900 px.
      En Noche el fondo es Noche profunda. */
@@ -1980,19 +1980,6 @@
   }
   .y-poster.has-opts .y-poster-waves {
     opacity: 0.35;
-  }
-  .y-poster-brand {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    font:
-      600 1.25rem var(--font-display),
-      "Space Grotesk",
-      system-ui,
-      sans-serif;
-    letter-spacing: -0.02em;
-    color: var(--ink-deep);
   }
   .y-poster-card {
     margin-top: auto;
@@ -2108,18 +2095,11 @@
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
   }
+  /* El lockup oficial (`YnaraWordmarkThemed`): nada de armarlo con texto. */
   .y-brand {
     display: inline-flex;
     align-items: center;
-    gap: var(--s2);
     min-height: 44px;
-    font:
-      600 1rem var(--font-display),
-      "Space Grotesk",
-      system-ui,
-      sans-serif;
-    letter-spacing: -0.02em;
-    color: var(--ink-deep);
   }
   .y-top-end {
     display: flex;
@@ -3025,9 +3005,10 @@
   .y-skel-card-short {
     width: 70%;
   }
+  /* La caja del lockup de la cabecera (23 px de alto, 68 de ancho). */
   .y-skel-brand {
-    width: 96px;
-    height: 20px;
+    width: 68px;
+    height: 23px;
   }
   .y-skel-dot {
     display: none;

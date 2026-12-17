@@ -102,10 +102,10 @@ export default function TestDsPage() {
 
           <div className="flex flex-wrap items-end gap-8">
             <LogoSwatch label="wordmark · color">
-              <YnaraWordmark height={32} variant="color" />
+              <YnaraWordmark height={29} variant="color" />
             </LogoSwatch>
             <LogoSwatch label="wordmark · mono-light" dark>
-              <YnaraWordmark height={32} variant="mono-light" />
+              <YnaraWordmark height={29} variant="mono-light" />
             </LogoSwatch>
             {/* Tamaño grande para inspección de geometría (relieve, diamante)
                 — lo que antes daba el "ladder" de snap-logo. */}

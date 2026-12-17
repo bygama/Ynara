@@ -17,7 +17,7 @@ import { ToastProvider } from "@/components/kit/ToastStack";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { useIsApple } from "@/components/sidebar/useSidebarShortcuts";
 import { YnaraMark } from "@/components/ui/YnaraMark";
-import { YnaraMarkThemed } from "@/components/ui/YnaraMarkThemed";
+import { YnaraWordmarkThemed } from "@/components/ui/YnaraWordmarkThemed";
 import { VoiceHost } from "@/features/voice/VoiceHost";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { useSmoothScroll } from "@/hooks/useSmoothScroll";
@@ -309,8 +309,7 @@ export function FrameShell({ children }: { children: ReactNode }) {
               {/* ── Cabecera móvil (< 900 px) ── */}
               <header className="y-top">
                 <Link href="/hoy" className="y-brand" aria-label="Ynara, ir a Hoy">
-                  <YnaraMarkThemed size={24} />
-                  <span aria-hidden>Ynara</span>
+                  <YnaraWordmarkThemed height={23} />
                 </Link>
                 <div className="y-top-end">
                   <button
