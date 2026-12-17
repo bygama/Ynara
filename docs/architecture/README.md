@@ -58,6 +58,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 040 | El texto que el modelo escribe antes de una tool se retira y no se guarda (evento `discard`; enmienda D3 de ADR-036) | Aceptado |
 | 041 | Google Calendar de solo lectura, conectado desde el onboarding (flujo de código aparte del ingreso, token cifrado por usuario, eventos importados de solo lectura) | Aceptado |
 | 042 | Avisos por Web Push, cifrados de punta a punta (recordatorios, eventos y el resumen de la mañana; revierte la decisión del 2026-11-29, M-41) | Propuesto |
+| 043 | Planes y cobro con Mercado Pago, hecho pero apagado (Premium es solo más uso; suscripción sin plan con checkout alojado; `premium_until` como fuente del plan) | Propuesto |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
