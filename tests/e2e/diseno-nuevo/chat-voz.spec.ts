@@ -30,17 +30,36 @@ test.describe("chat nuevo", () => {
     await seedOnboarded(page);
   });
 
-  test("cuenta nueva: el inicio con sugerencias por modo y sin «Seguir una conversación»", async ({
+  test("cuenta nueva: Ynara saluda primero, con sugerencias y sin «Seguir una conversación»", async ({
     page,
   }) => {
+    // Sin charlas en la cuenta (`lib/mockAccount.ts`): el mock de `/v1/sessions` da 0.
+    await page.addInitScript(() => localStorage.setItem("ynara.mock.cuenta", "nueva"));
     await page.goto("/chat");
-    await expect(page.getByRole("heading", { level: 1, name: "¿De qué hablamos?" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Hola, Mateo." })).toBeVisible();
+    await expect(page.getByText("¿De qué hablamos?")).toHaveCount(0);
     const prompts = page
       .getByRole("list", { name: "Sugerencias para arrancar" })
       .getByRole("button");
     await expect(prompts.first()).toBeVisible();
     await expect(page.getByText("Seguir una conversación")).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Escribí tu mensaje" })).toBeVisible();
+    // Después de la primera charla, el saludo no vuelve. Una cuenta nueva no tiene
+    // recuerdos, así que la respuesta no cierra con «Tenía a mano…»: alcanza con
+    // que Ynara conteste.
+    await prompts.first().click();
+    await expect(page).toHaveURL(/\/chat\/[^/]+$/);
+    await expect(page.getByRole("button", { name: "Copiar la pregunta" })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Conversación" }).getByText(/^Dale, me ocupo de/),
+    ).toBeVisible();
+    await page.goto("/chat");
+    await expect(page.getByRole("heading", { level: 1, name: "¿De qué hablamos?" })).toBeVisible();
+  });
+
+  test("una cuenta que ya charló en otro dispositivo no recibe el saludo", async ({ page }) => {
+    await page.goto("/chat");
+    await expect(page.getByRole("heading", { level: 1, name: "¿De qué hablamos?" })).toBeVisible();
   });
 
   test("una sugerencia abre la charla; «Tenía a mano N recuerdos» se despliega", async ({
