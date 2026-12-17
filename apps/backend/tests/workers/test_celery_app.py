@@ -192,6 +192,14 @@ class TestBeatScheduleConsistency:
         assert entry["schedule"] == timedelta(minutes=minutes)
         assert 0 < entry["options"]["expires"] < minutes * 60
 
+    def test_billing_reconcile_beat_is_daily_and_expires(self) -> None:
+        """La reconciliación del cobro (ADR-043) corre una vez por día y vence antes de la
+        corrida siguiente."""
+        entry = celery_app.conf.beat_schedule["reconcile-subscriptions-daily"]
+        assert entry["task"] == "workflows.reconcile_subscriptions"
+        assert entry["schedule"] == timedelta(days=1)
+        assert 0 < entry["options"]["expires"] < 24 * 3600
+
     def test_decay_beat_cadence_is_interval(self) -> None:
         """La cadencia del beat de decay es por-intervalo (no diaria)."""
         entry = celery_app.conf.beat_schedule["decay-procedural-every-interval"]
