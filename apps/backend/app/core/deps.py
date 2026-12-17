@@ -37,6 +37,7 @@ from app.core.llm_protocol import (
 from app.core.security import InvalidTokenError, token_epoch, verify_access_token
 from app.core.token_store import TokenStore
 from app.integrations.google_calendar import GoogleCalendarClient
+from app.integrations.mercadopago import MercadoPagoClient
 from app.models.user import User
 
 # Detail ÚNICO del 401 de credenciales, compartido por ``get_current_claims`` /
@@ -154,6 +155,17 @@ def get_google_calendar_client(request: Request) -> GoogleCalendarClient | None:
 GoogleCalendarClientDep = Annotated[
     GoogleCalendarClient | None, Depends(get_google_calendar_client)
 ]
+
+
+def get_mercadopago_client(request: Request) -> MercadoPagoClient | None:
+    """El cliente de Mercado Pago del lifespan; ``None`` sin credenciales (ADR-043).
+
+    ``getattr`` con default para las apps de tests que no corren el lifespan.
+    """
+    return getattr(request.app.state, "mercadopago_client", None)
+
+
+MercadoPagoClientDep = Annotated[MercadoPagoClient | None, Depends(get_mercadopago_client)]
 
 
 async def get_current_claims(

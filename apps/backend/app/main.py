@@ -19,6 +19,7 @@ from app import __version__
 from app.api.v1 import (
     admin,
     auth,
+    billing,
     chat,
     devices,
     events,
@@ -47,6 +48,8 @@ from app.core.token_store import RedisTokenStore
 from app.core.validation_errors import validation_exception_handler
 from app.integrations.google_calendar import REQUEST_TIMEOUT as GOOGLE_CALENDAR_TIMEOUT
 from app.integrations.google_calendar import GoogleCalendarClient
+from app.integrations.mercadopago import REQUEST_TIMEOUT as MERCADOPAGO_TIMEOUT
+from app.integrations.mercadopago import MercadoPagoClient
 from app.llm.clients.factory import build_llm_clients, build_voice_clients
 from app.llm.config import load_llm_config
 
@@ -203,6 +206,20 @@ async def lifespan(app: FastAPI):
         else None
     )
 
+    # Cobro con Mercado Pago (ADR-043): con credenciales, aunque ``BILLING_ENABLED`` esté
+    # apagado (la baja, ``/sync``, el webhook y el borrado de la cuenta siguen andando para
+    # las suscripciones vivas). Sin credenciales queda en ``None`` y todo responde 404. Sin
+    # redirecciones: una respuesta 3xx de la API es inesperada.
+    app.state.mercadopago_client = (
+        MercadoPagoClient(
+            httpx.AsyncClient(timeout=MERCADOPAGO_TIMEOUT, follow_redirects=False),
+            access_token=settings.mp_access_token.get_secret_value(),
+            base_url=settings.mp_api_base_url,
+        )
+        if settings.billing_provider_configured
+        else None
+    )
+
     yield
 
     # shutdown — liberar recursos. El llm_client puede ser un ResilientClient REAL
@@ -222,6 +239,8 @@ async def lifespan(app: FastAPI):
         await app.state.google_verifier.aclose()
     if app.state.google_calendar_client is not None:
         await app.state.google_calendar_client.aclose()
+    if app.state.mercadopago_client is not None:
+        await app.state.mercadopago_client.aclose()
     await app.state.redis.aclose()
     # Engine de DB: get_engine() es lazy (lru_cache), así que sólo lo disponemos si
     # llegó a construirse (alguna request/health-probe lo materializó). dispose() cierra
@@ -298,4 +317,5 @@ app.include_router(onboarding.router, prefix="/v1", tags=["onboarding"])
 app.include_router(users.router, prefix="/v1", tags=["users"])
 app.include_router(voice.router, prefix="/v1", tags=["voice"])
 app.include_router(google_calendar.router, prefix="/v1", tags=["integrations"])
+app.include_router(billing.router, prefix="/v1", tags=["billing"])
 app.include_router(admin.router, prefix="/v1", tags=["admin"])
