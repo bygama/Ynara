@@ -803,13 +803,25 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   global). No hay Lista ni arrastrar
   para mover (cambiar un evento se le pide a Ynara). Rincón (solo en Día): alta
   rápida y atajos. Pila: los próximos días con eventos. Abanico: recordatorios.
+  Vacía, invita a escribir el evento en el campo; si no hay nada en lo que se ve y
+  Google Calendar está disponible y sin conectar, la misma frase ofrece «traé tu
+  Google Calendar» como enlace (secundario al campo, igual en las tres vistas); con
+  el día vacío, Día no suma el resumen («Un día libre» repetiría el vacío). Lo que
+  se le pide a Ynara desde acá sale en Productividad (o en Automático).
 - **Chat — editorial, no mensajería.** La respuesta sin burbuja, a medida de
   lectura; lo de la persona en una burbuja con el tinte. Columna `--col-chat`,
   velo bajo el compositor. Streaming interrumpible. El chat se queda pegado
   abajo; el botón para bajar aparece solo si la persona subió. Región
   `aria-live="polite"` sobre el mensaje en curso. Pila: charlas recientes (la
   activa adelante). Abanico: recuerdos usados en la charla. Rincón: casos de
-  uso por modo.
+  uso por modo. La primera vez (sin charlas en el dispositivo ni en la cuenta),
+  Ynara saluda en lugar de «¿De qué hablamos?»: «Hola, {nombre}.» y una línea
+  que propone por dónde arrancar con lo que eligió en la bienvenida («Para ordenar
+  tu día o estudiar, arrancá por acá o escribime lo que quieras.»), sin preguntas
+  de sí o no; las sugerencias de esos modos van primero. Es texto fijo del front:
+  no pasa por un modelo ni se guarda. Entra con `--rise` una sola vez por
+  dispositivo. Mientras no se sabe si es la primera vez (hasta 1,5 s), el inicio de
+  siempre ocupa su lugar sin verse.
 - **Voz — la esfera.** Pantalla completa sobre fondo liso (`--surface` en Marfil;
   en Noche, el lienzo `--bg`), sin textura. Al centro, una esfera en el tinte del
   modo (`--grad-brand`, con volumen de sombras internas y una sombra de color
@@ -838,6 +850,12 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   su hoja (View Transitions). Teclado: una parada de Tab, flechas, Inicio/Fin,
   Enter, `+`/`-`/`0`, Escape suelta el vecindario. Los vínculos son derivados
   (tema y misma charla), no enlaces entre notas.
+  Vacía, dice qué pasa («Lo que me contás en Productividad o en Memoria lo voy
+  guardando…») y ofrece tres comienzos de frase como botones chicos («Cumplo años
+  el…»; nunca filas ni comillas, que son de los recuerdos) que abren una charla
+  fija en Productividad con el comienzo escrito: no se manda hasta completarlo. El
+  abanico vacío va sin acción. Con menos de seis recuerdos, los comienzos van
+  debajo de la lista, fuera de ella. En pausa, no invita.
 - **Vos — cuenta y preferencias.** Cabecera de marca; grupos de cuenta,
   apariencia (tema Marfil / Noche / sistema, tamaño de texto, movimiento), voz,
   memoria (pausar), tus datos (exportar, borrar) e instalar. Con `.duo`, en dos
