@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GrantPremiumForm } from "@/features/plans/components/GrantPremiumForm";
 import { UsersView } from "@/features/users/components/UsersView";
 
 export const metadata: Metadata = { title: "Usuarios & Actividad" };
@@ -25,6 +26,9 @@ export default function UsuariosPage() {
       </header>
 
       <UsersView />
+
+      {/* Planes (ADR-043): Premium a mano, por mail. */}
+      <GrantPremiumForm />
     </section>
   );
 }

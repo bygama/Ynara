@@ -33,8 +33,8 @@ function endOfLocalDay(date: string): string {
  * Códigos de invitación del registro (solo se piden con `AUTH_INVITE_REQUIRED`): alta,
  * listado con su uso y baja.
  *
- * Es la única pantalla del panel que escribe, y solo sobre `invite_codes` (tabla
- * operativa, sin contenido de usuarios). Los números (uso, cupo) van con
+ * Escribe solo sobre `invite_codes` (tabla operativa, sin contenido de usuarios); la
+ * otra escritura del panel es «Dar Premium» (`features/plans`). Los números (uso, cupo) van con
  * `tabular-nums`; los colores, por token.
  */
 export function InvitesScreen() {
