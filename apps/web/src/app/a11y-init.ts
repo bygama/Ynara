@@ -67,14 +67,14 @@ if(effective==='light'){
  * del primer paint, así el tinte (`--tint`) ya nace en el color del modo y no se
  * funde desde productividad en cada carga. Misma cuenta que `useActiveMode`: el
  * modo elegido (`ynara.active-mode`, localStorage) o el primer modo de interés
- * del onboarding (`ynara.user`, sessionStorage); si no, nada (productividad).
+ * del onboarding (`ynara.user`, localStorage; sessionStorage en sesiones viejas); si no, nada (productividad).
  */
 export const modeInitScript = `(function(){try{
 var ok = {productividad:1,estudio:1,bienestar:1,vida:1,memoria:1};
 var mode = null;
 var a = JSON.parse(localStorage.getItem('ynara.active-mode') || 'null');
 if(a && a.state && ok[a.state.mode]) mode = a.state.mode;
-if(!mode){ var u = JSON.parse(sessionStorage.getItem('ynara.user') || 'null'); var list = u && u.state && u.state.interestedModes; if(list){ for(var i=0;i<list.length;i++){ if(ok[list[i]]){ mode = list[i]; break; } } } }
+if(!mode){ var u = JSON.parse(localStorage.getItem('ynara.user') || sessionStorage.getItem('ynara.user') || 'null'); var list = u && u.state && u.state.interestedModes; if(list){ for(var i=0;i<list.length;i++){ if(ok[list[i]]){ mode = list[i]; break; } } } }
 if(mode) document.documentElement.setAttribute('data-mode', mode);
 }catch(e){}})();`;
 

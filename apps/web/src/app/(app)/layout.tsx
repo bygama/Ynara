@@ -51,7 +51,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   // El service worker de los avisos (nunca con mocks: ver `useRegisterPushWorker`).
   useRegisterPushWorker(token !== null);
 
-  // Esperar a que zustand REHIDRATE desde sessionStorage antes de evaluar el guard.
+  // Esperar a que zustand REHIDRATE desde localStorage antes de evaluar el guard.
   // En un reload DURO el store arranca en initialState (`onboardingCompleted=false`)
   // y la persistencia rehidrata async; sin esperarla, el guard redirige a
   // `/onboarding` por error a un user que SÍ está onboardeado (race de hidratación,
@@ -73,7 +73,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     if (!onboardingCompleted || token === null) {
-      // Guard client-only: la sesión vive en sessionStorage (zustand);
+      // Guard client-only: la sesión vive en localStorage (zustand);
       // el server no la conoce, un redirect SSR no puede evaluar este guard.
       // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
       router.replace("/onboarding");

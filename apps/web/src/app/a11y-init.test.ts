@@ -37,6 +37,7 @@ describe("pre-paint del tema", () => {
 describe("pre-paint del modo (diseño nuevo)", () => {
   afterEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
     document.documentElement.removeAttribute("data-mode");
   });
 
@@ -56,6 +57,15 @@ describe("pre-paint del modo (diseño nuevo)", () => {
     );
     runScript(modeInitScript);
     expect(document.documentElement.dataset.mode).toBe("estudio");
+  });
+
+  it("lee la sesión de localStorage, donde vive desde que persiste en la app instalada", () => {
+    localStorage.setItem(
+      "ynara.user",
+      JSON.stringify({ state: { interestedModes: ["vida"] }, version: 0 }),
+    );
+    runScript(modeInitScript);
+    expect(document.documentElement.dataset.mode).toBe("vida");
   });
 
   it("sin nada guardado (o con basura) no pone el atributo", () => {
