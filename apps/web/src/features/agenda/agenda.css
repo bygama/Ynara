@@ -447,6 +447,17 @@
   .y-agenda-add:has(input[aria-invalid="true"]) {
     box-shadow: inset 0 0 0 1.5px var(--error);
   }
+  /* Google Calendar en la agenda vacía: un enlace dentro de la frase (sin alto propio:
+     no abre el renglón; el toque de 44 px lo da el `::after` del kit); su error, abajo. */
+  .y-agenda-gcal {
+    min-height: 0;
+  }
+  .y-agenda-gcal-wrap {
+    white-space: nowrap;
+  }
+  .y-agenda-gcal-error {
+    display: inline;
+  }
   .y-agenda-quick-err .y-link-btn {
     color: inherit;
     text-decoration: underline;

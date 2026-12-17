@@ -5,6 +5,7 @@ import {
   EVENTS_RANGE_LIMIT,
   useDeleteEventById,
 } from "@ynara/core/features/agenda";
+import { AUTO_MODE } from "@ynara/shared-schemas";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type CSSProperties,
@@ -33,6 +34,7 @@ import { useActiveMode } from "@/hooks/useActiveMode";
 import { useLocalDay } from "@/hooks/useLocalDay";
 import { cn } from "@/lib/cn";
 import "../agenda.css";
+import { CalendarInvite, useCalendarInvite } from "./CalendarInvite";
 import { useDayEvents, useDayReminders, useEventById, useSetReminderDone } from "./data";
 import {
   type DayEvent,
@@ -111,6 +113,10 @@ export function AgendaScreen() {
   const params = useSearchParams();
   const startChat = useStartChat();
   const chatMode = useNewChatMode();
+  // Agendar y recordar son de Productividad: lo que se le pide a Ynara desde acá va
+  // en ese modo (o en Automático, que lo elige solo), no en el modo en que se esté.
+  const agendaMode = chatMode === AUTO_MODE ? AUTO_MODE : "productividad";
+  const calendarInvite = useCalendarInvite();
   const quickRef = useRef<HTMLInputElement>(null);
   const weekRef = useRef<HTMLFieldSetElement>(null);
   const errId = useId();
@@ -165,11 +171,14 @@ export function AgendaScreen() {
     () => rangeEvents.filter((e) => !removal.hidden.has(e.id)),
     [rangeEvents, removal.hidden],
   );
+  // Google se ofrece con nada en lo que se trajo (Día, Semana o Mes) y sin conectar.
+  const inviteHere = calendarInvite && events.length === 0;
 
   const dayAt = (i: number) => addDays(today, i);
   const sel = dayAt(day);
   const list = onDay(events, sel);
   const rems = onDay(allReminders, sel);
+  const dayEmpty = !list.length && !rems.length && !isPlaceholderData;
 
   const show = (i: number) => {
     setDir(Math.sign(i - day));
@@ -509,10 +518,22 @@ export function AgendaScreen() {
                       />
                     ) : null}
                     {list.length || rems.length || isPlaceholderData ? null : (
-                      <p className="y-empty">
+                      <div className="y-empty">
                         <b>Nada agendado {relativeDay(sel, now)}.</b>
-                        Escribilo acá abajo y lo sumo.
-                      </p>
+                        {/* Una agenda entera vacía y Google sin conectar: también se
+                            ofrece traer los eventos de ahí. */}
+                        {inviteHere ? (
+                          <span>
+                            Escribilo acá abajo o{" "}
+                            <CalendarInvite
+                              suffix="."
+                              onConnected={() => quickRef.current?.focus()}
+                            />
+                          </span>
+                        ) : (
+                          <span>Escribilo acá abajo y lo sumo.</span>
+                        )}
+                      </div>
                     )}
                   </>
                 )}
@@ -522,48 +543,53 @@ export function AgendaScreen() {
           </div>
 
           <div className={cn("y-duo-side", switched && "y-fade-in")}>
-            <section
-              className={cn("y-section", isPlaceholderData && "is-loading")}
-              aria-labelledby={`${errId}-sum`}
-              aria-busy={isPlaceholderData || undefined}
-            >
-              <h2 id={`${errId}-sum`} className="y-section-title">
-                {day === 0 ? "Tu día" : capitalize(relativeDay(sel, now))}
-              </h2>
-              <p className="y-agenda-sum-big">
-                {summaryParts.length ? summaryParts.join(" y ") : "Un día libre"}
-              </p>
-              {hours[0] ? (
-                <p className="y-row-sub y-tnum">
-                  De {hhmm(hours[0].start)} a {hhmm(new Date(lastEnd))}
+            {/* El día vacío ya lo dice el vacío de la izquierda: sin «Un día libre». */}
+            {dayEmpty ? null : (
+              <section
+                className={cn("y-section", isPlaceholderData && "is-loading")}
+                aria-labelledby={`${errId}-sum`}
+                aria-busy={isPlaceholderData || undefined}
+              >
+                <h2 id={`${errId}-sum`} className="y-section-title">
+                  {day === 0 ? "Tu día" : capitalize(relativeDay(sel, now))}
+                </h2>
+                <p className="y-agenda-sum-big">
+                  {summaryParts.length ? summaryParts.join(" y ") : "Un día libre"}
                 </p>
-              ) : null}
-              {free ? (
-                <p className="y-agenda-sum-free">
-                  <span className="y-row-sub">Rato libre más largo</span>
-                  <b className="y-tnum">
-                    De {shortHour(free[0])} a {shortHour(free[1])}
-                  </b>
-                </p>
-              ) : null}
-              {counts.length ? (
-                <div className="y-agenda-sum-modes">
-                  <div className="y-agenda-sum-bar" aria-hidden>
-                    {counts.map(([m, n]) => (
-                      <i
-                        key={m ?? "sin"}
-                        style={{ flex: n, "--c": m ? `var(--m-${m})` : undefined } as CSSProperties}
-                      />
-                    ))}
-                  </div>
-                  <p className="y-row-sub">
-                    {counts
-                      .map(([m, n]) => `${m ? MODE_BY_ID[m].label : "Sin modo"} ${n}`)
-                      .join(" · ")}
+                {hours[0] ? (
+                  <p className="y-row-sub y-tnum">
+                    De {hhmm(hours[0].start)} a {hhmm(new Date(lastEnd))}
                   </p>
-                </div>
-              ) : null}
-            </section>
+                ) : null}
+                {free ? (
+                  <p className="y-agenda-sum-free">
+                    <span className="y-row-sub">Rato libre más largo</span>
+                    <b className="y-tnum">
+                      De {shortHour(free[0])} a {shortHour(free[1])}
+                    </b>
+                  </p>
+                ) : null}
+                {counts.length ? (
+                  <div className="y-agenda-sum-modes">
+                    <div className="y-agenda-sum-bar" aria-hidden>
+                      {counts.map(([m, n]) => (
+                        <i
+                          key={m ?? "sin"}
+                          style={
+                            { flex: n, "--c": m ? `var(--m-${m})` : undefined } as CSSProperties
+                          }
+                        />
+                      ))}
+                    </div>
+                    <p className="y-row-sub">
+                      {counts
+                        .map(([m, n]) => `${m ? MODE_BY_ID[m].label : "Sin modo"} ${n}`)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                ) : null}
+              </section>
+            )}
             {ahead.length ? (
               <section className="y-section y-agenda-ahead" aria-labelledby={`${errId}-ahead`}>
                 <h2 id={`${errId}-ahead`} className="y-section-title">
@@ -611,12 +637,18 @@ export function AgendaScreen() {
               <p className="y-row-sub">
                 <b>Nada agendado {period}.</b>{" "}
                 {/* En el celular la semana es una lista: no hay huecos que tocar. */}
+                {/* Con nada a la vista y Google sin conectar, la misma frase ofrece traerlo. */}
                 {view === "semana" ? (
-                  <span className="y-agenda-frame-only">Tocá un hueco o pedímelo y lo sumo.</span>
+                  <span className="y-agenda-frame-only">
+                    {inviteHere
+                      ? "Tocá un hueco, pedímelo o "
+                      : "Tocá un hueco o pedímelo y lo sumo."}
+                  </span>
                 ) : null}
                 <span className={cn(view === "semana" && "y-agenda-phone-only")}>
-                  Pedímelo y lo sumo.
+                  {inviteHere ? "Pedímelo o " : "Pedímelo y lo sumo."}
                 </span>
+                {inviteHere ? <CalendarInvite suffix="." /> : null}
               </p>
             )}
           </div>
@@ -676,12 +708,12 @@ export function AgendaScreen() {
               {
                 id: "que-tengo",
                 label: "¿Qué tengo esta semana?",
-                onClick: () => startChat(chatMode, "¿Qué tengo esta semana?", { send: true }),
+                onClick: () => startChat(agendaMode, "¿Qué tengo esta semana?", { send: true }),
               },
               {
                 id: "foco",
                 label: "Un rato de foco",
-                onClick: () => startChat(chatMode, "Bloqueame una hora de foco mañana a las 9"),
+                onClick: () => startChat(agendaMode, "Bloqueame una hora de foco mañana a las 9"),
               },
             ]}
           />
@@ -713,7 +745,7 @@ export function AgendaScreen() {
           action={{
             label: "Pedirle un recordatorio a Ynara",
             icon: "nuevo",
-            onClick: () => startChat(chatMode, "Recordame "),
+            onClick: () => startChat(agendaMode, "Recordame "),
           }}
           cards={
             pendingReminders.length
