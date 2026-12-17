@@ -123,7 +123,12 @@ function OnboardingPoster({ pathname, children }: { pathname: string; children: 
   const { index, total } = useStepProgress(pathname);
   const celebrating = useCelebrationStore((s) => s.celebrating);
   return (
-    <PosterFrame current={index} total={total} short={celebrating || SHORT_PATHS.has(pathname)}>
+    <PosterFrame
+      current={index}
+      total={total}
+      short={celebrating || SHORT_PATHS.has(pathname)}
+      done={celebrating}
+    >
       {children}
     </PosterFrame>
   );

@@ -1,0 +1,486 @@
+/* ============================================================
+ * La guía de uso del diseño nuevo (`GuideSlides`): al final del onboarding, en la
+ * tarjeta del póster, y desde Vos (diálogo ancho en la compu, hoja en el celular). Solo
+ * lo propio, con el prefijo `y-guide-`; títulos, botones, nodos, el hilo y las filas de
+ * Memoria son del kit y de sus pantallas.
+ *
+ * Dos partes: la miniatura (la prueba: el momento real de la app que la frase promete)
+ * y el texto con el indicador y las acciones. En el celular, la miniatura arriba, corta;
+ * desde 900 px (y siempre en el diálogo), dos columnas: el texto a la izquierda,
+ * centrado en el alto, y la miniatura a la derecha.
+ * ============================================================ */
+
+@layer components {
+  .y-guide {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "stage"
+      "side";
+    gap: var(--s4);
+    width: 100%;
+  }
+  .y-guide-side {
+    grid-area: side;
+    display: grid;
+    gap: var(--s4);
+    align-content: center;
+    min-width: 0;
+  }
+
+  /* ───── Lo que cambia de pantalla a pantalla: todo apilado en la misma celda (el alto
+     es el de la más alta, así nada salta) y solo la activa se ve. ───── */
+  .y-guide-slides,
+  .y-guide-stages {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .y-guide-stages {
+    grid-area: stage;
+  }
+  .y-guide-slide,
+  .y-guide-stage {
+    grid-area: 1 / 1;
+    display: grid;
+    gap: var(--s4);
+    align-content: start;
+    opacity: 0;
+    visibility: hidden;
+    /* La que se va: un fundido corto, y recién al final deja de verse. */
+    transition:
+      opacity var(--d-exit) var(--ease-out),
+      visibility 0s linear var(--d-exit);
+  }
+  /* La que llega, cuando la otra ya se fue (nunca dos a la vez): el texto solo se funde;
+     lo único que se mueve es la miniatura, que se arma (abajo). */
+  .y-guide-slide.is-active,
+  .y-guide-stage.is-active {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity var(--d-fade) var(--ease-out) var(--d-exit),
+      visibility 0s;
+  }
+
+  /* La miniatura se arma de a una pieza: primero lo que dijiste, después lo que pasa.
+     Cada pieza sube como `--rise` con su turno (`--k`, a dos escalones de la casa). Es una transición: un toque en
+     el medio la da vuelta desde donde está. Al irse, vuelve a su lugar sin animar. */
+  .y-guide-bit {
+    min-width: 0;
+    opacity: 0;
+    translate: 0 var(--rise-y);
+    transition:
+      opacity 0s linear var(--d-exit),
+      translate 0s linear var(--d-exit);
+  }
+  .y-guide-stage.is-active .y-guide-bit {
+    --at: calc(var(--d-exit) + var(--k, 0) * var(--stagger) * 2);
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity var(--d-fade) var(--ease-out) var(--at),
+      translate var(--d-smooth) var(--spring-smooth) var(--at);
+  }
+  /* La primera pantalla también se arma al aparecer (en el onboarding, después de que
+     sube la tarjeta; en Vos, con el diálogo). */
+  @starting-style {
+    .y-guide-stage.is-active .y-guide-bit {
+      opacity: 0;
+      translate: 0 var(--rise-y);
+    }
+  }
+  /* Con teclado o con menos movimiento, todo estático. */
+  .y-guide.is-instant :is(.y-guide-slide, .y-guide-stage, .y-guide-bit) {
+    transition: none;
+  }
+
+  /* ───── El texto ───── */
+  /* En la hoja, el título de cada pantalla va al tamaño del texto (el de la hoja manda). */
+  .y-guide-h {
+    font-weight: 600;
+    color: var(--ink-deep);
+    text-wrap: balance;
+  }
+  .y-guide-slide .y-muted {
+    text-wrap: pretty;
+  }
+  /* Más para decirle: citas que se leen, no controles (sin relleno, sin borde, sin
+     marca de modo: no hay chat acá). Solo desde 900 px. */
+  .y-guide-more {
+    display: grid;
+    gap: var(--s2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ink);
+    font-size: var(--fs-small);
+    text-wrap: pretty;
+  }
+
+  /* Dónde está: rayitas de 28 × 24 (las del rincón), 44 px de toque, a 8 px una de otra
+     (el margen de cada raya). La inactiva, en la tinta al 55 %: ≥ 3:1 en Marfil y en
+     Noche, porque es el único indicador de posición (en el rincón es `--ink-faint`). */
+  .y-guide-pager {
+    display: flex;
+    margin-left: calc(var(--s1) * -1);
+  }
+  .y-guide-pager button {
+    position: relative;
+    width: 28px;
+    height: 24px;
+    touch-action: manipulation;
+  }
+  .y-guide-pager button::after {
+    content: "";
+    position: absolute;
+    left: var(--s1);
+    right: var(--s1);
+    top: 11px;
+    height: 2px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--ink) 55%, transparent);
+    transition: background-color var(--d-fast) var(--ease-out);
+  }
+  .y-guide-pager button[aria-selected="true"]::after {
+    background: var(--ink-deep);
+  }
+  .y-guide-pager button::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    translate: 0 -50%;
+  }
+  /* Con el dedo, cada rayita se toca en 44 × 44 (la raya se ve igual de corta). */
+  @media (pointer: coarse) {
+    .y-guide-pager button {
+      width: 44px;
+    }
+    .y-guide-pager button::after {
+      left: 12px;
+      right: 12px;
+    }
+  }
+  @media (forced-colors: active) {
+    .y-guide-pager button::after {
+      background: GrayText;
+    }
+    .y-guide-pager button[aria-selected="true"]::after {
+      background: Highlight;
+    }
+  }
+
+  /* «Saltar» discreto a la izquierda y la acción ocupa lo que queda (como el pie de
+     cada paso): no cambia de ancho entre «Siguiente» y «Empezar». */
+  .y-guide-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .y-guide-actions > .y-btn-primary {
+    flex: 1 1 0%;
+  }
+  @media (pointer: coarse) {
+    .y-guide-actions > .y-btn {
+      min-height: 44px;
+    }
+  }
+
+  /* ───── Las miniaturas ───── */
+  .y-guide-stage {
+    gap: var(--s3);
+    align-content: end;
+    justify-self: center;
+    width: min(100%, 28rem);
+  }
+
+  /* Lo que dijiste: la burbuja propia del chat (el tinte del modo al 12 % sobre suave,
+     el radio de la demo). */
+  .y-guide-said {
+    justify-self: end;
+    max-width: 85%;
+    padding: var(--s2) var(--s3);
+    border-radius: 18px 18px 4px 18px;
+    background: color-mix(in srgb, var(--tint) 12%, var(--soft));
+    color: var(--ink-deep);
+    text-wrap: pretty;
+  }
+  /* La respuesta de Ynara: sin burbuja, como en el chat, con la esfera de la voz como
+     quien contesta. */
+  .y-guide-reply {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    max-width: 85%;
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+
+  /* La esfera de la pantalla de voz, en chico y quieta. */
+  .y-guide-orb {
+    --orb: var(--s5);
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--orb);
+    height: var(--orb);
+  }
+  .y-guide-sphere {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 50%;
+    box-shadow: 0 calc(var(--orb) * 0.1) calc(var(--orb) * 0.18) calc(var(--orb) * -0.08)
+      color-mix(in srgb, var(--tint) 50%, transparent);
+  }
+  .y-guide-sphere > .y-guide-tide {
+    inset: -60%;
+    opacity: 0.8;
+  }
+  .y-guide-orb > .y-diamond {
+    --mode-vis: var(--on-brand);
+  }
+
+  /* El día: el hilo de Agenda (el evento y el recordatorio, en orden). Sin botones. */
+  .y-guide-day {
+    display: grid;
+    gap: var(--s2);
+  }
+  /* El aviso, como llega: el ícono, el texto del recordatorio, «Recordatorio · 18:00» y
+     sus dos botones. */
+  .y-guide-push {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s3);
+    padding: var(--s3);
+    border-radius: var(--r-brand);
+    background: var(--surface);
+    box-shadow: var(--elev-3);
+    font-size: var(--fs-small);
+  }
+  .y-guide-push-ico {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r);
+    background: var(--ink-deep);
+  }
+  html.theme-dark .y-guide-push-ico {
+    background: var(--accent);
+  }
+  .y-guide-push-txt {
+    display: grid;
+    min-width: 0;
+    color: var(--ink-soft);
+  }
+  .y-guide-push-txt > b {
+    color: var(--ink-deep);
+    font-weight: 600;
+  }
+  .y-guide-push-acts {
+    display: flex;
+    gap: var(--s3);
+    margin-top: var(--s1);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  /* Memoria: sus filas, sobre Noche profunda como en la pantalla. */
+  .y-guide-mem {
+    padding: var(--s2) var(--s4);
+    border-radius: var(--r-brand);
+  }
+  /* En Noche, el panel se despega del póster por la sombra (sin borde). */
+  html.theme-dark .y-guide-mem {
+    box-shadow: var(--elev-2);
+  }
+  .y-guide-mem-acts {
+    display: flex;
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+
+  /* El selector de modo, como se abre desde el campo (`.y-menu`, quieto y en el flujo). */
+  .y-guide-menu {
+    display: grid;
+    gap: 2px;
+    padding: 6px;
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--elev-3);
+  }
+  .y-guide-menu-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: var(--s2) 10px;
+    border-radius: 10px;
+  }
+  .y-guide-menu-row.is-on {
+    background: var(--soft);
+  }
+  .y-guide-menu-row > .y-dot {
+    translate: 0 -1px;
+  }
+  .y-guide-menu-row > span:last-child {
+    display: grid;
+    min-width: 0;
+  }
+  .y-guide-menu-row b {
+    font-weight: 600;
+    color: var(--ink-deep);
+  }
+  .y-guide-menu-row > span:last-child > span {
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  /* Donde se elige: el campo con el modo adentro. */
+  .y-guide-field {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    justify-self: start;
+    min-height: 44px;
+    padding: 0 var(--s3);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    box-shadow: var(--elev-2);
+    font-size: var(--fs-small);
+  }
+  .y-guide-field > b {
+    font-weight: 600;
+    color: var(--ink-deep);
+  }
+  .y-guide-field > span:last-child {
+    margin-left: var(--s2);
+    color: var(--ink-soft);
+  }
+  /* En «Hablame como quieras», el campo entero: el texto a la izquierda y la voz, el
+     diamante en su círculo, a la derecha. */
+  .y-guide-field.is-wide {
+    justify-self: stretch;
+    justify-content: space-between;
+    padding-inline: var(--s3) var(--s1);
+    color: var(--ink-soft);
+  }
+  .y-guide-voice {
+    display: grid;
+    place-items: center;
+    width: var(--s5);
+    height: var(--s5);
+    border-radius: 50%;
+  }
+  .y-guide-voice > .y-diamond {
+    --mode-vis: var(--on-brand);
+  }
+
+  /* ───── En el celular (y la hoja): la miniatura corta, sin las tarjetas de ejemplos ───── */
+  @media (max-width: 56.1875rem) {
+    .y-guide:not(.is-dialog) :is(.is-extra, .y-guide-more) {
+      display: none;
+    }
+    /* En Memoria, la fila nueva y su gesto. */
+    .y-guide:not(.is-dialog) .y-guide-mem li:not(:first-child) {
+      display: none;
+    }
+    .y-guide:not(.is-dialog) .y-guide-mem .y-mem-row {
+      border-bottom: 0;
+    }
+    /* El selector, corto: los modos sin su ejemplo, salvo el elegido. Así el alto de la
+       miniatura lo fija el hilo, no el selector. */
+    .y-guide:not(.is-dialog) .y-guide-menu-row:not(.is-on) > span:last-child > span {
+      display: none;
+    }
+  }
+
+  /* ───── Desde 900 px (y siempre en el diálogo): dos columnas ───── */
+  @media (min-width: 56.25rem) {
+    .y-guide.is-page {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      grid-template-areas: "side stage";
+      column-gap: var(--s6);
+      align-items: center;
+    }
+    /* La miniatura va contra el borde derecho: los márgenes del póster quedan iguales. */
+    .y-guide.is-page .y-guide-stage {
+      align-content: center;
+      justify-self: end;
+      width: min(100%, 32rem);
+    }
+  }
+  .y-guide.is-dialog {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    grid-template-areas: "side stage";
+    column-gap: var(--s5);
+    align-items: center;
+  }
+  .y-guide.is-dialog .y-guide-stage {
+    align-content: center;
+  }
+  /* La cruz del diálogo va arriba a la derecha: la miniatura le deja su lugar. */
+  .y-guide.is-dialog .y-guide-stages {
+    padding-right: var(--s5);
+  }
+  /* Sin «Saltar» al lado, la acción no va de lado a lado (no es un formulario). */
+  .y-guide.is-dialog .y-guide-actions > .y-btn-primary {
+    flex: none;
+    padding-inline: var(--s6);
+  }
+
+  /* ───── En el póster del onboarding ───── */
+  /* La miniatura es la prueba: las ondas se van (en el celular, la miniatura va donde
+     iban ellas). */
+  .y-poster.y-onb-poster:has(.y-guide) .y-poster-waves {
+    display: none;
+  }
+  @media (min-width: 56.25rem) {
+    /* Las dos columnas ocupan el póster, centradas y con tope: a 1920 no queda perdido
+       en el medio ni estirado. La marca queda alineada con el texto. */
+    .y-poster.y-onb-poster:has(.y-guide) {
+      --onb-col: min(75rem, calc(100vw - 2 * var(--s6)));
+      --onb-x: calc((100vw - var(--onb-col)) / 2);
+      padding-inline: var(--onb-x);
+    }
+    .y-poster.y-onb-poster:has(.y-guide)::before,
+    .y-poster.y-onb-poster:has(.y-guide)::after {
+      display: none;
+    }
+    .y-poster.y-onb-poster:has(.y-guide) .y-onb-main {
+      flex: 1;
+      justify-content: center;
+    }
+  }
+
+  /* ───── El diálogo ancho de Vos (compu) ───── */
+  .y-modal.y-guide-modal {
+    width: min(64rem, 100% - 2 * var(--s5));
+  }
+  .y-modal.y-guide-modal .y-sheet-in {
+    max-height: calc(100dvh - 2 * var(--s5));
+  }
+  .y-modal.y-guide-modal .y-sheet-body {
+    position: relative;
+    padding: var(--s5);
+    padding-top: var(--s6);
+  }
+  .y-guide-modal-close {
+    position: absolute;
+    top: var(--s3);
+    right: var(--s3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not(.motion-on) :is(.y-guide-slide, .y-guide-stage, .y-guide-bit) {
+    transition: none;
+  }
+}
+html.motion-off :is(.y-guide-slide, .y-guide-stage, .y-guide-bit) {
+  transition: none;
+}

@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ChipGroup } from "@/components/ui/ChipGroup";
 import { Toggle } from "@/components/ui/Toggle";
+import { GuideSlides } from "@/features/guide/GuideSlides";
 import { FEATURES } from "@/lib/features";
 import { applyA11yClasses, type TextSize, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
@@ -70,6 +71,10 @@ export function A11yStep() {
 
   const { complete, isPending, isCelebrating, error, triggerOutroComplete } =
     useCompleteOnboarding();
+  // Diseño nuevo: con el perfil ya guardado, la guía de uso va antes del cierre de
+  // siempre. Terminarla o saltarla lleva al cierre. Vive en el paso (no es una ruta):
+  // la ventana de celebración del layout es la de `/onboarding/a11y`.
+  const [guideDone, setGuideDone] = useState(false);
 
   // Mapeo motion (tri-estado en store) ⇆ toggle binario.
   // OS-pref se chequea sólo para mostrar el toggle ON cuando motion=auto
@@ -126,6 +131,14 @@ export function A11yStep() {
   );
 
   if (isCelebrating) {
+    if (FEATURES.newDesign && !guideDone) {
+      const toOutro = () => setGuideDone(true);
+      return (
+        <div className="y-poster-card y-onb-card y-rise">
+          <GuideSlides variant="page" finishLabel="Empezar" onFinish={toOutro} onSkip={toOutro} />
+        </div>
+      );
+    }
     return <CelebrationOutro onComplete={triggerOutroComplete} />;
   }
 

@@ -120,4 +120,14 @@ describe("bienvenida — diseño nuevo", () => {
     expect(screen.getAllByRole("main")).toHaveLength(1);
     expect(screen.getAllByRole("img", { name: "Ynara" }).length).toBeGreaterThan(0);
   });
+
+  it("con el perfil guardado (la guía y el cierre), sin el paso", async () => {
+    const { PosterFrame } = await loadWithNewDesign();
+    render(
+      <PosterFrame current={5} total={6} short done>
+        <p>Guía</p>
+      </PosterFrame>,
+    );
+    expect(screen.queryByText(/Paso \d de \d/)).toBeNull();
+  });
 });
