@@ -29,6 +29,17 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/chat/useStartChat", () => ({ useStartChat: () => vi.fn() }));
 vi.mock("@/features/chat/autoMode", () => ({ useNewChatMode: () => "productividad" }));
+// Google Calendar se ofrece o no según el estado de la cuenta (lo prueba `CalendarInvite.test`).
+const invite = vi.hoisted(() => ({ value: false }));
+vi.mock("./CalendarInvite", () => ({
+  useCalendarInvite: () => invite.value,
+  CalendarInvite: ({ suffix }: { suffix?: string }) => (
+    <>
+      <button type="button">traé tu Google Calendar</button>
+      {suffix}
+    </>
+  ),
+}));
 
 const { AgendaScreen } = await import("./AgendaScreen");
 
@@ -47,6 +58,7 @@ beforeEach(() => {
   db = emptyDb();
   calls.length = 0;
   search.value = "";
+  invite.value = false;
   replace.mockReset();
   window.history.replaceState(null, "", "/agenda");
 });
@@ -297,11 +309,33 @@ describe("Agenda (diseño nuevo)", () => {
     expect(within(sheet).queryByText("Eso ya pasó, ¿lo agendo igual?")).not.toBeInTheDocument();
   });
 
-  it("cuenta nueva: un día libre, con el hilo y el «Ahora»", async () => {
+  it("cuenta nueva: el día vacío se dice una vez, con el hilo y el «Ahora»", async () => {
     renderAgenda();
     expect(await screen.findByText("Nada agendado hoy.")).toBeInTheDocument();
-    expect(screen.getByText("Un día libre")).toBeInTheDocument();
+    // El resumen no repite el vacío.
+    expect(screen.queryByText("Un día libre")).not.toBeInTheDocument();
     expect(screen.getByText("Ahora")).toBeInTheDocument();
+  });
+
+  it("agenda vacía y Google sin conectar: ofrece traerlo, sin quitarle el lugar al campo", async () => {
+    invite.value = true;
+    const { unmount } = renderAgenda();
+    expect(await screen.findByText("Nada agendado hoy.")).toBeInTheDocument();
+    // Un enlace dentro de la frase: secundaria al campo de alta.
+    expect(
+      screen.getByText(
+        (_, el) => el?.textContent === "Escribilo acá abajo o traé tu Google Calendar.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "traé tu Google Calendar" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" })).toBeVisible();
+    unmount();
+    // Con algo en la agenda, un día libre no insiste con Google.
+    seed();
+    renderAgenda();
+    await userEvent.click(await screen.findByRole("button", { name: /16 de diciembre/ }));
+    expect(await screen.findByText("Escribilo acá abajo y lo sumo.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "traé tu Google Calendar" })).toBeNull();
   });
 });
 
@@ -554,7 +588,14 @@ describe("Agenda en grilla: Día, Semana y Mes", () => {
     // En el marco invita a tocar un hueco; en el celular (una lista, sin huecos), no.
     expect(screen.getByText(/Tocá un hueco o pedímelo/)).toHaveClass("y-agenda-frame-only");
     expect(screen.getByText("Pedímelo y lo sumo.")).toHaveClass("y-agenda-phone-only");
+    expect(screen.queryByRole("button", { name: "traé tu Google Calendar" })).toBeNull();
     unmount();
+    // Google sin conectar: la línea de estado también lo ofrece.
+    invite.value = true;
+    const second = renderAgenda();
+    expect(await screen.findByRole("button", { name: "traé tu Google Calendar" })).toBeVisible();
+    second.unmount();
+    invite.value = false;
     db.eventsDown = true;
     search.value = "vista=mes";
     renderAgenda();
