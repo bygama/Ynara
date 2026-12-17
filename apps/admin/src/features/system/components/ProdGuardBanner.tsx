@@ -3,7 +3,10 @@ import { Diamond } from "@/components/ui/Diamond";
 import { cn } from "@/lib/cn";
 
 type Props = {
-  /** El guard `guard_against_prod_db_in_dev` está montado y activo. */
+  /**
+   * El guard `guard_against_prod_db_in_dev` está activo. El backend lo apaga solo en
+   * `ENVIRONMENT=production` (`admin_system`), así que `false` quiere decir producción.
+   */
   guardActive: boolean;
   /** DSN/host de la DB apuntada (sin credenciales), p.ej. `ynara_dev@localhost:5432`. */
   dbTarget: string;
@@ -21,19 +24,16 @@ type Props = {
  *    Es el caso que el guard existe para prevenir: una DB de prod apuntada en dev.
  *  - **Sano** (`guardActive && !isProdInDev`): franja azul plano calmo. El guard
  *    está montado y el target es seguro.
- *  - **Sin guard** (`!guardActive`): tono atenuado (`ink-soft`); el guard no está
- *    activo, no podemos garantizar la separación prod/dev.
+ *  - **Producción** (`!guardActive`): franja azul calma, sin pulso. El guard solo
+ *    cuida los entornos de desarrollo: en producción apuntar a la base real es lo
+ *    esperado, no una alerta.
  *
  * Sin gradiente, sin hex: borde de acento izquierdo + fondo plano por token.
  */
 export function ProdGuardBanner({ guardActive, dbTarget, isProdInDev, className }: Props) {
-  // El acento de borde y el dot se mapean al estado. OK = azul plano (decisión de
-  // marca: no hay verde en el panel). Peligro = error. Sin guard = ink-soft.
-  const accentVar = isProdInDev
-    ? "--color-error"
-    : guardActive
-      ? "--color-blue-flat"
-      : "--color-ink-soft";
+  // El acento de borde y el dot se mapean al estado. OK y producción = azul plano
+  // (decisión de marca: no hay verde en el panel). Peligro = error.
+  const accentVar = isProdInDev ? "--color-error" : "--color-blue-flat";
 
   const { eyebrow, title } = bannerCopy(guardActive, isProdInDev);
 
@@ -103,7 +103,8 @@ function bannerCopy(
     };
   }
   return {
-    eyebrow: "Guard inactivo",
-    title: "El guard anti-prod no está activo: no se garantiza la separación prod/dev.",
+    eyebrow: "Producción",
+    title:
+      "Estás en producción: la app usa la base real a propósito. El guard cuida los entornos de desarrollo.",
   };
 }
