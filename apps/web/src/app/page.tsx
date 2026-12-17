@@ -23,7 +23,7 @@ export default function RootPage() {
 
   useEffect(() => {
     // Guard de auth/onboarding: depende de estado client-only (zustand persistido
-    // en sessionStorage). Mismo criterio que `(app)/layout.tsx` y `onboarding/layout.tsx`.
+    // en localStorage). Mismo criterio que `(app)/layout.tsx` y `onboarding/layout.tsx`.
     // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
     router.replace(hasActiveSession ? "/hoy" : "/onboarding");
   }, [hasActiveSession, router]);

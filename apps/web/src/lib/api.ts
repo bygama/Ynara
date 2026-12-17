@@ -7,7 +7,7 @@ import { handleWebUnauthorized } from "./session";
 function readPersistedSessionField(field: "token" | "refreshToken"): string | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem("ynara.user");
+    const raw = window.localStorage.getItem("ynara.user");
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       state?: { token?: string | null; refreshToken?: string | null };
@@ -28,7 +28,7 @@ configureApi({
     const fromStore = useUserStore.getState().token;
     if (fromStore) return fromStore;
     // Fallback anti-race de hidratación: cubre únicamente la ventana entre el
-    // primer render y la rehidratación desde sessionStorage.
+    // primer render y la rehidratación desde localStorage.
     return readPersistedSessionField("token");
   },
   refreshSession: async () => {

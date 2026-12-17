@@ -1,19 +1,29 @@
 import { createUserStore } from "@ynara/core/stores";
-import { sessionClientStorage } from "@/lib/clientStorage";
+import { clientStorage } from "@/lib/clientStorage";
 
-// Limpieza best-effort de residuos previos en localStorage al migrar a sessionStorage.
+const KEY = "ynara.user";
+
+// La sesión vivía en sessionStorage hasta el 12/2026: al pasar a localStorage, una
+// sesión abierta se muda una sola vez, antes de que el store se hidrate, así nadie
+// tiene que volver a entrar. Si localStorage ya tiene una, gana esa.
 if (typeof window !== "undefined") {
   try {
-    window.localStorage.removeItem("ynara.user");
+    const legacy = window.sessionStorage.getItem(KEY);
+    if (legacy !== null) {
+      if (window.localStorage.getItem(KEY) === null) window.localStorage.setItem(KEY, legacy);
+      window.sessionStorage.removeItem(KEY);
+    }
   } catch {
     // storage bloqueado o modo privado restrictivo
   }
 }
 
 // Instancia web del store de usuario (ADR-012): la lógica vive en @ynara/core;
-// acá se inyecta el storage SSR-safe sobre sessionStorage para que la sesión
-// caduque al cerrar la pestaña. Se mantiene el import `@/stores/user` estable.
-export const useUserStore = createUserStore(sessionClientStorage);
+// acá se inyecta el storage SSR-safe sobre localStorage. La sesión sobrevive a
+// cerrar la pestaña y a cerrar la app instalada (PWA), donde sessionStorage se
+// borra en cada apertura; dura lo que dura el refresh token (30 días, ADR-015) y
+// se corta al salir o al revocarse. Se mantiene el import `@/stores/user` estable.
+export const useUserStore = createUserStore(clientStorage);
 
 export type { UserProfile } from "@ynara/core/stores";
 
