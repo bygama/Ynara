@@ -25,6 +25,17 @@ if (typeof window !== "undefined") {
 // se corta al salir o al revocarse. Se mantiene el import `@/stores/user` estable.
 export const useUserStore = createUserStore(clientStorage);
 
+// Todas las pestañas (y la app instalada) comparten esta sesión, pero cada una la
+// carga en memoria una sola vez. Si otra la renueva o la cierra, esta se pone al
+// día: sin esto, una pestaña con el refresh token ya gastado lo reusa (el backend
+// lo toma como robo y revoca la familia entera) o pisa la sesión de la otra al
+// guardar cualquier cambio del store.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY || event.key === null) void useUserStore.persist.rehydrate();
+  });
+}
+
 export type { UserProfile } from "@ynara/core/stores";
 
 // Solo desarrollo local: con NEXT_PUBLIC_DEV_SKIP_AUTH=true se entra directo al

@@ -93,6 +93,34 @@ describe("api — inyección de auth (Bearer)", () => {
     expect(useUserStore.getState().refreshToken).toBe("rt-2");
   });
 
+  it("en 401 adopta la sesión que otra pestaña ya renovó, sin gastar el refresh viejo", async () => {
+    useUserStore.getState().setAuth({ userId: "u1", token: "tok-viejo", refreshToken: "rt-1" });
+    // Otra pestaña renovó y guardó; acá todavía no llegó el evento `storage`.
+    localStorage.setItem(
+      "ynara.user",
+      JSON.stringify({
+        state: { userId: "u1", token: "tok-otra", refreshToken: "rt-2" },
+        version: 0,
+      }),
+    );
+
+    const fetchSpy = vi.fn(async (url: string, init?: { headers?: Headers }) => {
+      if (url.endsWith("/v1/auth/refresh")) return jsonRes(200, {});
+      if (init?.headers?.get("Authorization") === "Bearer tok-otra") {
+        return jsonRes(200, { items: [] });
+      }
+      return jsonRes(401, { detail: "credenciales invalidas" });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const data = await api.get<{ items: unknown[] }>("/v1/tasks");
+    expect(data).toEqual({ items: [] });
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith("/v1/auth/refresh"))).toBe(
+      false,
+    );
+    expect(useUserStore.getState().refreshToken).toBe("rt-2");
+  });
+
   it("limpia la sesión local ante 401 sin refresh token", async () => {
     useUserStore.getState().setAuth({ userId: "u1", token: "tok-muerto" });
     vi.stubGlobal(
