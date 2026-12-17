@@ -22,15 +22,21 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const expiresAt = useAdminStore((s) => s.expiresAt);
   const [checked, setChecked] = useState(false);
 
+  // `token`/`expiresAt` del hook solo disparan el efecto. Para decidir se lee el
+  // store: al hidratar una carga directa o una recarga, el hook devuelve el estado
+  // inicial del server (sin token) aunque la sesión ya esté recuperada, y decidir
+  // con ese valor rebota al login a quien tiene la sesión abierta.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: token y expiresAt re-disparan el chequeo
   useEffect(() => {
     const state = useAdminStore.getState();
-    if (token === null || expiresAt === null || Date.now() >= expiresAt) {
-      if (token !== null) state.reset();
+    const { token: current, expiresAt: until } = state;
+    if (current === null || until === null || Date.now() >= until) {
+      if (current !== null) state.reset();
       router.replace("/login");
       return;
     }
     setChecked(true);
-    const remainingMs = expiresAt - Date.now();
+    const remainingMs = until - Date.now();
     const timer = window.setTimeout(() => {
       useAdminStore.getState().reset();
       router.replace("/login");
