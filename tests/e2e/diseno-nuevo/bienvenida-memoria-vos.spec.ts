@@ -45,6 +45,15 @@ test.describe("bienvenida — el póster", () => {
     await expect(page.getByRole("heading", { name: "Ajustemos cómo se lee." })).toBeVisible();
     await page.getByRole("button", { name: "Listo" }).click();
 
+    // Con el perfil guardado, la guía de uso: cuatro pantallas y «Empezar».
+    await expect(page.getByRole("heading", { name: "Hablame como quieras" })).toBeVisible();
+    await expect(page.getByText(/Paso \d de \d/)).toHaveCount(0);
+    for (let i = 0; i < 3; i += 1) {
+      await page.getByRole("button", { name: "Siguiente" }).click();
+    }
+    await expect(page.getByRole("heading", { name: "Tenés modos" })).toBeVisible();
+    await page.getByRole("button", { name: "Empezar" }).click();
+
     // El cierre, en la tarjeta del póster, y después Hoy.
     await expect(page.getByText("Listo, te estoy esperando.")).toBeVisible();
     await page.waitForURL(/\/hoy/, { timeout: 20_000 });
@@ -279,6 +288,7 @@ test.describe("vos — ajustes con la cuenta", () => {
     for (const control of [
       page.getByRole("switch", { name: "Manos libres" }),
       page.getByRole("button", { name: "Cerrar sesión" }),
+      page.getByRole("button", { name: "Ver cómo usar Ynara" }),
     ]) {
       await expect(control).toBeVisible();
       const toca = await control.evaluate((el) => {
