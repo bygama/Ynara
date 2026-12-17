@@ -259,6 +259,21 @@ describe("VosView — diseño nuevo", () => {
     expect(nav.push).toHaveBeenCalledWith("/onboarding");
   });
 
+  it("«Cómo usar Ynara» abre la guía en una hoja (celular), desde la primera pantalla", async () => {
+    renderView();
+    expect(screen.queryByRole("dialog", { name: "Cómo usar Ynara" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo usar Ynara" }));
+    const sheet = screen.getByRole("dialog", { name: "Cómo usar Ynara" });
+    expect(sheet).toHaveAttribute("open");
+    expect(
+      within(sheet).getByRole("heading", { level: 3, name: "Hablame como quieras" }),
+    ).toBeInTheDocument();
+    // La hoja se cierra con su cruz: la guía no suma «Saltar».
+    expect(within(sheet).queryByRole("button", { name: "Saltar" })).toBeNull();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cerrar" }));
+    await waitFor(() => expect(sheet).not.toHaveAttribute("open"));
+  });
+
   it("el nombre no se guarda si no es válido", async () => {
     renderView();
     const input = screen.getByLabelText("Cómo te llamo");
