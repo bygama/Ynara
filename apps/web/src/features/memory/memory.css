@@ -18,7 +18,7 @@
     margin-inline: auto;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "head" "band" "card" "list";
+    grid-template-areas: "head" "band" "card" "list" "more";
     gap: var(--s5);
     align-items: start;
     padding-block: var(--s4) var(--s6);
@@ -35,12 +35,15 @@
   .y-mem-layout > .y-mem-all {
     grid-area: list;
   }
+  .y-mem-layout > .y-mem-more {
+    grid-area: more;
+  }
   @media (min-width: 62.875rem) {
     .y-mem-layout {
       width: min(var(--col-duo), 100%);
       grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-      grid-template-areas: "head card" "band card" "list card";
-      grid-template-rows: auto auto 1fr;
+      grid-template-areas: "head card" "band card" "list card" "more card";
+      grid-template-rows: auto auto auto 1fr;
       column-gap: var(--s6);
     }
     .y-mem-layout > .y-mem-card {
@@ -796,10 +799,38 @@
   }
 
   /* ── Vacío y error ── */
-  .y-mem-cta,
   .y-mem-retry {
     justify-self: start;
     margin-top: var(--s2);
+  }
+  /* Vacía: lo que pasa acá y, pegado, qué contar. */
+  .y-mem-empty {
+    display: grid;
+    gap: var(--s2);
+  }
+  /* Comienzos de frase para contarle algo: botones chicos en una fila que se parte,
+     no filas de la lista (no son recuerdos). */
+  .y-mem-starters {
+    display: grid;
+    gap: var(--s2);
+  }
+  /* Entre filas, aire para que las zonas de toque de 44 px no se pisen. */
+  .y-mem-starter-row {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s3) var(--s2);
+  }
+  /* En el panel oscuro del marco, `--soft` sigue claro y taparía la tinta blanca: el
+     hover de los botones fantasma (comienzos, «Reintentar») usa la tinta, como las
+     herramientas de Memoria. */
+  @media (hover: hover) and (pointer: fine) {
+    .y-mem-view.y-panel-noche .y-btn-ghost:hover {
+      background: color-mix(in srgb, var(--ink-deep) 10%, transparent);
+    }
   }
 }
 
