@@ -150,11 +150,21 @@ antes de fusionar duplicados (por ejemplo, "borrar cuenta" apareció en cuatro).
 - [ ] **M-23 · No hay proveedor de pago, checkout, webhooks ni facturas.** Cero
       referencias a Mercado Pago, Stripe o suscripciones en el backend. **L** [V+]
       (PAY-01, STORE-03)
+      **Encarada (16/12, [ADR-043](../architecture/adrs/ADR-043-planes-y-cobro-con-mercado-pago.md)):**
+      checkout alojado, webhook firmado, `/sync`, reconciliación diaria y baja, todo
+      apagado (`BILLING_ENABLED=false`). Falta: credenciales, la pasada en el sandbox
+      (incluida la firma del webhook), la URL pública del webhook, la línea de
+      `/privacidad` y el botón de arrepentimiento. Facturas, fuera de alcance.
 - [ ] **M-24 · El modelo `User` no tiene plan ni estado de suscripción.**
       `apps/backend/app/models/user.py:52-79`. **M** [V+] (PAY-02)
+      **Encarada (16/12, ADR-043):** `users.premium_until` y la tabla `subscriptions`.
+      Falta que el cobro se prenda para que alguien llegue a Premium pagando (hoy solo
+      por el admin).
 - [ ] **M-25 · El plan gratuito no tiene ningún límite.** No hay cuotas por plan.
       **M** [V]
       (PAY-03, SEC-20, SCALE-06)
+      **Encarada (16/12, ADR-043):** los topes diarios de chat y voz dependen del plan
+      (`app/services/plans.py`). Falta validar los números de Premium con el uso real.
 - [ ] **M-26 · Paywall de maqueta.** "Plan gratis" hardcodeado en dos lugares,
       precio "$6.900/mes" sin moneda contra "USD 4–6" del deck, y un botón que
       responde "Premium es demo por ahora". Los planes no están especificados en
