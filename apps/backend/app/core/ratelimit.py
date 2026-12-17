@@ -717,3 +717,58 @@ async def check_push_action_rate_limit(store: TokenStore, *, key: str) -> bool:
         ttl_seconds=settings.push_action_window_seconds,
     )
     return count <= settings.push_action_max_requests
+
+
+# ---------------------------------------------------------------------------
+# Cobro (por user_id, ADR-043)
+# ---------------------------------------------------------------------------
+# ``POST /v1/billing/checkout`` y ``/sync`` le hablan a Mercado Pago en cada pedido: un
+# bucket por usuario compartido entre los dos. La baja no se frena (Res. 316/2018: baja
+# simple). fail-open si Redis cae.
+_BILLING_COUNTER_PREFIX = "billing:ratelimit:"
+
+
+def _billing_counter_key(user_id: str) -> str:
+    # user_id es un UUID opaco (no PII directa): va crudo, no hasheado.
+    return f"{_BILLING_COUNTER_PREFIX}{user_id}"
+
+
+async def check_billing_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si el pedido de cobro está permitido; ``False`` si excede el límite."""
+    settings = get_settings()
+    count = await store.incr_with_ttl(
+        _billing_counter_key(user_id),
+        ttl_seconds=settings.billing_checkout_window_seconds,
+    )
+    return count <= settings.billing_checkout_max_requests
+
+
+# El webhook de Mercado Pago no tiene sesión: un tope liviano por IP frena el ruido de
+# alguien que le pega sin firma (cada pedido válido le habla a Mercado Pago). Holgado para
+# los reintentos de Mercado Pago. fail-open si Redis cae.
+_BILLING_WEBHOOK_COUNTER_PREFIX = "billing:ratelimit:webhook:"
+BILLING_WEBHOOK_MAX_REQUESTS = 120
+BILLING_WEBHOOK_WINDOW_SECONDS = 60
+
+
+async def check_billing_webhook_rate_limit(store: TokenStore, *, ip: str) -> bool:
+    """``True`` si el webhook está permitido para ``ip``; ``False`` si excede."""
+    count = await store.incr_with_ttl(
+        f"{_BILLING_WEBHOOK_COUNTER_PREFIX}{ip}", ttl_seconds=BILLING_WEBHOOK_WINDOW_SECONDS
+    )
+    return count <= BILLING_WEBHOOK_MAX_REQUESTS
+
+
+# El otorgamiento manual de Premium (``PATCH /v1/admin/users/plan``): un tope por admin, así
+# un token de admin robado no sirve para enumerar mails de cuentas. fail-open si Redis cae.
+_ADMIN_PLAN_COUNTER_PREFIX = "admin:ratelimit:plan:"
+ADMIN_PLAN_MAX_REQUESTS = 30
+ADMIN_PLAN_WINDOW_SECONDS = 600
+
+
+async def check_admin_plan_rate_limit(store: TokenStore, *, admin_id: str) -> bool:
+    """``True`` si el admin puede cambiar otro plan; ``False`` si excede."""
+    count = await store.incr_with_ttl(
+        f"{_ADMIN_PLAN_COUNTER_PREFIX}{admin_id}", ttl_seconds=ADMIN_PLAN_WINDOW_SECONDS
+    )
+    return count <= ADMIN_PLAN_MAX_REQUESTS
