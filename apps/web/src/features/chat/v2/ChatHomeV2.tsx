@@ -11,18 +11,21 @@ import { ChatSlots } from "./ChatSlots";
 import { ChatStart } from "./ChatStart";
 import { Composer } from "./Composer";
 import { ModeControl } from "./ModeControl";
+import { useFirstChat } from "./useFirstChat";
 
 /**
  * La tab Chat en el diseño nuevo (`/chat`): el inicio con el compositor abajo.
  * No guarda nada hasta el primer mensaje: escribir o tocar una sugerencia abre la
  * conversación y la manda (`useStartChat`), así el historial no junta charlas
  * vacías. El modo se elige en el compositor (Auto, si el backend lo ofrece);
- * una sugerencia sale con el suyo, salvo en Auto.
+ * una sugerencia sale con el suyo, salvo en Auto. La primera vez (sin charlas
+ * en el dispositivo ni en la cuenta), Ynara saluda (`useFirstChat`).
  */
 export function ChatHomeV2() {
   const startChat = useStartChat();
   const newChatMode = useNewChatMode();
   const activeMode = useActiveMode();
+  const firstChat = useFirstChat();
 
   return (
     <>
@@ -39,6 +42,7 @@ export function ChatHomeV2() {
         <div className="y-chat-scroll" data-lenis-prevent>
           <ChatStart
             mode={activeMode}
+            firstChat={firstChat}
             onSuggestion={(s) =>
               startChat(newChatMode === AUTO_MODE ? AUTO_MODE : s.mode, s.text, { send: true })
             }
