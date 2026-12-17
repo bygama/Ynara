@@ -90,10 +90,12 @@ export function WeekGrid({
   const nowHour = now.getHours() + now.getMinutes() / 60;
   const startHour = firstHour(events, days);
   // En el celular la lista de la semana de hoy arranca en hoy: si de hoy al domingo no
-  // queda nada, lo dice (lo anterior está en las cabeceras).
+  // queda nada, lo dice (lo anterior está en las cabeceras). Con la semana entera vacía
+  // ya lo dice la línea de estado («Nada agendado esta semana.»): no se repite.
   const restEmpty =
     !loading &&
     todayCol > 0 &&
+    (bars.length > 0 || columns.some((blocks) => blocks.length > 0)) &&
     columns.slice(todayCol).every((blocks) => !blocks.length) &&
     !bars.some((b) => b.col + b.span > todayCol);
 
