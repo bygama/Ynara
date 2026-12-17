@@ -17,7 +17,7 @@ vi.mock("@ynara/core/features/push", () => ({
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/components/kit/ToastStack", () => ({ useToast: () => toast }));
 
-const { NUDGE_KEY, usePushNudge } = await import("./PushNudge");
+const { NUDGE_KEY, useNudgeClock, usePushNudge } = await import("./PushNudge");
 const { MOCK_SEED_KEY, resetMockPushDevice } = await import("./mockDevice");
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -28,7 +28,15 @@ function setup(answer: NotificationPermission) {
   localStorage.setItem(MOCK_SEED_KEY, JSON.stringify({ answer }));
   resetMockPushDevice();
   const onClosed = vi.fn();
-  const hook = renderHook(() => usePushNudge(true, onClosed), { wrapper });
+  // Como Hoy: el plazo corre mientras la propuesta está a la vista.
+  const hook = renderHook(
+    () => {
+      const nudge = usePushNudge(true, onClosed);
+      useNudgeClock(nudge.show);
+      return nudge;
+    },
+    { wrapper },
+  );
   return { ...hook, onClosed };
 }
 
@@ -68,6 +76,34 @@ describe("usePushNudge", () => {
     });
     expect(localStorage.getItem(NUDGE_KEY)).not.toBe("closed");
     expect(onClosed).not.toHaveBeenCalled();
+  });
+
+  it("tapada por otra propuesta, el plazo no corre", async () => {
+    localStorage.setItem(MOCK_SEED_KEY, JSON.stringify({ answer: "granted" }));
+    resetMockPushDevice();
+    const { result } = renderHook(() => usePushNudge(true), { wrapper });
+    await waitFor(() => expect(result.current.show).toBe(true));
+    expect(localStorage.getItem(NUDGE_KEY)).toBeNull();
+  });
+
+  it("en el primer uso lee el dispositivo aunque no haya nada por delante", async () => {
+    localStorage.setItem(MOCK_SEED_KEY, JSON.stringify({ answer: "granted" }));
+    resetMockPushDevice();
+    const { result } = renderHook(() => usePushNudge(false, undefined, { firstUse: true }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.status).toBe("offer"));
+    // El empujón de siempre no sale sin nada por delante: lo ofrece el paso.
+    expect(result.current.show).toBe(false);
+    await act(() => result.current.accept("Listo, avisos prendidos."));
+    expect(toast).toHaveBeenLastCalledWith("Listo, avisos prendidos.");
+    expect(result.current.status).toBe("closed");
+  });
+
+  it("sin nada por delante ni primer uso, ni siquiera mira el dispositivo", () => {
+    const { result } = renderHook(() => usePushNudge(false), { wrapper });
+    expect(result.current.deciding).toBe(false);
+    expect(result.current.show).toBe(false);
   });
 
   it("vencido el plazo, no aparece", () => {
