@@ -11,8 +11,17 @@ import {
   useTasks,
   useToggleTask,
 } from "@ynara/core/features/today";
+import type { ChatRequestMode, Mode } from "@ynara/shared-schemas";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS } from "@/components/frame/links";
@@ -26,7 +35,7 @@ import { StackCards } from "@/components/kit/StackCards";
 import { Waves } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
 import { useDayEvents, useDayReminders, useSetReminderDone } from "@/features/agenda/nuevo/data";
-import { type DayEvent, firstGap, nowLine, onDay, upcoming } from "@/features/agenda/nuevo/day";
+import { type DayEvent, firstGap, onDay, upcoming } from "@/features/agenda/nuevo/day";
 import { EventSheet } from "@/features/agenda/nuevo/EventSheet";
 import { Hilo } from "@/features/agenda/nuevo/Hilo";
 import {
@@ -45,7 +54,9 @@ import { useDeferredDelete } from "@/features/agenda/nuevo/useDeferredDelete";
 import { useNow } from "@/features/agenda/nuevo/useNow";
 import { useNewChatMode } from "@/features/chat/autoMode";
 import { useStartChat } from "@/features/chat/useStartChat";
-import { PushNudge, usePushNudge } from "@/features/push/PushNudge";
+import { GuideSheet } from "@/features/guide/GuideSheet";
+import { useMe } from "@/features/profile/api";
+import { PushNudge, useNudgeClock, usePushNudge } from "@/features/push/PushNudge";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useUserStore } from "@/stores/user";
 // Hoy comparte con Agenda el hilo, los datos del día y sus hojas: vienen de
@@ -54,7 +65,9 @@ import "@/features/agenda/agenda.css";
 import "../today.css";
 import { greet } from "../format";
 import { useToday } from "../useToday";
+import { type FirstStep, inFirstDays, nowPhrase, pickNow } from "./ahora";
 import { DayRecapSheet } from "./DayRecapSheet";
+import { CalendarStepNow, chatStep, STEP_COPY, StepNow, useFirstSteps } from "./firstSteps";
 import { TaskSheet } from "./TaskSheet";
 import { splitTasks } from "./tasks";
 
@@ -64,6 +77,26 @@ const VISIBLE_TASKS = 5;
 const SUGGESTION_MIN = 60;
 /** Desde qué hora el resumen del día pasa adelante en la pila. */
 const RECAP_HOUR = 20;
+
+/**
+ * El consejo del día por modo, como acción: abre el chat en ese modo con lo que la
+ * persona le pediría a Ynara ya escrito (el título del consejo le habla a ella). No se
+ * manda solo: lo que sale en la charla lo dice ella. Bienestar abre la charla vacía
+ * (un «necesito un rato» no se escribe por nadie) y Memoria lleva a la red.
+ */
+const ADVICE: Record<Mode, { label: string; prompt?: string; href?: string }> = {
+  productividad: { label: "Armar la lista", prompt: "Ayudame a armar la lista de hoy." },
+  estudio: { label: "Repasar", prompt: "Quiero repasar lo que estoy estudiando." },
+  bienestar: { label: "Charlarlo" },
+  vida: { label: "Pedir una recomendación", prompt: "Recomendame algo." },
+  memoria: { label: "Ver tu memoria", href: "/memoria" },
+};
+
+/** Cómo empiezan las sugerencias para preparar un pendiente (`services/today.py`). */
+const PREP_PREFIX = "Preparate para ";
+
+/** Cuánto antes de un evento el «Ahora» deja de proponer pasos y dice lo del momento. */
+const BUSY_AHEAD_MS = 60 * 60_000;
 
 /**
  * Hoy del diseño nuevo (DESIGN.md §8, demo `views.js → hoyView`): el saludo, «Lo
@@ -96,6 +129,8 @@ function HoyContent() {
   const chatMode = useNewChatMode();
   const { openVoice } = useFrameActions();
   const name = useUserStore((s) => s.displayName);
+  const token = useUserStore((s) => s.token);
+  const me = useMe({ enabled: Boolean(token) });
 
   const tasksQuery = useTasks();
   const suggestions = useSuggestions();
@@ -104,7 +139,8 @@ function HoyContent() {
   const rangeEvents = agenda.events;
   // Hasta tener la agenda, el «Ahora» no afirma nada ni propone un hueco.
   const agendaReady = agenda.isSuccess;
-  const { reminders } = useDayReminders();
+  const remindersQuery = useDayReminders();
+  const { reminders } = remindersQuery;
   const toggle = useToggleTask();
   const createTask = useCreateTask();
   const createEvent = useCreateEvent();
@@ -115,6 +151,7 @@ function HoyContent() {
   const [openTask, setOpenTask] = useState<Task | null>(null);
   const [openEvent, setOpenEvent] = useState<DayEvent | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState("");
   const [closedHere, setClosedHere] = useState<ReadonlySet<string>>(() => new Set());
@@ -144,8 +181,30 @@ function HoyContent() {
   // en el documento).
   const nowTitle = useRef<HTMLParagraphElement>(null);
   const focusNow = useRef(false);
-  const nudge = usePushNudge(hasUpcoming, () => {
+  const moveFocus = () => {
     focusNow.current = true;
+  };
+  // Los primeros pasos: solo en las primeras dos semanas de la cuenta (`ahora.ts`).
+  const firstDays = inFirstDays(me.isError ? null : me.data?.created_at, now) === true;
+  const nudge = usePushNudge(hasUpcoming, moveFocus, { firstUse: firstDays });
+  // Google no cargó en esta visita: el paso del calendario se saltea (no tendría botón).
+  const [calendarDown, setCalendarDown] = useState(false);
+  const onCalendarDown = useCallback(() => setCalendarDown(true), []);
+  const steps = useFirstSteps({
+    day: `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`,
+    active: firstDays,
+    userId: me.data?.id,
+    upcoming: hasUpcoming,
+    calendarDown,
+    planned:
+      rangeEvents.length > 0 || reminders.length > 0
+        ? "done"
+        : agenda.isError || remindersQuery.isError
+          ? "na"
+          : !agendaReady || remindersQuery.isPending
+            ? null
+            : "pending",
+    push: nudge.status,
   });
   useEffect(() => {
     if (focusNow.current && nowTitle.current) {
@@ -180,18 +239,62 @@ function HoyContent() {
     if (linked) router.replace(pathname);
   };
 
-  // ── El «Ahora»: una sugerencia con su porqué, o lo que pasa en este momento. ──
-  const suggestion: Suggestion | undefined = (suggestions.data ?? []).find(
-    (s) => !dismissed.has(s.id),
-  );
+  // ── El «Ahora»: una propuesta por vez (`ahora.ts`), o lo que pasa en este momento. ──
+  const timedToday = todays.filter((e) => !e.allDay);
+  const remindersAhead = todaysReminders.filter((r) => !r.done && r.at > now);
+  const pick = pickNow({
+    agendaError: agenda.isError,
+    agendaReady,
+    // Sin saber todavía si la cuenta es nueva, el «Ahora» espera (no cambia enseguida).
+    firstStep:
+      token && me.isPending
+        ? { step: null, deciding: true }
+        : { step: steps.step, deciding: steps.deciding },
+    push: { show: nudge.show, deciding: nudge.deciding },
+    suggestions: suggestions.data ?? [],
+    dismissed,
+    dayFree: !timedToday.some((e) => e.end > now) && remindersAhead.length === 0,
+    busyNow: timedToday.some(
+      (e) => e.end > now && e.start.getTime() - now.getTime() <= BUSY_AHEAD_MS,
+    ),
+    // Después de un «Ahora no» a un paso, el «Ahora» no propone nada más hasta mañana.
+    quiet: steps.quiet,
+  });
+  useNudgeClock(pick.kind === "push" || (pick.kind === "step" && pick.step === "avisos"));
+  const suggestion: Suggestion | undefined =
+    pick.kind === "suggestion" ? pick.suggestion : undefined;
   const gap = suggestion && agendaReady ? firstGap(todays, now, SUGGESTION_MIN) : null;
-  const dismiss = (s: Suggestion) => setDismissed((prev) => new Set(prev).add(s.id));
+  const dismiss = (s: Suggestion) => {
+    moveFocus();
+    setDismissed((prev) => new Set(prev).add(s.id));
+  };
   const restore = (s: Suggestion) =>
     setDismissed((prev) => {
       const next = new Set(prev);
       next.delete(s.id);
       return next;
     });
+  const dismissStep = (step: FirstStep) => {
+    moveFocus();
+    steps.dismiss(step);
+  };
+  const runAdvice = (mode: Mode) => {
+    const a = ADVICE[mode];
+    if (a.href) router.push(a.href);
+    else startChat(mode as ChatRequestMode, a.prompt);
+  };
+  // La frase del «Ahora» sin nada para proponer: siempre verdad sobre el hilo.
+  const nothingToday = todays.length === 0 && todaysReminders.length === 0;
+  const line = nowPhrase(todays, todaysReminders, now);
+  // El día vacío invita con una acción; recién dicho «Ahora no», solo la frase.
+  const emptyInvite = pick.kind === "line" && nothingToday && !steps.quiet;
+  const prepPrompt = (s: Suggestion) => {
+    if (!s.title.startsWith(PREP_PREFIX)) return s.title;
+    const task = s.title.slice(PREP_PREFIX.length);
+    // En la voz de la persona: «Revisar briefs» va en minúscula, una sigla («ONU») no.
+    const lower = /^\p{Lu}\p{Ll}/u.test(task) ? task[0]?.toLowerCase() + task.slice(1) : task;
+    return `Ayudame a prepararme para ${lower}.`;
+  };
   // La sugerencia se va recién cuando el evento existe; si falla, queda; si se
   // deshace, vuelve.
   // Un toque por vez: mientras se crea, otro toque no crea un segundo evento. La ref
@@ -226,63 +329,136 @@ function HoyContent() {
   };
   const gapEnd = gap ? new Date(gap.getTime() + SUGGESTION_MIN * 60_000) : null;
   const blockLabel = gap && gapEnd ? `Bloquear de ${shortHour(gap)} a ${shortHour(gapEnd)}` : null;
-  const here = agenda.isError ? (
-    <>
-      <p>No pude traer tu agenda.</p>
-      <div className="y-hoy-acts">
-        <button type="button" className="y-link-btn" onClick={() => agenda.refetch()}>
-          Reintentar
-        </button>
-      </div>
-    </>
-  ) : !agendaReady || nudge.deciding ? (
-    <p className="y-row-sub" aria-busy="true">
-      Mirando tu día…
-    </p>
-  ) : nudge.show ? (
-    // Los avisos, una sola vez y antes que la sugerencia: una propuesta por vez.
-    <PushNudge busy={nudge.busy} onAccept={() => void nudge.accept()} onDismiss={nudge.dismiss} />
-  ) : suggestion ? (
-    <>
-      <p ref={nowTitle} tabIndex={-1} className="y-hoy-now-title">
-        {suggestion.title}
+  const here =
+    pick.kind === "error" ? (
+      <>
+        <p>No pude traer tu agenda.</p>
+        <div className="y-hoy-acts">
+          <button type="button" className="y-link-btn" onClick={() => agenda.refetch()}>
+            Reintentar
+          </button>
+        </div>
+      </>
+    ) : pick.kind === "loading" ? (
+      // Si puede entrar un paso, se reserva su alto (lo que no va a venir, no).
+      <p className={steps.mayStep ? "y-row-sub y-hoy-now-wait" : "y-row-sub"} aria-busy="true">
+        Mirando tu día…
       </p>
-      <p className="y-row-sub">
-        <span className="y-hoy-why">Por qué:</span> {suggestion.why}
-      </p>
-      <div className="y-hoy-acts">
-        {gap ? (
+    ) : pick.kind === "step" ? (
+      pick.step === "calendario" ? (
+        <CalendarStepNow
+          titleRef={nowTitle}
+          onDismiss={() => dismissStep("calendario")}
+          onConnected={moveFocus}
+          onUnavailable={onCalendarDown}
+        />
+      ) : pick.step === "avisos" ? (
+        <PushNudge
+          title={STEP_COPY.avisos.title}
+          why={STEP_COPY.avisos.why}
+          titleRef={nowTitle}
+          busy={nudge.busy}
+          onAccept={() => void nudge.accept("Listo, avisos prendidos.")}
+          onDismiss={() => {
+            steps.hush();
+            nudge.dismiss();
+          }}
+        />
+      ) : (
+        <StepNow
+          {...STEP_COPY[pick.step]}
+          titleRef={nowTitle}
+          onAction={() => chatStep(pick.step as "charlar" | "agendar", startChat, chatMode)}
+          onDismiss={() => dismissStep(pick.step)}
+        />
+      )
+    ) : pick.kind === "push" ? (
+      // Los avisos, una sola vez y antes que la sugerencia: una propuesta por vez.
+      <PushNudge
+        titleRef={nowTitle}
+        busy={nudge.busy}
+        onAccept={() => void nudge.accept()}
+        onDismiss={nudge.dismiss}
+      />
+    ) : pick.kind === "suggestion" ? (
+      <>
+        <p ref={nowTitle} tabIndex={-1} className="y-hoy-now-title">
+          {pick.suggestion.title}
+        </p>
+        <p className="y-row-sub">
+          <span className="y-hoy-why">Por qué:</span> {pick.suggestion.why}
+        </p>
+        <div className="y-hoy-acts">
+          {gap ? (
+            <button
+              type="button"
+              className="y-link-btn"
+              disabled={createEvent.isPending}
+              onClick={() => accept(pick.suggestion, gap)}
+            >
+              {blockLabel}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="y-link-btn"
+              // El título le habla a la persona: queda escrito el pedido, en su voz.
+              onClick={() => startChat(chatMode, prepPrompt(pick.suggestion))}
+            >
+              Charlarlo
+            </button>
+          )}
+          <button
+            type="button"
+            className="y-link-btn y-hoy-quiet"
+            onClick={() => dismiss(pick.suggestion)}
+          >
+            Ahora no
+          </button>
+        </div>
+      </>
+    ) : pick.kind === "advice" ? (
+      <>
+        <p ref={nowTitle} tabIndex={-1} className="y-hoy-now-title">
+          {pick.suggestion.title}
+        </p>
+        <p className="y-row-sub">
+          <span className="y-hoy-why">Por qué:</span> {pick.suggestion.why}
+        </p>
+        <div className="y-hoy-acts">
           <button
             type="button"
             className="y-link-btn"
-            disabled={createEvent.isPending}
-            onClick={() => accept(suggestion, gap)}
+            onClick={() => runAdvice(pick.suggestion.mode)}
           >
-            {blockLabel}
+            {ADVICE[pick.suggestion.mode].label}
           </button>
-        ) : (
           <button
             type="button"
-            className="y-link-btn"
-            onClick={() => startChat(suggestion.mode ?? chatMode, suggestion.title)}
+            className="y-link-btn y-hoy-quiet"
+            onClick={() => dismiss(pick.suggestion)}
           >
-            Hablarlo con Ynara
+            Ahora no
           </button>
-        )}
-        <button
-          type="button"
-          className="y-link-btn y-hoy-quiet"
-          onClick={() => dismiss(suggestion)}
-        >
-          Ahora no
-        </button>
-      </div>
-    </>
-  ) : (
-    <p ref={nowTitle} tabIndex={-1}>
-      {nowLine(todays, now)}
-    </p>
-  );
+        </div>
+      </>
+    ) : emptyInvite ? (
+      // El día vacío invita, con un lugar donde hacerlo (en el celular el campo no está).
+      <>
+        <p ref={nowTitle} tabIndex={-1}>
+          {line}
+        </p>
+        <div className="y-hoy-acts">
+          <button type="button" className="y-link-btn" onClick={() => startChat("productividad")}>
+            Agendar algo
+          </button>
+        </div>
+      </>
+    ) : (
+      <p ref={nowTitle} tabIndex={-1}>
+        {line}
+      </p>
+    );
 
   // ── Pendientes ──
   const onToggle = (t: Task, check: Element | null) => {
@@ -427,8 +603,8 @@ function HoyContent() {
             </div>
           ) : list.length === 0 ? (
             <p className="y-empty">
+              {/* El campo de abajo ya dice cómo sumar uno: el vacío no lo repite. */}
               <b>Nada pendiente para hoy.</b>
-              Sumá uno acá abajo, o pedíselo a Ynara.
             </p>
           ) : (
             <ul className="y-rows y-hoy-tasks">
@@ -547,17 +723,29 @@ function HoyContent() {
         <CornerChips
           title="Pedile a Ynara"
           chips={[
-            {
-              id: "que-tengo",
-              label: "¿Qué tengo hoy?",
-              onClick: () => startChat(chatMode, "¿Qué tengo hoy?", { send: true }),
-            },
+            // Siempre tres chips (el rincón no cambia de alto): se cambian, no se sacan.
+            // Con el día vacío, «¿Qué tengo hoy?» ya está contestado en el «Ahora».
+            nothingToday
+              ? {
+                  id: "consulta",
+                  label: "¿Qué tengo mañana?",
+                  onClick: () => startChat(chatMode, "¿Qué tengo mañana?", { send: true }),
+                }
+              : {
+                  id: "consulta",
+                  label: "¿Qué tengo hoy?",
+                  onClick: () => startChat(chatMode, "¿Qué tengo hoy?", { send: true }),
+                },
             { id: "hablar", label: "Hablar", primary: true, onClick: () => openVoice() },
-            {
-              id: "recordame",
-              label: "Recordame algo",
-              onClick: () => startChat(chatMode, "Recordame "),
-            },
+            // Con «Agendá lo próximo» o «Agendar algo» en el «Ahora», el rincón no ofrece
+            // otra puerta para lo mismo: ofrece la guía (buscar ya está en la columna).
+            (pick.kind === "step" && pick.step === "agendar") || emptyInvite
+              ? { id: "atajo", label: "Cómo usar Ynara", onClick: () => setGuideOpen(true) }
+              : {
+                  id: "atajo",
+                  label: "Recordame algo",
+                  onClick: () => startChat(chatMode, "Recordame "),
+                },
           ]}
         />
       </FrameSlot>
@@ -600,6 +788,7 @@ function HoyContent() {
         }}
       />
       <DayRecapSheet open={recapOpen} recap={recap.data} onClose={() => setRecapOpen(false)} />
+      <GuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }
