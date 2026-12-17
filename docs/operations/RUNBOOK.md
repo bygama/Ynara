@@ -496,6 +496,20 @@ Un `.env` de antes de ADR-028 tampoco arranca: `LLM_BACKEND=vllm` y
 `apps/backend/.env.example` como guía y recrear los contenedores
 (`docker compose -f infra/docker/docker-compose.yml up -d --force-recreate api worker beat`).
 
+### Mercado Pago caído o el cobro con problemas (ADR-043)
+
+- **Síntomas:** `checkout`, `sync` o `cancel` dan 502 `billing_provider_error`; el webhook da
+  503 `billing_provider_unavailable`; `DELETE /v1/users/me` da 503 a una cuenta con una
+  suscripción viva. En los logs, `billing ...` con el código de error, nunca el mail.
+- **Qué pasa mientras tanto:** nadie pierde Premium (es una fecha, `users.premium_until`, que
+  no se acorta), Mercado Pago reintenta el webhook y la reconciliación diaria aplica lo que
+  falte. El borrado de una cuenta con suscripción viva no avanza: la persona reintenta.
+- **Qué hacer:** confirmar el estado de Mercado Pago; si sigue, apagar las altas con
+  `BILLING_ENABLED=false` (la baja sigue andando). **No sacar `MP_ACCESS_TOKEN`** mientras
+  haya suscripciones vivas: sin él nadie se puede dar de baja ni borrar la cuenta.
+- **Webhooks en 401:** firma o `ts` que no coinciden (ADR-043 D5). Los cobros entran igual
+  por `/sync` y la reconciliación; revisar `MP_WEBHOOK_SECRET` y el formato en el sandbox.
+
 ### DB Supabase lenta o caída
 
 1. Status page Supabase.

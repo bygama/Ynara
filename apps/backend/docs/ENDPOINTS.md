@@ -299,7 +299,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Response 401: sin token / token inválido, o el `sub` ya no tiene fila.
   - Sin rate-limit: es un `SET` sobre una sola key por usuario, que se pisa. El intento de borrado sí cuenta en su bucket.
   - Permisos: **usuario autenticado**, solo su propia cuenta.
-- **DELETE** `/v1/users/me` — borra la cuenta propia, **inmediato y total**. Si hay una conexión con Google Calendar (ADR-041 D6), **primero** revoca su token en Google (best-effort: si Google no responde, sigue) y después borra todo en cascada, conexión y eventos importados incluidos.
+- **DELETE** `/v1/users/me` — borra la cuenta propia, **inmediato y total**. Si hay suscripciones vivas en Mercado Pago (`pending`, `authorized`, `paused`; ADR-043 D7), **primero** las da de baja allá, con o sin `BILLING_ENABLED`: si Mercado Pago falla, o hay una viva y no hay credenciales, **503** y no se borra nada (se puede reintentar). Si hay una conexión con Google Calendar (ADR-041 D6), **primero** revoca su token en Google (best-effort: si Google no responde, sigue) y después borra todo en cascada, conexión y eventos importados incluidos.
   - Request: `AccountDeleteRequest`, con **exactamente uno** de (ADR-032 D6); los dos o ninguno dan 422, y un campo mandado en `null` cuenta como mandado (también 422). `extra: forbid`.
     - `password`: la contraseña **actual**. Mismo trato que el `password` del login: sin `min_length` / `max_length` (un 422 por largo sería un oráculo de la política).
     - `google_credential` (1..8192): para una cuenta **sin contraseña unida a Google**. Un ID token nuevo de la misma cuenta de Google (`sub` igual al `google_sub`), pedido con el `nonce` de `POST /v1/users/me/delete-challenge`. Se verifica como en `POST /v1/auth/google`, el desafío se consume una sola vez (comparar y borrar atómico en Redis) y el `jti` queda marcado, así el token tampoco sirve después para entrar. Un token del login (sin `nonce`) no alcanza.
@@ -309,6 +309,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
   - Carrera conocida, **aun con Redis sano**: un request que ya pasó la auth **antes** del borrado y escribe **después** (un turno de `POST /v1/chat`, un `POST /v1/events`) puede responder **500** por la FK a `users` (la fila ya no está y no hay handler de `IntegrityError`). La ventana está acotada a la vida de ese request en vuelo: el siguiente request de cualquier sesión ya da 401.
   - Ventana con **Redis caído** (el store es fail-open). Ahí la marca no se escribe ni se lee, así que un access ya emitido sigue pasando la auth hasta su `exp` (`JWT_EXPIRE_MINUTES`, default 7 días). En esa ventana las lecturas de la identidad dan 401 (`/v1/auth/me`, este router, onboarding), las demás devuelven listas vacías y una escritura que inserta con ese `user_id` (`POST /v1/events`, `/v1/reminders`, `/v1/devices`, `/v1/chat` al abrir sesión) puede responder **500** por la FK a `users` (no hay handler de `IntegrityError`). La sesión no se renueva: `/v1/auth/refresh` igual da 401 porque el `sub` ya no tiene fila (rama 0-bis).
   - Response 204: sin cuerpo.
+  - Response 503 `{ detail: { code: "billing_cancel_failed", message } }`: no se pudo dar de baja una suscripción en Mercado Pago (o hay una viva y no hay credenciales). No borra nada. Los demás 503 de este endpoint (Google, Redis) siguen con el `detail` de texto.
   - Response 403: la contraseña no coincide, o la cuenta no tiene contraseña → `{ "detail": "contrasena incorrecta" }`. Con `google_credential`: la cuenta no confirma con Google, el token no es válido, es de otra cuenta de Google, no trae el desafío vigente de este usuario o ya se usó → `{ "detail": "confirmacion con google invalida" }`. No borra nada. No es 401 a propósito: el front trata el 401 como sesión vencida.
   - Response 503: solo con `google_credential`, sin `GOOGLE_CLIENT_ID`, sin las claves de Google o sin Redis (el desafío y la marca del `jti` fallan cerrado). No borra nada. La contraseña no depende de Redis.
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
@@ -1193,6 +1194,62 @@ pasa por los mismos controles que uno escrito (crisis, topes, memoria, persisten
 - Permisos: **usuario autenticado**.
 - Modos: todos (la voz no cambia el modo; lo decide el chat).
 
+## /v1/billing
+
+Planes y cobro con Mercado Pago (ADR-043). Premium es solo más uso: topes diarios más altos
+de chat y voz, las mismas funciones para todos. Lógica en
+[`../app/services/billing.py`](../app/services/billing.py) y
+[`../app/services/plans.py`](../app/services/plans.py), cliente HTTP en
+[`../app/integrations/mercadopago.py`](../app/integrations/mercadopago.py) y router en
+[`../app/api/v1/billing.py`](../app/api/v1/billing.py). Mirror Zod en
+`packages/shared-schemas`.
+
+- **Apagado por default** (`BILLING_ENABLED=false`): `GET /me` responde igual (plan
+  gratuito o el Premium otorgado por el admin) y el checkout da **404** `billing_disabled`
+  sin hablarle a Mercado Pago. `BILLING_ENABLED` decide solo las altas: con las
+  credenciales cargadas (`MP_ACCESS_TOKEN`), sync, baja y webhook (este, con
+  `MP_WEBHOOK_SECRET`) siguen andando para las suscripciones que ya existen. Sin
+  credenciales, todos dan 404 `billing_disabled` sin llamadas. Los topes de Premium valen
+  igual con el cobro apagado.
+- Premium sale solo de un **cobro confirmado** (ADR-043 D5): un pago autorizado `approved`
+  o `summarized.charged_quantity ≥ 1` con `last_charged_date`; extiende `premium_until` a
+  `min(cobro + 31 días, ahora + 62 días) + BILLING_GRACE_DAYS`, nunca lo acorta. Sin cobro,
+  pasar a `authorized` da como mucho `ahora + BILLING_GRACE_DAYS`, y solo si la persona no tuvo otra suscripción en los últimos 31 días.
+  Un preapproval que no es del plan propio (monto, `ARS`, cada 1 mes) se ignora, y las
+  fechas de Mercado Pago fuera de `[ahora − 31 días, ahora + 62 días]` también.
+- El plan es Premium mientras `users.premium_until > now()`. Topes: gratuita =
+  `CHAT_DAILY_TOKEN_LIMIT`, `CHAT_DAILY_COST_LIMIT_USD`, `VOICE_DAILY_AUDIO_SECONDS`,
+  `VOICE_DAILY_SPEECH_CHARS`; Premium = los mismos con prefijo `PREMIUM_` (600000, 6.0,
+  5400, 60000), cada uno al menos el de la gratuita. Los aplican `/v1/chat` y `/v1/voice`.
+- Los errores llevan `{ "detail": { "code", "message" } }`; el `message` nunca trae texto de
+  Mercado Pago ni el mail. `502 billing_provider_error`: Mercado Pago no respondió o rechazó
+  el pedido.
+- Privacidad (regla #4): a Mercado Pago van el mail del pagador, el monto y un
+  `external_reference` opaco (`subscriptions.id`), nunca el `user_id`. El mail no se guarda.
+
+- **GET** `/v1/billing/me` — el plan y el uso de hoy. No le habla a Mercado Pago.
+  - Response 200: `BillingMeOut = { plan: "free" | "premium", premium_until: datetime | null, billing_enabled: bool, price_ars: int, subscription: { status: "pending" | "authorized" | "paused" | "cancelled", next_payment_date: datetime | null, cancelled: bool } | null, usage: { chat_percent: 0..100, voice_minutes_used: int, voice_minutes_limit: int }, premium_usage: { chat_multiplier: int ≥ 1, voice_minutes_limit: int ≥ 0 } }`.
+  - `premium_usage` (siempre presente) dice cuánto más uso trae Premium, para la web: `chat_multiplier` = `PREMIUM_CHAT_DAILY_COST_LIMIT_USD / CHAT_DAILY_COST_LIMIT_USD` redondeado (con los defaults, 6.0 / 2.0 = 3), o el cociente de los topes de tokens si el de plata está apagado, nunca menos de 1; `voice_minutes_limit` = piso de `PREMIUM_VOICE_DAILY_AUDIO_SECONDS / 60` (con el default, 90).
+  - `premium_until` es `null` si ya venció. `subscription` es la más reciente que no es `pending` o, si es la única, la `pending`. `chat_percent` es el mayor entre plata y tokens del tope del plan; `voice_minutes_used` son los segundos transcriptos de hoy redondeados para arriba (hasta el tope) y `voice_minutes_limit` el tope del plan en minutos enteros.
+- **POST** `/v1/billing/checkout` — arranca la suscripción mensual en el checkout alojado de Mercado Pago.
+  - Request: `{ payer_email?: email }`. Sin él, el mail de la cuenta. Tiene que ser el de la cuenta de Mercado Pago que paga, o Mercado Pago rechaza el pago.
+  - Crea la fila `pending` y un preapproval sin plan (`POST /preapproval`, `status: "pending"`, `reason` «Ynara Premium», `external_reference` = `subscriptions.id`, `auto_recurring { frequency: 1, frequency_type: "months", transaction_amount: BILLING_PREMIUM_PRICE_ARS, currency_id: "ARS" }`, `back_url` = `{WEB_APP_URL}/tu?plan=vuelta`, `X-Idempotency-Key` = el id de la fila).
+  - Response 201: `{ init_point: url https }`. Una `pending` de hace menos de 2 minutos que Mercado Pago sigue dando como `pending` se reusa (doble toque); una más vieja o una `paused` se dan de baja en Mercado Pago antes de crear la nueva.
+  - Antes de tocar una suscripción viva, la re-pide a Mercado Pago y la aplica: si quedó `authorized` (se pagó en otra pestaña), 409 y no la da de baja.
+  - Response 409 `subscription_active`: ya hay una `authorized`. 409 `checkout_in_progress`: otro checkout de la misma cuenta está en curso (marca de 60 s en Redis; si Redis no responde, sigue). 422 `payer_email_required`: ni el body ni la cuenta tienen mail. 502 si Mercado Pago falla (la fila queda `cancelled`). 404 con el cobro apagado.
+  - Response 429: límite por `user_id`, compartido con `/sync` (`BILLING_CHECKOUT_MAX_REQUESTS` = 10 por `BILLING_CHECKOUT_WINDOW_SECONDS` = 600 s), `detail` neutro + `Retry-After`; fail-open si Redis cae.
+- **POST** `/v1/billing/sync` — re-pide a Mercado Pago las suscripciones vivas del usuario y las aplica (la vuelta del checkout, sin esperar el webhook).
+  - Response 200: el mismo cuerpo que `/me`. 502 si Mercado Pago falla. 429: el límite de checkout. 404 sin credenciales.
+- **POST** `/v1/billing/cancel` — da de baja las suscripciones vivas (`PUT /preapproval/{id}` con `{"status": "cancelled"}`). No toca `premium_until`: el período pagado sigue.
+  - Response 204. 404 `no_active_subscription` si no hay ninguna viva. 502 si Mercado Pago falla. 404 `billing_disabled` sin credenciales (con el cobro apagado y credenciales, la baja anda). Sin rate-limit (dar de baja tiene que ser simple, Res. 316/2018).
+- **POST** `/v1/billing/webhooks/mercadopago` — notificaciones de Mercado Pago. **Sin sesión**.
+  - Firma: header `x-signature` (`ts=…,v1=…`), `x-request-id` y `data.id` del query string. Manifiesto `id:{data.id en minúsculas};request-id:{x-request-id};ts:{ts};` (las partes que faltan se omiten), HMAC-SHA256 hex con `MP_WEBHOOK_SECRET`, comparado en tiempo constante, y el `ts` a menos de 300 s de ahora (segundos o milisegundos). Sin firma válida o con un `ts` viejo: **401** `invalid_signature`, sin llamar a Mercado Pago.
+  - Antes de la firma, rate-limit por IP real (120 por 60 s; detrás del proxy de confianza, la de `REAL_IP_HEADER`): **429** con `Retry-After`, fail-open si Redis cae. Después de la firma, cada `x-request-id` se procesa una sola vez (`SET NX` en Redis, 10 minutos): uno repetido es un 200 sin llamadas; si Redis no responde, se procesa igual (es idempotente).
+  - Nunca se cree el cuerpo: con `type`/`topic` `subscription_preapproval` (o `preapproval`) se re-pide `GET /preapproval/{data.id}`; con `subscription_authorized_payment`, `GET /authorized_payments/{data.id}` y de ahí su `preapproval_id` y si su pago quedó `approved`. Se mapea por `external_reference` y se aplica con `apply_preapproval` (idempotente; `cancelled` es terminal; extiende `premium_until` solo con un cobro confirmado, ver arriba).
+  - Response 200: aplicado, o ignorado (otro tópico, un id con forma rara, un recurso que Mercado Pago no conoce, una referencia que no es nuestra). **503** `billing_provider_unavailable` si Mercado Pago no respondió al re-pedir: así reintenta la notificación (y su `x-request-id` queda libre para el reintento). 404 sin `MP_ACCESS_TOKEN` o sin `MP_WEBHOOK_SECRET`.
+- Reconciliación: Celery beat diario (`workflows.reconcile_subscriptions`, que encola `workflows.reconcile_subscription` por suscripción viva) re-pide y aplica todo, por si un webhook no llegó. Corre con credenciales, aunque el cobro esté apagado.
+- Permisos: **usuario autenticado** (salvo el webhook). Modos: todos.
+
 ## /v1/admin
 
 Panel admin interno (subpaquete [`../app/api/v1/admin/`](../app/api/v1/admin/)): 7 GET de
@@ -1206,7 +1263,7 @@ Invariantes transversales:
   del JWT + flag `users.is_admin` **o** bootstrap (`str(user_id) in
   ADMIN_BOOTSTRAP_IDS`). Sin admin → **401 estático** (mismo `detail` que credenciales
   inválidas; sin oráculo de "existe pero no es admin", regla #4).
-- **Solo lectura** (salvo los códigos de invitación, abajo): las métricas no mutan ni
+- **Solo lectura** (salvo los códigos de invitación y el plan de una cuenta, abajo): las métricas no mutan ni
   encolan; todo es COUNT/GROUP BY on-the-fly (sin agregados precalculados). No hay rate-limit aplicativo (acceso de operador).
 - **Privacidad (regla #4)**: NUNCA se descifra contenido de memoria; el audit del panel
   NUNCA expone `record_hash` ni `target_id` (ausentes del SELECT y del schema). Los UUID
@@ -1257,6 +1314,20 @@ id del código, `meta` sin el código). Mismo gate de admin (401 estático).
   - Response 201: `InviteCodeOut`. 409 si el código ya existe. 422 validación.
 - **DELETE** `/v1/admin/invite-codes/{invite_id}` — baja lógica (`is_active=false`), idempotente.
   - Response 204. 404 si no existe. Los usuarios que ya se registraron con el código no se tocan.
+
+### Plan de una cuenta (Premium otorgado a mano, ADR-043)
+
+Contrato en [`plans.py`](../app/api/v1/admin/plans.py) + `set_premium_until` en
+[`billing.py`](../app/services/billing.py). Escribe solo `users.premium_until` y deja el
+cambio en `admin_audit` (`action` = `user.plan.set`, `target_type` = `user`, `target_id` =
+id opaco de la cuenta, `meta` = `{ premium_until }`, **nunca el mail**). Un mail sin cuenta
+también queda registrado (`action` = `user.plan.not_found`, sin `target_id` y sin el
+mail). Mismo gate de admin (401 estático). Vale con el cobro apagado.
+
+- **PATCH** `/v1/admin/users/plan` — pone o saca el Premium de la cuenta de un mail.
+  - Request: `AdminPlanIn = { email: email, premium_until: datetime con zona horaria | null }`. El mail se compara sin espacios y en minúsculas. `null` (o una fecha pasada) deja la cuenta en la gratuita. Pisa el valor que hubiera, también uno extendido por un cobro.
+  - Response 200: `AdminPlanOut = { plan: "free" | "premium", premium_until: datetime | null }`. 404 `user_not_found` si no hay una cuenta con ese mail. 422 validación (una fecha sin zona horaria también). 429 con `Retry-After`: más de 30 cambios por admin en 600 s (fail-open si Redis cae).
+  - Es `PATCH` y no `PUT`: el CORS del backend no permite `PUT`.
 
 ### Playground admin (F1 ADR-018)
 
