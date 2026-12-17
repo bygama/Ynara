@@ -225,7 +225,7 @@ Para que el panel funcione, en el backend:
   `https://yanarapp.mateogs.tech,https://ynara-admin.mateogs.tech`.
 - `ADMIN_BOOTSTRAP_IDS` lleva el id de la cuenta que entra al panel (o varios, por
   coma). Ese id sale de la app con la sesión abierta, en la consola del navegador:
-  `JSON.parse(sessionStorage.getItem("ynara.user")).state.userId`.
+  `JSON.parse(localStorage.getItem("ynara.user")).state.userId`.
 - Opcional: `ADMIN_ALLOWED_IPS` con las IP o rangos desde los que se entra; vacía, se
   entra desde cualquier IP con una cuenta admin.
 
