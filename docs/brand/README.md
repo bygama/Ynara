@@ -7,6 +7,9 @@ visual · Ynara 2026**.
   completa (esencia de marca, sistema gráfico "Red de memoria", paleta,
   tipografía, iconografía y aplicaciones). Es un documento estático
   autocontenido; abrir en el navegador.
+- [`logos/`](./logos/README.md) — el logo en SVG (isotipo, horizontal y
+  vertical; a color, Noche y Marfil). Es la fuente de los componentes del
+  logo de la web, el panel y la landing.
 
 Esta guía es la **fuente del sistema gráfico, la iconografía y la paleta**
 que [`DESIGN.md`](../../DESIGN.md) (raíz) traduce a especificación de
