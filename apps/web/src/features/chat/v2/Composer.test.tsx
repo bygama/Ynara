@@ -37,6 +37,17 @@ describe("Composer (diseño nuevo)", () => {
     expect(screen.getByRole("button", { name: "Enviar" })).toBeEnabled();
   });
 
+  it("un comienzo de frase llega con el foco al final y no se manda sin completar", () => {
+    const { onSend, field } = renderComposer({ initialText: "Cumplo años el " });
+    expect(field).toHaveFocus();
+    expect((field as HTMLTextAreaElement).selectionStart).toBe("Cumplo años el ".length);
+    expect(screen.getByRole("button", { name: "Enviar" })).toBeDisabled();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "Cumplo años el 3 de mayo" } });
+    expect(screen.getByRole("button", { name: "Enviar" })).toBeEnabled();
+  });
+
   it("con una respuesta en curso, el botón detiene y Escape también", () => {
     const onStop = vi.fn();
     const { onSend, field } = renderComposer({ busy: true, onStop });
