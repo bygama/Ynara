@@ -19,6 +19,11 @@ type Props = {
    * dibujan si el paso es corto (DESIGN.md v6 §2.8, ninguna onda bajo texto).
    */
   short: boolean;
+  /**
+   * El perfil ya se guardó (la guía de uso y el cierre): sin «Paso N de N». La guía
+   * trae su propio indicador y dos posiciones en pantalla serían ruido.
+   */
+  done?: boolean;
   children: ReactNode;
 };
 
@@ -30,7 +35,7 @@ type Props = {
  * izquierda (la tarjeta la dibuja `StepShell`). Todos los pasos de siempre viven
  * adentro tal cual.
  */
-export function PosterFrame({ current, total, short, children }: Props) {
+export function PosterFrame({ current, total, short, done = false, children }: Props) {
   const framed = useMediaQuery(BREAKPOINTS.framed);
   const showWaves = framed || short;
   return (
@@ -42,9 +47,11 @@ export function PosterFrame({ current, total, short, children }: Props) {
           <span aria-hidden>Ynara</span>
         </span>
         <span className="y-onb-top-end">
-          <span className="y-note y-tnum">
-            Paso {Math.min(current + 1, total)} de {total}
-          </span>
+          {done ? null : (
+            <span className="y-note y-tnum">
+              Paso {Math.min(current + 1, total)} de {total}
+            </span>
+          )}
           {/* Solo en el primer paso: quien instala a mitad de camino abre la app
               sin la cuenta que estaba creando. */}
           {current === 0 ? <InstallButton className="min-h-11 px-2" /> : null}
