@@ -245,7 +245,7 @@ export function SidebarNav() {
                 aria-label="Ynara — ir a Hoy"
                 className="flex h-8 items-center rounded-[var(--radius-sm)] px-2"
               >
-                <YnaraWordmark height={22} variant={logoVariant} />
+                <YnaraWordmark height={23} variant={logoVariant} />
               </Link>
               <button
                 type="button"

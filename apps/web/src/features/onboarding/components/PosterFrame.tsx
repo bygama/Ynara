@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { BREAKPOINTS } from "@/components/frame/breakpoints";
 import { Waves } from "@/components/kit/Textures";
-import { YnaraMarkThemed } from "@/components/ui/YnaraMarkThemed";
+import { YnaraWordmarkThemed } from "@/components/ui/YnaraWordmarkThemed";
 import { InstallButton } from "@/features/install/components/InstallButton";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
@@ -42,10 +42,7 @@ export function PosterFrame({ current, total, short, done = false, children }: P
     <div className={cn("y-poster y-onb-poster", !short && "has-opts")}>
       {showWaves ? <Waves className="y-poster-waves" /> : null}
       <header className="y-onb-top">
-        <span className="y-poster-brand">
-          <YnaraMarkThemed size={36} title="Ynara" />
-          <span aria-hidden>Ynara</span>
-        </span>
+        <YnaraWordmarkThemed height={29} />
         <span className="y-onb-top-end">
           {done ? null : (
             <span className="y-note y-tnum">

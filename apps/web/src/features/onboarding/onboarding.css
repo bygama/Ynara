@@ -6,10 +6,12 @@
  * ============================================================ */
 
 @layer components {
-  /* Arriba: la marca a la izquierda; el paso y «Instalar» a la derecha. */
+  /* Arriba: la marca a la izquierda; el paso y «Instalar» a la derecha. «Paso N
+     de 6» comparte la base del nombre del lockup (la base del SVG es su borde de
+     abajo, a 0,3 px de la de «Ynara»). */
   .y-onb-top {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
     gap: var(--s3);
   }
