@@ -75,8 +75,27 @@
     flex-wrap: wrap;
     column-gap: var(--s3);
   }
+  /* «Ahora no» pesa menos que la acción: en Noche los dos colores dan casi el mismo
+     contraste y el peso era lo único que los separaba. */
   .y-hoy-quiet {
     color: var(--ink-soft);
+    font-weight: 400;
+  }
+  /* Mientras se decide qué va en el «Ahora» de una cuenta nueva: el alto de un paso
+     (título, un renglón de porqué y las acciones), así no salta cuando entra. */
+  .y-hoy-now-wait {
+    min-height: 5.3125rem;
+  }
+  @media (max-width: 56.24rem) {
+    .y-hoy-now-wait {
+      min-height: 6.0625rem;
+    }
+  }
+  /* Mientras espera (Google carga, el permiso se pide), la acción no responde pero
+     conserva el foco: se ve apagada. */
+  .y-hoy-acts .y-link-btn[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
   }
   /* Celular: «Bloquear de 10:30 a 11:30» y «Ahora no» no entraban juntos y «Ahora no»
      bajaba un renglón entero de 44 px, suelto entre la sugerencia y lo que sigue en el

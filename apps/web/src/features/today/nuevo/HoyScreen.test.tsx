@@ -124,7 +124,8 @@ function seed() {
       id: "0193c002-0000-4000-8000-000000000001",
       title: "Bloque de foco",
       why: "Mañana entregás el informe",
-      mode: "productividad",
+      // Ligada a un pendiente (sin modo, como «Preparate para X»): bloquea un rato.
+      mode: null,
     },
   ];
   db.recap = {
@@ -458,8 +459,35 @@ describe("Hoy (diseño nuevo)", () => {
     renderHoy();
     expect(await screen.findByText("Nada pendiente para hoy.")).toBeInTheDocument();
     expect(await screen.findByText("Hoy no tenés nada agendado.")).toBeInTheDocument();
+    // El vacío invita con un lugar donde hacerlo.
+    expect(screen.getByRole("button", { name: "Agendar algo" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Lo próximo/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cómo te fue hoy" })).not.toBeInTheDocument();
+  });
+
+  it("con el día vacío, el rincón cambia lo que ya está contestado (y no cambia de alto)", async () => {
+    const corner = document.createElement("div");
+    document.body.append(corner);
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner, stack: null, fan: null }, claim: () => () => {} }}
+      >
+        <Providers>
+          <HoyScreen />
+        </Providers>
+      </FrameSlotsContext.Provider>,
+    );
+    await screen.findByRole("button", { name: "Agendar algo" });
+    const chips = await within(corner).findAllByRole("button");
+    expect(chips.map((c) => c.textContent)).toEqual([
+      "¿Qué tengo mañana?",
+      "Hablar",
+      "Cómo usar Ynara",
+    ]);
+    // La guía de uso, la misma de Vos.
+    await userEvent.setup().click(within(corner).getByRole("button", { name: "Cómo usar Ynara" }));
+    expect(await screen.findByRole("dialog", { name: "Cómo usar Ynara" })).toBeInTheDocument();
+    corner.remove();
   });
 
   it("sin la agenda, el «Ahora» no afirma nada: lo dice y ofrece reintentar", async () => {
@@ -468,7 +496,7 @@ describe("Hoy (diseño nuevo)", () => {
     renderHoy();
     expect(await screen.findByText("No pude traer tu agenda.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
-    expect(screen.queryByText("Hoy no tenés nada agendado.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hoy no tenés nada agendado/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Bloquear de/ })).not.toBeInTheDocument();
   });
 
