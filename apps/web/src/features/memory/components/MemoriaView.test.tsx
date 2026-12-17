@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { FrameSlotsContext } from "@/components/frame/FrameContext";
 import { ToastProvider } from "@/components/kit/ToastStack";
 import type { MemNode } from "../net";
+import { FEW_MEMORIES, isFewMemories } from "./MemoryStarters";
 
 // ── Mocks: la URL, la lista, el detalle y las mutations ─────────────────────
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), search: "" }));
@@ -21,8 +22,9 @@ const nodesQuery = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 
+const me = vi.hoisted(() => ({ paused: false }));
 vi.mock("@/features/profile/api", () => ({
-  useMe: () => ({ data: { preferences: { memory_paused: false } } }),
+  useMe: () => ({ data: { preferences: { memory_paused: me.paused } } }),
 }));
 
 const lookup = vi.hoisted(() => ({
@@ -55,6 +57,9 @@ vi.mock("../api", () => ({
     return remove;
   },
 }));
+
+const startChat = vi.hoisted(() => vi.fn());
+vi.mock("@/features/chat/useStartChat", () => ({ useStartChat: () => startChat }));
 
 import { MemoriaView } from "./MemoriaView";
 
@@ -185,6 +190,8 @@ function renderWithFan() {
 }
 
 beforeEach(() => {
+  startChat.mockReset();
+  me.paused = false;
   nav.search = "";
   nodesQuery.data = listOf([FACT, MOMENT, HABIT]);
   nodesQuery.isPending = false;
@@ -267,15 +274,65 @@ describe("MemoriaView — diseño nuevo", () => {
     expect(within(fan).queryByText("Sin temas todavía")).not.toBeInTheDocument();
   });
 
-  it("cuenta nueva: un vacío que invita a contarle algo", () => {
+  it("cuenta nueva: un vacío que invita a contarle algo concreto, en Productividad", async () => {
     nodesQuery.data = listOf([]);
     renderView();
     expect(screen.getByRole("heading", { name: "Lo que recuerdo de vos" })).toBeInTheDocument();
-    expect(screen.getByText("Todavía no hay nada acá")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Contarle algo a Ynara" })).toHaveAttribute(
-      "href",
-      "/chat",
+    expect(screen.getByText("Todavía no hay nada acá.")).toBeInTheDocument();
+    // Guardan Productividad y Memoria: no se promete que aprende en otro modo.
+    expect(
+      screen.getByText(/Lo que me contás en Productividad o en Memoria lo voy guardando/),
+    ).toBeVisible();
+    const group = screen.getByRole("group", { name: "Para arrancar, contame:" });
+    const starters = within(group).getAllByRole("button");
+    expect(starters.map((b) => b.textContent)).toEqual([
+      "Cumplo años el…",
+      "Mi hermana se llama…",
+      "Me gusta que me hables…",
+    ]);
+    expect(starters[0]).toHaveAccessibleDescription(
+      "Abre una charla con esto escrito, para que lo completes.",
     );
+    // Abre la charla en Productividad, fija, con el comienzo escrito (y su espacio), sin mandarlo.
+    await userEvent.click(starters[0] as HTMLElement);
+    expect(startChat).toHaveBeenCalledWith("productividad", "Cumplo años el ", { pinned: true });
+  });
+
+  it("en pausa, el vacío lo dice y no invita a contar nada", () => {
+    me.paused = true;
+    nodesQuery.data = listOf([]);
+    renderView();
+    // La pausa se dice una vez (arriba del título), no también en el vacío.
+    expect(screen.getAllByText(/pausa/i)).toHaveLength(1);
+    expect(screen.queryByRole("group", { name: /contame/ })).not.toBeInTheDocument();
+  });
+
+  it("casi vacía: debajo de la lista, y fuera de ella, invita a contar más; con más recuerdos, no", () => {
+    nodesQuery.data = listOf([FACT]);
+    const { unmount } = renderView();
+    const group = screen.getByRole("group", { name: "Para que te conozca más, contame:" });
+    const all = screen.getByRole("region", { name: "Todos tus recuerdos" });
+    expect(all).not.toContainElement(group);
+    unmount();
+    const many = Array.from({ length: FEW_MEMORIES }, (_, i) => ({
+      ...FACT_OUT,
+      id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`,
+    }));
+    nodesQuery.data = {
+      semantic: { items: many, total: many.length },
+      episodic: { items: [], total: 0 },
+      procedural: { items: [], total: 0 },
+    };
+    renderView();
+    expect(screen.queryByRole("group", { name: /contame/ })).not.toBeInTheDocument();
+  });
+
+  it("casi vacía y buscando: la invitación no tapa el «No encontré nada»", async () => {
+    nodesQuery.data = listOf([FACT]);
+    renderView();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Buscar un recuerdo" }), "zzz");
+    expect(screen.getByText("No encontré nada con eso.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /contame/ })).not.toBeInTheDocument();
   });
 
   it("sin conexión: lo dice y deja reintentar", async () => {
@@ -291,7 +348,7 @@ describe("MemoriaView — diseño nuevo", () => {
   it("la red y la lista: tocar un recuerdo abre su hoja sin ir al servidor", async () => {
     renderView();
     expect(screen.getByRole("group", { name: /Red de recuerdos/ })).toBeInTheDocument();
-    const list = screen.getByRole("list");
+    const list = screen.getByRole("list", { name: "Todos tus recuerdos" });
     expect(within(list).getAllByRole("button")).toHaveLength(3);
     // Lo sensible se rotula también en la lista.
     expect(within(list).getByText(/Momento · .* · Sensible/)).toBeInTheDocument();
@@ -307,7 +364,9 @@ describe("MemoriaView — diseño nuevo", () => {
   it("una costumbre va a la URL con su UUID, nunca con su `key`", async () => {
     renderView();
     await userEvent.click(
-      within(screen.getByRole("list")).getByRole("button", { name: /Foco horario/ }),
+      within(screen.getByRole("list", { name: "Todos tus recuerdos" })).getByRole("button", {
+        name: /Foco horario/,
+      }),
     );
     const url = String(replaceState.mock.calls.at(-1)?.[2]);
     expect(url).toBe(`/memoria?recuerdo=${HABIT_ID}&capa=procedural`);
@@ -342,7 +401,7 @@ describe("MemoriaView — diseño nuevo", () => {
   it("los filtros dejan solo una capa", async () => {
     renderView();
     await userEvent.click(screen.getByRole("radio", { name: "Momentos" }));
-    const list = screen.getByRole("list");
+    const list = screen.getByRole("list", { name: "Todos tus recuerdos" });
     expect(within(list).getAllByRole("button")).toHaveLength(1);
     expect(within(list).getByRole("button", { name: /durmiendo/ })).toBeInTheDocument();
   });
@@ -360,7 +419,9 @@ describe("MemoriaView — diseño nuevo", () => {
     renderView();
     const search = screen.getByRole("searchbox");
     await userEvent.type(search, "capitulo");
-    expect(within(screen.getByRole("list")).getAllByRole("button")).toHaveLength(1);
+    expect(
+      within(screen.getByRole("list", { name: "Todos tus recuerdos" })).getAllByRole("button"),
+    ).toHaveLength(1);
     await userEvent.clear(search);
     await userEvent.type(search, "zzz");
     expect(screen.getByText("No encontré nada con eso.")).toHaveAttribute("role", "status");
@@ -501,5 +562,14 @@ describe("MemoriaView — diseño nuevo", () => {
     nav.search = `recuerdo=${FACT_ID}&capa=otra`;
     renderView();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("isFewMemories", () => {
+  it("vacía no es casi vacía; de uno a cinco, sí; desde seis, no", () => {
+    expect(isFewMemories(0)).toBe(false);
+    expect(isFewMemories(1)).toBe(true);
+    expect(isFewMemories(FEW_MEMORIES - 1)).toBe(true);
+    expect(isFewMemories(FEW_MEMORIES)).toBe(false);
   });
 });

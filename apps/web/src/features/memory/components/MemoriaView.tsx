@@ -1,7 +1,6 @@
 "use client";
 
 import { type MemoryLayer, MemoryLayerSchema } from "@ynara/shared-schemas";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -46,6 +45,7 @@ import { canFly, type Flight, flyToSheet } from "./flyToSheet";
 import { MemoryNet, type NetFrame } from "./MemoryNet";
 import { MemoryQuote } from "./MemoryQuote";
 import { MemorySheet, type SheetTarget } from "./MemorySheet";
+import { isFewMemories, MemoryStarters } from "./MemoryStarters";
 import "../memory.css";
 
 /**
@@ -226,6 +226,7 @@ export function MemoriaView() {
   }
 
   const term = norm(search.trim());
+  const few = isFewMemories(all.length);
   const listed = term ? shown.filter((n) => norm(n.text).includes(term)) : shown;
   // Buscar también filtra la red: lo que no coincide baja, sin reordenar nada.
   const matches = useMemo(() => matchKeys(netNodes, search), [netNodes, search]);
@@ -307,10 +308,10 @@ export function MemoriaView() {
           <FrameSlot name="stack">{null}</FrameSlot>
           <FrameSlot name="fan">
             {/* Cuenta nueva: una carta que lo dice, como en Hoy y en Agenda. Mientras
-                carga o si falló no se sabe si hay temas: el abanico va sin cartas. */}
+                carga o si falló no se sabe si hay temas: el abanico va sin cartas. Sin
+                acción: vacía, la invitación a contar son los comienzos del panel. */}
             <FanCards
               title="Temas"
-              action={chatAction}
               cards={
                 nodesQuery.isPending || nodesQuery.isError
                   ? []
@@ -318,7 +319,7 @@ export function MemoriaView() {
                       {
                         id: "nada",
                         title: "Sin temas todavía",
-                        sub: "Los armo con lo que me cuentes.",
+                        sub: paused ? "En pausa." : "Los armo con lo que me cuentes.",
                       },
                     ]
               }
@@ -342,15 +343,20 @@ export function MemoriaView() {
               </button>
             </div>
           ) : (
-            <div className="y-empty">
-              <b>Todavía no hay nada acá</b>
-              <span>
-                Lo que me cuentes va a ir apareciendo, conectado por tema y por charla.
-                {paused ? " Ahora tenés la memoria en pausa: la reactivás desde Vos." : ""}
-              </span>
-              <Link href="/chat" className="y-btn y-btn-primary y-mem-cta">
-                Contarle algo a Ynara
-              </Link>
+            <div className="y-mem-empty">
+              <div className="y-empty">
+                <b>Todavía no hay nada acá.</b>
+                {/* En pausa, la línea de arriba del título ya lo dice: acá no se repite. */}
+                {paused ? null : (
+                  <span>
+                    Lo que me contás en Productividad o en Memoria lo voy guardando, conectado por
+                    tema y por charla.
+                  </span>
+                )}
+              </div>
+              {/* Algo concreto para contar, en vez de un botón al chat en blanco. En
+                  pausa no se invita: no se guardaría. */}
+              {paused ? null : <MemoryStarters lead="Para arrancar, contame:" />}
             </div>
           )}
         </div>
@@ -509,7 +515,7 @@ export function MemoriaView() {
                 {term ? "No encontré nada con eso." : "No hay recuerdos de este tipo."}
               </p>
             ) : (
-              <ul className="y-mem-list">
+              <ul className="y-mem-list" aria-labelledby="y-mem-all-t">
                 {listed.map((n) => (
                   <li key={n.key}>
                     <button
@@ -536,6 +542,15 @@ export function MemoriaView() {
               </ul>
             )}
           </section>
+
+          {/* Casi vacía (lo que dejó la bienvenida y poco más): invita a contar más,
+              debajo de la lista y fuera de ella (no son recuerdos). Buscando o en
+              pausa, no. */}
+          {few && !term && !paused ? (
+            <div className="y-mem-more">
+              <MemoryStarters lead="Para que te conozca más, contame:" />
+            </div>
+          ) : null}
         </div>
       </div>
       {sheet}
