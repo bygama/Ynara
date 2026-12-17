@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, parseRetryAfter } from "@ynara/core/api";
+import { billingErrorCode } from "@ynara/core/features/billing";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
@@ -43,7 +44,8 @@ export function deleteMethodFor(me: UserOut | undefined): DeleteMethod | null {
 /**
  * Copy del error del borrado. 403: la contraseña no coincide, o Google no confirmó (otra
  * cuenta de Google, un token viejo o el desafío vencido). 503 con Google: no se pudo
- * verificar. 429: pasó el techo de intentos; el `Retry-After` del backend es la ventana
+ * verificar. 503 con `billing_cancel_failed`, con cualquier método: Mercado Pago no dio
+ * de baja una suscripción viva (ADR-043) y no se borró nada. 429: pasó el techo de intentos; el `Retry-After` del backend es la ventana
  * entera del bucket, no lo que falta, por eso el "como mucho" (mismo criterio que el
  * export de la cuenta).
  */
@@ -55,6 +57,13 @@ export function deleteAccountErrorMessage(
     return method === "google"
       ? "No pudimos confirmar con Google. Probá de nuevo con la cuenta de Google con la que entrás."
       : "La contraseña no es correcta.";
+  }
+  if (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    billingErrorCode(error) === "billing_cancel_failed"
+  ) {
+    return "No pudimos borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.";
   }
   if (error instanceof ApiError && error.status === 503 && method === "google") {
     return "No pudimos confirmar con Google ahora. Probá de nuevo en un rato.";

@@ -11,6 +11,8 @@ type Props = {
   text: string;
   /** Rótulo del botón que confirma («Borrar», «Cerrar sesión»). */
   confirm: string;
+  /** Rótulo del que vuelve atrás; por defecto «Cancelar» (en una baja se confundiría). */
+  cancel?: string;
   /** Acción destructiva: el botón va en rojo. */
   danger?: boolean;
   onConfirm: () => void;
@@ -20,7 +22,16 @@ type Props = {
  * Confirmación del diseño nuevo (demo `ui.js → confirmModal`): un `alertdialog`
  * centrado que entra con el resorte rápido. Confirmar corre `onConfirm` y cierra.
  */
-export function ConfirmModal({ open, onClose, title, text, confirm, danger, onConfirm }: Props) {
+export function ConfirmModal({
+  open,
+  onClose,
+  title,
+  text,
+  confirm,
+  cancel = "Cancelar",
+  danger,
+  onConfirm,
+}: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -50,7 +61,7 @@ export function ConfirmModal({ open, onClose, title, text, confirm, danger, onCo
           </div>
           <div className="y-sheet-foot">
             <button type="button" className="y-btn y-btn-ghost" onClick={onClose}>
-              Cancelar
+              {cancel}
             </button>
             <button
               type="button"

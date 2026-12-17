@@ -122,4 +122,12 @@
   .y-vos-calendar-error {
     color: var(--error, var(--ink));
   }
+
+  /* El paywall (ADR-043): qué es y cuánto sale, juntos; el precio en tinta plena,
+     como lo demás (es el dato para decidir). */
+  .y-vos-pay-head {
+    display: grid;
+    gap: var(--s2);
+    text-wrap: pretty;
+  }
 }
