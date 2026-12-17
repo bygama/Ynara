@@ -21,6 +21,7 @@ from app.models.memory import (
 )
 from app.models.reminder import Reminder
 from app.models.session import ChatSession
+from app.models.subscription import Subscription
 from app.models.task import Task
 from app.models.user import User
 
@@ -39,6 +40,7 @@ __all__ = [
     "ProceduralMemory",
     "Reminder",
     "SemanticMemory",
+    "Subscription",
     "Task",
     "TimestampMixin",
     "UUIDPKMixin",

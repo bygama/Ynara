@@ -207,3 +207,29 @@ class TaskPriority(StrEnum):
 
     NORMAL = "normal"
     ALTA = "alta"
+
+
+class SubscriptionProvider(StrEnum):
+    """Con quién se cobra una suscripción a Premium (ADR-043).
+
+    Tipo PG ``subscription_provider_enum`` — dueño: ``Subscription.provider`` en
+    ``app/models/subscription.py`` (la migración lo crea explícitamente y la columna pasa
+    ``create_type=False``, mismo patrón que ``task_priority_enum``). Hoy solo Mercado Pago.
+    """
+
+    MERCADOPAGO = "mercadopago"
+
+
+class SubscriptionStatus(StrEnum):
+    """Estado de una suscripción, el mismo que informa Mercado Pago del preapproval (ADR-043).
+
+    Tipo PG ``subscription_status_enum`` — dueño: ``Subscription.status``. ``pending``: creada,
+    sin pagar todavía (Mercado Pago la cancela sola a los 3 meses); ``authorized``: activa,
+    cobra cada mes; ``paused``: pausada (Mercado Pago la cancela a los 90 días); ``cancelled``:
+    terminal, no vuelve a ningún otro estado.
+    """
+
+    PENDING = "pending"
+    AUTHORIZED = "authorized"
+    PAUSED = "paused"
+    CANCELLED = "cancelled"

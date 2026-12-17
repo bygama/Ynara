@@ -9,9 +9,10 @@ el hash bcrypt y ``token`` lo verifica. ``password_hash`` sigue siendo
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, CheckConstraint, Index, Integer, String, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from app.models.memory import EpisodicMemory, ProceduralMemory, SemanticMemory
     from app.models.reminder import Reminder
     from app.models.session import ChatSession
+    from app.models.subscription import Subscription
     from app.models.task import Task
 
 
@@ -86,6 +88,10 @@ class User(UUIDPKMixin, TimestampMixin, Base):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     retention_sensitive_days: Mapped[int] = mapped_column(Integer, nullable=False, default=180)
+    # Hasta cuándo la cuenta tiene Premium (ADR-043): el plan efectivo es ``premium`` mientras
+    # ``premium_until > now()`` (``app/services/plans.py``). Lo escriben el otorgamiento manual
+    # del admin y las suscripciones cobradas; NULL es el plan gratuito.
+    premium_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     sessions: Mapped[list[ChatSession]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -101,6 +107,9 @@ class User(UUIDPKMixin, TimestampMixin, Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     reminders: Mapped[list[Reminder]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    subscriptions: Mapped[list[Subscription]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
     semantic_memories: Mapped[list[SemanticMemory]] = relationship(
