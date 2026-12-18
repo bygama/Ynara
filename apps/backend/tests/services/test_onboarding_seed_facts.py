@@ -8,26 +8,30 @@ cargó la persona (y se saltean sin ``TEST_DATABASE_URL``); estos fijan la plant
 
 from __future__ import annotations
 
+import re
+
 from app.schemas.onboarding import AboutYou, OnboardingIntake
 from app.services.onboarding_seed import _about_facts, _mood_fact, _semantic_facts
+
+# Lo que un recuerdo nunca dice: hablar de la persona en tercera o nombrar a Ynara.
+_THIRD_PERSON = re.compile(r"\b(el|la|al|del) (usuari[oa]|asistente)\b|\bynara\b", re.IGNORECASE)
 
 
 def test_mood_fact_with_moods_only() -> None:
     assert _mood_fact(["tranqui", " con sueño "], None) == (
-        "Cuando arrancaste el onboarding te sentías: tranqui, con sueño."
+        "El primer día te sentías: tranqui, con sueño."
     )
 
 
 def test_mood_fact_with_free_text_only() -> None:
     assert _mood_fact([], "  con energía  ") == (
-        "Cuando arrancaste el onboarding me contaste cómo te sentías."
-        " En tus palabras: “con energía”."
+        "El primer día me contaste cómo te sentías. En tus palabras: “con energía”."
     )
 
 
 def test_mood_fact_with_moods_and_free_text() -> None:
     assert _mood_fact(["tranqui"], "arrancando el día") == (
-        "Cuando arrancaste el onboarding te sentías: tranqui. En tus palabras: “arrancando el día”."
+        "El primer día te sentías: tranqui. En tus palabras: “arrancando el día”."
     )
 
 
@@ -46,7 +50,7 @@ def test_about_facts_one_per_field() -> None:
     assert _about_facts(about) == [
         "Estudiás ingeniería.",
         "Trabajás en freelance.",
-        "Querés usar Ynara para organizarme.",
+        "Me contaste para qué querés usarme: “organizarme”.",
         "Te interesan: música, running.",
     ]
 
@@ -75,4 +79,4 @@ def test_semantic_facts_never_in_third_person() -> None:
     facts = _semantic_facts(intake)
     assert len(facts) == 5
     for fact in facts:
-        assert "usuario" not in fact.lower()
+        assert not _THIRD_PERSON.search(fact), fact
