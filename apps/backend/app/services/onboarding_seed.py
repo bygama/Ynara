@@ -94,9 +94,9 @@ def _mood_fact(mood: list[str], mood_free_text: str | None) -> str | None:
     if not moods and not free:
         return None
     if moods:
-        fact = f"Cuando arrancaste el onboarding te sentías: {', '.join(moods)}."
+        fact = f"El primer día te sentías: {', '.join(moods)}."
     else:
-        fact = "Cuando arrancaste el onboarding me contaste cómo te sentías."
+        fact = "El primer día me contaste cómo te sentías."
     if free:
         fact += f" En tus palabras: “{free}”."
     return fact
@@ -112,7 +112,8 @@ def _about_facts(about: AboutYou | None) -> list[str]:
     if about.work_what.strip():
         facts.append(f"Trabajás en {about.work_what.strip()}.")
     if about.purpose.strip():
-        facts.append(f"Querés usar Ynara para {about.purpose.strip()}.")
+        # Citado: la persona lo escribe en primera persona («organizarme»).
+        facts.append(f"Me contaste para qué querés usarme: “{about.purpose.strip()}”.")
     if about.interests.strip():
         facts.append(f"Te interesan: {about.interests.strip()}.")
     return facts
