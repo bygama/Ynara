@@ -4,8 +4,8 @@ Memoria muestra cada hecho (``semantic_memory.content``) y cada momento
 (``episodic_memory.summary``) como una cita que Ynara le dice a la persona. Los prompts
 pedían tercera persona («El usuario se llama…»), y el modelo copiaba también la falta
 de tildes del prompt. Estos tests fijan la voz que piden ahora: segunda persona, voseo
-y tildes. No prueban que el modelo la siga: eso lo mide la suite ``memory_extraction``
-de ``evals/`` contra un proveedor real.
+y tildes. No prueban que el modelo la siga, y todavía ninguna eval lo mide: el
+corrector de ``memory_extraction`` (``evals/``) no mira en qué persona quedó el hecho.
 """
 
 from __future__ import annotations
