@@ -42,6 +42,7 @@ describe("eventos importados de Google (ADR-041 D4)", () => {
         now={NOW}
         onOpenEvent={() => {}}
         onToggleReminder={() => {}}
+        onOpenReminder={() => {}}
         label="Hilo"
       />,
     );

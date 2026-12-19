@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DayReminder } from "./day";
 import { Hilo } from "./Hilo";
@@ -13,16 +14,36 @@ const pill: DayReminder = {
   repeats: "todos los días",
 };
 
-describe("Hilo: recordatorios que se repiten", () => {
-  it("el del día se da por hecho; el de otro día se ve pero no es un botón", () => {
-    const props = { events: [], now: at, onOpenEvent: vi.fn(), onToggleReminder: vi.fn() };
-    const { rerender } = render(<Hilo {...props} label="Día" reminders={[pill]} />);
-    expect(
-      screen.getByRole("button", { name: /todos los días: Pastilla\. Hecho ese día/ }),
-    ).toBeInTheDocument();
-    rerender(<Hilo {...props} label="Día" reminders={[{ ...pill, ahead: true }]} />);
-    expect(screen.queryByRole("button")).toBeNull();
+describe("Hilo: recordatorios", () => {
+  const props = () => ({
+    events: [],
+    now: at,
+    label: "Día",
+    onOpenEvent: vi.fn(),
+    onToggleReminder: vi.fn(),
+    onOpenReminder: vi.fn(),
+  });
+
+  it("el círculo lo da por hecho y el texto abre su hoja", async () => {
+    const user = userEvent.setup();
+    const p = props();
+    render(<Hilo {...p} reminders={[pill]} />);
+    await user.click(screen.getByRole("button", { name: "Hecho por hoy: Pastilla, 09:00" }));
+    expect(p.onToggleReminder).toHaveBeenCalledWith(pill);
+    expect(p.onOpenReminder).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /^Pastilla/ }));
+    expect(p.onOpenReminder).toHaveBeenCalledWith(pill);
+    expect(p.onToggleReminder).toHaveBeenCalledTimes(1);
+  });
+
+  it("la repetición de otro día no se da por hecha: la fila solo abre la hoja", async () => {
+    const user = userEvent.setup();
+    const p = props();
+    const ahead = { ...pill, ahead: true };
+    render(<Hilo {...p} reminders={[ahead]} />);
     expect(screen.getByText("Todos los días")).toBeInTheDocument();
-    expect(screen.getByText("Recordatorio. Se marca hecho ese día.")).toHaveClass("sr-only");
+    await user.click(screen.getByRole("button"));
+    expect(p.onOpenReminder).toHaveBeenCalledWith(ahead);
+    expect(p.onToggleReminder).not.toHaveBeenCalled();
   });
 });

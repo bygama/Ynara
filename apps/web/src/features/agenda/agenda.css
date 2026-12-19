@@ -135,30 +135,52 @@
     background: var(--ink-muted);
   }
   @media (hover: hover) and (pointer: fine) {
-    button.y-agenda-knot-btn:hover > i {
+    .y-agenda-knot:not(.is-ahead) > button.y-agenda-knot-btn:hover > i {
       transform: scale(1.35);
     }
-    button.y-agenda-knot-btn:hover .y-agenda-knot-title {
+    .y-agenda-knot-tick[aria-pressed="false"]:hover > .y-check {
+      border-color: var(--accent-text);
+    }
+    button.y-agenda-knot-btn:hover .y-agenda-knot-title,
+    .y-agenda-knot-open:hover .y-agenda-knot-title {
       color: var(--accent-text);
     }
   }
 
-  /* Recordatorios: el nodo es un rombo hueco; hecho, lleno y tachado. */
-  .y-agenda-knot.is-rem .y-agenda-knot-btn > i {
-    width: 9px;
-    height: 9px;
-    margin-top: 7.5px;
-    border-radius: 2px;
-    rotate: 45deg;
-    border-color: var(--accent-text);
+  /* Un recordatorio son dos botones pegados, sin hueco muerto: la hora y el círculo lo dan por
+     hecho; el texto abre su hoja. Los dos se reparten el espacio entre columnas. */
+  .y-agenda-knot-pair {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    width: calc(100% + 16px);
+    margin-inline: -8px;
   }
-  /* Una repetición de otro día se ve, pero no es una acción: sin el azul. */
-  .y-agenda-knot.is-rem.is-ahead .y-agenda-knot-btn > i {
-    border-color: var(--ink-soft);
+  .y-agenda-knot-tick {
+    grid-template-columns: 48px 20px;
+    width: auto;
+    margin-inline: 0;
+    padding-right: calc(var(--s2) / 2);
+    --press-scale: 0.97;
   }
-  .y-agenda-knot.is-rem.is-done .y-agenda-knot-btn > i {
-    background: var(--ink-faint);
-    border-color: transparent;
+  /* El anillo va hacia adentro: afuera pisaría al otro botón. */
+  .y-agenda-knot-pair > button:focus-visible {
+    outline-offset: -2px;
+  }
+  .y-agenda-knot-open {
+    padding: 10px 8px 10px calc(var(--s2) / 2);
+    min-height: 44px;
+    border-radius: 10px;
+    text-align: left;
+    --press-scale: 0.985;
+  }
+
+  /* El círculo de los pendientes, sobre el vínculo: por eso va opaco. `:where` deja ganar al
+     relleno del tildado (kit.css). */
+  :where(.y-agenda-knot) .y-check {
+    position: relative;
+    z-index: 1;
+    margin-top: 2px;
+    background: var(--bg);
   }
   .y-agenda-knot.is-rem.is-done .y-agenda-knot-title {
     color: var(--ink-soft);
@@ -183,7 +205,7 @@
   }
 
   /* El hilo se teje al entrar: cada nodo brota y su tramo baja hasta el siguiente. */
-  .y-agenda-hilo.is-weave .y-agenda-knot-btn > i,
+  .y-agenda-hilo.is-weave .y-agenda-knot-btn > :is(i, .y-check),
   .y-agenda-hilo.is-weave .is-now .y-diamond {
     animation:
       y-agenda-nace var(--d-snappy) var(--spring-snappy) backwards,
@@ -1298,6 +1320,15 @@
     margin-right: 8px;
     border-radius: 50%;
     background: var(--c, var(--accent-text));
+  }
+  .y-agenda-postpone-title {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
+  .y-agenda-postpone-row {
+    justify-content: space-between;
   }
   .y-agenda-delete {
     margin-right: auto;

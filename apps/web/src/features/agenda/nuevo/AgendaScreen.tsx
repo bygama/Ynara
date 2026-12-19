@@ -5,7 +5,7 @@ import {
   EVENTS_RANGE_LIMIT,
   useDeleteEventById,
 } from "@ynara/core/features/agenda";
-import { AUTO_MODE } from "@ynara/shared-schemas";
+import { AUTO_MODE, type ReminderOut } from "@ynara/shared-schemas";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type CSSProperties,
@@ -35,7 +35,7 @@ import { useLocalDay } from "@/hooks/useLocalDay";
 import { cn } from "@/lib/cn";
 import "../agenda.css";
 import { CalendarInvite, useCalendarInvite } from "./CalendarInvite";
-import { useDayEvents, useDayReminders, useEventById, useToggleReminder } from "./data";
+import { useDayEvents, useDayReminders, useEventById } from "./data";
 import {
   type DayEvent,
   daysAhead,
@@ -53,6 +53,7 @@ import { Hilo } from "./Hilo";
 import { MonthGrid } from "./MonthGrid";
 import { type EventDraft, NewEventSheet } from "./NewEventSheet";
 import { parseWhen, titleFrom } from "./parseWhen";
+import { ReminderSheet, useReminderSheet } from "./ReminderSheet";
 import {
   addDays,
   capitalize,
@@ -86,6 +87,9 @@ import {
   weekOf,
 } from "./view";
 import { WeekGrid } from "./WeekGrid";
+
+/** Sin la lista todavía: siempre la misma, para no rehacer las cuentas en cada dibujo. */
+const NO_REMINDERS: readonly ReminderOut[] = [];
 
 /** La hora de un evento en una línea de «lo que viene»; lo de días enteros no tiene. */
 const aheadWhen = (e: DayEvent) => (isSpanning(e) ? "Todo el día" : hhmm(e.start));
@@ -159,8 +163,9 @@ export function AgendaScreen() {
   // El backend corta en `EVENTS_RANGE_LIMIT` y no hay forma de saber si quedó algo
   // afuera: con el tope justo, se avisa.
   const truncated = !isPlaceholderData && (rangeData?.length ?? 0) >= EVENTS_RANGE_LIMIT;
-  const { reminders: allReminders, data: reminderRows } = useDayReminders(now);
-  const toggleReminder = useToggleReminder();
+  const { reminders: loadedReminders, data: reminderRows = NO_REMINDERS } = useDayReminders(now);
+  const reminderSheet = useReminderSheet(reminderRows, now);
+  const allReminders = reminderSheet.visible(loadedReminders);
   const removeNow = useDeleteEventById();
 
   const removal = useDeferredDelete<{ id: string }>((e) => removeNow.mutateAsync(e.id), {
@@ -179,10 +184,10 @@ export function AgendaScreen() {
   const list = onDay(events, sel);
   const selTime = sel.getTime();
   const repeats = useMemo(
-    () => repeatsOn(reminderRows ?? [], new Date(selTime)),
+    () => repeatsOn(reminderRows, new Date(selTime)),
     [reminderRows, selTime],
   );
-  const rems = [...onDay(allReminders, sel), ...repeats];
+  const rems = [...onDay(allReminders, sel), ...reminderSheet.visible(repeats)];
   const dayEmpty = !list.length && !rems.length && !isPlaceholderData;
 
   const show = (i: number) => {
@@ -515,7 +520,8 @@ export function AgendaScreen() {
                         here={day === 0 ? null : undefined}
                         weave={dir === 0 && !switched}
                         onOpenEvent={setOpen}
-                        onToggleReminder={toggleReminder}
+                        onToggleReminder={reminderSheet.toggle}
+                        onOpenReminder={reminderSheet.open}
                       />
                     ) : null}
                     {list.length || rems.length || isPlaceholderData ? null : (
@@ -777,6 +783,7 @@ export function AgendaScreen() {
           removal.start({ id: e.id });
         }}
       />
+      <ReminderSheet {...reminderSheet.sheet} />
       <NewEventSheet
         draft={draft}
         now={now}

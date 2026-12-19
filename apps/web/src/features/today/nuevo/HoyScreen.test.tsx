@@ -9,6 +9,7 @@ import {
   fakeApi,
   Providers,
 } from "@/features/agenda/nuevo/testing";
+import { isoLocal } from "@/features/agenda/nuevo/time";
 import { useUserStore } from "@/stores/user";
 
 // Domingo 13 de diciembre de 2026, 10:00. Solo se fija la fecha; los timers son reales.
@@ -410,7 +411,7 @@ describe("Hoy (diseño nuevo)", () => {
     const user = userEvent.setup();
     renderHoy();
     const rem = await screen.findByRole("button", {
-      name: /Recordatorio de las 18:00: Llamar a Sofi/,
+      name: "Hecho: Llamar a Sofi, 18:00",
     });
     await user.click(rem);
     expect(rem).toHaveAttribute("aria-pressed", "true");
@@ -431,18 +432,101 @@ describe("Hoy (diseño nuevo)", () => {
     );
   });
 
+  it("el texto de un recordatorio abre su hoja: posponer solo ese día, con deshacer", async () => {
+    seed();
+    const series = db.reminders[0];
+    if (!series) throw new Error("seed");
+    series.recurrence = "RRULE:FREQ=DAILY";
+    const at = new Date(series.remind_at);
+    const later = new Date(at.getTime() + 60 * 60_000);
+    const today = "0193f040-0000-7000-8000-0000000000aa";
+    db.closeSeries = today;
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("button", { name: /^Llamar a Sofi/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Llamar a Sofi" });
+    expect(sheet).toHaveTextContent("Hoy, 18:00. Todos los días");
+    // Mañana ya le toca: no se ofrece, sonaría dos veces.
+    expect(within(sheet).queryByRole("button", { name: /Mañana/ })).toBeNull();
+    await user.click(within(sheet).getByRole("button", { name: /1 hora más tarde/ }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "POST",
+        path: `/v1/reminders/${series.id}/postpone`,
+        body: { remind_at: isoLocal(later), occurrence_at: at.toISOString() },
+      }),
+    );
+    expect(await screen.findAllByText("Lo pasé para las 19:00.")).not.toHaveLength(0);
+    // Una sola fila, a la hora nueva, y el foco no se pierde con la que se movió.
+    const ticks = () => screen.getAllByRole("button", { name: /Llamar a Sofi, / });
+    await waitFor(() => expect(ticks()).toHaveLength(1));
+    expect(ticks()[0]).toHaveAccessibleName("Hecho por hoy: Llamar a Sofi, 19:00");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Llamar a Sofi/ })).toHaveFocus(),
+    );
+    await user.click(screen.getByRole("button", { name: "Deshacer" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "POST",
+        path: `/v1/reminders/${today}/postpone`,
+        body: { remind_at: isoLocal(at), occurrence_at: later.toISOString() },
+      }),
+    );
+    await waitFor(() =>
+      expect(ticks().map((b) => b.getAttribute("aria-label"))).toEqual([
+        "Hecho por hoy: Llamar a Sofi, 18:00",
+      ]),
+    );
+  });
+
+  it("borrar uno que se repite borra la serie, no el día", async () => {
+    seed();
+    const day = db.reminders[0];
+    if (!day) throw new Error("seed");
+    const next = new Date(day.remind_at);
+    next.setDate(next.getDate() + 1);
+    const series = "0193f040-0000-7000-8000-0000000000bb";
+    day.series_id = series;
+    db.reminders.push({
+      ...day,
+      id: series,
+      remind_at: next.toISOString(),
+      recurrence: "RRULE:FREQ=DAILY",
+      series_id: null,
+    });
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("button", { name: /^Llamar a Sofi/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Llamar a Sofi" });
+    await user.click(within(sheet).getByRole("button", { name: "Borrar la serie" }));
+    expect(screen.queryByRole("button", { name: /^Hecho por hoy: Llamar/ })).toBeNull();
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await waitFor(() =>
+      expect(calls).toContainEqual({ method: "DELETE", path: `/v1/reminders/${series}` }),
+    );
+  });
+
   it("uno que se repite: cierra el de hoy y deshace con el id de esa fila", async () => {
     seed();
     const series = db.reminders[0];
     if (!series) throw new Error("seed");
     series.recurrence = "RRULE:FREQ=DAILY";
+    const at = new Date(series.remind_at).toISOString();
     const today = "0193f040-0000-7000-8000-0000000000aa";
     db.closeSeries = today;
     const user = userEvent.setup();
     renderHoy();
-    const row = await screen.findByRole("button", { name: /18:00, todos los días: Llamar/ });
+    const row = await screen.findByRole("button", { name: /^Hecho por hoy: Llamar a Sofi, 18:00/ });
     await user.click(row);
     expect(await screen.findAllByText("Hecho por hoy.")).not.toHaveLength(0);
+    expect(calls).toContainEqual({
+      method: "PATCH",
+      path: `/v1/reminders/${series.id}`,
+      body: { status: "done", occurrence_at: at },
+    });
     // Llega la lista nueva, con otro id: la fila es la misma y no pierde el foco.
     const lists = () => calls.filter((c) => c.method === "GET" && c.path.includes("reminders"));
     await waitFor(() => expect(lists().length).toBeGreaterThan(1));
@@ -461,6 +545,39 @@ describe("Hoy (diseño nuevo)", () => {
     expect(screen.getByText("Todos los días")).toBeInTheDocument();
   });
 
+  it("si la serie cambió de hora en otro lado, «Hecho» lo dice y muestra la nueva", async () => {
+    seed();
+    const series = db.reminders[0];
+    if (!series) throw new Error("seed");
+    series.recurrence = "RRULE:FREQ=DAILY";
+    const user = userEvent.setup();
+    renderHoy();
+    const row = await screen.findByRole("button", { name: /^Hecho por hoy: Llamar a Sofi, 18:00/ });
+    const later = new Date(new Date(series.remind_at).getTime() + 60 * 60_000).toISOString();
+    db.reminders = db.reminders.map((r) => (r === series ? { ...r, remind_at: later } : r));
+    await user.click(row);
+    expect(await screen.findAllByText(/^No pude marcarlo como hecho/)).not.toHaveLength(0);
+    expect(
+      await screen.findByRole("button", { name: /^Hecho por hoy: Llamar a Sofi, 19:00/ }),
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("posponer uno que ya sonó deja el foco en su fila", async () => {
+    seed();
+    const rem = db.reminders[0];
+    if (!rem) throw new Error("seed");
+    rem.remind_at = new Date(Date.now() - 30 * 60_000).toISOString();
+    rem.status = "sent";
+    vi.setSystemTime(Date.now() + 437);
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("button", { name: /^Llamar a Sofi/ }));
+    await user.click(await screen.findByRole("button", { name: /En 1 hora/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Llamar a Sofi/ })).toHaveFocus(),
+    );
+  });
+
   it("deshacer mientras llega la lista nueva no vuelve a tachar la fila", async () => {
     seed();
     const series = db.reminders[0];
@@ -469,7 +586,7 @@ describe("Hoy (diseño nuevo)", () => {
     db.closeSeries = "0193f040-0000-7000-8000-0000000000aa";
     const user = userEvent.setup();
     renderHoy();
-    const row = await screen.findByRole("button", { name: /18:00, todos los días: Llamar/ });
+    const row = await screen.findByRole("button", { name: /^Hecho por hoy: Llamar a Sofi, 18:00/ });
     const lists = () => calls.filter((c) => c.method === "GET" && c.path.includes("reminders"));
     const before = lists().length;
     let release = () => {};
