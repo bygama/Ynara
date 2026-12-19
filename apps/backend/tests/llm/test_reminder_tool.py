@@ -67,7 +67,11 @@ class FakeReminderStore:
         self.window_calls.append({"from_dt": from_dt, "to_dt": to_dt, "limit": limit})
         return self._list_result
 
-    async def list_all(self, *, limit: int, offset: int) -> list[dict[str, object]]:
+    async def list_all(
+        self, *, limit: int, offset: int, past_occurrences: bool = True
+    ) -> list[dict[str, object]]:
+        # Los días ya pasados de una serie taparían lo que viene.
+        assert past_occurrences is False
         self.all_calls.append({"limit": limit, "offset": offset})
         return self._list_result
 
@@ -295,3 +299,26 @@ class TestStubsStillNotWired:
         # El stub también valida (epoch numérico en when rechazado).
         result = await SetReminderTool().execute({"text": "x", "when": 1716000000})
         assert result["error"]["code"] == "invalid_arguments"  # type: ignore[index]
+
+
+class TestRepeatingReminder:
+    """``reminder.set`` con ``recurrence`` (ADR-042 D4b)."""
+
+    async def test_the_rule_reaches_the_store_even_with_a_past_hour(self) -> None:
+        store = FakeReminderStore()
+        tool = AgentSetReminderTool(  # type: ignore[arg-type]
+            store, now=lambda: datetime(2030, 1, 1, tzinfo=UTC)
+        )
+        await tool.execute(
+            {"text": "Pastilla", "when": _VALID_WHEN, "recurrence": "FREQ=WEEKLY;BYDAY=MO,TU"}
+        )
+        assert store.create_calls[0].recurrence == "RRULE:FREQ=WEEKLY;BYDAY=MO,TU"
+
+    async def test_a_rule_below_daily_is_rejected(self) -> None:
+        store = FakeReminderStore()
+        tool = AgentSetReminderTool(store, now=_now)  # type: ignore[arg-type]
+        result = await tool.execute(
+            {"text": "Agua", "when": _VALID_WHEN, "recurrence": "RRULE:FREQ=HOURLY"}
+        )
+        assert result["error"]["code"] == "invalid_arguments"
+        assert store.create_calls == []

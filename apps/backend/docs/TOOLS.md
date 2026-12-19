@@ -228,6 +228,9 @@
 - **Parámetros (tool real)**:
   - `text: str` (no vacío, máx 200 — cota LLM-fed)
   - `when: datetime` (ISO 8601 con tz; rechaza epoch numérico) → mapea a `remind_at`
+  - `recurrence: str | None` (una `RRULE` diaria, semanal, mensual o anual, sin `COUNT`;
+    ADR-042 D4b). Con ella, `when` da la hora y puede ya haber pasado: arranca en la primera
+    fecha futura de la regla
 - **Habilitada en modos**: productividad (los modos con `reminder` en `tools_enabled`).
 - **Ejemplo**:
   ```json
@@ -241,14 +244,15 @@
   ```
 - **Efecto (tool real)**: INSERTA en `reminders` (status `pending`), atado al `user_id` del
   store. Desde ADR-022 corre **síncrona en el chat** (productividad): commitea atómica con
-  el turno. **Idempotente**: deduplica por la tupla natural `(user_id, text, remind_at)` →
+  el turno. **Idempotente**: deduplica por la tupla natural `(user_id, text, remind_at, recurrence)` →
   un reintento NO crea el aviso dos veces. El scheduler `dispatch_due_reminders` (beat 1 min)
   despacha los vencidos, les manda el aviso por Web Push (ADR-042) y los pasa a `sent`. La
   descripción le dice al modelo que el aviso llega solo con los avisos prendidos en «Vos»
   en ese dispositivo y que no lo prometa. Devuelve
   el recordatorio serializado (`id` + campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
 - **Errores**: `invalid_arguments` (texto vacío o > 200, `when` no-ISO/epoch, `when` que no
-  es futuro —igual que `reminder.update`—, `user_id` u otro extra).
+  es futuro y no se repite —igual que `reminder.update`—, `recurrence` inválida o sin ninguna
+  fecha futura, `user_id` u otro extra).
 - **Stub (playground observado)**: la versión del `default_registry()` valida args y
   devuelve `not_wired` (cero efecto).
 
@@ -261,15 +265,19 @@
 - **Habilitada en modos**: productividad.
 - **Efecto (tool real)**: lee `reminders` del usuario que vencen en `[from_dt, to_dt)`,
   ordenados por `remind_at` ASC (cap `AGENT_LIST_RESULT_LIMIT`). Devuelve
-  `{ "reminders": [...] }` (serializados, sin metadata interna). El stub del
+  `{ "reminders": [...] }` (serializados, sin metadata interna). Uno que se repite sale una
+  vez, con su primera fecha dentro de la ventana. Sin ventana no salen los días ya pasados
+  de una serie. El stub del
   `default_registry()` sigue devolviendo `not_wired`.
 - **Errores**: `invalid_arguments` (args malformados; `from_dt >= to_dt`).
 
 ### reminder.update
 
-- **Descripción**: cambiar la hora o el texto de un recordatorio.
+- **Descripción**: cambiar la hora, el texto o la repetición de un recordatorio.
 - **Parámetros**: `reminder_id: UUID` (de `reminder.list`) y al menos uno de `text`
-  (1–200) y `when` (ISO 8601; sin offset, hora local del usuario; tiene que ser futura).
+  (1–200), `when` (ISO 8601; sin offset, hora local del usuario; tiene que ser futura, salvo
+  que se repita), `recurrence` (como en `reminder.set`) y `stop_repeating: bool` (deja de
+  repetirse después de la próxima vez; no va junto con `recurrence`).
 - **Habilitada en modos**: productividad.
 - **Efecto**: `ReminderStore.update_reminder` (el del `PATCH /v1/reminders/{id}`). Solo
   escribe lo que cambia de verdad. Si `when` mueve la hora, el aviso vuelve a `pending`
@@ -281,7 +289,8 @@
 
 ### reminder.cancel
 
-- **Descripción**: cancelar un recordatorio, solo cuando el usuario lo pide. Lo borra.
+- **Descripción**: cancelar un recordatorio, solo cuando el usuario lo pide. Lo borra; si se
+  repite, con todas sus fechas.
 - **Parámetros**: `reminder_id: UUID` (de `reminder.list`), `confirmed: bool = False`.
 - **Habilitada en modos**: productividad.
 - **Confirmación**: sin `confirmed=true` no borra y devuelve

@@ -47,7 +47,8 @@ from app.llm.tools.base import (
     tool_schema,
     tz_context,
 )
-from app.schemas.reminder import ReminderCreate
+from app.schemas.reminder import RecurrenceRule, ReminderCreate
+from app.services.reminders import RecurrenceEndedError
 
 if TYPE_CHECKING:
     # Import perezoso en runtime (ver ``reminder_registry``): ``registry.py`` importa ESTE
@@ -142,6 +143,15 @@ class ListRemindersTool:
 # viaja como argumento (``extra='forbid'`` lo bloquea). Las consume ``reminder_registry``.
 
 
+_RECURRENCE_DESCRIPTION = (
+    "Solo si se repite: una RRULE. Todos los días, RRULE:FREQ=DAILY; de lunes a viernes, "
+    "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR; cada mes el día 5, RRULE:FREQ=MONTHLY;BYMONTHDAY=5. "
+    "Con fecha de fin, sumá ;UNTIL=AAAAMMDD. Sin COUNT, y nada más seguido que una vez por día: "
+    "para dos horarios del mismo día, creá dos recordatorios."
+)
+_RECURRENCE_ENDED = "recurrence no tiene ninguna fecha desde when"
+
+
 class _AgentSetReminderArgs(BaseModel):
     """Argumentos REALES de ``reminder.set``.
 
@@ -158,7 +168,10 @@ class _AgentSetReminderArgs(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 
     text: Annotated[str, Field(min_length=1, max_length=200)]
-    when: IsoDatetime
+    when: IsoDatetime = Field(
+        description="Cuándo avisar. Si se repite, la primera vez (da la hora de todas)."
+    )
+    recurrence: RecurrenceRule | None = Field(default=None, description=_RECURRENCE_DESCRIPTION)
 
 
 class _AgentListRemindersArgs(BaseModel):
@@ -200,9 +213,9 @@ class _AgentListRemindersArgs(BaseModel):
 # Lo que el modelo sabe del aviso (ADR-042): llega solo si la persona prendió los avisos en
 # «Vos» en ese dispositivo, y el modelo no lo sabe. No puede prometerlo.
 _SET_REMINDER_DESCRIPTION = (
-    "Crea un recordatorio para una fecha y hora futura. Queda en Hoy; el aviso llega solo "
-    "si la persona tiene los avisos prendidos en este dispositivo (en «Vos»), y eso no lo "
-    "sabés: no prometas que le va a llegar."
+    "Crea un recordatorio para una fecha y hora futura; con recurrence, se repite. Queda en "
+    "Hoy; el aviso llega solo si la persona tiene los avisos prendidos en este "
+    "dispositivo (en «Vos»), y eso no lo sabés: no prometas que le va a llegar."
 )
 
 
@@ -245,14 +258,23 @@ class AgentSetReminderTool:
             )
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
-        if validated.when.tzinfo is None or validated.when <= self._now():
+        # Uno que se repite puede empezar en una hora ya pasada: el store lo corre a la próxima
+        # («todos los días a las 9», pedido a las 15).
+        if validated.when.tzinfo is None or (
+            validated.recurrence is None and validated.when <= self._now()
+        ):
             return tool_error("invalid_arguments", "when tiene que ser una hora futura")
 
         # ``when`` (contrato de la tool) mapea a ``remind_at`` (columna). Reusa el schema
         # de dominio ``ReminderCreate`` (un solo contrato): el store escribe lo mismo que
         # el CRUD HTTP.
-        payload = ReminderCreate(text=validated.text, remind_at=validated.when)
-        return await self._store.create_reminder(payload)
+        payload = ReminderCreate(
+            text=validated.text, remind_at=validated.when, recurrence=validated.recurrence
+        )
+        try:
+            return await self._store.create_reminder(payload)
+        except RecurrenceEndedError:
+            return tool_error("invalid_arguments", _RECURRENCE_ENDED)
 
 
 class AgentListRemindersTool:
@@ -292,7 +314,9 @@ class AgentListRemindersTool:
         # en el context del LLM, así que nunca se vuelca la cola completa del usuario. Sin
         # ventana → todos los activos (``list_all``); con ventana → solo el rango.
         if validated.from_dt is None:
-            reminders = await self._store.list_all(limit=AGENT_LIST_RESULT_LIMIT, offset=0)
+            reminders = await self._store.list_all(
+                limit=AGENT_LIST_RESULT_LIMIT, offset=0, past_occurrences=False
+            )
         else:
             reminders = await self._store.list_window(
                 validated.from_dt, validated.to_dt, limit=AGENT_LIST_RESULT_LIMIT
@@ -315,10 +339,25 @@ class _AgentUpdateReminderArgs(BaseModel):
     reminder_id: UUID = Field(description=_REMINDER_ID_DESCRIPTION)
     text: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     when: IsoDatetime | None = None
+    recurrence: RecurrenceRule | None = Field(default=None, description=_RECURRENCE_DESCRIPTION)
+    stop_repeating: bool = Field(
+        default=False,
+        description="true: deja de repetirse después de la próxima vez. Para que no avise "
+        "más, usá reminder.cancel.",
+    )
 
     @model_validator(mode="after")
     def _check_something_changes(self) -> _AgentUpdateReminderArgs:
-        if self.text is None and self.when is None:
+        if self.stop_repeating and self.recurrence is not None:
+            raise PydanticCustomError(
+                "contradictory_recurrence", "recurrence y stop_repeating no van juntos."
+            )
+        if (
+            self.text is None
+            and self.when is None
+            and self.recurrence is None
+            and not self.stop_repeating
+        ):
             raise PydanticCustomError("nothing_to_update", "no vino ningún campo para cambiar.")
         return self
 
@@ -348,7 +387,10 @@ class AgentUpdateReminderTool:
 
     name = "reminder.update"
     namespace = _NAMESPACE
-    description = "Cambia la hora o el texto de un recordatorio. Mandá solo lo que cambia."
+    description = (
+        "Cambia la hora, el texto o la repetición de un recordatorio. Mandá solo lo que cambia. "
+        "En uno que se repite, vale para todas las veces que faltan."
+    )
 
     def __init__(
         self,
@@ -373,15 +415,16 @@ class AgentUpdateReminderTool:
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
-        when = validated.when
-        if when is not None and (when.tzinfo is None or when <= self._now()):
-            # Una hora pasada (o sin huso resoluble) dejaría el aviso vencido: el scheduler
-            # lo dispararía en el próximo minuto.
-            return tool_error("invalid_arguments", "when tiene que ser una hora futura")
-
         current = await self._store.get_reminder(validated.reminder_id)
         if current is None:
             return _reminder_not_found()
+        rule = None if validated.stop_repeating else validated.recurrence
+        repeats = not validated.stop_repeating and bool(rule or current.get("recurrence"))
+        when = validated.when
+        if when is not None and (when.tzinfo is None or (not repeats and when <= self._now())):
+            # Una hora pasada (o sin huso resoluble) dejaría el aviso vencido: el scheduler
+            # lo dispararía en el próximo minuto. Si se repite, el store va a la próxima.
+            return tool_error("invalid_arguments", "when tiene que ser una hora futura")
         updates: dict[str, object] = {}
         if validated.text is not None and validated.text != current.get("text"):
             updates["text"] = validated.text
@@ -391,9 +434,14 @@ class AgentUpdateReminderTool:
         ):
             updates["remind_at"] = when
             updates["status"] = ReminderStatus.PENDING
+        if (validated.stop_repeating or rule is not None) and rule != current.get("recurrence"):
+            updates["recurrence"] = rule
         if not updates:
             return {**current, "changed": False}
-        updated = await self._store.update_reminder(validated.reminder_id, updates)
+        try:
+            updated = await self._store.update_reminder(validated.reminder_id, updates)
+        except RecurrenceEndedError:
+            return tool_error("invalid_arguments", _RECURRENCE_ENDED)
         if updated is None:
             return _reminder_not_found()
         return {**updated, "changed": True}
@@ -410,8 +458,9 @@ class AgentCancelReminderTool:
     name = "reminder.cancel"
     namespace = _NAMESPACE
     description = (
-        "Cancela un recordatorio: lo borra. Requiere confirmed=true solo después de que el "
-        "usuario haya confirmado, o si en su mensaje nombró exactamente ese recordatorio."
+        "Cancela un recordatorio: lo borra (si se repite, con todas sus fechas). Requiere "
+        "confirmed=true solo después de que el usuario haya confirmado, o si en su "
+        "mensaje nombró exactamente ese recordatorio."
     )
 
     def __init__(self, store: ReminderStore) -> None:
