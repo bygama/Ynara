@@ -1,0 +1,64 @@
+.depths {
+  /* hasta dónde se aclara el agua: de ahí para abajo están las ondas */
+  --light: calc(var(--u) * 600);
+  position: relative;
+  z-index: 3;
+  background: var(--c-navy-deep);
+}
+.depths-waves {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* mientras no se ven, no se mueven */
+  content-visibility: auto;
+}
+.thread:is([data-live], [data-alone]) .depths-waves {
+  top: var(--light);
+}
+.depths-pane {
+  position: sticky;
+  top: 0;
+  height: 100lvh;
+  overflow: hidden;
+}
+/* El «territorio» de la guía de marca (docs/brand/Ynara-Universo-de-Marca.html), en dos capas: las
+   cintas y, por encima, las líneas. */
+.depths-pane i {
+  position: absolute;
+  inset: 0 -8%;
+  background: url("/brand/waves-night.svg") center / cover no-repeat;
+}
+.depths-pane i + i {
+  background-image: url("/brand/waves-night-lines.svg");
+}
+/* Se mecen apenas, cada capa a su tiempo. */
+@media (prefers-reduced-motion: no-preference) {
+  .depths-pane i {
+    will-change: transform;
+    animation: depths-sway 32s ease-in-out infinite alternate;
+  }
+  .depths-pane i + i {
+    animation-duration: 21s;
+    animation-direction: alternate-reverse;
+  }
+}
+@keyframes depths-sway {
+  from {
+    transform: translateX(-5.5%);
+  }
+  to {
+    transform: translateX(5.5%);
+  }
+}
+
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .depths {
+    --light: 22.5rem;
+  }
+  .depths-pane i {
+    background: url("/brand/waves-night-phone.webp") center / 100% 100% no-repeat;
+  }
+  .depths-pane i + i {
+    display: none;
+  }
+}

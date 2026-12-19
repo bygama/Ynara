@@ -4,7 +4,6 @@
   position: relative;
   z-index: 3;
   color: var(--c-ivory);
-  background: var(--c-navy-deep);
 }
 .deep-title {
   margin: 0;
@@ -22,7 +21,7 @@
   font-size: max(calc(var(--u) * 26), 1.125rem);
   line-height: 1.45;
   text-wrap: balance;
-  color: rgb(243 240 234 / 0.82);
+  color: rgb(243 240 234 / 0.9);
 }
 .deep-knot {
   --bead: calc(var(--u) * 16);
