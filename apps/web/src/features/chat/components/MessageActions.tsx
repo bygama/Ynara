@@ -2,6 +2,7 @@
 
 import { QueryClientContext } from "@tanstack/react-query";
 import { ApiError, api } from "@ynara/core/api";
+import { repeatLabel, repeatUntil } from "@ynara/core/features/reminders";
 import { qk } from "@ynara/core/query-keys";
 import type { Action } from "@ynara/shared-schemas";
 import { useContext, useId, useState } from "react";
@@ -83,6 +84,22 @@ function when(value: unknown, allDay = false): string | null {
   return allDay ? day : `${day}, ${TIME_FMT.format(date)}`;
 }
 
+/** Cuándo avisa: «mié 20 may, 15:00», o «todos los días a las 15:00, desde el mié 20 may». */
+function reminderWhen(result: Action["result"], fallback: unknown): (string | null)[] {
+  const rule = str(result.recurrence);
+  const first = new Date(str(result.remind_at) ?? "");
+  if (!rule || Number.isNaN(first.getTime())) return [when(fallback)];
+  const day = (d: Date) => `el ${DAY_FMT.format(d).replace(",", "")}`;
+  const until = repeatUntil(rule);
+  const year =
+    until && until.getFullYear() !== first.getFullYear() ? ` ${until.getFullYear()}` : "";
+  return [
+    `${repeatLabel(rule)} a las ${TIME_FMT.format(first)}`,
+    `desde ${day(first)}`,
+    until && `hasta ${day(until)}${year}`,
+  ];
+}
+
 /** «Agendado: «X», mié 20 may, 15:00.» — sin las partes que no vinieron. */
 function sentence(head: string, ...parts: (string | null)[]): string {
   const rest = parts.filter((p): p is string => p !== null);
@@ -161,7 +178,7 @@ export function describeAction(action: Action): Said | null {
       const what = quote(args.text);
       if (failed) return { text: sentence("No se pudo guardar el recordatorio", what), failed };
       if (result.created === false) return done("Ya estaba guardado el recordatorio", args.text);
-      return done("Recordatorio guardado", args.text, when(args.when));
+      return done("Recordatorio guardado", args.text, ...reminderWhen(result, args.when));
     }
     case "calendar.update_event": {
       if (failed) return { text: "No se pudo cambiar el evento.", failed };
@@ -196,7 +213,11 @@ export function describeAction(action: Action): Said | null {
       if (result.changed === false) {
         return done("Ya estaba así", result.text);
       }
-      return done("Recordatorio cambiado", result.text, when(result.remind_at));
+      if (args.stop_repeating === true) {
+        const last = when(result.remind_at);
+        return done("Ya no se repite", result.text, last && `última vez ${last}`);
+      }
+      return done("Recordatorio cambiado", result.text, ...reminderWhen(result, result.remind_at));
     }
     case "reminder.cancel": {
       if (failed) return { text: "No se pudo cancelar el recordatorio.", failed };
