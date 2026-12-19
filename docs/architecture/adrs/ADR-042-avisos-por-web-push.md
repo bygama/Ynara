@@ -81,11 +81,15 @@ Lo que condiciona la elección del canal:
 - La ventana del aviso de un evento arranca en el momento de la corrida: si la corrida de 10
   minutos antes se perdió, o el evento se creó con menos anticipación, avisa la corrida
   siguiente con los minutos que faltan.
-- Los eventos de día completo no avisan. Los importados de Google llegan expandidos y avisan
-  en cada repetición.
-- **Pendiente:** un evento repetido de Ynara (`recurrence`) avisa solo en su primera fecha y
-  cuenta solo ese día en el resumen. El backend no expande `recurrence` (lo hace el cliente) y
-  este ADR no suma un expansor.
+- Los eventos de día completo no avisan.
+- Un evento repetido avisa en cada repetición y cuenta en el resumen de cada día que cae. Los
+  importados de Google llegan expandidos. Los de Ynara (`recurrence`) los expande el backend
+  con `app/core/recurrence.py`, en el huso del evento. Si una regla no se puede evaluar (una
+  por hora, o con `BYSETPOS`), avisa solo en su primera fecha.
+- Las reglas las evalúa código propio, no `dateutil`: cualquiera puede guardar cualquier regla
+  en un evento, y `dateutil` tarda segundos, o no termina, con una que no cae nunca. El worker
+  es de todas las cuentas. Acá cada regla tiene un costo con techo, y por corrida se miran
+  hasta 200 eventos repetidos de cada persona.
 - El «una sola vez» del aviso de un evento y del resumen es una marca en Redis (`SET NX` con
   TTL), sin columnas nuevas. Sin Redis no se manda: mejor un aviso de menos que uno repetido
   cada minuto. Si el envío falla después de tomar la marca (una excepción, o solo errores
