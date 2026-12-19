@@ -88,9 +88,23 @@ export const ReminderPatchSchema = z
     status: z.enum(["pending", "cancelled", "done"]).optional(),
     /** Una RRULE diaria, semanal, mensual o anual; `null` deja de repetirlo. */
     recurrence: z.string().min(1).max(200).nullable().optional(),
+    /** Con `done` sobre uno que se repite: el día que se cierra, la hora que se ve. */
+    occurrence_at: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
 export type ReminderPatch = z.infer<typeof ReminderPatchSchema>;
+
+/**
+ * Body de `POST /v1/reminders/{id}/postpone` — mirror de `ReminderPostpone`. De uno que se
+ * repite mueve solo el día `occurrence_at`, la hora que se ve; con una hora que ya pasó, lo deja sin volver a avisar.
+ */
+export const ReminderPostponeSchema = z
+  .object({
+    remind_at: z.string().datetime({ offset: true }),
+    occurrence_at: z.string().datetime({ offset: true }),
+  })
+  .strict();
+export type ReminderPostpone = z.infer<typeof ReminderPostponeSchema>;
 
 /** Mirror de `AccountSessionExport`: solo el ciclo de vida de la sesión, sin contenido. */
 export const AccountSessionExportSchema = z.object({
