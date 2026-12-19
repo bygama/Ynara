@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import APP_TIMEZONE
 from app.core.crypto import decrypt_google_token, encrypt_google_token
-from app.core.timezones import validate_iana_tz
+from app.core.timezones import tz_or_app, validate_iana_tz
 from app.enums import EventSource, EventStatus, GoogleCalendarLinkStatus
 from app.integrations.google_calendar import (
     CALENDAR_SCOPE,
@@ -410,7 +410,7 @@ class GoogleCalendarService:
         # (``users.time_zone``) es ``UTC`` hasta el final del onboarding, así que solo queda
         # de último recurso si Google no mandó ninguno.
         user = await self._session.get(User, self._user_id)
-        fallback_tz = user.time_zone if user is not None else APP_TIMEZONE
+        fallback_tz = tz_or_app(user.time_zone if user is not None else None)
         calendar_tz = _iana_or_none(listing.time_zone) or fallback_tz
 
         existing_rows = (
