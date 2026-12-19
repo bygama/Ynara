@@ -34,12 +34,44 @@ test.describe("Hoy — diseño nuevo", () => {
     await expect(next).toContainText("en 6 h");
     const hilo = page.getByRole("list", { name: "Tu día" });
     await expect(hilo.getByText("Ahora", { exact: true })).toBeVisible();
-    const rem = hilo.getByRole("button", { name: /Llamar a Sofi por el cumple/ });
+    const rem = hilo.getByRole("button", { name: "Hecho: Llamar a Sofi por el cumple, 12:00" });
     await rem.click();
     await expect(rem).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".y-toast")).toContainText("Listo, recordatorio hecho.");
     await expect(page.getByRole("button", { name: /^Llamada con equipo de diseño/ })).toBeVisible();
   });
+
+  for (const width of [375, 1440]) {
+    test(`el texto de un recordatorio abre su hoja: posponer y borrar, a ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 812 });
+      await open(page, "/hoy");
+      const row = page.getByRole("button", { name: /^Llamar a Sofi por el cumple/ });
+      // El círculo y el texto se tocan por separado y no dejan un hueco entre los dos.
+      const tick = page.getByRole("button", { name: /^Hecho: Llamar a Sofi/ });
+      const [a, b] = [await tick.boundingBox(), await row.boundingBox()];
+      expect(Math.abs((a?.x ?? 0) + (a?.width ?? 0) - (b?.x ?? 0))).toBeLessThanOrEqual(1);
+      expect(Math.min(a?.height ?? 0, b?.height ?? 0)).toBeGreaterThanOrEqual(44);
+
+      await row.click();
+      const sheet = page.getByRole("dialog", { name: "Llamar a Sofi por el cumple" });
+      await expect(sheet).toContainText("Hoy, 12:00");
+      expect(await gatedViolations(page)).toEqual([]);
+      await sheet.getByRole("button", { name: /1 hora más tarde/ }).click();
+      await expect(sheet).toBeHidden();
+      await expect(page.locator(".y-toast")).toContainText("Lo pasé para las 13:00.");
+      await expect(
+        page.getByRole("button", { name: /^Hecho: Llamar a Sofi.+13:00/ }),
+      ).toBeVisible();
+
+      await row.click();
+      await sheet.getByRole("button", { name: "Borrar" }).click();
+      await expect(row).toHaveCount(0);
+      await page.locator(".y-toast").getByRole("button", { name: "Deshacer" }).last().click();
+      await expect(row).toBeVisible();
+    });
+  }
 
   // La letra chica de la escala es `--fs-small` (14 px): por debajo solo van las
   // pestañas de la barra. Un `<small>` sin regla propia cae al 80 % del navegador.
