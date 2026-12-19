@@ -77,7 +77,8 @@ export async function patchReminder(id: string, patch: ReminderPatch): Promise<R
  * Tocar un recordatorio para cerrarlo, con deshacer (otro `PATCH` a `pending`).
  * Al asentarse invalida `qk.reminders.all()`, la clave de `useReminders`. Ojo:
  * deshacer un `done` cuya hora ya pasó vuelve como `sent`, no como `pending` (el
- * backend no lo re-despacha).
+ * backend no lo re-despacha). Uno que se repite devuelve la fila de ese día, con otro
+ * `id`: es el que hay que usar para deshacer.
  */
 export function usePatchReminder() {
   const queryClient = useQueryClient();
