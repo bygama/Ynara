@@ -1,18 +1,18 @@
 """CRUD del dominio **Recordatorios**: ``GET``/``POST``/``PATCH``/``DELETE`` sobre
-``/v1/reminders``.
+``/v1/reminders``, más ``POST /v1/reminders/{id}/postpone``.
 
 Recordatorios por-tiempo del usuario (tabla DEDICADA ``reminders``, NO ``tasks``). El
 alta también la hace el **agente** por detrás de la conversación (``reminder.set``, ver
 ``app/llm/tools/reminder.py``); este CRUD HTTP expone la superficie completa para que el
 front pueda listar/crear/editar/borrar.
 
-Las 4 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
+Las 5 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
 (``CurrentUser``) y todo query filtra por él. Las mutaciones commitean.
 
 Decisiones de diseño (mismas que ``events.py`` / ``tasks.py``, NO re-litigar):
 
 (1) Aislamiento sin oráculo. Un recordatorio inexistente y uno de otro usuario dan el
-    MISMO 404 en ``PATCH``/``DELETE``; nunca se revela la existencia de uno ajeno. El
+    MISMO 404 en ``PATCH``/``postpone``/``DELETE``; nunca se revela la existencia de uno ajeno. El
     ``GET`` lista SOLO los del user y su ``total`` es el conteo del user.
 
 (2) Orden ``remind_at`` ASC (el más próximo primero).
@@ -24,13 +24,16 @@ Decisiones de diseño (mismas que ``events.py`` / ``tasks.py``, NO re-litigar):
     se repite, ``done`` cierra solo ese día: responde la fila de ese día (otro ``id``), que
     es la que se deshace, y la serie queda en la próxima fecha.
 
-(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 4 rutas comparten UN
+(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 5 rutas comparten UN
     bucket por ``user_id`` (mismo patrón que ``/v1/events``). 429 con ``Retry-After`` +
     ``detail`` neutro (regla #4).
 
 (5) Mirror sin nada de más. ``ReminderOut`` NO expone ``user_id`` / ``created_at`` /
     ``updated_at``; el envelope ``RemindersResponse`` (``items`` + ``total``) vive en
     ``app/schemas/reminder_api.py`` (no sagrado).
+
+(6) Posponer va aparte del ``PATCH``: ahí ``remind_at`` cambia la hora de la serie entera;
+    ``postpone`` mueve un solo día y responde su fila (puede ser otro ``id``).
 """
 
 from __future__ import annotations
@@ -46,7 +49,7 @@ from app.core.config import get_settings
 from app.core.deps import CurrentUser, DbSession, TokenStoreDep
 from app.core.ratelimit import check_reminders_rate_limit
 from app.models.reminder import Reminder
-from app.schemas.reminder import ReminderCreate, ReminderOut, ReminderPatch
+from app.schemas.reminder import ReminderCreate, ReminderOut, ReminderPatch, ReminderPostpone
 from app.schemas.reminder_api import RemindersResponse
 from app.services.reminders import RecurrenceEndedError, ReminderStore
 
@@ -57,8 +60,8 @@ router = APIRouter()
 _LIMIT_DEFAULT = 100
 _LIMIT_MAX = 200
 
-# Detail ÚNICO del 404 de ``PATCH``/``DELETE``: ajeno e inexistente comparten exactamente
-# este mensaje (sin oráculo de existencia ajena).
+# Detail ÚNICO del 404 de ``PATCH``/``postpone``/``DELETE``: ajeno e inexistente comparten
+# exactamente este mensaje (sin oráculo de existencia ajena).
 _NOT_FOUND_DETAIL = "recordatorio no encontrado"
 _RECURRENCE_ENDED_DETAIL = "recurrence no tiene ninguna fecha desde remind_at."
 
@@ -159,9 +162,10 @@ async def patch_reminder(
     if not await check_reminders_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().reminders_window_seconds)
 
+    updates = payload.model_dump(exclude={"occurrence_at"}, exclude_unset=True)
     try:
         updated = await ReminderStore(session, user_id).update_reminder(
-            reminder_id, payload.model_dump(exclude_unset=True)
+            reminder_id, updates, occurrence_at=payload.occurrence_at
         )
     except RecurrenceEndedError:
         raise _recurrence_ended() from None
@@ -174,6 +178,38 @@ async def patch_reminder(
     await session.commit()
 
     return ReminderOut.model_validate(updated, strict=False)
+
+
+@router.post("/reminders/{reminder_id}/postpone", response_model=ReminderOut, status_code=200)
+async def postpone_reminder(
+    reminder_id: UUID,
+    payload: ReminderPostpone,
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+) -> ReminderOut:
+    """Pasa un recordatorio a otra hora; de uno que se repite, solo el día ``occurrence_at``.
+
+    - Inexistente, ajeno, cancelado o ya hecho -> el MISMO 404 (decisión #1).
+    - Una hora que ya pasó lo deja ``sent``, sin volver a avisar: es cómo se deshace.
+    - Rate-limit (decisión #4): ANTES de tocar la DB. fail-open.
+    - Commitea y devuelve la fila de ese día (decisión #6).
+    """
+    if not await check_reminders_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(get_settings().reminders_window_seconds)
+
+    postponed = await ReminderStore(session, user_id).postpone(
+        reminder_id, payload.remind_at, occurrence_at=payload.occurrence_at
+    )
+    if postponed is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_NOT_FOUND_DETAIL,
+        )
+
+    await session.commit()
+
+    return ReminderOut.model_validate(postponed, strict=False)
 
 
 @router.delete("/reminders/{reminder_id}", status_code=204)

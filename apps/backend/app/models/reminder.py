@@ -89,8 +89,9 @@ class Reminder(UUIDPKMixin, TimestampMixin, Base):
     recurrence_start: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=False), nullable=True
     )
-    # Cada fecha ya despachada (o hecha antes de hora) de una serie es una fila aparte que
-    # apunta a ella: «Hecho» y «En 10 minutos» tocan solo ese día. Borrar la serie las borra.
+    # Cada fecha ya despachada (o hecha o pospuesta antes de hora) de una serie es una fila
+    # aparte que apunta a ella: «Hecho» y «En 10 minutos» tocan solo ese día. Borrar la
+    # serie las borra.
     series_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("reminders.id", ondelete="CASCADE"),

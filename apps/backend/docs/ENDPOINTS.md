@@ -934,7 +934,7 @@ consume estas rutas desde Hoy y Agenda; el chat crea y consulta recordatorios en
 Invariantes transversales (mismas que `/v1/events`):
 
 - **Aislamiento por `user_id` del JWT**: el listado trae solo los del user; un
-  `PATCH`/`DELETE` de uno inexistente **o** de otro usuario da el **mismo** 404 (sin
+  `PATCH`/`postpone`/`DELETE` de uno inexistente **o** de otro usuario da el **mismo** 404 (sin
   oráculo). `ReminderOut` **no** expone `user_id` / `created_at` / `updated_at`.
 - **`status` server-set**: arranca `pending` en el `POST` (no se acepta del body); el
   `PATCH` sí acepta `status`: `cancelled`, `done` (la persona lo cerró desde Hoy) y
@@ -961,18 +961,22 @@ Invariantes transversales (mismas que `/v1/events`):
   - Response **201**: `ReminderOut` del recordatorio creado (`status: "pending"`).
   - Response 422: validación (text vacío, `remind_at` no-ISO o sin huso: `timezone_aware`, `recurrence` inválida: `invalid_recurrence`, o sin ninguna fecha futura).
 - **PATCH** `/v1/reminders/{reminder_id}` — update **parcial** de un recordatorio del usuario.
-  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?` (con huso, como en el alta), `status?: "pending"|"cancelled"|"done"`, `recurrence?: string | null` (`null` deja de repetirlo; todos opcionales). Solo se aplican los enviados (`exclude_unset`).
-  - Sobre una serie, `status: "done"` cierra solo el día que toca (en el mismo body vale `text`; `remind_at` y `recurrence` se ignoran): la respuesta es la fila de ese día (**otro `id`**, el que hay que usar para deshacer) y la serie queda en la próxima fecha. Si el día de hoy ya está cerrado, responde esa misma fila, y `status: "pending"` solo sobre la serie la reabre. `remind_at` y `recurrence` cambian la serie de ahí en adelante; 422 si la regla no tiene ninguna fecha futura.
+  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?` (con huso, como en el alta), `status?: "pending"|"cancelled"|"done"`, `recurrence?: string | null` (`null` deja de repetirlo), `occurrence_at?` (ver abajo; todos opcionales). Solo se aplican los enviados (`exclude_unset`).
+  - Sobre una serie, `status: "done"` cierra solo el día que toca (en el mismo body vale `text`; `remind_at` y `recurrence` se ignoran): la respuesta es la fila de ese día (**otro `id`**, el que hay que usar para deshacer) y la serie queda en la próxima fecha. `occurrence_at` (con huso, no se guarda) dice qué día cerrar, el que mostraba la pantalla; 404 si no está. Sin él, si el día de hoy ya está cerrado, responde esa misma fila, y `status: "pending"` solo sobre la serie la reabre. `remind_at` y `recurrence` cambian la serie de ahí en adelante; 422 si la regla no tiene ninguna fecha futura.
   - Mover un recordatorio `sent` a una hora futura, sin mandar `status`, lo vuelve a `pending`: el despacho lo ve de nuevo y avisa a la hora nueva.
   - Response 200: `ReminderOut` del recordatorio actualizado.
   - Response 404: inexistente **o** de otro usuario — **mismo** 404 (`detail: "recordatorio no encontrado"`), sin oráculo.
+- **POST** `/v1/reminders/{reminder_id}/postpone` — pasa un recordatorio a otra hora. De uno que se repite mueve **solo un día** y la serie sigue a su hora.
+  - Path param: `reminder_id: UUID`. Body: `ReminderPostpone = { remind_at: datetime (ISO+offset), occurrence_at: datetime (ISO+offset) }`. `occurrence_at` es la hora que mostraba la pantalla: sobre una serie dice qué día mover, aunque ya haya avanzado (una pantalla vieja o un reintento no tocan la fecha siguiente).
+  - Response 200: `ReminderOut` de ese día (sobre una serie, **otro `id`**: el que hay que usar para deshacer). Queda `pending` y avisa a la hora nueva; con una hora que ya pasó queda `sent` y no vuelve a avisar (así se deshace).
+  - Response 404: inexistente, de otro usuario, cancelado, ya hecho **o** sin ese día en la serie — **mismo** 404. Response 422: una hora sin huso.
 - **DELETE** `/v1/reminders/{reminder_id}` — borra un recordatorio del usuario; si es una serie, también sus días.
   - Response **204** No Content. Response 404: inexistente **o** ajeno — **mismo** 404.
 - Response 401 (todas): sin token / token inválido.
 - Response 429 (todas): rate-limit por `user_id` — `detail` neutro + `Retry-After` ==
   `REMINDERS_WINDOW_SECONDS`.
 - Permisos: **usuario autenticado** (solo sus propios recordatorios).
-- Rate limit: por `user_id`, **un bucket** compartido por las 4 rutas,
+- Rate limit: por `user_id`, **un bucket** compartido por las 5 rutas,
   `REMINDERS_MAX_REQUESTS` (120) por `REMINDERS_WINDOW_SECONDS` (60s); fail-open si Redis
   cae. El check corre **antes** de tocar la DB.
 - Modos: todos.

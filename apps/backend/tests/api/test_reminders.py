@@ -562,6 +562,45 @@ async def test_a_repeating_reminder_over_http(db_session: AsyncSession) -> None:
     assert (stopped.status_code, stopped.json()["recurrence"]) == (200, None)
 
 
+async def test_postpone_one_day_over_http(db_session: AsyncSession) -> None:
+    """Mueve el día que toca, no la serie; ajeno da 404 y una hora sin huso, 422."""
+    user, other = await _seed_user(db_session), await _seed_user(db_session)
+    at = (datetime.now(UTC) + timedelta(hours=1)).replace(microsecond=0)
+    later = at + timedelta(minutes=10)
+    body = {"text": "Pastilla", "remind_at": at.isoformat(), "recurrence": "FREQ=DAILY"}
+    client = await _client(db_session)
+    try:
+        async with client:
+            headers = _bearer(user.id)
+            series = (await client.post("/v1/reminders", headers=headers, json=body)).json()
+            url = f"/v1/reminders/{series['id']}/postpone"
+            when = {"remind_at": later.isoformat(), "occurrence_at": at.isoformat()}
+            foreign = await client.post(url, headers=_bearer(other.id), json=when)
+            naive = await client.post(
+                url,
+                headers=headers,
+                json={**when, "remind_at": later.replace(tzinfo=None).isoformat()},
+            )
+            moved = await client.post(url, headers=headers, json=when)
+            listed = (await client.get("/v1/reminders", headers=headers)).json()["items"]
+            # «Hecho» desde una pantalla que todavía muestra la serie a la hora de antes.
+            closed = await client.patch(
+                f"/v1/reminders/{series['id']}",
+                headers=headers,
+                json={"status": "done", "occurrence_at": at.isoformat()},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert (foreign.status_code, naive.status_code, moved.status_code) == (404, 422, 200)
+    assert moved.json()["series_id"] == series["id"]
+    assert (closed.json()["id"], closed.json()["status"]) == (moved.json()["id"], "done")
+    assert [datetime.fromisoformat(item["remind_at"]) for item in listed] == [
+        later,
+        at + timedelta(days=1),
+    ]
+
+
 async def test_a_new_time_zone_keeps_the_hour_of_a_series(db_session: AsyncSession) -> None:
     """Una cuenta en UTC que se alinea a Buenos Aires: «a las 9» pasa a ser a las 9 de acá."""
     user = await _seed_user(db_session)

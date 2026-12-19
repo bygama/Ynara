@@ -69,7 +69,7 @@ class ReminderOut(YnaraBaseModel):
     status: ReminderStatus
     # La regla si se repite (``remind_at`` es la próxima fecha); ``None`` si avisa una vez.
     recurrence: str | None = None
-    # En la fila de un día ya despachado o hecho, la serie de la que salió.
+    # En la fila de un día ya despachado, hecho o pospuesto, la serie de la que salió.
     series_id: UUID | None = None
 
 
@@ -97,6 +97,8 @@ class ReminderPatch(YnaraBaseModel):
     acepta ``pending`` (re-activar, o deshacer un ``done``), ``cancelled`` o ``done`` (la
     persona lo cerró desde la pantalla): ``sent`` es server-only (lo fija el scheduler al
     despachar), ver ``_reject_sent_status``. ``recurrence`` en ``null`` deja de repetirlo.
+    ``occurrence_at`` no se guarda: con ``done`` sobre una serie, dice qué día (el que mostraba
+    la pantalla); sin él, el que toca.
     """
 
     model_config = _WIRE_REQUEST_CONFIG
@@ -105,6 +107,7 @@ class ReminderPatch(YnaraBaseModel):
     remind_at: AwareDatetime | None = None
     status: ReminderStatus | None = None
     recurrence: RecurrenceRule | None = None
+    occurrence_at: AwareDatetime | None = None
 
     @field_validator("status")
     @classmethod
@@ -127,3 +130,16 @@ class ReminderPatch(YnaraBaseModel):
                 "status 'sent' no es seteable; lo fija el scheduler.",
             )
         return value
+
+
+class ReminderPostpone(YnaraBaseModel):
+    """Body de ``POST /v1/reminders/{id}/postpone``: a qué hora pasa, con huso.
+
+    ``occurrence_at`` es la hora que mostraba la pantalla: en uno que se repite, dice qué día
+    mover aunque la serie ya haya avanzado.
+    """
+
+    model_config = _WIRE_REQUEST_CONFIG
+
+    remind_at: AwareDatetime
+    occurrence_at: AwareDatetime

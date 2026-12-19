@@ -505,7 +505,7 @@ loguea.
 | `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled / done. Arranca `pending`; el scheduler lo pasa a `sent` al vencer: `sent` es «vencido y despachado», no «llegó a un dispositivo» (sin suscripciones, con `notify_reminders` en `false`, con el envío fallido o vencido hace más de 30 minutos también queda `sent`; solo un error pasajero en todas las suscripciones lo deja `pending` para el minuto siguiente, ADR-042). Un `PATCH` que mueve un `sent` a una hora futura lo vuelve a `pending`; el usuario puede pasarlo a `cancelled` o a `done` (lo cerró desde Hoy; deshacer es volver a `pending`). Solo se despachan los `pending` |
 | `recurrence` | VARCHAR(200), nullable | La regla (`RRULE:FREQ=DAILY`) si se repite: la fila es la serie, queda `pending` y `remind_at` es la próxima fecha en la hora local de la persona (ADR-042 D4b). `NULL`: avisa una vez |
 | `recurrence_start` | TIMESTAMP sin huso, nullable | Solo en una serie: la primera fecha pedida, según el reloj de la persona. De ahí salen todas las demás, así la hora no se corre con el horario de verano ni al cambiar de huso |
-| `series_id` | UUID FK → reminders.id, ON DELETE CASCADE, nullable | En la fila de un día ya avisado o hecho, la serie de la que salió. Al cerrar otro día se borran las de más de 7 días |
+| `series_id` | UUID FK → reminders.id, ON DELETE CASCADE, nullable | En la fila de un día ya avisado, hecho o pospuesto, la serie de la que salió. Al cerrar otro día se borran las de más de 7 días |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Índices**:
