@@ -130,6 +130,26 @@ Lo que condiciona la elección del canal:
 - Una suscripción que el servicio de push da por muerta (404, 410) se borra. Los otros
   errores no la borran: un 403 puede ser un cambio de claves VAPID.
 
+### D4b — Recordatorios que se repiten (2026-12-19)
+
+- Un recordatorio puede llevar `recurrence`: una sola `RRULE` diaria, semanal, mensual o
+  anual. No admite `COUNT` ni nada más seguido que una vez por día. Se evalúa en la hora local
+  de la persona, así «todos los días a las 9» sigue siendo a las 9 con horario de verano. Para
+  eso la serie guarda la hora de reloj que se pidió (`recurrence_start`), y si la persona
+  cambia de huso la próxima fecha pasa a esa hora en el huso nuevo (si ya pasó, queda como
+  estaba).
+- La serie es una sola fila, siempre `pending`, y su `remind_at` es la próxima fecha. Al
+  despacharla, ese día queda en una fila propia (`series_id`), que es la del aviso y sus
+  botones, y la serie pasa a la próxima fecha futura. «Hecho» y «En 10 minutos» tocan un solo
+  día.
+- Se descartó crear de antemano una fila por fecha: no tiene fin, y cambiar la hora obligaría
+  a reescribirlas.
+- El id de la fila de cada día sale de la serie y la fecha, así un reintento usa el mismo
+  `tag` y los botones del primer aviso siguen sirviendo.
+- Al cerrar un día se borran los de más de 7 días. Borrar la serie borra también sus días.
+- Las tareas no se repiten ni avisan: si alguien pide un pendiente «todos los días», Ynara
+  crea un recordatorio que se repite.
+
 ### D5 — El servidor solo manda a servicios de push conocidos
 
 El endpoint lo elige el cliente y el servidor le manda un pedido. Para que no sea un SSRF
