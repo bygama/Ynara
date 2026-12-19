@@ -11,7 +11,7 @@ usuarios; un id ajeno da ``not_found`` y la fila del otro queda intacta.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -662,3 +662,44 @@ async def test_integration_sent_reminder_only_rearms_on_a_new_future_time(
     assert moved["changed"] is True
     assert moved["status"] == "pending"
     assert moved["remind_at"] == "2026-12-11T13:00:00Z"
+
+
+class TestRepeatingReminder:
+    """``reminder.update`` y ``reminder.set`` con repetición (ADR-042 D4b)."""
+
+    async def test_update_sets_and_stops_the_rule(self) -> None:
+        store = FakeReminderStore({_ID: _reminder()})
+        tool = _update_reminder_tool(store)
+        result = await tool.execute({"reminder_id": str(_ID), "recurrence": "FREQ=DAILY"})
+        assert result["changed"] is True
+        assert result["recurrence"] == "RRULE:FREQ=DAILY"
+        store.rows[_ID] = result
+        same = await tool.execute({"reminder_id": str(_ID), "recurrence": "RRULE:FREQ=DAILY"})
+        assert same["changed"] is False
+        stopped = await tool.execute({"reminder_id": str(_ID), "stop_repeating": True})
+        assert stopped["recurrence"] is None
+
+    async def test_a_past_hour_is_fine_only_if_it_repeats(self) -> None:
+        store = FakeReminderStore({_ID: _reminder()})
+        tool = _update_reminder_tool(store)
+        past = (_NOW - timedelta(hours=1)).isoformat()
+        rejected = await tool.execute({"reminder_id": str(_ID), "when": past})
+        assert rejected["error"]["code"] == "invalid_arguments"  # type: ignore[index]
+        accepted = await tool.execute(
+            {"reminder_id": str(_ID), "when": past, "recurrence": "RRULE:FREQ=DAILY"}
+        )
+        assert accepted["changed"] is True
+
+    @pytest.mark.parametrize(
+        "arguments",
+        [
+            {"recurrence": "RRULE:FREQ=HOURLY"},
+            {"recurrence": "RRULE:FREQ=DAILY", "stop_repeating": True},
+            {"stop_repeating": False},
+        ],
+    )
+    async def test_invalid_arguments(self, arguments: dict[str, object]) -> None:
+        tool = _update_reminder_tool(FakeReminderStore({_ID: _reminder()}))
+        result = await tool.execute({"reminder_id": str(_ID), **arguments})
+        assert result["error"]["code"] == "invalid_arguments"  # type: ignore[index]
+        assert "HOURLY" not in str(result)
