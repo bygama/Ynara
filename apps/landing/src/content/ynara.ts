@@ -229,11 +229,12 @@ export const yours = {
     },
   ],
   // La franja de arriba de las frases: cosas que ya se vieron en la mesa y en la memoria,
-  // cortitas para que entren enteras de un lado del hilo.
+  // cortitas para que entren enteras de un lado del hilo. Solo cosas que le contás en una
+  // charla: la agenda, las tareas y los recordatorios no llevan ese cifrado.
   band: {
     told: "Lo que le contás",
     kept: "Cómo queda guardado",
-    said: ["papá calza 42", "llamar a mamá", "ver La sustancia", "el gas vence el 18"],
+    said: ["papá calza 42", "mamá usa talle M", "Caro cumple el 19", "rindo en el aula 4"],
   },
   policy: {
     text: "Si querés el detalle, está todo en la",
@@ -303,7 +304,7 @@ export const asks = {
     },
     {
       question: "¿Y si se acuerda mal de algo?",
-      answer: "Entrás a Memoria y lo corregís o lo borrás. Ahí también ves de qué charla lo sacó.",
+      answer: "Entrás a Memoria y lo corregís o lo borrás. Ahí también ves de dónde lo sacó.",
     },
     {
       question: "¿Le puedo contar si ando mal?",
