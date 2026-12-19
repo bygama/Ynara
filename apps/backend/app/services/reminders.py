@@ -21,6 +21,7 @@ Operaciones:
 - ``update_reminder(id, updates)`` / ``delete_reminder(id)``: edición/borrado por id con
   aislamiento (``None``/``False`` si ajeno/inexistente → 404 sin oráculo). Deshacer un
   ``done`` vencido lo deja en ``sent`` (no se vuelve a despachar).
+- ``postpone(id, remind_at)``: lo pasa a otra hora; de uno que se repite, solo ese día.
 
 Recordatorios que se repiten (ADR-042 D4b): la serie es UNA fila con ``recurrence``, y su
 ``remind_at`` es siempre la próxima fecha. Al despacharla, o al marcarla hecha,
@@ -131,7 +132,11 @@ def occurrence_id(reminder: Reminder, next_at: datetime | None) -> UUID:
     """
     if next_at is None:
         return reminder.id
-    return uuid5(reminder.id, reminder.remind_at.astimezone(UTC).isoformat())
+    return _day_id(reminder.id, reminder.remind_at)
+
+
+def _day_id(series_id: UUID, at: datetime) -> UUID:
+    return uuid5(series_id, at.astimezone(UTC).isoformat())
 
 
 async def close_occurrence(
@@ -339,6 +344,7 @@ class ReminderStore:
         reminder_id: UUID,
         updates: dict[str, object],
         *,
+        occurrence_at: datetime | None = None,
         now: datetime | None = None,
     ) -> dict[str, object] | None:
         """Update PARCIAL de un recordatorio del usuario; ``None`` si ajeno/inexistente.
@@ -357,20 +363,25 @@ class ReminderStore:
         avisaría (ADR-042).
 
         Sobre una serie, ``done`` cierra solo la fecha actual y devuelve la fila de ese día
-        (ver ``_complete_series``); cambiar la hora o la regla vale de ahí en adelante y deja
-        la serie en la primera fecha futura que cae en la regla (``RecurrenceEndedError`` si
-        no hay ninguna). Con ``for_update`` para no cruzarse con el despacho.
+        (ver ``_complete_series``), o la de ``occurrence_at`` si viene; cambiar la hora o la
+        regla vale de ahí en adelante y deja la serie en la primera fecha futura que cae en la
+        regla (``RecurrenceEndedError`` si no hay ninguna). Con ``for_update`` para no
+        cruzarse con el despacho.
         """
         reminder = await self._get_owned(reminder_id, for_update=True)
         if reminder is None:
             return None
+        if occurrence_at is not None and reminder.recurrence is None:
+            reminder = await self._day_of(reminder, occurrence_at) or reminder
         current = now or datetime.now(UTC)
         rule = updates.get("recurrence", reminder.recurrence)
         if isinstance(rule, str):
             if reminder.recurrence is not None and reminder.status is ReminderStatus.PENDING:
                 if updates.get("status") is ReminderStatus.DONE:
                     reminder.text = str(updates.get("text") or reminder.text)
-                    return await self._complete_series(reminder, now=current)
+                    return await self._complete_series(
+                        reminder, occurrence_at=occurrence_at, now=current
+                    )
                 if updates == {"status": ReminderStatus.PENDING}:
                     # Deshacer con el id de la serie (una pantalla vieja): es el «Hecho» de hoy.
                     today = await self._closed_today(reminder, now=current)
@@ -401,17 +412,72 @@ class ReminderStore:
         await self._session.refresh(reminder)
         return self._to_result(reminder)
 
-    async def _complete_series(self, reminder: Reminder, *, now: datetime) -> dict[str, object]:
+    async def postpone(
+        self,
+        reminder_id: UUID,
+        remind_at: datetime,
+        *,
+        occurrence_at: datetime,
+        now: datetime | None = None,
+    ) -> dict[str, object] | None:
+        """Pasa un recordatorio a otra hora; ``None`` si ajeno, inexistente, cancelado o hecho.
+
+        Sobre una serie mueve un solo día, nunca la serie (eso es ``update_reminder``): el de
+        ``occurrence_at``, la hora que mostraba la pantalla. Así una que quedó abierta, o un
+        reintento, no toca la fecha siguiente, que se quedaría sin aviso.
+
+        A una hora que ya pasó queda ``sent``: es deshacer, y no tiene que volver a avisar.
+        Solo ``flush``.
+        """
+        day = await self._get_owned(reminder_id, for_update=True)
+        if day is not None:
+            day = await self._day_of(day, occurrence_at)
+        if day is None or day.status in (ReminderStatus.CANCELLED, ReminderStatus.DONE):
+            return None
+        current = now or datetime.now(UTC)
+        if day.recurrence is not None:
+            day = await close_occurrence(
+                self._session,
+                day,
+                status=ReminderStatus.PENDING,
+                next_at=next_remind_at(day, tz=await self._user_tz(), now=current),
+            )
+        day.remind_at = remind_at
+        day.status = ReminderStatus.PENDING if remind_at > current else ReminderStatus.SENT
+        await self._session.flush()
+        await self._session.refresh(day)
+        return self._to_result(day)
+
+    async def _day_of(self, reminder: Reminder, at: datetime) -> Reminder | None:
+        """La fila de la fecha ``at`` de una serie: ella misma si es la que toca, o la de ese
+        día si ya salió (aunque después se haya pospuesto). ``None`` si no está.
+
+        Una que dejó de repetirse también puede tener días: sin uno en ``at``, es ella."""
+        if reminder.remind_at == at:
+            return reminder
+        day = await self._get_owned(_day_id(reminder.id, at), for_update=True)
+        return day or (reminder if reminder.recurrence is None else None)
+
+    async def _complete_series(
+        self, reminder: Reminder, *, occurrence_at: datetime | None, now: datetime
+    ) -> dict[str, object] | None:
         """«Hecho» sobre una serie: cierra un día y devuelve su fila.
 
-        Si la serie ya cerró hoy y corrió a otro día, una pantalla sin refrescar, o un doble
-        toque, sigue mandando el id de la serie: el «Hecho» es de hoy, no del próximo.
+        Con ``occurrence_at``, ese día (``None`` si no está). Sin él, el que toca: si la serie
+        ya cerró hoy y corrió a otro día, una pantalla sin refrescar, o un doble toque, sigue
+        mandando el id de la serie: el «Hecho» es de hoy, no del próximo.
         """
-        last = await self._closed_today(reminder, now=now)
-        if last is not None:
-            last.status = ReminderStatus.DONE
+        if occurrence_at is None:
+            day = await self._closed_today(reminder, now=now) or reminder
+        else:
+            found = await self._day_of(reminder, occurrence_at)
+            if found is None:
+                return None
+            day = found
+        if day is not reminder:
+            day.status = ReminderStatus.DONE
             await self._session.flush()
-            return self._to_result(last)
+            return self._to_result(day)
         closed = await close_occurrence(
             self._session,
             reminder,
@@ -431,6 +497,9 @@ class ReminderStore:
             .where(Reminder.series_id == reminder.id, Reminder.status != ReminderStatus.CANCELLED)
             .order_by(Reminder.remind_at.desc())
             .limit(1)
+            # Si el despacho la tiene tomada, se espera: sin el lock, su ``sent`` pisaría esto.
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         last = (await self._session.execute(stmt)).scalars().first()
         if last is None or local_wall(last.remind_at, tz).date() != today:

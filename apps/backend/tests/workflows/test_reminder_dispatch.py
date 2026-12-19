@@ -29,6 +29,7 @@ from app.models.device_token import DeviceToken
 from app.models.reminder import Reminder
 from app.models.user import User
 from app.services.notifications import DeliveryReport
+from app.services.reminders import ReminderStore
 from app.workflows import reminder_dispatch
 from app.workflows.reminder_dispatch import (
     MAX_AGE,
@@ -558,3 +559,27 @@ async def test_a_stored_rule_that_cannot_be_read_ends_the_series(db_session: Asy
     await db_session.refresh(series)
     assert (series.status, series.recurrence) == (ReminderStatus.SENT, None)
     assert len(notifier.messages) == 1
+
+
+@pytest.mark.integration
+async def test_a_postponed_day_rings_at_its_new_hour_only(db_session: AsyncSession) -> None:
+    """Pospuesto antes de sonar: ni a su hora ni dos veces, y la serie sigue igual."""
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    nine = datetime(2030, 3, 1, 12, 0, tzinfo=UTC)
+    series = await _seed_daily(db_session, user.id, nine)
+    moved = await ReminderStore(db_session, user.id).postpone(
+        series.id,
+        nine + timedelta(hours=1),
+        occurrence_at=nine,
+        now=nine - timedelta(minutes=5),
+    )
+    assert moved is not None
+    notifier = FakeNotifier()
+
+    async def run(at: datetime) -> int:
+        return await _async_dispatch_due_reminders(session=db_session, now=at, notifier=notifier)
+
+    assert [await run(nine), await run(nine + timedelta(hours=1))] == [0, 1]
+    await db_session.refresh(series)
+    assert (series.remind_at, series.status) == (nine + timedelta(days=1), ReminderStatus.PENDING)

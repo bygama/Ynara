@@ -15,7 +15,12 @@ from app.models.reminder import Reminder
 from app.models.user import User
 from app.schemas.reminder import ReminderCreate
 from app.services.push_actions import apply_push_action
-from app.services.reminders import RecurrenceEndedError, ReminderStore, move_series_to_zone
+from app.services.reminders import (
+    RecurrenceEndedError,
+    ReminderStore,
+    close_occurrence,
+    move_series_to_zone,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -199,6 +204,119 @@ async def test_snooze_moves_only_that_day(db_session: AsyncSession) -> None:
     assert snoozed is not None
     assert (snoozed["status"], _when(snoozed)) == ("pending", _NINE + timedelta(minutes=10))
     assert _when(await store.get_reminder(series_id)) == _NINE + _DAY
+
+
+async def test_postpone_moves_one_day_and_undo_puts_it_back(db_session: AsyncSession) -> None:
+    """Antes de que suene: el día sale de la serie, que sigue a las 9. Deshacer no lo pierde."""
+    store = await _store(db_session)
+    series_id = _id(await _series(store))
+    later = await store.postpone(
+        series_id, _NINE + timedelta(hours=1), occurrence_at=_NINE, now=_NOW
+    )
+    assert later is not None
+    assert (later["status"], later["series_id"]) == ("pending", str(series_id))
+    assert _when(later) == _NINE + timedelta(hours=1)
+    assert _when(await store.get_reminder(series_id)) == _NINE + _DAY
+    back = await store.postpone(_id(later), _NINE, occurrence_at=_when(later), now=_NOW)
+    assert back is not None
+    assert (back["id"], back["status"], _when(back)) == (later["id"], "pending", _NINE)
+
+
+@pytest.mark.parametrize("to", [_NINE + timedelta(hours=1), _NINE + _DAY])
+async def test_an_old_screen_acts_on_the_day_it_shows(
+    db_session: AsyncSession, to: datetime
+) -> None:
+    """Pospuesto en otro lado (aun a otro día), el id de la serie sigue siendo el de ese día."""
+    store = await _store(db_session)
+    series_id = _id(await _series(store, rule="RRULE:FREQ=WEEKLY"))
+    moved_id = _id(await store.postpone(series_id, to, occurrence_at=_NINE, now=_NOW))
+    again = await store.postpone(
+        series_id, to + timedelta(minutes=10), occurrence_at=_NINE, now=_NOW
+    )
+    assert (_id(again), _when(again)) == (moved_id, to + timedelta(minutes=10))
+    closed = await store.update_reminder(
+        series_id, {"status": ReminderStatus.DONE}, occurrence_at=_NINE, now=_NOW
+    )
+    assert closed is not None
+    assert (_id(closed), closed["status"]) == (moved_id, "done")
+    # Ya está hecho: posponerlo lo haría sonar de nuevo.
+    assert await store.postpone(series_id, to, occurrence_at=_NINE, now=_NOW) is None
+    assert [_when(r) for r in await store.list_all()][-1] == _NINE + 7 * _DAY
+
+
+async def test_after_midnight_the_day_shown_is_yesterday(db_session: AsyncSession) -> None:
+    store = await _store(db_session)
+    late = _NOW.replace(hour=23, minute=55)
+    series_id = _id(await _series(store, at=late))
+    series = await db_session.get(Reminder, series_id)
+    assert series is not None
+    sent = await close_occurrence(
+        db_session, series, status=ReminderStatus.SENT, next_at=late + _DAY
+    )
+    now = late + timedelta(minutes=6)
+    to = now + timedelta(minutes=10)
+    moved = await store.postpone(series_id, to, occurrence_at=late, now=now)
+    assert (_id(moved), _when(moved)) == (sent.id, to)
+    assert _when(await store.get_reminder(series_id)) == late + _DAY
+
+
+async def test_a_stopped_series_still_finds_its_days(db_session: AsyncSession) -> None:
+    """Dejó de repetirse y quedó la de mañana: una pantalla vieja sigue tocando la de hoy."""
+    store = await _store(db_session)
+    series_id = _id(await _series(store))
+    series = await db_session.get(Reminder, series_id)
+    assert series is not None
+    today = await close_occurrence(
+        db_session, series, status=ReminderStatus.SENT, next_at=_NINE + _DAY
+    )
+    await store.update_reminder(series_id, {"recurrence": None}, now=_NINE)
+    to = _NINE + timedelta(minutes=10)
+    moved = await store.postpone(series_id, to, occurrence_at=_NINE, now=_NINE)
+    done = {"status": ReminderStatus.DONE}
+    closed = await store.update_reminder(series_id, done, occurrence_at=_NINE, now=_NINE)
+    assert (_id(moved), _id(closed)) == (today.id, today.id)
+    last = await store.get_reminder(series_id)
+    assert last is not None
+    assert (last["status"], _when(last)) == ("pending", _NINE + _DAY)
+
+
+async def test_a_day_the_series_does_not_have_changes_nothing(db_session: AsyncSession) -> None:
+    store = await _store(db_session)
+    series_id = _id(await _series(store))
+    gone = _NINE - 3 * _DAY
+    assert await store.postpone(series_id, _NINE + _DAY, occurrence_at=gone, now=_NOW) is None
+    done = {"status": ReminderStatus.DONE}
+    assert await store.update_reminder(series_id, done, occurrence_at=gone, now=_NOW) is None
+    assert [_when(r) for r in await store.list_all()] == [_NINE]
+
+
+async def test_postpone_the_last_date_ends_the_series(db_session: AsyncSession) -> None:
+    store = await _store(db_session)
+    series_id = _id(await _series(store, rule="RRULE:FREQ=DAILY;UNTIL=20300301"))
+    moved = await store.postpone(series_id, _NINE + _DAY, occurrence_at=_NINE, now=_NOW)
+    assert moved is not None
+    assert (_id(moved), moved["recurrence"]) == (series_id, None)
+    assert (moved["status"], _when(moved)) == ("pending", _NINE + _DAY)
+
+
+async def test_postpone_to_a_past_hour_does_not_notify_again(db_session: AsyncSession) -> None:
+    store = await _store(db_session)
+    once = _id(await store.add_reminder(ReminderCreate(text="Pastilla", remind_at=_NINE)))
+    now = _NINE + timedelta(minutes=2)
+    moved = await store.postpone(once, now + timedelta(minutes=10), occurrence_at=_NINE, now=now)
+    assert moved is not None and moved["status"] == "pending"
+    back = await store.postpone(once, _NINE, occurrence_at=_NINE, now=now)
+    assert back is not None
+    assert (back["status"], _when(back)) == ("sent", _NINE)
+
+
+async def test_postpone_a_cancelled_or_foreign_one_finds_nothing(db_session: AsyncSession) -> None:
+    store = await _store(db_session)
+    series_id = _id(await _series(store))
+    other = await _store(db_session)
+    assert await other.postpone(series_id, _NINE, occurrence_at=_NINE, now=_NOW) is None
+    await store.update_reminder(series_id, {"status": ReminderStatus.CANCELLED}, now=_NOW)
+    assert await store.postpone(series_id, _NINE, occurrence_at=_NINE, now=_NOW) is None
 
 
 async def test_undo_with_the_series_id_reopens_today(db_session: AsyncSession) -> None:
