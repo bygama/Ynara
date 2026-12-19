@@ -602,7 +602,7 @@ export const d18 = {
   eyebrow: "Acceso anticipado · 2026",
   synthesis: "No tenés que acordarte de todo. Para eso está Ynara.",
   signoff: site.signoff, // "Pensar mejor, recordar siempre."
-  cta: { label: "Quiero sumarme", href: "/#descargar" },
+  cta: { label: "Quiero sumarme", href: site.app },
 } as const;
 
 // L19 · Gracias — cierre humano. Mundo oscuro. Logo grande + nombres del equipo.

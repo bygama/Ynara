@@ -7,6 +7,8 @@
 export const site = {
   name: "Ynara",
   domain: "ynara.mateogs.tech",
+  /** La app (apps/web): a donde llevan los botones de acceso. */
+  app: "https://yanarapp.mateogs.tech",
   tagline: "Tu asistente personal con memoria.",
   signoff: "Pensar mejor, recordar siempre.",
   description:
@@ -21,7 +23,7 @@ export const nav = {
     { label: "Privacidad", href: "#privacidad" },
     { label: "Precio", href: "#precio" },
   ],
-  cta: { label: "Quiero sumarme", href: "#descargar" },
+  cta: { label: "Quiero sumarme", href: site.app },
 } as const;
 
 export const hero = {
@@ -30,8 +32,8 @@ export const hero = {
   // El valor en una línea: QUÉ es y QUÉ hace. El acento va en la palabra clave.
   value: "Una sola app para *organizar* tu vida, *recordar* todo y *acompañarte* cada día.",
   sub: "Hoy saltás entre agenda, notas, recordatorios y una IA suelta. Ynara junta todo eso en una — y aprende cómo sos.",
-  badge: "Acceso anticipado · iOS y Android · 2026",
-  ctaPrimary: { label: "Quiero sumarme", href: "#descargar" },
+  badge: "Acceso anticipado · En el navegador · 2026",
+  ctaPrimary: { label: "Quiero sumarme", href: site.app },
   ctaSecondary: { label: "Ver cómo funciona", href: "#producto" },
 } as const;
 
@@ -181,11 +183,11 @@ export const cta = {
   eyebrow: "Acceso anticipado · 2026",
   title: "Pensar mejor, recordar siempre.",
   statement:
-    "MVP en el segundo semestre de 2026, para iOS y Android. Los primeros de la lista entran al acceso anticipado y la estrenan antes que nadie. Sin spam: un solo mail, cuando esté lista.",
-  lead: "Tu asistente personal con memoria. MVP en el segundo semestre de 2026, para iOS y Android.",
+    "Ya podés usarla desde el navegador, en la compu o en el celular. Las apps para iOS y Android llegan más adelante.",
+  lead: "Tu asistente personal con memoria. Ya podés usarla desde el navegador.",
   primary: {
     label: "Quiero sumarme",
-    href: "mailto:hola@ynara.app?subject=Quiero%20sumarme%20a%20Ynara",
+    href: site.app,
   },
   stores: ["App Store — Próximamente", "Google Play — Próximamente"],
 } as const;
@@ -205,8 +207,9 @@ export const footer = {
     {
       title: "Sumate",
       links: [
-        { label: "Acceso", href: "#descargar" },
-        { label: "Contacto", href: "mailto:hola@ynara.app" },
+        { label: "Acceso", href: site.app },
+        // Ahí está también el contacto: todavía no hay una casilla propia de Ynara.
+        { label: "Política de privacidad", href: `${site.app}/privacidad` },
       ],
     },
   ],
