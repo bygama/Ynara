@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AccountExportSchema,
   ReminderPatchSchema,
+  ReminderPostponeSchema,
   RemindersResponseSchema,
 } from "./account-export";
 
@@ -131,6 +132,15 @@ describe("recordatorios cerrados (done)", () => {
     expect(ReminderPatchSchema.parse({ status: "pending" })).toEqual({ status: "pending" });
     expect(() => ReminderPatchSchema.parse({ status: "sent" })).toThrow();
     expect(() => ReminderPatchSchema.parse({ status: "done", user_id: "x" })).toThrow();
+  });
+
+  it("ReminderPostponeSchema: la hora nueva y la que se ve, con huso", () => {
+    const body = { remind_at: ISO, occurrence_at: ISO };
+    expect(ReminderPostponeSchema.parse(body)).toEqual(body);
+    expect(() => ReminderPostponeSchema.parse({ remind_at: ISO })).toThrow();
+    const naive = { ...body, remind_at: "2026-12-14T11:00:00" };
+    expect(() => ReminderPostponeSchema.parse(naive)).toThrow();
+    expect(() => ReminderPostponeSchema.parse({ ...body, status: "done" })).toThrow();
   });
 
   it("RemindersResponseSchema: la página y el total entero, como el Pydantic", () => {
