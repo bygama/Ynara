@@ -20,7 +20,7 @@ from app.api.v1._http import too_many_requests
 from app.core.config import get_settings
 from app.core.deps import CurrentUser, DbSession, TokenStoreDep
 from app.core.ratelimit import check_tasks_rate_limit
-from app.llm.prompts.datetime_context import APP_TIMEZONE
+from app.core.timezones import tz_or_app
 from app.models.user import User
 from app.schemas.today import RecapOut, SuggestionsResponse
 from app.services.today import build_recap, build_suggestions
@@ -32,11 +32,11 @@ async def _resolve_user_tz(session: DbSession, user_id: CurrentUser) -> str:
     """Huso del usuario (``users.time_zone``) para computar su "hoy"; default app si falta.
 
     El recap/sugerencias derivan el "hoy" en el huso del usuario (no UTC): un usuario en
-    Buenos Aires ve el recap de SU día. Si la fila no se resuelve (caso raro), cae a
-    ``APP_TIMEZONE`` (back-compat).
+    Buenos Aires ve el recap de SU día. Si la fila no se resuelve o el huso no se reconoce, cae a
+    ``APP_TIMEZONE``.
     """
     user = await session.get(User, user_id)
-    return user.time_zone if user is not None else APP_TIMEZONE
+    return tz_or_app(user.time_zone if user is not None else None)
 
 
 @router.get("/suggestions", response_model=SuggestionsResponse, status_code=200)

@@ -15,13 +15,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.constants import APP_TIMEZONE
+from app.core.timezones import tz_or_app
 from app.core.token_store import RedisTokenStore, TokenStore
 from app.services.devices import DeviceTokenStore, delete_endpoints
 from app.services.notifications import (
@@ -62,10 +62,7 @@ async def worker_token_store(settings: Settings) -> AsyncIterator[TokenStore]:
 
 def user_zone(name: str | None) -> ZoneInfo:
     """``ZoneInfo`` del huso guardado; el de la app si falta o no existe."""
-    try:
-        return ZoneInfo(name or APP_TIMEZONE)
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo(APP_TIMEZONE)
+    return ZoneInfo(tz_or_app(name))
 
 
 @asynccontextmanager

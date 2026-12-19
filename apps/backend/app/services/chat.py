@@ -68,6 +68,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt_for_user
+from app.core.timezones import tz_or_app
 from app.enums import Mode, TurnRole
 from app.llm.actions_line import strip_actions_lines
 from app.llm.clients.base import LLMClient
@@ -77,7 +78,6 @@ from app.llm.config import load_llm_config
 from app.llm.context import history_window_start
 from app.llm.crisis import CRISIS_RESPONSE, detect_crisis, is_crisis_reply
 from app.llm.mode_classifier import ModeChoice, classify_mode
-from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -483,7 +483,7 @@ class ChatService:
 
         # Huso del usuario para el preámbulo de fecha/hora (resuelve "mañana"/"el lunes"
         # contra SU huso, no el de la app). Se lee de ``users.time_zone``; si la fila no
-        # se resuelve (caso raro), cae a ``APP_TIMEZONE`` (back-compat).
+        # se resuelve o el huso no se reconoce, cae a ``APP_TIMEZONE``.
         tz = await self._resolve_user_tz()
 
         # Uso de tokens del turno (tope diario): cada llamada al modelo dentro de route()
@@ -639,11 +639,11 @@ class ChatService:
         """Resuelve el huso horario del usuario (``users.time_zone``) para el preámbulo.
 
         Lee la fila del usuario por id; si no se resuelve (caso raro: usuario borrado
-        entre la auth y el turno) cae a ``APP_TIMEZONE`` (back-compat con el comportamiento
-        previo a ``users.time_zone``). Un SELECT puntual por PK, barato.
+        entre la auth y el turno) o el huso guardado no se reconoce, cae a ``APP_TIMEZONE``
+        (``tz_or_app``). Un SELECT puntual por PK, barato.
         """
         user = await self._session.get(User, self._user_id)
-        return user.time_zone if user is not None else APP_TIMEZONE
+        return tz_or_app(user.time_zone if user is not None else None)
 
     async def _record_usage(self, usage: UsageTally, *, day: date) -> None:
         """Suma el uso del turno en un savepoint propio; si falla, el turno sigue.

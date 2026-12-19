@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-__all__ = ["validate_iana_tz"]
+from app.core.constants import APP_TIMEZONE
+
+__all__ = ["tz_or_app", "validate_iana_tz"]
 
 
 def validate_iana_tz(value: str) -> str:
@@ -43,3 +45,16 @@ def validate_iana_tz(value: str) -> str:
         # valor inválido a los logs (regla #4).
         raise ValueError("time_zone debe ser un identificador IANA válido.") from None
     return value
+
+
+def tz_or_app(name: str | None) -> str:
+    """El huso guardado de una persona, o ``APP_TIMEZONE`` si falta o no se reconoce.
+
+    Para leer ``users.time_zone``: se validó al guardarse, pero los datos de husos del
+    servidor pueden cambiar después (un nombre viejo que una imagen nueva ya no trae) y
+    ``ZoneInfo`` rompería el turno de chat, Hoy o el aviso.
+    """
+    try:
+        return validate_iana_tz(name or APP_TIMEZONE)
+    except ValueError:
+        return APP_TIMEZONE
