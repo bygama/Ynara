@@ -36,7 +36,9 @@ def validate_iana_tz(value: str) -> str:
     """
     try:
         ZoneInfo(value)
-    except (ZoneInfoNotFoundError, ValueError, KeyError):
+    except (ZoneInfoNotFoundError, ValueError, KeyError, OSError):
+        # ``OSError``: con el paquete ``tzdata``, una carpeta (``"America"``) o un nombre
+        # larguísimo fallan al abrir el archivo, no como huso desconocido.
         # ``from None``: corta el encadenamiento para que el traceback NO arrastre el
         # valor inválido a los logs (regla #4).
         raise ValueError("time_zone debe ser un identificador IANA válido.") from None
