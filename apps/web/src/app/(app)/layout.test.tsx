@@ -15,6 +15,9 @@ vi.mock("@/components/frame/FrameShell", () => ({
     <div data-testid="frame-shell">{children}</div>
   ),
 }));
+// Pide el perfil: se prueba aparte (`useSyncTimeZone.test.tsx`).
+const syncTimeZone = vi.hoisted(() => vi.fn());
+vi.mock("@/features/profile/useSyncTimeZone", () => ({ useSyncTimeZone: syncTimeZone }));
 const flags = vi.hoisted(() => ({
   avisos: false,
   checkin: false,
@@ -61,5 +64,15 @@ describe("layout de (app) y el interruptor del diseño nuevo", () => {
     render(<AppLayout>contenido</AppLayout>);
     expect(screen.getByTestId("frame-shell")).toHaveTextContent("contenido");
     expect(screen.queryByTestId("app-shell")).not.toBeInTheDocument();
+  });
+
+  it("alinea el huso solo con la sesión validada", () => {
+    flags.newDesign = true;
+    const { unmount } = render(<AppLayout>contenido</AppLayout>);
+    expect(syncTimeZone).toHaveBeenLastCalledWith(true);
+    unmount();
+    useUserStore.setState({ token: null });
+    render(<AppLayout>contenido</AppLayout>);
+    expect(syncTimeZone).toHaveBeenLastCalledWith(false);
   });
 });
