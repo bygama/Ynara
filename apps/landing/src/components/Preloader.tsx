@@ -8,9 +8,11 @@ import { useIsDeckRoute } from "@/lib/useDeckRoute";
 const N = 8;
 const R = 118;
 const C = 150;
+// Redondeados: Safari y el servidor no coinciden en el último decimal, y React se queja.
+const near = (n: number) => Math.round(n * 100) / 100;
 const POINTS = Array.from({ length: N }, (_, i) => {
   const a = (i / N) * Math.PI * 2 - Math.PI / 2;
-  return { x: C + Math.cos(a) * R, y: C + Math.sin(a) * R };
+  return { x: near(C + Math.cos(a) * R), y: near(C + Math.sin(a) * R) };
 });
 
 function signalDone(played = false) {
