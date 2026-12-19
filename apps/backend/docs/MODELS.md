@@ -362,8 +362,8 @@ migración `20260622_1200_calendar_events_table`.
 `recurrence` no vacía DEBE traer `time_zone` (si no el recurrente se corre en los
 cambios de DST). Se enforcea en los schemas Pydantic (`EventCreate` /
 `CalendarEventOut`) y en el router sobre el estado mergeado de un `PATCH`, **no** a
-nivel DB. No se expande recurrencia server-side (fase posterior): se guarda como
-array de texto y se devuelve tal cual.
+nivel DB. Se guarda como array de texto y se devuelve tal cual: la
+API no la expande (lo hace el cliente), y los avisos sí (`app/core/recurrence.py`, ADR-042).
 
 | Columna | Tipo | Notas |
 |---|---|---|
