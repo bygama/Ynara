@@ -3,6 +3,7 @@
 import { DeckEyebrow } from "@/components/deck/DeckEyebrow";
 import { Slide } from "@/components/deck/Slide";
 import { d07 } from "@/content/deck";
+import { site } from "@/content/ynara";
 import "./Slide07.css";
 
 /**
@@ -50,7 +51,7 @@ export function Slide07({ index }: { index: number }) {
             <span className="s07__dot" />
             <span className="s07__dot" />
             <span className="s07__dot" />
-            <span className="s07__addr">ynara.app</span>
+            <span className="s07__addr">{site.domain}</span>
           </div>
           <div className="s07__screen">
             <img
