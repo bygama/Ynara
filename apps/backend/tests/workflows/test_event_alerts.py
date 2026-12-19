@@ -324,3 +324,76 @@ async def test_without_redis_nothing_is_sent(db_session: AsyncSession) -> None:
     )
     assert sent == 0
     assert notifier.calls == []
+
+
+@pytest.mark.integration
+async def test_one_account_cannot_take_the_whole_run(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.workflows.event_alerts.MAX_SERIES_PER_USER", 1)
+    for _ in range(2):
+        user = await seed_user(db_session)
+        await seed_web_subscription(db_session, user.id)
+        for _ in range(3):
+            event = await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+            event.recurrence = ["RRULE:FREQ=DAILY"]
+    await db_session.flush()
+    notifier = FakeNotifier()
+    await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert len(notifier.messages) == 2
+
+
+@pytest.mark.integration
+async def test_every_repetition_alerts_once(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session, time_zone="America/Argentina/Buenos_Aires")
+    await seed_web_subscription(db_session, user.id)
+    event = await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+    event.recurrence = ["RRULE:FREQ=WEEKLY"]
+    event.time_zone = "America/Argentina/Buenos_Aires"
+    # Cancelado y de otro día de la semana: no avisan.
+    other = await _seed_event(
+        db_session, user.id, title="Otro día", start_at=_NOW - timedelta(days=1, minutes=-10)
+    )
+    other.recurrence = ["RRULE:FREQ=WEEKLY"]
+    off = await _seed_event(
+        db_session, user.id, start_at=_NOW - timedelta(days=7), status=EventStatus.CANCELLED
+    )
+    off.recurrence = ["RRULE:FREQ=DAILY"]
+    await db_session.flush()
+
+    store = InMemoryTokenStore()
+    notifier = FakeNotifier()
+    for at in (
+        _NOW,
+        _NOW + timedelta(minutes=1),
+        _NOW + timedelta(days=7),
+        _NOW + timedelta(days=7, minutes=1),
+    ):
+        await _async_dispatch_event_alerts(
+            session=db_session, now=at, notifier=notifier, store=store
+        )
+
+    assert [(m.title, m.body) for m in notifier.messages] == [
+        ("Dentista", "En 10 minutos · 15:30"),
+        ("Dentista", "En 10 minutos · 15:30"),
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "rule", ["RRULE:FREQ=MINUTELY", "RRULE:FREQ=DAILY;INTERVAL=0", "RRULE:FREQ=MONTHLY;INTERVAL=0"]
+)
+async def test_an_odd_rule_does_not_stop_the_rest(db_session: AsyncSession, rule: str) -> None:
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    odd = await _seed_event(db_session, user.id, title="Rara", start_at=_NOW - timedelta(days=1))
+    odd.recurrence = [rule]
+    await _seed_event(db_session, user.id, start_at=_NOW + timedelta(minutes=10))
+
+    notifier = FakeNotifier()
+    await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert [m.title for m in notifier.messages] == ["Dentista"]
