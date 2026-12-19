@@ -71,6 +71,7 @@ from app.services.account_export import AccountExportService, AccountNotFoundErr
 from app.services.billing import BillingUnavailableError, cancel_for_account_deletion
 from app.services.google_calendar import GoogleCalendarService
 from app.services.preferences import merge_preferences
+from app.services.reminders import move_series_to_zone
 
 logger = logging.getLogger(__name__)
 
@@ -189,16 +190,19 @@ async def update_me(
 
     Regla #4: ``UserOut`` nunca expone ``password_hash`` (no es campo del schema).
     """
-    if payload.preferences is None:
+    if payload.preferences is None and payload.time_zone is None:
         user = await session.get(User, user_id)
     else:
         # El merge lee y reescribe la columna: dos PATCH simultáneos (un toggle de tema y
         # uno de voz) se pisarían. FOR UPDATE los ordena, y populate_existing hace que el
-        # segundo mergee sobre lo que dejó el primero y no sobre el identity map.
+        # segundo mergee sobre lo que dejó el primero y no sobre el identity map. Con el huso,
+        # igual: los recordatorios que se repiten se corren desde el huso anterior. Con
+        # ``key_share`` no frena los INSERT con FK a ``users``: el despacho toma un
+        # recordatorio y después inserta la fila del día, y se interbloquearían.
         user = await session.scalar(
             select(User)
             .where(User.id == user_id)
-            .with_for_update()
+            .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
     if user is None:
@@ -207,6 +211,11 @@ async def update_me(
     # ``preferences`` no se asigna tal cual: se MERGEA sobre la columna (solo cambia lo que
     # viene, ``a11y`` campo por campo, y no pisa ``interested_modes``).
     updates = payload.model_dump(exclude_none=True, exclude={"preferences"})
+    zone = updates.get("time_zone")
+    if zone is not None and zone != user.time_zone:
+        await move_series_to_zone(
+            session, user_id, old=user.time_zone, new=zone, now=datetime.now(UTC)
+        )
     for field, value in updates.items():
         setattr(user, field, value)
     if payload.preferences is not None:

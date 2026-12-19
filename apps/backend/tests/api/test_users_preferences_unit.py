@@ -55,7 +55,7 @@ async def test_preferences_patch_locks_the_row_and_merges_on_it() -> None:
     session.get.assert_not_awaited()
     [stmt] = session.scalar.await_args.args
     sql = str(stmt.compile(dialect=postgresql.dialect()))
-    assert "FOR UPDATE" in sql
+    assert "FOR NO KEY UPDATE" in sql
     assert stmt.get_execution_options().get("populate_existing") is True
     assert out.preferences == {"interested_modes": ["vida"], "theme": "light", "voice_speed": 1.1}
     session.commit.assert_awaited_once()

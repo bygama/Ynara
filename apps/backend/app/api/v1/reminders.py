@@ -20,7 +20,9 @@ Decisiones de diseño (mismas que ``events.py`` / ``tasks.py``, NO re-litigar):
 (3) ``status`` arranca ``pending`` en el create (no se acepta del body). El ``PATCH`` sí
     acepta ``status``: cancelar, cerrar (``done``, tocar el recordatorio en Hoy) y
     re-activar o deshacer (``pending``). ``sent`` es solo del scheduler (422). Deshacer un
-    ``done`` cuya hora ya pasó lo deja en ``sent``: no se vuelve a despachar.
+    ``done`` cuya hora ya pasó lo deja en ``sent``: no se vuelve a despachar. Sobre uno que
+    se repite, ``done`` cierra solo ese día: responde la fila de ese día (otro ``id``), que
+    es la que se deshace, y la serie queda en la próxima fecha.
 
 (4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 4 rutas comparten UN
     bucket por ``user_id`` (mismo patrón que ``/v1/events``). 429 con ``Retry-After`` +
@@ -46,7 +48,7 @@ from app.core.ratelimit import check_reminders_rate_limit
 from app.models.reminder import Reminder
 from app.schemas.reminder import ReminderCreate, ReminderOut, ReminderPatch
 from app.schemas.reminder_api import RemindersResponse
-from app.services.reminders import ReminderStore
+from app.services.reminders import RecurrenceEndedError, ReminderStore
 
 router = APIRouter()
 
@@ -58,6 +60,13 @@ _LIMIT_MAX = 200
 # Detail ÚNICO del 404 de ``PATCH``/``DELETE``: ajeno e inexistente comparten exactamente
 # este mensaje (sin oráculo de existencia ajena).
 _NOT_FOUND_DETAIL = "recordatorio no encontrado"
+_RECURRENCE_ENDED_DETAIL = "recurrence no tiene ninguna fecha desde remind_at."
+
+
+def _recurrence_ended() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_RECURRENCE_ENDED_DETAIL
+    )
 
 
 @router.get("/reminders", response_model=RemindersResponse, status_code=200)
@@ -118,7 +127,10 @@ async def create_reminder(
     if not await check_reminders_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().reminders_window_seconds)
 
-    created = await ReminderStore(session, user_id).add_reminder(payload)
+    try:
+        created = await ReminderStore(session, user_id).add_reminder(payload)
+    except RecurrenceEndedError:
+        raise _recurrence_ended() from None
     await session.commit()
 
     return ReminderOut.model_validate(created, strict=False)
@@ -147,9 +159,12 @@ async def patch_reminder(
     if not await check_reminders_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().reminders_window_seconds)
 
-    updated = await ReminderStore(session, user_id).update_reminder(
-        reminder_id, payload.model_dump(exclude_unset=True)
-    )
+    try:
+        updated = await ReminderStore(session, user_id).update_reminder(
+            reminder_id, payload.model_dump(exclude_unset=True)
+        )
+    except RecurrenceEndedError:
+        raise _recurrence_ended() from None
     if updated is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
