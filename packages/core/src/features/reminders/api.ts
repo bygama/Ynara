@@ -6,6 +6,7 @@ import {
   ReminderOutSchema,
   type ReminderPatch,
   ReminderPatchSchema,
+  ReminderPostponeSchema,
   type RemindersResponse,
   RemindersResponseSchema,
 } from "@ynara/shared-schemas";
@@ -86,6 +87,53 @@ export function usePatchReminder() {
     mutationFn: ({ id, patch }: { id: string; patch: ReminderPatch }) => patchReminder(id, patch),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: qk.reminders.all() });
+    },
+  });
+}
+
+type PostponeVars = { id: string; remindAt: string; occurrenceAt: string };
+
+/**
+ * Pasa un recordatorio a otra hora (`POST /v1/reminders/{id}/postpone`). De uno que se
+ * repite mueve solo el día `occurrenceAt` (la hora que se ve en pantalla) y devuelve su fila, con otro `id`: es el que hay que usar para
+ * deshacer (volver a la hora de antes; si ya pasó, no avisa de nuevo). Nunca con
+ * `patchReminder`: ahí `remind_at` cambia la hora de todos los días.
+ */
+export async function postponeReminder({
+  id,
+  remindAt,
+  occurrenceAt,
+}: PostponeVars): Promise<ReminderOut> {
+  const body = ReminderPostponeSchema.parse({ remind_at: remindAt, occurrence_at: occurrenceAt });
+  const raw = await api.post<unknown>(`/v1/reminders/${encodeURIComponent(id)}/postpone`, body);
+  return ReminderOutSchema.parse(raw);
+}
+
+export function usePostponeReminder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: postponeReminder,
+    // Espera la lista nueva: el aviso sale con la fila ya en su lugar.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: qk.reminders.all() }),
+  });
+}
+
+/** Borra un recordatorio (`DELETE /v1/reminders/{id}`); con el id de una serie, todos sus días. */
+export async function deleteReminder(id: string): Promise<void> {
+  await api.delete(`/v1/reminders/${encodeURIComponent(id)}`);
+}
+
+export function useDeleteReminder() {
+  const queryClient = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: deleteReminder,
+    onSuccess: (_void, id) => {
+      queryClient.setQueryData<ReminderOut[]>(qk.reminders.all(), (list) =>
+        list?.filter((r) => r.id !== id && r.series_id !== id),
+      );
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.reminders.all() });
     },
   });
 }
