@@ -2,11 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
 const patch = vi.fn();
-vi.mock("../../api", () => ({ api: { get, patch } }));
+const post = vi.fn();
+const del = vi.fn();
+vi.mock("../../api", () => ({ api: { get, patch, post, delete: del } }));
 
-const { REMINDERS_PAGE_LIMIT, fetchReminders, patchReminder, remindersPath } = await import(
-  "./api"
-);
+const {
+  REMINDERS_PAGE_LIMIT,
+  deleteReminder,
+  fetchReminders,
+  patchReminder,
+  postponeReminder,
+  remindersPath,
+} = await import("./api");
 
 const ID = "00000000-0000-4000-8000-0000000000b1";
 const OUT = {
@@ -19,6 +26,8 @@ const OUT = {
 beforeEach(() => {
   get.mockReset();
   patch.mockReset();
+  post.mockReset();
+  del.mockReset();
 });
 
 /** `n` recordatorios sintéticos, con ids válidos. */
@@ -91,5 +100,27 @@ describe("patchReminder", () => {
       >[1]),
     ).rejects.toThrow();
     expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe("posponer y borrar", () => {
+  it("posponer va a su ruta, no al PATCH que cambia toda la serie", async () => {
+    post.mockResolvedValue({ ...OUT, status: "pending" });
+    const at = "2026-12-14T11:00:00-03:00";
+    const was = OUT.remind_at;
+    await postponeReminder({ id: ID, remindAt: at, occurrenceAt: was });
+    expect(post).toHaveBeenCalledWith(`/v1/reminders/${ID}/postpone`, {
+      remind_at: at,
+      occurrence_at: was,
+    });
+    const naive = { id: ID, remindAt: "2026-12-14T11:00:00", occurrenceAt: was };
+    await expect(postponeReminder(naive)).rejects.toThrow();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("borrar: DELETE /v1/reminders/{id}", async () => {
+    del.mockResolvedValue(undefined);
+    await deleteReminder(ID);
+    expect(del).toHaveBeenCalledWith(`/v1/reminders/${ID}`);
   });
 });
