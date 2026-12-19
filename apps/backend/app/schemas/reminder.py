@@ -12,9 +12,10 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
+from app.core.recurrence import RECURRENCE_MAX_LENGTH, clean_rrule
 from app.enums import ReminderStatus
 from app.schemas.base import YnaraBaseModel
 
@@ -23,6 +24,23 @@ from app.schemas.base import YnaraBaseModel
 # user-fed (la tool del agente capa aparte en 200; ver ``_AgentSetReminderArgs``). La
 # columna ``reminders.text`` es ``String(1000)``: el schema y la DB comparten la cota.
 _Text = Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+def _check_recurrence(value: str) -> str:
+    """Normaliza la regla; una que no se acepta es un 422 sin el valor recibido (regla #4)."""
+    try:
+        return clean_rrule(value)
+    except ValueError:
+        raise PydanticCustomError(
+            "invalid_recurrence",
+            "recurrence debe ser una RRULE diaria, semanal, mensual o anual, sin COUNT.",
+        ) from None
+
+
+# La regla de un recordatorio que se repite, normalizada. La usan el REST y las tools.
+RecurrenceRule = Annotated[
+    str, Field(min_length=1, max_length=RECURRENCE_MAX_LENGTH), AfterValidator(_check_recurrence)
+]
 
 # Los bodies de request reciben tipos del wire como strings JSON (``status`` str->enum,
 # ``remind_at`` str->datetime). Bajo el ``strict=True`` heredado de ``YnaraBaseModel`` eso
@@ -49,13 +67,18 @@ class ReminderOut(YnaraBaseModel):
     text: _Text
     remind_at: datetime
     status: ReminderStatus
+    # La regla si se repite (``remind_at`` es la próxima fecha); ``None`` si avisa una vez.
+    recurrence: str | None = None
+    # En la fila de un día ya despachado o hecho, la serie de la que salió.
+    series_id: UUID | None = None
 
 
 class ReminderCreate(YnaraBaseModel):
     """Body de ``POST /v1/reminders`` (crear).
 
     Form mínimo: ``text`` + ``remind_at``. El ``status`` arranca ``pending`` en el server
-    (no se acepta del body).
+    (no se acepta del body). Con ``recurrence``, ``remind_at`` da la hora del día y la primera
+    fecha: si no cae en la regla, se corre a la primera que sí.
     """
 
     model_config = _WIRE_REQUEST_CONFIG
@@ -64,6 +87,7 @@ class ReminderCreate(YnaraBaseModel):
     # Con huso (``AwareDatetime``): una hora sin offset es ambigua y el despacho compara
     # contra un ``now`` en UTC. Sin huso -> 422 ``timezone_aware``.
     remind_at: AwareDatetime
+    recurrence: RecurrenceRule | None = None
 
 
 class ReminderPatch(YnaraBaseModel):
@@ -72,7 +96,7 @@ class ReminderPatch(YnaraBaseModel):
     Cualquier campo editable puede mandarse; los no enviados quedan intactos. ``status``
     acepta ``pending`` (re-activar, o deshacer un ``done``), ``cancelled`` o ``done`` (la
     persona lo cerró desde la pantalla): ``sent`` es server-only (lo fija el scheduler al
-    despachar), ver ``_reject_sent_status``.
+    despachar), ver ``_reject_sent_status``. ``recurrence`` en ``null`` deja de repetirlo.
     """
 
     model_config = _WIRE_REQUEST_CONFIG
@@ -80,6 +104,7 @@ class ReminderPatch(YnaraBaseModel):
     text: _Text | None = None
     remind_at: AwareDatetime | None = None
     status: ReminderStatus | None = None
+    recurrence: RecurrenceRule | None = None
 
     @field_validator("status")
     @classmethod

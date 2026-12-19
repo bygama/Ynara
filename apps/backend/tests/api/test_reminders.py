@@ -17,6 +17,7 @@ Cubre:
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -24,7 +25,8 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from httpx import ASGITransport
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.deps import get_db
 from app.core.security import create_access_token
@@ -32,6 +34,7 @@ from app.enums import ReminderStatus
 from app.main import app
 from app.models.reminder import Reminder
 from app.models.user import User
+from app.services.reminders import close_occurrence
 
 pytestmark = pytest.mark.integration
 
@@ -107,7 +110,14 @@ async def test_list_reminders_only_own_ordered(db_session: AsyncSession) -> None
         assert str(b.id) not in ids
         assert ids == [str(early.id), str(late.id)]
         # ReminderOut NO expone user_id / timestamps.
-        assert set(body["items"][0].keys()) == {"id", "text", "remind_at", "status"}
+        assert set(body["items"][0].keys()) == {
+            "id",
+            "text",
+            "remind_at",
+            "status",
+            "recurrence",
+            "series_id",
+        }
     finally:
         app.dependency_overrides.clear()
 
@@ -519,3 +529,122 @@ async def test_create_reminder_invalid_body_422(
         assert resp.status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_a_repeating_reminder_over_http(db_session: AsyncSession) -> None:
+    """Alta con ``recurrence``, «Hecho» de un día, y los 422 sin el valor recibido."""
+    user = await _seed_user(db_session)
+    at = (datetime.now(UTC) + timedelta(hours=1)).replace(microsecond=0)
+    body = {"text": "Pastilla", "remind_at": at.isoformat(), "recurrence": "FREQ=DAILY"}
+    client = await _client(db_session)
+    try:
+        async with client:
+            headers = _bearer(user.id)
+            created = await client.post("/v1/reminders", headers=headers, json=body)
+            series = created.json()
+            url = f"/v1/reminders/{series['id']}"
+            done = await client.patch(url, headers=headers, json={"status": "done"})
+            hourly = await client.post(
+                "/v1/reminders", headers=headers, json={**body, "recurrence": "FREQ=HOURLY"}
+            )
+            ended = await client.patch(
+                url, headers=headers, json={"recurrence": "FREQ=DAILY;UNTIL=20200101"}
+            )
+            stopped = await client.patch(url, headers=headers, json={"recurrence": None})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert created.status_code == 201
+    assert (series["recurrence"], series["series_id"]) == ("RRULE:FREQ=DAILY", None)
+    assert (done.json()["status"], done.json()["series_id"]) == ("done", series["id"])
+    assert (hourly.status_code, ended.status_code) == (422, 422)
+    assert "HOURLY" not in hourly.text
+    assert (stopped.status_code, stopped.json()["recurrence"]) == (200, None)
+
+
+async def test_a_new_time_zone_keeps_the_hour_of_a_series(db_session: AsyncSession) -> None:
+    """Una cuenta en UTC que se alinea a Buenos Aires: «a las 9» pasa a ser a las 9 de acá."""
+    user = await _seed_user(db_session)
+    headers = {"Authorization": f"Bearer {create_access_token(str(user.id))}"}
+
+    async def _override() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override
+    tomorrow = (datetime.now(UTC) + timedelta(days=2)).replace(
+        hour=9, minute=0, second=0, microsecond=0
+    )
+    try:
+        async with httpx.AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://t"
+        ) as client:
+            created = await client.post(
+                "/v1/reminders",
+                json={
+                    "text": "Pastilla",
+                    "remind_at": tomorrow.isoformat(),
+                    "recurrence": "FREQ=DAILY",
+                },
+                headers=headers,
+            )
+            assert created.status_code == 201
+            patched = await client.patch(
+                "/v1/users/me",
+                json={"time_zone": "America/Argentina/Buenos_Aires"},
+                headers=headers,
+            )
+            assert patched.status_code == 200
+            listed = await client.get("/v1/reminders", headers=headers)
+    finally:
+        app.dependency_overrides.clear()
+    at = datetime.fromisoformat(listed.json()["items"][0]["remind_at"])
+    assert at == tomorrow + timedelta(hours=3)
+
+
+async def test_a_new_time_zone_does_not_deadlock_with_a_day_being_closed(
+    db_engine: AsyncEngine,
+) -> None:
+    """El despacho toma el recordatorio e inserta la fila del día (FK a ``users``) mientras el
+    PATCH toma la persona y espera el recordatorio. Con commits reales, así que se limpia."""
+    at = datetime.now(UTC).replace(microsecond=0) + timedelta(days=2)
+    async with AsyncSession(db_engine, expire_on_commit=False) as seed:
+        user = await _seed_user(seed)
+        series = Reminder(
+            user_id=user.id,
+            text="Pastilla",
+            remind_at=at,
+            status=ReminderStatus.PENDING,
+            recurrence="RRULE:FREQ=DAILY",
+            recurrence_start=at.replace(tzinfo=None),
+        )
+        seed.add(series)
+        await seed.commit()
+
+    async def _override() -> AsyncIterator[AsyncSession]:
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        async with (
+            httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client,
+            AsyncSession(db_engine, expire_on_commit=False) as worker,
+        ):
+            row = await worker.get(Reminder, series.id, with_for_update=True)
+            assert row is not None
+            patch = asyncio.create_task(
+                client.patch(
+                    "/v1/users/me", json={"time_zone": "Europe/Madrid"}, headers=_bearer(user.id)
+                )
+            )
+            await asyncio.sleep(0.5)  # el PATCH ya tiene a la persona y espera el recordatorio
+            await close_occurrence(
+                worker, row, status=ReminderStatus.SENT, next_at=at + timedelta(days=1)
+            )
+            await worker.commit()
+            assert (await patch).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+        async with AsyncSession(db_engine) as cleanup:
+            await cleanup.execute(delete(User).where(User.id == user.id))
+            await cleanup.commit()

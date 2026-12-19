@@ -941,24 +941,32 @@ Invariantes transversales (mismas que `/v1/events`):
   `pending` (re-activar, o deshacer un `done`). `sent` es solo del scheduler (422). Ni
   `cancelled` ni `done` se despachan. Deshacer un `done` cuya hora ya pasó lo deja en
   `sent` (no se vuelve a despachar); con la hora a futuro, vuelve a `pending`.
+- **Repetición** (ADR-042 D4b): con `recurrence`, la fila es una **serie** y `remind_at` es
+  su próxima fecha. Cada día ya avisado o hecho es otra fila, con `series_id` y sin
+  `recurrence`; al cerrar otro día se borran los de más de 7 días. `recurrence` acepta una `RRULE` (el prefijo es
+  opcional) con `FREQ` `DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY` y `INTERVAL`, `BYDAY`,
+  `BYMONTHDAY`, `BYMONTH`, `WKST` o `UNTIL`; `COUNT` y las reglas que no caen nunca dan 422.
+  Al cambiar `time_zone` en `PATCH /v1/users/me`, cada serie queda a la misma hora de reloj (si hoy
+  esa hora ya pasó en el huso nuevo, la próxima fecha queda como estaba).
 
 - **GET** `/v1/reminders` — lista los recordatorios del usuario, ordenados por `remind_at` **ASC**
   y, si empatan, por `id` ASC.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`.
   - Response 200: `RemindersResponse = { "items": ReminderOut[], "total": N }` donde
-    `ReminderOut = { id, text, remind_at, status }`. `total` es el conteo completo del user.
+    `ReminderOut = { id, text, remind_at, status, recurrence: string | null, series_id: UUID | null }`. `total` es el conteo completo del user.
     `RemindersResponse` vive en `app/schemas/reminder_api.py` (no sagrado).
   - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`.
 - **POST** `/v1/reminders` — crea un recordatorio del usuario.
-  - Request: `ReminderCreate = { text: string (min 1), remind_at: datetime (ISO+offset) }`. `status` **no** se acepta del body (`extra: forbid`): arranca `pending` server-side.
+  - Request: `ReminderCreate = { text: string (min 1), remind_at: datetime (ISO+offset), recurrence?: string | null }`. Con `recurrence`, `remind_at` da la hora y se corre a la primera fecha futura de la regla. `status` **no** se acepta del body (`extra: forbid`): arranca `pending` server-side.
   - Response **201**: `ReminderOut` del recordatorio creado (`status: "pending"`).
-  - Response 422: validación (text vacío, `remind_at` no-ISO o sin huso: `timezone_aware`).
+  - Response 422: validación (text vacío, `remind_at` no-ISO o sin huso: `timezone_aware`, `recurrence` inválida: `invalid_recurrence`, o sin ninguna fecha futura).
 - **PATCH** `/v1/reminders/{reminder_id}` — update **parcial** de un recordatorio del usuario.
-  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?` (con huso, como en el alta), `status?: "pending"|"cancelled"|"done"` (todos opcionales). Solo se aplican los enviados (`exclude_unset`).
+  - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?` (con huso, como en el alta), `status?: "pending"|"cancelled"|"done"`, `recurrence?: string | null` (`null` deja de repetirlo; todos opcionales). Solo se aplican los enviados (`exclude_unset`).
+  - Sobre una serie, `status: "done"` cierra solo el día que toca (en el mismo body vale `text`; `remind_at` y `recurrence` se ignoran): la respuesta es la fila de ese día (**otro `id`**, el que hay que usar para deshacer) y la serie queda en la próxima fecha. Si el día de hoy ya está cerrado, responde esa misma fila, y `status: "pending"` solo sobre la serie la reabre. `remind_at` y `recurrence` cambian la serie de ahí en adelante; 422 si la regla no tiene ninguna fecha futura.
   - Mover un recordatorio `sent` a una hora futura, sin mandar `status`, lo vuelve a `pending`: el despacho lo ve de nuevo y avisa a la hora nueva.
   - Response 200: `ReminderOut` del recordatorio actualizado.
   - Response 404: inexistente **o** de otro usuario — **mismo** 404 (`detail: "recordatorio no encontrado"`), sin oráculo.
-- **DELETE** `/v1/reminders/{reminder_id}` — borra un recordatorio del usuario.
+- **DELETE** `/v1/reminders/{reminder_id}` — borra un recordatorio del usuario; si es una serie, también sus días.
   - Response **204** No Content. Response 404: inexistente **o** ajeno — **mismo** 404.
 - Response 401 (todas): sin token / token inválido.
 - Response 429 (todas): rate-limit por `user_id` — `detail` neutro + `Retry-After` ==

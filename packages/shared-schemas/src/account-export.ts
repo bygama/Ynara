@@ -52,6 +52,10 @@ export const ReminderOutSchema = z.object({
     .refine((text) => [...text].length <= 1000, { message: "Máximo 1000 caracteres" }),
   remind_at: z.string().datetime({ offset: true }),
   status: ReminderStatusSchema,
+  /** La regla (`RRULE:FREQ=DAILY`) si se repite: `remind_at` es la próxima fecha. */
+  recurrence: z.string().nullable().optional(),
+  /** En la fila de un día ya avisado o hecho, la serie de la que salió. */
+  series_id: z.string().uuid().nullable().optional(),
 });
 export type ReminderOut = z.infer<typeof ReminderOutSchema>;
 
@@ -82,6 +86,8 @@ export const ReminderPatchSchema = z
       .optional(),
     remind_at: z.string().datetime({ offset: true }).optional(),
     status: z.enum(["pending", "cancelled", "done"]).optional(),
+    /** Una RRULE diaria, semanal, mensual o anual; `null` deja de repetirlo. */
+    recurrence: z.string().min(1).max(200).nullable().optional(),
   })
   .strict();
 export type ReminderPatch = z.infer<typeof ReminderPatchSchema>;
