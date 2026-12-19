@@ -74,6 +74,8 @@
     --thread: calc(var(--gutter) + 0.5rem);
     --knot: 1rem;
     padding-top: 4rem;
+    /* Al llegar desde un enlace, el título queda abajo de la barra y no atrás. */
+    scroll-margin-top: 2.5rem;
   }
   .deep-head {
     padding: 0 var(--gutter);

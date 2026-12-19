@@ -326,6 +326,10 @@
 /* ── En celular el hilo sale de abajo del botón de la portada, y al llegar a las pantallas
    se acuesta: un rombo por cada una, con la punta en la que estás viendo ── */
 @media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .screens {
+    /* Al llegar desde un enlace, el título queda abajo de la barra y no atrás. */
+    scroll-margin-top: 3rem;
+  }
   .screens-steps {
     --column: calc((100vw - var(--gutter) * 2) / 4);
     position: relative;
