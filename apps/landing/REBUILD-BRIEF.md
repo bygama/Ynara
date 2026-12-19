@@ -6,7 +6,11 @@
 > Escrito por Eros (director creativo) tras analizar el código fuente de las
 > referencias y varias rondas de feedback con Mateo.
 
-> **Nota de implementación (estado actual):** el motor WebGL implementado es
+> **Estado al 19/12/2026:** la home que describe este brief (WebGL, ocho capítulos)
+> se reemplazó por una contada con un hilo, sin WebGL: ver [`README.md`](./README.md).
+> Siguen vigentes la paleta (§3), la calidad (§10) y el shader, que hoy usa el deck.
+
+> **Nota de implementación (de la home anterior):** el motor WebGL implementado es
 > **CascadeField.tsx** — técnica infinitefield completa: `PlaneGeometry` muy
 > subdividido + `RawShaderMaterial` con simplex-noise Ashima, morfeo por scroll
 > vía ScrollTrigger, mouse reactivo. Montado por `Field.tsx` detrás de todo.

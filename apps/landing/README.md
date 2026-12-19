@@ -1,15 +1,17 @@
 # Ynara · sitio
 
-Experiencia web inmersiva para **Ynara** — el asistente personal adaptativo con
-memoria propia (tesis Da Vinci 2026). No es una página de secciones: es **un objeto
-vivo de luz** que se transforma mientras se recorre.
+La web de presentación de **Ynara**, el asistente personal con memoria (tesis Da Vinci 2026).
+Son dos cosas: el inicio, que cuenta qué es la app, y el deck de la tesis en `/presentacion`.
 
 ## La idea
 
-Una sola **forma generativa 3D** (WebGL) persiste de principio a fin y **morfea con
-el scroll** a través de 8 capítulos — olas de luz → red de puntos → plenitud. La
-tipografía masiva entra como voz. Paleta de marca _locked_: el drama nace del
-contraste de valor, la escala y el movimiento, no de colores nuevos.
+**Un hilo recorre todo el inicio.** El lío entra por la izquierda y sale ordenado en el
+celular; de ahí nace el hilo, que junta las pantallas de la app, se enreda, se tensa, se hunde
+en el agua, pasa por lo que Ynara recuerda, cruza lo que le contás y lo deja cifrado, sostiene
+los precios y termina en un rombo que se abre: la invitación a usarla.
+
+Los papeles y la letra a mano son de la portada. Del agua para abajo mandan el hilo, los
+rombos y la tipografía.
 
 ## Stack
 
@@ -20,29 +22,28 @@ GSAP 3.12 (ScrollTrigger + SplitText) · Lenis · Biome.
 
 ```
 src/
-  app/                  layout (Field persistente) · page · SEO (robots, sitemap, OG)
+  app/                  layout · page (el inicio) · 404 · SEO (robots, sitemap)
                         · /presentacion (deck, layout propio) · /lab (sandbox de dev)
   components/
-    field/              LA FORMA y su motor (home)
-      CascadeField.tsx  terreno de luz WebGL (PlaneGeometry muy subdividido + shaders
-                        simplex-noise Ashima, morfeo por scroll, mouse reactivo)
-      Field.tsx         canvas fija detrás de todo + base void + grano
-    journey/            los capítulos de home tejidos sobre la forma
-    deck/               motor del deck de tesis (30 láminas) + living-field/ (motor
-                        WebGL propio del deck, separado de CascadeField)
-    motion/             Magnetic, RevealText — primitivos de animación
-    ui/ site/           primitivos (YnaraMark, SiteNav, SiteFooter, Button…)
-  content/              banco de copy — ynara.ts (home), deck.ts (deck)
-  lib/                  cn.ts, motion.ts, reveal.ts, useDeckRoute.ts
+    journey/            las partes del inicio, en el orden en que las pone `page.tsx`
+      Thread.tsx        el hilo en compu: lo mueve el scroll, y abre el final
+      Strand.tsx        un tramo suelto del hilo (Precio, Preguntas y los de celular)
+      papers/           los papeles de la portada
+      stage.css         las medidas: `--u` es un píxel del dibujo de 2034 × 1013
+    deck/               motor del deck de tesis + living-field/ (su fondo propio)
+    field/              CascadeField: el terreno de luz WebGL del deck y de /lab
+    ui/ site/ motion/   primitivos (YnaraMark, YnaraLockup, Phone, SiteNav, Button…)
+  content/              todos los textos: ynara.ts (inicio) y deck.ts (deck)
+  lib/                  motion.ts (GSAP y cortes de pantalla), strand.ts, tangle.ts, water.ts…
 ```
 
-El scroll no mueve cajas: **transforma la forma y el tipo**. `CascadeField` es el
-corazón WebGL de home — `PlaneGeometry` muy subdividido con `RawShaderMaterial`
-(simplex-noise Ashima), conducido por el scroll de la página vía ScrollTrigger y
-montado por `Field` detrás de todo. Los capítulos viven en `components/journey/*`.
-El deck de tesis (`/presentacion`) corre su propio motor WebGL
-(`components/deck/living-field/`), independiente de `CascadeField`. Reglas y mapa
-completo en [`AGENTS.md`](./AGENTS.md).
+En **compu** el hilo va con el scroll. En **celular** nada va atado al dedo: cada tramo se mueve
+solo cuando aparece, una vez. Con menos movimiento, o sin JavaScript, está todo a la vista desde
+el principio.
+
+Los textos que hablan de datos salen de la política de privacidad de la app, y los de precio, de
+ADR-043: si alguna cambia, se revisan en `content/ynara.ts`. Reglas y mapa completo en
+[`AGENTS.md`](./AGENTS.md).
 
 ## Desarrollo
 
