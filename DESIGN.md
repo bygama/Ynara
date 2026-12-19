@@ -805,9 +805,15 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   rápida y atajos. Pila: los próximos días con eventos. Abanico: recordatorios.
   Un recordatorio que se repite dice cada cuánto en el renglón de abajo («Todos
   los días», «De lunes a viernes») en lugar de «Recordatorio», acá y en Hoy.
-  Tocarlo cierra solo ese día («Hecho por hoy.», con «Deshacer»). En un día
-  futuro se ve pero no se toca: rombo en gris, sin hover ni acción. Cortar la
-  repetición se le pide a Ynara.
+  Un recordatorio son dos botones pegados, sin hueco muerto: la hora y el círculo (el
+  `.y-check` de los pendientes, opaco sobre el vínculo) lo dan por hecho, solo ese día si
+  se repite («Hecho por hoy.», con «Deshacer»); el texto abre su hoja, con «Posponer»
+  (10 minutos, 1 hora o al otro día, cada una con la hora que resulta), «Borrar» y
+  «Hecho». Si ya sonó, cuenta desde ahora («En 10 minutos»); si falta, desde su hora
+  («10 minutos más tarde»). Posponer mueve solo ese día y borrar, la serie entera
+  («Borrar la serie»); los dos se deshacen. No ofrece un día en que ya le toca repetirse.
+  La repetición de un día futuro lleva un nodo gris en lugar del círculo: su hoja solo
+  deja borrar la serie. Cambiar cada cuánto se repite se le pide a Ynara.
   Vacía, invita a escribir el evento en el campo; si no hay nada en lo que se ve y
   Google Calendar está disponible y sin conectar, la misma frase ofrece «traé tu
   Google Calendar» como enlace (secundario al campo, igual en las tres vistas); con
