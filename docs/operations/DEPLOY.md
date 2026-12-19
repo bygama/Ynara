@@ -13,7 +13,8 @@ Tunnel, que no está en uso.
 - **Web** → Coolify en el VPS, `https://yanarapp.mateogs.tech` (Next.js 16).
 - **Admin** → Coolify en el VPS, `https://ynara-admin.mateogs.tech` (Next.js 16, panel
   interno de ADR-017: solo agregados, nunca contenido de usuario).
-- **Landing** → Coolify en el VPS, `https://ynara.mateogs.tech`, desde otro repositorio (ver [Coolify](#coolify)).
+- **Landing** → Coolify en el VPS, `https://ynara.mateogs.tech` (Next.js 16), con el deck
+  de la tesis en `/presentacion`.
 - **Mobile** → Expo EAS Build (iOS + Android).
 - **Backend** → Coolify en el VPS, sin GPU, detrás de Traefik:
   `https://ynara-api.mateogs.tech`.
@@ -243,11 +244,18 @@ sin decir el motivo.
   desconocido crea una cuenta común de Ynara. No da acceso al panel (el gate sigue siendo
   `ADMIN_BOOTSTRAP_IDS` / `is_admin`), pero deja la cuenta creada.
 
-**Landing.** No sale de este repo: es el recurso `ynara-webmaster` del proyecto
-*my-first-project* de Coolify, desde la rama `master` de otro repositorio. Responde en
-`https://ynara.mateogs.tech`. `apps/landing` de este repo no se despliega.
+**Landing.** Recurso de tipo Dockerfile, igual que la web. El deck de la tesis es la ruta
+`/presentacion` de la misma app:
 
-El backend y la web se despliegan desde la rama `main`. El backend va antes que la web:
+| Campo | Valor |
+|---|---|
+| Repositorio | El mismo, con la base `/` |
+| Dockerfile | `infra/docker/Dockerfile.landing` |
+| Dominio | `https://ynara.mateogs.tech`, en el puerto 3000 |
+
+No lleva variables ni consume el backend, así que se redeploya sola, en cualquier orden.
+
+Los cuatro recursos se despliegan desde la rama `main`. El backend va antes que la web:
 la web nueva le pide al backend campos que uno viejo no conoce.
 
 Al cargar un dominio, Coolify suma solo la variante `www.`. Esa variante no resuelve y
