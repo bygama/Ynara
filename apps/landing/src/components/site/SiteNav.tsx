@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { YnaraLockup } from "@/components/ui/YnaraLockup";
@@ -30,6 +31,9 @@ const SCRIM: Record<Tone, string> = {
  */
 export function SiteNav() {
   const isDeck = useIsDeckRoute();
+  const pathname = usePathname();
+  // Las partes están en el inicio: desde otra página (la de error), el enlace va primero ahí.
+  const toPart = (hash: string) => (pathname === "/" ? hash : `/${hash}`);
   // La portada es clara: arranca en tinta oscura, así el menú no aparece recién al medir.
   const [tone, setTone] = useState<Tone>("stone");
   const [scrolled, setScrolled] = useState(false);
@@ -43,6 +47,8 @@ export function SiteNav() {
   const firstLinkRef = useRef<HTMLAnchorElement>(null);
 
   // --- qué sección está debajo de la barra ---
+  // La barra sigue montada al cambiar de página: con otra ruta hay que buscar las secciones de nuevo.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `pathname` solo dispara la búsqueda
   useEffect(() => {
     if (isDeck) return; // el nav no existe en el deck
 
@@ -96,7 +102,7 @@ export function SiteNav() {
       io?.disconnect();
       changes.disconnect();
     };
-  }, [isDeck]);
+  }, [isDeck, pathname]);
 
   // La barra de scroll lleva el mismo tono (globals.css).
   useEffect(() => {
@@ -161,7 +167,7 @@ export function SiteNav() {
       />
       <div className="flex items-baseline justify-between px-[var(--gutter)] py-[clamp(1.25rem,4vh,2.25rem)]">
         <a
-          href="#top"
+          href={toPart("#top")}
           // Al final está el logo en grande: el chico le deja el lugar.
           className={cn(
             "pointer-events-auto -my-2 inline-flex py-2 transition-opacity duration-300",
@@ -178,7 +184,7 @@ export function SiteNav() {
             {nav.links.map((l) => (
               <a
                 key={l.href}
-                href={l.href}
+                href={toPart(l.href)}
                 className={cn(
                   "pointer-events-auto -my-2.5 py-2.5 font-body text-base font-medium transition-colors xl:text-[1.0625rem]",
                   onLight ? "hover:!text-blue" : "hover:!text-blue-bright",
@@ -289,7 +295,7 @@ export function SiteNav() {
                   <li key={l.href}>
                     <a
                       ref={i === 0 ? firstLinkRef : undefined}
-                      href={l.href}
+                      href={toPart(l.href)}
                       onClick={() => setMenuOpen(false)}
                       className="flex items-center py-3 font-display text-xl font-medium transition-colors hover:!text-blue-bright"
                     >
