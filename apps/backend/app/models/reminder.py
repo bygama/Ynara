@@ -24,6 +24,7 @@ from sqlalchemy import DateTime, Enum, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.recurrence import RECURRENCE_MAX_LENGTH
 from app.enums import ReminderStatus, enum_values
 from app.models.base import Base, TimestampMixin, UUIDPKMixin
 
@@ -77,6 +78,24 @@ class Reminder(UUIDPKMixin, TimestampMixin, Base):
             create_type=False,
         ),
         nullable=False,
+    )
+
+    # Recordatorio que se repite: la regla (``RRULE:FREQ=DAILY``) vive en UNA fila, la serie,
+    # cuyo ``remind_at`` es siempre la próxima fecha. ``NULL``: avisa una sola vez.
+    recurrence: Mapped[str | None] = mapped_column(String(RECURRENCE_MAX_LENGTH), nullable=True)
+    # La primera fecha que se pidió, según el reloj de la persona (sin huso). Todas salen de
+    # acá y no de la anterior: si una noche la hora no existe (horario de verano) o la persona
+    # viaja, «a las 9» sigue siendo a las 9.
+    recurrence_start: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False), nullable=True
+    )
+    # Cada fecha ya despachada (o hecha antes de hora) de una serie es una fila aparte que
+    # apunta a ella: «Hecho» y «En 10 minutos» tocan solo ese día. Borrar la serie las borra.
+    series_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("reminders.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
 
     user: Mapped[User] = relationship(back_populates="reminders")
