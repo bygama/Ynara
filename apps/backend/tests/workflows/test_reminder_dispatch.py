@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import get_settings
@@ -342,8 +342,9 @@ async def test_one_failing_reminder_does_not_stop_the_rest(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("repeats", [False, True])
 async def test_two_overlapping_runs_push_each_reminder_once(
-    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, repeats: bool
 ) -> None:
     """Dos corridas a la vez (beat atrasado + la siguiente), con commit real por fila.
 
@@ -363,6 +364,12 @@ async def test_two_overlapping_runs_push_each_reminder_once(
             ).id
             for i in range(6)
         ]
+        if repeats:
+            await seed.execute(
+                update(Reminder)
+                .where(Reminder.id.in_(reminder_ids))
+                .values(recurrence="RRULE:FREQ=DAILY")
+            )
         await seed.commit()
     user_id = user.id
 
@@ -387,9 +394,27 @@ async def test_two_overlapping_runs_push_each_reminder_once(
         )
 
         tags = [message.tag for message in notifier.messages]
+        assert first + second >= len(reminder_ids)
+        if repeats:
+            # Una vez cada una, y todas quedan en mañana: ninguna se salteó un día.
+            async with AsyncSession(db_engine) as check:
+                days = (
+                    await check.scalars(
+                        select(Reminder.id).where(Reminder.series_id.in_(reminder_ids))
+                    )
+                ).all()
+                dates = (
+                    await check.scalars(
+                        select(Reminder.remind_at).where(Reminder.id.in_(reminder_ids))
+                    )
+                ).all()
+            mine = {f"reminder:{day}" for day in days}
+            assert len(mine) == len(reminder_ids)
+            assert sorted(tag for tag in tags if tag in mine) == sorted(mine)
+            assert all(now < at <= now + timedelta(days=1) for at in dates)
+            return
         mine = {f"reminder:{reminder_id}" for reminder_id in reminder_ids}
         assert sorted(tag for tag in tags if tag in mine) == sorted(mine)  # una vez cada uno
-        assert first + second >= len(reminder_ids)
         async with AsyncSession(db_engine) as check:
             statuses = (
                 await check.scalars(select(Reminder.status).where(Reminder.id.in_(reminder_ids)))
@@ -399,3 +424,137 @@ async def test_two_overlapping_runs_push_each_reminder_once(
         async with AsyncSession(db_engine) as cleanup:
             await cleanup.execute(delete(User).where(User.id == user_id))
             await cleanup.commit()
+
+
+# ---------------------------------------------------------------------------
+# Recordatorios que se repiten (ADR-042 D4b)
+# ---------------------------------------------------------------------------
+
+
+async def _seed_daily(session: AsyncSession, user_id: uuid.UUID, at: datetime) -> Reminder:
+    reminder = await _seed_reminder(session, user_id=user_id, text="Pastilla", remind_at=at)
+    reminder.recurrence = "RRULE:FREQ=DAILY"
+    await session.flush()
+    return reminder
+
+
+async def _days_of(session: AsyncSession, series: Reminder) -> list[Reminder]:
+    await session.refresh(series)
+    rows = await session.execute(
+        select(Reminder).where(Reminder.series_id == series.id).order_by(Reminder.remind_at)
+    )
+    return list(rows.scalars())
+
+
+@pytest.mark.integration
+async def test_a_repeating_reminder_pushes_every_day(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    user = await seed_user(db_session, time_zone="America/Argentina/Buenos_Aires")
+    await seed_web_subscription(db_session, user.id)
+    series = await _seed_daily(db_session, user.id, now)
+
+    notifier = FakeNotifier()
+    for at in (now, now + timedelta(minutes=1), now + timedelta(days=1)):
+        await _async_dispatch_due_reminders(session=db_session, now=at, notifier=notifier)
+
+    days = await _days_of(db_session, series)
+    assert [(d.remind_at, d.status) for d in days] == [
+        (now, ReminderStatus.SENT),
+        (now + timedelta(days=1), ReminderStatus.SENT),
+    ]
+    assert (series.remind_at, series.status) == (now + timedelta(days=2), ReminderStatus.PENDING)
+    # Los botones y el tag son los de cada día, no los de la serie.
+    assert [m.tag for m in notifier.messages] == [f"reminder:{d.id}" for d in days]
+    token = notifier.messages[0].action_token
+    assert token is not None
+    assert verify_push_action_token(token, settings=get_settings()).reminder_id == days[0].id
+
+
+@pytest.mark.integration
+async def test_a_long_outage_advances_the_series_without_pushing(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    first = now - timedelta(days=3, hours=1)
+    series = await _seed_daily(db_session, user.id, first)
+
+    notifier = FakeNotifier()
+    await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
+
+    assert notifier.calls == []
+    assert [d.remind_at for d in await _days_of(db_session, series)] == [first]
+    assert series.remind_at == first + timedelta(days=4)
+
+
+@pytest.mark.integration
+async def test_a_transient_failure_retries_with_the_same_tag(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    series = await _seed_daily(db_session, user.id, now)
+
+    failing = FakeNotifier(lambda targets: DeliveryReport(retry=len(targets)))
+    await _async_dispatch_due_reminders(session=db_session, now=now, notifier=failing)
+    assert await _days_of(db_session, series) == []
+    assert (series.remind_at, series.status) == (now, ReminderStatus.PENDING)
+
+    notifier = FakeNotifier()
+    await _async_dispatch_due_reminders(
+        session=db_session, now=now + timedelta(minutes=1), notifier=notifier
+    )
+    assert notifier.messages[0].tag == failing.messages[0].tag
+
+
+@pytest.mark.integration
+async def test_the_last_date_leaves_the_same_row_sent(db_session: AsyncSession) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    series = await _seed_daily(db_session, user.id, now)
+    series.recurrence = f"RRULE:FREQ=DAILY;UNTIL={now:%Y%m%dT%H%M%SZ}"
+    await db_session.flush()
+
+    notifier = FakeNotifier()
+    await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
+
+    assert await _days_of(db_session, series) == []
+    assert (series.status, series.recurrence) == (ReminderStatus.SENT, None)
+    assert notifier.messages[0].tag == f"reminder:{series.id}"
+
+
+@pytest.mark.integration
+async def test_a_series_already_moved_to_tomorrow_is_not_dispatched(
+    db_session: AsyncSession,
+) -> None:
+    """«Hecho» entre el listado y el lock: la serie sigue ``pending``, pero ya no está vencida."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    series = await _seed_daily(db_session, user.id, now + timedelta(days=1))
+
+    notifier = FakeNotifier()
+    tally = reminder_dispatch._Tally()
+    await reminder_dispatch._dispatch_one(
+        db_session, series.id, now=now, notifier=notifier, settings=get_settings(), tally=tally
+    )
+
+    assert (notifier.calls, tally.dispatched) == ([], 0)
+    assert series.remind_at == now + timedelta(days=1)
+
+
+@pytest.mark.integration
+async def test_a_stored_rule_that_cannot_be_read_ends_the_series(db_session: AsyncSession) -> None:
+    """Si diera error quedaría vencida para siempre, primera en la cola de todos."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    user = await seed_user(db_session)
+    await seed_web_subscription(db_session, user.id)
+    series = await _seed_daily(db_session, user.id, now)
+    series.recurrence = "RRULE:FREQ=HOURLY"
+    await db_session.flush()
+
+    notifier = FakeNotifier()
+    await _async_dispatch_due_reminders(session=db_session, now=now, notifier=notifier)
+
+    await db_session.refresh(series)
+    assert (series.status, series.recurrence) == (ReminderStatus.SENT, None)
+    assert len(notifier.messages) == 1

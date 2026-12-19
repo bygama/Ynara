@@ -20,7 +20,10 @@ Reglas:
    el commit de uno no suelta el lock de los demás del lote.
 3. Fallo aislado: cada recordatorio corre en su savepoint; si uno falla se loguea su id y
    el tipo de la excepción, y sigue el próximo.
-4. Regla 4a: se loguean ids opacos y conteos. Nunca el texto, los endpoints ni el
+4. Uno que se repite (``recurrence``) no queda ``sent``: la fecha despachada pasa a una fila
+   propia, que es la del aviso y sus botones, y la serie sigue ``pending`` en la próxima
+   fecha que todavía no pasó (un worker caído tres días no manda tres avisos).
+5. Regla 4a: se loguean ids opacos y conteos. Nunca el texto, los endpoints ni el
    token de acción.
 
 El aviso lleva el texto como título, «Recordatorio · HH:MM» (la hora local de la persona)
@@ -49,6 +52,7 @@ from app.models.reminder import Reminder
 from app.models.user import User
 from app.services.notifications import NotificationDelivery, PushAction, PushMessage
 from app.services.preferences import notify_enabled
+from app.services.reminders import close_occurrence, next_remind_at, occurrence_id
 from app.workers.celery_app import celery_app
 from app.workflows._engine import worker_session
 from app.workflows._push import notifier_for, push_to_user, user_zone
@@ -105,25 +109,35 @@ async def _dispatch_one(
 ) -> None:
     stmt = (
         select(Reminder)
-        .where(Reminder.id == reminder_id, Reminder.status == ReminderStatus.PENDING)
+        .where(
+            Reminder.id == reminder_id,
+            Reminder.status == ReminderStatus.PENDING,
+            # Otra vez, ya con el lock: una serie que otra corrida despachó, o que la persona
+            # marcó hecha, sigue ``pending`` pero en la fecha siguiente.
+            Reminder.remind_at <= now,
+        )
         .with_for_update(skip_locked=True)
     )
     reminder = (await db.execute(stmt)).scalar_one_or_none()
     if reminder is None:
         return  # lo tomó otra corrida, o cambió de estado
+    user = (
+        await db.execute(
+            select(User.preferences, User.time_zone).where(User.id == reminder.user_id)
+        )
+    ).one()
+    zone = user_zone(user.time_zone)
+    next_at = next_remind_at(reminder, tz=zone.key, now=now)
+    # La fila de este aviso: la misma, o una propia si la serie sigue.
+    alert_id = occurrence_id(reminder, next_at)
     if now - reminder.remind_at <= MAX_AGE:
-        user = (
-            await db.execute(
-                select(User.preferences, User.time_zone).where(User.id == reminder.user_id)
-            )
-        ).one()
         if notify_enabled(user.preferences, "reminders"):
             message = reminder_message(
-                reminder.id,
+                alert_id,
                 reminder.text,
-                reminder.remind_at.astimezone(user_zone(user.time_zone)),
+                reminder.remind_at.astimezone(zone),
                 action_token=create_push_action_token(
-                    user_id=reminder.user_id, reminder_id=reminder.id, settings=settings, now=now
+                    user_id=reminder.user_id, reminder_id=alert_id, settings=settings, now=now
                 ),
             )
             report = await push_to_user(db, reminder.user_id, message, notifier)
@@ -131,8 +145,7 @@ async def _dispatch_one(
             if report.only_transient_failures:
                 tally.retried += 1
                 return  # queda pending: el minuto siguiente se reintenta
-    reminder.status = ReminderStatus.SENT
-    await db.flush()
+    await close_occurrence(db, reminder, status=ReminderStatus.SENT, next_at=next_at)
     tally.dispatched += 1
 
 
