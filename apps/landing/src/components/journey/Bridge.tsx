@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { bridge } from "@/content/ynara";
 import { gsap, PHONE } from "@/lib/motion";
+import { gemTint } from "@/lib/strand";
 import { createTangle } from "@/lib/tangle";
 import { useTouch } from "@/lib/touch";
 import { useStrand } from "@/lib/useStrand";
@@ -48,6 +49,7 @@ export function Bridge() {
       const start = root.querySelector(".bridge-line-start") as HTMLElement;
       const tangle = createTangle(TALL);
       const hold = { slack: 1 };
+      const tint = gemTint();
       let pulled = false;
       return {
         shape: () => {
@@ -62,6 +64,7 @@ export function Bridge() {
         },
         // Cuando terminó de salir, se tira de la punta. Recién tirante cae al agua (`dive`).
         pass: (at) => {
+          svg.style.setProperty("--gem", tint(at));
           if (at < 1 || pulled) return;
           pulled = true;
           gsap.to(hold, {
@@ -74,6 +77,7 @@ export function Bridge() {
         },
         undo: () => {
           gsap.killTweensOf(hold);
+          svg.style.removeProperty("--gem");
           svg.removeAttribute("data-taut");
         },
       };

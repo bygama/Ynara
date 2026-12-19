@@ -54,7 +54,7 @@
     stroke: var(--c-blue);
   }
   .bridge-line g {
-    fill: var(--c-blue);
+    fill: var(--gem, var(--c-blue));
   }
   .bridge-line circle {
     display: none;

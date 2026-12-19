@@ -13,7 +13,7 @@
 }
 .strand g {
   stroke: none;
-  fill: #a9b9e6;
+  fill: var(--c-violet-soft);
 }
 .strand rect {
   x: calc(var(--tip) / -2);
@@ -24,7 +24,7 @@
 }
 .strand circle {
   r: calc(var(--tip) * 1.25);
-  fill: rgb(169 185 230 / 0.2);
+  fill: rgb(168 143 196 / 0.26);
 }
 .strand:is([data-handed], :not([data-drawn])) g {
   visibility: hidden;

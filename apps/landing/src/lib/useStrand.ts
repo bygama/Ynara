@@ -20,6 +20,9 @@ export type Run = {
   trigger: string;
   margin: string;
   seconds: number;
+  /** Qué parte se ve en cada momento, de 0 a 1: desde dónde y hasta dónde. Si no va, es todo lo
+   *  que ya salió. */
+  span?: (at: number) => readonly [from: number, to: number];
   /** Cómo es. `redraw` es para cuando la forma cambia por otra cosa, no porque avanza. */
   line: (root: HTMLElement, redraw: () => void) => Line;
 };
@@ -44,8 +47,11 @@ export function useStrand(ref: RefObject<HTMLElement | null>, run: Run) {
         const strand = createStrand(svg);
         const now = { at: moves ? 0 : 1 };
         const draw = () => {
+          const [from, to] = run.span?.(now.at) ?? [0, now.at];
+          // Sin movimiento se ve cómo queda: si el rombo ya se lo guardó, no hay nada que dibujar.
+          if (!moves && from >= to) return;
           const length = strand.shape(line.shape());
-          if (moves) return strand.draw(length * now.at);
+          if (moves) return strand.draw(length * to, length * from);
           strand.whole();
         };
         const line = run.line(root, draw);
