@@ -6,7 +6,7 @@
 
 export const site = {
   name: "Ynara",
-  domain: "ynara.app",
+  domain: "ynara.mateogs.tech",
   tagline: "Tu asistente personal con memoria.",
   signoff: "Pensar mejor, recordar siempre.",
   description:
