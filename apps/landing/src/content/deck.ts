@@ -370,9 +370,9 @@ export const d07 = {
   support:
     "Lo primero que ve alguien interesado no es la app: es la landing. La primera impresión de la marca, antes de descargar nada.",
   shots: [
-    { img: "/promo/tp3-12.png", alt: "Landing de Ynara — inicio" },
-    { img: "/promo/tp3-22.png", alt: "Landing de Ynara — precio" },
-    { img: "/promo/tp3-23.png", alt: "Landing de Ynara — cierre y CTA" },
+    { img: "/promo/landing-inicio.webp", alt: "Landing de Ynara — inicio" },
+    { img: "/promo/landing-precio.webp", alt: "Landing de Ynara — precio" },
+    { img: "/promo/landing-cierre.webp", alt: "Landing de Ynara — cierre y CTA" },
   ],
 } as const;
 
