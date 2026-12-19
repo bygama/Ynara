@@ -5,13 +5,13 @@
 
 ## 0. Qué es `apps/landing` (y qué NO es)
 
-Es el **sitio institucional de Ynara**: una experiencia web inmersiva WebGL
-(three.js) construida para la tesis de Mateo (Da Vinci 2026) — home pública
-(scrollytelling de 8 capítulos) + [`/presentacion`](./src/app/presentacion)
-(deck de 30 láminas para la defensa ante jurado). El brief creativo completo
-(dirección de arte, paleta LOCKED, referencias técnicas exactas, spec del
-shader) vive en [`REBUILD-BRIEF.md`](./REBUILD-BRIEF.md) — **leerlo entero**
-antes de tocar la forma WebGL o la tipografía.
+Es el **sitio institucional de Ynara**, construido para la tesis (Da Vinci 2026):
+la home pública, que cuenta qué es la app con un hilo que la recorre entera, +
+[`/presentacion`](./src/app/presentacion) (el deck para la defensa ante jurado).
+La home y cómo está armada se explican en el [`README.md`](./README.md). El
+[`REBUILD-BRIEF.md`](./REBUILD-BRIEF.md) es el brief de la home anterior (WebGL):
+sigue valiendo para la paleta LOCKED y para el shader del deck — **leerlo entero**
+antes de tocar la forma WebGL.
 
 **No es `apps/web`.** No es el producto: no hay chat, no hay auth, no hay
 memoria, no consume la API de FastAPI ni ningún backend (verificado: cero
@@ -61,23 +61,35 @@ src/
 ├── app/            App Router — home (page.tsx), SEO (robots/sitemap/OG/apple-icon),
 │                   /presentacion (deck, layout propio) y /lab/* (sandbox: field, horizontal)
 ├── components/
-│   ├── field/      CascadeField.tsx — motor WebGL de home (PlaneGeometry muy subdividido +
-│   │               RawShaderMaterial, simplex-noise Ashima, morfeo por scroll) + Field.tsx (canvas fija)
-│   ├── journey/    capítulos del scrollytelling de home (Hero, Problem, Trust, VoiceChapter,
-│   │               HorizontalModes, Marquee, Closing)
+│   ├── field/      CascadeField.tsx — motor WebGL del deck y de /lab/field (PlaneGeometry muy
+│   │               subdividido + RawShaderMaterial, simplex-noise Ashima)
+│   ├── journey/    las partes de la home, en el orden de `page.tsx` (Hero, Screens, Bridge, Recall,
+│   │               Yours, Price, Asks, Closing), el hilo que las une (Thread, Strand) y los
+│   │               papeles de la portada (papers/)
 │   ├── deck/       motor del deck de tesis (Deck.tsx, Slide.tsx, deck-context.ts) + 30 slides en
 │   │               slides/ + subsistema propio living-field/ (shader de fondo del deck — climate/
 │   │               config/model separados de CascadeField, NO es el mismo motor)
 │   ├── motion/     Magnetic.tsx, RevealText.tsx — primitivos de animación
-│   ├── site/       SiteNav.tsx, SiteFooter.tsx
-│   └── ui/         YnaraMark.tsx, YnaraLockup.tsx, Button.tsx
+│   ├── site/       SiteNav.tsx
+│   └── ui/         YnaraMark.tsx, YnaraLockup.tsx, Phone.tsx, Button.tsx
 ├── content/        banco de copy — ynara.ts (voz rioplatense de home), deck.ts (contenido del deck)
-└── lib/            cn.ts, motion.ts, reveal.ts, useDeckRoute.ts
+└── lib/            motion.ts (GSAP y cortes de pantalla), el hilo (strand, useStrand, tangle, dive,
+                    water, touch), cipher.ts, cn.ts, reveal.ts, useDeckRoute.ts, useKeepPlace.ts
 ```
 
-`CascadeField` (home) y `living-field/` (deck) son **dos motores WebGL
-separados**, cada uno con su propia lógica — no es el mismo componente
-reusado. Si tocás uno, confirmá cuál es antes de generalizar entre ambos.
+`CascadeField` y `living-field/` son **dos fondos separados del deck**, cada uno
+con su propia lógica — no es el mismo componente reusado. Si tocás uno, confirmá
+cuál es antes de generalizar entre ambos. La home no usa WebGL.
+
+**El hilo de la home.** En compu va con el scroll (`Thread.tsx`, con los cortes
+`DESK`/`WIDE` de `lib/motion.ts`). En celular y tablet parada (`PHONE`/`ALONE`)
+nada va atado al dedo: cada tramo corre solo cuando aparece, una sola vez. Los
+mismos cortes están escritos en el CSS de cada parte: si cambia uno, cambian todos.
+Las medidas van en `--u`, un píxel del dibujo de 2034 × 1013 (`journey/stage.css`).
+
+**Los textos de la home** viven en `content/ynara.ts`. Los de «Tus datos» salen de
+la política de privacidad publicada en la app y los de precio, de ADR-043: si
+alguna cambia, se revisan en el mismo PR.
 
 ## 3. Convenciones
 
