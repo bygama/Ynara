@@ -1,32 +1,23 @@
 .recall {
   /* hasta dónde suben y bajan las olas, y hasta dónde se aclara el agua */
   --crest: calc(var(--u) * 220);
-  --light: calc(var(--u) * 600);
   position: relative;
   z-index: 3;
   color: var(--c-ivory);
 }
-/* Arriba de todo sigue la mesa: es lo que asoma cuando la superficie se hunde. */
 .recall-sea {
   position: absolute;
   inset: 0;
   z-index: -1;
+}
+/* Arriba de todo sigue la mesa: es lo que asoma cuando la superficie se hunde. El agua la dibuja
+   el svg, y abajo de la luz ya es la noche con sus ondas. */
+.thread:is([data-live], [data-alone]) .recall-sea {
+  bottom: auto;
+  height: calc(var(--light) - 2px);
   background:
     var(--grain) top / 240px 240px,
     var(--c-stone);
-}
-/* El agua quieta. La parte de arriba la dibuja el svg, que es el que se mueve. */
-.recall-sea::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(70% 60svh at 100% 34%, rgb(47 90 166 / 0.26), transparent 70%),
-    radial-gradient(60% 60svh at 0% calc(100% - 60svh), rgb(129 101 163 / 0.2), transparent 70%),
-    var(--c-navy-deep);
-}
-.thread:is([data-live], [data-alone]) .recall-sea::before {
-  top: calc(var(--light) - 1px);
 }
 .recall-water {
   position: absolute;
@@ -93,7 +84,7 @@
   font-size: 1.125rem;
   line-height: 1.45;
   text-wrap: balance;
-  color: rgb(243 240 234 / 0.82);
+  color: rgb(243 240 234 / 0.9);
 }
 
 /* ── Lo que contaste: una cuenta del hilo por cada cosa ── */
@@ -136,7 +127,7 @@
 .recall-told > li > span {
   font-size: max(calc(var(--u) * 21), 0.9375rem);
   line-height: calc(var(--u) * 36);
-  color: rgb(243 240 234 / 0.72);
+  color: rgb(243 240 234 / 0.9);
 }
 .recall-told > li > p {
   margin: calc(var(--u) * 4) 0 0;
@@ -235,19 +226,11 @@
   .recall {
     --u: 0.9px;
     --crest: 8.25rem;
-    --light: 22.5rem;
     /* lo que baja el hilo por adentro hasta el título */
     --lead-in: 9.5rem;
   }
   .recall-body {
     padding: var(--lead-in) var(--gutter) 2rem;
-  }
-  /* las luces no llegan a donde termina el dibujo del agua, para que no se note el corte */
-  .recall-sea::before {
-    background:
-      radial-gradient(70% 18rem at 100% 19rem, rgb(47 90 166 / 0.26), transparent 70%),
-      radial-gradient(60% 18rem at 0% calc(100% - 18rem), rgb(129 101 163 / 0.2), transparent 70%),
-      var(--c-navy-deep);
   }
   .recall-head[data-strand] {
     --strand: 0.5rem;

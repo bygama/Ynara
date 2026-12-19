@@ -123,7 +123,8 @@
    por atrás. `data-strand` va en el título, con un tramo arriba y otro abajo ── */
 @media (max-width: 899px), (max-aspect-ratio: 1/1) {
   .thread,
-  .thread > * {
+  .thread > *,
+  .depths > * {
     --thread: calc(var(--gutter) + 0.5rem);
   }
   [data-strand] {

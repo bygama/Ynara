@@ -1,8 +1,5 @@
 .asks {
   padding-top: 0;
-  background:
-    radial-gradient(60% 60svh at 100% 40svh, rgb(47 90 166 / 0.24), transparent 70%),
-    var(--c-navy-deep);
 }
 /* El título arriba, las preguntas en el medio y la invitación, con el rombo, abajo de todo. */
 .asks-body {
@@ -56,7 +53,7 @@
   margin: 0;
   line-height: 1.45;
   text-wrap: pretty;
-  color: rgb(243 240 234 / 0.82);
+  color: rgb(243 240 234 / 0.9);
 }
 
 /* ── El hilo del final y su rombo, que va pegado a la última palabra ── */

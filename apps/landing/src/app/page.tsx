@@ -2,6 +2,7 @@ import type { Viewport } from "next";
 import { Asks } from "@/components/journey/Asks";
 import { Bridge } from "@/components/journey/Bridge";
 import { Closing } from "@/components/journey/Closing";
+import { Depths } from "@/components/journey/Depths";
 import { Hero } from "@/components/journey/Hero";
 import { Price } from "@/components/journey/Price";
 import { Recall } from "@/components/journey/Recall";
@@ -21,8 +22,10 @@ export const viewport: Viewport = { themeColor: "#e3dcd0", colorScheme: "light" 
  *   Recall   el hilo se hunde en el agua y pasa derecho por lo que Ynara recuerda.
  *   Yours    el hilo se suelta y vuelve: lo que le contás lo cruza y sale cifrado.
  *   Price    el hilo cruza acostado, como una soga, y sostiene las etiquetas de precio.
- *   Asks     las preguntas, sin el hilo, que recién vuelve abajo del todo.
- *   Closing  el hilo termina en un rombo, que se abre: la invitación a usarla.
+ *   Asks     las preguntas, sin el hilo: vuelve recién abajo del todo, y el rombo se lo guarda.
+ *   Closing  el rombo es la cabeza del logo: suelta el hilo, que dibuja el resto, y se hace de día.
+ *
+ * Del agua para abajo va todo sobre las ondas de la marca (`Depths`).
  */
 export default function HomePage() {
   return (
@@ -31,11 +34,13 @@ export default function HomePage() {
       <Thread>
         <Screens />
         <Bridge />
-        <Recall />
-        <Yours />
-        <Price />
-        <Asks />
-        <Closing />
+        <Depths>
+          <Recall />
+          <Yours />
+          <Price />
+          <Asks />
+          <Closing />
+        </Depths>
       </Thread>
     </>
   );
