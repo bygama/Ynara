@@ -40,6 +40,7 @@
   --c-indigo: #434a82; /* índigo */
   --c-blue-violet: #5c6fb3; /* azul violáceo */
   --c-violet: #8165a3; /* violeta — ACENTO DE SEÑAL */
+  --c-violet-soft: #a88fc4; /* el mismo violeta sobre Noche, de la guía de marca */
 
   /* ---- Stops de gradiente por-modo (tints, no rellenos) ---- */
   --c-violet-from: #8c63b8;
@@ -295,16 +296,16 @@ html:is(:has(.hero):not([data-tone]), [data-tone="stone"]) body {
     background: rgb(36 44 63 / 0.4);
   }
 }
-html:is([data-tone="blue"], :has(.closing[data-open])) body {
+html[data-tone="paper"] body {
   &::-webkit-scrollbar-track {
-    background: var(--c-blue);
+    background: var(--c-paper);
   }
   &::-webkit-scrollbar-thumb {
-    background: rgb(255 255 255 / 0.28);
-    border-color: var(--c-blue);
+    background: rgb(36 44 63 / 0.22);
+    border-color: var(--c-paper);
   }
   &::-webkit-scrollbar-thumb:hover {
-    background: rgb(255 255 255 / 0.45);
+    background: rgb(36 44 63 / 0.4);
   }
 }
 

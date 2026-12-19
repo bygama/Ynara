@@ -35,7 +35,11 @@ const scatter = (el: HTMLElement) => {
   };
 };
 
-/** El hilo, que llega desde el borde derecho y termina en el rombo de abajo. */
+const clamp = (n: number) => Math.min(1, Math.max(0, n));
+/** En qué parte del viaje llega la punta. De ahí al final, el rombo se guarda el hilo. */
+const ARRIVES = 0.72;
+
+/** El hilo, que llega desde el borde derecho hasta el rombo de abajo. */
 const arrive: Run["line"] = (root) => {
   const svg = root.querySelector(".asks-line") as SVGSVGElement;
   const end = root.querySelector(".asks-end") as HTMLElement;
@@ -48,15 +52,28 @@ const arrive: Run["line"] = (root) => {
       const reach = all.width - x;
       return `M${all.width + 30} ${y - reach * 0.07}C${x + reach * 0.62} ${y + reach * 0.075} ${x + reach * 0.3} ${y} ${x} ${y}`;
     },
-    pass: (at) => end.toggleAttribute("data-lit", at > 0.985),
-    undo: () => end.removeAttribute("data-lit"),
+    pass: (at) => {
+      end.toggleAttribute("data-lit", at >= ARRIVES);
+      end.toggleAttribute("data-full", at >= 1);
+    },
+    undo: () => {
+      end.removeAttribute("data-lit");
+      end.removeAttribute("data-full");
+    },
   };
 };
-const ending = { svg: ".asks-line", trigger: ".asks-end", seconds: 1, line: arrive };
+const ending = {
+  svg: ".asks-line",
+  trigger: ".asks-end",
+  seconds: 1.3,
+  // Al lado de la frase no queda hilo: el rombo se lo guarda.
+  span: (at: number) => [clamp((at - 0.3) / 0.7), clamp(at / ARRIVES)] as const,
+  line: arrive,
+};
 
 /**
  * Las preguntas que quedan sueltas, todas a la vista y sin el hilo, que vuelve recién al final:
- * llega desde el borde hasta el rombo de abajo, y ese es el que se abre (`Closing`).
+ * llega desde el borde hasta el rombo de abajo, que se lo guarda para armar el logo (`Closing`).
  */
 export function Asks() {
   const ref = useRef<HTMLElement>(null);
@@ -92,7 +109,7 @@ export function Asks() {
           </h2>
           <p>
             {asks.lead}
-            {/* Acá termina el hilo, y desde acá se abre el final. */}
+            {/* Acá termina el hilo, y de acá sale el final. */}
             <span className="asks-end" aria-hidden="true" data-thread-end="">
               <i className="deep-knot" />
             </span>

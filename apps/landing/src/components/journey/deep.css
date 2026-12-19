@@ -31,7 +31,7 @@
   top: calc(var(--knot) - var(--bead) / 2);
   width: var(--bead);
   height: var(--bead);
-  border: max(calc(var(--u) * 2), 1.5px) solid #a9b9e6;
+  border: max(calc(var(--u) * 2), 1.5px) solid var(--c-violet-soft);
   border-radius: 22%;
   background: var(--c-navy-deep);
   rotate: 45deg;
@@ -39,7 +39,7 @@
 }
 .deep:not([data-moves]) .deep-knot,
 [data-lit] > .deep-knot {
-  background: #a9b9e6;
+  background: var(--c-violet-soft);
 }
 
 @media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {

@@ -319,12 +319,11 @@ export const asks = {
 
 /** El final, y el pie en el mismo lugar. */
 export const closing = {
-  // El botón va al lado del segundo renglón.
+  // En compu va en un solo renglón, con el botón al lado.
   title: ["Dejá el lío", "acá."],
   cta: { label: "Abrir Ynara", href: site.app },
   lead: "Es gratis y la abrís desde el navegador, en la compu o en el celu.",
-  // Escrito a mano en el papel que tiene el código.
-  qr: "abrila en el celu",
+  qr: "Abrila en el celu",
   signoff: site.signoff,
   made: "© 2026 Ynara, hecha en Argentina",
 } as const;

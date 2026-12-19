@@ -124,7 +124,7 @@
   width: var(--bead);
   height: var(--bead);
   border-radius: 22%;
-  background: #a9b9e6;
+  background: var(--c-violet-soft);
   rotate: 45deg;
 }
 .price-hang {

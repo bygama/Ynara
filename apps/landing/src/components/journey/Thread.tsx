@@ -2,8 +2,9 @@
 
 import { type ReactNode, useRef } from "react";
 import { dive } from "@/lib/dive";
+import { createEnding } from "@/lib/ending";
 import { ALONE, gsap, registerGsap, ScrollTrigger, useGSAP, WIDE } from "@/lib/motion";
-import { createChase, createStrand } from "@/lib/strand";
+import { createChase, createStrand, gemTint } from "@/lib/strand";
 import { createTangle } from "@/lib/tangle";
 import { useKeepPlace } from "@/lib/useKeepPlace";
 import { createSurface, outline, SPACING, type Surface } from "@/lib/water";
@@ -17,8 +18,13 @@ const LIMIT = 150;
 const LIFT = 64;
 /** Media punta: toca el agua antes que su centro. */
 const TIP = 13;
-/** En qué parte del tramo final el rombo ya tapó toda la ventana. */
-const OPENED = 0.94;
+/** En cuántos pasos se cuenta el final, en qué parte de su tramo ya terminó, y lo menos que
+ *  puede durar, en segundos: por más rápido que se baje, se llega a ver. */
+const STEPS = 1000;
+const SETTLED = 0.95;
+const SHORTEST = 1.8;
+/** Cuánto dura en celular, donde corre solo. */
+const ALONE_FOR = 3.2;
 /** Cuánto baja el enredo, y cuánto hay que seguir bajando para que quede tirante. */
 const TALL = 620;
 const PULL = 340;
@@ -29,22 +35,13 @@ const midY = (el: Element) => {
   return box.top + box.height / 2;
 };
 
-/** El rombo de la app, con las puntas redondeadas, para recortar lo que se ve adentro. */
-const diamond = (x: number, y: number, reach: number) => {
-  const cut = reach * 0.222;
-  const round = reach * 0.314;
-  const far = reach - cut;
-  const turn = `A${round} ${round} 0 0 1`;
-  return `path("M${x - cut} ${y - far}${turn} ${x + cut} ${y - far}L${x + far} ${y - cut}${turn} ${x + far} ${y + cut}L${x + cut} ${y + far}${turn} ${x - cut} ${y + far}L${x - far} ${y + cut}${turn} ${x - far} ${y - cut}Z")`;
-};
-
 /**
  * El hilo. Sale del diamante del celular hecho un enredo, se va poniendo tirante, empuja el agua
  * hasta que se abre y pasa derecho por lo que Ynara recuerda: ahí la punta queda quieta en la ventana, con
  * `position: sticky`. Después se suelta: se va para un costado, vuelve a cruzar la franja de
- * «Tus datos» y sale de la pantalla. El precio y el final tienen cada uno su propio tramo; acá
- * se abre el último rombo, que se agranda hasta llenar la ventana y deja el final de la
- * página. En celular no hay nada atado al dedo: cada tramo corre solo cuando aparece.
+ * «Tus datos» y sale de la pantalla. El precio y las preguntas tienen cada uno su propio tramo; el
+ * del final arma el logo (`createEnding`), y acá se dice cuándo. En celular no hay nada atado al
+ * dedo: cada tramo corre solo cuando aparece.
  */
 export function Thread({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -67,8 +64,9 @@ export function Thread({ children }: { children: ReactNode }) {
       const card = find<HTMLElement>(".recall-chat");
       const last = find<HTMLElement>(".asks-body");
       const end = find<HTMLElement>("[data-thread-end]");
+      const bead = find<HTMLElement>("[data-thread-end] .deep-knot");
       const closing = find<HTMLElement>(".closing");
-      const inside = find<HTMLElement>(".closing-stage");
+      const view = find<HTMLElement>(".closing-view");
       const knots = find<SVGSVGElement>(".thread-tangle");
       const loose = find<SVGSVGElement>(".thread-loose");
       const lead = find<HTMLElement>(".yours .deep-head p");
@@ -77,9 +75,8 @@ export function Thread({ children }: { children: ReactNode }) {
       const facts = find<HTMLElement>(".yours-list");
       const paths = scope.querySelectorAll<SVGPathElement>("[data-water]");
       if (!track || !tip || !section || !stage || !frame) return;
-      if (!sea || !water || !rings || !told || !card || !last || !end || !closing || !inside)
-        return;
-      if (!knots || !loose || !lead || !band || !gate || !facts) return;
+      if (!sea || !water || !rings || !told || !card || !last || !end || !closing || !view) return;
+      if (!knots || !loose || !lead || !band || !gate || !facts || !bead) return;
 
       let u = 1;
       let wide = 0;
@@ -91,10 +88,10 @@ export function Thread({ children }: { children: ReactNode }) {
       let press = 0; // lo que la punta está empujando ahora
       let under = false;
       let moving = false;
-      let ending = { x: 0, y: 0 }; // dónde queda el último rombo cuando todo se frena
 
       // El enredo: dónde empieza y termina, dónde lo sigue el tramo derecho, y cuánto hilo tiene.
       const tangle = createTangle(TALL);
+      const tint = gemTint();
       const messy = createStrand(knots);
       let mess = { from: 0, to: 0, join: 0, length: 0 };
       let pulled = -1;
@@ -112,6 +109,7 @@ export function Thread({ children }: { children: ReactNode }) {
             pulled = tail;
           }
           const share = Math.max(0, at - from) / (to - from);
+          knots.style.setProperty("--gem", tint(Math.min(1, share)));
           messy.draw(at < to ? Math.min(at, from) + share * (length - from) : mess.length);
           knots.toggleAttribute("data-handed", at >= join);
           track.toggleAttribute("data-out", at >= join);
@@ -142,7 +140,7 @@ export function Thread({ children }: { children: ReactNode }) {
       };
 
       // El hilo cambia de color en la superficie y otra vez sobre la tarjeta, que es clara.
-      const tint = () => {
+      const dye = () => {
         const at = midY(tip);
         const level = (surface.height[Math.round(center / SPACING)] ?? 0) + press;
         const paper = card.getBoundingClientRect();
@@ -155,7 +153,7 @@ export function Thread({ children }: { children: ReactNode }) {
       const wave = (_time: number, delta: number) => {
         moving = surface.advance(delta / 1000);
         draw();
-        tint();
+        dye();
         if (!moving) gsap.ticker.remove(wave);
       };
       const release = (depth: number, kick: number) => {
@@ -178,22 +176,22 @@ export function Thread({ children }: { children: ReactNode }) {
         }
       };
 
-      const open = () => {
+      // El final va con el scroll, pero no arranca hasta que el rombo se guardó el hilo.
+      const ending = createEnding(closing, last, null);
+      let begun = false;
+      const finish = createChase(
+        (at) => {
+          begun = at > 0;
+          ending.render(at / STEPS);
+        },
+        (at) => at,
+        STEPS / SHORTEST,
+      );
+      const close = (calm: boolean) => {
         const gone = -closing.getBoundingClientRect().top;
-        const at = Math.min(1, gone / (closing.offsetHeight - inside.offsetHeight) / OPENED);
-        document.documentElement.toggleAttribute("data-opening", at > 0);
-        closing.toggleAttribute("data-open", at >= 1);
-        const { x, y } = ending;
-        const all = Math.max(x, wide - x) + Math.max(y, inside.offsetHeight - y);
-        const from = tip.offsetWidth * Math.SQRT1_2;
-        const reach = at > 0 ? from + (all * 1.03 - from) * at * at : 0;
-        inside.style.clipPath = at < 1 ? diamond(x, y, reach) : "none";
-        // Se pone azul enseguida, y las letras aparecen cuando ya hay lugar para leerlas.
-        inside.style.setProperty(
-          "--blue",
-          `${Math.min(100, Math.max(0, (reach - from) / u) * 2)}%`,
-        );
-        inside.style.setProperty("--seen", `${Math.min(1, Math.max(0, reach / u / 260 - 0.75))}`);
+        const at = gone / (closing.offsetHeight - view.offsetHeight) / SETTLED;
+        const ready = begun || end.hasAttribute("data-full");
+        finish.to(ready ? STEPS * Math.min(1, Math.max(0, at)) : 0, calm);
       };
 
       const sync = (calm = false) => {
@@ -223,9 +221,9 @@ export function Thread({ children }: { children: ReactNode }) {
         }
         track.toggleAttribute("data-under", under);
         if (press !== before || calm) draw();
-        tint();
+        dye();
         follow(calm);
-        open();
+        close(calm);
       };
 
       // La forma del tramo suelto. Nace abajo de la charla, se va para la derecha por arriba de
@@ -266,12 +264,16 @@ export function Thread({ children }: { children: ReactNode }) {
         // Con el estilo y no con `offsetHeight`: antes de salir del celular está escondida.
         const { top, height } = getComputedStyle(tip);
         tipAt = Number.parseFloat(top) + Number.parseFloat(height) / 2;
-        // Las preguntas se frenan cuando entraron enteras, y desde ahí se abre el último rombo.
+        // Las preguntas se frenan cuando entraron enteras, y de ahí sale el último rombo.
         const body = last.getBoundingClientRect();
         const knot = end.getBoundingClientRect();
         const stop = Math.min(0, window.innerHeight - body.height);
         last.style.setProperty("--stop", `${stop}px`);
-        ending = { x: knot.left + knot.width / 2, y: stop + midY(end) - body.top };
+        ending.measure({
+          x: knot.left + knot.width / 2,
+          y: stop + midY(end) - body.top,
+          side: bead.offsetWidth,
+        });
 
         wide = water.clientWidth;
         tall = water.clientHeight;
@@ -302,10 +304,11 @@ export function Thread({ children }: { children: ReactNode }) {
         sync(true);
       };
 
-      // Con el teclado se puede llegar al botón del final antes de que el rombo se abra.
+      // Con el teclado se puede llegar al botón del final antes de que se haga de día.
       const reveal = (event: FocusEvent) => {
         if (!(event.target as Element).matches(":focus-visible")) return;
         window.scrollTo(0, document.documentElement.scrollHeight);
+        finish.to(STEPS, true);
       };
 
       const mm = gsap.matchMedia();
@@ -319,20 +322,22 @@ export function Thread({ children }: { children: ReactNode }) {
           onRefresh: measure,
           onUpdate: () => sync(),
         });
-        inside.addEventListener("focusin", reveal);
+        closing.addEventListener("focusin", reveal);
+        const arrived = new MutationObserver(() => close(false));
+        arrived.observe(end, { attributeFilter: ["data-full"] });
         return () => {
-          inside.removeEventListener("focusin", reveal);
+          closing.removeEventListener("focusin", reveal);
+          arrived.disconnect();
           gsap.ticker.remove(wave);
           moving = false;
-          for (const chase of [unravel, wander]) chase.stop();
+          begun = false;
+          for (const chase of [unravel, wander, finish]) chase.stop();
+          ending.undo();
           for (const part of [messy, strand]) part.undo();
           for (const svg of [knots, loose]) svg.removeAttribute("style");
           knots.removeAttribute("data-handed");
           band.removeAttribute("data-lit");
           delete scope.dataset.live;
-          document.documentElement.removeAttribute("data-opening");
-          closing.removeAttribute("data-open");
-          inside.removeAttribute("style");
           rings.removeAttribute("data-splash");
           track.removeAttribute("data-out");
           track.removeAttribute("data-under");
@@ -342,17 +347,57 @@ export function Thread({ children }: { children: ReactNode }) {
         };
       });
       // En celular no hay punta que siga al scroll: cada tramo del hilo se dibuja solo cuando
-      // aparece, y el rombo del final se abre igual.
+      // aparece, y el final corre solo de punta a punta, una vez.
       mm.add(ALONE, () => {
         scope.dataset.alone = "";
         const rise = dive(sea, find<SVGSVGElement>(".bridge-line"));
-        // El final se abre desde donde termina el hilo.
+        const finale = createEnding(closing, last, find<HTMLElement>(".closing-lamp"));
+        const now = { at: 0 };
         const aim = () => {
-          const box = end.getBoundingClientRect();
-          closing.style.setProperty("--from", `${box.left + box.width / 2}px`);
+          const knot = end.getBoundingClientRect();
+          const box = view.getBoundingClientRect();
+          finale.measure({
+            x: knot.left + knot.width / 2 - box.left,
+            y: knot.top + knot.height / 2 - box.top,
+            side: bead.offsetWidth,
+          });
+          finale.render(now.at);
         };
         aim();
-        window.addEventListener("resize", aim);
+        const sizes = new ResizeObserver(aim);
+        sizes.observe(view);
+        const trip = gsap.to(now, {
+          at: 1,
+          duration: ALONE_FOR,
+          ease: "none",
+          paused: true,
+          onUpdate: () => finale.render(now.at),
+        });
+        // Sale cuando el final aparece, pero antes el rombo tiene que haberse guardado el hilo. Si
+        // se bajó de un envión y ya quedó arriba, no se lo espera.
+        const go = () => {
+          const ready = end.hasAttribute("data-full") || end.getBoundingClientRect().bottom < 0;
+          if (!closing.hasAttribute("data-lit") || !ready) return;
+          arrived.disconnect();
+          gone.disconnect();
+          aim();
+          trip.play();
+        };
+        const gone = new IntersectionObserver(go);
+        gone.observe(end);
+        const arrived = new MutationObserver(go);
+        for (const el of [closing, end]) {
+          arrived.observe(el, { attributeFilter: ["data-lit", "data-full"] });
+        }
+        // Con el teclado se llega derecho al botón: ahí no se espera a que corra.
+        const reveal = (event: FocusEvent) => {
+          if (!(event.target as Element).matches(":focus-visible")) return;
+          arrived.disconnect();
+          gone.disconnect();
+          aim();
+          trip.progress(1);
+        };
+        closing.addEventListener("focusin", reveal);
         const light = (margin: string, targets: Iterable<Element>) => {
           const watcher = new IntersectionObserver(
             (entries) => {
@@ -368,11 +413,15 @@ export function Thread({ children }: { children: ReactNode }) {
           return watcher;
         };
         const strands = [...scope.querySelectorAll("[data-strand]")];
-        const watchers = [light("-15%", strands), light("-30%", [closing])];
+        const watchers = [light("-15%", strands), light("-52%", [closing])];
         return () => {
           rise();
-          window.removeEventListener("resize", aim);
-          closing.style.removeProperty("--from");
+          closing.removeEventListener("focusin", reveal);
+          arrived.disconnect();
+          gone.disconnect();
+          sizes.disconnect();
+          trip.kill();
+          finale.undo();
           for (const watcher of watchers) watcher.disconnect();
           for (const el of [...strands, closing]) el.removeAttribute("data-lit");
           delete scope.dataset.alone;

@@ -1,5 +1,5 @@
 .recall {
-  /* hasta dónde suben y bajan las olas, y hasta dónde se aclara el agua */
+  /* hasta dónde suben y bajan las olas. Hasta dónde se aclara el agua lo dice `Depths` */
   --crest: calc(var(--u) * 220);
   position: relative;
   z-index: 3;
@@ -274,7 +274,7 @@
     width: 1rem;
     height: 1rem;
     border-radius: 22%;
-    background: var(--c-blue);
+    background: var(--c-violet);
     translate: 0 var(--fall, 0);
     rotate: 45deg;
     transition: background 0.15s;
@@ -283,7 +283,7 @@
     display: block;
   }
   .recall-drop[data-under] i {
-    background: #a9b9e6;
+    background: var(--c-violet-soft);
   }
   .recall-told {
     --indent: 1.75rem;

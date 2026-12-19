@@ -120,9 +120,13 @@
     position: sticky;
     top: var(--stop);
   }
-  /* El velo del menú se va cuando el rombo empieza a abrirse. Este queda en su lugar, pero
-     por debajo del rombo, para que las frases no se crucen con el menú. */
-  html[data-opening] .asks-body::after {
+  /* Cuando el rombo se despega, las preguntas se van (`--rest` baja de 1 a 0). */
+  .thread[data-live] :is(.asks .deep-head > *, .asks-list) {
+    opacity: var(--rest, 1);
+  }
+  /* El velo del menú se va apenas empieza el final. Este queda en su lugar, por debajo, para que
+     las frases no se crucen con el menú mientras se van. */
+  html[data-ending] .asks-body::after {
     content: "";
     position: absolute;
     inset: calc(var(--stop) * -1) 0 auto;

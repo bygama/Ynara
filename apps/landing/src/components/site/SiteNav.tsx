@@ -11,14 +11,14 @@ import { useIsDeckRoute } from "@/lib/useDeckRoute";
 const BAR_MIDDLE = 48; // a qué altura está el medio de la barra (px)
 
 /** Qué hay debajo de la barra: lo dice cada sección con `data-wipe-tone`. */
-type Tone = "dark" | "navy" | "blue" | "stone";
+type Tone = "dark" | "navy" | "stone" | "paper";
 
 // El velo tapa lo que pasa por debajo de la barra al bajar, con el color de cada sección.
 const SCRIM: Record<Tone, string> = {
   dark: "linear-gradient(to bottom, color-mix(in srgb, var(--c-void) 70%, transparent) 0%, transparent 100%)",
   stone: "linear-gradient(to bottom, var(--c-stone) 72%, transparent 100%)",
   navy: "linear-gradient(to bottom, var(--c-navy-deep) 72%, transparent 100%)",
-  blue: "linear-gradient(to bottom, var(--c-blue) 72%, transparent 100%)",
+  paper: "linear-gradient(to bottom, var(--c-paper) 72%, transparent 100%)",
 };
 
 /**
@@ -33,7 +33,7 @@ export function SiteNav() {
   // La portada es clara: arranca en tinta oscura, así el menú no aparece recién al medir.
   const [tone, setTone] = useState<Tone>("stone");
   const [scrolled, setScrolled] = useState(false);
-  const onLight = tone === "stone";
+  const onLight = tone === "stone" || tone === "paper";
 
   // --- menú mobile ---
   const [menuOpen, setMenuOpen] = useState(false);
@@ -53,6 +53,14 @@ export function SiteNav() {
     }
     let io: IntersectionObserver | null = null;
     const visible = new Set<Element>();
+    // En compu el final se apoya encima de las preguntas: si hay dos, manda la de más abajo.
+    const pick = () => {
+      const top = panels.filter((panel) => visible.has(panel)).at(-1);
+      setTone(top ? (top.dataset.wipeTone as Tone) : "dark");
+    };
+    // Y cambia de color estando quieto, cuando se hace de día.
+    const changes = new MutationObserver(pick);
+    for (const panel of panels) changes.observe(panel, { attributeFilter: ["data-wipe-tone"] });
     // El margen recorta la pantalla a ese renglón, así nunca hay dos secciones a la vez;
     // se rearma al cambiar el tamaño de la ventana para que siga siendo exacto.
     const buildObserver = () => {
@@ -65,8 +73,7 @@ export function SiteNav() {
             if (e.isIntersecting) visible.add(e.target);
             else visible.delete(e.target);
           }
-          const top = panels.find((panel) => visible.has(panel));
-          setTone(top ? (top.dataset.wipeTone as Tone) : "dark");
+          pick();
         },
         { rootMargin: `${-BAR_MIDDLE}px 0px ${-(vh - BAR_MIDDLE - 1)}px 0px`, threshold: 0 },
       );
@@ -87,6 +94,7 @@ export function SiteNav() {
       window.removeEventListener("resize", onResize);
       if (raf) cancelAnimationFrame(raf);
       io?.disconnect();
+      changes.disconnect();
     };
   }, [isDeck]);
 
@@ -137,7 +145,7 @@ export function SiteNav() {
     // El color va acá y no en cada enlace: la regla general de los enlaces (heredar)
     // les gana a las clases, y sobre fondo claro el menú quedaba claro también.
     <header
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 transition-colors duration-300"
+      className="site-nav pointer-events-none fixed inset-x-0 top-0 z-50 transition-[color,opacity] duration-300"
       style={{ color: onLight ? "var(--c-ink)" : "var(--c-text-bright)" }}
     >
       <div
@@ -154,7 +162,11 @@ export function SiteNav() {
       <div className="flex items-baseline justify-between px-[var(--gutter)] py-[clamp(1.25rem,4vh,2.25rem)]">
         <a
           href="#top"
-          className="pointer-events-auto -my-2 inline-flex py-2"
+          // Al final está el logo en grande: el chico le deja el lugar.
+          className={cn(
+            "pointer-events-auto -my-2 inline-flex py-2 transition-opacity duration-300",
+            tone === "paper" && "opacity-0 focus-visible:opacity-100",
+          )}
           aria-label="Ynara — inicio"
         >
           <YnaraLockup size={22} tone={onLight ? "light" : "dark"} />

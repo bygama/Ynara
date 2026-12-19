@@ -2,9 +2,9 @@
   --tip: calc(var(--u) * 18);
   /* a qué altura de la ventana queda la punta mientras bajás */
   --tip-at: 56svh;
-  /* cuánto se baja con la última frase quieta, y cuánto mientras se abre el rombo */
+  /* cuánto se baja con las preguntas quietas, y cuánto mientras el hilo arma el logo */
   --reading: 18svh;
-  --opening: 85svh;
+  --opening: 130svh;
   position: relative;
 }
 .thread-track {
@@ -73,7 +73,7 @@
   position: absolute;
   inset: 0;
   border-radius: 22%;
-  background: var(--c-blue);
+  background: var(--c-violet);
   rotate: 45deg;
   transition:
     background 0.15s,
@@ -84,17 +84,17 @@
   inset: calc(var(--tip) * -0.75);
   z-index: -1;
   border-radius: 50%;
-  background: rgb(169 185 230 / 0.2);
+  background: rgb(168 143 196 / 0.26);
   scale: 0;
 }
 .thread-track[data-under] .thread-tip::before {
-  background: #a9b9e6;
+  background: var(--c-violet-soft);
 }
 .thread-track[data-under] .thread-tip::after {
   scale: 1;
 }
 .thread-track[data-over] .thread-tip::before {
-  background: var(--c-blue);
+  background: var(--c-violet);
 }
 /* Hay una sola punta: donde el hilo va suelto es la de ese tramo, y donde va derecho, esta. */
 .thread-track[data-gone] .thread-tip {
@@ -112,8 +112,9 @@
 .thread-tangle {
   stroke: var(--c-blue);
 }
+/* Sale azul, como en la app, y mientras se enreda se va poniendo del violeta de la marca. */
 .thread-tangle g {
-  fill: var(--c-blue);
+  fill: var(--gem, var(--c-blue));
 }
 .thread-tangle circle {
   display: none;
