@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { FrameShell } from "@/components/frame/FrameShell";
 import { FrameSkeleton } from "@/components/frame/FrameSkeleton";
+import { useSyncTimeZone } from "@/features/profile/useSyncTimeZone";
 import { useRegisterPushWorker } from "@/features/push/usePush";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
@@ -69,6 +70,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   // encadenado: evita el render extra entre commits. Exige sesión activa (`token`)
   // además de onboarding completo y tapa el shell hasta validar.
   const allowed = hydrated && onboardingCompleted && token !== null;
+
+  // El huso del perfil sigue al del navegador: con él se agenda y se avisa.
+  useSyncTimeZone(allowed);
 
   useEffect(() => {
     if (!hydrated) return;

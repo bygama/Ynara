@@ -7,10 +7,11 @@ import { api } from "../../api";
  * El backend resuelve «mañana a las 10» y arma el «hoy» con `users.time_zone`, que
  * arranca en `UTC`. El onboarding manda el huso del dispositivo, pero una cuenta que
  * ya existía, o que se abre en otro huso, queda con el que tenía. Por eso, en cada
- * inicio de sesión, si el huso del dispositivo difiere del guardado, se actualiza.
+ * inicio de sesión (y en la web también al abrir la app, porque la sesión persiste), si
+ * el huso del dispositivo difiere del guardado, se actualiza.
  *
  * Best-effort: sin UI y sin errores para la persona. Si el PATCH falla, el perfil
- * queda como estaba y se reintenta en el próximo inicio de sesión. El token va
+ * queda como estaba y se reintenta la próxima vez. El token va
  * explícito: con un Bearer propio el cliente no intenta el refresh ni cierra la
  * sesión ante un 401 (ver `request` en `api/client.ts`).
  */
@@ -46,6 +47,6 @@ export async function syncTimeZone(me: Pick<UserOut, "time_zone">, token: string
       { headers: { Authorization: `Bearer ${token}` } },
     );
   } catch {
-    // Best-effort (ver arriba): el próximo inicio de sesión lo vuelve a intentar.
+    // Best-effort (ver arriba): se vuelve a intentar la próxima vez.
   }
 }
