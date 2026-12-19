@@ -1,0 +1,45 @@
+.voice-message {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 18);
+  width: calc(var(--u) * 436);
+  height: calc(var(--u) * 104);
+  padding: 0 calc(var(--u) * 22) 0 calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 24) calc(var(--u) * 24) calc(var(--u) * 24) calc(var(--u) * 6);
+  background: #d8f5cd;
+}
+.voice-message b {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--u) * 68);
+  height: calc(var(--u) * 68);
+  border-radius: 50%;
+  background: var(--c-violet);
+  color: #fff;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--u) * 30);
+  font-weight: 600;
+  line-height: 1;
+}
+.voice-message-play {
+  flex: none;
+  width: calc(var(--u) * 22);
+  height: calc(var(--u) * 26);
+}
+.voice-message div {
+  flex: 1;
+}
+.voice-message div svg {
+  display: block;
+  width: calc(var(--u) * 264);
+  height: calc(var(--u) * 42);
+}
+.voice-message p {
+  display: flex;
+  justify-content: space-between;
+  margin: calc(var(--u) * 3) 0 0;
+  color: #5f7367;
+  font-size: calc(var(--u) * 15);
+  line-height: 1.5;
+}

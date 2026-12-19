@@ -4,28 +4,36 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { YnaraLockup } from "@/components/ui/YnaraLockup";
 import { nav } from "@/content/ynara";
+import { cn } from "@/lib/cn";
 import { reducedMotion } from "@/lib/motion";
 import { useIsDeckRoute } from "@/lib/useDeckRoute";
 
-const HEADER_BAND = 88; // franja superior (px) donde un wipe marfil "tapa" el header
+const BAR_MIDDLE = 48; // a qué altura está el medio de la barra (px)
+
+/** Qué hay debajo de la barra: lo dice cada sección con `data-wipe-tone`. */
+type Tone = "dark" | "navy" | "blue" | "stone";
+
+// El velo tapa lo que pasa por debajo de la barra al bajar, con el color de cada sección.
+const SCRIM: Record<Tone, string> = {
+  dark: "linear-gradient(to bottom, color-mix(in srgb, var(--c-void) 70%, transparent) 0%, transparent 100%)",
+  stone: "linear-gradient(to bottom, var(--c-stone) 72%, transparent 100%)",
+  navy: "linear-gradient(to bottom, var(--c-navy-deep) 72%, transparent 100%)",
+  blue: "linear-gradient(to bottom, var(--c-blue) 72%, transparent 100%)",
+};
 
 /**
- * Chrome mínimo persistente (alma infinitefield): un CTA quieto arriba-derecha y
- * la marca arriba-izquierda que APARECE A SU ENCUENTRO cuando el wordmark del
- * hero sube y se encoge (fusión hero→nav, estilo tiwis). Nada de barra SaaS.
+ * La barra de arriba: la marca a la izquierda, los enlaces y un botón a la derecha,
+ * siempre a la vista. Pasa a tinta oscura cuando hay una sección clara debajo.
  *
- * Conmuta a tinta OSCURA cuando un panel wipe marfil pasa bajo el header, para
- * no quedar marfil-sobre-marfil (legibilidad AA del único CTA).
- *
- * Perf: la opacidad de la marca se escribe directo al DOM (ref) bajo un único
- * cálculo por frame (rAF), sin setState por scroll. La detección de fondo marfil
- * usa IntersectionObserver contra la franja superior del header (sin
- * getBoundingClientRect en loop). En móvil (≤767px) se suma un menú accesible.
+ * Qué sección está debajo se mira con un IntersectionObserver contra el renglón del medio
+ * de la barra, sin medir en cada scroll. Hasta 1023 px se suma un menú accesible.
  */
 export function SiteNav() {
   const isDeck = useIsDeckRoute();
-  const brandRef = useRef<HTMLAnchorElement>(null);
-  const [onLight, setOnLight] = useState(false);
+  // La portada es clara: arranca en tinta oscura, así el menú no aparece recién al medir.
+  const [tone, setTone] = useState<Tone>("stone");
+  const [scrolled, setScrolled] = useState(false);
+  const onLight = tone === "stone";
 
   // --- menú mobile ---
   const [menuOpen, setMenuOpen] = useState(false);
@@ -34,47 +42,19 @@ export function SiteNav() {
   const panelRef = useRef<HTMLDivElement>(null);
   const firstLinkRef = useRef<HTMLAnchorElement>(null);
 
-  // --- marca (opacidad por scroll, escrita al DOM) + fondo marfil (IO) ---
+  // --- qué sección está debajo de la barra ---
   useEffect(() => {
     if (isDeck) return; // el nav no existe en el deck
-    const el = brandRef.current;
 
-    // Reduced-motion: la marca queda visible y quieta (sin rAF ni IO).
-    if (reducedMotion()) {
-      if (el) {
-        el.style.opacity = "1";
-        el.style.pointerEvents = "auto";
-      }
+    const panels = Array.from(document.querySelectorAll<HTMLElement>("[data-wipe-tone]"));
+    if (!panels.length) {
+      setTone("dark");
       return;
     }
-
-    // brandOp escrito directo al DOM: un cálculo por frame con rAF, no por evento.
-    let raf = 0;
-    const applyBrand = () => {
-      raf = 0;
-      const vh = window.innerHeight || 1;
-      // La marca entra mientras el hero se funde (~0.4vh → 0.9vh de scroll).
-      const op = Math.min(1, Math.max(0, (window.scrollY / vh - 0.4) / 0.5));
-      if (el) {
-        el.style.opacity = String(op);
-        el.style.pointerEvents = op > 0.5 ? "auto" : "none";
-      }
-    };
-    const onScroll = () => {
-      if (raf) return; // ya hay un frame agendado → throttle a 1/frame
-      raf = requestAnimationFrame(applyBrand);
-    };
-    applyBrand();
-    window.addEventListener("scroll", onScroll, { passive: true });
-
-    // onLight vía IntersectionObserver: ¿algún panel [data-wipe-tone="ivory"]
-    // cubre la franja superior (~88px) del header? rootMargin recorta el root
-    // del viewport a esa banda; se re-crea en resize para mantener el alto exacto.
-    const ivoryWipes = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-wipe-tone="ivory"]'),
-    );
     let io: IntersectionObserver | null = null;
     const visible = new Set<Element>();
+    // El margen recorta la pantalla a ese renglón, así nunca hay dos secciones a la vez;
+    // se rearma al cambiar el tamaño de la ventana para que siga siendo exacto.
     const buildObserver = () => {
       io?.disconnect();
       visible.clear();
@@ -85,33 +65,47 @@ export function SiteNav() {
             if (e.isIntersecting) visible.add(e.target);
             else visible.delete(e.target);
           }
-          setOnLight(visible.size > 0);
+          const top = panels.find((panel) => visible.has(panel));
+          setTone(top ? (top.dataset.wipeTone as Tone) : "dark");
         },
-        // Banda = primeros HEADER_BAND px del viewport.
-        { rootMargin: `0px 0px ${-(vh - HEADER_BAND)}px 0px`, threshold: 0 },
+        { rootMargin: `${-BAR_MIDDLE}px 0px ${-(vh - BAR_MIDDLE - 1)}px 0px`, threshold: 0 },
       );
-      for (const w of ivoryWipes) io?.observe(w);
+      for (const panel of panels) io.observe(panel);
     };
     buildObserver();
 
-    let resizeRaf = 0;
+    let raf = 0;
     const onResize = () => {
-      applyBrand();
-      if (resizeRaf) return;
-      resizeRaf = requestAnimationFrame(() => {
-        resizeRaf = 0;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
         buildObserver();
       });
     };
     window.addEventListener("resize", onResize, { passive: true });
-
     return () => {
-      window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
       if (raf) cancelAnimationFrame(raf);
-      if (resizeRaf) cancelAnimationFrame(resizeRaf);
       io?.disconnect();
     };
+  }, [isDeck]);
+
+  // La barra de scroll lleva el mismo tono (globals.css).
+  useEffect(() => {
+    if (isDeck) return;
+    document.documentElement.dataset.tone = tone;
+    return () => {
+      delete document.documentElement.dataset.tone;
+    };
+  }, [isDeck, tone]);
+
+  // En la portada quieta no hay nada que tapar: el velo aparece recién al bajar.
+  useEffect(() => {
+    if (isDeck) return;
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, [isDeck]);
 
   // Menú mobile: Escape para cerrar + foco al abrir / devolución al cerrar.
@@ -140,44 +134,43 @@ export function SiteNav() {
   if (isDeck) return null;
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-50">
-      {/* Scrim del header, world-aware y detrás del contenido (z-index:-1):
-          garantiza legibilidad de la marca + CTA sobre el campo vivo (oscuro) y
-          sobre las secciones marfil (claro), y tapa el contenido que pasa por
-          debajo del header fijo al scrollear (clave en mobile). */}
+    // El color va acá y no en cada enlace: la regla general de los enlaces (heredar)
+    // les gana a las clases, y sobre fondo claro el menú quedaba claro también.
+    <header
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 transition-colors duration-300"
+      style={{ color: onLight ? "var(--c-ink)" : "var(--c-text-bright)" }}
+    >
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 transition-[background] duration-300"
+        // Siempre en su propia capa: si se arma recién al aparecer, se redibuja toda la barra
+        // y el primer scroll pega un tirón.
+        className="nav-scrim pointer-events-none absolute inset-x-0 top-0 h-28 transition-opacity duration-300 will-change-[opacity]"
         style={{
           zIndex: -1,
-          background: onLight
-            ? "linear-gradient(to bottom, var(--c-ivory) 0%, color-mix(in srgb, var(--c-ivory) 60%, transparent) 50%, transparent 100%)"
-            : "linear-gradient(to bottom, color-mix(in srgb, var(--c-void) 70%, transparent) 0%, transparent 100%)",
+          background: SCRIM[tone],
+          opacity: tone === "stone" && !scrolled ? 0 : 1,
         }}
       />
       <div className="flex items-baseline justify-between px-[var(--gutter)] py-[clamp(1.25rem,4vh,2.25rem)]">
         <a
-          ref={brandRef}
           href="#top"
-          className="inline-flex transition-opacity duration-200"
+          className="pointer-events-auto -my-2 inline-flex py-2"
           aria-label="Ynara — inicio"
-          style={{ opacity: 0, pointerEvents: "none" }}
         >
-          <YnaraLockup size={16} tone={onLight ? "light" : "dark"} />
+          <YnaraLockup size={22} tone={onLight ? "light" : "dark"} />
         </a>
 
         <div className="flex items-center gap-3 md:gap-8">
-          {/* Links de sección: sólo desktop (≥768px) — en mobile viven en el sheet. */}
-          <nav aria-label="Secciones" className="hidden items-center gap-6 md:flex lg:gap-8">
+          {/* Links de sección: sólo desde 1024 px — en mobile viven en el sheet. */}
+          <nav aria-label="Secciones" className="hidden items-center gap-6 lg:flex xl:gap-9">
             {nav.links.map((l) => (
               <a
                 key={l.href}
                 href={l.href}
-                className={
-                  onLight
-                    ? "pointer-events-auto font-body text-sm font-medium text-navy transition-colors hover:text-blue"
-                    : "pointer-events-auto font-body text-sm font-medium text-text-bright/85 transition-colors hover:text-blue-bright"
-                }
+                className={cn(
+                  "pointer-events-auto -my-2.5 py-2.5 font-body text-base font-medium transition-colors xl:text-[1.0625rem]",
+                  onLight ? "hover:!text-blue" : "hover:!text-blue-bright",
+                )}
               >
                 {l.label}
               </a>
@@ -189,16 +182,15 @@ export function SiteNav() {
             href={nav.cta.href}
             size="md"
             variant="outline"
-            className={
-              onLight
-                ? "pointer-events-auto !border-transparent !bg-navy-deep !text-ivory hover:!bg-blue"
-                : "pointer-events-auto"
-            }
+            className={cn(
+              "pointer-events-auto xl:h-12 xl:px-6 xl:text-[1.0625rem]",
+              onLight && "!border-transparent !bg-navy-deep !text-ivory hover:!bg-blue",
+            )}
           >
             {nav.cta.label}
           </Button>
 
-          {/* Hamburguesa: sólo ≤767px (md:hidden). En desktop, marca + CTA. */}
+          {/* Hamburguesa: hasta 1023 px (lg:hidden). En desktop, marca + CTA. */}
           <button
             ref={toggleRef}
             type="button"
@@ -206,7 +198,7 @@ export function SiteNav() {
             aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"}
             aria-expanded={menuOpen}
             aria-controls={menuId}
-            className="pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-[var(--r-md)] transition-colors hover:bg-white/5 md:hidden"
+            className="pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-[var(--r-md)] transition-colors hover:bg-white/5 lg:hidden"
           >
             {/* glifo hamburguesa / cierre — hereda color del estado onLight */}
             <span
@@ -240,7 +232,7 @@ export function SiteNav() {
       {/* Sheet mobile: por encima del header (z-50), sólo cuando está abierto.
           pointer-events-auto sólo al abrir; cierre con backdrop, Escape o link. */}
       {menuOpen && (
-        <div className="pointer-events-auto fixed inset-0 z-[60] md:hidden" role="presentation">
+        <div className="pointer-events-auto fixed inset-0 z-[60] lg:hidden" role="presentation">
           <div
             className="absolute inset-0 bg-void/70 backdrop-blur-sm"
             style={reduce ? undefined : { animation: "ynara-nav-fade 0.2s ease both" }}
@@ -255,15 +247,17 @@ export function SiteNav() {
             aria-label="Menú"
             tabIndex={-1}
             className="absolute inset-x-0 top-0 border-b border-hair bg-navy-deep px-[var(--gutter)] pb-8 pt-[clamp(1.25rem,4vh,2.25rem)] shadow-[0_24px_60px_rgba(0,0,0,0.5)]"
-            style={
-              reduce
+            style={{
+              // el panel es siempre oscuro, aunque la barra esté sobre fondo claro
+              color: "var(--c-text-bright)",
+              animation: reduce
                 ? undefined
-                : { animation: "ynara-nav-slide 0.24s cubic-bezier(0.16,1,0.3,1) both" }
-            }
+                : "ynara-nav-slide 0.24s cubic-bezier(0.16,1,0.3,1) both",
+            }}
           >
             {/* fila superior: marca + botón de cierre alineados al header */}
             <div className="mb-6 flex items-center justify-between">
-              <YnaraLockup size={16} tone="dark" />
+              <YnaraLockup size={22} tone="dark" />
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
@@ -285,7 +279,7 @@ export function SiteNav() {
                       ref={i === 0 ? firstLinkRef : undefined}
                       href={l.href}
                       onClick={() => setMenuOpen(false)}
-                      className="flex items-center py-3 font-display text-xl font-medium text-text-bright transition-colors hover:text-blue-bright"
+                      className="flex items-center py-3 font-display text-xl font-medium transition-colors hover:!text-blue-bright"
                     >
                       {l.label}
                     </a>

@@ -1,0 +1,165 @@
+.thread {
+  --tip: calc(var(--u) * 18);
+  /* a qué altura de la ventana queda la punta mientras bajás */
+  --tip-at: 56svh;
+  /* cuánto se baja con la última frase quieta, y cuánto mientras se abre el rombo */
+  --reading: 18svh;
+  --opening: 85svh;
+  position: relative;
+}
+.thread-track {
+  /* a cuánto de la punta, para arriba, están la superficie del agua y los bordes de la
+     tarjeta */
+  --under: 0px;
+  --over: 0px;
+  --past: 0px;
+  position: absolute;
+  bottom: 0;
+  left: var(--thread);
+  z-index: 4;
+  display: none;
+  width: 0;
+  pointer-events: none;
+}
+.thread[data-live] .thread-track[data-out] {
+  display: block;
+}
+/* El hilo cuelga de la punta para arriba, y la caja lo corta donde nace. */
+.thread-line {
+  --wide: max(calc(var(--u) * 2.5), 2px);
+  position: absolute;
+  inset: 0 auto 0 calc(var(--wide) / -2);
+  width: var(--wide);
+  overflow: clip;
+}
+.thread-line i {
+  position: sticky;
+  top: var(--tip-at);
+  display: block;
+  height: 0;
+}
+.thread-line i::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 120svh;
+  /* no llega al menú, ni cuando se va el velo que lo tapa */
+  mask-image: linear-gradient(
+    to top,
+    #000 calc(var(--tip-at) - 7rem),
+    transparent calc(var(--tip-at) - 5rem)
+  );
+  /* En dos capas a propósito: con todos los colores en un solo degradé, la placa de video
+     tarda 100 ms en prepararlo y se siente el tirón. */
+  background:
+    linear-gradient(to top, #a9b9e6 var(--past), transparent var(--past)),
+    linear-gradient(
+      to top,
+      var(--c-blue) var(--over),
+      #a9b9e6 var(--over) var(--under),
+      var(--c-blue) var(--under)
+    );
+}
+.thread-tip {
+  position: sticky;
+  top: calc(var(--tip-at) - var(--tip) / 2);
+  width: var(--tip);
+  height: var(--tip);
+  margin: calc(var(--tip) / -2);
+}
+.thread-tip::before,
+.thread-tip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 22%;
+  background: var(--c-blue);
+  rotate: 45deg;
+  transition:
+    background 0.15s,
+    scale 0.4s var(--ease-expo);
+}
+/* la aureola que tienen los recuerdos en la app */
+.thread-tip::after {
+  inset: calc(var(--tip) * -0.75);
+  z-index: -1;
+  border-radius: 50%;
+  background: rgb(169 185 230 / 0.2);
+  scale: 0;
+}
+.thread-track[data-under] .thread-tip::before {
+  background: #a9b9e6;
+}
+.thread-track[data-under] .thread-tip::after {
+  scale: 1;
+}
+.thread-track[data-over] .thread-tip::before {
+  background: var(--c-blue);
+}
+/* Hay una sola punta: donde el hilo va suelto es la de ese tramo, y donde va derecho, esta. */
+.thread-track[data-gone] .thread-tip {
+  visibility: hidden;
+}
+.thread-tangle,
+.thread-loose {
+  z-index: 4;
+  display: none;
+}
+.thread[data-live] :is(.thread-tangle, .thread-loose) {
+  display: block;
+}
+/* Arriba del agua, como el resto del hilo de ese lado. */
+.thread-tangle {
+  stroke: var(--c-blue);
+}
+.thread-tangle g {
+  fill: var(--c-blue);
+}
+.thread-tangle circle {
+  display: none;
+}
+
+/* ── En celular y tablet parada: baja por el margen y se corta en cada título, como si pasara
+   por atrás. `data-strand` va en el título, con un tramo arriba y otro abajo ── */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .thread,
+  .thread > * {
+    --thread: calc(var(--gutter) + 0.5rem);
+  }
+  [data-strand] {
+    /* de dónde viene y hasta dónde sigue, contado desde el borde del texto */
+    --over: 4rem;
+    --below: 4rem;
+    --ink: #a9b9e6;
+    position: relative;
+  }
+  [data-strand]::before,
+  [data-strand]::after {
+    content: "";
+    position: absolute;
+    left: calc(var(--strand, var(--thread)) - 1px);
+    width: 2px;
+    background: var(--ink);
+    transform-origin: top;
+  }
+  [data-strand]::before {
+    bottom: calc(100% + 0.75rem);
+    height: calc(var(--over) - 0.75rem);
+  }
+  [data-strand]::after {
+    top: calc(100% + 1.125rem);
+    height: calc(var(--below) - 1.125rem);
+  }
+  .thread[data-alone] [data-strand]::before,
+  .thread[data-alone] [data-strand]::after {
+    transform: scaleY(0);
+    transition: transform 0.6s cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  .thread[data-alone] [data-strand]::after {
+    transition-delay: 0.5s;
+  }
+  .thread[data-alone] [data-lit]::before,
+  .thread[data-alone] [data-lit]::after {
+    transform: none;
+  }
+}

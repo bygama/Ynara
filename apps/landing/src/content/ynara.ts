@@ -12,39 +12,328 @@ export const site = {
   tagline: "Tu asistente personal con memoria.",
   signoff: "Pensar mejor, recordar siempre.",
   description:
-    "Ynara es tu asistente personal con memoria: una sola app que organiza tu vida, recuerda todo y te acompaña. Sin publicidad y sin venta de datos.",
+    "Agenda, pendientes y recordatorios en una sola app, con una IA que se acuerda de lo que le contás. Es gratis, en la compu o en el celular.",
   verbs: ["Organiza", "Recuerda", "Acompaña"],
 } as const;
 
 export const nav = {
   links: [
     { label: "Qué hace", href: "#producto" },
-    { label: "Demo", href: "#voz" },
-    { label: "Privacidad", href: "#privacidad" },
+    { label: "Memoria", href: "#memoria" },
+    { label: "Tus datos", href: "#tus-datos" },
     { label: "Precio", href: "#precio" },
+    { label: "Preguntas", href: "#preguntas" },
   ],
-  cta: { label: "Quiero sumarme", href: site.app },
+  cta: { label: "Abrir Ynara", href: site.app },
 } as const;
 
 export const hero = {
-  eyebrow: "Asistente personal con memoria",
-  wordmark: "Ynara",
-  // El valor en una línea: QUÉ es y QUÉ hace. El acento va en la palabra clave.
-  value: "Una sola app para *organizar* tu vida, *recordar* todo y *acompañarte* cada día.",
-  sub: "Hoy saltás entre agenda, notas, recordatorios y una IA suelta. Ynara junta todo eso en una — y aprende cómo sos.",
-  badge: "Acceso anticipado · En el navegador · 2026",
-  ctaPrimary: { label: "Quiero sumarme", href: site.app },
+  title: ["Entra el lío.", "Sale tu día."],
+  what: "Tu asistente personal con memoria.",
+  lead: "Agenda, pendientes y recordatorios en una sola app, con una IA que se acuerda de lo que le contás. Escribile como te salga y ella lo ordena.",
+  ctaPrimary: { label: "Abrir Ynara", href: site.app },
   ctaSecondary: { label: "Ver cómo funciona", href: "#producto" },
+  // El lío de la mesa. Casi todo es lo mismo que en la pantalla ya aparece ordenado.
+  papers: {
+    alt: "Papeles y mensajes sueltos en la mesa: una factura de gas que vence el 18, una nota que dice «llamar a mamá!!», la tarjeta de la dentista, una hoja de cuaderno con la fecha del parcial, el afiche del cumple de Caro, una alarma para devolver un libro, y un mensaje y un audio de Sofi.",
+    bill: {
+      title: "FACTURA DE GAS",
+      period: "Bimestre 05/2026",
+      rows: [
+        ["Consumo", "19.204,10"],
+        ["Cargo fijo", "2.310,00"],
+        ["Impuestos", "1.965,90"],
+      ],
+      total: "$ 23.480",
+      due: "VENCE 18/12",
+    },
+    mom: ["llamar a", "mamá!!"],
+    appointment: {
+      name: "Dra. Ruiz",
+      specialty: "Odontología",
+      label: "Próximo turno",
+      when: "mié 16, 19 hs",
+    },
+    exam: {
+      title: "PARCIAL!!",
+      lines: ["martes 22, 9 hs", "aula 4"],
+      reminder: "repasar cap. 3 y 4",
+    },
+    chat: {
+      from: "Sofi",
+      text: "tenés que ver La sustancia, te va a encantar",
+      time: "23:39",
+    },
+    voice: { from: "Sofi", length: "1:47", time: "23:41" },
+    flyer: {
+      day: "el sábado",
+      title: ["CUMPLE", "DE", "CARO"],
+      when: "19/12, 21 hs",
+      bring: ["traé algo", "para tomar"],
+    },
+    alarm: { app: "Alarma", text: "devolver el libro!!", time: "ahora" },
+    // Estos llegan después, a los lugares que quedaron vacíos.
+    ticket: { from: "Retiro", to: "Rosario", day: "Viernes 18", time: "06:30" },
+    gifts: {
+      title: "REGALOS!!",
+      lines: ["papá calza 42", "mamá talle M"],
+      reminder: "Caro... ni idea",
+    },
+    lunch: { from: "Mamá", text: "el domingo comemos en casa, vení 13 hs", time: "20:15" },
+    groceries: { lines: ["pan", "leche", "yerba"], crossed: "pan" },
+    card: {
+      title: "RESUMEN TARJETA",
+      period: "Cierre 10/12",
+      rows: [
+        ["Súper", "64.310,00"],
+        ["Farmacia", "12.480,50"],
+        ["Librería", "9.950,00"],
+      ],
+      total: "$ 86.740",
+      due: "VENCE 28/12",
+    },
+    sube: ["sacar la", "SUBE"],
+  },
+  pause: "Pausar la animación",
+  play: "Seguir con la animación",
+  replay: "Ver la animación de nuevo",
+  // Captura de la app de verdad, con datos de ejemplo.
+  screen: {
+    src: "/app/hoy-1170.webp",
+    srcSet: "/app/hoy-780.webp 780w, /app/hoy-1170.webp 1170w",
+    // Qué pedazo de la pantalla es cada papel: desde dónde y cuánto mide de alto.
+    parts: [
+      { item: "appointment", top: 160, height: 204 },
+      { item: "exam", top: 429, height: 117 },
+      { item: "mom", top: 546, height: 65 },
+      { item: "bill", top: 611, height: 65 },
+    ],
+    alt: "La pantalla Hoy de Ynara. Arriba, lo próximo: dentista, mañana a las 19. Abajo, el día en orden: comprar pan, ya hecho; repasar para el parcial; llamar a mamá; pagar el gas.",
+  },
 } as const;
 
+/**
+ * Las cuatro pantallas de la app. Las capturas son de la app de verdad, con datos de ejemplo.
+ * En `facts` va solo lo que la app ya hace: se revisó contra su código el 17/12/2026.
+ */
+export const screens = {
+  title: ["Cada cosa", "en su lugar."],
+  items: [
+    {
+      name: "Hoy",
+      text: "Abrís la app y ves todo lo de hoy junto: eventos, tareas y recordatorios.",
+      facts: [
+        "Lo próximo que tenés aparece arriba de todo.",
+        "Si te queda un rato libre, te tira una idea para aprovecharlo.",
+        "Si activás las notificaciones, te llegan al celu o a la compu.",
+      ],
+      screen: {
+        src: "/app/hoy-1170.webp",
+        srcSet: "/app/hoy-780.webp 780w, /app/hoy-1170.webp 1170w",
+        alt: "La pantalla Hoy: lo próximo, el dentista mañana a las 19, y abajo el día en orden.",
+      },
+    },
+    {
+      name: "Chat",
+      text: "Escribile como si fuera un WhatsApp. Ponés «dentista mañana a las 19» y te lo agenda.",
+      facts: [
+        "Si no tenés ganas de escribir, le hablás y te contesta hablando.",
+        "Te toma la lección antes de un parcial o te ayuda a armar el finde.",
+        "Y si tuviste un mal día, también le podés contar.",
+      ],
+      screen: {
+        src: "/app/chat-1170.webp",
+        srcSet: "/app/chat-780.webp 780w, /app/chat-1170.webp 1170w",
+        alt: "El chat: «dentista mañana a las 19», y Ynara contesta que ya lo agendó.",
+      },
+    },
+    {
+      name: "Agenda",
+      text: "Todo lo que tenés que hacer, con día y hora.",
+      facts: [
+        "La podés ver por día, por semana o por mes.",
+        "Si usás Google Calendar, te trae lo que ya tenías ahí.",
+        "Para anotar algo, escribís «dentista mañana 19 hs» y listo.",
+      ],
+      screen: {
+        src: "/app/agenda-1170.webp",
+        srcSet: "/app/agenda-780.webp 780w, /app/agenda-1170.webp 1170w",
+        alt: "La agenda: la semana arriba y los recordatorios del martes 15.",
+      },
+    },
+    {
+      name: "Memoria",
+      text: "Acá ves todo lo que sabe de vos y de dónde lo sacó.",
+      facts: [
+        "Se acuerda de cuánto calza tu papá, de qué días entrenás o de lo que le contaste ayer.",
+        "Si algo está mal, lo corregís o lo borrás. Y si querés que deje de anotar, la pausás.",
+        "Si para contestarte usó algo que le habías contado, te lo muestra.",
+      ],
+      screen: {
+        src: "/app/memoria-1170.webp",
+        srcSet: "/app/memoria-780.webp 780w, /app/memoria-1170.webp 1170w",
+        alt: "La memoria: los recuerdos unidos por hilos y, abajo, uno elegido, «Papá calza 42».",
+      },
+    },
+  ],
+} as const;
+
+/** Lo que le contás y cómo vuelve. Son las mismas cosas que están en la mesa de la portada. */
+export const recall = {
+  title: ["Ynara no", "pierde el hilo."],
+  lead: "Le contás algo un lunes y el sábado, cuando te hace falta, se acuerda.",
+  told: [
+    { day: "Lunes", text: "papá calza 42" },
+    { day: "Miércoles", text: "Sofi me recomendó La sustancia" },
+    { day: "Jueves", text: "el parcial es en el aula 4" },
+  ],
+  ask: {
+    day: "Sábado",
+    question: "¿qué le regalo a papá?",
+    answer: "Unas zapatillas. Calza 42, me lo contaste el lunes.",
+    source: "Tenía a mano un recuerdo",
+  },
+} as const;
+
+/**
+ * Qué hace con lo que le contás. Cada frase sale de la política de privacidad publicada en la
+ * app (la del 15/12/2026): si esa cambia, se revisan estas.
+ */
+export const yours = {
+  title: ["Lo que le contás", "es tuyo."],
+  lead: "Para acordarse de las cosas, Ynara las tiene que guardar. Acá te contamos cómo lo hace.",
+  items: [
+    {
+      name: "Tus charlas se guardan cifradas.",
+      text: "O sea, en código, y uno distinto para cada persona. También los resúmenes y datos como cuánto calza tu papá.",
+    },
+    {
+      name: "Los audios no se guardan.",
+      text: "Si le hablás, lo pasa a texto y no se queda con el audio.",
+    },
+    {
+      name: "La IA que usa es de otras empresas.",
+      text: "De Anthropic, por ejemplo. Les pasa tu mensaje y lo que necesitan para contestarte, nada más.",
+    },
+    {
+      name: "No vendemos tus datos.",
+      text: "Tampoco los usamos para hacer publicidad ni para entrenar una IA.",
+    },
+    {
+      name: "Te podés bajar todo.",
+      text: "Tu perfil, la memoria, las charlas, la agenda y las tareas, en un archivo.",
+    },
+    {
+      name: "Si borrás la cuenta, se borra todo.",
+      text: "Lo hacés desde la app y es en el momento. No nos queda ninguna copia.",
+    },
+  ],
+  // La franja de arriba de las frases: cosas que ya se vieron en la mesa y en la memoria,
+  // cortitas para que entren enteras de un lado del hilo.
+  band: {
+    told: "Lo que le contás",
+    kept: "Cómo queda guardado",
+    said: ["papá calza 42", "llamar a mamá", "ver La sustancia", "el gas vence el 18"],
+  },
+  policy: {
+    text: "Si querés el detalle, está todo en la",
+    label: "política de privacidad",
+    href: `${site.app}/privacidad`,
+  },
+} as const;
+
+/** Entre las pantallas y la memoria. La respuesta es el título que sigue. */
+export const bridge = {
+  text: [
+    "Tenés la agenda en una app, las notas en otra y el resto en la cabeza.",
+    "Y claro, siempre se te pasa algo.",
+  ],
+} as const;
+
+/**
+ * Cuánto sale. Los números son los de la app (ADR-043, del 16/12/2026). El cobro
+ * está hecho pero apagado: mientras siga así, Premium se cuenta pero no se ofrece.
+ */
+export const price = {
+  title: ["Usarla", "es gratis."],
+  lead: "Tenés todas las funciones sin pagar nada. Más adelante va a haber una versión paga, por si esta te queda corta.",
+  plans: [
+    {
+      id: "free",
+      name: "Gratis",
+      amount: "$0",
+      period: "para siempre",
+      features: [
+        "Todas las funciones",
+        "Chat, voz, agenda y memoria",
+        "Hay un límite de uso por día",
+      ],
+    },
+    {
+      id: "more",
+      name: "Premium",
+      amount: "$6.900",
+      period: "por mes",
+      features: [
+        "Las mismas funciones",
+        "Chateás el triple y tenés 90 minutos de voz por día",
+        "Todavía no está disponible",
+      ],
+    },
+  ],
+} as const;
+
+export const asks = {
+  title: ["Preguntas", "sueltas."],
+  lead: "Si te quedó alguna otra, preguntale a ella.",
+  items: [
+    {
+      question: "¿Hay que descargarla?",
+      answer:
+        "No, la abrís desde el navegador, en la compu o en el celu. Y si querés, la instalás y te queda como una app más.",
+    },
+    {
+      question: "¿Me tengo que hacer una cuenta?",
+      answer: "Sí, así sabe que sos vos y se acuerda de lo tuyo. Entrás con Google o con tu mail.",
+    },
+    {
+      question: "Ya uso Google Calendar, ¿me sirve?",
+      answer:
+        "Sí. Lo conectás y tus eventos aparecen en la agenda de Ynara. Solo los lee: en Google no te cambia ni te borra nada.",
+    },
+    {
+      question: "¿Y si se acuerda mal de algo?",
+      answer: "Entrás a Memoria y lo corregís o lo borrás. Ahí también ves de qué charla lo sacó.",
+    },
+    {
+      question: "¿Le puedo contar si ando mal?",
+      answer:
+        "Sí, contale. Eso sí, es una IA: no reemplaza a la terapia ni a la gente que te quiere.",
+    },
+    {
+      question: "¿Quién la hace?",
+      answer: "Somos estudiantes de Argentina y es nuestro proyecto de tesis.",
+    },
+  ],
+} as const;
+
+/** El final, y el pie en el mismo lugar. */
+export const closing = {
+  // El botón va al lado del segundo renglón.
+  title: ["Dejá el lío", "acá."],
+  cta: { label: "Abrir Ynara", href: site.app },
+  lead: "Es gratis y la abrís desde el navegador, en la compu o en el celu.",
+  // Escrito a mano en el papel que tiene el código.
+  qr: "abrila en el celu",
+  signoff: site.signoff,
+  made: "© 2026 Ynara, hecha en Argentina",
+} as const;
+
+// Estos dos los usa la presentación (deck.ts).
+
 export const problem = {
-  eyebrow: "El problema",
-  // Statement grande del beat "problema" (una idea por pantalla, legible).
-  statement: "Vivís entre ocho apps. Ynara es una.",
   problemLine: "Vivís entre ocho apps.",
   answerLine: "Ynara es una.",
-  support:
-    "Agenda, notas, recordatorios, una IA para preguntar, una app de bienestar. Ninguna se habla con la otra — el pegamento sos vos.",
   // Las "ocho apps" dispersas (el caos que Ynara reemplaza).
   apps: [
     "Agenda",
@@ -56,82 +345,9 @@ export const problem = {
     "Calendario",
     "Notas de voz",
   ],
-  // Intro de la sección horizontal (lleva a las cards).
-  pillarsEyebrow: "Lo que hace por vos",
-  pillarsIntro:
-    "Una sola app. Tres pilares que ninguna otra junta — y un cuarto que nace donde se tocan.",
-  layers: [
-    {
-      key: "productividad",
-      title: "Productividad",
-      note: "Organiza y ejecuta.",
-      features: [
-        "Agendás por chat: «dentista mañana a las 7» y listo",
-        "Cierra tareas en un mensaje, sin formularios",
-        "Se anticipa: te arma el día antes de que lo pidas",
-      ],
-    },
-    {
-      key: "memoria",
-      title: "Memoria",
-      note: "Recuerda tu contexto.",
-      features: [
-        "Nombres, charlas y decisiones, con fecha y contexto",
-        "Cita textual lo que recuerda — nunca inventa",
-        "Le preguntás natural: «¿qué libro me recomendó Sofi?»",
-      ],
-    },
-    {
-      key: "bienestar",
-      title: "Bienestar",
-      note: "Acompaña sin invadir.",
-      features: [
-        "Lee tu energía y tus patrones de descanso",
-        "Te frena antes del burnout, no después",
-        "Está cuando la necesitás; se corre cuando no",
-      ],
-    },
-    {
-      key: "aconseja",
-      title: "Aconseja",
-      note: "Sugiere, no impone.",
-      features: [
-        "Te sugiere qué priorizar según tu energía y tus plazos",
-        "Propone el próximo paso; la decisión la tomás vos",
-        "Cada consejo sale de tu contexto, no de un manual genérico",
-      ],
-    },
-  ],
-  intersection: "Ninguna junta las tres. Ynara vive donde se tocan — y ahí te aconseja qué hacer.",
-  competitors: [
-    { name: "Motion", does: "organiza", but: "no recuerda ni acompaña." },
-    { name: "Pi", does: "acompaña", but: "no organiza." },
-    { name: "Notion AI", does: "produce", but: "no se adapta a vos." },
-  ],
-} as const;
-
-export const memory = {
-  eyebrow: "Privacidad",
-  wordmark: "Memoria",
-  // Statement grande del beat "confianza" — clave para que descarguen.
-  statement: "Tus datos son tuyos. No se venden, nunca.",
-  support:
-    "Ynara te recuerda de verdad — nombres, charlas, tu forma de hacer las cosas. Esa memoria vive en la infraestructura de Ynara, y tus charlas, sus resúmenes y los hechos que aprende de vos se guardan cifrados. Para responderte usa modelos de proveedores externos: les llega solo lo necesario, y solo trabajamos con los que no entrenan con tus datos.",
-  layers: [
-    { title: "Semántica", body: "Quién sos y qué te importa: nombres, gustos, rutinas." },
-    { title: "Episódica", body: "Lo que pasó: cada conversación, con su fecha y contexto." },
-    { title: "Procedural", body: "Cómo hacés las cosas: tus atajos, tu forma de trabajar." },
-  ],
-  pull: "Cita textual lo que recuerda. Nunca inventa.",
-  privacy: ["Sin venta de datos", "Sin publicidad", "Sin entrenar con tus datos"],
 } as const;
 
 export const feel = {
-  eyebrow: "Cómo se siente",
-  wordmark: "Voz",
-  title: "Habla como una persona.",
-  support:
-    "Directa, sin sermones. Le escribís en una línea y resuelve. Cuando no sabe algo, te lo dice.",
   chats: [
     {
       mode: "Productividad",
@@ -143,75 +359,5 @@ export const feel = {
       user: "¿cómo se llamaba el libro que me recomendaron?",
       ynara: "“La sustancia”, te lo pasó Sofi el 12 de mayo.",
     },
-    {
-      mode: "Bienestar",
-      user: "estoy fundido, ¿paro un rato?",
-      ynara: "Venís a full hace 3 días. Una pausa de 20 min te viene bien.",
-    },
   ],
-} as const;
-
-export const pricing = {
-  eyebrow: "Precio",
-  wordmark: "Gratuito",
-  statement:
-    "Todo Ynara, gratis para siempre. Premium suma más uso de chat y de voz por día, por $6.900 al mes.",
-  title: "Empezás gratis. Subís cuando quieras.",
-  lead: "Todas las funciones, gratis para siempre. La suscripción suma más uso por día.",
-  plans: [
-    {
-      name: "Gratuito",
-      price: "$0",
-      period: "para siempre",
-      features: ["Todas las funciones", "Tu memoria, cifrada", "Uso diario de chat y voz"],
-      cta: "Quiero sumarme",
-      featured: false,
-    },
-    {
-      name: "Premium",
-      price: "$6.900",
-      period: "por mes",
-      features: ["Todo lo del gratuito", "Más uso de chat por día", "Más uso de voz por día"],
-      cta: "Quiero sumarme",
-      featured: true,
-    },
-  ],
-  note: "Sin publicidad. Sin venta de datos. Nunca.",
-} as const;
-
-export const cta = {
-  eyebrow: "Acceso anticipado · 2026",
-  title: "Pensar mejor, recordar siempre.",
-  statement:
-    "Ya podés usarla desde el navegador, en la compu o en el celular. Las apps para iOS y Android llegan más adelante.",
-  lead: "Tu asistente personal con memoria. Ya podés usarla desde el navegador.",
-  primary: {
-    label: "Quiero sumarme",
-    href: site.app,
-  },
-  stores: ["App Store — Próximamente", "Google Play — Próximamente"],
-} as const;
-
-export const footer = {
-  tagline: "Organiza. Recuerda. Acompaña.",
-  columns: [
-    {
-      title: "Producto",
-      links: [
-        { label: "Qué hace", href: "#producto" },
-        { label: "Demo", href: "#voz" },
-        { label: "Privacidad", href: "#privacidad" },
-        { label: "Precio", href: "#precio" },
-      ],
-    },
-    {
-      title: "Sumate",
-      links: [
-        { label: "Acceso", href: site.app },
-        // Ahí está también el contacto: todavía no hay una casilla propia de Ynara.
-        { label: "Política de privacidad", href: `${site.app}/privacidad` },
-      ],
-    },
-  ],
-  meta: "Hecho en Argentina",
 } as const;

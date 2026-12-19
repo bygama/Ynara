@@ -1,0 +1,86 @@
+/* Lo que comparten las partes de abajo del agua: el título, la bajada y los rombos que el hilo
+   va tocando. */
+.deep {
+  position: relative;
+  z-index: 3;
+  color: var(--c-ivory);
+  background: var(--c-navy-deep);
+}
+.deep-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: clamp(2.75rem, 11vw, 5.5rem);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  color: var(--c-ivory);
+}
+.deep-title > span {
+  display: block;
+}
+.deep-head p {
+  margin: 0;
+  font-size: max(calc(var(--u) * 26), 1.125rem);
+  line-height: 1.45;
+  text-wrap: balance;
+  color: rgb(243 240 234 / 0.82);
+}
+.deep-knot {
+  --bead: calc(var(--u) * 16);
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--thread) - var(--bead) / 2);
+  top: calc(var(--knot) - var(--bead) / 2);
+  width: var(--bead);
+  height: var(--bead);
+  border: max(calc(var(--u) * 2), 1.5px) solid #a9b9e6;
+  border-radius: 22%;
+  background: var(--c-navy-deep);
+  rotate: 45deg;
+  transition: background 0.3s ease;
+}
+.deep:not([data-moves]) .deep-knot,
+[data-lit] > .deep-knot {
+  background: #a9b9e6;
+}
+
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .deep {
+    --indent: calc(var(--u) * 48);
+    padding-top: max(calc(var(--u) * 190), 7.5rem);
+  }
+  .deep-row {
+    display: grid;
+    grid-template-columns:
+      var(--gutter) calc(var(--thread) - var(--gutter) - var(--indent)) calc(var(--indent) * 2)
+      minmax(0, 1fr) var(--gutter);
+  }
+  .deep-head > :first-child {
+    grid-column: 2;
+  }
+  .deep-head > :last-child {
+    grid-column: 4;
+    align-self: end;
+    max-width: 25em;
+    padding-bottom: calc(var(--u) * 14);
+    font-size: max(calc(var(--u) * 26), 1rem);
+  }
+  .deep-title {
+    font-size: calc(var(--u) * 104);
+  }
+}
+
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .deep {
+    --u: 0.9px;
+    --thread: calc(var(--gutter) + 0.5rem);
+    --knot: 1rem;
+    padding-top: 4rem;
+  }
+  .deep-head {
+    padding: 0 var(--gutter);
+  }
+  .deep-head p {
+    max-width: 30em;
+    margin-top: 1.5rem;
+  }
+}

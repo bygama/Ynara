@@ -1,0 +1,181 @@
+/* El movimiento de la portada, en tres tiempos:
+
+   1. Llega el lío desde la izquierda.
+   2. Cuatro papeles se enderezan, se meten en el celular y, al cruzar el borde, siguen
+      adentro como una línea del día. Papel y línea hacen el mismo recorrido al mismo
+      tiempo: por eso parece que uno se convierte en la otra.
+   3. Con el celular lleno ya no entra nada más: llegan papeles nuevos a los lugares que
+      quedaron vacíos, y ahí termina.
+
+   Corre solo, igual en compu y en celular: lo que cambia es dónde está cada cosa, y eso lo
+   dicen Hero.css y HeroPapers.css. Si la persona pidió menos movimiento queda la foto
+   quieta. */
+.hero-playback {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero {
+    --land: cubic-bezier(0.16, 0.84, 0.3, 1);
+    --pull: cubic-bezier(0.6, 0, 0.16, 1);
+  }
+
+  /* Los tiempos. --in: cuándo llega a la mesa. --at: cuándo se mete en el celular, y --row a
+     qué altura, contando desde el medio del celular. */
+  [data-item="alarm"] {
+    --in: 0s;
+  }
+  [data-item="appointment"] {
+    --in: 0.08s;
+    --at: 1.9s;
+    --row: -150;
+  }
+  [data-item="chat"] {
+    --in: 0.2s;
+  }
+  [data-item="flyer"] {
+    --in: 0.3s;
+  }
+  [data-item="mom"] {
+    --in: 0.42s;
+    --at: 3.9s;
+    --row: 177;
+  }
+  [data-item="voice"] {
+    --in: 0.5s;
+  }
+  [data-item="exam"] {
+    --in: 0.6s;
+    --at: 2.9s;
+    --row: 88;
+  }
+  [data-item="bill"] {
+    --in: 0.68s;
+    --at: 4.9s;
+    --row: 200;
+  }
+  [data-item="ticket"] {
+    --in: 5.6s;
+  }
+  [data-item="gifts"] {
+    --in: 6.3s;
+  }
+  [data-item="card"] {
+    --in: 7s;
+  }
+  [data-item="lunch"] {
+    --in: 7.7s;
+  }
+  [data-item="groceries"] {
+    --in: 8.4s;
+  }
+  [data-item="sube"] {
+    --in: 9.1s;
+  }
+
+  /* Cada cosa que se mueve queda dibujada aparte: así, cuando frena, no hay que volver a
+     dibujar la mesa. En un celular eso se siente como un tirón. */
+  .paper,
+  .phone-part img {
+    will-change: translate;
+  }
+  .paper {
+    animation: paper-lands var(--slide, 1.15s) var(--land) var(--in) backwards;
+  }
+  .paper[data-when="later"] {
+    --slide: 1.4s;
+    display: block;
+  }
+
+  /* --dx: lo que le falta para quedar justo atrás del celular. --dy: para quedar a la altura
+     de su línea. */
+  .paper[data-when="first"],
+  .phone-part {
+    --dx: calc(var(--phone-left) + var(--p) * 202 - var(--from) - var(--u) * var(--x));
+    --dy: calc(var(--p) * var(--row) - var(--v) * var(--y));
+    --trip: 1.35s;
+  }
+  .paper[data-when="first"] {
+    animation:
+      paper-lands 1.15s var(--land) var(--in) backwards,
+      paper-enters var(--trip) var(--pull) var(--at) forwards,
+      paper-lines-up calc(var(--trip) * 0.7) cubic-bezier(0.5, 0, 0.3, 1) var(--at) forwards,
+      paper-gone 1ms step-start calc(var(--at) + var(--trip)) forwards;
+  }
+  .hero .phone-part {
+    display: block;
+  }
+  .phone-part img {
+    animation: part-enters var(--trip) var(--pull) var(--at) backwards;
+  }
+
+  /* Lo frenan el botón, el telón de entrada y que la portada no se vea. */
+  .hero:is([data-paused], [data-away]) :is(.paper, .phone-part img),
+  :root:has(.intro-curtain) .hero :is(.paper, .phone-part img) {
+    animation-play-state: paused;
+  }
+  .hero[data-rewind] :is(.paper, .phone-part img) {
+    animation: none;
+  }
+
+  .hero-playback {
+    position: absolute;
+    right: var(--gutter);
+    bottom: max(calc(var(--u) * 34), 1rem);
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.45);
+    color: var(--c-ink);
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .hero-playback:hover {
+    background: #fff;
+  }
+  .hero-playback:focus-visible {
+    outline: 3px solid var(--c-blue);
+    outline-offset: 2px;
+  }
+  .hero-playback svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+/* En celular va arriba del teléfono, donde termina la frase: ahí se lo ve sin bajar. */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .hero .hero-playback {
+    /* a la altura del segundo renglón del título, para no tocar lo de abajo */
+    bottom: calc(100% + 2.5rem);
+  }
+}
+
+@keyframes paper-lands {
+  from {
+    translate: calc(-50% - var(--from) - var(--u) * (var(--x) + 330)) -50%;
+    rotate: -14deg;
+  }
+}
+@keyframes paper-enters {
+  to {
+    translate: calc(-50% + var(--dx)) -50%;
+  }
+}
+@keyframes paper-lines-up {
+  to {
+    transform: translateY(var(--dy)) rotate(calc(var(--r) * -1));
+  }
+}
+@keyframes paper-gone {
+  to {
+    visibility: hidden;
+  }
+}
+/* Como mínimo arranca un ancho de pantalla más atrás: la tarjeta de la dentista ya está medio
+   abajo del celular, y si no, su línea asomaba antes de tiempo. */
+@keyframes part-enters {
+  from {
+    translate: calc(max(var(--dx), 100%) * -1) 0;
+  }
+}

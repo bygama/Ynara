@@ -1,0 +1,24 @@
+.paper-shadow {
+  --shade: 52 42 28;
+  filter: drop-shadow(
+      calc(var(--u) * 1) calc(var(--u) * 1.5) calc(var(--u) * 1) rgb(var(--shade) / 0.22)
+    )
+    drop-shadow(
+      calc(var(--u) * 7) calc(var(--u) * 12) calc(var(--u) * 12) rgb(var(--shade) / 0.2)
+    )
+    drop-shadow(
+      calc(var(--u) * 18) calc(var(--u) * 30) calc(var(--u) * 34) rgb(var(--shade) / 0.14)
+    );
+}
+/* En celular los papeles son chicos y con una sombra alcanza: tres se notan igual y cuestan
+   el triple de dibujar. */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .paper-shadow {
+    filter: drop-shadow(
+      calc(var(--u) * 6) calc(var(--u) * 10) calc(var(--u) * 11) rgb(var(--shade) / 0.32)
+    );
+  }
+}
+.paper-turn {
+  rotate: var(--r);
+}

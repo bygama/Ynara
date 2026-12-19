@@ -1,0 +1,403 @@
+.screens {
+  --name: max(calc(var(--u) * 48), 1.75rem);
+  position: relative;
+  background: var(--grain), var(--c-stone);
+  color: var(--c-ink);
+}
+.screens-stage {
+  position: relative;
+  padding: 6rem 0;
+}
+.screens-title {
+  margin: 0 var(--gutter);
+  font-weight: 600;
+  font-size: clamp(2.75rem, 11vw, 5.5rem);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  color: var(--c-ink);
+}
+.screens-title span {
+  display: block;
+}
+.screens-text h3 {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--name);
+  line-height: 1.5;
+  letter-spacing: -0.035em;
+  color: var(--c-ink);
+}
+.screens-text p {
+  margin: 0;
+  font-size: max(calc(var(--u) * 24), 1rem);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* Los datos van enhebrados como en la app: un hilo finito con sus rombos. */
+.screens-more ul {
+  display: grid;
+  gap: 0.55em;
+  margin: 0.85em 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: max(calc(var(--u) * 20), 0.9375rem);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.screens-more li {
+  position: relative;
+  padding-left: 1.5em;
+}
+.screens-more li::before {
+  content: "";
+  position: absolute;
+  left: 0.1em;
+  top: 0.45em;
+  width: 0.5em;
+  height: 0.5em;
+  border: 1.5px solid var(--c-blue);
+  border-radius: 22%;
+  rotate: 45deg;
+}
+.screens-more li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: calc(0.35em - 0.5px);
+  top: 1.2em;
+  bottom: -0.75em;
+  width: 1px;
+  background: rgb(47 90 166 / 0.4);
+}
+
+/* ── Las pantallas ── */
+.screens-sheet {
+  --k: calc(var(--sheet) / 382);
+  position: relative;
+  width: var(--sheet);
+}
+.screens-sheet .phone-screen {
+  position: relative;
+}
+.screens-under {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--k) * 53);
+  box-shadow: 0 calc(var(--k) * 10) calc(var(--k) * 30) rgb(52 42 28 / 0.18);
+}
+.screens-frame,
+.screens-paper,
+.screens-axis,
+.screens-tip,
+.screens-steps {
+  display: none;
+}
+
+/* ── Quietas, en celular: una al lado de la otra, para pasar con el dedo ── */
+.screens-list {
+  --sheet: min(72vw, 20rem);
+  display: flex;
+  gap: 1.5rem;
+  margin: 2.5rem 0 0;
+  padding: 0 var(--gutter) 2rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding: var(--gutter);
+  scrollbar-width: none;
+  list-style: none;
+}
+.screens-item {
+  flex: none;
+  width: var(--sheet);
+  scroll-snap-align: start;
+}
+.screens-item > .screens-text {
+  margin-top: 1rem;
+}
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .screens-list {
+    --sheet: calc(var(--u) * 380);
+    justify-content: space-between;
+  }
+}
+
+/* ── Con movimiento: el celular donde estaba en la portada, el título a la izquierda y lo
+      que hace cada pantalla a la derecha ── */
+.screens[data-live] {
+  --open: 1;
+  /* una ventana quieta, 1,1 para juntarlas, 0,6 por pantalla y el aire del final */
+  height: calc(100svh * 4.5 + 20svh);
+  padding-bottom: 20svh;
+}
+.screens[data-live] :is(.screens-table, .screens-stage) {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  min-height: 34rem;
+}
+/* La mesa va aparte y más abajo que la portada: así los papeles que se pasan del borde
+   siguen apoyados acá en vez de quedar cortados. Está después del escenario, corrida una
+   ventana para arriba, para soltarse junto con él. */
+.screens[data-live] .screens-table {
+  margin-top: calc(max(100svh, 34rem) * -1);
+  /* la luz de abajo a la derecha es la misma que termina la portada */
+  background:
+    var(--grain),
+    radial-gradient(59vw 89svh at 108% 12svh, rgb(90 74 52 / 0.16), transparent 70%), var(--c-stone);
+}
+.hero:has(+ .thread[data-live]) {
+  z-index: 1;
+  overflow: clip visible;
+}
+.screens[data-live] .screens-stage {
+  z-index: 2;
+  display: grid;
+  align-items: center;
+  padding: 0;
+}
+/* En ventanas más angostas el hilo pasa justo por el menú: ahí el velo se queda. */
+@media (min-width: 1200px) {
+  html[data-still] .nav-scrim {
+    opacity: 0 !important;
+  }
+}
+.screens[data-live] .screens-title {
+  position: absolute;
+  left: var(--gutter);
+  top: max(calc(var(--u) * 150), 7rem);
+  margin: 0;
+  font-size: calc(var(--u) * 92);
+}
+
+.screens[data-live] .screens-frame {
+  --phone-w: calc(var(--p) * 404);
+  --phone-shadow:
+    calc(var(--u) * 3) calc(var(--u) * 4) calc(var(--u) * 4) rgb(40 32 20 / 0.25),
+    calc(var(--u) * 26) calc(var(--u) * 38) calc(var(--u) * 60) rgb(52 42 28 / 0.34),
+    calc(var(--u) * 60) calc(var(--u) * 90) calc(var(--u) * 120) rgb(52 42 28 / 0.2);
+  position: absolute;
+  left: calc(var(--thread) - var(--p) * 202);
+  top: calc(var(--phone-mid) - var(--p) * 448.35);
+  z-index: 1;
+  display: block;
+  height: calc(var(--p) * 896.7);
+  /* aparece cuando las pantallas ya casi se juntaron */
+  opacity: calc(1 - var(--open) * 5);
+}
+.screens-frame .phone-screen {
+  height: 100%;
+}
+
+.screens[data-live] .screens-list {
+  --sheet: calc(var(--p) * 382);
+  display: block;
+  margin: 0 var(--gutter) 0 calc(50% + var(--u) * 367);
+  padding: 0;
+  overflow: visible;
+}
+.screens[data-live] .screens-item {
+  width: auto;
+}
+.screens[data-live] .screens-sheet {
+  position: absolute;
+  left: calc(var(--thread) - var(--p) * 191);
+  top: calc(var(--phone-mid) - var(--p) * 437.35);
+  z-index: var(--level);
+  height: calc(var(--p) * 874.7);
+  transition: opacity 0.35s ease;
+  will-change: transform;
+}
+.screens[data-live] [data-gone] .screens-sheet {
+  opacity: 0;
+}
+/* El canto de la hoja y la sombra que tira sobre la de abajo. Los corrimientos están en el
+   plano de la hoja: acostada, caen derecho para abajo. */
+.screens[data-live] .screens-under {
+  opacity: var(--open);
+  box-shadow:
+    calc(var(--k) * -2.4) calc(var(--k) * 2.6) 0 #d5cdbe,
+    calc(var(--k) * -4.8) calc(var(--k) * 5.2) 0 #cac1b0,
+    calc(var(--k) * -7.2) calc(var(--k) * 7.8) 0 #beb5a3,
+    calc(var(--k) * -50) calc(var(--k) * 54) calc(var(--k) * 34) rgb(52 42 28 / 0.2),
+    calc(var(--k) * -118) calc(var(--k) * 127) calc(var(--k) * 70) rgb(52 42 28 / 0.14);
+}
+
+/* El papel espera afuera, a la izquierda; cuando le toca entra, y después se va abajo del
+   celular, igual que en la portada. */
+.screens[data-live] .screens-paper {
+  --shift: calc(-50vw + var(--u) * 230);
+  position: absolute;
+  left: calc(50% - var(--u) * 530);
+  top: calc(50% + var(--u) * 150);
+  display: block;
+  transform: translate(calc(-50% + var(--shift)), -50%);
+  transition: transform 0.9s cubic-bezier(0.5, 0, 0.15, 1);
+}
+.screens[data-joined] [data-on] .screens-paper {
+  --shift: 0px;
+}
+.screens[data-live] [data-gone] .screens-paper {
+  --shift: calc(var(--u) * (505 + var(--phone-x)) - var(--p) * 202);
+  visibility: hidden;
+  transition:
+    transform 0.9s cubic-bezier(0.5, 0, 0.15, 1),
+    visibility 0s 0.9s;
+}
+.screens[data-live] .screens-item:nth-child(1) {
+  --r: -7deg;
+}
+.screens[data-live] .screens-item:nth-child(2) {
+  --r: 5deg;
+}
+.screens[data-live] .screens-item:nth-child(3) {
+  --r: -5deg;
+}
+.screens[data-live] .screens-item:nth-child(4) {
+  --r: 6deg;
+}
+
+.screens[data-live] .screens-axis {
+  position: absolute;
+  left: max(calc(var(--u) * -1.25), -1px);
+  top: 0;
+  z-index: calc(var(--level) + 1);
+  display: block;
+  width: max(calc(var(--u) * 2.5), 2px);
+  height: 1px;
+  background: var(--c-blue);
+  transform-origin: top;
+}
+.screens[data-live] .screens-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  visibility: hidden;
+}
+.screens-tip::before {
+  --tip: calc(var(--u) * 18);
+  content: "";
+  position: absolute;
+  left: calc(var(--tip) / -2);
+  top: calc(var(--tip) / -2);
+  width: var(--tip);
+  height: var(--tip);
+  border-radius: 22%;
+  background: var(--c-blue);
+  rotate: 45deg;
+}
+
+/* ── El índice: mientras viajan van todos iguales; después se prende el que se ve ── */
+.screens[data-live] .screens-text {
+  width: fit-content;
+  margin: 0;
+  transform-origin: 0 calc(var(--name) * 0.75);
+}
+.screens[data-live] .screens-text h3 {
+  transition: color 0.3s ease;
+}
+.screens[data-live] .screens-text > div {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.5s var(--ease-expo),
+    margin 0.5s var(--ease-expo),
+    opacity 0.25s ease;
+}
+.screens[data-live] .screens-more {
+  overflow: hidden;
+}
+.screens[data-live] .screens-text p {
+  max-width: 24em;
+}
+.screens[data-live] .screens-more ul {
+  max-width: 27em;
+}
+.screens[data-joined] .screens-item:not([data-on]) h3 {
+  color: rgb(27 34 51 / 0.5);
+}
+.screens[data-joined] [data-on] .screens-text > div {
+  grid-template-rows: 1fr;
+  margin-bottom: calc(var(--u) * 26);
+  opacity: 1;
+}
+
+/* ── En celular el hilo sale de abajo del botón de la portada, y al llegar a las pantallas
+   se acuesta: un rombo por cada una, con la punta en la que estás viendo ── */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .screens-steps {
+    --column: calc((100vw - var(--gutter) * 2) / 4);
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin: 2.25rem var(--gutter) 0;
+  }
+  .screens-steps::before {
+    content: "";
+    position: absolute;
+    top: calc(0.5rem - 1px);
+    left: 0.5rem;
+    width: 75%;
+    height: 2px;
+    background: var(--c-blue);
+  }
+  .screens-steps button {
+    position: relative;
+    min-height: 3.25rem;
+    padding: 1.375rem 0 0.25rem;
+    font-size: 1rem;
+    font-weight: 600;
+    text-align: left;
+    color: var(--c-ink-muted);
+    transition: color 0.3s ease;
+  }
+  .screens-steps button[aria-current] {
+    color: var(--c-ink);
+  }
+  .screens-steps button::before,
+  .screens-steps i {
+    content: "";
+    position: absolute;
+    top: 0.1875rem;
+    left: 0.1875rem;
+    width: 0.625rem;
+    height: 0.625rem;
+    border: 1.5px solid var(--c-blue);
+    border-radius: 22%;
+    background: var(--c-stone);
+    rotate: 45deg;
+  }
+  .screens-steps i {
+    z-index: 1;
+    top: 0;
+    left: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 0;
+    background: var(--c-blue);
+    translate: calc(var(--at) * var(--column)) 0;
+    transition: translate 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .screens-stage {
+    padding-top: 3.5rem;
+  }
+  .screens-list {
+    margin-top: 1rem;
+  }
+  .screens-title[data-strand] {
+    --strand: 0.5rem;
+    --ink: var(--c-blue);
+    --over: calc(3.5rem + 4.5rem + 0.5rem);
+    --below: 2.75rem;
+  }
+}
+/* De la pantalla de al lado asoma un pedazo, pero no su texto, que quedaría cortado. */
+@media (max-width: 599px) {
+  .thread[data-alone] .screens-text {
+    transition: opacity 0.35s ease;
+  }
+  .thread[data-alone] .screens-item:not([data-shown]) .screens-text {
+    opacity: 0;
+  }
+}

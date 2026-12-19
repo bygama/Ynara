@@ -1,0 +1,350 @@
+.recall {
+  /* hasta dónde suben y bajan las olas, y hasta dónde se aclara el agua */
+  --crest: calc(var(--u) * 220);
+  --light: calc(var(--u) * 600);
+  position: relative;
+  z-index: 3;
+  color: var(--c-ivory);
+}
+/* Arriba de todo sigue la mesa: es lo que asoma cuando la superficie se hunde. */
+.recall-sea {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    var(--grain) top / 240px 240px,
+    var(--c-stone);
+}
+/* El agua quieta. La parte de arriba la dibuja el svg, que es el que se mueve. */
+.recall-sea::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(70% 60svh at 100% 34%, rgb(47 90 166 / 0.26), transparent 70%),
+    radial-gradient(60% 60svh at 0% calc(100% - 60svh), rgb(129 101 163 / 0.2), transparent 70%),
+    var(--c-navy-deep);
+}
+.thread:is([data-live], [data-alone]) .recall-sea::before {
+  top: calc(var(--light) - 1px);
+}
+.recall-water {
+  position: absolute;
+  left: 0;
+  top: calc(var(--crest) * -1);
+  display: none;
+  width: 100%;
+  height: calc(var(--crest) + var(--light));
+  overflow: hidden;
+  pointer-events: none;
+}
+.thread:is([data-live], [data-alone]) .recall-water {
+  display: block;
+}
+.recall-drop {
+  display: none;
+}
+
+.recall-water circle {
+  cx: var(--thread);
+  cy: calc(var(--crest) + var(--u) * 140);
+  r: calc(var(--u) * 460);
+  fill: none;
+  stroke: #a9b9e6;
+  stroke-width: max(calc(var(--u) * 1.75), 1.25px);
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+}
+[data-splash] circle {
+  animation: recall-ring 2.8s cubic-bezier(0.12, 0.6, 0.35, 1) both;
+}
+[data-splash] circle:nth-child(2) {
+  animation-delay: 0.24s;
+}
+[data-splash] circle:nth-child(3) {
+  animation-delay: 0.56s;
+}
+@keyframes recall-ring {
+  from {
+    opacity: 0.6;
+    transform: scale(0.03);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.recall-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: clamp(2.75rem, 11vw, 5.5rem);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  color: var(--c-ivory);
+}
+.recall-title span {
+  display: block;
+}
+.recall-head p {
+  margin: 1.5rem 0 0;
+  font-size: 1.125rem;
+  line-height: 1.45;
+  text-wrap: balance;
+  color: rgb(243 240 234 / 0.82);
+}
+
+/* ── Lo que contaste: una cuenta del hilo por cada cosa ── */
+.recall-told {
+  --bead: calc(var(--u) * 16);
+  --indent: calc(var(--u) * 48);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recall-told > li {
+  position: relative;
+  padding-left: var(--indent);
+}
+.recall-told > li::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--bead) / -2);
+  top: calc(var(--u) * 10);
+  width: var(--bead);
+  height: var(--bead);
+  border: max(calc(var(--u) * 2), 1.5px) solid #a9b9e6;
+  border-radius: 50%;
+  background: #a9b9e6;
+  transition: background 0.3s ease;
+}
+.recall[data-moves] .recall-told > li:not([data-lit])::before {
+  background: var(--c-navy-deep);
+}
+/* Donde no baja la punta, cada tramo del hilo va hasta la cuenta que sigue. */
+.thread:not([data-live]) .recall-told > li:not(.recall-ask)::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: calc(var(--u) * 18);
+  width: 2px;
+  height: 100%;
+  background: #a9b9e6;
+}
+.recall-told > li > span {
+  font-size: max(calc(var(--u) * 21), 0.9375rem);
+  line-height: calc(var(--u) * 36);
+  color: rgb(243 240 234 / 0.72);
+}
+.recall-told > li > p {
+  margin: calc(var(--u) * 4) 0 0;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: max(calc(var(--u) * 40), 1.375rem);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--c-ivory);
+  transition: color 0.5s ease;
+}
+.recall[data-moves] .recall-told > li:not([data-lit]) > p {
+  color: rgb(243 240 234 / 0.5);
+}
+
+/* La charla del sábado, como se ve en la app. El hilo baja por el margen y pasa justo por
+   encima del rombo del pie. */
+.recall-chat {
+  --margin: calc(var(--u) * 56);
+  width: calc(var(--u) * 660);
+  margin: calc(var(--u) * 14) 0 0 calc((var(--indent) + var(--margin)) * -1);
+  padding: calc(var(--u) * 40) calc(var(--u) * 42) calc(var(--u) * 40)
+    calc(var(--margin) + var(--indent));
+  border-radius: calc(var(--u) * 36);
+  background: var(--c-paper);
+  color: var(--c-ink);
+  font-size: max(calc(var(--u) * 26), 1rem);
+  line-height: 1.4;
+}
+.recall-chat p {
+  margin: 0;
+}
+.recall-chat .recall-question {
+  width: fit-content;
+  margin-left: auto;
+  padding: calc(var(--u) * 14) calc(var(--u) * 26);
+  border-radius: calc(var(--u) * 28) calc(var(--u) * 28) calc(var(--u) * 6) calc(var(--u) * 28);
+  background: #dcdfe5;
+}
+.recall-chat .recall-answer {
+  margin-top: calc(var(--u) * 30);
+  text-wrap: balance;
+}
+.recall-chat .recall-source {
+  position: relative;
+  margin-top: calc(var(--u) * 24);
+  font-size: max(calc(var(--u) * 21), 0.9375rem);
+  color: var(--c-ink-muted);
+}
+.recall-source i {
+  --size: calc(var(--u) * 18);
+  position: absolute;
+  left: calc(var(--indent) * -1 - var(--size) / 2);
+  top: calc(50% - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 22%;
+  background: var(--c-blue);
+  rotate: 45deg;
+  transition: background 0.3s ease;
+}
+.recall[data-moves] .recall-source:not([data-lit]) i {
+  background: #c9d3ea;
+}
+
+/* ── En compu: el título queda fijo a la izquierda mientras el hilo baja a la derecha ── */
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .recall-body {
+    padding: calc(var(--u) * 330) 0 calc(var(--u) * 130);
+  }
+  .recall-head {
+    position: sticky;
+    top: calc(50svh - var(--u) * 190);
+    width: fit-content;
+    height: calc(var(--u) * 380);
+    margin-left: var(--gutter);
+  }
+  .recall-title {
+    font-size: calc(var(--u) * 104);
+  }
+  .recall-head p {
+    max-width: 21em;
+    margin-top: calc(var(--u) * 34);
+    font-size: max(calc(var(--u) * 26), 1rem);
+  }
+  .recall-told {
+    margin: calc(var(--u) * -60) 0 0 var(--thread);
+  }
+  .recall-told > li:not(.recall-ask) {
+    min-height: calc(var(--u) * 320);
+  }
+}
+
+/* ── En celular y tablet parada ── */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .recall {
+    --u: 0.9px;
+    --crest: 8.25rem;
+    --light: 22.5rem;
+    /* lo que baja el hilo por adentro hasta el título */
+    --lead-in: 9.5rem;
+  }
+  .recall-body {
+    padding: var(--lead-in) var(--gutter) 2rem;
+  }
+  /* las luces no llegan a donde termina el dibujo del agua, para que no se note el corte */
+  .recall-sea::before {
+    background:
+      radial-gradient(70% 18rem at 100% 19rem, rgb(47 90 166 / 0.26), transparent 70%),
+      radial-gradient(60% 18rem at 0% calc(100% - 18rem), rgb(129 101 163 / 0.2), transparent 70%),
+      var(--c-navy-deep);
+  }
+  .recall-head[data-strand] {
+    --strand: 0.5rem;
+    --below: calc(3.5rem + var(--u) * 10);
+  }
+  .recall-head[data-strand]::before {
+    display: none;
+  }
+  .recall-water circle {
+    cy: calc(var(--crest) + 4.5rem);
+    r: 15rem;
+  }
+  /* El hilo cae desde la mesa. `--fall` es cuánto bajó y `--level` dónde lo corta el agua:
+     los mueve `dive`, y si no se mueve nada queda dibujado entero. */
+  .recall-drop {
+    --above: 8rem;
+    position: absolute;
+    top: calc(var(--above) * -1);
+    left: var(--thread);
+    display: block;
+    width: 0;
+    height: calc(var(--above) + var(--lead-in) - 0.75rem);
+  }
+  .recall-drop::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 -1px;
+    width: 2px;
+    background: linear-gradient(
+      to bottom,
+      var(--c-blue) var(--level, var(--above)),
+      #a9b9e6 var(--level, var(--above))
+    );
+    clip-path: inset(0 0 calc(100% - var(--fall, 100%)) 0);
+  }
+  .recall-drop i {
+    position: absolute;
+    top: -0.5rem;
+    left: -0.5rem;
+    display: none;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 22%;
+    background: var(--c-blue);
+    translate: 0 var(--fall, 0);
+    rotate: 45deg;
+    transition: background 0.15s;
+  }
+  .thread[data-alone] .recall-drop[data-falling] i {
+    display: block;
+  }
+  .recall-drop[data-under] i {
+    background: #a9b9e6;
+  }
+  .recall-told {
+    --indent: 1.75rem;
+    margin: 3.5rem 0 0 0.5rem;
+  }
+  .recall-told > li {
+    padding-bottom: 2.5rem;
+  }
+  /* al lado de la charla sigue hasta la otra sección */
+  .recall-told > .recall-ask::after {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: calc(var(--u) * 18);
+    width: 2px;
+    height: calc(100% + 2rem);
+    background: #a9b9e6;
+  }
+  .recall[data-moves] .recall-told > li::after {
+    transform: scaleY(0);
+    transform-origin: top;
+    transition: transform 0.9s cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  .recall[data-moves] .recall-told > li[data-lit]::after {
+    transform: none;
+  }
+  .recall-told > li > span {
+    font-size: 1rem;
+  }
+  .recall-told > li > p {
+    font-size: 1.5rem;
+  }
+  .recall-chat {
+    --margin: 0px;
+    width: auto;
+    max-width: 26rem;
+    padding: 1.25rem;
+    margin-left: 0;
+    font-size: 1.125rem;
+  }
+  .recall-chat .recall-source {
+    padding-left: 1.75rem;
+  }
+  .recall-source i {
+    left: 0.25rem;
+  }
+}

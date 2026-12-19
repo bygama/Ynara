@@ -1,0 +1,331 @@
+.yours {
+  background:
+    radial-gradient(60% 60svh at 100% 45svh, rgb(129 101 163 / 0.16), transparent 70%),
+    radial-gradient(70% 60svh at 0% 110svh, rgb(47 90 166 / 0.22), transparent 70%),
+    var(--c-navy-deep);
+}
+
+/* ── El título: cada letra tapada por otra, hasta que se descifra ── */
+.cipher {
+  white-space: pre-wrap;
+}
+.cipher i {
+  position: relative;
+  font-style: normal;
+  transition: color 0.4s ease;
+}
+.cipher i[data-code] {
+  color: transparent;
+  transition: none;
+}
+.cipher i[data-code]::before {
+  content: attr(data-code);
+  position: absolute;
+  inset: 0 -1em auto;
+  line-height: normal;
+  text-align: center;
+  color: rgb(169 185 230 / 0.5);
+}
+
+/* ── La franja. De un lado del hilo estás vos y del otro, Ynara: lo que le contás pasa en
+   letras grandes y, al cruzar el hilo, sale cifrado. Son dos tiras iguales, una encima de la
+   otra y al mismo paso: de la primera se ve lo que todavía no cruzó y de la segunda, lo que ya
+   pasó. `--gate` es cuánto se abre a cada lado del hilo ── */
+.yours-band {
+  position: relative;
+}
+.yours-pass {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+.yours-pass[data-side="told"] {
+  color: var(--c-ivory);
+}
+.yours-pass[data-side="kept"] {
+  color: rgb(169 185 230 / 0.5);
+}
+.yours-track {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  /* tan ancha como lo que lleva: si no, se queda en el ancho de la pantalla */
+  width: max-content;
+}
+.yours-said {
+  display: grid;
+  flex: none;
+  margin-right: var(--space);
+}
+.yours-said > span {
+  grid-area: 1 / 1;
+}
+.yours-pass[data-side="told"] [data-kept],
+.yours-pass[data-side="kept"] [data-told] {
+  visibility: hidden;
+}
+.yours-tag {
+  position: absolute;
+  margin: 0;
+  line-height: 1.4;
+  color: rgb(243 240 234 / 0.62);
+}
+.yours-tag[data-side="told"] {
+  right: calc(100% - var(--thread) + var(--gate));
+}
+.yours-tag[data-side="kept"] {
+  left: calc(var(--thread) + var(--gate));
+}
+/* Con movimiento la franja no frena. Hasta que el hilo llega al rombo, lo que le contás se
+   pierde ahí; desde que lo toca, sale cifrado del otro lado. */
+.yours[data-moves] .yours-track {
+  will-change: transform;
+  animation: yours-pass var(--loop, 26s) linear infinite;
+}
+.yours[data-moves] .yours-band:not([data-seen]) .yours-track {
+  animation-play-state: paused;
+}
+.yours[data-moves] .yours-tag[data-side="kept"] {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.yours[data-moves] [data-lit] > .yours-tag[data-side="kept"] {
+  opacity: 1;
+}
+@keyframes yours-pass {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: none;
+  }
+}
+/* Sin movimiento: una sola frase, quieta, con su cifrado del otro lado del hilo. */
+.yours:not([data-moves]) .yours-said {
+  margin-right: 0;
+}
+.yours:not([data-moves]) .yours-said:not(:first-child) {
+  display: none;
+}
+
+/* ── Las frases ── */
+.yours-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.yours-list h3 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  color: var(--c-ivory);
+}
+.yours-list p {
+  margin: 0;
+  line-height: 1.45;
+  text-wrap: pretty;
+  color: rgb(243 240 234 / 0.82);
+}
+.yours-policy {
+  margin: 0;
+  line-height: 1.45;
+  color: rgb(243 240 234 / 0.82);
+}
+.yours-policy a {
+  color: var(--c-ivory);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+.yours-policy a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ── En compu: la franja de lado a lado, y las frases abajo, tres de cada lado del hilo ── */
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .yours {
+    /* lo mismo que el título y la bajada */
+    --gate: var(--indent);
+  }
+  .yours-line {
+    display: none;
+  }
+  .yours-band {
+    --knot: calc(var(--u) * 80);
+    --space: calc(var(--u) * 230);
+    height: calc(var(--u) * 160);
+    margin-top: calc(var(--u) * 74);
+  }
+  .yours-band > .deep-knot {
+    --bead: calc(var(--u) * 24);
+  }
+  /* Cada tira se deshace al llegar al hilo y se pierde hacia el borde de la pantalla. Van
+     en dos degradés simples a propósito: con los cuatro cortes en uno solo, la placa de
+     video tarda 85 ms en prepararlo la primera vez y se siente el tirón. */
+  .yours-pass {
+    font-size: calc(var(--u) * 112);
+    line-height: calc(var(--u) * 160);
+    mask-composite: intersect;
+  }
+  .yours-pass[data-side="told"] {
+    mask-image:
+      linear-gradient(90deg, transparent, #000 calc(var(--u) * 260)),
+      linear-gradient(
+        90deg,
+        #000 calc(var(--thread) - var(--gate) - var(--u) * 44),
+        transparent calc(var(--thread) - var(--gate) + var(--u) * 8)
+      );
+  }
+  .yours-pass[data-side="kept"] {
+    mask-image:
+      linear-gradient(
+        90deg,
+        transparent calc(var(--thread) + var(--gate) - var(--u) * 8),
+        #000 calc(var(--thread) + var(--gate) + var(--u) * 44)
+      ),
+      linear-gradient(90deg, #000 calc(100% - var(--u) * 420), transparent);
+  }
+  .yours-tag {
+    top: calc(var(--u) * 156);
+    font-size: max(calc(var(--u) * 20), 0.9375rem);
+  }
+  /* lo cifrado aparece al mismo paso que la franja, como si saliera del hilo */
+  .yours[data-moves] .yours-pass[data-side="kept"] {
+    clip-path: inset(0 calc(100% - var(--thread) - var(--gate)) 0 0);
+  }
+  .yours[data-moves] [data-lit] > .yours-pass[data-side="kept"] {
+    clip-path: inset(0);
+    transition: clip-path var(--wipe, 5s) linear;
+  }
+  .yours:not([data-moves]) .yours-pass[data-side="told"] .yours-track {
+    inset: 0 calc(100% - var(--thread) + var(--gate)) 0 auto;
+  }
+  .yours:not([data-moves]) .yours-pass[data-side="kept"] .yours-track {
+    left: calc(var(--thread) + var(--gate));
+  }
+
+  .yours-list {
+    position: relative;
+    display: grid;
+    grid-template-columns:
+      var(--gutter) repeat(3, calc((var(--thread) - var(--gutter) - var(--gate)) / 3))
+      calc(var(--gate) * 2) repeat(3, minmax(0, 1fr)) var(--gutter);
+    margin-top: calc(var(--u) * 100);
+  }
+  /* sin la punta, el hilo pasa derecho por la franja y entre las frases */
+  .yours-band::before,
+  .yours-list::before {
+    content: "";
+    position: absolute;
+    inset: calc(var(--u) * -100) auto 0 calc(var(--thread) - 1px);
+    width: 2px;
+    background: #a9b9e6;
+  }
+  .thread[data-live] .yours-band::before,
+  .thread[data-live] .yours-list::before {
+    display: none;
+  }
+  .yours-list li {
+    padding-right: calc(var(--u) * 40);
+  }
+  .yours-list li:nth-child(1) {
+    grid-column: 2;
+  }
+  .yours-list li:nth-child(4) {
+    grid-column: 6;
+  }
+  .yours-list h3 {
+    font-size: max(calc(var(--u) * 25), 1.0625rem);
+    line-height: 1.22;
+  }
+  .yours-list p {
+    margin-top: calc(var(--u) * 8);
+    font-size: max(calc(var(--u) * 18), 0.9375rem);
+  }
+  .yours-policy {
+    padding: calc(var(--u) * 54) var(--gutter) calc(var(--u) * 60)
+      calc(var(--thread) + var(--gate));
+    font-size: max(calc(var(--u) * 18), 0.9375rem);
+  }
+}
+
+/* ── En celular y tablet parada: el hilo se va al medio, las letras lo cruzan ahí, y las frases
+   quedan en una lista. Sin degradés en los bordes, que en el teléfono cuestan caro ── */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .yours > .deep-head[data-strand]::after {
+    display: none;
+  }
+  .yours-line {
+    inset: 0;
+    z-index: 1;
+    height: 100%;
+  }
+  .yours-band {
+    --thread: 50%;
+    --gate: 1.125rem;
+    --knot: 2.75rem;
+    --space: 5rem;
+    height: 5.5rem;
+    margin-top: 8rem;
+  }
+  .yours-band > .deep-knot {
+    --bead: 1.125rem;
+    z-index: 2;
+  }
+  .yours-pass {
+    font-size: 3.5rem;
+    line-height: 5.5rem;
+  }
+  .yours-pass[data-side="told"] {
+    right: calc(50% + var(--gate));
+  }
+  .yours-pass[data-side="kept"] {
+    left: calc(50% + var(--gate));
+  }
+  .yours-pass[data-side="kept"] .yours-track {
+    left: calc(-50vw - var(--gate));
+  }
+  .yours[data-moves] .yours-pass[data-side="kept"] {
+    opacity: 0;
+    transition: opacity 0.6s ease;
+  }
+  .yours[data-moves] [data-lit] > .yours-pass[data-side="kept"] {
+    opacity: 1;
+  }
+  .yours-tag {
+    top: 5.75rem;
+    font-size: 0.9375rem;
+  }
+  .yours:not([data-moves]) .yours-pass {
+    font-size: 1.5rem;
+  }
+  .yours:not([data-moves]) .yours-pass .yours-track {
+    inset: 0 0.25rem 0 auto;
+  }
+  .yours:not([data-moves]) .yours-pass[data-side="kept"] .yours-track {
+    inset: 0 auto 0 0.25rem;
+  }
+  .yours-list {
+    display: grid;
+    gap: 1.75rem;
+    padding: 8.5rem var(--gutter) 0;
+  }
+  .yours-list h3 {
+    font-size: 1.375rem;
+    line-height: 1.625rem;
+  }
+  .yours-list p {
+    max-width: 32em;
+    margin-top: 0.375rem;
+    font-size: 1.0625rem;
+  }
+  .yours-policy {
+    padding: 2.25rem var(--gutter) 3rem;
+    font-size: 1.0625rem;
+  }
+}

@@ -1,0 +1,37 @@
+.alarm-notice {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 18);
+  width: calc(var(--u) * 420);
+  height: calc(var(--u) * 98);
+  padding: 0 calc(var(--u) * 22) 0 calc(var(--u) * 18);
+  border-radius: calc(var(--u) * 30);
+  background: rgb(36 38 46 / 0.94);
+  color: #fff;
+}
+.alarm-notice svg {
+  flex: none;
+  width: calc(var(--u) * 58);
+  height: calc(var(--u) * 58);
+  padding: calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 16);
+  background: #f08a2c;
+}
+.alarm-notice b {
+  display: block;
+  font-size: calc(var(--u) * 19);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.alarm-notice p {
+  margin: 0;
+  color: rgb(255 255 255 / 0.86);
+  font-size: calc(var(--u) * 21);
+  line-height: 1.4;
+}
+.alarm-notice small {
+  align-self: flex-start;
+  margin: calc(var(--u) * 20) 0 0 auto;
+  color: rgb(255 255 255 / 0.6);
+  font-size: calc(var(--u) * 15);
+}

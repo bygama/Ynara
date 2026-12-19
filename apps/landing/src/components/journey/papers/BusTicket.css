@@ -1,0 +1,45 @@
+.bus-ticket {
+  /* dónde se corta el talón */
+  --cut: calc(var(--u) * 350);
+  --notch: circle calc(var(--u) * 13);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 20);
+  width: calc(var(--u) * 482);
+  height: calc(var(--u) * 118);
+  padding: 0 calc(var(--u) * 24);
+  border-radius: calc(var(--u) * 10);
+  background: #f9c846;
+  color: #2b2a26;
+  white-space: nowrap;
+  mask:
+    radial-gradient(var(--notch) at var(--cut) 0, transparent 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(var(--notch) at var(--cut) 100%, transparent 98%, #000) bottom / 100% 51%
+      no-repeat;
+}
+.bus-ticket p {
+  margin: 0;
+}
+.bus-ticket p:last-child {
+  margin-left: auto;
+  padding-left: calc(var(--u) * 22);
+  border-left: calc(var(--u) * 3) dotted rgb(43 42 38 / 0.5);
+}
+.bus-ticket small {
+  display: block;
+  font-size: calc(var(--u) * 15);
+  line-height: 1.5;
+}
+.bus-ticket b {
+  display: block;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--u) * 28);
+  font-weight: 600;
+  line-height: 1.28;
+}
+.bus-ticket i {
+  flex: none;
+  width: calc(var(--u) * 44);
+  height: calc(var(--u) * 3);
+  background: currentColor;
+}

@@ -1,10 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Field } from "@/components/field/Field";
 import { Preloader } from "@/components/Preloader";
 import SmoothScroll from "@/components/SmoothScroll";
-import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteNav } from "@/components/site/SiteNav";
-import { pricing, site } from "@/content/ynara";
+import { site } from "@/content/ynara";
 import { fontBody, fontDisplay } from "./fonts";
 import "./globals.css";
 
@@ -24,18 +22,17 @@ const jsonLd = {
       "@type": "SoftwareApplication",
       name: "Ynara",
       url: `https://${site.domain}`,
-      image: `https://${site.domain}/opengraph-image`,
+      image: `https://${site.domain}/compartir.jpg`,
       applicationCategory: "ProductivityApplication",
       operatingSystem: "Web",
       description: site.description,
       inLanguage: "es-AR",
       author: { "@type": "Organization", name: "Ynara" },
       offers: {
-        "@type": "AggregateOffer",
-        lowPrice: "0",
-        highPrice: "6900",
+        "@type": "Offer",
+        price: "0",
         priceCurrency: "ARS",
-        offerCount: pricing.plans.length,
+        availability: "https://schema.org/InStock",
       },
     },
   ],
@@ -62,10 +59,11 @@ export const metadata: Metadata = {
     description: site.description,
     images: [
       {
-        url: "/opengraph-image",
+        // La portada, sacada de la página misma.
+        url: "/compartir.jpg",
         width: 1200,
         height: 630,
-        alt: "Ynara — Tu asistente personal con memoria",
+        alt: "Papeles sueltos a la izquierda, el celular con el día ordenado y la frase «Entra el lío. Sale tu día.»",
       },
     ],
   },
@@ -73,6 +71,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Ynara · Tu asistente personal con memoria",
     description: site.description,
+    images: ["/compartir.jpg"],
   },
 };
 
@@ -98,14 +97,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         >
           Saltar al contenido
         </a>
-        <Field />
         <SmoothScroll />
         <Preloader />
         <SiteNav />
         <main id="top" tabIndex={-1} className="outline-none">
           {children}
         </main>
-        <SiteFooter />
       </body>
     </html>
   );

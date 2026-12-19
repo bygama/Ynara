@@ -1,0 +1,40 @@
+.appointment {
+  width: calc(var(--u) * 330);
+  height: calc(var(--u) * 196);
+  overflow: hidden;
+  border-radius: calc(var(--u) * 8);
+  background: #fff;
+  white-space: nowrap;
+}
+.appointment div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: calc(var(--u) * 14) calc(var(--u) * 20);
+  background: #1f8a84;
+  color: #fff;
+}
+.appointment b {
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--u) * 25);
+  font-weight: 600;
+}
+.appointment span,
+.appointment p {
+  font-size: calc(var(--u) * 17);
+}
+.appointment p {
+  margin: 0;
+  padding: calc(var(--u) * 16) calc(var(--u) * 20) 0;
+  color: #6b7280;
+}
+.appointment em {
+  display: block;
+  padding: 0 calc(var(--u) * 20);
+  color: #1f3a86;
+  font-family: var(--font-pen), cursive;
+  font-size: calc(var(--u) * 52);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.15;
+}

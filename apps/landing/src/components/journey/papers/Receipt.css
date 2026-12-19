@@ -1,0 +1,76 @@
+.receipt {
+  --ink: #33363d;
+  width: calc(var(--u) * 236);
+  height: calc(var(--u) * 430);
+  padding: calc(var(--u) * 26) calc(var(--u) * 22);
+  background: linear-gradient(90deg, #f4f2ec, #fffefb 20%, #fffefb 80%, #f1efe8);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 98%,
+    95% 100%,
+    90% 98%,
+    85% 100%,
+    80% 98%,
+    75% 100%,
+    70% 98%,
+    65% 100%,
+    60% 98%,
+    55% 100%,
+    50% 98%,
+    45% 100%,
+    40% 98%,
+    35% 100%,
+    30% 98%,
+    25% 100%,
+    20% 98%,
+    15% 100%,
+    10% 98%,
+    5% 100%,
+    0 98%
+  );
+  color: var(--ink);
+  font-family: var(--font-printed), ui-monospace, monospace;
+  font-size: calc(var(--u) * 16);
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.receipt b {
+  display: block;
+  font-size: calc(var(--u) * 21);
+  font-weight: 600;
+}
+.receipt span {
+  font-size: calc(var(--u) * 14.5);
+}
+.receipt hr {
+  margin: calc(var(--u) * 10) 0;
+  border: 0;
+  border-top: calc(var(--u) * 2) dashed #b7b4aa;
+}
+.receipt p {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+}
+.receipt-total span {
+  font-size: calc(var(--u) * 20);
+  font-weight: 600;
+}
+.receipt em {
+  display: block;
+  width: max-content;
+  margin: calc(var(--u) * 12) 0;
+  padding: calc(var(--u) * 4) calc(var(--u) * 10);
+  background: var(--ink);
+  color: #fff;
+  font-size: calc(var(--u) * 17);
+  font-style: normal;
+  font-weight: 600;
+}
+.receipt svg {
+  display: block;
+  width: calc(var(--u) * 137);
+  height: calc(var(--u) * 54);
+  margin-top: calc(var(--u) * 14);
+}
