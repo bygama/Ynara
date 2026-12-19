@@ -16,8 +16,7 @@ la marca falla ``build_suggestions`` o el envío (excepción, o solo errores pas
 servicio de push), la marca se suelta y la corrida siguiente lo reintenta dentro de la
 ventana. Fallo aislado por persona y logs con ids y conteos (regla 4a).
 
-Los eventos repetidos de Ynara cuentan solo el día de su primera fecha: el backend no
-expande ``recurrence`` (pendiente, ADR-042).
+Un evento repetido cuenta cada día que cae (``event_starts``).
 """
 
 from __future__ import annotations
@@ -28,10 +27,12 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.core.recurrence import event_starts
+from app.core.timezones import tz_or_app
 from app.core.token_store import TokenStore
 from app.enums import DevicePlatform, EventStatus, ReminderStatus
 from app.models.calendar_event import CalendarEvent
@@ -83,17 +84,30 @@ def daily_message(local_date: str, body: str) -> PushMessage:
 
 
 async def _counts(
-    db: AsyncSession, user_id: UUID, day_start: datetime, day_end: datetime
+    db: AsyncSession, user_id: UUID, day_start: datetime, day_end: datetime, *, tz: str
 ) -> tuple[int, int]:
-    events = await db.scalar(
-        select(func.count())
-        .select_from(CalendarEvent)
-        .where(
+    rows = await db.execute(
+        select(CalendarEvent.start_at, CalendarEvent.recurrence, CalendarEvent.time_zone).where(
             CalendarEvent.user_id == user_id,
-            CalendarEvent.start_at >= day_start,
+            or_(
+                CalendarEvent.start_at >= day_start,
+                func.cardinality(CalendarEvent.recurrence) > 0,
+            ),
             CalendarEvent.start_at < day_end,
             CalendarEvent.status != EventStatus.CANCELLED,
         )
+    )
+    events = sum(
+        len(
+            event_starts(
+                start_at,
+                recurrence,
+                tz=tz_or_app(event_zone or tz),
+                from_dt=day_start,
+                to_dt=day_end,
+            )
+        )
+        for start_at, recurrence, event_zone in rows
     )
     reminders = await db.scalar(
         select(func.count())
@@ -105,7 +119,7 @@ async def _counts(
             Reminder.status.in_((ReminderStatus.PENDING, ReminderStatus.SENT)),
         )
     )
-    return int(events or 0), int(reminders or 0)
+    return events, int(reminders or 0)
 
 
 async def _brief_one(
@@ -127,7 +141,7 @@ async def _brief_one(
         return 0
     day_start = datetime.combine(local.date(), time(0, 0), tzinfo=zone)
     day_end = datetime.combine(local.date() + timedelta(days=1), time(0, 0), tzinfo=zone)
-    events, reminders = await _counts(db, user_id, day_start, day_end)
+    events, reminders = await _counts(db, user_id, day_start, day_end, tz=zone.key)
     if events + reminders == 0:
         return 0
     if not await store.claim_flag(key, ttl_seconds=_CLAIM_TTL_S):
