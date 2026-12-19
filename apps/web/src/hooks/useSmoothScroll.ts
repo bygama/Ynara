@@ -34,6 +34,12 @@ import { useReducedMotion } from "./useReducedMotion";
  *    un nodo desprendido). El hijo directo es el `template` del grupo `(app)`
  *    (#8), que envuelve tanto al `loading.tsx` como a la page — así el `content`
  *    es siempre el div del template, nunca el spinner, y el supuesto se mantiene.
+ *  - **medir con cada giro** (`virtualScroll`): Lenis mide al montar y cuando cambia
+ *    el tamaño del `wrapper` o del `content`. En el diseño de siempre el `template`
+ *    tiene el alto del panel (`min-h-0`) y lo que desborda no lo cambia: si los datos
+ *    llegaban después de montar, el tope quedaba en 0 y la rueda, muerta. Va
+ *    `dimensions.resize()` y no `lenis.resize()`, que además olvida lo que faltaba
+ *    recorrer del giro anterior.
  *  - **teclado**: Lenis no intercepta el teclado (solo wheel/touch), así que
  *    PageUp/Down/Home/End/flechas siguen siendo nativos (landmine (d)).
  *  - **chat / formularios**: el scroll del chat NO se smoothea (landmine (a),
@@ -69,6 +75,11 @@ export function useSmoothScroll(wrapperRef: RefObject<HTMLElement | null>): void
       // Lenis 1.x default = false: sin esto el wheel queda preventDefault'd pero
       // sin avanzar. Con autoRaf maneja su rAF y destroy() lo cancela.
       autoRaf: true,
+      // Con cada giro se vuelve a medir, antes de que Lenis calcule el tope.
+      virtualScroll: () => {
+        lenis.dimensions.resize();
+        return true;
+      },
     });
 
     return () => lenis.destroy();

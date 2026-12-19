@@ -10,13 +10,20 @@ import { useSmoothScroll } from "./useSmoothScroll";
  * arrays de módulo (inmune a clearMocks/restoreMocks) para verificar las dos
  * garantías duras: gate de reduced-motion y cleanup sin leak.
  */
-const ctorCalls: Array<{ wrapper: unknown; content: unknown }> = [];
+type Options = { wrapper: unknown; content: unknown; virtualScroll?: () => boolean };
+const ctorCalls: Options[] = [];
 let destroyCount = 0;
+let measureCount = 0;
 
 vi.mock("lenis", () => ({
   default: class MockLenis {
-    constructor(opts: { wrapper: unknown; content: unknown }) {
-      ctorCalls.push({ wrapper: opts.wrapper, content: opts.content });
+    dimensions = {
+      resize: () => {
+        measureCount += 1;
+      },
+    };
+    constructor(opts: Options) {
+      ctorCalls.push(opts);
     }
     destroy() {
       destroyCount += 1;
@@ -42,6 +49,7 @@ describe("useSmoothScroll", () => {
   beforeEach(() => {
     ctorCalls.length = 0;
     destroyCount = 0;
+    measureCount = 0;
     useA11yStore.setState({ motion: "auto" });
   });
 
@@ -55,6 +63,13 @@ describe("useSmoothScroll", () => {
     const [call] = ctorCalls;
     expect(call?.wrapper).toBe(getByTestId("wrapper"));
     expect(call?.content).toBe(getByTestId("content"));
+  });
+
+  it("vuelve a medir con cada giro, y lo deja pasar", () => {
+    render(<Harness />);
+    expect(measureCount).toBe(0);
+    expect(ctorCalls[0]?.virtualScroll?.()).toBe(true);
+    expect(measureCount).toBe(1);
   });
 
   it("bajo reduced-motion no instancia Lenis (scroll nativo)", () => {
