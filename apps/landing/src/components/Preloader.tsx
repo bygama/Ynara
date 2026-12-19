@@ -71,7 +71,10 @@ export function Preloader() {
       const onKey = (e: KeyboardEvent) => {
         if (e.key === "Escape") skip();
       };
+      // Escape saltea la intro, y cuando el telón se levanta ya no hay nada que saltear.
+      const stopKey = () => window.removeEventListener("keydown", onKey);
       window.addEventListener("keydown", onKey);
+      window.addEventListener("ynara:intro-done", stopKey, { once: true });
 
       const q = gsap.utils.selector(root);
       gsap.set(q(".pl-node"), { scale: 0, opacity: 0, transformOrigin: "center" });
@@ -123,7 +126,10 @@ export function Preloader() {
           "lift+=0.12",
         );
 
-      return () => window.removeEventListener("keydown", onKey);
+      return () => {
+        stopKey();
+        window.removeEventListener("ynara:intro-done", stopKey);
+      };
     },
     { scope: overlay },
   );
