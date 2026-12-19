@@ -14,10 +14,9 @@ pasajeros del servicio de push), la marca se suelta y la corrida siguiente lo re
 mientras el evento no haya empezado.
 
 Sin Redis no se manda (la marca falla cerrado): mejor un aviso de menos que uno repetido.
-Los eventos repetidos de Ynara traen solo su primera fecha en ``start_at`` y el backend no
-expande ``recurrence`` (lo hace el cliente), así que avisan solo en esa fecha (pendiente,
-ADR-042). Los importados de Google llegan ya expandidos (``singleEvents``), así que cada
-repetición avisa.
+Cada repetición avisa. Los eventos repetidos de Ynara traen solo su primera fecha en
+``start_at``, así que se expande ``recurrence`` en la ventana (``event_starts``); los
+importados de Google llegan ya expandidos (``singleEvents``).
 
 Fallo aislado por evento y logs con ids y conteos (regla 4a): nunca el título ni los
 endpoints.
@@ -27,13 +26,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.core.recurrence import event_starts
+from app.core.timezones import tz_or_app
 from app.core.token_store import TokenStore
 from app.enums import DevicePlatform, EventStatus
 from app.models.calendar_event import CalendarEvent
@@ -48,8 +50,10 @@ from app.workflows._push import notifier_for, push_to_user, user_zone, worker_to
 logger = logging.getLogger(__name__)
 
 LEAD = timedelta(minutes=11)
-# Tope de eventos por corrida (los que empiezan en los próximos 11 minutos).
+# Tope de eventos de una sola vez por corrida (los que empiezan en los próximos 11 minutos).
 BATCH_SIZE = 500
+# Eventos repetidos que se miran de una persona por corrida: que una cuenta no frene al resto.
+MAX_SERIES_PER_USER = 200
 # La marca dura más que la ventana: un evento no avisa dos veces.
 _CLAIM_TTL_S = 60 * 60
 # Pasado el inicio el aviso no sirve: el servicio de push lo guarda hasta entonces (con un
@@ -120,42 +124,62 @@ async def _run(
         )
         .correlate(CalendarEvent)
     )
+    until = now + LEAD
     stmt = (
         select(
             CalendarEvent.id,
             CalendarEvent.user_id,
             CalendarEvent.title,
             CalendarEvent.start_at,
+            CalendarEvent.recurrence,
+            CalendarEvent.time_zone.label("event_zone"),
             CalendarEvent.location,
             User.time_zone,
             User.preferences,
         )
         .join(User, User.id == CalendarEvent.user_id)
         .where(
-            CalendarEvent.start_at >= now,
-            CalendarEvent.start_at < now + LEAD,
+            CalendarEvent.start_at < until,
             CalendarEvent.status != EventStatus.CANCELLED,
             CalendarEvent.all_day.is_(False),
             has_web_push,
         )
         .order_by(CalendarEvent.start_at.asc())
-        .limit(BATCH_SIZE)
     )
-    rows = (await db.execute(stmt)).all()
+    repeats = func.cardinality(CalendarEvent.recurrence) > 0
+    once = stmt.where(repeats.is_not(True), CalendarEvent.start_at >= now).limit(BATCH_SIZE)
+    # Los repetidos se miran todos, sin tope: en SQL no se sabe cuál cae en la ventana.
     sent = failed = 0
-    for event_id, user_id, title, start_at, location, time_zone, preferences in rows:
-        try:
-            if not notify_enabled(preferences, "events"):
+    due = []
+    series_per_user: Counter[UUID] = Counter()
+    for row in [*(await db.execute(once)).all(), *(await db.execute(stmt.where(repeats))).all()]:
+        # Antes de expandir: evaluar una regla cuesta, y la corrida es de todas las cuentas.
+        if not notify_enabled(row.preferences, "events"):
+            continue
+        if row.recurrence:
+            series_per_user[row.user_id] += 1
+            if series_per_user[row.user_id] > MAX_SERIES_PER_USER:
                 continue
+        try:
+            tz = tz_or_app(row.event_zone or row.time_zone)
+            starts = event_starts(row.start_at, row.recurrence, tz=tz, from_dt=now, to_dt=until)
+        except Exception as exc:
+            failed += 1
+            logger.error("dispatch_event_alerts: falló event_id=%s: %s", row.id, type(exc).__name__)
+            continue
+        due.extend((row, start_at) for start_at in starts)
+    for row, start_at in due:
+        event_id, user_id = row.id, row.user_id
+        try:
             key = claim_key(event_id, start_at)
             if not await store.claim_flag(key, ttl_seconds=_CLAIM_TTL_S):
                 continue
             message = event_message(
                 event_id,
-                title,
-                start_at.astimezone(user_zone(time_zone)),
+                row.title,
+                start_at.astimezone(user_zone(row.time_zone)),
                 now=now,
-                location=location,
+                location=row.location,
             )
             try:
                 async with db.begin_nested():
@@ -173,7 +197,7 @@ async def _run(
             )
         if commit:
             await db.commit()
-    logger.info("dispatch_event_alerts: events=%d sent=%d failed=%d", len(rows), sent, failed)
+    logger.info("dispatch_event_alerts: events=%d sent=%d failed=%d", len(due), sent, failed)
     return sent
 
 

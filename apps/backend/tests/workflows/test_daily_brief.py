@@ -224,3 +224,28 @@ async def test_a_failing_suggestion_releases_the_mark(
     assert sent == 0
     assert notifier.calls == []
     assert not await store.has_flag(_daily_key(user.id))
+
+
+@pytest.mark.integration
+async def test_a_repeating_event_counts_on_each_day(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session, time_zone=_BA)
+    await seed_web_subscription(db_session, user.id)
+    for rule, days_ago in (("RRULE:FREQ=DAILY", 9), ("RRULE:FREQ=WEEKLY", 1)):
+        db_session.add(
+            CalendarEvent(
+                user_id=user.id,
+                title="Gimnasio",
+                start_at=_MORNING + timedelta(hours=2) - timedelta(days=days_ago),
+                duration_min=60,
+                status=EventStatus.CONFIRMED,
+                time_zone=_BA,
+                recurrence=[rule],
+            )
+        )
+    await db_session.flush()
+
+    notifier = FakeNotifier()
+    await _async_dispatch_daily_brief(
+        session=db_session, now=_MORNING, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert notifier.messages[0].body.startswith("1 evento.")
