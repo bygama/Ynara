@@ -1,0 +1,184 @@
+"""Tests de ``app/core/recurrence.py``: reglas acotadas y en hora local."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from time import perf_counter
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.core.recurrence import clean_rrule, event_starts, next_occurrence, occurrences_between
+
+_BA = "America/Argentina/Buenos_Aires"
+_MADRID = "Europe/Madrid"
+
+
+def _at(value: str, tz: str = _BA) -> datetime:
+    return datetime.fromisoformat(value).replace(tzinfo=ZoneInfo(tz))
+
+
+@pytest.mark.parametrize(
+    ("rule", "clean"),
+    [
+        ("RRULE:FREQ=DAILY", "RRULE:FREQ=DAILY"),
+        ("freq=weekly;byday=mo,we;", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE"),
+        ("FREQ=MONTHLY;BYMONTHDAY=-1", "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1"),
+        ("FREQ=MONTHLY;BYDAY=1MO", "RRULE:FREQ=MONTHLY;BYDAY=1MO"),
+        ("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"),
+    ],
+)
+def test_clean_rrule_normalizes(rule: str, clean: str) -> None:
+    assert clean_rrule(rule) == clean
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "",
+        "DAILY",
+        "INTERVAL=2",
+        "FREQ=HOURLY",
+        "FREQ=MINUTELY",
+        "FREQ=DAILY;COUNT=3",
+        "FREQ=DAILY;INTERVAL=0",
+        "FREQ=DAILY;FREQ=WEEKLY",
+        "FREQ=DAILY;BYDAY=XX",
+        "FREQ=DAILY;BYHOUR=9,10",
+        "FREQ=DAILY;UNTIL=20269999",
+        "FREQ=DAILY\nEXDATE:20261219",
+        "FREQ=WEEKLY;BYMONTHDAY=5",
+        "FREQ=WEEKLY;BYDAY=1MO",
+        "FREQ=YEARLY;INTERVAL=11",
+    ],
+)
+def test_clean_rrule_rejects_without_the_value(rule: str) -> None:
+    with pytest.raises(ValueError, match="recurrence debe ser") as exc:
+        clean_rrule(rule)
+    assert not rule or rule not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("rule", "start", "expected"),
+    [
+        ("RRULE:FREQ=DAILY", "2026-12-18T09:00", "2026-12-19T09:00"),
+        # Viernes → lunes.
+        ("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "2026-12-18T09:00", "2026-12-21T09:00"),
+        ("RRULE:FREQ=WEEKLY;INTERVAL=2", "2026-12-18T09:00", "2027-01-01T09:00"),
+        # El 31 saltea los meses que no lo tienen.
+        ("RRULE:FREQ=MONTHLY", "2027-01-31T09:00", "2027-03-31T09:00"),
+        ("RRULE:FREQ=DAILY;UNTIL=20261219", "2026-12-18T21:30", "2026-12-19T21:30"),
+        ("RRULE:FREQ=DAILY;UNTIL=20261218", "2026-12-18T09:00", None),
+        # En un huso al oeste, el fin de ese día se pasa del año 9999 en UTC.
+        ("RRULE:FREQ=DAILY;UNTIL=99991231", "2026-12-18T09:00", "2026-12-19T09:00"),
+        ("RRULE:FREQ=MONTHLY;BYDAY=-1FR", "2026-12-18T09:00", "2026-12-25T09:00"),
+        ("RRULE:FREQ=MONTHLY;BYMONTHDAY=-1", "2026-12-18T09:00", "2026-12-31T09:00"),
+        ("RRULE:FREQ=YEARLY;BYDAY=1MO", "2026-12-18T09:00", "2027-01-04T09:00"),
+        ("RRULE:FREQ=YEARLY", "2028-02-29T09:00", "2032-02-29T09:00"),
+        # Semanas que empiezan el domingo: el del 20 ya es de la siguiente.
+        ("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;WKST=SU", "2026-12-18T09:00", "2026-12-27T09:00"),
+        ("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU", "2026-12-18T09:00", "2026-12-20T09:00"),
+        # No caen nunca.
+        ("RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31", "2026-12-18T09:00", None),
+        ("RRULE:FREQ=DAILY;INTERVAL=7;BYDAY=MO", "2026-12-18T09:00", None),
+        ("RRULE:FREQ=DAILY", "9999-12-31T22:00", None),
+    ],
+)
+def test_next_occurrence(rule: str, start: str, expected: str | None) -> None:
+    first = _at(start)
+    found = next_occurrence(rule, first, tz=_BA, after=first)
+    assert found == (None if expected is None else _at(expected))
+
+
+def test_next_occurrence_keeps_the_local_time_across_dst() -> None:
+    before = _at("2027-03-27T09:00", _MADRID)
+    found = next_occurrence("RRULE:FREQ=DAILY", before, tz=_MADRID, after=before)
+    assert found == _at("2027-03-28T09:00", _MADRID)
+    assert (before.astimezone(UTC).hour, found.astimezone(UTC).hour) == (8, 7)
+
+
+def test_an_hour_that_does_not_exist_one_night_comes_back_the_next() -> None:
+    """Santiago, 6/9/2026: las 00:00 no existen. Con la hora de reloj, no se corre para siempre."""
+    zone = "America/Santiago"
+    start = datetime(2026, 9, 1)
+    skipped = next_occurrence(
+        "RRULE:FREQ=DAILY", start, tz=zone, after=_at("2026-09-05T12:00", zone)
+    )
+    assert skipped == _at("2026-09-06T01:00", zone)
+    found = next_occurrence("RRULE:FREQ=DAILY", start, tz=zone, after=skipped)
+    assert found == _at("2026-09-07T00:00", zone)
+
+
+def test_inclusive_keeps_a_start_that_is_on_the_rule() -> None:
+    friday = _at("2026-12-18T09:00")
+    rule = "RRULE:FREQ=WEEKLY;BYDAY=FR"
+    assert next_occurrence(rule, friday, tz=_BA, after=friday, inclusive=True) == friday
+    # Con fracción de segundo tampoco se saltea el día.
+    at = friday.replace(microsecond=123456)
+    assert next_occurrence(rule, at, tz=_BA, after=at, inclusive=True) == friday
+
+
+_WINDOW = {"from_dt": _at("2026-12-20T08:55"), "to_dt": _at("2026-12-20T09:06")}
+_TODAY = _at("2026-12-20T09:00")
+
+
+@pytest.mark.parametrize(
+    ("lines", "start", "found"),
+    [
+        (["RRULE:FREQ=DAILY"], "2026-12-18T09:00", True),
+        # Lejos en el pasado, con intervalo: se llega sin recorrer todas las fechas.
+        (["RRULE:FREQ=DAILY;INTERVAL=3"], "2010-01-03T09:00", True),
+        (["RRULE:FREQ=DAILY;INTERVAL=3"], "2010-01-02T09:00", False),
+        (["RRULE:FREQ=WEEKLY;BYDAY=SU,WE"], "2020-01-01T09:00", True),
+        (["RRULE:FREQ=DAILY;COUNT=3"], "2026-12-18T09:00", True),
+        (["RRULE:FREQ=DAILY;COUNT=2"], "2026-12-18T09:00", False),
+        (["RRULE:FREQ=DAILY", f"EXDATE;TZID={_BA}:20261220T090000"], "2026-12-18T09:00", False),
+        (["RRULE:FREQ=DAILY", "EXDATE:20261220T120000Z"], "2026-12-18T09:00", False),
+        (["RRULE:FREQ=DAILY", "EXDATE;VALUE=DATE:20261220"], "2026-12-18T09:00", False),
+        (["RDATE:20261220T120000Z"], "2026-12-18T09:00", True),
+        (["RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0"], "2026-12-18T15:30", True),
+        # La de las 9 del 18 es anterior al evento: no existe ni cuenta.
+        (["RRULE:FREQ=DAILY;COUNT=2;BYHOUR=9"], "2026-12-18T10:00", True),
+        (["RRULE:FREQ=YEARLY;INTERVAL=2;BYMONTH=12"], "2024-12-20T09:00", True),
+    ],
+)
+def test_occurrences_between(lines: list[str], start: str, found: bool) -> None:
+    got = occurrences_between(lines, _at(start), tz=_BA, **_WINDOW)
+    assert got == ([_TODAY] if found else [])
+
+
+def test_exdate_on_an_hour_that_happens_twice() -> None:
+    zone = "America/New_York"
+    lines = ["RRULE:FREQ=DAILY", f"EXDATE;TZID={zone}:20261101T013000"]
+    window = {"from_dt": _at("2026-11-01T00:00", zone), "to_dt": _at("2026-11-02T00:00", zone)}
+    assert occurrences_between(lines, _at("2026-10-30T01:30", zone), tz=zone, **window) == []
+
+
+def test_event_starts_falls_back_to_the_first_date() -> None:
+    assert event_starts(_TODAY, None, tz=_BA, **_WINDOW) == [_TODAY]
+    assert event_starts(_TODAY, ["RRULE:FREQ=HOURLY"], tz=_BA, **_WINDOW) == [_TODAY]
+    assert event_starts(_at("2026-12-18T09:00"), ["cualquier cosa"], tz=_BA, **_WINDOW) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "RRULE:FREQ=DAILY;INTERVAL=0",
+        "RRULE:FREQ=MONTHLY;INTERVAL=0",
+        "RRULE:FREQ=DAILY;BYDAY=MO;BYSETPOS=2",
+        "RRULE:FREQ=DAILY;BYYEARDAY=1;BYMONTHDAY=31",
+        "RRULE:FREQ=DAILY;BYMONTH=0",
+        "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31",
+        "RRULE:FREQ=DAILY;COUNT=999",
+        "RRULE:FREQ=DAILY;COUNT=99999999",
+        # Más de una vez por día: una ráfaga de avisos.
+        "RRULE:FREQ=DAILY;BYMINUTE=0,1,2,3,4,5",
+    ],
+)
+@pytest.mark.parametrize("year", [2, 1999])
+def test_no_event_rule_can_hang_the_worker(line: str, year: int) -> None:
+    """Cualquiera puede guardar cualquier regla: nunca da error ni recorre de más."""
+    start = datetime(year, 1, 1, 12, tzinfo=UTC)
+    began = perf_counter()
+    assert event_starts(start, [line], tz=_BA, **_WINDOW) in ([], [_TODAY])
+    assert perf_counter() - began < 1
