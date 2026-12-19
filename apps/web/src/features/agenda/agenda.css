@@ -135,10 +135,10 @@
     background: var(--ink-muted);
   }
   @media (hover: hover) and (pointer: fine) {
-    .y-agenda-knot-btn:hover > i {
+    button.y-agenda-knot-btn:hover > i {
       transform: scale(1.35);
     }
-    .y-agenda-knot-btn:hover .y-agenda-knot-title {
+    button.y-agenda-knot-btn:hover .y-agenda-knot-title {
       color: var(--accent-text);
     }
   }
@@ -151,6 +151,10 @@
     border-radius: 2px;
     rotate: 45deg;
     border-color: var(--accent-text);
+  }
+  /* Una repetición de otro día se ve, pero no es una acción: sin el azul. */
+  .y-agenda-knot.is-rem.is-ahead .y-agenda-knot-btn > i {
+    border-color: var(--ink-soft);
   }
   .y-agenda-knot.is-rem.is-done .y-agenda-knot-btn > i {
     background: var(--ink-faint);

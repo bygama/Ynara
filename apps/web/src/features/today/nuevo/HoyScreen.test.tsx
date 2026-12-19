@@ -431,6 +431,66 @@ describe("Hoy (diseño nuevo)", () => {
     );
   });
 
+  it("uno que se repite: cierra el de hoy y deshace con el id de esa fila", async () => {
+    seed();
+    const series = db.reminders[0];
+    if (!series) throw new Error("seed");
+    series.recurrence = "RRULE:FREQ=DAILY";
+    const today = "0193f040-0000-7000-8000-0000000000aa";
+    db.closeSeries = today;
+    const user = userEvent.setup();
+    renderHoy();
+    const row = await screen.findByRole("button", { name: /18:00, todos los días: Llamar/ });
+    await user.click(row);
+    expect(await screen.findAllByText("Hecho por hoy.")).not.toHaveLength(0);
+    // Llega la lista nueva, con otro id: la fila es la misma y no pierde el foco.
+    const lists = () => calls.filter((c) => c.method === "GET" && c.path.includes("reminders"));
+    await waitFor(() => expect(lists().length).toBeGreaterThan(1));
+    expect(row).toHaveFocus();
+    expect(row).toHaveAttribute("aria-pressed", "true");
+    // Volver a tocarla la reabre.
+    await user.click(row);
+    await waitFor(() => expect(row).toHaveAttribute("aria-pressed", "false"));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "PATCH",
+        path: `/v1/reminders/${today}`,
+        body: { status: "pending" },
+      }),
+    );
+    expect(screen.getByText("Todos los días")).toBeInTheDocument();
+  });
+
+  it("deshacer mientras llega la lista nueva no vuelve a tachar la fila", async () => {
+    seed();
+    const series = db.reminders[0];
+    if (!series) throw new Error("seed");
+    series.recurrence = "RRULE:FREQ=DAILY";
+    db.closeSeries = "0193f040-0000-7000-8000-0000000000aa";
+    const user = userEvent.setup();
+    renderHoy();
+    const row = await screen.findByRole("button", { name: /18:00, todos los días: Llamar/ });
+    const lists = () => calls.filter((c) => c.method === "GET" && c.path.includes("reminders"));
+    const before = lists().length;
+    let release = () => {};
+    db.remindersGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await user.click(row);
+    await waitFor(() => expect(lists().length).toBeGreaterThan(before));
+    const seen: (string | null)[] = [];
+    const watch = new MutationObserver(() => seen.push(row.getAttribute("aria-pressed")));
+    watch.observe(row, { attributes: true, attributeFilter: ["aria-pressed"] });
+    await user.click(screen.getByRole("button", { name: "Deshacer" }));
+    const reopened = () => calls.filter((c) => c.method === "PATCH").length;
+    await waitFor(() => expect(reopened()).toBe(2));
+    release();
+    db.remindersGate = undefined;
+    await waitFor(() => expect(row).toHaveAttribute("aria-pressed", "false"));
+    watch.disconnect();
+    expect(new Set(seen)).toEqual(new Set(["false"]));
+  });
+
   it("?pendiente=<id> abre la hoja del pendiente y pasarlo a mañana lo reprograma", async () => {
     seed();
     search.value = "pendiente=0193c001-0000-4000-8000-000000000001";

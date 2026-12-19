@@ -35,10 +35,9 @@ import { useLocalDay } from "@/hooks/useLocalDay";
 import { cn } from "@/lib/cn";
 import "../agenda.css";
 import { CalendarInvite, useCalendarInvite } from "./CalendarInvite";
-import { useDayEvents, useDayReminders, useEventById, useSetReminderDone } from "./data";
+import { useDayEvents, useDayReminders, useEventById, useToggleReminder } from "./data";
 import {
   type DayEvent,
-  type DayReminder,
   daysAhead,
   isSpanning,
   longestFree,
@@ -46,6 +45,7 @@ import {
   occurrenceToShow,
   onDay,
   plural,
+  repeatsOn,
   timed,
 } from "./day";
 import { EventSheet } from "./EventSheet";
@@ -159,8 +159,8 @@ export function AgendaScreen() {
   // El backend corta en `EVENTS_RANGE_LIMIT` y no hay forma de saber si quedó algo
   // afuera: con el tope justo, se avisa.
   const truncated = !isPlaceholderData && (rangeData?.length ?? 0) >= EVENTS_RANGE_LIMIT;
-  const { reminders: allReminders } = useDayReminders();
-  const setDone = useSetReminderDone();
+  const { reminders: allReminders, data: reminderRows } = useDayReminders(now);
+  const toggleReminder = useToggleReminder();
   const removeNow = useDeleteEventById();
 
   const removal = useDeferredDelete<{ id: string }>((e) => removeNow.mutateAsync(e.id), {
@@ -177,7 +177,12 @@ export function AgendaScreen() {
   const dayAt = (i: number) => addDays(today, i);
   const sel = dayAt(day);
   const list = onDay(events, sel);
-  const rems = onDay(allReminders, sel);
+  const selTime = sel.getTime();
+  const repeats = useMemo(
+    () => repeatsOn(reminderRows ?? [], new Date(selTime)),
+    [reminderRows, selTime],
+  );
+  const rems = [...onDay(allReminders, sel), ...repeats];
   const dayEmpty = !list.length && !rems.length && !isPlaceholderData;
 
   const show = (i: number) => {
@@ -251,16 +256,6 @@ export function AgendaScreen() {
     if (linked) router.replace(agendaHref(pathname, view));
   };
 
-  const toggleReminder = (r: DayReminder) => {
-    const done = !r.done;
-    setDone.mutate({ id: r.id, done });
-    if (done) {
-      toast("Listo, recordatorio hecho.", {
-        action: { label: "Deshacer", run: () => setDone.mutate({ id: r.id, done: false }) },
-      });
-    }
-  };
-
   const created = (ev: AgendaEvent) => {
     setDraft(null);
     setQuick("");
@@ -312,7 +307,13 @@ export function AgendaScreen() {
   const ahead = aheadOf(false);
   // En la pila, un evento de varios días es una sola carta (no una por día).
   const stackAhead = aheadOf(true);
-  const pendingReminders = allReminders.filter((r) => !r.done && dayDiff(r.at, now) >= 0);
+  // Uno que se repite va una sola vez: el de hoy si falta, o el próximo.
+  const listed = new Set<string>();
+  const pendingReminders = allReminders.filter((r) => {
+    if (r.done || dayDiff(r.at, now) < 0 || listed.has(r.series)) return false;
+    listed.add(r.series);
+    return true;
+  });
   const remindersNotify = useWillNotify("notify_reminders");
 
   // Las horas del día salen de lo que tiene hora; lo de días enteros cuenta como evento.
