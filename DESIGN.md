@@ -803,6 +803,11 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
   global). No hay Lista ni arrastrar
   para mover (cambiar un evento se le pide a Ynara). Rincón (solo en Día): alta
   rápida y atajos. Pila: los próximos días con eventos. Abanico: recordatorios.
+  Un recordatorio que se repite dice cada cuánto en el renglón de abajo («Todos
+  los días», «De lunes a viernes») en lugar de «Recordatorio», acá y en Hoy.
+  Tocarlo cierra solo ese día («Hecho por hoy.», con «Deshacer»). En un día
+  futuro se ve pero no se toca: rombo en gris, sin hover ni acción. Cortar la
+  repetición se le pide a Ynara.
   Vacía, invita a escribir el evento en el campo; si no hay nada en lo que se ve y
   Google Calendar está disponible y sin conectar, la misma frase ofrece «traé tu
   Google Calendar» como enlace (secundario al campo, igual en las tres vistas); con
