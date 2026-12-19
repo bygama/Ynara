@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 /**
  * E2E del smooth-scroll de Lenis (DESIGN.md §8.4 / §16 #7), sobre `/hoy`
@@ -38,6 +38,13 @@ async function seedOnboarded(page: Page): Promise<void> {
 
 const MAIN = "main#contenido";
 
+/** Los datos llegan después de montar el `<main>`: se espera a que el contenido desborde. */
+async function expectOverflow(main: Locator): Promise<void> {
+  await expect
+    .poll(() => main.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(0);
+}
+
 test.describe("smooth-scroll", () => {
   test("monta Lenis sobre el <main> con motion default", async ({ page }) => {
     await seedOnboarded(page);
@@ -66,7 +73,7 @@ test.describe("smooth-scroll", () => {
 
     const main = page.locator(MAIN);
     // El viewport chico fuerza overflow; si no scrollea, el test debe fallar.
-    expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await expectOverflow(main);
 
     // Enfocar el contenedor (tabindex solo para el test) y scrollear por teclado.
     const before = await main.evaluate((el) => {
@@ -84,7 +91,8 @@ test.describe("smooth-scroll", () => {
     await page.goto("/hoy");
     const main = page.locator(MAIN);
     await expect(main).toHaveClass(/\blenis\b/);
-    expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    // Un solo giro, apenas hay contenido: si Lenis no volvió a medir, no se mueve.
+    await expectOverflow(main);
 
     // Rueda sobre el contenido: Lenis intercepta el wheel y, con su rAF corriendo
     // (autoRaf), anima el scrollTop. Sin el driver de rAF el wheel quedaría
