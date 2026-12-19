@@ -34,7 +34,7 @@ import { glint } from "@/components/kit/micro";
 import { StackCards } from "@/components/kit/StackCards";
 import { Waves } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
-import { useDayEvents, useDayReminders, useSetReminderDone } from "@/features/agenda/nuevo/data";
+import { useDayEvents, useDayReminders, useToggleReminder } from "@/features/agenda/nuevo/data";
 import { type DayEvent, firstGap, onDay, upcoming } from "@/features/agenda/nuevo/day";
 import { EventSheet } from "@/features/agenda/nuevo/EventSheet";
 import { Hilo } from "@/features/agenda/nuevo/Hilo";
@@ -139,12 +139,12 @@ function HoyContent() {
   const rangeEvents = agenda.events;
   // Hasta tener la agenda, el «Ahora» no afirma nada ni propone un hueco.
   const agendaReady = agenda.isSuccess;
-  const remindersQuery = useDayReminders();
+  const remindersQuery = useDayReminders(now);
   const { reminders } = remindersQuery;
   const toggle = useToggleTask();
   const createTask = useCreateTask();
   const createEvent = useCreateEvent();
-  const setReminder = useSetReminderDone();
+  const toggleReminder = useToggleReminder();
   const removeEventNow = useDeleteEventById();
   const deleteTask = useDeleteTask();
 
@@ -482,16 +482,6 @@ function HoyContent() {
         },
       },
     );
-  };
-
-  const toggleReminder = (r: { id: string; done: boolean }) => {
-    const done = !r.done;
-    setReminder.mutate({ id: r.id, done });
-    if (done) {
-      toast("Listo, recordatorio hecho.", {
-        action: { label: "Deshacer", run: () => setReminder.mutate({ id: r.id, done: false }) },
-      });
-    }
   };
 
   const first = next[0];

@@ -198,6 +198,7 @@ const ev = (title: string, h: number, m: number, mins: number, allDay = false): 
 };
 const rem = (text: string, h: number, done = false): DayReminder => ({
   id: text,
+  series: text,
   text,
   at: new Date(2026, 11, 13, h, 0),
   done,
