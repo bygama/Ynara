@@ -1,77 +1,203 @@
+/* La portada está dibujada a 2034 × 1013. --u es un píxel de ese dibujo: entra siempre
+   entero, en cualquier ventana de compu. --p es lo mismo para el celular, que en notebooks
+   va un poco más grande. De --phone-left y --phone-mid (su borde izquierdo y su altura)
+   se agarran también los papeles. */
+.hero {
+  --u: min(100vw / 2034, max(100svh, 34rem) / 1013);
+  --p: min(var(--u) * 1.15, (max(100svh, 34rem) - 8rem) / 897);
+  --phone-x: 289;
+  --phone-left: calc(50cqw + var(--u) * var(--phone-x) - var(--p) * 404);
+  --phone-mid: calc(50% + 2rem);
+  /* a qué altura va cada papel se mide con esto */
+  --v: var(--u);
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  height: 100svh;
+  min-height: 34rem;
+  overflow: clip;
+  color: var(--c-ink);
+}
+/* La mesa. Sin el grano, el degradé se ve en franjas en una pantalla grande. */
+.hero-table {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    var(--grain),
+    radial-gradient(64vw 89svh at 18% -6%, rgb(255 252 244 / 0.75), transparent 70%),
+    radial-gradient(59vw 89svh at 108% 112%, rgb(90 74 52 / 0.16), transparent 70%),
+    var(--c-stone);
+}
 
-  .hero { height: 132svh; }
-  .hero-content { position: relative; height: 100svh; }
-  .hero-grid {
-    position: relative;
-    height: 100svh;
-    max-width: 1500px;
-    margin: 0 auto;
-    padding: clamp(12svh, 16svh, 18svh) 6vw clamp(3svh, 5svh, 6svh);
+/* En notebooks el menú ocupa más lugar y pisaría el celular: ahí va entero por debajo del
+   menú. Desde 1900 px entran uno al lado del otro y queda como en el dibujo. */
+.hero-phone {
+  --phone-w: calc(var(--p) * 404);
+  /* la luz viene de arriba a la izquierda */
+  --phone-shadow:
+    calc(var(--u) * 3) calc(var(--u) * 4) calc(var(--u) * 4) rgb(40 32 20 / 0.25),
+    calc(var(--u) * 26) calc(var(--u) * 38) calc(var(--u) * 60) rgb(52 42 28 / 0.34),
+    calc(var(--u) * 60) calc(var(--u) * 90) calc(var(--u) * 120) rgb(52 42 28 / 0.2);
+  position: absolute;
+  right: calc(50% - var(--u) * var(--phone-x));
+  top: calc(var(--phone-mid) - var(--p) * 448.5);
+}
+@media (min-width: 1900px) {
+  .hero {
+    --p: var(--u);
+    --phone-mid: calc(50% + var(--u) * 12);
+  }
+}
+
+.hero-scene {
+  display: contents;
+}
+.hero-text {
+  position: absolute;
+  right: var(--gutter);
+  top: calc(50% - var(--u) * 250);
+  width: max-content;
+}
+.hero-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: calc(var(--u) * 114);
+  line-height: 1.02;
+  letter-spacing: -0.05em;
+  color: var(--c-ink);
+  white-space: nowrap;
+}
+.hero-title span {
+  display: block;
+}
+.hero-what,
+.hero-lead {
+  max-width: max(calc(var(--u) * 500), 19rem);
+  margin: 0;
+  font-size: max(calc(var(--u) * 26), 1rem);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.hero-what {
+  margin-top: calc(var(--u) * 38);
+  font-weight: 600;
+}
+.hero-ctas {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 30);
+  margin-top: calc(var(--u) * 36);
+  font-size: max(calc(var(--u) * 21), 1rem);
+  font-weight: 600;
+}
+.hero-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  height: max(calc(var(--u) * 60), 2.875rem);
+  padding: 0 max(calc(var(--u) * 34), 1.5rem);
+  border-radius: 999px;
+  background: var(--c-blue);
+  color: #fff;
+  transition: background 0.25s var(--ease-soft);
+}
+.hero-cta-primary:hover {
+  background: var(--c-blue-active);
+}
+.hero-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.35em;
+  transition: text-decoration-thickness 0.2s;
+}
+.hero-cta-secondary:hover {
+  text-decoration-thickness: 2px;
+}
+.hero a:focus-visible {
+  outline: 3px solid var(--c-blue);
+  outline-offset: 4px;
+  border-radius: 999px;
+}
+
+/* Tablet acostada: la letra ya no se achica más, así que el celular le hace lugar. */
+@media (max-width: 1199px) {
+  .hero {
+    --phone-x: 235;
+  }
+}
+
+/* Celular y tablet parada: la frase arriba y abajo lo mismo que en compu, el lío a la
+   izquierda y el celular a la derecha. El celular es todo lo grande que entra con el día a la
+   vista, hasta «Pagar el gas»: así se lo ve llenarse sin tener que bajar. */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .hero {
+    --head: 5.75rem;
+    --title: min(14vw, 15svh, 7rem);
+    --edge: 0.875rem;
+    --phone-w: min(
+      66vw,
+      26rem,
+      max(11rem, (100svh - var(--head) - var(--title) * 2.04 - 3.5rem) / 1.785)
+    );
+    --phone-left: calc(100vw - var(--edge) - var(--phone-w));
+    --phone-mid: calc(var(--p) * 448.5);
+    --p: calc(var(--phone-w) / 404);
+    --u: min(var(--phone-left) / 298, var(--p) * 0.9);
+    --v: var(--p);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    height: auto;
+    min-height: 100svh;
+    padding: var(--head) var(--gutter) 4.5rem;
   }
-  .hero-head { max-width: 40ch; }
-  .hero-eyebrow { color: var(--c-acc); margin-bottom: 1.6rem; }
-  .hero-value {
-    margin: 0;
-    max-width: 19ch;
-    font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-    font-weight: 500;
-    font-size: clamp(1.6rem, 2.9vw, 2.9rem);
-    line-height: 1.1;
-    letter-spacing: -0.025em;
-    color: var(--c-ivory);
+  /* abajo la mesa es la misma que sigue en la otra sección */
+  .hero-table {
+    background:
+      var(--grain),
+      radial-gradient(64vw 89svh at 18% -6%, rgb(255 252 244 / 0.75), transparent 70%), var(--c-stone);
   }
-  .hero-accent { font-style: normal; color: var(--c-blue-bright); }
-  .hero-sub {
-    margin: clamp(1.3rem, 2.2vw, 2rem) 0 0;
-    max-width: 40ch;
-    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-    font-size: clamp(0.95rem, 1.05vw, 1.1rem);
-    line-height: 1.6;
-    color: var(--c-ivory);
-    opacity: 0.72;
+  .hero-text {
+    display: contents;
   }
-  .hero-ctas { display: flex; align-items: center; gap: 1.6rem; flex-wrap: wrap; margin-top: clamp(1.6rem, 2.6vw, 2.2rem); }
+  .hero-title {
+    font-size: var(--title);
+  }
+  /* qué es, a la vista sin bajar */
+  .hero-what {
+    max-width: none;
+    margin-top: 0.625rem;
+    font-size: clamp(1.0625rem, 2.6vw, 1.5rem);
+  }
+  .hero-scene {
+    position: relative;
+    display: block;
+    flex: none;
+    height: calc(var(--p) * 897);
+    margin: 1.25rem calc(var(--gutter) * -1) 0;
+  }
+  .hero-phone {
+    left: var(--phone-left);
+    right: auto;
+    top: 0;
+  }
+  .hero-lead {
+    order: 1;
+    max-width: 32ch;
+    margin-top: 2.5rem;
+    font-size: clamp(1.125rem, 2.6vw, 1.5rem);
+  }
+  .hero-ctas {
+    order: 1;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+    margin-top: 1.75rem;
+    font-size: 1.0625rem;
+  }
   .hero-cta-primary {
-    display: inline-flex; align-items: center;
-    padding: 0.95rem 2rem; border-radius: 999px;
-    background: var(--c-blue); color: #fff;
-    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-    font-size: 0.95rem; font-weight: 600; text-decoration: none;
-    transition: transform 0.35s cubic-bezier(0.77,0,0.175,1), background 0.35s cubic-bezier(0.77,0,0.175,1);
+    height: 3.25rem;
+    padding: 0 1.75rem;
   }
-  .hero-cta-primary:hover { background: var(--c-blue-hover); transform: translateY(-2px); }
-  .hero-cta-secondary {
-    display: inline-flex; align-items: center; min-height: 44px;
-    color: var(--c-ivory);
-    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-    font-size: 0.9rem; font-weight: 600;
-    text-decoration: underline; text-decoration-thickness: 1px;
-    text-decoration-color: rgba(243,240,234,0.55); text-underline-offset: 5px;
-    transition: text-decoration-color 0.35s cubic-bezier(0.77,0,0.175,1);
-  }
-  .hero-cta-secondary:hover { text-decoration-color: var(--c-ivory); }
-  .hero-badge {
-    margin: clamp(1.8rem, 3vw, 2.6rem) 0 0;
-    font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-    font-size: clamp(0.62rem, 0.72vw, 0.74rem);
-    font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase;
-    color: var(--c-acc); opacity: 0.85;
-  }
-  /* el lockup colosal, anclado abajo. El font-size es el cuerpo del nombre:
-     el lockup entero mide 4.342em de ancho. */
-  .hero-wordmark {
-    margin: 0;
-    font-size: clamp(3rem, 11.5vw, 12.5rem);
-  }
-  /* El lockup oficial (<YnaraLockup fluid>): 4.342em de ancho = el nombre al
-     font-size del <h1>, así hereda el clamp() y queda fluido en cualquier tamaño. */
-  .hero-lockup { width: 4.342em; max-width: 100%; height: auto; }
-  @media (max-width: 767px) {
-    .hero-grid { padding-top: 14svh; }
-    .hero-value { font-size: clamp(1.5rem, 6.5vw, 2.2rem); max-width: 100%; }
-    /* En el celular el lockup topa en el ancho de la columna (max-width: 100%). */
-    .hero-wordmark { font-size: clamp(4.5rem, 28vw, 9rem); }
-  }
+}

@@ -1,0 +1,36 @@
+/* Un tramo suelto del hilo, del mismo grosor y color que el que baja derecho. Cada sección dice
+   en qué pantallas se ve el suyo. */
+.strand {
+  --wide: max(calc(var(--u) * 2.5), 2px);
+  position: absolute;
+  left: 0;
+  width: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: #a9b9e6;
+  stroke-width: var(--wide);
+}
+.strand g {
+  stroke: none;
+  fill: #a9b9e6;
+}
+.strand rect {
+  x: calc(var(--tip) / -2);
+  y: calc(var(--tip) / -2);
+  width: var(--tip);
+  height: var(--tip);
+  rx: calc(var(--tip) * 0.22);
+}
+.strand circle {
+  r: calc(var(--tip) * 1.25);
+  fill: rgb(169 185 230 / 0.2);
+}
+.strand:is([data-handed], :not([data-drawn])) g {
+  visibility: hidden;
+}
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .strand {
+    --tip: 1rem;
+  }
+}

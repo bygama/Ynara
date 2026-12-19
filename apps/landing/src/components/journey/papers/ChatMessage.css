@@ -1,0 +1,30 @@
+.chat-message {
+  width: calc(var(--u) * 392);
+  padding: calc(var(--u) * 16) calc(var(--u) * 22) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 24) calc(var(--u) * 24) calc(var(--u) * 24) calc(var(--u) * 6);
+  background: #fff;
+  color: var(--c-ink);
+  font-size: calc(var(--u) * 25);
+  line-height: 1.32;
+}
+.chat-message b {
+  display: block;
+  color: #c2552d;
+  font-size: calc(var(--u) * 20);
+  font-weight: 600;
+  line-height: 1.5;
+}
+/* cada contacto con su color, como en el chat */
+[data-item="lunch"] .chat-message b {
+  color: #2b7a5f;
+}
+.chat-message p {
+  margin: 0;
+}
+.chat-message small {
+  display: block;
+  margin-top: calc(var(--u) * 2);
+  color: #8a8f99;
+  font-size: calc(var(--u) * 15);
+  text-align: right;
+}

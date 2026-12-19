@@ -1,0 +1,270 @@
+.price {
+  background:
+    radial-gradient(60% 60svh at 0% 50svh, rgb(129 101 163 / 0.18), transparent 70%),
+    var(--c-navy-deep);
+}
+
+/* ── La etiqueta: las puntas cortadas y el agujero por donde pasa el hilo. La que se puede usar
+   hoy va llena; la otra, que todavía no está, en contorno ── */
+.price-tag {
+  --cut: calc(var(--u) * 64);
+  --shape: polygon(
+    var(--cut) 0,
+    calc(100% - var(--cut)) 0,
+    100% var(--cut),
+    100% 100%,
+    0 100%,
+    0 var(--cut)
+  );
+  position: relative;
+  isolation: isolate;
+  padding: calc(var(--u) * 92) calc(var(--u) * 46) calc(var(--u) * 46);
+  color: var(--c-ink);
+}
+.price-tag::before,
+.price-tag::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: var(--shape);
+  background: var(--c-ivory);
+}
+.price-tag::after {
+  content: none;
+}
+/* El agujero va pintado, del color del fondo: calado de verdad, la placa de video tarda 45 ms en
+   preparar cada etiqueta y se siente el tirón. */
+.price-hole {
+  --size: calc(var(--u) * 26);
+  position: absolute;
+  top: calc(var(--u) * 39 - var(--size) / 2);
+  left: calc(50% - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--c-navy-deep);
+}
+[data-plan="more"] .price-hole {
+  box-shadow: 0 0 0 2px #7c8ab5;
+}
+[data-plan="more"] .price-tag {
+  color: var(--c-ivory);
+}
+[data-plan="more"] .price-tag::before {
+  background: #7c8ab5;
+}
+[data-plan="more"] .price-tag::after {
+  content: "";
+  inset: 2px;
+  background: var(--c-navy);
+}
+.price-tag h3 {
+  margin: 0;
+  font-weight: 600;
+  font-size: calc(var(--u) * 32);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: inherit;
+}
+.price-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 calc(var(--u) * 18);
+  margin: calc(var(--u) * 18) 0 0;
+  font-size: max(calc(var(--u) * 24), 1rem);
+}
+.price-amount b {
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--u) * 138);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  color: var(--c-blue);
+}
+[data-plan="more"] .price-amount b {
+  font-size: calc(var(--u) * 88);
+  line-height: calc(138 / 88);
+  color: inherit;
+}
+.price-tag ul {
+  display: grid;
+  gap: calc(var(--u) * 12);
+  margin: calc(var(--u) * 24) 0 0;
+  padding: calc(var(--u) * 26) 0 0;
+  border-top: max(calc(var(--u) * 2), 1px) solid rgb(27 34 51 / 0.16);
+  list-style: none;
+  font-size: max(calc(var(--u) * 24), 1rem);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+[data-plan="more"] .price-tag ul {
+  border-color: rgb(169 185 230 / 0.26);
+}
+
+/* ── Cómo cuelga: del nudo en la soga sale una vuelta de hilo, que pasa por el agujero ── */
+.price-plan {
+  position: relative;
+}
+[data-plan="free"] {
+  --fall: 17deg;
+  --breeze: 9s;
+}
+[data-plan="more"] {
+  --fall: 20deg;
+  --breeze: 11s;
+}
+.price-hook {
+  --loop: calc(var(--u) * 58);
+  --bead: calc(var(--u) * 16);
+  position: relative;
+  translate: 0 var(--lift, 0px);
+}
+.price-hook::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--bead) / -2);
+  left: calc(50% - var(--bead) / 2);
+  width: var(--bead);
+  height: var(--bead);
+  border-radius: 22%;
+  background: #a9b9e6;
+  rotate: 45deg;
+}
+.price-hang {
+  position: relative;
+  padding-top: var(--loop);
+  transform-origin: 50% 0;
+}
+.price-hang::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: calc(50% - var(--u) * 7);
+  width: calc(var(--u) * 14);
+  height: calc(var(--loop) + var(--u) * 40);
+  border: max(calc(var(--u) * 2), 1.5px) solid #a9b9e6;
+  border-top: 0;
+  border-radius: 0 0 calc(var(--u) * 7) calc(var(--u) * 7);
+}
+/* Con movimiento: cada una aparece cuando el hilo le pasa por encima, cae, se acomoda y recién
+   ahí se queda moviéndose apenas, como colgada de verdad. Las dos cosas a la vez, o con la
+   etiqueta apareciendo de a poco, dan un tirón de 45 ms la primera vez. */
+.price[data-moves] .price-hook::before {
+  scale: 0;
+  transition: scale 0.3s var(--ease-expo);
+}
+.price[data-moves] .price-hook[data-hung]::before {
+  scale: 1;
+}
+.price[data-moves] .price-hang {
+  visibility: hidden;
+  transform: rotate(var(--fall)) scale(0.96);
+}
+.price[data-moves] .price-hook[data-hung] .price-hang {
+  visibility: visible;
+  transform: none;
+  transition: transform 1.2s cubic-bezier(0.22, 0.8, 0.28, 1);
+}
+.price[data-moves] .price-hook[data-hung] .price-tag {
+  transform-origin: 50% calc(var(--loop) * -1);
+  animation: price-breeze var(--breeze) ease-in-out 1.25s infinite;
+}
+@keyframes price-breeze {
+  25% {
+    transform: rotate(0.8deg);
+  }
+  75% {
+    transform: rotate(-0.8deg);
+  }
+}
+
+/* ── En compu: una sola pantalla, con el título a la izquierda y el hilo de lado a lado ── */
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .price {
+    display: grid;
+    grid-template-columns: var(--gutter) minmax(0, 1fr) auto var(--gutter);
+    min-height: calc(var(--u) * 1013);
+    padding: 0;
+  }
+  .price > .deep-head {
+    grid-column: 2;
+    align-self: center;
+    padding-top: calc(var(--u) * 130);
+  }
+  .price > .deep-head p {
+    max-width: 23em;
+    margin-top: calc(var(--u) * 36);
+    padding: 0;
+  }
+  .price-line {
+    top: 0;
+    z-index: 1;
+    height: calc(var(--u) * 400);
+  }
+  .price-rope {
+    display: none;
+  }
+  .price-rack {
+    grid-column: 3;
+    display: flex;
+    gap: calc(var(--u) * 76);
+    align-items: flex-start;
+    padding-bottom: calc(var(--u) * 110);
+  }
+  .price-plan {
+    width: calc(var(--u) * 500);
+    margin-top: max(calc(var(--u) * var(--hook)), 9.5rem);
+  }
+  [data-plan="free"] {
+    --hook: 236;
+  }
+  [data-plan="more"] {
+    --hook: 262;
+  }
+}
+
+/* ── En celular y tablet parada: una abajo de la otra, cada una con su tramo de hilo, que entra
+   por un borde y sale por el otro ── */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .price-line {
+    display: none;
+  }
+  .price-rack {
+    display: grid;
+    gap: 3.25rem;
+    padding-bottom: 1.5rem;
+  }
+  .price-plan {
+    padding: 6rem calc(var(--gutter) + 0.5rem) 0;
+  }
+  .price-rope {
+    top: 0;
+    height: 8rem;
+  }
+  .price-hook {
+    --loop: 2.75rem;
+    --bead: 0.875rem;
+    max-width: 24rem;
+    margin: 0 auto;
+  }
+  .price-tag h3 {
+    font-size: 1.5rem;
+  }
+  .price-amount b {
+    font-size: 6.5rem;
+  }
+  [data-plan="more"] .price-amount b {
+    font-size: 4.25rem;
+  }
+  .price-amount,
+  .price-tag ul {
+    font-size: 1.0625rem;
+  }
+  .price-tag ul {
+    gap: 0.5rem;
+  }
+}

@@ -2,7 +2,7 @@
 
 import Lenis from "lenis";
 import { useEffect } from "react";
-import { gsap, reducedMotion, registerGsap, ScrollTrigger } from "@/lib/motion";
+import { gsap, reducedMotion, refreshTriggers, registerGsap, ScrollTrigger } from "@/lib/motion";
 import { useIsDeckRoute } from "@/lib/useDeckRoute";
 
 declare global {
@@ -16,12 +16,30 @@ declare global {
  * Smooth scroll Lenis sincronizado con GSAP ScrollTrigger.
  * Si va a correr el preloader (intro no vista y sin reduced-motion), arranca
  * en estado detenido — el preloader lo libera al levantar el telón.
+ *
+ * Solo con rueda o trackpad. En pantallas táctiles no suaviza nada y encima escucha el dedo
+ * de un modo que obliga al navegador a esperarlo: ahí el scroll queda como viene, y de acá
+ * se usan nada más que los enlaces.
  */
 export default function SmoothScroll() {
   const isDeck = useIsDeckRoute();
   useEffect(() => {
     if (isDeck) return; // el deck navega por teclado: nada de smooth-scroll
     if (reducedMotion()) return;
+
+    if (window.matchMedia("(hover: none) and (pointer: coarse)").matches) {
+      document.fonts?.ready?.then(refreshTriggers).catch(() => {});
+      const onTap = (e: MouseEvent) => {
+        const link = (e.target as HTMLElement | null)?.closest?.('a[href^="#"]');
+        const id = link?.getAttribute("href")?.slice(1);
+        const target = id ? document.getElementById(id) : null;
+        if (!target || e.defaultPrevented) return;
+        e.preventDefault();
+        target.scrollIntoView({ behavior: "smooth" });
+      };
+      document.addEventListener("click", onTap);
+      return () => document.removeEventListener("click", onTap);
+    }
     registerGsap();
 
     const lenis = new Lenis({

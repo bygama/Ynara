@@ -1,0 +1,62 @@
+/* Las mismas medidas que la portada: --u es un píxel del dibujo de 2034 × 1013, --p es lo
+   mismo para el celular, y --thread es la vertical por donde baja el hilo, que es la del
+   medio del celular. */
+.hero,
+.screens,
+.recall,
+.thread {
+  /* el grano de la mesa */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.28 0 0 0 0 0.2 0.14 0 0 0 -0.035'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.screens,
+.recall,
+.thread {
+  --u: min(100vw / 2034, max(100svh, 34rem) / 1013);
+  --p: min(var(--u) * 1.15, (max(100svh, 34rem) - 8rem) / 897);
+  --phone-x: 289;
+  --phone-mid: calc(50% + 2rem);
+  --thread: calc(50% + var(--u) * var(--phone-x) - var(--p) * 202);
+}
+/* En celular el grano no se llega a ver y es caro de dibujar. */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .hero,
+  .screens,
+  .recall,
+  .thread {
+    --grain: none;
+  }
+}
+@media (min-width: 1900px) {
+  .screens,
+  .recall,
+  .thread {
+    --p: var(--u);
+    --phone-mid: calc(50% + var(--u) * 12);
+  }
+}
+@media (max-width: 1199px) {
+  .screens,
+  .recall,
+  .thread {
+    --phone-x: 235;
+  }
+}
+
+/* Al imprimir va todo a la vista: lo que todavía no había aparecido saldría en blanco. */
+@media print {
+  [data-moves] * {
+    opacity: 1 !important;
+    translate: none !important;
+    rotate: none !important;
+    transition: none !important;
+  }
+  [data-moves] :not(svg) {
+    transform: none !important;
+  }
+  [data-moves] :is(span, i) {
+    color: inherit !important;
+  }
+  [data-code]::before {
+    content: none !important;
+  }
+}

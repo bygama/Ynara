@@ -18,6 +18,7 @@
   --c-navy-deep: #1b2233; /* ink-deep, titulares con presencia */
   --c-ivory: #f3f0ea; /* marfil */
   --c-paper: #faf9f5; /* ivory canvas */
+  --c-stone: #e3dcd0; /* la mesa de la portada: es el material, no un color de marca */
 
   /* ---- Superficies nocturnas del sitio (derivadas, no de la guía light) ---- */
   --c-void: #0a0c12; /* borde de página, casi negro (fondo de la demo) */
@@ -237,6 +238,17 @@ html.intro-lock body {
   height: 100%;
 }
 
+/* Si el JavaScript no llega, el telón se corre solo: nunca puede dejar la página tapada. */
+.intro-curtain {
+  animation: curtain-bail 0.5s 8s forwards;
+}
+@keyframes curtain-bail {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 /* Cursor custom: ocultar el nativo en pointer fino */
 @media (pointer: fine) {
   html.has-custom-cursor,
@@ -253,7 +265,10 @@ html {
   scrollbar-gutter: stable;
 }
 
-/* Scrollbar nocturna discreta */
+/* Scrollbar discreta, del color de la sección que está arriba: en la portada es clara desde
+   el arranque y después la va cambiando SiteNav con data-tone. Los colores van directo en
+   cada parte y no en variables de html: esas las hereda todo, y en cada cambio de sección se
+   recalculaba la página entera. (Van en body porque Chrome mira primero ahí.) */
 ::-webkit-scrollbar {
   width: 10px;
 }
@@ -267,6 +282,30 @@ html {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgb(255 255 255 / 0.16);
+}
+html:is(:has(.hero):not([data-tone]), [data-tone="stone"]) body {
+  &::-webkit-scrollbar-track {
+    background: var(--c-stone);
+  }
+  &::-webkit-scrollbar-thumb {
+    background: rgb(36 44 63 / 0.22);
+    border-color: var(--c-stone);
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: rgb(36 44 63 / 0.4);
+  }
+}
+html:is([data-tone="blue"], :has(.closing[data-open])) body {
+  &::-webkit-scrollbar-track {
+    background: var(--c-blue);
+  }
+  &::-webkit-scrollbar-thumb {
+    background: rgb(255 255 255 / 0.28);
+    border-color: var(--c-blue);
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: rgb(255 255 255 / 0.45);
+  }
 }
 
 /* ============================================================================
@@ -634,14 +673,6 @@ html {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
-  /* Sin scroll-reveal (el JS hace early-return), NINGÚN elemento debe quedar
-     atrapado en su estado inicial oculto. Lo único oculto por CSS es la hairline
-     del Demo (las demás se ocultan por gsap.set, que no corre en reduced-motion).
-     Las reglas/ledger usan scaleX vía GSAP → ya quedan a escala 1. El marquee
-     frena su loop en su propio media query local. */
-  .vc-hairline {
-    width: 100% !important;
-  }
 }
 
 :focus-visible {
@@ -652,8 +683,6 @@ html {
 
 /* En superficies marfil el azul brillante cae por debajo de 3:1: el foco pasa
    al azul de marca (contraste suficiente sobre claro). */
-.tr :focus-visible,
-.cl :focus-visible,
 .h-slide :focus-visible {
   outline-color: var(--c-blue);
 }

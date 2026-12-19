@@ -1,0 +1,40 @@
+.not-found {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  min-height: 100svh;
+  padding: 7rem var(--gutter) 3rem;
+  background: var(--c-stone);
+  color: var(--c-ink);
+}
+.not-found h1 {
+  margin: 0;
+  font-size: clamp(2.75rem, 8vw, 7rem);
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  color: inherit;
+}
+.not-found p {
+  margin: 1.5rem 0 0;
+  font-size: 1.125rem;
+}
+.not-found a {
+  display: inline-flex;
+  align-items: center;
+  height: 3.25rem;
+  margin-top: 2rem;
+  padding: 0 1.75rem;
+  border-radius: 999px;
+  background: var(--c-blue);
+  color: #fff;
+  font-weight: 600;
+  transition: background 0.25s var(--ease-soft);
+}
+.not-found a:hover {
+  background: var(--c-blue-active);
+}
+.not-found a:focus-visible {
+  outline: 3px solid var(--c-blue);
+  outline-offset: 4px;
+  border-radius: 999px;
+}

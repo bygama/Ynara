@@ -1,0 +1,169 @@
+/* Los papeles usan la misma medida que la portada: --u es un píxel del dibujo.
+   Los colores son de cosas (papel, fibrón, birome), no de la marca: por eso viven acá. */
+.hero-papers {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* --from es de dónde se agarra cada uno: del borde de la ventana, del celular, o a mitad
+   de camino para los del medio. --x y --y van al centro del papel. */
+.paper {
+  position: absolute;
+  left: calc(var(--from) + var(--u) * var(--x));
+  top: calc(var(--phone-mid) + var(--v) * var(--y));
+  translate: -50% -50%;
+}
+/* Los que llegan después, cuando los otros ya se metieron en el celular. */
+.paper[data-when="later"] {
+  display: none;
+}
+[data-item="bill"] {
+  --from: 0%;
+  --x: 70;
+  --y: -188;
+  --r: 13deg;
+  z-index: 2;
+}
+[data-item="mom"] {
+  --from: 0%;
+  --x: 316;
+  --y: -232;
+  --r: -6deg;
+  z-index: 5;
+}
+[data-item="appointment"] {
+  --from: var(--phone-left);
+  --x: -112;
+  --y: 112;
+  --r: -8deg;
+  z-index: 7;
+}
+[data-item="exam"] {
+  --from: 0%;
+  --x: 192;
+  --y: 347;
+  --r: -11deg;
+  z-index: 3;
+}
+[data-item="voice"] {
+  --from: 0%;
+  --x: 266;
+  --y: 37;
+  --r: -5deg;
+  z-index: 5;
+}
+[data-item="chat"] {
+  --from: calc((var(--phone-left) - var(--u) * 902) / 2);
+  --x: 556;
+  --y: -115;
+  --r: -3deg;
+  z-index: 9;
+}
+[data-item="alarm"] {
+  --from: calc((var(--phone-left) - var(--u) * 902) / 2);
+  --x: 640;
+  --y: -304;
+  --r: 5deg;
+  z-index: 8;
+}
+[data-item="flyer"] {
+  --from: calc((var(--phone-left) - var(--u) * 902) / 2);
+  --x: 511;
+  --y: 313;
+  --r: 7deg;
+  z-index: 4;
+}
+[data-item="card"] {
+  --from: 0%;
+  --x: 66;
+  --y: -188;
+  --r: 11deg;
+  z-index: 2;
+}
+[data-item="gifts"] {
+  --from: 0%;
+  --x: 196;
+  --y: 345;
+  --r: -9deg;
+  z-index: 3;
+}
+[data-item="lunch"] {
+  --from: 0%;
+  --x: 250;
+  --y: -251;
+  --r: 4deg;
+  z-index: 7;
+}
+[data-item="groceries"] {
+  --from: var(--phone-left);
+  --x: -44;
+  --y: -106;
+  --r: 12deg;
+  z-index: 7;
+}
+[data-item="sube"] {
+  --from: var(--phone-left);
+  --x: -96;
+  --y: 372;
+  --r: 9deg;
+  z-index: 1;
+}
+[data-item="ticket"] {
+  --from: var(--phone-left);
+  --x: -238;
+  --y: 96;
+  --r: 6deg;
+  z-index: 6;
+}
+
+/* Celular y tablet parada: todos se agarran del celular, que está contra la derecha. Entran
+   menos y quedan encimados, con el lado que se lee a la vista. */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .paper {
+    --from: var(--phone-left);
+  }
+  [data-item="chat"] {
+    --x: -96;
+    --y: -378;
+  }
+  [data-item="bill"],
+  [data-item="card"] {
+    --x: -206;
+    --y: -216;
+  }
+  [data-item="mom"] {
+    --x: -88;
+    --y: -246;
+  }
+  [data-item="appointment"] {
+    --x: -126;
+    --y: -70;
+  }
+  [data-item="voice"] {
+    --x: -78;
+    --y: 50;
+    z-index: 8;
+  }
+  [data-item="exam"] {
+    --x: -122;
+    --y: 260;
+  }
+  [data-item="groceries"] {
+    --x: -82;
+    --y: -226;
+  }
+  [data-item="ticket"] {
+    --x: -54;
+    --y: -70;
+  }
+  [data-item="gifts"] {
+    --x: -122;
+    --y: 262;
+  }
+  .hero-papers .paper:is([data-item="alarm"], [data-item="flyer"], [data-item="lunch"], [data-item="sube"]) {
+    display: none;
+  }
+}

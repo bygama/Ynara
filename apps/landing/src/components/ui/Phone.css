@@ -1,0 +1,56 @@
+/* Dibujado a 404 px de ancho; --k es un píxel de ese dibujo. */
+.phone {
+  --k: calc(var(--phone-w) / 404);
+  width: var(--phone-w);
+  padding: calc(var(--k) * 11);
+  border-radius: calc(var(--k) * 64);
+  background: linear-gradient(120deg, #3b4254, #141924 30%, #0f131c 70%, #303748);
+  box-shadow:
+    0 0 0 calc(var(--k) * 1.5) #0b0e15,
+    inset 0 0 0 calc(var(--k) * 1.5) rgb(255 255 255 / 0.16),
+    var(--phone-shadow, 0 0 transparent);
+}
+.phone-screen {
+  overflow: hidden;
+  border-radius: calc(var(--k) * 53);
+  background: var(--c-paper);
+  color: var(--c-ink);
+}
+.phone-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(var(--k) * 48);
+  padding: calc(var(--k) * 6) calc(var(--k) * 26) 0 calc(var(--k) * 34);
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--k) * 18);
+  font-weight: 600;
+  line-height: 1;
+}
+.phone-status svg {
+  width: calc(var(--k) * 62);
+  height: calc(var(--k) * 16);
+}
+.phone-app {
+  position: relative;
+  overflow: hidden;
+}
+.phone-app img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* Una ventanita sobre la misma captura: tapa su pedazo con el color del fondo y lo deja
+   entrar. Está apagada hasta que alguien la anime. */
+.phone-part {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(var(--top) / 844 * 100%);
+  display: none;
+  height: calc(var(--height) / 844 * 100%);
+  overflow: hidden;
+  background: var(--c-paper);
+}
+.phone-part img {
+  margin-top: calc(var(--top) / 390 * -100%);
+}

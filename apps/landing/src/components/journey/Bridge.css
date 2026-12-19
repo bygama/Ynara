@@ -1,0 +1,89 @@
+.bridge {
+  position: relative;
+  color: var(--c-ink);
+  background: var(--grain), var(--c-stone);
+}
+.bridge-say {
+  position: relative;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+}
+.bridge-say p {
+  margin: 0;
+  text-wrap: balance;
+}
+.bridge[data-moves] span {
+  color: rgb(27 34 51 / 0.2);
+  transition: color 0.5s ease;
+}
+
+/* El enredo de celular. En compu lo dibuja `Thread`, que lo mueve con el scroll. */
+.bridge-line,
+.bridge-line-start {
+  display: none;
+}
+
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .bridge {
+    padding: calc(var(--u) * 60) 0 calc(var(--u) * 420);
+  }
+  .bridge-say {
+    width: calc(var(--thread) - var(--gutter) - var(--u) * 60);
+    margin-left: var(--gutter);
+    font-size: calc(var(--u) * 78);
+  }
+  .bridge-say p + p {
+    margin-top: calc(var(--u) * 34);
+  }
+  .bridge[data-moves] span[data-lit] {
+    color: var(--c-ink);
+    transition-delay: var(--wait, 0s);
+  }
+}
+
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .bridge {
+    padding: 0 var(--gutter) 27rem;
+  }
+  .bridge-line {
+    inset: 0;
+    display: block;
+    height: 100%;
+    stroke: var(--c-blue);
+  }
+  .bridge-line g {
+    fill: var(--c-blue);
+  }
+  .bridge-line circle {
+    display: none;
+  }
+  .bridge-line-start {
+    position: absolute;
+    top: calc(100% + 1.25rem);
+    left: 0.5rem;
+    display: block;
+    width: 0;
+    height: 0;
+  }
+  .bridge-say {
+    font-size: clamp(2rem, 8.4vw, 4rem);
+  }
+  .bridge-say[data-strand] {
+    --strand: 0.5rem;
+    --ink: var(--c-blue);
+    --over: 7.5rem;
+  }
+  /* de acá para abajo ya cae al agua */
+  .bridge-say[data-strand]::after {
+    display: none;
+  }
+  .bridge-say p + p {
+    margin-top: 0.6em;
+  }
+  .bridge[data-moves] [data-lit] span {
+    color: var(--c-ink);
+    transition-delay: calc(var(--i) * 70ms + 0.35s);
+  }
+}
