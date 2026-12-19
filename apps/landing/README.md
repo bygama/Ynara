@@ -8,10 +8,11 @@ Son dos cosas: el inicio, que cuenta qué es la app, y el deck de la tesis en `/
 **Un hilo recorre todo el inicio.** El lío entra por la izquierda y sale ordenado en el
 celular; de ahí nace el hilo, que junta las pantallas de la app, se enreda, se tensa, se hunde
 en el agua, pasa por lo que Ynara recuerda, cruza lo que le contás y lo deja cifrado, sostiene
-los precios y termina en un rombo que se abre: la invitación a usarla.
+los precios y, al final, dibuja el logo: el rombo que lo llevaba era la cabeza.
 
-Los papeles y la letra a mano son de la portada. Del agua para abajo mandan el hilo, los
-rombos y la tipografía.
+Los papeles y la letra a mano son de la portada. Del agua para abajo está la noche de la marca,
+con las ondas de la guía, y mandan el hilo, los rombos y la tipografía. El rombo sale azul, como
+en la app, y se va poniendo violeta, como en el logo, mientras el hilo se enreda.
 
 ## Stack
 
@@ -26,15 +27,21 @@ src/
                         · /presentacion (deck, layout propio) · /lab (sandbox de dev)
   components/
     journey/            las partes del inicio, en el orden en que las pone `page.tsx`
-      Thread.tsx        el hilo en compu: lo mueve el scroll, y abre el final
+      Thread.tsx        el hilo en compu: lo mueve el scroll, y dice cuándo corre el final
       Strand.tsx        un tramo suelto del hilo (Precio, Preguntas y los de celular)
+      Depths.tsx        las ondas que están atrás de todo, del agua para abajo
       papers/           los papeles de la portada
       stage.css         las medidas: `--u` es un píxel del dibujo de 2034 × 1013
     deck/               motor del deck de tesis + living-field/ (su fondo propio)
     field/              CascadeField: el terreno de luz WebGL del deck y de /lab
     ui/ site/ motion/   primitivos (YnaraMark, YnaraLockup, Phone, SiteNav, Button…)
   content/              todos los textos: ynara.ts (inicio) y deck.ts (deck)
-  lib/                  motion.ts (GSAP y cortes de pantalla), strand.ts, tangle.ts, water.ts…
+  lib/                  motion.ts (GSAP y cortes de pantalla), strand.ts, tangle.ts, water.ts,
+                        ending.ts (cómo el hilo arma el logo)…
+public/
+  brand/                las ondas, sacadas de docs/brand/Ynara-Universo-de-Marca.html. Las de
+                        celular son las mismas, paradas y en imagen: ahí un dibujo cuesta más
+  app/                  capturas de la app y el código QR con su dirección
 ```
 
 En **compu** el hilo va con el scroll. En **celular** nada va atado al dedo: cada tramo se mueve

@@ -64,8 +64,8 @@ src/
 │   ├── field/      CascadeField.tsx — motor WebGL del deck y de /lab/field (PlaneGeometry muy
 │   │               subdividido + RawShaderMaterial, simplex-noise Ashima)
 │   ├── journey/    las partes de la home, en el orden de `page.tsx` (Hero, Screens, Bridge, Recall,
-│   │               Yours, Price, Asks, Closing), el hilo que las une (Thread, Strand) y los
-│   │               papeles de la portada (papers/)
+│   │               Yours, Price, Asks, Closing), el hilo que las une (Thread, Strand), las ondas
+│   │               de la marca (Depths) y los papeles de la portada (papers/)
 │   ├── deck/       motor del deck de tesis (Deck.tsx, Slide.tsx, deck-context.ts) + 30 slides en
 │   │               slides/ + subsistema propio living-field/ (shader de fondo del deck — climate/
 │   │               config/model separados de CascadeField, NO es el mismo motor)
@@ -74,7 +74,7 @@ src/
 │   └── ui/         YnaraMark.tsx, YnaraLockup.tsx, Phone.tsx, Button.tsx
 ├── content/        banco de copy — ynara.ts (voz rioplatense de home), deck.ts (contenido del deck)
 └── lib/            motion.ts (GSAP y cortes de pantalla), el hilo (strand, useStrand, tangle, dive,
-                    water, touch), cipher.ts, cn.ts, reveal.ts, useDeckRoute.ts, useKeepPlace.ts
+                    water, touch, ending), cipher.ts, cn.ts, reveal.ts, useDeckRoute.ts, useKeepPlace.ts
 ```
 
 `CascadeField` y `living-field/` son **dos fondos separados del deck**, cada uno
@@ -86,6 +86,12 @@ cuál es antes de generalizar entre ambos. La home no usa WebGL.
 nada va atado al dedo: cada tramo corre solo cuando aparece, una sola vez. Los
 mismos cortes están escritos en el CSS de cada parte: si cambia uno, cambian todos.
 Las medidas van en `--u`, un píxel del dibujo de 2034 × 1013 (`journey/stage.css`).
+
+**La marca en la home.** Los papeles y la letra a mano van solo en la portada. El logo se
+muestra siempre con `YnaraLockup` (también el grande del final, que `lib/ending.ts` mueve sin
+redibujarlo): a color sobre claro y en marfil sobre oscuro. Las ondas (`public/brand/`) salen de
+la guía de marca y quedan suaves a propósito: los textos que pasan por encima tienen que llegar
+a 4,5:1 en el punto más claro.
 
 **Los textos de la home** viven en `content/ynara.ts`. Los de «Tus datos» salen de
 la política de privacidad publicada en la app y los de precio, de ADR-043: si
