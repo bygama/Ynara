@@ -238,7 +238,13 @@ class _AgentCreateEventArgs(BaseModel):
     time_zone: Annotated[str, Field(max_length=64)] | None = None
     # Lista de reglas RRULE acotada: como máximo 50 ítems, cada uno ≤ 500 chars.
     recurrence: list[Annotated[str, Field(max_length=500)]] | None = Field(
-        default=None, max_length=50
+        default=None,
+        max_length=50,
+        description=(
+            "Solo si se repite (con time_zone): una RRULE diaria, semanal, mensual o anual, con "
+            "INTERVAL, BYDAY, BYMONTHDAY, BYMONTH, COUNT o UNTIL, y EXDATE para saltear fechas. "
+            "Con otra cosa (BYSETPOS, varias horas por día) avisa solo la primera vez."
+        ),
     )
 
     @field_validator("time_zone", mode="before")
