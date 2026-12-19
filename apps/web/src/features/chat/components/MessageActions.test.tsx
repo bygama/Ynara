@@ -108,6 +108,42 @@ describe("MessageActions", () => {
     expect(screen.queryByText(/Agendado|Recordatorio guardado/)).not.toBeInTheDocument();
   });
 
+  it("un recordatorio que se repite dice cada cuánto y desde cuándo", () => {
+    const saved = { id: "r1", remind_at: "2026-12-21T12:00:00Z", recurrence: "RRULE:FREQ=DAILY" };
+    render(
+      <MessageActions
+        actions={[
+          action("reminder.set", { text: "Pastilla" }, { ...saved, created: true }, "a"),
+          action(
+            "reminder.update",
+            {},
+            { ...saved, recurrence: "RRULE:FREQ=DAILY;UNTIL=20280227", text: "Agua" },
+            "b",
+          ),
+          action(
+            "reminder.update",
+            { stop_repeating: true },
+            { ...saved, recurrence: null, text: "Gotas", changed: true },
+            "c",
+          ),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /^Recordatorio guardado: «Pastilla», todos los días a las \d\d:00, desde el lun 21 dic\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /«Agua», todos los días .*, desde el lun 21 dic, hasta el dom 27 feb 2028\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Ya no se repite: «Gotas», última vez lun 21 dic, /),
+    ).toBeInTheDocument();
+  });
+
   it("el título se empareja sin tildes ni mayúsculas ni espacios de más", () => {
     render(
       <MessageActions

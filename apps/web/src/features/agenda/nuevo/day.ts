@@ -1,4 +1,5 @@
 import { type CalendarInstance, expand } from "@ynara/core/features/agenda/expand";
+import { repeatLabel, repeatUntil } from "@ynara/core/features/reminders";
 import type { AgendaEvent, Mode, ReminderOut } from "@ynara/shared-schemas";
 import {
   addDays,
@@ -48,10 +49,21 @@ export function isGoogleEvent(event: AgendaEvent): boolean {
 /** Un recordatorio en el hilo, a su hora. `sent` (ya venció) cuenta como no hecho. */
 export type DayReminder = {
   id: string;
+  /** La serie, o él mismo si avisa una vez: con `at`, es la misma fila aunque cambie el `id`. */
+  series: string;
   text: string;
   at: Date;
   done: boolean;
+  /** «todos los días», si se repite. */
+  repeats?: string;
+  /** Una repetición de otro día: todavía no se puede dar por hecha. */
+  ahead?: boolean;
 };
+
+/** La identidad de la fila en pantalla: no cambia al darla por hecha, aunque cambie su `id`. */
+export function reminderKey(r: DayReminder): string {
+  return `${r.series}@${r.at.getTime()}`;
+}
 
 /** Instancias → eventos del hilo, sin los cancelados, en orden. */
 export function toDayEvents(instances: readonly CalendarInstance[]): DayEvent[] {
@@ -98,12 +110,78 @@ export function occurrenceToShow(event: AgendaEvent, now: Date): DayEvent | null
   return toDayEvents([next ?? first])[0] ?? null;
 }
 
-/** Recordatorios → los del hilo (sin los cancelados), en orden. */
-export function toDayReminders(items: readonly ReminderOut[]): DayReminder[] {
+/**
+ * Recordatorios → los del hilo (sin los cancelados), en orden. Uno que se repite viene en
+ * una fila con su próxima fecha, más una por cada día que ya pasó (`series_id`): las dos
+ * dicen cada cuánto, y la serie se da por hecha solo el día que toca.
+ */
+export function toDayReminders(items: readonly ReminderOut[], now: Date): DayReminder[] {
+  const rules = new Map(items.map((r) => [r.id, r.recurrence]));
   return items
     .filter((r) => r.status !== "cancelled")
-    .map((r) => ({ id: r.id, text: r.text, at: new Date(r.remind_at), done: r.status === "done" }))
+    .map((r) => {
+      const rule = r.recurrence ?? (r.series_id ? rules.get(r.series_id) : null);
+      const at = new Date(r.remind_at);
+      return {
+        id: r.id,
+        series: r.series_id ?? r.id,
+        text: r.text,
+        at,
+        done: r.status === "done",
+        ...(rule ? { repeats: repeatLabel(rule) } : {}),
+        ...(r.recurrence && dayDiff(at, now) > 0 ? { ahead: true } : {}),
+      };
+    })
+    .filter((r, _, all) => !all.some((o) => o.id === r.series && o !== r && sameRow(o, r)))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/** Un día hecho antes de hora y la serie movida a esa misma hora: queda la serie, que avisa. */
+const sameRow = (a: DayReminder, b: DayReminder) => a.at.getTime() === b.at.getTime();
+
+/**
+ * Las repeticiones que caen en `day`, después de la próxima fecha de cada serie (esa ya
+ * está en la lista). Son solo para ver: el backend guarda una fecha por vez.
+ */
+export function repeatsOn(items: readonly ReminderOut[], day: Date): DayReminder[] {
+  const from = startOfDay(day);
+  const range = { from: isoLocal(from), to: isoLocal(addDays(from, 1)) };
+  return items.flatMap((r) => {
+    if (!r.recurrence || r.status === "cancelled") return [];
+    if (dayDiff(new Date(r.remind_at), day) >= 0) return [];
+    // `UNTIL` en UTC, como lo pide el motor: una fecha sola incluye ese día, como el backend.
+    const until = repeatUntil(r.recurrence)
+      ?.toISOString()
+      .replace(/[-:]|\.\d+/g, "");
+    const series: AgendaEvent = {
+      id: r.id,
+      title: r.text,
+      start_at: r.remind_at,
+      duration_min: 1,
+      mode: null,
+      status: "confirmed",
+      location: null,
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      all_day: false,
+      recurrence: [until ? r.recurrence.replace(/UNTIL=[^;]+/i, `UNTIL=${until}`) : r.recurrence],
+    };
+    let dates: CalendarInstance[];
+    try {
+      dates = expand(series, range);
+    } catch {
+      return []; // una regla que este navegador no entiende no tumba la Agenda
+    }
+    const repeats = repeatLabel(r.recurrence);
+    return dates.map((d) => ({
+      id: r.id,
+      series: r.id,
+      text: r.text,
+      at: new Date(d.start_at),
+      done: false,
+      repeats,
+      ahead: true,
+    }));
+  });
 }
 
 type Spannable = { start: Date; end: Date; allDay: boolean };

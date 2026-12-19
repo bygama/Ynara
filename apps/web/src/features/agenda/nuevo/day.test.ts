@@ -10,6 +10,7 @@ import {
   modeCounts,
   nowLine,
   onDay,
+  repeatsOn,
   spanLabel,
   toDayEvents,
   toDayReminders,
@@ -46,15 +47,63 @@ describe("el día del hilo", () => {
   });
 
   it("recordatorios: sin los cancelados; `sent` no cuenta como hecho", () => {
-    const list = toDayReminders([
-      { id: "1", text: "Llamar", remind_at: now.toISOString(), status: "sent" },
-      { id: "2", text: "Regar", remind_at: now.toISOString(), status: "done" },
-      { id: "3", text: "Nada", remind_at: now.toISOString(), status: "cancelled" },
-    ]);
+    const list = toDayReminders(
+      [
+        { id: "1", text: "Llamar", remind_at: now.toISOString(), status: "sent" },
+        { id: "2", text: "Regar", remind_at: now.toISOString(), status: "done" },
+        { id: "3", text: "Nada", remind_at: now.toISOString(), status: "cancelled" },
+      ],
+      now,
+    );
     expect(list.map((r) => [r.id, r.done])).toEqual([
       ["1", false],
       ["2", true],
     ]);
+  });
+
+  describe("recordatorios que se repiten", () => {
+    const iso = (d: number, h = 9) => new Date(2026, 11, d, h).toISOString();
+    const daily = {
+      id: "s",
+      text: "Pastilla",
+      remind_at: iso(14),
+      status: "pending" as const,
+      recurrence: "RRULE:FREQ=DAILY",
+      series_id: null,
+    };
+    const today = { ...daily, id: "d", remind_at: iso(13), recurrence: null, series_id: "s" };
+
+    it("el día de hoy y la serie dicen cada cuánto; la de mañana todavía no se toca", () => {
+      const list = toDayReminders([{ ...today, status: "sent" }, daily], now);
+      expect(list.map((r) => [r.id, r.repeats, r.ahead ?? false])).toEqual([
+        ["d", "todos los días", false],
+        ["s", "todos los días", true],
+      ]);
+      // Hecho antes de hora y la serie movida a esa misma hora: una sola fila, la que avisa.
+      const back = [
+        { ...today, status: "done" as const },
+        { ...daily, remind_at: iso(13) },
+      ];
+      expect(toDayReminders(back, now).map((r) => r.id)).toEqual(["s"]);
+      // La serie que toca hoy sí se da por hecha.
+      expect(toDayReminders([{ ...daily, remind_at: iso(13) }], now)[0]?.ahead).toBeUndefined();
+    });
+
+    it("los días de después salen de la regla, sin repetir el que ya está en la lista", () => {
+      const on = (d: number, rows = [daily]) => repeatsOn(rows, new Date(2026, 11, d));
+      expect(on(13)).toEqual([]);
+      expect(on(14)).toEqual([]);
+      expect(on(20).map((r) => [r.at.getTime(), r.ahead])).toEqual([
+        [new Date(2026, 11, 20, 9).getTime(), true],
+      ]);
+      expect(on(20, [{ ...daily, recurrence: "RRULE:FREQ=WEEKLY" }])).toEqual([]);
+      expect(on(21, [{ ...daily, recurrence: "RRULE:FREQ=WEEKLY" }])).toHaveLength(1);
+      expect(on(20, [{ ...daily, recurrence: "no es una regla" }])).toEqual([]);
+      // `UNTIL` con la fecha sola incluye ese día.
+      const until = [{ ...daily, recurrence: "RRULE:FREQ=DAILY;UNTIL=20261220" }];
+      expect(on(20, until)).toHaveLength(1);
+      expect(on(21, until)).toEqual([]);
+    });
   });
 
   it("la frase del ahora: en curso, libre hasta, todo pasó o nada", () => {

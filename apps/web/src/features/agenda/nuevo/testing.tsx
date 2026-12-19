@@ -19,6 +19,10 @@ export type FakeDb = {
   eventsDown?: boolean;
   /** Si está, `GET /v1/events` espera a que se resuelva (una semana que tarda en llegar). */
   eventsGate?: Promise<void>;
+  /** Como `eventsGate`, para la lista de recordatorios. */
+  remindersGate?: Promise<void>;
+  /** El id de la fila que deja «Hecho» sobre una serie (el backend corre la serie al otro día). */
+  closeSeries?: string;
   /** `POST /v1/events` responde 500. */
   createDown?: boolean;
 };
@@ -42,6 +46,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
           if (db.eventsDown) throw new ApiError(500, null);
           return { items: db.events, total: db.events.length };
         case "/v1/reminders":
+          if (db.remindersGate) await db.remindersGate;
           return { items: db.reminders, total: db.reminders.length };
         case "/v1/suggestions":
           return { items: db.suggestions };
@@ -92,6 +97,21 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
           : db.events;
       const item = list.find((x) => x.id === id);
       if (!item) throw new ApiError(404, null);
+      const series = db.reminders.find((r) => r.id === id && r.recurrence);
+      if (series && db.closeSeries && (body as Partial<ReminderOut>).status === "done") {
+        const day: ReminderOut = {
+          ...series,
+          id: db.closeSeries,
+          status: "done",
+          recurrence: null,
+          series_id: series.id,
+        };
+        db.reminders = [...db.reminders, day];
+        const next = new Date(series.remind_at);
+        next.setDate(next.getDate() + 1);
+        series.remind_at = next.toISOString();
+        return day;
+      }
       Object.assign(item, body);
       return item;
     },

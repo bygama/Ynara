@@ -3,8 +3,15 @@
 import type { CSSProperties, ReactNode } from "react";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { cn } from "@/lib/cn";
-import { type DayEvent, type DayReminder, isGoogleEvent, isSpanning, spanLabel } from "./day";
-import { hhmm } from "./time";
+import {
+  type DayEvent,
+  type DayReminder,
+  isGoogleEvent,
+  isSpanning,
+  reminderKey,
+  spanLabel,
+} from "./day";
+import { capitalize, hhmm } from "./time";
 
 type Props = {
   events: readonly DayEvent[];
@@ -80,29 +87,41 @@ export function Hilo({
         ),
       };
     }),
-    ...reminders.map(
-      (r): Row => ({
+    ...reminders.map((r): Row => {
+      const sub = r.repeats ? capitalize(r.repeats) : "Recordatorio";
+      const inside = (
+        <>
+          <time dateTime={r.at.toISOString()}>{hhmm(r.at)}</time>
+          <i aria-hidden />
+          <span className="y-agenda-what">
+            <span className="y-agenda-knot-title">{r.text}</span>
+            <span>{sub}</span>
+          </span>
+        </>
+      );
+      return {
         at: r.at.getTime(),
-        key: `r-${r.id}`,
-        className: cn("is-rem", r.done && "is-done"),
-        content: (
+        key: `r-${reminderKey(r)}`,
+        className: cn("is-rem", r.done && "is-done", r.ahead && "is-ahead"),
+        // Una repetición de otro día se ve pero no se toca: se da por hecha cuando toca.
+        content: r.ahead ? (
+          <div className="y-agenda-knot-btn">
+            {inside}
+            <span className="sr-only">Recordatorio. Se marca hecho ese día.</span>
+          </div>
+        ) : (
           <button
             type="button"
             className="y-agenda-knot-btn"
             aria-pressed={r.done}
-            aria-label={`Recordatorio de las ${hhmm(r.at)}: ${r.text}. Hecho`}
+            aria-label={`Recordatorio de las ${hhmm(r.at)}${r.repeats ? `, ${r.repeats}` : ""}: ${r.text}. ${r.repeats ? "Hecho ese día" : "Hecho"}`}
             onClick={() => onToggleReminder(r)}
           >
-            <time dateTime={r.at.toISOString()}>{hhmm(r.at)}</time>
-            <i aria-hidden />
-            <span className="y-agenda-what">
-              <span className="y-agenda-knot-title">{r.text}</span>
-              <span>Recordatorio</span>
-            </span>
+            {inside}
           </button>
         ),
-      }),
-    ),
+      };
+    }),
   ].sort((a, b) => a.at - b.at);
 
   if (here !== undefined) {
