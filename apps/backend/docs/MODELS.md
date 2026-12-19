@@ -489,7 +489,8 @@ duplica; `DeviceTokenStore.register` hace upsert por token (re-asigna `user_id`/
 (`app/workflows/reminder_dispatch.py`, beat cada minuto) despacha los vencidos (`remind_at <=
 now`), les manda el aviso por Web Push y los marca `sent`. Tabla **DEDICADA** (NO se reusan `tasks`): un recordatorio es un
 aviso por-tiempo, no una prioridad del día. Modelo en `app/models/reminder.py` (`UUIDPKMixin`
-+ `TimestampMixin`). Agregada en la migración `20260625_1200_reminders_table`.
++ `TimestampMixin`). Agregada en la migración `20260625_1200_reminders_table`; `recurrence`, `recurrence_start` y `series_id`, en
+`20261219_1200_reminders_recurrence`.
 
 `text` (no `title`, a diferencia de `Task`) mapea el `text` del contrato de la tool;
 `remind_at` mapea el `when`. Privacidad (regla #4): `text` es contenido del usuario, NO se
@@ -502,15 +503,19 @@ loguea.
 | `text` | VARCHAR NOT NULL | Texto del recordatorio (min 1 en el schema) |
 | `remind_at` | TIMESTAMPTZ NOT NULL | Cuándo avisar (instante con offset) |
 | `status` | `reminder_status_enum` NOT NULL | pending / sent / cancelled / done. Arranca `pending`; el scheduler lo pasa a `sent` al vencer: `sent` es «vencido y despachado», no «llegó a un dispositivo» (sin suscripciones, con `notify_reminders` en `false`, con el envío fallido o vencido hace más de 30 minutos también queda `sent`; solo un error pasajero en todas las suscripciones lo deja `pending` para el minuto siguiente, ADR-042). Un `PATCH` que mueve un `sent` a una hora futura lo vuelve a `pending`; el usuario puede pasarlo a `cancelled` o a `done` (lo cerró desde Hoy; deshacer es volver a `pending`). Solo se despachan los `pending` |
+| `recurrence` | VARCHAR(200), nullable | La regla (`RRULE:FREQ=DAILY`) si se repite: la fila es la serie, queda `pending` y `remind_at` es la próxima fecha en la hora local de la persona (ADR-042 D4b). `NULL`: avisa una vez |
+| `recurrence_start` | TIMESTAMP sin huso, nullable | Solo en una serie: la primera fecha pedida, según el reloj de la persona. De ahí salen todas las demás, así la hora no se corre con el horario de verano ni al cambiar de huso |
+| `series_id` | UUID FK → reminders.id, ON DELETE CASCADE, nullable | En la fila de un día ya avisado o hecho, la serie de la que salió. Al cerrar otro día se borran las de más de 7 días |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Índices**:
 - `ix_reminders_user_id` (btree, por `user_id`) — cascade-delete + lookups simples.
 - `ix_reminders_user_id_remind_at` (btree compuesto, `(user_id, remind_at)`) — listado por-usuario (filtra por user, ordena por horario sin sort).
 - `ix_reminders_status_remind_at` (btree compuesto, `(status, remind_at)`) — scan GLOBAL del scheduler (`WHERE status='pending' AND remind_at<=now`, cross-user) sin seq-scan + sort.
+- `ix_reminders_series_id` (btree) — borrado en cascada y limpieza de los días viejos.
 
 **Idempotencia** (ADR-021): `ReminderStore.create_reminder` (vía el agente) deduplica por la
-tupla natural `(user_id, text, remind_at)`. El POST REST usa `add_reminder` (sin dedup: un
+tupla natural `(user_id, text, remind_at, recurrence)`. El POST REST usa `add_reminder` (sin dedup: un
 alta explícita siempre crea).
 
 ### invite_codes
