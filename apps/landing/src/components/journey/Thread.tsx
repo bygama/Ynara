@@ -279,11 +279,13 @@ export function Thread({ children }: { children: ReactNode }) {
         center = (frame.offsetLeft + frame.offsetWidth / 2) / u;
         const count = Math.ceil(wide / u / SPACING) + 1;
         if (surface.height.length !== count) surface = createSurface(count);
-        // El tramo derecho es una caja, y el navegador la acomoda al píxel. Las curvas van por ese
-        // mismo lugar y con ese mismo grosor: si no, en el empalme se ve un escaloncito.
+        // El tramo derecho es una caja, y el navegador la acomoda al píxel de la pantalla. Las
+        // curvas van por ese mismo lugar y con ese mismo grosor: si no, se ve un escaloncito.
+        const dots = window.devicePixelRatio || 1;
+        const snap = (n: number) => Math.round(n * dots) / dots;
         const rope = Math.max(2.5 * u, 2);
         const side = told.getBoundingClientRect().left - rope / 2;
-        const edges = [Math.round(side), Math.round(side + rope)] as const;
+        const edges = [snap(side), snap(side + rope)] as const;
         axis = (edges[0] + edges[1]) / 2;
         for (const svg of [knots, loose]) {
           svg.style.setProperty("--wide", `${edges[1] - edges[0]}px`);

@@ -22,6 +22,9 @@ const FIRST = 0.45;
 const GAP = 0.158;
 /** Del medio del celular al botón del diamante, en píxeles del celular. */
 export const DIAMOND = 394;
+/** Cuánto mide cada tramo del hilo antes de estirarlo. Largo a propósito: con 1 px, el zoom del
+ *  navegador lo redondea, y al estirarlo el hilo no llega al rombo o se pasa. */
+const AXIS = 1000;
 /** Qué parte del recorrido se usa para juntarlas. Lo que sigue es para contar cada una. */
 const JOIN = 0.31;
 
@@ -142,7 +145,7 @@ export function Screens() {
           axes.forEach((axis, i) => {
             const from = i === 0 ? start : (knots[i - 1] ?? home);
             const length = Math.min(knots[i] ?? home, end) - from;
-            axis.style.transform = `translate(${x}px, ${from}px) scaleY(${Math.max(0, length)})`;
+            axis.style.transform = `translate(${x}px, ${from}px) scaleY(${Math.max(0, length) / AXIS})`;
           });
           const level = knots.findIndex((y) => y >= end - 0.5);
           tip.style.transform = `translate(${x}px, ${end}px)`;

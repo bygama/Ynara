@@ -263,7 +263,7 @@
   z-index: calc(var(--level) + 1);
   display: block;
   width: max(calc(var(--u) * 2.5), 2px);
-  height: 1px;
+  height: 1000px; /* lo mismo que AXIS en Screens.tsx */
   background: var(--c-blue);
   transform-origin: top;
 }
