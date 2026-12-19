@@ -34,10 +34,11 @@ import { glint } from "@/components/kit/micro";
 import { StackCards } from "@/components/kit/StackCards";
 import { Waves } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
-import { useDayEvents, useDayReminders, useToggleReminder } from "@/features/agenda/nuevo/data";
+import { useDayEvents, useDayReminders } from "@/features/agenda/nuevo/data";
 import { type DayEvent, firstGap, onDay, upcoming } from "@/features/agenda/nuevo/day";
 import { EventSheet } from "@/features/agenda/nuevo/EventSheet";
 import { Hilo } from "@/features/agenda/nuevo/Hilo";
+import { ReminderSheet, useReminderSheet } from "@/features/agenda/nuevo/ReminderSheet";
 import {
   capitalize,
   countdown,
@@ -140,11 +141,11 @@ function HoyContent() {
   // Hasta tener la agenda, el «Ahora» no afirma nada ni propone un hueco.
   const agendaReady = agenda.isSuccess;
   const remindersQuery = useDayReminders(now);
-  const { reminders } = remindersQuery;
+  const reminderSheet = useReminderSheet(remindersQuery.data ?? [], now);
+  const reminders = reminderSheet.visible(remindersQuery.reminders);
   const toggle = useToggleTask();
   const createTask = useCreateTask();
   const createEvent = useCreateEvent();
-  const toggleReminder = useToggleReminder();
   const removeEventNow = useDeleteEventById();
   const deleteTask = useDeleteTask();
 
@@ -573,7 +574,8 @@ function HoyContent() {
           here={here}
           weave
           onOpenEvent={setOpenEvent}
-          onToggleReminder={toggleReminder}
+          onToggleReminder={reminderSheet.toggle}
+          onOpenReminder={reminderSheet.open}
         />
       </div>
 
@@ -777,6 +779,7 @@ function HoyContent() {
           eventRemoval.start({ id: e.id });
         }}
       />
+      <ReminderSheet {...reminderSheet.sheet} />
       <DayRecapSheet open={recapOpen} recap={recap.data} onClose={() => setRecapOpen(false)} />
       <GuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>

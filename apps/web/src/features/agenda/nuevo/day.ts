@@ -3,11 +3,13 @@ import { repeatLabel, repeatUntil } from "@ynara/core/features/reminders";
 import type { AgendaEvent, Mode, ReminderOut } from "@ynara/shared-schemas";
 import {
   addDays,
+  capitalize,
   dateInZone,
   dayDiff,
   daysRange,
   isoLocal,
   MIN_MS,
+  relativeDay,
   shortHour,
   startOfDay,
 } from "./time";
@@ -183,6 +185,45 @@ export function repeatsOn(items: readonly ReminderOut[], day: Date): DayReminder
     }));
   });
 }
+
+export type PostponeOption = { id: "diez" | "hora" | "dia"; label: string; at: Date };
+
+/**
+ * A cuándo se puede pasar un recordatorio. Si ya sonó, se cuenta desde ahora; si falta,
+ * desde su hora («En 10 minutos» lo adelantaría). Al otro día va a la misma hora, salvo que
+ * ese día ya le toque repetirse: sonaría dos veces.
+ */
+export function postponeOptions(
+  r: DayReminder,
+  items: readonly ReminderOut[],
+  now: Date,
+): PostponeOption[] {
+  if (r.done || r.ahead) return [];
+  const due = r.at.getTime() <= now.getTime();
+  const base = due ? now : r.at;
+  const later = (min: number) => new Date(base.getTime() + min * MIN_MS);
+  const day = addDays(base, 1);
+  const nextDay = new Date(day);
+  nextDay.setHours(r.at.getHours(), r.at.getMinutes(), r.at.getSeconds(), 0);
+  const repeatsThen =
+    items.some((x) => x.id === r.series && x.recurrence && sameDay(new Date(x.remind_at), day)) ||
+    repeatsOn(items, day).some((x) => x.series === r.series);
+  return [
+    { id: "diez", label: due ? "En 10 minutos" : "10 minutos más tarde", at: later(10) },
+    { id: "hora", label: due ? "En 1 hora" : "1 hora más tarde", at: later(60) },
+    ...(repeatsThen
+      ? []
+      : [
+          {
+            id: "dia" as const,
+            label: capitalize(relativeDay(nextDay, now)),
+            at: nextDay,
+          },
+        ]),
+  ];
+}
+
+const sameDay = (a: Date, b: Date) => dayDiff(a, b) === 0;
 
 type Spannable = { start: Date; end: Date; allDay: boolean };
 

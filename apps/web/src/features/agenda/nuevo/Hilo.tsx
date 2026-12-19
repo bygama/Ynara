@@ -1,6 +1,7 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { KitIcon } from "@/components/kit/KitIcon";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { cn } from "@/lib/cn";
 import {
@@ -11,7 +12,7 @@ import {
   reminderKey,
   spanLabel,
 } from "./day";
-import { capitalize, hhmm } from "./time";
+import { capitalize, dayDiff, hhmm } from "./time";
 
 type Props = {
   events: readonly DayEvent[];
@@ -20,19 +21,38 @@ type Props = {
   /** Lo que dice el «Ahora» (el diamante donde cae este momento). Sin esto, no hay «Ahora». */
   here?: ReactNode;
   onOpenEvent: (event: DayEvent) => void;
+  /** El círculo: lo da por hecho o lo reabre. */
   onToggleReminder: (reminder: DayReminder) => void;
+  /** El texto: abre su hoja. */
+  onOpenReminder: (reminder: DayReminder) => void;
   /** Se teje al entrar (solo la primera vez que se ve la pantalla). */
   weave?: boolean;
   label: string;
 };
 
+const ReminderTime = ({ reminder: r }: { reminder: DayReminder }) => (
+  <time dateTime={r.at.toISOString()}>{hhmm(r.at)}</time>
+);
+
+const ReminderWhat = ({ reminder: r }: { reminder: DayReminder }) => (
+  <span className="y-agenda-what">
+    <span className="y-agenda-knot-title">{r.text}</span>
+    <span>{r.repeats ? capitalize(r.repeats) : "Recordatorio"}</span>
+  </span>
+);
+
+/** Lo que tarda en tejerse el hilo entero, con el escalonado de todas sus filas. */
+const WEAVE_MS = 1500;
+
+const doneLabel = (r: DayReminder, now: Date) =>
+  !r.repeats ? "Hecho" : dayDiff(r.at, now) === 0 ? "Hecho por hoy" : "Hecho ese día";
+
 type Row = { at: number; key: string; className: string; mode?: string | null; content: ReactNode };
 
 /**
  * El hilo (DESIGN.md §8, demo `views.js → hilo`): el día como un vínculo vertical
- * con nodos. Eventos (el nodo en el color de su modo) y recordatorios (un rombo
- * hueco; tocarlo lo da por hecho) en orden, y el diamante de Ynara donde cae el
- * ahora. Lo que ya pasó baja de tinta, no de opacidad (AA). Lo de días enteros va al
+ * con nodos. Eventos (el nodo en el color de su modo) y recordatorios (el círculo los da
+ * por hechos; el texto abre su hoja) en orden, y el diamante de Ynara donde cae el ahora. Lo que ya pasó baja de tinta, no de opacidad (AA). Lo de días enteros va al
  * tope, sin hora: «Todo el día» (o los días que toma).
  */
 export function Hilo({
@@ -42,10 +62,17 @@ export function Hilo({
   here,
   onOpenEvent,
   onToggleReminder,
+  onOpenReminder,
   weave,
   label,
 }: Props) {
   const t = now.getTime();
+  // Se teje una sola vez: una fila que llega o se mueve después no vuelve a entrar.
+  const [weaving, setWeaving] = useState(weave);
+  useEffect(() => {
+    const done = setTimeout(() => setWeaving(false), WEAVE_MS);
+    return () => clearTimeout(done);
+  }, []);
   const rows: Row[] = [
     ...events.map((e): Row => {
       const whole = isSpanning(e);
@@ -88,37 +115,46 @@ export function Hilo({
       };
     }),
     ...reminders.map((r): Row => {
-      const sub = r.repeats ? capitalize(r.repeats) : "Recordatorio";
-      const inside = (
-        <>
-          <time dateTime={r.at.toISOString()}>{hhmm(r.at)}</time>
-          <i aria-hidden />
-          <span className="y-agenda-what">
-            <span className="y-agenda-knot-title">{r.text}</span>
-            <span>{sub}</span>
-          </span>
-        </>
-      );
       return {
         at: r.at.getTime(),
         key: `r-${reminderKey(r)}`,
         className: cn("is-rem", r.done && "is-done", r.ahead && "is-ahead"),
-        // Una repetición de otro día se ve pero no se toca: se da por hecha cuando toca.
+        // Una repetición de otro día se da por hecha cuando toca: la fila solo abre la hoja.
         content: r.ahead ? (
-          <div className="y-agenda-knot-btn">
-            {inside}
-            <span className="sr-only">Recordatorio. Se marca hecho ese día.</span>
-          </div>
-        ) : (
           <button
             type="button"
             className="y-agenda-knot-btn"
-            aria-pressed={r.done}
-            aria-label={`Recordatorio de las ${hhmm(r.at)}${r.repeats ? `, ${r.repeats}` : ""}: ${r.text}. ${r.repeats ? "Hecho ese día" : "Hecho"}`}
-            onClick={() => onToggleReminder(r)}
+            aria-haspopup="dialog"
+            onClick={() => onOpenReminder(r)}
           >
-            {inside}
+            <ReminderTime reminder={r} />
+            <i aria-hidden />
+            <ReminderWhat reminder={r} />
           </button>
+        ) : (
+          <div className="y-agenda-knot-pair">
+            <button
+              type="button"
+              className="y-agenda-knot-btn y-agenda-knot-tick"
+              aria-pressed={r.done}
+              aria-label={`${doneLabel(r, now)}: ${r.text}, ${hhmm(r.at)}`}
+              onClick={() => onToggleReminder(r)}
+            >
+              <ReminderTime reminder={r} />
+              <span className="y-check">
+                <KitIcon name="check" />
+              </span>
+            </button>
+            <button
+              type="button"
+              className="y-agenda-knot-open"
+              data-reminder={reminderKey(r)}
+              aria-haspopup="dialog"
+              onClick={() => onOpenReminder(r)}
+            >
+              <ReminderWhat reminder={r} />
+            </button>
+          </div>
         ),
       };
     }),
@@ -141,7 +177,7 @@ export function Hilo({
   }
 
   return (
-    <ol className={cn("y-agenda-hilo", weave && "is-weave")} aria-label={label}>
+    <ol className={cn("y-agenda-hilo", weaving && "is-weave")} aria-label={label}>
       {rows.map((r, i) => (
         <li
           key={r.key}

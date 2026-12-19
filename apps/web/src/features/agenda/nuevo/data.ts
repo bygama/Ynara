@@ -62,12 +62,15 @@ export function useDayReminders(now: Date) {
  * Cierra o reabre un recordatorio desde el hilo (`PATCH`, `done` / `pending`), con el
  * cambio optimista en la lista: el nodo responde al toque y, si falla, vuelve.
  */
+type SetDone = { id: string; done: boolean; occurrenceAt?: string };
+
 function useSetReminderDone() {
   const queryClient = useQueryClient();
   const key = qk.reminders.all();
   return useMutation({
-    mutationFn: ({ id, done }: { id: string; done: boolean }) =>
-      patchReminder(id, { status: done ? "done" : "pending" }),
+    /** `occurrenceAt`: en uno que se repite, la fecha que se ve (la serie pudo avanzar). */
+    mutationFn: ({ id, done, occurrenceAt }: SetDone) =>
+      patchReminder(id, { status: done ? "done" : "pending", occurrence_at: occurrenceAt }),
     onMutate: async ({ id, done }) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<ReminderOut[]>(key);
@@ -124,13 +127,19 @@ export function useToggleReminder() {
     const row = reminderKey(r);
     closing.current.set(
       row,
-      mutateAsync({ id: r.id, done: true }).catch(() => {
+      mutateAsync({
+        id: r.id,
+        done: true,
+        ...(r.repeats ? { occurrenceAt: r.at.toISOString() } : {}),
+      }).catch(() => {
         closing.current.delete(row);
+        notice.close();
+        toast("No pude marcarlo como hecho. Probá de nuevo.", { variant: "error" });
         return null;
       }),
     );
     const today = dayDiff(r.at, new Date()) === 0;
-    toast(r.repeats && today ? "Hecho por hoy." : "Listo, recordatorio hecho.", {
+    const notice = toast(r.repeats && today ? "Hecho por hoy." : "Listo, recordatorio hecho.", {
       action: { label: "Deshacer", run: () => void reopen(r) },
     });
   };

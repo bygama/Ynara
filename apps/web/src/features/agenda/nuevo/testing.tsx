@@ -85,6 +85,24 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
         db.events.push(e);
         return e;
       }
+      const postponed = path(p).match(/^\/v1\/reminders\/(.+)\/postpone$/)?.[1];
+      const reminder = db.reminders.find((r) => r.id === postponed);
+      if (reminder) {
+        const { remind_at } = body as { remind_at: string };
+        const status = Date.parse(remind_at) > Date.now() ? "pending" : "sent";
+        const moved: ReminderOut = { ...reminder, remind_at, status };
+        if (!reminder.recurrence) return Object.assign(reminder, moved);
+        Object.assign(moved, {
+          id: db.closeSeries ?? id,
+          recurrence: null,
+          series_id: reminder.id,
+        });
+        db.reminders = [...db.reminders, moved];
+        const next = new Date(reminder.remind_at);
+        next.setDate(next.getDate() + 1);
+        reminder.remind_at = next.toISOString();
+        return moved;
+      }
       throw new ApiError(404, null);
     },
     patch: async (p: string, body: unknown) => {
@@ -98,6 +116,10 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
       const item = list.find((x) => x.id === id);
       if (!item) throw new ApiError(404, null);
       const series = db.reminders.find((r) => r.id === id && r.recurrence);
+      const day = (body as { occurrence_at?: string }).occurrence_at;
+      if (series && day && Date.parse(day) !== Date.parse(series.remind_at)) {
+        throw new ApiError(404, null);
+      }
       if (series && db.closeSeries && (body as Partial<ReminderOut>).status === "done") {
         const day: ReminderOut = {
           ...series,
@@ -119,6 +141,9 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
       calls.push({ method: "DELETE", path: p });
       const id = decodeURIComponent(path(p).split("/").pop() ?? "");
       if (p.startsWith("/v1/events")) db.events = db.events.filter((e) => e.id !== id);
+      if (p.startsWith("/v1/reminders")) {
+        db.reminders = db.reminders.filter((r) => r.id !== id && r.series_id !== id);
+      }
       if (p.startsWith("/v1/tasks")) db.tasks = db.tasks.filter((t) => t.id !== id);
     },
   };

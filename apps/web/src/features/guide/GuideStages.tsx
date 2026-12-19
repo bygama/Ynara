@@ -93,7 +93,7 @@ function Knot({
     >
       <div className="y-agenda-knot-btn">
         <time>{time}</time>
-        <i />
+        {rem ? <span className="y-check" /> : <i />}
         <span className="y-agenda-what">
           <span className="y-agenda-knot-title">{title}</span>
           <span>{sub}</span>

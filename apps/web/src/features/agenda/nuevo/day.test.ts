@@ -1,4 +1,4 @@
-import type { AgendaEvent } from "@ynara/shared-schemas";
+import type { AgendaEvent, ReminderOut } from "@ynara/shared-schemas";
 import { describe, expect, it } from "vitest";
 import {
   type DayEvent,
@@ -10,6 +10,7 @@ import {
   modeCounts,
   nowLine,
   onDay,
+  postponeOptions,
   repeatsOn,
   spanLabel,
   toDayEvents,
@@ -103,6 +104,62 @@ describe("el día del hilo", () => {
       const until = [{ ...daily, recurrence: "RRULE:FREQ=DAILY;UNTIL=20261220" }];
       expect(on(20, until)).toHaveLength(1);
       expect(on(21, until)).toEqual([]);
+    });
+  });
+
+  describe("a cuándo se pospone", () => {
+    const row = {
+      id: "r",
+      text: "Pastilla",
+      status: "sent" as const,
+      recurrence: null,
+      series_id: null,
+    };
+    const options = (items: ReminderOut[]) => {
+      const [r] = toDayReminders(items, now);
+      if (!r) throw new Error("sin fila");
+      return postponeOptions(r, items, now).map((o) => [o.label, o.at.getTime()]);
+    };
+    const t = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);
+
+    it("si ya sonó, desde ahora; mañana, a la misma hora", () => {
+      expect(options([{ ...row, remind_at: t(13, 9, 30).toISOString() }])).toEqual([
+        ["En 10 minutos", t(13, 10, 10).getTime()],
+        ["En 1 hora", t(13, 11).getTime()],
+        ["Mañana", t(14, 9, 30).getTime()],
+      ]);
+      // De ayer: mañana sigue siendo mañana, no hoy.
+      expect(options([{ ...row, remind_at: t(12, 9).toISOString() }])[2]).toEqual([
+        "Mañana",
+        t(14, 9).getTime(),
+      ]);
+    });
+
+    it("si falta, desde su hora: nunca lo adelanta", () => {
+      expect(
+        options([{ ...row, status: "pending", remind_at: t(16, 23, 30).toISOString() }]),
+      ).toEqual([
+        ["10 minutos más tarde", t(16, 23, 40).getTime()],
+        ["1 hora más tarde", t(17, 0, 30).getTime()],
+        ["El jueves", t(17, 23, 30).getTime()],
+      ]);
+    });
+
+    it("no ofrece el día en que ya le toca repetirse", () => {
+      const weekly = { ...row, status: "pending" as const, recurrence: "RRULE:FREQ=WEEKLY" };
+      const daily = { ...weekly, recurrence: "RRULE:FREQ=DAILY" };
+      const at = t(13, 18).toISOString();
+      expect(options([{ ...daily, remind_at: at }])).toHaveLength(2);
+      expect(options([{ ...weekly, remind_at: at }])).toHaveLength(3);
+      // Ya sonó hoy: la fila del día, y la serie en mañana.
+      const today = { ...row, id: "d", series_id: "r", remind_at: t(13, 9).toISOString() };
+      expect(options([today, { ...daily, remind_at: t(14, 9).toISOString() }])).toHaveLength(2);
+    });
+
+    it("nada si ya está hecho o es de otro día de la serie", () => {
+      expect(options([{ ...row, status: "done", remind_at: t(13, 9).toISOString() }])).toEqual([]);
+      const ahead = { ...row, status: "pending" as const, recurrence: "RRULE:FREQ=DAILY" };
+      expect(options([{ ...ahead, remind_at: t(14, 9).toISOString() }])).toEqual([]);
     });
   });
 

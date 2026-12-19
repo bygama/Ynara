@@ -3,6 +3,7 @@ import {
   type Recap,
   type ReminderOut,
   ReminderPatchSchema,
+  ReminderPostponeSchema,
   type Suggestion,
   type SuggestionsResponse,
   type Task,
@@ -292,7 +293,7 @@ export const todayHandlers = [
     if (!reminder) {
       return errorResponse({ error: "not_found", detail: "recordatorio no encontrado" }, 404);
     }
-    const changes = { ...parsed.data };
+    const { occurrence_at: _day, ...changes } = parsed.data;
     // Como el backend (`services/reminders.py`): deshacer un `done` cuya hora ya pasó
     // (la nueva, si viene en el mismo cambio) lo deja en `sent`, no en `pending`,
     // para que el scheduler no lo despache de nuevo.
@@ -309,6 +310,45 @@ export const todayHandlers = [
       if (value !== undefined) Object.assign(reminder, { [key]: value });
     }
     return HttpResponse.json(reminder);
+  }),
+
+  // POST /v1/reminders/:id/postpone — a otra hora. De uno que se repite (en los mocks, todos
+  // los días) sale una fila para ese día y la serie pasa al siguiente.
+  http.post(apiUrl("/v1/reminders/:id/postpone"), async ({ params, request }) => {
+    const parsed = ReminderPostponeSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return validation(parsed.error.issues);
+    const reminders = getReminders();
+    let day = reminders.find((r) => r.id === params.id);
+    const sameDate = Date.parse(day?.remind_at ?? "") === Date.parse(parsed.data.occurrence_at);
+    if (
+      !day ||
+      day.status === "done" ||
+      day.status === "cancelled" ||
+      (day.recurrence && !sameDate)
+    ) {
+      return errorResponse({ error: "not_found", detail: "recordatorio no encontrado" }, 404);
+    }
+    if (day.recurrence) {
+      const next = new Date(day.remind_at);
+      next.setDate(next.getDate() + 1);
+      const series = day;
+      day = { ...series, id: crypto.randomUUID(), recurrence: null, series_id: series.id };
+      series.remind_at = next.toISOString();
+      reminders.push(day);
+    }
+    day.remind_at = parsed.data.remind_at;
+    day.status = Date.parse(day.remind_at) > Date.now() ? "pending" : "sent";
+    return HttpResponse.json(day);
+  }),
+
+  // DELETE /v1/reminders/:id — con el id de una serie, también sus días.
+  http.delete(apiUrl("/v1/reminders/:id"), ({ params }) => {
+    const reminders = getReminders();
+    if (!reminders.some((r) => r.id === params.id)) {
+      return errorResponse({ error: "not_found", detail: "recordatorio no encontrado" }, 404);
+    }
+    remindersStore = reminders.filter((r) => r.id !== params.id && r.series_id !== params.id);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   // GET /v1/suggestions — "Ynara sugiere".
