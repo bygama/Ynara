@@ -21,28 +21,26 @@
   height: 100lvh;
   overflow: hidden;
 }
-/* El «territorio» de la guía de marca (docs/brand/Ynara-Universo-de-Marca.html), en dos capas: las
-   cintas y, por encima, las líneas. */
+/* El «territorio» de la guía de marca (docs/brand/Ynara-Universo-de-Marca.html), solo con sus
+   cintas: las líneas que lleva en la guía se confundían con el hilo, que acá es el único trazo. */
 .depths-pane i {
   position: absolute;
   inset: 0 -8%;
-  background: url("/brand/waves-night.svg") center / cover no-repeat;
+  background:
+    var(--grain),
+    url("/brand/waves-night.svg") center / cover no-repeat;
 }
-.depths-pane i + i {
-  background-image: url("/brand/waves-night-lines.svg");
-}
-/* Se mecen apenas, cada capa a su tiempo. */
-@media (prefers-reduced-motion: no-preference) {
-  .depths-pane i {
-    will-change: transform;
-    animation: depths-sway 32s ease-in-out infinite alternate;
-  }
-  .depths-pane i + i {
-    animation-duration: 21s;
-    animation-direction: alternate-reverse;
+/* Se corren apenas mientras bajás, y quedan quietas cuando frenás. */
+@supports (animation-timeline: scroll()) {
+  @media (min-width: 900px) and (min-aspect-ratio: 1001/1000) and (prefers-reduced-motion: no-preference) {
+    .depths-pane i {
+      will-change: transform;
+      animation: depths-drift linear both;
+      animation-timeline: scroll(root);
+    }
   }
 }
-@keyframes depths-sway {
+@keyframes depths-drift {
   from {
     transform: translateX(-5.5%);
   }
@@ -57,8 +55,5 @@
   }
   .depths-pane i {
     background: url("/brand/waves-night-phone.webp") center / 100% 100% no-repeat;
-  }
-  .depths-pane i + i {
-    display: none;
   }
 }
