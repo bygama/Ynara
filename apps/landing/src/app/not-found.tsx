@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { BrokenThread } from "./BrokenThread";
 import "./not-found.css";
 
 export const metadata: Metadata = { title: "Esta página no existe" };
@@ -8,9 +8,11 @@ export const metadata: Metadata = { title: "Esta página no existe" };
 export default function NotFound() {
   return (
     <section className="not-found" data-wipe-tone="stone">
-      <h1>Acá no hay nada.</h1>
-      <p>El enlace está mal escrito o la página ya no existe.</p>
-      <Link href="/">Volver al inicio</Link>
+      <div className="not-found-say">
+        <h1>Acá no hay nada.</h1>
+        <p>El enlace está mal escrito o la página ya no existe.</p>
+      </div>
+      <BrokenThread label="Volver al inicio" />
     </section>
   );
 }
