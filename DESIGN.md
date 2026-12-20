@@ -645,9 +645,9 @@ panel, no el documento.**
   debajo de él.
 - **Columna derecha** (`--side-w` 300 px, desde 1320 px): una píldora de
   búsqueda (52 px, abre la paleta, ⌘K), la **pila** pegada debajo y el
-  **abanico** ocupando el alto que sobra, con el mismo canal entre los tres (si la
-  pantalla no tiene nada que poner ahí, como Hoy sin nada para después, el
-  abanico no está y la columna termina en la pila).
+  **abanico** ocupando el alto que sobra, con el mismo canal entre los tres. La
+  columna nunca queda en blanco: en Hoy, sin nada para después, el abanico muestra
+  los recordatorios que vienen y, sin ninguno, ideas para hacer con Ynara.
   **Por debajo de 1320 px la pila y el abanico no existen**: nada importante
   vive solo ahí.
 

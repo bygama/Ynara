@@ -36,7 +36,8 @@ const EventsRangeSchema = z
 
 /**
  * Tope de eventos por pedido con rango: el máximo que acepta el backend (`limit`
- * de 1 a 200; sin `limit` corta en 100). Una semana no llega a 200. Sin rango, la
+ * de 1 a 200; sin `limit` corta en 100). Las seis semanas de Hoy no llegan a 200 (una
+ * serie es una fila) y el backend ordena por inicio: si corta, corta lo más lejano. Sin rango, la
  * lista de siempre (corta en 100; paginar con `offset` queda para cuando haga falta).
  */
 export const EVENTS_RANGE_LIMIT = 200;
@@ -58,7 +59,7 @@ export function eventsPath(range?: EventsRange): string {
 /**
  * Trae los eventos (todos, o los que se cruzan con el rango y las series que lo
  * alcanzan). Valida el rango antes de salir. Devuelve los `items` y descarta
- * `total`: con rango, el tope de `EVENTS_RANGE_LIMIT` alcanza para una semana.
+ * `total`: con rango, el tope de `EVENTS_RANGE_LIMIT` alcanza para las seis semanas de Hoy.
  */
 export async function fetchEvents(range?: EventsRange): Promise<AgendaEvent[]> {
   if (range) EventsRangeSchema.parse(range);
