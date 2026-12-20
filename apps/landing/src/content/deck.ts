@@ -298,13 +298,13 @@ export const d03 = {
 export const dDia1 = {
   eyebrow: "Un día",
   caption: "La mañana arranca y ya hay diez cosas en la cabeza.",
-  img: "/promo/un-dia-manana.png",
+  img: "/promo/un-dia-manana.webp",
   alt: "De día, frente a una pared cubierta de notas con pendientes, abrumada.",
 } as const;
 export const dDia2 = {
   eyebrow: "Un día",
   caption: "Llega la noche y seguís corriendo atrás de todo.",
-  img: "/promo/un-dia-noche.png",
+  img: "/promo/un-dia-noche.webp",
   alt: "De noche, llegando a casa con las compras y el teléfono en la mano, todavía corriendo.",
 } as const;
 
@@ -326,12 +326,12 @@ export const d05 = {
   // vacío, cada panel muestra un placeholder rotulado y la lámina queda armada.
   chaos: {
     tag: "Tu día",
-    img: "/promo/caos-escritorio.png",
+    img: "/promo/caos-escritorio.webp",
     alt: "Un escritorio desbordado de notas y papeles — el día, enredado.",
   },
   calm: {
     tag: "Con Ynara",
-    img: "/promo/calma-escritorio.png",
+    img: "/promo/calma-escritorio.webp",
     alt: "El mismo escritorio en orden y la persona en calma — el día, resuelto.",
   },
 } as const;
@@ -370,9 +370,9 @@ export const d07 = {
   support:
     "Lo primero que ve alguien interesado no es la app: es la landing. La primera impresión de la marca, antes de descargar nada.",
   shots: [
-    { img: "/promo/tp3-12.png", alt: "Landing de Ynara — inicio" },
-    { img: "/promo/tp3-22.png", alt: "Landing de Ynara — precio" },
-    { img: "/promo/tp3-23.png", alt: "Landing de Ynara — cierre y CTA" },
+    { img: "/promo/tp3-12.webp", alt: "Landing de Ynara — inicio" },
+    { img: "/promo/tp3-22.webp", alt: "Landing de Ynara — precio" },
+    { img: "/promo/tp3-23.webp", alt: "Landing de Ynara — cierre y CTA" },
   ],
 } as const;
 
@@ -419,20 +419,20 @@ export const d11 = {
 export const dLanzPiezas = {
   eyebrow: "Nerdearla 2026",
   pieces: [
-    { img: "/promo/tp3-08.jpg", label: "Señalética", alt: "Señalética de Ynara en Nerdearla" },
+    { img: "/promo/tp3-08.webp", label: "Señalética", alt: "Señalética de Ynara en Nerdearla" },
     {
-      img: "/promo/tp3-07.jpg",
+      img: "/promo/tp3-07.webp",
       label: "Afiche en Konex",
       alt: "Afiche de Ynara en una columna del Konex",
     },
-    { img: "/promo/tp3-09.jpg", label: "Roll-up", alt: "Roll-up de Ynara en Nerdearla" },
+    { img: "/promo/tp3-09.webp", label: "Roll-up", alt: "Roll-up de Ynara en Nerdearla" },
   ],
 } as const;
 
 // El stand — una sola imagen grande.
 export const dLanzStand = {
   eyebrow: "El stand",
-  pieces: [{ img: "/promo/tp3-03.jpg", alt: "El stand de Ynara en Nerdearla 2026" }],
+  pieces: [{ img: "/promo/tp3-03.webp", alt: "El stand de Ynara en Nerdearla 2026" }],
   caption: "El stand de Ynara, donde la gente se acercó a probarla.",
 } as const;
 
@@ -440,7 +440,7 @@ export const dLanzStand = {
 // era un fondo fantasma a opacidad 0.13 y sólo se veía el título).
 export const dLanzEscenario = {
   eyebrow: "El escenario",
-  pieces: [{ img: "/promo/tp3-02.jpg", alt: "Ynara en el escenario principal de Nerdearla 2026" }],
+  pieces: [{ img: "/promo/tp3-02.webp", alt: "Ynara en el escenario principal de Nerdearla 2026" }],
   caption: "Escenario principal de Nerdearla · charla en formato TED.",
 } as const;
 
@@ -448,9 +448,9 @@ export const dLanzEscenario = {
 export const dLanzEquipo = {
   eyebrow: "El equipo, acreditado",
   pieces: [
-    { img: "/promo/tp3-04.png", label: "Facundo Álvarez", alt: "Credencial de Facundo Álvarez" },
-    { img: "/promo/tp3-05.png", label: "Mateo García", alt: "Credencial de Mateo García" },
-    { img: "/promo/tp3-06.png", label: "Mateo Sonzogni", alt: "Credencial de Mateo Sonzogni" },
+    { img: "/promo/tp3-04.webp", label: "Facundo Álvarez", alt: "Credencial de Facundo Álvarez" },
+    { img: "/promo/tp3-05.webp", label: "Mateo García", alt: "Credencial de Mateo García" },
+    { img: "/promo/tp3-06.webp", label: "Mateo Sonzogni", alt: "Credencial de Mateo Sonzogni" },
   ],
 } as const;
 
@@ -458,8 +458,8 @@ export const dLanzEquipo = {
 export const dLanzFolleteria = {
   eyebrow: "Folletería",
   pieces: [
-    { img: "/promo/tp3-10.jpg", label: "Folleto", alt: "Folleto tríptico de Ynara" },
-    { img: "/promo/tp3-11.jpg", label: "Flyers", alt: "Flyers de Ynara" },
+    { img: "/promo/tp3-10.webp", label: "Folleto", alt: "Folleto tríptico de Ynara" },
+    { img: "/promo/tp3-11.webp", label: "Flyers", alt: "Flyers de Ynara" },
   ],
 } as const;
 
@@ -480,28 +480,28 @@ export const dRedes = {
 } as const;
 
 export const dRedesAnsiedad = {
-  img: "/promo/ig-post-ansiedad-pestana.png",
+  img: "/promo/ig-post-ansiedad-pestana.webp",
   alt: "Publicación de Instagram de Ynara — «Ansiedad de pestaña»",
   fit: "contain",
   aspect: "4/5",
 } as const;
 
 export const dRedesAtencion = {
-  img: "/promo/ig-post-atencion-fragmentada.png",
+  img: "/promo/ig-post-atencion-fragmentada.webp",
   alt: "Publicación de Instagram de Ynara — «Atención fragmentada»",
   fit: "contain",
   aspect: "4/5",
 } as const;
 
 export const dRedesTareas = {
-  img: "/promo/ig-post-tareas.png",
+  img: "/promo/ig-post-tareas.webp",
   alt: "Publicación de Instagram de Ynara — lista de tareas surreal",
   fit: "contain",
   aspect: "4/5",
 } as const;
 
 export const dRedesTweet = {
-  img: "/promo/ig-post-tweet.png",
+  img: "/promo/ig-post-tweet.webp",
   alt: "Publicación de Instagram de Ynara en formato tweet — «Desesperación» #mePaso",
   fit: "contain",
   aspect: "4/5",
@@ -511,7 +511,7 @@ export const dRedesTweet = {
 export const dRedesHistoria = {
   eyebrow: "Promoción · Redes",
   caption: "Historia de Instagram — el swipe-up lleva directo a probar la demo.",
-  img: "/promo/ig-historia.png",
+  img: "/promo/ig-historia.webp",
   alt: "Historia de Instagram de Ynara — «Foco. Memoria. Presencia» con CTA a probar",
   fit: "contain",
   aspect: "9/16",
@@ -525,7 +525,7 @@ export const dViaPublica = {
 } as const;
 
 export const dViaCartelCalle = {
-  img: "/promo/via-publica-cartel-calle.jpg",
+  img: "/promo/via-publica-cartel-calle.webp",
   label: "Cartel de calle",
   alt: "Cartel grande de Ynara en un lote urbano — «Ynara habla en calma»",
   fit: "contain",
@@ -534,7 +534,7 @@ export const dViaCartelCalle = {
 } as const;
 
 export const dViaParadaColectivo = {
-  img: "/promo/via-publica-parada-colectivo.jpg",
+  img: "/promo/via-publica-parada-colectivo.webp",
   label: "Parada de colectivo",
   alt: "Pantalla de Ynara en una parada de colectivo — «Orden que te acompaña»",
   fit: "contain",
@@ -542,7 +542,7 @@ export const dViaParadaColectivo = {
 } as const;
 
 export const dViaAfichePerdida = {
-  img: "/promo/via-publica-afiche-perdida.jpg",
+  img: "/promo/via-publica-afiche-perdida.webp",
   label: "Afiche «Perdida»",
   alt: "Afiche guerrilla de Ynara estilo aviso de mascota perdida — «Perdida: mi paciencia después de las 16hs»",
   fit: "contain",
@@ -555,25 +555,25 @@ export const d16 = {
   eyebrow: "Promoción · Objetos",
   caption: "La marca que se toca.",
   a: [
-    { img: "/promo/tp2-01.jpg", label: "Funda negra", alt: "Funda de teléfono negra de Ynara" },
-    { img: "/promo/tp2-02.jpg", label: "Funda marfil", alt: "Funda de teléfono marfil de Ynara" },
+    { img: "/promo/tp2-01.webp", label: "Funda negra", alt: "Funda de teléfono negra de Ynara" },
+    { img: "/promo/tp2-02.webp", label: "Funda marfil", alt: "Funda de teléfono marfil de Ynara" },
     {
-      img: "/promo/tp2-03.jpg",
+      img: "/promo/tp2-03.webp",
       label: "Soporte-cargador",
       alt: "Soporte-cargador MagSafe de Ynara",
     },
   ],
   b: [
     {
-      img: "/promo/tp2-04.jpg",
+      img: "/promo/tp2-04.webp",
       label: "Lapicera que graba reuniones",
       alt: "Lapicera que graba reuniones, de Ynara",
     },
-    { img: "/promo/tp2-05.jpg", label: "Remera", alt: "Remera azul de Ynara" },
+    { img: "/promo/tp2-05.webp", label: "Remera", alt: "Remera azul de Ynara" },
   ],
   c: [
-    { img: "/promo/tp2-06.jpg", label: "Buzo", alt: "Buzo azul de Ynara" },
-    { img: "/promo/tp2-07.jpg", label: "Tote", alt: "Tote crudo de Ynara" },
+    { img: "/promo/tp2-06.webp", label: "Buzo", alt: "Buzo azul de Ynara" },
+    { img: "/promo/tp2-07.webp", label: "Tote", alt: "Tote crudo de Ynara" },
   ],
 } as const;
 
