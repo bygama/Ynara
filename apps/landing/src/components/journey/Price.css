@@ -1,57 +1,16 @@
-/* ── La etiqueta: las puntas cortadas y el agujero por donde pasa el hilo. La que se puede usar
-   hoy va llena; la otra, que todavía no está, en contorno ── */
-.price-tag {
-  --cut: calc(var(--u) * 64);
-  --shape: polygon(
-    var(--cut) 0,
-    calc(100% - var(--cut)) 0,
-    100% var(--cut),
-    100% 100%,
-    0 100%,
-    0 var(--cut)
-  );
-  position: relative;
-  isolation: isolate;
+/* ── Las dos etiquetas (el cartón y cómo cuelga están en `Tag.css`). La que se puede usar hoy va en
+   papel claro y grande; la otra, que todavía no está, más chica y en el cartón de la mesa. Ninguna
+   queda del todo derecha: pesan distinto ── */
+.price-tag .tag {
   padding: calc(var(--u) * 92) calc(var(--u) * 46) calc(var(--u) * 46);
-  color: var(--c-ink);
-}
-.price-tag::before,
-.price-tag::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  clip-path: var(--shape);
-  background: var(--c-ivory);
-}
-.price-tag::after {
-  content: none;
-}
-/* El agujero va pintado, del color del fondo: calado de verdad, la placa de video tarda 45 ms en
-   preparar cada etiqueta y se siente el tirón. */
-.price-hole {
-  --size: calc(var(--u) * 26);
-  position: absolute;
-  top: calc(var(--u) * 39 - var(--size) / 2);
-  left: calc(50% - var(--size) / 2);
-  width: var(--size);
-  height: var(--size);
-  border-radius: 50%;
-  background: var(--c-navy-deep);
-}
-[data-plan="more"] .price-hole {
-  box-shadow: 0 0 0 2px #7c8ab5;
 }
 [data-plan="more"] .price-tag {
-  color: var(--c-ivory);
+  --card: var(--c-stone);
+  --edge: #a99f8c;
+  --cut: calc(var(--u) * 46);
 }
-[data-plan="more"] .price-tag::before {
-  background: #7c8ab5;
-}
-[data-plan="more"] .price-tag::after {
-  content: "";
-  inset: 2px;
-  background: var(--c-navy);
+[data-plan="more"] .price-tag .tag {
+  padding: calc(var(--u) * 82) calc(var(--u) * 36) calc(var(--u) * 36);
 }
 .price-tag h3 {
   margin: 0;
@@ -67,7 +26,7 @@
   align-items: baseline;
   gap: 0 calc(var(--u) * 18);
   margin: calc(var(--u) * 18) 0 0;
-  font-size: max(calc(var(--u) * 24), 1rem);
+  font-size: max(calc(var(--u) * 24), 1.0625rem);
 }
 .price-amount b {
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
@@ -78,9 +37,8 @@
   color: var(--c-blue);
 }
 [data-plan="more"] .price-amount b {
-  font-size: calc(var(--u) * 88);
-  line-height: calc(138 / 88);
-  color: inherit;
+  font-size: calc(var(--u) * 84);
+  line-height: 1.1;
 }
 .price-tag ul {
   display: grid;
@@ -89,28 +47,24 @@
   padding: calc(var(--u) * 26) 0 0;
   border-top: max(calc(var(--u) * 2), 1px) solid rgb(27 34 51 / 0.16);
   list-style: none;
-  font-size: max(calc(var(--u) * 24), 1rem);
+  font-size: max(calc(var(--u) * 24), 1.0625rem);
   line-height: 1.4;
   text-wrap: pretty;
 }
-[data-plan="more"] .price-tag ul {
-  border-color: rgb(169 185 230 / 0.26);
-}
 
-/* ── Cómo cuelga: del nudo en la soga sale una vuelta de hilo, que pasa por el agujero ── */
+/* ── Cómo cuelga de la soga: el nudo, y con el peso la soga baja ── */
 .price-plan {
   position: relative;
 }
 [data-plan="free"] {
   --fall: 17deg;
-  --breeze: 9s;
+  --rest: -1.4deg;
 }
 [data-plan="more"] {
-  --fall: 20deg;
-  --breeze: 11s;
+  --fall: 22deg;
+  --rest: 2.2deg;
 }
 .price-hook {
-  --loop: calc(var(--u) * 58);
   --bead: calc(var(--u) * 16);
   position: relative;
   translate: 0 var(--lift, 0px);
@@ -127,26 +81,12 @@
   background: var(--c-violet-soft);
   rotate: 45deg;
 }
-.price-hang {
-  position: relative;
-  padding-top: var(--loop);
-  transform-origin: 50% 0;
+.price-tag {
+  transform: rotate(var(--rest));
 }
-.price-hang::before {
-  content: "";
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  left: calc(50% - var(--u) * 7);
-  width: calc(var(--u) * 14);
-  height: calc(var(--loop) + var(--u) * 40);
-  border: max(calc(var(--u) * 2), 1.5px) solid #a9b9e6;
-  border-top: 0;
-  border-radius: 0 0 calc(var(--u) * 7) calc(var(--u) * 7);
-}
-/* Con movimiento: cada una aparece cuando el hilo le pasa por encima, cae, se acomoda y recién
-   ahí se queda moviéndose apenas, como colgada de verdad. Las dos cosas a la vez, o con la
-   etiqueta apareciendo de a poco, dan un tirón de 45 ms la primera vez. */
+/* Con movimiento: cada una aparece cuando el hilo le pasa por encima, cae y se hamaca cada vez
+   menos hasta que queda quieta. Con la etiqueta apareciendo de a poco da un tirón de 45 ms la
+   primera vez: por eso entra de una. */
 .price[data-moves] .price-hook::before {
   scale: 0;
   transition: scale 0.3s var(--ease-expo);
@@ -154,25 +94,38 @@
 .price[data-moves] .price-hook[data-hung]::before {
   scale: 1;
 }
-.price[data-moves] .price-hang {
+.price[data-moves] .price-tag {
   visibility: hidden;
   transform: rotate(var(--fall)) scale(0.96);
 }
-.price[data-moves] .price-hook[data-hung] .price-hang {
-  visibility: visible;
-  transform: none;
-  transition: transform 1.2s cubic-bezier(0.22, 0.8, 0.28, 1);
-}
 .price[data-moves] .price-hook[data-hung] .price-tag {
-  transform-origin: 50% calc(var(--loop) * -1);
-  animation: price-breeze var(--breeze) ease-in-out 1.25s infinite;
+  visibility: visible;
+  transform: rotate(var(--rest));
+  animation: price-swing 3.4s both;
 }
-@keyframes price-breeze {
-  25% {
-    transform: rotate(0.8deg);
+@keyframes price-swing {
+  0% {
+    transform: rotate(var(--fall)) scale(0.96);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
   }
-  75% {
-    transform: rotate(-0.8deg);
+  18% {
+    transform: rotate(calc(var(--rest) - var(--fall) * 0.42));
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  37% {
+    transform: rotate(calc(var(--rest) + var(--fall) * 0.2));
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  57% {
+    transform: rotate(calc(var(--rest) - var(--fall) * 0.09));
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  78% {
+    transform: rotate(calc(var(--rest) + var(--fall) * 0.035));
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  100% {
+    transform: rotate(var(--rest));
   }
 }
 
@@ -210,14 +163,15 @@
     padding-bottom: calc(var(--u) * 110);
   }
   .price-plan {
-    width: calc(var(--u) * 500);
+    width: calc(var(--u) * 520);
     margin-top: max(calc(var(--u) * var(--hook)), 9.5rem);
   }
   [data-plan="free"] {
-    --hook: 236;
+    --hook: 268;
   }
   [data-plan="more"] {
-    --hook: 262;
+    --hook: 244;
+    width: max(calc(var(--u) * 390), 17.5rem);
   }
 }
 
@@ -240,10 +194,15 @@
     height: 8rem;
   }
   .price-hook {
-    --loop: 2.75rem;
     --bead: 0.875rem;
     max-width: 24rem;
     margin: 0 auto;
+  }
+  [data-plan="more"] .price-hook {
+    max-width: 19rem;
+  }
+  .price-tag {
+    --loop: 2.75rem;
   }
   .price-tag h3 {
     font-size: 1.5rem;
@@ -252,7 +211,7 @@
     font-size: 6.5rem;
   }
   [data-plan="more"] .price-amount b {
-    font-size: 4.25rem;
+    font-size: 4rem;
   }
   .price-amount,
   .price-tag ul {

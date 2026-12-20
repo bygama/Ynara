@@ -1,0 +1,97 @@
+/* ── Una etiqueta colgada del hilo ── */
+.tag-hang {
+  --ink: #a9b9e6; /* el hilo */
+  --behind: var(--c-navy-deep); /* lo que se ve por el agujero */
+  --card: var(--c-ivory);
+  --edge: #beb5a3;
+  --shade: rgb(8 11 20 / 0.62);
+  --cut: calc(var(--u) * 56);
+  --loop: calc(var(--u) * 58);
+  --bead: calc(var(--u) * 16);
+  /* las puntas cortadas de arriba; las cuatro esquinas, apenas gastadas */
+  --worn: calc(var(--u) * 7);
+  --shape: polygon(
+    calc(var(--cut) + var(--worn)) 0,
+    calc(100% - var(--cut) - var(--worn)) 0,
+    calc(100% - var(--cut) + var(--worn) * 0.6) calc(var(--worn) * 0.6),
+    calc(100% - var(--worn) * 0.6) calc(var(--cut) - var(--worn) * 0.6),
+    100% calc(var(--cut) + var(--worn)),
+    100% 100%,
+    0 100%,
+    0 calc(var(--cut) + var(--worn)),
+    calc(var(--worn) * 0.6) calc(var(--cut) - var(--worn) * 0.6),
+    calc(var(--cut) - var(--worn) * 0.6) calc(var(--worn) * 0.6)
+  );
+  position: relative;
+  padding-top: var(--loop);
+  transform-origin: 50% 0;
+}
+/* La vuelta de hilo que sale del nudo y pasa por el agujero. */
+.tag-hang::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: calc(50% - var(--u) * 7);
+  width: calc(var(--u) * 14);
+  height: calc(var(--loop) + var(--u) * 42);
+  border: max(calc(var(--u) * 2.5), 1.5px) solid var(--ink);
+  border-top: 0;
+  border-radius: 0 0 calc(var(--u) * 7) calc(var(--u) * 7);
+}
+.tag {
+  position: relative;
+  isolation: isolate;
+  color: var(--c-ink);
+}
+/* El cartón, con la luz de la mesa (arriba a la izquierda), y atrás el canto. */
+.tag::before,
+.tag::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 0 0 calc(var(--u) * 12) calc(var(--u) * 12);
+  clip-path: var(--shape);
+}
+.tag::before {
+  z-index: -2;
+  translate: calc(var(--u) * 3) calc(var(--u) * 4);
+  background: var(--edge);
+}
+.tag::after {
+  background:
+    linear-gradient(118deg, rgb(255 255 255 / 0.6), transparent 42%, rgb(90 74 52 / 0.13)),
+    var(--card);
+}
+/* La sombra va en una capa aparte y quieta: el cartón se mece y ella va con él, sin redibujarse. */
+.tag-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  translate: calc(var(--u) * 20) calc(var(--u) * 34);
+  filter: blur(calc(var(--u) * 20));
+}
+.tag-shade::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: var(--shape);
+  background: var(--shade);
+}
+/* El agujero va pintado, del color del fondo: calado de verdad, la placa de video tarda 45 ms en
+   preparar cada etiqueta y se siente el tirón. Alrededor, el refuerzo. */
+.tag-hole {
+  --size: calc(var(--u) * 25);
+  position: absolute;
+  top: calc(var(--u) * 41 - var(--size) / 2);
+  left: calc(50% - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--behind);
+  box-shadow:
+    inset calc(var(--u) * 2) calc(var(--u) * 3) calc(var(--u) * 4) rgb(8 11 20 / 0.4),
+    0 0 0 calc(var(--u) * 8) color-mix(in srgb, var(--edge) 62%, var(--card)),
+    0 calc(var(--u) * 1.5) 0 calc(var(--u) * 8.5) rgb(52 42 28 / 0.22);
+}
