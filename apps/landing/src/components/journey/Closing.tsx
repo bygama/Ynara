@@ -1,6 +1,7 @@
 import { YnaraLockup } from "@/components/ui/YnaraLockup";
 import { BODY_D } from "@/components/ui/YnaraMark";
 import { closing } from "@/content/ynara";
+import { Tag } from "./Tag";
 import "./stage.css";
 import "./Closing.css";
 
@@ -44,13 +45,29 @@ export function Closing() {
               </a>
             </div>
             <p className="closing-lead">{closing.lead}</p>
-          </div>
-          {/* El dibujo tiene adentro la dirección de la app (`site.app`): si cambia, hay que volver
-              a hacer public/app/qr.svg. */}
-          <div className="closing-qr" aria-hidden="true">
-            {/* biome-ignore lint/performance/noImgElement: es un dibujo chico y fijo */}
-            <img src="/app/qr.svg" alt="" width={29} height={29} loading="lazy" />
-            <p>{closing.qr}</p>
+            {/* El hilo sigue de largo desde el nombre hasta el borde, y de él cuelga el código.
+                El dibujo tiene adentro la dirección de la app (`site.app`): si cambia, hay que
+                volver a hacer public/app/qr.svg. */}
+            <div className="closing-hang" aria-hidden="true">
+              {["name", "edge"].map((to) => (
+                <svg
+                  key={to}
+                  data-to={to}
+                  viewBox="0 0 1 1"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <path d={to === "name" ? "M0 0L1 1" : "M0 1L1 0"} />
+                </svg>
+              ))}
+              <div className="closing-hook">
+                <Tag className="closing-qr">
+                  {/* biome-ignore lint/performance/noImgElement: es un dibujo chico y fijo */}
+                  <img src="/app/qr.svg" alt="" width={29} height={29} loading="lazy" />
+                  <p>{closing.qr}</p>
+                </Tag>
+              </div>
+            </div>
           </div>
           <footer className="closing-foot">
             <p>{closing.signoff}</p>

@@ -31,7 +31,7 @@
   stop-color: var(--c-violet-soft);
 }
 
-/* ── De día: el logo en grande, la frase con el botón y, a la derecha, el código ── */
+/* ── De día: el logo en grande, la frase con el botón y, a la derecha, el código colgado del hilo ── */
 .closing-stage {
   --type: calc(var(--u) * 132);
   position: relative;
@@ -48,10 +48,11 @@
 .closing-waves {
   position: absolute;
   inset: 0;
-  background: url("/brand/waves-light.svg") center / cover no-repeat;
+  background:
+    var(--grain),
+    url("/brand/waves-light.svg") center / cover no-repeat;
 }
 .closing-main,
-.closing-qr,
 .closing-foot {
   position: relative;
 }
@@ -106,30 +107,96 @@
   line-height: 1.4;
   text-wrap: balance;
 }
-.closing-qr {
+/* ── El hilo sigue desde el pie de la última letra hasta el borde de la pantalla, y con el peso del
+   código baja. `--out` es cuánto salió de 0 a 1; sin movimiento, todo ── */
+.closing-hang {
+  --rope: max(calc(var(--u) * 2.5), 2px);
+  --out: 1;
+  /* del borde derecho de la pantalla al medio de la etiqueta */
+  --far: calc(var(--gutter) + var(--u) * 176);
+  --from: calc(var(--u) * 1018);
+  --low: calc(var(--u) * 92);
   position: absolute;
-  right: calc(var(--gutter) + var(--u) * 44);
-  bottom: max(calc(var(--u) * 112), 5.25rem);
-  width: calc(var(--u) * 300);
-  padding: calc(var(--u) * 26) calc(var(--u) * 26) calc(var(--u) * 20);
-  border-radius: calc(var(--u) * 30);
-  background: #fff;
+  top: calc(var(--u) * 328);
+  right: calc(var(--gutter) * -1);
+  left: var(--from);
+  pointer-events: none;
+}
+.closing-hang > svg {
+  position: absolute;
+  top: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--c-blue);
+  stroke-width: var(--rope);
+}
+.closing-hang path {
+  vector-effect: non-scaling-stroke;
+}
+.closing-hang > [data-to="name"] {
+  left: 0;
+  width: calc(100% - var(--far));
+  height: var(--low);
+  clip-path: inset(-9px calc(100% - 100% * clamp(0, var(--out) * 3, 1)) -9px 0);
+}
+.closing-hang > [data-to="edge"] {
+  right: 0;
+  top: calc(var(--low) * -0.4);
+  width: var(--far);
+  height: calc(var(--low) * 1.4);
+  clip-path: inset(-9px calc(100% - 100% * clamp(0, var(--out) * 3 - 1, 1)) -9px 0);
+}
+.closing-hook {
+  position: absolute;
+  top: var(--low);
+  right: calc(var(--far) - var(--u) * 140);
+  width: calc(var(--u) * 280);
+}
+.closing-hook::before {
+  --bead: calc(var(--u) * 16);
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--bead) / -2);
+  left: calc(50% - var(--bead) / 2);
+  width: var(--bead);
+  height: var(--bead);
+  border-radius: 22%;
+  background: var(--c-violet);
+  rotate: 45deg;
+  scale: clamp(0, var(--out) * 6 - 2, 1);
+}
+/* Cae y se acomoda: gira cada vez menos hasta quedar derecha, que es como se escanea. */
+.closing-hang .closing-qr {
+  --ink: var(--c-blue);
+  --behind: var(--c-paper);
+  --card: #fff;
+  --edge: #d5cdbe;
+  --shade: rgb(52 42 28 / 0.3);
+  --swing: clamp(0, var(--out) * 1.6 - 0.6, 1);
+  opacity: clamp(0, var(--out) * 8 - 3, 1);
+  rotate: calc((1 - var(--swing)) * (1 - var(--swing)) * 16deg * cos(var(--swing) * 7.5rad));
+}
+.closing-qr .tag {
+  padding: calc(var(--u) * 84) calc(var(--u) * 28) calc(var(--u) * 22);
   text-align: center;
 }
 .closing-qr img {
+  display: block;
   width: 100%;
   height: auto;
 }
 .closing-qr p {
   margin: calc(var(--u) * 14) 0 0;
   font-size: max(calc(var(--u) * 23), 0.875rem);
+  font-weight: 600;
   line-height: 1.3;
 }
 .closing-foot {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem 2rem;
+  /* los dos a la izquierda: a la derecha cuelga la etiqueta */
+  gap: 0.5rem 2.5rem;
   font-size: max(calc(var(--u) * 21), 1rem);
   line-height: 1.45;
 }
@@ -166,7 +233,7 @@
     margin-top: 1.25rem;
     font-size: clamp(1.125rem, 2.6vw, 1.5rem);
   }
-  .closing-qr {
+  .closing-hang {
     display: none;
   }
   .closing-foot {
@@ -191,7 +258,7 @@
 .thread[data-alone] .closing-stage {
   opacity: 0;
 }
-.thread:is([data-live], [data-alone]) :is(.closing-say, .closing-lead, .closing-qr, .closing-foot) {
+.thread:is([data-live], [data-alone]) :is(.closing-say, .closing-lead, .closing-foot) {
   opacity: calc(var(--seen, 0) * 2.5 - 1.5);
 }
 .thread:is([data-live], [data-alone]) .closing-hang {
@@ -203,6 +270,8 @@ html[data-ending] :is(.asks-line, .asks-end .deep-knot) {
 }
 html[data-lighting] .site-nav:not(:focus-within) {
   opacity: 0;
+}
+html[data-lighting] .site-nav:not(:focus-within) :is(a, button) {
   pointer-events: none;
 }
 
@@ -223,9 +292,12 @@ html[data-lighting] .site-nav:not(:focus-within) {
   inset: -1px 0;
   pointer-events: auto;
 }
-/* todo está quieto: por debajo del menú no pasa nada */
-html[data-ending] .nav-scrim {
-  opacity: 0 !important;
+/* En compu está todo quieto: por debajo del menú no pasa nada. En celular las preguntas siguen
+   subiendo, y ahí el velo se queda. */
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  html[data-ending] .nav-scrim {
+    opacity: 0 !important;
+  }
 }
 
 /* ── En celular la luz es un cuadrado liso y chico que se agranda: lo mueve la placa de video,
