@@ -12,7 +12,6 @@ export function Depths({ children }: { children: ReactNode }) {
       <div className="depths-waves" aria-hidden="true">
         <div className="depths-pane">
           <i />
-          <i />
         </div>
       </div>
       {children}
