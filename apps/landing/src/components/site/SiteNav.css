@@ -1,0 +1,138 @@
+.site-nav {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  color: var(--c-text-bright);
+  pointer-events: none;
+  transition:
+    color 0.3s,
+    opacity 0.3s;
+}
+.site-nav[data-light] {
+  color: var(--c-ink);
+}
+/* Siempre en su propia capa: si se arma recién al aparecer, se redibuja toda la barra y el primer
+   scroll pega un tirón. */
+.nav-scrim {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 7rem;
+  transition: opacity 0.3s;
+  will-change: opacity;
+}
+.nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: clamp(1rem, 3.4vh, 1.875rem) var(--gutter);
+}
+.nav-bar a,
+.nav-bar button {
+  pointer-events: auto;
+}
+.nav-logo {
+  display: inline-flex;
+  margin: -0.5rem 0;
+  padding: 0.5rem 0;
+  transition: opacity 0.3s;
+}
+/* Al final está el logo en grande: el chico le deja el lugar. */
+.nav-logo[data-away]:not(:focus-visible) {
+  opacity: 0;
+}
+.nav-end {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.25rem, 1.4vw, 1.5rem);
+}
+.nav-app {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 2.875rem;
+  padding: 0 1.375rem;
+  border-radius: 999px;
+  background: var(--c-ivory);
+  color: var(--c-navy-deep);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.25s var(--ease-soft),
+    color 0.25s var(--ease-soft),
+    scale 0.15s var(--ease-soft);
+}
+:is(.site-nav[data-light], .nav-index) .nav-app {
+  background: var(--c-navy-deep);
+  color: var(--c-ivory);
+}
+.nav-app:hover,
+:is(.site-nav[data-light], .nav-index) .nav-app:hover {
+  background: var(--c-blue);
+  color: #fff;
+}
+.nav-app:active,
+.nav-menu:active {
+  scale: 0.96;
+}
+:is(.site-nav[data-light], .nav-index) :focus-visible {
+  outline-color: var(--c-blue);
+}
+/* El rombo es el del hilo: gira cuando lo vas a tocar. */
+.nav-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 2.875rem;
+  padding: 0 0.75rem;
+  color: inherit;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: scale 0.15s var(--ease-soft);
+}
+.nav-menu i {
+  flex: none;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  border-radius: 22%;
+  background: var(--c-violet-soft);
+  rotate: 45deg;
+  transition:
+    background 0.3s,
+    rotate 0.5s var(--ease-expo);
+}
+:is(.site-nav[data-light], .nav-index) .nav-menu i {
+  background: var(--c-blue);
+}
+@media (hover: hover) {
+  .nav-menu:hover i {
+    rotate: 225deg;
+  }
+}
+@media (max-width: 479px) {
+  .nav-app {
+    padding: 0 1.125rem;
+  }
+  .nav-menu {
+    gap: 0.5rem;
+    margin-right: -0.75rem;
+  }
+  /* al lado del pulgar, y el botón primero */
+  .nav-end > .nav-menu {
+    order: 1;
+  }
+}
+@media (max-width: 359px) {
+  .nav-bar {
+    gap: 0.5rem;
+  }
+  .nav-app {
+    padding: 0 0.75rem;
+  }
+  .nav-menu {
+    padding: 0 0.5rem;
+    margin-right: -0.5rem;
+  }
+}
