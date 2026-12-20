@@ -81,6 +81,9 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
+/** Anota si la persona ya se movió antes de que cargue el resto: `SmoothScroll` no la corre de lugar. */
+const noteTouch = `for(const n of ["wheel","pointerdown","touchstart","keydown"])addEventListener(n,()=>{window.__moved=true},{passive:true,once:true})`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="es-AR" className={`${fontDisplay.variable} ${fontBody.variable}`}>
@@ -89,6 +92,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           type="application/ld+json"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD estático y controlado
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+        <script
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: texto fijo
+          dangerouslySetInnerHTML={{ __html: noteTouch }}
         />
         <a
           href="#top"
