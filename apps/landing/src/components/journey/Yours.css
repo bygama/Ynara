@@ -73,14 +73,20 @@
 .yours-tag[data-side="kept"] {
   left: calc(var(--thread) + var(--gate));
 }
-/* Con movimiento la franja no frena. Hasta que el hilo llega al rombo, lo que le contás se
+/* La franja se mueve con el scroll y no sola. Donde el navegador no sabe hacer eso, queda
+   quieta con una frase a medio cruzar. Hasta que el hilo llega al rombo, lo que le contás se
    pierde ahí; desde que lo toca, sale cifrado del otro lado. */
 .yours[data-moves] .yours-track {
-  will-change: transform;
-  animation: yours-pass var(--loop, 26s) linear infinite;
+  transform: translateX(calc(-50% + var(--trip) * 0.5 - var(--start)));
 }
-.yours[data-moves] .yours-band:not([data-seen]) .yours-track {
-  animation-play-state: paused;
+@supports (animation-timeline: view()) {
+  .yours[data-moves] .yours-band {
+    view-timeline: --band block;
+  }
+  .yours[data-moves] .yours-track {
+    animation: yours-pass linear both;
+    animation-timeline: --band;
+  }
 }
 .yours[data-moves] .yours-tag[data-side="kept"] {
   opacity: 0;
@@ -91,10 +97,10 @@
 }
 @keyframes yours-pass {
   from {
-    transform: translateX(-50%);
+    transform: translateX(calc(-50% - var(--start)));
   }
   to {
-    transform: none;
+    transform: translateX(calc(-50% - var(--start) + var(--trip)));
   }
 }
 /* Sin movimiento: una sola frase, quieta, con su cifrado del otro lado del hilo. */
@@ -139,7 +145,7 @@
   text-decoration-thickness: 2px;
 }
 
-/* ── En compu: la franja de lado a lado, y las frases abajo, tres de cada lado del hilo ── */
+/* ── En compu: la franja de lado a lado, y abajo los demás cruces, uno por promesa ── */
 @media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
   .yours {
     /* lo mismo que el título y la bajada */
@@ -151,6 +157,8 @@
   .yours-band {
     --knot: calc(var(--u) * 80);
     --space: calc(var(--u) * 230);
+    --trip: 92vw;
+    --start: 22vw;
     height: calc(var(--u) * 160);
     margin-top: calc(var(--u) * 74);
   }
@@ -185,15 +193,15 @@
   }
   .yours-tag {
     top: calc(var(--u) * 156);
-    font-size: max(calc(var(--u) * 20), 0.9375rem);
+    font-size: max(calc(var(--u) * 22), 1rem);
   }
-  /* lo cifrado aparece al mismo paso que la franja, como si saliera del hilo */
+  /* lo cifrado aparece como si saliera del hilo */
   .yours[data-moves] .yours-pass[data-side="kept"] {
     clip-path: inset(0 calc(100% - var(--thread) - var(--gate)) 0 0);
   }
   .yours[data-moves] [data-lit] > .yours-pass[data-side="kept"] {
     clip-path: inset(0);
-    transition: clip-path var(--wipe, 5s) linear;
+    transition: clip-path 1.1s cubic-bezier(0.3, 0.6, 0.3, 1);
   }
   .yours:not([data-moves]) .yours-pass[data-side="told"] .yours-track {
     inset: 0 calc(100% - var(--thread) + var(--gate)) 0 auto;
@@ -205,10 +213,8 @@
   .yours-list {
     position: relative;
     display: grid;
-    grid-template-columns:
-      var(--gutter) repeat(3, calc((var(--thread) - var(--gutter) - var(--gate)) / 3))
-      calc(var(--gate) * 2) repeat(3, minmax(0, 1fr)) var(--gutter);
-    margin-top: calc(var(--u) * 100);
+    gap: calc(var(--u) * 104);
+    margin-top: calc(var(--u) * 76);
   }
   /* sin la punta, el hilo pasa derecho por la franja y entre las frases */
   .yours-band::before,
@@ -223,27 +229,26 @@
   .thread[data-live] .yours-list::before {
     display: none;
   }
-  .yours-list li {
-    padding-right: calc(var(--u) * 40);
-  }
-  .yours-list li:nth-child(1) {
-    grid-column: 2;
-  }
-  .yours-list li:nth-child(4) {
-    grid-column: 6;
+  .yours-list li > :is(h3, p) {
+    max-width: 31em;
+    margin-left: calc(var(--thread) + var(--gate));
+    padding-right: var(--gutter);
   }
   .yours-list h3 {
-    font-size: max(calc(var(--u) * 25), 1.0625rem);
+    font-size: max(calc(var(--u) * 30), 1.125rem);
     line-height: 1.22;
+  }
+  .yours-list .cross + h3 {
+    margin-top: calc(var(--u) * 26);
   }
   .yours-list p {
     margin-top: calc(var(--u) * 8);
-    font-size: max(calc(var(--u) * 18), 0.9375rem);
+    font-size: max(calc(var(--u) * 24), 1.0625rem);
   }
   .yours-policy {
     padding: calc(var(--u) * 54) var(--gutter) calc(var(--u) * 60)
       calc(var(--thread) + var(--gate));
-    font-size: max(calc(var(--u) * 18), 0.9375rem);
+    font-size: max(calc(var(--u) * 24), 1.0625rem);
   }
 }
 
@@ -263,6 +268,8 @@
     --gate: 1.125rem;
     --knot: 2.75rem;
     --space: 5rem;
+    --trip: 210vw;
+    --start: 60vw;
     height: 5.5rem;
     margin-top: 8rem;
   }
@@ -305,7 +312,7 @@
   }
   .yours-list {
     display: grid;
-    gap: 1.75rem;
+    gap: 3.25rem;
     padding: 8.5rem var(--gutter) 0;
   }
   .yours-list h3 {
