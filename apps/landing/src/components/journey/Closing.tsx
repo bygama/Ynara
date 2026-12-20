@@ -35,16 +35,12 @@ export function Closing() {
           <div className="closing-main">
             <YnaraLockup fluid decorative tone="light" className="closing-logo" />
             <div className="closing-say">
-              <h2 id="closing-title">
-                {closing.title.map((line) => (
-                  <span key={line}>{line} </span>
-                ))}
-              </h2>
+              <h2 id="closing-title">{closing.title}</h2>
+              <p className="closing-lead">{closing.lead}</p>
               <a className="closing-open" href={closing.cta.href}>
                 {closing.cta.label}
               </a>
             </div>
-            <p className="closing-lead">{closing.lead}</p>
             {/* El hilo sigue de largo desde el nombre hasta el borde, y de él cuelga el código.
                 El dibujo tiene adentro la dirección de la app (`site.app`): si cambia, hay que
                 volver a hacer public/app/qr.svg. */}
