@@ -33,7 +33,7 @@ import { SlideViaCartelCalle } from "./SlideViaCartelCalle";
 import { SlideViaParadaColectivo } from "./SlideViaParadaColectivo";
 
 /**
- * Las 32 láminas EN ORDEN (la posición acá ES el índice de cada lámina:
+ * Las 33 láminas EN ORDEN (la posición acá ES el índice de cada lámina:
  * la página pasa `index={i}` y cada lámina lee su meta de DECK_SLIDES[i]).
  * Para reordenar/insertar, tocá solo este array y DECK_SLIDES — nada más.
  *

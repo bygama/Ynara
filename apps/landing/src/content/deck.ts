@@ -1,5 +1,5 @@
 /**
- * Banco de copy del DECK institucional (/presentacion) — 30 láminas en 11
+ * Banco de copy del DECK institucional (/presentacion) — 33 láminas en 11
  * secciones. Mismo canon de voz que `ynara.ts` (voseo, editorial, sin
  * tics de chatbot, sin emojis). Reusa la copy canónica de la landing donde
  * aplica y agrega lo que la landing no tiene (marca, evento, promoción, roadmap).
@@ -27,7 +27,7 @@ export type DeckWorld = "dark" | "ivory";
 export type DeckRegister = "chaos" | "calma" | "nodes";
 
 export interface DeckSlideMeta {
-  id: number; // 1..30
+  id: number; // 1..33
   section: string; // sección institucional (§5), para aria/nav
   title: string; // etiqueta corta para el índice
   world: DeckWorld;
