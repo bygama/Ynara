@@ -14,6 +14,18 @@ type Props = {
 export function IosInstallSheet({ open, onClose }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title="Instalar Ynara">
+      <IosInstallSteps />
+    </Sheet>
+  );
+}
+
+/**
+ * Los pasos de iPhone, solos: la hoja de arriba y la página `/descargar` los
+ * muestran igual.
+ */
+export function IosInstallSteps() {
+  return (
+    <>
       <ol className="text-body flex list-decimal flex-col gap-2 pl-4 text-[var(--color-ink)] marker:text-[var(--color-ink-soft)]">
         <li>
           Tocá <ShareGlyph /> Compartir. Si no está a la vista, está dentro de{" "}
@@ -28,7 +40,7 @@ export function IosInstallSheet({ open, onClose }: Props) {
       <p className="text-body-sm mt-4 text-[var(--color-ink-soft)]">
         Si no aparece «Agregar a Inicio», abrí esta página en Safari.
       </p>
-    </Sheet>
+    </>
   );
 }
 
