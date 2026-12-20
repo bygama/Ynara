@@ -1,0 +1,426 @@
+/* ── El índice: la mesa de la portada, a pantalla completa ── */
+html.nav-open {
+  overflow: hidden;
+}
+.nav-index {
+  --u: min(100vw / 2034, 100dvh / 1013);
+  --line: max(calc(var(--u) * 2.5), 2px);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  background:
+    var(--grain),
+    radial-gradient(64vw 89svh at 18% -6%, rgb(255 252 244 / 0.75), transparent 70%),
+    radial-gradient(59vw 89svh at 108% 112%, rgb(90 74 52 / 0.16), transparent 70%), var(--c-stone);
+  color: var(--c-ink);
+  pointer-events: auto;
+}
+.nav-index::backdrop {
+  background: none;
+}
+.nav-index .nav-bar {
+  position: relative;
+  z-index: 2;
+}
+.nav-names {
+  position: absolute;
+  z-index: 1;
+  top: 5.5rem;
+  bottom: 1.5rem;
+  left: var(--gutter);
+  display: grid;
+  align-items: center;
+}
+.nav-names ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nav-names a {
+  position: relative;
+  display: block;
+  width: fit-content;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: min(6.6vw, (100dvh - 8rem) / 5 * 0.82);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.05em;
+  color: rgb(27 34 51 / 0.6);
+  transition: color 0.2s;
+}
+.nav-names [data-seen] {
+  color: var(--c-ink);
+}
+/* Donde estás: el rombo del hilo, a la altura de las minúsculas. */
+.nav-names [aria-current]::after {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: calc(100% + 0.28em);
+  width: 0.17em;
+  height: 0.17em;
+  border-radius: 22%;
+  background: var(--c-violet);
+  rotate: 45deg;
+}
+
+/* ── El objeto de cada parte, colgado del mismo hilo ── */
+.nav-objects,
+.nav-object {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.nav-object {
+  --x: 68%;
+  --hang: 50%;
+  visibility: hidden;
+  opacity: 0;
+}
+.nav-object[data-shown] {
+  visibility: visible;
+  opacity: 1;
+}
+/* No llega a la barra, igual que en la página. */
+.nav-object:not([data-part="preguntas"])::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: calc(var(--x) - var(--line) / 2);
+  width: var(--line);
+  height: var(--hang);
+  background: var(--c-blue);
+  mask-image: linear-gradient(transparent 5rem, #000 7rem);
+}
+.nav-object::after {
+  --side: calc(var(--u) * 18);
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--hang) - var(--side) / 2);
+  left: calc(var(--x) - var(--side) / 2);
+  width: var(--side);
+  height: var(--side);
+  border-radius: 22%;
+  background: var(--c-violet);
+  rotate: 45deg;
+}
+.nav-object:is([data-part="memoria"], [data-part="tus-datos"], [data-part="precio"])::after {
+  content: "";
+}
+.nav-object p {
+  margin: 0;
+}
+[data-part="producto"] {
+  --top: calc(50% + 1.5rem - var(--u) * 400);
+  --hang: calc(var(--top) + var(--u) * 750);
+}
+/* pasa por atrás y llega hasta el celular */
+.nav-objects > [data-part="producto"]:not([hidden])::before {
+  z-index: 0;
+}
+[data-part="producto"] .phone {
+  --phone-w: calc(var(--u) * 360);
+  --phone-shadow:
+    calc(var(--u) * 3) calc(var(--u) * 4) calc(var(--u) * 4) rgb(40 32 20 / 0.25),
+    calc(var(--u) * 26) calc(var(--u) * 38) calc(var(--u) * 60) rgb(52 42 28 / 0.34);
+  position: absolute;
+  top: var(--top);
+  left: calc(var(--x) - var(--phone-w) / 2);
+}
+[data-part="memoria"] {
+  --x: 56%;
+  --hang: calc(50% - var(--u) * 190);
+}
+.nav-told {
+  position: absolute;
+  top: calc(50% - var(--u) * 214);
+  left: calc(var(--x) + var(--u) * 48);
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--u) * 58);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+.nav-told b {
+  display: block;
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: max(calc(var(--u) * 24), 0.9375rem);
+  font-weight: 400;
+  line-height: calc(var(--u) * 48);
+  letter-spacing: 0;
+}
+.nav-chat {
+  position: absolute;
+  top: calc(50% + var(--u) * 10);
+  left: calc(var(--x) + var(--u) * 48);
+  width: calc(var(--u) * 640);
+  padding: calc(var(--u) * 44);
+  border-radius: calc(var(--u) * 36);
+  background: var(--c-paper);
+  box-shadow: calc(var(--u) * 14) calc(var(--u) * 24) calc(var(--u) * 50) rgb(52 42 28 / 0.24);
+  font-size: calc(var(--u) * 32);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.nav-chat p:first-child {
+  width: fit-content;
+  margin: 0 0 calc(var(--u) * 34) auto;
+  padding: calc(var(--u) * 14) calc(var(--u) * 28);
+  border-radius: calc(var(--u) * 28) calc(var(--u) * 28) calc(var(--u) * 6) calc(var(--u) * 28);
+  background: #dcdfe5;
+}
+/* Lo que le contás llega al hilo y sale cifrado del otro lado. */
+[data-part="tus-datos"] {
+  --x: 69%;
+  --hang: calc(50% + 1.5rem);
+}
+[data-part="tus-datos"]::after {
+  --side: calc(var(--u) * 28);
+}
+[data-part="tus-datos"] p {
+  position: absolute;
+  top: var(--hang);
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--u) * 60);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  translate: 0 -54%;
+}
+[data-part="tus-datos"] p:first-child {
+  right: calc(100% - var(--x) + var(--u) * 44);
+}
+[data-part="tus-datos"] p:last-child {
+  left: calc(var(--x) + var(--u) * 44);
+  color: var(--c-blue);
+}
+[data-part="precio"] {
+  --hang: calc(50% - var(--u) * 270);
+}
+.nav-object .tag-hang {
+  --ink: var(--c-blue);
+  --behind: var(--c-stone);
+  --shade: rgb(52 42 28 / 0.32);
+  position: absolute;
+  top: var(--hang);
+  left: calc(var(--x) - var(--u) * 260);
+  width: calc(var(--u) * 520);
+  rotate: -2deg;
+}
+.nav-object .tag {
+  padding: calc(var(--u) * 100) calc(var(--u) * 54) calc(var(--u) * 60);
+  font-size: calc(var(--u) * 30);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.nav-object .tag p:first-of-type {
+  font-weight: 600;
+  font-size: calc(var(--u) * 40);
+}
+.nav-object .tag b {
+  margin-right: 0.04em;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-size: calc(var(--u) * 186);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.06em;
+  color: var(--c-blue);
+}
+.nav-asks {
+  position: absolute;
+  top: calc(50% + 1.5rem);
+  right: max(var(--gutter), calc(var(--u) * 150));
+  width: calc(var(--u) * 780);
+  translate: 0 -50%;
+}
+.nav-asks p {
+  position: relative;
+  width: fit-content;
+  font-size: calc(var(--u) * 38);
+  line-height: 1.4;
+}
+.nav-asks p:first-child {
+  margin-left: auto;
+  padding: calc(var(--u) * 20) calc(var(--u) * 36);
+  border-radius: calc(var(--u) * 42) calc(var(--u) * 42) calc(var(--u) * 10) calc(var(--u) * 42);
+  background: var(--c-navy-deep);
+  color: var(--c-ivory);
+}
+.nav-asks p:nth-child(2) {
+  margin: calc(var(--u) * 46) 0 calc(var(--u) * 96);
+  padding-left: calc(var(--u) * 62);
+  font-size: calc(var(--u) * 42);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.nav-asks p:last-child {
+  width: auto;
+  padding: calc(var(--u) * 30) calc(var(--u) * 42);
+  border-radius: 99px;
+  background: var(--c-paper);
+  box-shadow: calc(var(--u) * 10) calc(var(--u) * 18) calc(var(--u) * 40) rgb(52 42 28 / 0.22);
+  color: var(--c-ink-soft);
+  font-size: calc(var(--u) * 34);
+}
+/* Los dos rombos: el de Ynara, que contesta, y el del campo, donde termina el hilo. */
+.nav-asks p:not(:first-child)::after {
+  --side: calc(var(--u) * 26);
+  content: "";
+  position: absolute;
+  top: calc(0.7em - var(--side) / 2);
+  left: calc(var(--u) * 8);
+  width: var(--side);
+  height: var(--side);
+  border-radius: 22%;
+  background: var(--c-violet);
+  rotate: 45deg;
+}
+.nav-asks p:last-child::after {
+  top: calc(50% - var(--side) / 2);
+  right: calc(var(--u) * 46);
+  left: auto;
+}
+/* El hilo viene del borde. */
+.nav-asks p:last-child::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - var(--line) / 2);
+  left: calc(100% - var(--u) * 59);
+  width: 60vw;
+  height: var(--line);
+  background: var(--c-blue);
+}
+
+/* ── En celular y tablet parada: los nombres arriba y el objeto abajo ── */
+@media (max-aspect-ratio: 1/1) {
+  .nav-index {
+    --u: min(100vw / 780, 100dvh / 1560);
+  }
+  .nav-names {
+    align-items: start;
+    top: clamp(5rem, 12dvh, 7rem);
+  }
+  .nav-names a {
+    padding: 0.06em 0;
+    font-size: min(13vw, 6.2dvh);
+  }
+  .nav-objects {
+    top: 48dvh;
+  }
+  .nav-object {
+    --x: 74%;
+  }
+  .nav-object:not([data-part="preguntas"])::before {
+    top: 3.5dvh;
+    height: calc(var(--hang) - 3.5dvh);
+    mask-image: linear-gradient(transparent, #000 2rem);
+  }
+  [data-part="producto"] {
+    --top: 13%;
+    --hang: calc(var(--top) + var(--u) * 750);
+  }
+  [data-part="memoria"] {
+    --x: calc(var(--gutter) + 0.5rem);
+    --hang: calc(16% + var(--u) * 24);
+  }
+  .nav-told {
+    top: 16%;
+  }
+  .nav-chat {
+    top: 46%;
+    width: calc(100% - var(--x) - var(--u) * 48 - var(--gutter));
+  }
+  [data-part="tus-datos"] {
+    --x: 46%;
+    --hang: 45%;
+  }
+  [data-part="tus-datos"] p {
+    font-size: calc(var(--u) * 37);
+  }
+  [data-part="precio"] {
+    --x: 58%;
+    --hang: 18%;
+  }
+  .nav-asks {
+    top: 15%;
+    right: var(--gutter);
+    left: var(--gutter);
+    width: auto;
+    translate: none;
+  }
+}
+
+/* ── Con movimiento: la mesa baja, los nombres suben y el objeto cae y se acomoda ── */
+@media (prefers-reduced-motion: no-preference) {
+  .nav-index {
+    opacity: 0;
+    transition:
+      opacity 0.22s ease-out,
+      overlay 0.22s allow-discrete,
+      display 0.22s allow-discrete;
+  }
+  .nav-index[open] {
+    opacity: 1;
+    animation: index-lands 0.6s var(--ease-expo);
+  }
+  .nav-index[open] .nav-names a {
+    animation: index-name 0.6s var(--ease-expo) calc(0.1s + var(--i) * 0.035s) backwards;
+  }
+  .nav-object {
+    transition:
+      opacity 0.16s,
+      visibility 0s 0.16s;
+  }
+  .nav-object[data-shown] {
+    transition: opacity 0.16s 0.06s;
+  }
+  .nav-object[data-shown] > :not(svg) {
+    animation: index-drop 0.7s var(--ease-expo) backwards;
+  }
+  .nav-object[data-shown] > .tag-hang {
+    animation: index-swing 1.6s backwards;
+  }
+}
+@keyframes index-lands {
+  from {
+    clip-path: inset(0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes index-name {
+  from {
+    opacity: 0;
+    transform: translateY(0.5em);
+  }
+}
+@keyframes index-drop {
+  from {
+    transform: translateY(calc(var(--u) * -60));
+  }
+}
+@keyframes index-swing {
+  0% {
+    transform: rotate(13deg);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  28% {
+    transform: rotate(-5.5deg);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  58% {
+    transform: rotate(2.2deg);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+}

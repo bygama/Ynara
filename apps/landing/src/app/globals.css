@@ -189,6 +189,11 @@
   }
 }
 
+/* La mesa llega hasta el borde: si no, en el lugar de la barra de scroll se ve el fondo oscuro. */
+html:is(.nav-open, :has(.not-found)) {
+  background: var(--c-stone);
+}
+
 html {
   font-size: 16px;
   scroll-behavior: auto; /* Lenis maneja el smooth scroll */
@@ -679,29 +684,6 @@ html[data-tone="paper"] body {
    al azul de marca (contraste suficiente sobre claro). */
 .h-slide :focus-visible {
   outline-color: var(--c-blue);
-}
-
-/* ============================================================================
- * Menú mobile (SiteNav) — keyframes del sheet. Globales y cacheables; el
- * componente los omite en reduced-motion vía inline style.
- * ========================================================================== */
-@keyframes ynara-nav-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes ynara-nav-slide {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* A las partes se llega desde un enlace: el foco va ahí para seguir con el teclado, sin marco. */

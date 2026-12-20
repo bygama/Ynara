@@ -1,13 +1,12 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "@/components/ui/Button";
+import { useEffect, useState } from "react";
 import { YnaraLockup } from "@/components/ui/YnaraLockup";
 import { nav } from "@/content/ynara";
-import { cn } from "@/lib/cn";
-import { reducedMotion } from "@/lib/motion";
 import { useIsDeckRoute } from "@/lib/useDeckRoute";
+import { NavIndex } from "./NavIndex";
+import "./SiteNav.css";
 
 const BAR_MIDDLE = 48; // a qué altura está el medio de la barra (px)
 
@@ -23,11 +22,10 @@ const SCRIM: Record<Tone, string> = {
 };
 
 /**
- * La barra de arriba: la marca a la izquierda, los enlaces y un botón a la derecha,
- * siempre a la vista. Pasa a tinta oscura cuando hay una sección clara debajo.
+ * La barra de arriba: la marca, el índice (`NavIndex`) y el botón, siempre a la vista. Pasa a tinta oscura cuando hay una sección clara debajo.
  *
  * Qué sección está debajo se mira con un IntersectionObserver contra el renglón del medio
- * de la barra, sin medir en cada scroll. Hasta 1023 px se suma un menú accesible.
+ * de la barra, sin medir en cada scroll.
  */
 export function SiteNav() {
   const isDeck = useIsDeckRoute();
@@ -39,12 +37,7 @@ export function SiteNav() {
   const [scrolled, setScrolled] = useState(false);
   const onLight = tone === "stone" || tone === "paper";
 
-  // --- menú mobile ---
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuId = useId();
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const firstLinkRef = useRef<HTMLAnchorElement>(null);
 
   // --- qué sección está debajo de la barra ---
   // La barra sigue montada al cambiar de página: con otra ruta hay que buscar las secciones de nuevo.
@@ -122,204 +115,40 @@ export function SiteNav() {
     return () => window.removeEventListener("scroll", onScroll);
   }, [isDeck]);
 
-  // Menú mobile: Escape para cerrar + foco al abrir / devolución al cerrar.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const prevFocus = document.activeElement as HTMLElement | null;
-    // Foco al primer link del panel (fallback al panel).
-    (firstLinkRef.current ?? panelRef.current)?.focus();
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      // Devolver el foco al disparador (el botón hamburguesa).
-      (toggleRef.current ?? prevFocus)?.focus();
-    };
-  }, [menuOpen]);
-
-  const reduce = typeof window !== "undefined" && reducedMotion();
-
   if (isDeck) return null;
 
   return (
-    // El color va acá y no en cada enlace: la regla general de los enlaces (heredar)
-    // les gana a las clases, y sobre fondo claro el menú quedaba claro también.
-    <header
-      className="site-nav pointer-events-none fixed inset-x-0 top-0 z-50 transition-[color,opacity] duration-300"
-      style={{ color: onLight ? "var(--c-ink)" : "var(--c-text-bright)" }}
-    >
+    <header className="site-nav" data-light={onLight || undefined}>
       <div
         aria-hidden
-        // Siempre en su propia capa: si se arma recién al aparecer, se redibuja toda la barra
-        // y el primer scroll pega un tirón.
-        className="nav-scrim pointer-events-none absolute inset-x-0 top-0 h-28 transition-opacity duration-300 will-change-[opacity]"
-        style={{
-          zIndex: -1,
-          background: SCRIM[tone],
-          opacity: tone === "stone" && !scrolled ? 0 : 1,
-        }}
+        className="nav-scrim"
+        style={{ background: SCRIM[tone], opacity: tone === "stone" && !scrolled ? 0 : 1 }}
       />
-      <div className="flex items-baseline justify-between px-[var(--gutter)] py-[clamp(1.25rem,4vh,2.25rem)]">
+      <div className="nav-bar">
         <a
           href={toPart("#top")}
-          // Al final está el logo en grande: el chico le deja el lugar.
-          className={cn(
-            "pointer-events-auto -my-2 inline-flex py-2 transition-opacity duration-300",
-            tone === "paper" && "opacity-0 focus-visible:opacity-100",
-          )}
+          className="nav-logo"
+          data-away={tone === "paper" || undefined}
           aria-label="Ynara — inicio"
         >
           <YnaraLockup size={22} tone={onLight ? "light" : "dark"} />
         </a>
-
-        <div className="flex items-center gap-3 md:gap-8">
-          {/* Links de sección: sólo desde 1024 px — en mobile viven en el sheet. */}
-          <nav aria-label="Secciones" className="hidden items-center gap-6 lg:flex xl:gap-9">
-            {nav.links.map((l) => (
-              <a
-                key={l.href}
-                href={toPart(l.href)}
-                className={cn(
-                  "pointer-events-auto -my-2.5 py-2.5 font-body text-base font-medium transition-colors xl:text-[1.0625rem]",
-                  onLight ? "hover:!text-blue" : "hover:!text-blue-bright",
-                )}
-              >
-                {l.label}
-              </a>
-            ))}
-          </nav>
-
-          {/* CTA: visible siempre (desktop y mobile). */}
-          <Button
-            href={nav.cta.href}
-            size="md"
-            variant="outline"
-            className={cn(
-              "pointer-events-auto xl:h-12 xl:px-6 xl:text-[1.0625rem]",
-              onLight && "!border-transparent !bg-navy-deep !text-ivory hover:!bg-blue",
-            )}
-          >
-            {nav.cta.label}
-          </Button>
-
-          {/* Hamburguesa: hasta 1023 px (lg:hidden). En desktop, marca + CTA. */}
+        <div className="nav-end">
           <button
-            ref={toggleRef}
             type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"}
-            aria-expanded={menuOpen}
-            aria-controls={menuId}
-            className="pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-[var(--r-md)] transition-colors hover:bg-white/5 lg:hidden"
+            className="nav-menu"
+            onClick={() => setMenuOpen(true)}
+            aria-haspopup="dialog"
           >
-            {/* glifo hamburguesa / cierre — hereda color del estado onLight */}
-            <span
-              aria-hidden="true"
-              className="relative block h-4 w-5"
-              style={{ color: onLight ? "var(--c-navy)" : "var(--c-text-bright)" }}
-            >
-              <span
-                className="absolute left-0 block h-[2px] w-5 bg-current transition-transform duration-200"
-                style={{
-                  top: menuOpen ? "7px" : "2px",
-                  transform: menuOpen ? "rotate(45deg)" : "none",
-                }}
-              />
-              <span
-                className="absolute left-0 top-[7px] block h-[2px] w-5 bg-current transition-opacity duration-200"
-                style={{ opacity: menuOpen ? 0 : 1 }}
-              />
-              <span
-                className="absolute left-0 block h-[2px] w-5 bg-current transition-transform duration-200"
-                style={{
-                  top: menuOpen ? "7px" : "12px",
-                  transform: menuOpen ? "rotate(-45deg)" : "none",
-                }}
-              />
-            </span>
+            <i aria-hidden="true" />
+            Menú
           </button>
+          <a href={nav.cta.href} className="nav-app">
+            {nav.cta.label}
+          </a>
         </div>
       </div>
-
-      {/* Sheet mobile: por encima del header (z-50), sólo cuando está abierto.
-          pointer-events-auto sólo al abrir; cierre con backdrop, Escape o link. */}
-      {menuOpen && (
-        <div className="pointer-events-auto fixed inset-0 z-[60] lg:hidden" role="presentation">
-          <div
-            className="absolute inset-0 bg-void/70 backdrop-blur-sm"
-            style={reduce ? undefined : { animation: "ynara-nav-fade 0.2s ease both" }}
-            onClick={() => setMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            ref={panelRef}
-            id={menuId}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Menú"
-            tabIndex={-1}
-            className="absolute inset-x-0 top-0 border-b border-hair bg-navy-deep px-[var(--gutter)] pb-8 pt-[clamp(1.25rem,4vh,2.25rem)] shadow-[0_24px_60px_rgba(0,0,0,0.5)]"
-            style={{
-              // el panel es siempre oscuro, aunque la barra esté sobre fondo claro
-              color: "var(--c-text-bright)",
-              animation: reduce
-                ? undefined
-                : "ynara-nav-slide 0.24s cubic-bezier(0.16,1,0.3,1) both",
-            }}
-          >
-            {/* fila superior: marca + botón de cierre alineados al header */}
-            <div className="mb-6 flex items-center justify-between">
-              <YnaraLockup size={22} tone="dark" />
-              <button
-                type="button"
-                onClick={() => setMenuOpen(false)}
-                aria-label="Cerrar menú"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--r-md)] text-text-bright transition-colors hover:bg-white/5"
-              >
-                <span aria-hidden="true" className="relative block h-4 w-5">
-                  <span className="absolute left-0 top-[7px] block h-[2px] w-5 rotate-45 bg-current" />
-                  <span className="absolute left-0 top-[7px] block h-[2px] w-5 -rotate-45 bg-current" />
-                </span>
-              </button>
-            </div>
-
-            <nav aria-label="Secciones">
-              <ul className="flex flex-col">
-                {nav.links.map((l, i) => (
-                  <li key={l.href}>
-                    <a
-                      ref={i === 0 ? firstLinkRef : undefined}
-                      href={toPart(l.href)}
-                      onClick={() => setMenuOpen(false)}
-                      className="flex items-center py-3 font-display text-xl font-medium transition-colors hover:!text-blue-bright"
-                    >
-                      {l.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-
-            <div className="mt-6">
-              <Button
-                href={nav.cta.href}
-                size="lg"
-                variant="primary"
-                className="w-full"
-                onClick={() => setMenuOpen(false)}
-              >
-                {nav.cta.label}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <NavIndex open={menuOpen} onClose={() => setMenuOpen(false)} toPart={toPart} />
     </header>
   );
 }
