@@ -113,6 +113,19 @@ export function Deck({ children }: { children: React.ReactNode }) {
     };
   }, [active]);
 
+  // ── Campo tapado: una lámina marfil es opaca y lo tapa entero; se deja de
+  // renderizar el WebGL cuando termina el crossfade (0.55s en Deck.css) y se
+  // reanuda apenas se sale hacia una lámina oscura.
+  const covered = DECK_SLIDES[active]?.world === "ivory";
+  useEffect(() => {
+    if (!covered) {
+      window.__setFieldCovered?.(false);
+      return;
+    }
+    const t = setTimeout(() => window.__setFieldCovered?.(true), 600);
+    return () => clearTimeout(t);
+  }, [covered]);
+
   // ── Táctil (swipe) ──────────────────────────────────────────────────────
   const touch = useRef<{ x: number; y: number } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => {
