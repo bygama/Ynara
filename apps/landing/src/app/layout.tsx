@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Preloader } from "@/components/Preloader";
 import SmoothScroll from "@/components/SmoothScroll";
 import { SiteNav } from "@/components/site/SiteNav";
 import { site } from "@/content/ynara";
@@ -98,7 +97,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           Saltar al contenido
         </a>
         <SmoothScroll />
-        <Preloader />
         <SiteNav />
         <main id="top" tabIndex={-1} className="outline-none">
           {children}

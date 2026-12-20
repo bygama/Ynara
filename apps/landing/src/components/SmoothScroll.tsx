@@ -8,14 +8,11 @@ import { useIsDeckRoute } from "@/lib/useDeckRoute";
 declare global {
   interface Window {
     __lenis?: Lenis;
-    __ynaraIntroDone?: boolean;
   }
 }
 
 /**
  * Smooth scroll Lenis sincronizado con GSAP ScrollTrigger.
- * Si va a correr el preloader (intro no vista y sin reduced-motion), arranca
- * en estado detenido — el preloader lo libera al levantar el telón.
  *
  * Solo con rueda o trackpad. En pantallas táctiles no suaviza nada y encima escucha el dedo
  * de un modo que obliga al navegador a esperarlo: ahí el scroll queda como viene, y de acá
@@ -51,13 +48,6 @@ export default function SmoothScroll() {
       touchMultiplier: 1.4,
     });
     window.__lenis = lenis;
-
-    // Si el telón va a correr, no dejar scrollear hasta que termine.
-    let introWillPlay = false;
-    try {
-      introWillPlay = sessionStorage.getItem("ynara-intro") !== "1";
-    } catch {}
-    if (introWillPlay && !window.__ynaraIntroDone) lenis.stop();
 
     lenis.on("scroll", ScrollTrigger.update);
 

@@ -243,24 +243,6 @@ html.lenis body {
   overflow: clip;
 }
 
-/* Lock de scroll durante el telón de apertura */
-html.intro-lock,
-html.intro-lock body {
-  overflow: hidden;
-  height: 100%;
-}
-
-/* Si el JavaScript no llega, el telón se corre solo: nunca puede dejar la página tapada. */
-.intro-curtain {
-  animation: curtain-bail 0.5s 8s forwards;
-}
-@keyframes curtain-bail {
-  to {
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-
 /* Cursor custom: ocultar el nativo en pointer fino */
 @media (pointer: fine) {
   html.has-custom-cursor,
@@ -271,8 +253,8 @@ html.intro-lock body {
   }
 }
 
-/* Reserva el canal de la scrollbar SIEMPRE → al soltar el intro-lock (overflow:
-   hidden) el contenido no salta ~10px en el primer vistazo (sin CLS percibido). */
+/* Reserva el canal de la scrollbar SIEMPRE: al abrir el menú (overflow: hidden) el contenido no
+   salta ~10px. */
 html {
   scrollbar-gutter: stable;
 }
