@@ -325,34 +325,35 @@ export const price = {
 
 export const asks = {
   title: ["Preguntas", "sueltas."],
-  lead: "Si te quedó alguna otra, preguntale a ella.",
+  more: { label: "¿Otra? Preguntame en la app.", href: site.app },
+  // Contesta Ynara: habla ella, en primera persona.
   items: [
     {
-      question: "¿Hay que descargarla?",
+      question: "¿Te tengo que descargar?",
       answer:
-        "No, la abrís desde el navegador, en la compu o en el celu. Y si querés, la instalás y te queda como una app más.",
+        "No, me abrís desde el navegador, en la compu o en el celu. Y si querés, me instalás y te quedo como una app más.",
     },
     {
       question: "¿Me tengo que hacer una cuenta?",
-      answer: "Sí, así sabe que sos vos y se acuerda de lo tuyo. Entrás con Google o con tu mail.",
+      answer: "Sí, así sé que sos vos y me acuerdo de lo tuyo. Entrás con Google o con tu mail.",
     },
     {
-      question: "Ya uso Google Calendar, ¿me sirve?",
+      question: "Ya uso Google Calendar, ¿me servís?",
       answer:
-        "Sí. Lo conectás y tus eventos aparecen en la agenda de Ynara. Solo los lee: en Google no te cambia ni te borra nada.",
+        "Sí. Lo conectás y tus eventos aparecen en mi agenda. Solo los leo: en Google no te cambio ni te borro nada.",
     },
     {
-      question: "¿Y si se acuerda mal de algo?",
-      answer: "Entrás a Memoria y lo corregís o lo borrás. Ahí también ves de dónde lo sacó.",
+      question: "¿Y si te acordás mal de algo?",
+      answer: "Entrás a Memoria y lo corregís o lo borrás. Ahí también ves de dónde lo saqué.",
     },
     {
-      question: "¿Le puedo contar si ando mal?",
+      question: "¿Te puedo contar si ando mal?",
       answer:
-        "Sí, contale. Eso sí, es una IA: no reemplaza a la terapia ni a la gente que te quiere.",
+        "Sí, contame. Eso sí, soy una IA: no reemplazo a la terapia ni a la gente que te quiere.",
     },
     {
-      question: "¿Quién la hace?",
-      answer: "Somos estudiantes de Argentina y es nuestro proyecto de tesis.",
+      question: "¿Quién te hizo?",
+      answer: "Estudiantes de Argentina. Soy su proyecto de tesis.",
     },
   ],
 } as const;

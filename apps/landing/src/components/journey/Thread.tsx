@@ -311,6 +311,13 @@ export function Thread({ children }: { children: ReactNode }) {
         finish.to(STEPS, true);
       };
 
+      // Y al revés: si con el teclado se vuelve a las preguntas, se vuelve también a donde se ven.
+      const back = (event: FocusEvent) => {
+        if (!begun || !(event.target as Element).matches(":focus-visible")) return;
+        window.scrollTo(0, window.scrollY + closing.getBoundingClientRect().top);
+        finish.to(0, true);
+      };
+
       const mm = gsap.matchMedia();
       mm.add(WIDE, () => {
         registerGsap();
@@ -323,10 +330,12 @@ export function Thread({ children }: { children: ReactNode }) {
           onUpdate: () => sync(),
         });
         closing.addEventListener("focusin", reveal);
+        last.addEventListener("focusin", back);
         const arrived = new MutationObserver(() => close(false));
         arrived.observe(end, { attributeFilter: ["data-full"] });
         return () => {
           closing.removeEventListener("focusin", reveal);
+          last.removeEventListener("focusin", back);
           arrived.disconnect();
           gsap.ticker.remove(wave);
           moving = false;

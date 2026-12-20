@@ -194,11 +194,14 @@
 .thread:is([data-live], [data-alone]) :is(.closing-say, .closing-lead, .closing-qr, .closing-foot) {
   opacity: calc(var(--seen, 0) * 2.5 - 1.5);
 }
-/* Cuando el rombo se despega, el que queda en la frase y su hilo ya no van más. */
-html[data-ending] :is(.asks-line, .asks-end) {
+.thread:is([data-live], [data-alone]) .closing-hang {
+  --out: clamp(0, var(--seen, 0) * 2 - 1, 1);
+}
+/* Cuando el rombo se despega, el que queda en el campo y su hilo ya no van más. */
+html[data-ending] :is(.asks-line, .asks-end .deep-knot) {
   visibility: hidden;
 }
-html[data-lighting] .site-nav {
+html[data-lighting] .site-nav:not(:focus-within) {
   opacity: 0;
   pointer-events: none;
 }

@@ -22,7 +22,7 @@ export const viewport: Viewport = { themeColor: "#e3dcd0", colorScheme: "light" 
  *   Recall   el hilo se hunde en el agua y pasa derecho por lo que Ynara recuerda.
  *   Yours    el hilo se suelta y vuelve: lo que le contás lo cruza y sale cifrado.
  *   Price    el hilo cruza acostado, como una soga, y sostiene las etiquetas de precio.
- *   Asks     las preguntas, sin el hilo: vuelve recién abajo del todo, y el rombo se lo guarda.
+ *   Asks     las preguntas, en una charla: el hilo vuelve al campo de abajo, y su rombo se lo guarda.
  *   Closing  el rombo es la cabeza del logo: suelta el hilo, que dibuja el resto, y se hace de día.
  *
  * Del agua para abajo va todo sobre las ondas de la marca (`Depths`).
