@@ -1,0 +1,53 @@
+/*
+ * Página `/descargar` (adonde lleva el QR). Fuera del marco de la app, con los tokens
+ * del diseño nuevo; cada token cae al del diseño de siempre si el interruptor está
+ * apagado (mismo criterio que `features/legal/legal.css`).
+ */
+@layer components {
+  .y-dl {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: var(--s5, 40px) var(--s3, 16px);
+    background: var(--bg, var(--color-bg-canvas));
+    color: var(--ink, var(--color-ink));
+  }
+
+  .y-dl-card {
+    width: 100%;
+    max-width: 26rem;
+    display: grid;
+    justify-items: center;
+    gap: var(--s4, 24px);
+    text-align: center;
+  }
+
+  .y-dl-title {
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--fs-title, 2rem);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    color: var(--ink-deep, var(--color-ink));
+    text-wrap: balance;
+  }
+
+  .y-dl-lead {
+    font-size: var(--fs-body, 1rem);
+    line-height: 1.5;
+    color: var(--ink-soft, var(--color-ink-soft));
+    text-wrap: pretty;
+  }
+
+  .y-dl-steps {
+    width: 100%;
+    text-align: start;
+  }
+
+  .y-dl-open {
+    font-size: var(--fs-small, 0.875rem);
+    color: var(--accent-text, var(--color-accent-text));
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
