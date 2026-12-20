@@ -360,8 +360,7 @@ export const asks = {
 
 /** El final, y el pie en el mismo lugar. */
 export const closing = {
-  // En compu va en un solo renglón, con el botón al lado.
-  title: ["Dejá el lío", "acá."],
+  title: "Dejá el lío acá.",
   cta: { label: "Abrir Ynara", href: site.app },
   lead: "Es gratis y la abrís desde el navegador, en la compu o en el celu.",
   qr: "Abrila en el celu",
