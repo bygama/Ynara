@@ -341,7 +341,7 @@ describe("Hoy (diseño nuevo)", () => {
     stack.remove();
   });
 
-  it("en la columna derecha, el abanico «Para después» solo está si hay algo para después", async () => {
+  it("en la columna derecha, el abanico siempre está: «Para después» o los recordatorios que vienen", async () => {
     const fan = document.createElement("div");
     document.body.append(fan);
     const claims: string[] = [];
@@ -361,21 +361,78 @@ describe("Hoy (diseño nuevo)", () => {
           </Providers>
         </FrameSlotsContext.Provider>,
       );
-    // Vacío: el hueco se declara vacío y no se dibuja ninguna carta.
-    const { unmount } = renderWithFan();
-    await waitFor(() =>
-      expect(calls.some((c) => c.method === "GET" && c.path.startsWith("/v1/tasks"))).toBe(true),
-    );
-    await act(() => new Promise((r) => setTimeout(r, 30)));
-    expect(claims.at(-1)).toBe("empty");
-    expect(fan).toBeEmptyDOMElement();
-    unmount();
-    // Con un pendiente para después: el abanico, con la carta.
+    const loaded = () =>
+      waitFor(() =>
+        expect(
+          ["/v1/tasks", "/v1/reminders"].every((p) =>
+            calls.some((c) => c.method === "GET" && c.path.startsWith(p)),
+          ),
+        ).toBe(true),
+      );
+    // Vacío: ideas para hacer con Ynara (la columna nunca queda en blanco).
+    const first = renderWithFan();
+    await loaded();
+    const idea = await within(fan).findByRole("button", { name: /Armar la lista de hoy/ });
+    expect(within(fan).getByRole("region", { name: "Ideas para hoy" })).toBeInTheDocument();
+    expect(within(fan).getAllByRole("button")).toHaveLength(3);
+    expect(claims.at(-1)).toBe("content");
+    await userEvent.click(idea);
+    expect(startChat).toHaveBeenCalledWith("productividad", "Ayudame a armar la lista de hoy.");
+    first.unmount();
+    // Un recordatorio de mañana va al abanico; el de hoy queda solo en el hilo.
+    db.reminders = [
+      {
+        id: "0193f040-0000-7000-8000-000000000001",
+        text: "Llamar a Sofi",
+        remind_at: at(18),
+        status: "pending",
+      },
+      {
+        id: "0193f040-0000-7000-8000-000000000002",
+        text: "Pagar la luz",
+        remind_at: at(9, 0, 14),
+        status: "pending",
+      },
+      {
+        id: "0193f040-0000-7000-8000-000000000003",
+        text: "Ya hecho",
+        remind_at: at(10, 0, 15),
+        status: "done",
+      },
+    ];
+    calls.length = 0;
+    const second = renderWithFan();
+    await loaded();
+    await within(fan).findByRole("button", { name: /Pagar la luz/ });
+    expect(within(fan).getByRole("region", { name: "Recordatorios" })).toBeInTheDocument();
+    expect(within(fan).queryByText("Llamar a Sofi")).not.toBeInTheDocument();
+    expect(within(fan).queryByText("Ya hecho")).not.toBeInTheDocument();
+    second.unmount();
+    // Con un pendiente para después: «Para después», con la carta.
     seed();
     renderWithFan();
     await within(fan).findByRole("button", { name: /Comprar el regalo/ });
+    expect(within(fan).getByRole("region", { name: "Para después" })).toBeInTheDocument();
     expect(claims.at(-1)).toBe("content");
     fan.remove();
+  });
+
+  it("«Lo próximo» mira más allá de dos semanas: un evento a los 15 días también cuenta", async () => {
+    db.events = [
+      {
+        id: "0193d001-0000-4000-8000-000000000009",
+        title: "Daily con el equipo",
+        start_at: at(12, 0, 28),
+        duration_min: 30,
+        mode: null,
+        status: "confirmed",
+        location: null,
+      },
+    ];
+    renderHoy();
+    const next = await screen.findByRole("button", { name: /Lo próximo/ });
+    expect(next).toHaveTextContent("Daily con el equipo");
+    expect(next).toHaveTextContent("el 28 de diciembre 12 hs");
   });
 
   it("pendientes: lo importante primero, el tinte del modo y «Para después» aparte", async () => {

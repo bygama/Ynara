@@ -66,7 +66,7 @@ import "@/features/agenda/agenda.css";
 import "../today.css";
 import { greet } from "../format";
 import { useToday } from "../useToday";
-import { type FirstStep, inFirstDays, nowPhrase, pickNow } from "./ahora";
+import { type FirstStep, inFirstDays, isAdvice, nowPhrase, pickNow } from "./ahora";
 import { DayRecapSheet } from "./DayRecapSheet";
 import { CalendarStepNow, chatStep, STEP_COPY, StepNow, useFirstSteps } from "./firstSteps";
 import { TaskSheet } from "./TaskSheet";
@@ -74,6 +74,13 @@ import { splitTasks } from "./tasks";
 
 /** Cuántos pendientes muestra Hoy antes de «Y N más» (DESIGN.md §8: como mucho cinco). */
 const VISIBLE_TASKS = 5;
+/**
+ * Cuántos días por delante mira Hoy para «Lo próximo» y la pila. Con dos semanas, un
+ * corte de fiestas o unas vacaciones dejaban Hoy sin próximo (y pidiendo agendar) aunque
+ * la agenda tuviera cosas a los 15 días. Seis semanas cubren un corte largo; el backend
+ * ordena por inicio, así que el tope de filas nunca se come el más cercano.
+ */
+const AHEAD_DAYS = 42;
 /** Cuánto dura un rato bloqueado al aceptar una sugerencia. */
 const SUGGESTION_MIN = 60;
 /** Desde qué hora el resumen del día pasa adelante en la pila. */
@@ -92,6 +99,42 @@ const ADVICE: Record<Mode, { label: string; prompt?: string; href?: string }> = 
   vida: { label: "Pedir una recomendación", prompt: "Recomendame algo." },
   memoria: { label: "Ver tu memoria", href: "/memoria" },
 };
+
+/**
+ * Las ideas fijas del abanico cuando no hay nada más que poner: siempre algo para
+ * hacer con Ynara (la columna nunca queda vacía). Abren el chat con el pedido escrito,
+ * sin mandarlo. Ninguna repite un atajo del rincón («Recordame algo», «Hablar»).
+ */
+const IDEAS: readonly {
+  id: string;
+  title: string;
+  sub: string;
+  mode: ChatRequestMode;
+  prompt?: string;
+}[] = [
+  {
+    id: "idea-lista",
+    title: "Armar la lista de hoy",
+    sub: "Te ayudo a ordenar lo que tenés.",
+    mode: "productividad",
+    prompt: "Ayudame a armar la lista de hoy.",
+  },
+  {
+    id: "idea-semana",
+    title: "Planear la semana",
+    sub: "Vemos qué viene y qué falta.",
+    mode: "productividad",
+    prompt: "Ayudame a planear la semana.",
+  },
+  {
+    id: "idea-charla",
+    title: "Charlar un rato",
+    sub: "Contame cómo venís, sin apuro.",
+    mode: "bienestar",
+  },
+];
+/** Cuántas cartas lleva el abanico de ideas. */
+const IDEA_CARDS = 3;
 
 /** Cómo empiezan las sugerencias para preparar un pendiente (`services/today.py`). */
 const PREP_PREFIX = "Preparate para ";
@@ -136,7 +179,7 @@ function HoyContent() {
   const tasksQuery = useTasks();
   const suggestions = useSuggestions();
   const recap = useRecap();
-  const agenda = useDayEvents(today, 14);
+  const agenda = useDayEvents(today, AHEAD_DAYS);
   const rangeEvents = agenda.events;
   // Hasta tener la agenda, el «Ahora» no afirma nada ni propone un hueco.
   const agendaReady = agenda.isSuccess;
@@ -170,8 +213,15 @@ function HoyContent() {
   const events = rangeEvents.filter((e) => !eventRemoval.hidden.has(e.id));
   const todays = onDay(events, now);
   const todaysReminders = onDay(reminders, now);
-  const next = upcoming(events, now);
+  const next = upcoming(events, now, AHEAD_DAYS);
   const tasks = (tasksQuery.data ?? []).filter((t) => !taskRemoval.hidden.has(t.id));
+  // Los recordatorios de otros días (los de hoy ya están en el hilo), uno por serie.
+  const seenSeries = new Set<string>();
+  const remindersAfter = reminders.filter((r) => {
+    if (r.done || dayDiff(r.at, now) < 1 || seenSeries.has(r.series)) return false;
+    seenSeries.add(r.series);
+    return true;
+  });
   const { today: list, later } = splitTasks(tasks, now, closedHere);
   const visible = expanded ? list : list.slice(0, VISIBLE_TASKS);
   const allDone = list.length > 0 && list.every((h) => h.task.status === "done");
@@ -461,6 +511,25 @@ function HoyContent() {
       </p>
     );
 
+  // ── Ideas del abanico: las sugerencias que el «Ahora» no muestra, y las fijas. ──
+  const shownNow = pick.kind === "suggestion" || pick.kind === "advice" ? pick.suggestion.id : null;
+  const ideaCards = [
+    ...(suggestions.data ?? [])
+      .filter((s) => s.id !== shownNow && !dismissed.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        title: s.title,
+        sub: s.why,
+        onClick: () => (isAdvice(s) ? runAdvice(s.mode) : startChat(chatMode, prepPrompt(s))),
+      })),
+    ...IDEAS.map((i) => ({
+      id: i.id,
+      title: i.title,
+      sub: i.sub,
+      onClick: () => startChat(i.mode, i.prompt),
+    })),
+  ].slice(0, IDEA_CARDS);
+
   // ── Pendientes ──
   const onToggle = (t: Task, check: Element | null) => {
     const closing = t.status === "pending";
@@ -746,10 +815,14 @@ function HoyContent() {
           <StackCards memoryKey="hoy-proximo" label="Lo que viene" cards={stackCards} />
         ) : null}
       </FrameSlot>
-      {/* Sin nada para después, el abanico no está: una carta que no lleva a ningún lado
-          dejaba un panel alto y vacío. La columna termina en la pila. */}
+      {/* El abanico nunca queda vacío: «Para después» si hay pendientes de otro día; si
+          no, los recordatorios que vienen (los de hoy ya están en el hilo); y sin ninguno,
+          ideas para hacer con Ynara (las sugerencias que el «Ahora» no muestra y, para
+          completar, las fijas). */}
       <FrameSlot name="fan">
-        {later.length ? (
+        {/* Hasta saber si hay pendientes o recordatorios, nada: así no salta de ideas a
+            «Para después». Si alguno falla, quedan las ideas (siempre son verdad). */}
+        {tasksQuery.isPending || remindersQuery.isPending ? null : later.length ? (
           <FanCards
             title="Para después"
             cards={later.slice(0, 4).map((t) => ({
@@ -761,7 +834,20 @@ function HoyContent() {
               onClick: () => setOpenTask(t),
             }))}
           />
-        ) : null}
+        ) : remindersAfter.length ? (
+          // Sin botón de «pedir uno»: el rincón ya tiene «Recordame algo».
+          <FanCards
+            title="Recordatorios"
+            cards={remindersAfter.slice(0, 4).map((r) => ({
+              id: r.id,
+              title: r.text,
+              sub: capitalize(formatWhen(r.at, now)),
+              onClick: () => reminderSheet.open(r),
+            }))}
+          />
+        ) : (
+          <FanCards title="Ideas para hoy" cards={ideaCards} />
+        )}
       </FrameSlot>
 
       <TaskSheet
