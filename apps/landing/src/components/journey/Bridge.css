@@ -1,5 +1,7 @@
 .bridge {
   position: relative;
+  /* un píxel encima de las pantallas: entre dos cajas pegadas a veces asoma el fondo */
+  margin-top: -1px;
   color: var(--c-ink);
   background: var(--grain), var(--c-stone);
 }
@@ -74,6 +76,10 @@
     --strand: 0.5rem;
     --ink: var(--c-blue);
     --over: 7.5rem;
+  }
+  /* nace de a poco: viene de la lista de arriba, no de un corte */
+  .bridge-say[data-strand]::before {
+    mask-image: linear-gradient(transparent, #000 3rem);
   }
   /* de acá para abajo ya cae al agua */
   .bridge-say[data-strand]::after {

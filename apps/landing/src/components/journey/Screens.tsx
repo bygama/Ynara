@@ -4,7 +4,17 @@ import { useRef, useState } from "react";
 import { PhoneScreen } from "@/components/ui/Phone";
 import { hero, screens } from "@/content/ynara";
 import { cn } from "@/lib/cn";
-import { gsap, reducedMotion, registerGsap, ScrollTrigger, useGSAP, WIDE } from "@/lib/motion";
+import {
+  CALM,
+  DESK,
+  gsap,
+  reducedMotion,
+  registerGsap,
+  ScrollTrigger,
+  useGSAP,
+  WIDE,
+} from "@/lib/motion";
+import { createTies } from "@/lib/ties";
 import { fontMarker, fontPen } from "./hero-fonts";
 import { Appointment } from "./papers/Appointment";
 import { NotebookSheet } from "./papers/NotebookSheet";
@@ -83,7 +93,45 @@ export function Screens() {
       const axes = [...root.querySelectorAll<HTMLElement>(".screens-axis")];
       if (!stage || !frame || !list || !tip || !title || !heading) return;
 
+      // Una atadura por pantalla: de cada explicación a la parte de la que habla.
+      const knot = (beside: boolean) =>
+        [...root.querySelectorAll<HTMLElement>(".screens-item")].map((item, i) =>
+          createTies(item, screens.items[i]?.ties ?? [], beside),
+        );
+
       const mm = gsap.matchMedia();
+      // Con el texto abajo del celular (en celular, o sin movimiento): salen al aparecer, una vez.
+      mm.add({ beside: WIDE, desk: DESK, moves: CALM, always: "all" }, (context) => {
+        const { beside, desk, moves } = context.conditions ?? {};
+        if (beside) return;
+        // Se pasa de costado: con el teclado también hay que poder.
+        if (!desk) list.tabIndex = 0;
+        const ties = knot(false);
+        const sizes = new ResizeObserver(() => {
+          for (const tie of ties) tie.draw();
+        });
+        sizes.observe(list);
+        const seen = new IntersectionObserver(
+          (entries) => {
+            for (const { target, isIntersecting } of entries) {
+              if (!isIntersecting) continue;
+              ties[texts.indexOf(target as HTMLElement)]?.show(0.15);
+              seen.unobserve(target);
+            }
+          },
+          { rootMargin: "0px 0px -8% 0px", threshold: 0.6 },
+        );
+        for (const [i, text] of texts.entries()) {
+          if (moves) seen.observe(text);
+          else ties[i]?.whole();
+        }
+        return () => {
+          sizes.disconnect();
+          seen.disconnect();
+          list.removeAttribute("tabindex");
+          for (const tie of ties) tie.undo();
+        };
+      });
       mm.add(WIDE, () => {
         registerGsap();
         root.dataset.live = "";
@@ -107,6 +155,9 @@ export function Screens() {
 
         let entered = 0; // cuánto subió la sección hasta quedar fija
         let progress = 0; // cuánto se bajó desde ahí
+        const ties = knot(true);
+        let before = 1;
+        let tied = -1; // cuál tiene el hilo puesto
 
         const place = () => {
           const closed = smooth(clamp(progress / JOIN));
@@ -157,7 +208,16 @@ export function Screens() {
           // Con la sección quieta no pasa nada por debajo del menú: el velo sobra.
           document.documentElement.toggleAttribute("data-still", progress > 0.03 && progress < 1);
           const told = clamp((progress - JOIN) / (1 - JOIN));
-          setStep(Math.min(sheets.length - 1, Math.floor(told * sheets.length)));
+          const on = Math.min(sheets.length - 1, Math.floor(told * sheets.length));
+          setStep(on);
+          const next = closed > 0.98 ? on : -1;
+          // Mientras todo se termina de acomodar, el hilo va detrás.
+          if (open !== before) ties[tied]?.draw();
+          before = open;
+          if (next === tied) return;
+          ties[tied]?.hide();
+          ties[next]?.show(0.3);
+          tied = next;
         };
 
         ScrollTrigger.create({
@@ -168,6 +228,7 @@ export function Screens() {
             entered = self.progress;
             measure();
             place();
+            ties[tied]?.draw();
           },
           onUpdate: (self) => {
             entered = self.progress;
@@ -193,6 +254,7 @@ export function Screens() {
           root.removeAttribute("data-joined");
           document.documentElement.removeAttribute("data-still");
           for (const el of [...sheets, ...texts, ...axes, tip]) el.removeAttribute("style");
+          for (const tie of ties) tie.undo();
         };
       });
     },
@@ -265,6 +327,14 @@ export function Screens() {
                   </div>
                 </div>
               </div>
+              <svg className="screens-ties" aria-hidden="true">
+                {item.ties.map((tie) => (
+                  <g key={tie.to}>
+                    <path pathLength={1} />
+                    <rect x="-5" y="-5" width="10" height="10" rx="2.2" />
+                  </g>
+                ))}
+              </svg>
             </li>
           ))}
         </ol>
