@@ -232,6 +232,8 @@ declare global {
   interface Window {
     __setFieldProgress?: (p: number) => void;
     __resetFieldProgress?: () => void;
+    /** El deck avisa que una lámina opaca tapa el campo: no se renderiza. */
+    __setFieldCovered?: (covered: boolean) => void;
   }
 }
 
@@ -257,6 +259,13 @@ export default function CascadeField({ bare = false, endSelector }: CascadeField
     if (!canvas) return;
     registerGsap();
     const reduced = reducedMotion();
+
+    // Sin WebGL2 (three ≥ r163 lo exige) no se instancia el renderer: three
+    // loguea el fallo como console.error antes de tirar, y en dev eso abre el
+    // overlay de Next. Pasa en navegadores con la aceleración gráfica apagada.
+    const probe = document.createElement("canvas").getContext("webgl2");
+    if (!probe) return;
+    probe.getExtension("WEBGL_lose_context")?.loseContext();
 
     let renderer: WebGLRenderer;
     try {
@@ -358,6 +367,10 @@ export default function CascadeField({ bare = false, endSelector }: CascadeField
     window.__resetFieldProgress = () => {
       manual = null;
     };
+    let covered = false;
+    window.__setFieldCovered = (c) => {
+      covered = c;
+    };
 
     // ── anclas de scroll (medidas en layout estable: mount, resize,
     // ScrollTrigger.refresh — nunca por frame, porque el pin corre el rect):
@@ -428,6 +441,7 @@ export default function CascadeField({ bare = false, endSelector }: CascadeField
         ScrollTrigger.removeEventListener("refresh", measureAnchors);
         window.__setFieldProgress = undefined;
         window.__resetFieldProgress = undefined;
+        window.__setFieldCovered = undefined;
         tl.kill();
         geometry.dispose();
         material.dispose();
@@ -445,7 +459,7 @@ export default function CascadeField({ bare = false, endSelector }: CascadeField
       // Tapado por el mundo claro ivory → el RAF sigue (barato) pero NO se
       // renderiza WebGL ni se actualiza el timeline: ahorra GPU cuando no se ve.
       const scroll = window.__lenis ? window.__lenis.scroll : window.scrollY;
-      if (coverY > 0 && scroll > coverY) return;
+      if (covered || (coverY > 0 && scroll > coverY)) return;
 
       delta *= 0.62; // las olas respiran lento — calma, no apuro
       delta *= 1 - animParams.noiseTimeIncr;
@@ -474,6 +488,7 @@ export default function CascadeField({ bare = false, endSelector }: CascadeField
       ScrollTrigger.removeEventListener("refresh", measureAnchors);
       window.__setFieldProgress = undefined;
       window.__resetFieldProgress = undefined;
+      window.__setFieldCovered = undefined;
       tl.kill();
       geometry.dispose();
       material.dispose();
