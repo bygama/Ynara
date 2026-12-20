@@ -1,0 +1,269 @@
+/* La charla y las preguntas para hacer. La pregunta es la misma burbuja en los dos lados: la que
+   tocás es la que viaja. */
+.ask {
+  --size: max(calc(var(--u) * 31), 1.0625rem);
+  --talk: max(calc(var(--u) * 38), 1.1875rem);
+  --side: max(calc(var(--u) * 27), 0.875rem);
+  --air: 0.5em;
+  display: contents;
+}
+.ask :where(ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ask :is(h3, button) {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--air) 1.1em;
+  border: 1px solid rgb(243 240 234 / 0.24);
+  border-radius: 1.3em;
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: var(--size);
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: normal;
+  text-align: left;
+  text-wrap: balance;
+}
+
+/* ── Lo que se dijo ── */
+.ask h3 {
+  margin-left: auto;
+  border-color: var(--c-ivory);
+  border-bottom-right-radius: 0.35em;
+  background: var(--c-ivory);
+  color: var(--c-ink);
+}
+.ask p {
+  position: relative;
+  max-width: 24em;
+  margin: 0.85em 0 0;
+  padding-left: 1.7em;
+  font-size: var(--talk);
+  line-height: 1.42;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+  color: var(--c-ivory);
+}
+.ask p span {
+  display: block;
+}
+/* Ynara es el rombo, como en la app. */
+.ask p i {
+  position: absolute;
+  top: calc(0.71em - var(--side) / 2);
+  left: calc(var(--side) * 0.21);
+  width: var(--side);
+  height: var(--side);
+  border-radius: 22%;
+  background: var(--c-violet-soft);
+  rotate: 45deg;
+}
+
+/* ── Lo que se puede preguntar ── */
+.ask-chips {
+  display: grid;
+  justify-items: start;
+}
+.ask button {
+  background: rgb(243 240 234 / 0.07);
+  color: var(--c-ivory);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    color 0.2s,
+    scale 0.2s var(--ease-soft);
+}
+/* La que ya se fue a la charla deja el lugar vacío. */
+.ask button[data-said] {
+  border-color: rgb(243 240 234 / 0.5);
+  border-style: dashed;
+  background: transparent;
+  color: rgb(243 240 234 / 0.9);
+}
+.ask button:active {
+  scale: 0.97;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ask button:hover {
+    border-color: rgb(243 240 234 / 0.5);
+    background: rgb(243 240 234 / 0.12);
+    color: var(--c-ivory);
+  }
+}
+
+/* ── La charla, cuando se mueve ── */
+.ask[data-moves] .ask-log li {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.25s,
+    visibility 0s 0.25s;
+}
+.ask[data-moves] .ask-log li[data-place="0"] {
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+[data-place="0"] h3 {
+  position: relative;
+  z-index: 1;
+  animation: ask-said 0.35s 0.12s both;
+}
+@keyframes ask-said {
+  from {
+    border-color: rgb(243 240 234 / 0.24);
+    border-bottom-right-radius: 1.3em;
+    background: #3a435c;
+    color: var(--c-ivory);
+  }
+}
+/* La que todavía no se hizo no está: si se apagara de a poco, al cargar se verían todas encimadas. */
+.ask[data-moves] .ask-log li:not([data-place]) {
+  transition: none;
+}
+/* Piensa un momento, y contesta. Si en el medio le hacen otra, termina igual. */
+:is([data-place="0"], [data-place="1"]) p i {
+  animation: ask-think 0.65s 0.25s var(--ease-inout) both;
+}
+@keyframes ask-think {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+  35% {
+    opacity: 1;
+    scale: 1;
+    rotate: 45deg;
+  }
+  to {
+    rotate: 225deg;
+  }
+}
+:is([data-place="0"], [data-place="1"]) p span {
+  mask-image: linear-gradient(#000 45%, transparent 62%);
+  mask-size: 100% 260%;
+  animation: ask-answer 0.7s 0.6s ease-out both;
+}
+@keyframes ask-answer {
+  from {
+    mask-position: 0 100%;
+  }
+  to {
+    mask-position: 0 0;
+  }
+}
+
+/* ── En compu: las preguntas a la izquierda y la charla a la derecha ── */
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .ask-log {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-top: calc(var(--u) * 80);
+  }
+  .ask-log ul {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: calc(var(--u) * 80) calc(var(--u) * 130);
+  }
+  .ask[data-moves] .ask-log {
+    position: relative;
+    grid-row: 1 / 3;
+    grid-column: 2;
+    height: 0;
+    margin-top: calc(var(--u) * 14);
+  }
+  .ask[data-moves] .ask-log ul {
+    display: block;
+  }
+  .ask[data-moves] .ask-log li {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+  }
+  .ask[data-moves] .ask-log li:is([data-place="0"], [data-place="1"]) {
+    position: relative;
+    bottom: auto;
+  }
+  .ask[data-moves] .ask-log [data-place="1"] {
+    visibility: visible;
+    opacity: 1;
+  }
+  /* La de antes se apaga, y se sigue leyendo. */
+  [data-place="1"] h3 {
+    border-color: rgb(243 240 234 / 0.2);
+    background: rgb(243 240 234 / 0.1);
+    color: rgb(243 240 234 / 0.84);
+    transition:
+      border-color 0.4s,
+      background 0.4s,
+      color 0.4s;
+  }
+  [data-place="1"] p {
+    color: rgb(243 240 234 / 0.84);
+    transition: color 0.4s;
+  }
+  [data-place="1"] + [data-place="0"] {
+    margin-top: calc(var(--u) * 48);
+  }
+  .ask-chips {
+    grid-row: 2;
+    grid-column: 1;
+    align-content: start;
+    gap: calc(var(--u) * 13);
+    margin-top: calc(var(--u) * 48);
+  }
+}
+
+/* ── En celular y tablet parada: la charla arriba y las preguntas abajo ── */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .ask {
+    --size: 1.0625rem;
+    --talk: 1.1875rem;
+    --side: 0.875rem;
+    --air: 0.64em;
+  }
+  .ask-log {
+    margin-top: 2.25rem;
+  }
+  .ask-log ul {
+    display: grid;
+    gap: 2.25rem;
+  }
+  /* Todas en el mismo lugar: el alto es siempre el de la más larga. */
+  .ask[data-moves] .ask-log li {
+    grid-area: 1 / 1;
+  }
+  .ask-chips {
+    gap: 0.625rem;
+    margin-top: 2.25rem;
+  }
+}
+
+@media print {
+  .ask[data-moves] .ask-log {
+    height: auto;
+  }
+  .ask[data-moves] .ask-log li {
+    position: static;
+    grid-area: auto;
+    margin-top: 1rem;
+    visibility: visible;
+    opacity: 1;
+  }
+  .ask-log p span {
+    mask: none;
+  }
+  .ask[data-moves] .ask-log p i {
+    rotate: 45deg !important;
+  }
+  .ask-chips {
+    display: none;
+  }
+}

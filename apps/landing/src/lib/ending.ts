@@ -107,6 +107,7 @@ export function createEnding(closing: HTMLElement, asks: HTMLElement, lamp: HTML
 
     page.toggleAttribute("data-ending", at > 0);
     asks.style.setProperty("--rest", `${1 - step("clear")}`);
+    asks.toggleAttribute("data-gone", step("clear") === 1);
 
     // El rombo sube solo, en curva: el hilo lo lleva guardado.
     const lift = step("lift");
@@ -178,6 +179,7 @@ export function createEnding(closing: HTMLElement, asks: HTMLElement, lamp: HTML
     page.removeAttribute("data-ending");
     page.removeAttribute("data-lighting");
     asks.style.removeProperty("--rest");
+    asks.removeAttribute("data-gone");
     closing.dataset.wipeTone = "paper";
     for (const el of [stage, draw, body, name, lamp]) el?.removeAttribute("style");
     for (const el of [mark, name, body, gem]) el.removeAttribute("transform");
