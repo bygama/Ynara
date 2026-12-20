@@ -1,0 +1,358 @@
+/* ── Un cruce: de un lado lo tuyo, del otro lo que queda, y el hilo en el medio ── */
+.cross {
+  position: relative;
+  display: grid;
+  align-items: center;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  color: var(--c-ivory);
+}
+.cross-told > div {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+  text-wrap: balance;
+}
+.cross-kept > div {
+  display: grid;
+  justify-items: start;
+  color: #b9c6ec;
+  text-wrap: balance;
+}
+.cross .deep-knot {
+  top: calc(50% - var(--bead) / 2);
+}
+.cross svg {
+  display: block;
+  overflow: visible;
+}
+.cross-voice {
+  fill: currentcolor;
+}
+/* Lo que no hace falta para contestarte queda de tu lado. */
+.cross[data-kind="some"] .cross-told span:not([data-passes]) {
+  opacity: 0.72;
+}
+/* Lo que decís, en la burbuja de la charla (`Recall`). */
+.cross[data-kind="some"] span:first-child,
+.cross[data-kind="voice"] > div > div,
+.cross[data-kind="none"] .cross-told > div {
+  width: fit-content;
+  padding: 0.5em 0.85em;
+  border-radius: 0.95em 0.95em 0.22em 0.95em;
+  background: #dcdfe5;
+  color: var(--c-ink);
+}
+.cross[data-kind="voice"] .cross-told > div {
+  margin-left: auto;
+}
+.cross[data-kind="none"] .cross-told > div {
+  margin-left: auto;
+}
+.cross[data-kind="some"] span:first-child {
+  margin-bottom: 0.45em;
+}
+/* El archivo cuelga del nudo con su cordoncito. */
+.cross[data-kind="file"] .cross-kept > div {
+  position: relative;
+  display: block;
+}
+.cross-cord {
+  position: absolute;
+  fill: none;
+  stroke: #a9b9e6;
+  stroke-width: 2;
+}
+.cross-cord path {
+  vector-effect: non-scaling-stroke;
+}
+.cross .tag {
+  color: var(--c-ink);
+  text-align: center;
+  letter-spacing: -0.03em;
+}
+.cross .tag p {
+  margin: 0;
+  color: inherit;
+}
+.cross .tag-hang {
+  rotate: -1.5deg;
+}
+.cross[data-kind="gone"] .cross-kept > div {
+  display: block;
+  white-space: nowrap;
+}
+.cross[data-kind="gone"] .cross-kept i {
+  display: inline-block;
+  font-style: normal;
+  opacity: 0.4;
+  transform: translate(calc(var(--off) * 0.4), calc(var(--fall) * 0.5 - 0.6em)) rotate(var(--turn));
+}
+
+/* ── Con movimiento, según si el hilo ya lo tocó ── */
+.yours[data-moves] .cross {
+  --go: 0.75s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+/* sale del hilo: se destapa desde ahí mientras se aleja */
+.yours[data-moves] .cross-kept {
+  overflow: clip;
+  overflow-clip-margin: 0px;
+}
+.yours[data-moves] .cross:not([data-kind="gone"], [data-kind="file"]) .cross-kept > div {
+  transition: transform var(--go) 0.12s;
+}
+.yours[data-moves] .cross:not([data-lit], [data-kind="gone"], [data-kind="file"]) .cross-kept > div {
+  transform: translateX(-104%);
+}
+/* y lo de tu lado se apoya en el hilo */
+.yours[data-moves] .cross-told > div {
+  transition:
+    transform var(--go),
+    opacity var(--go);
+}
+.yours[data-moves] .cross:not([data-lit]) .cross-told > div {
+  transform: translateX(-2.2em);
+}
+.yours[data-moves] .cross[data-lit][data-kind="file"] .cross-told > div {
+  opacity: 0.72;
+}
+/* el audio se aplana apenas lo pasa a texto */
+.yours[data-moves] .cross-voice rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.5s var(--ease-soft) calc(0.5s - var(--i) * 12ms);
+}
+.yours[data-moves] .cross[data-lit] .cross-voice rect {
+  transform: scaleY(0.16);
+}
+/* llega, choca y no pasa */
+.yours[data-moves] .cross[data-kind="none"][data-lit] .cross-told > div {
+  animation: cross-stops 0.9s both;
+}
+@keyframes cross-stops {
+  0% {
+    transform: translateX(-2.2em);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5);
+  }
+  38% {
+    transform: translateX(0.2em);
+    animation-timing-function: cubic-bezier(0.1, 0.6, 0.4, 1);
+  }
+  64% {
+    transform: translateX(-0.5em);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.5, 1);
+  }
+  100% {
+    transform: none;
+  }
+}
+.yours[data-moves] .cross:is([data-kind="gone"], [data-kind="file"]) .cross-kept {
+  overflow: visible;
+}
+/* el cordón sale del nudo y la etiqueta cae y se hamaca */
+.yours[data-moves] .cross-cord {
+  clip-path: inset(-10% 100% -10% -10%);
+}
+.yours[data-moves] .cross[data-lit] .cross-cord {
+  clip-path: inset(-10%);
+  transition: clip-path 0.35s ease-out;
+}
+.yours[data-moves] .cross .tag-hang {
+  opacity: 0;
+}
+.yours[data-moves] .cross[data-lit] .tag-hang {
+  opacity: 1;
+  transition: opacity 0.15s 0.3s;
+  animation: cross-swing 1.9s 0.3s both;
+}
+@keyframes cross-swing {
+  0% {
+    transform: translateY(calc(var(--u) * -30)) rotate(12deg);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  26% {
+    transform: rotate(-6deg);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  54% {
+    transform: rotate(2.6deg);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  78% {
+    transform: rotate(-1deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+.yours[data-moves] .cross[data-kind="gone"] .cross-kept i {
+  transition:
+    transform 0.8s cubic-bezier(0.5, 0, 0.8, 0.7) calc(0.35s + var(--i) * 26ms),
+    opacity 0.8s ease-in calc(0.35s + var(--i) * 26ms);
+}
+.yours[data-moves] .cross[data-kind="gone"][data-lit] .cross-kept i {
+  opacity: 0;
+  transform: translate(var(--off), var(--fall)) rotate(var(--turn));
+}
+.yours[data-moves] .cross[data-kind="gone"]:not([data-lit]) .cross-kept i {
+  opacity: 1;
+  transform: none;
+}
+
+/* ── En compu: cada cruce al lado de su frase, y el hilo pasa derecho por todos ── */
+@media (min-width: 900px) and (min-aspect-ratio: 1001/1000) {
+  .cross {
+    --half: calc(var(--thread) - var(--gutter) - var(--gate));
+    grid-template-columns:
+      var(--gutter) var(--half) calc(var(--gate) * 2) minmax(0, 1fr) var(--gutter);
+    min-height: calc(var(--u) * 84);
+    font-size: calc(var(--u) * 64);
+  }
+  .cross .deep-knot {
+    --bead: calc(var(--u) * 20);
+  }
+  .cross-told {
+    grid-column: 2;
+  }
+  .cross-kept {
+    grid-column: 4;
+  }
+  .cross-voice {
+    height: calc(var(--u) * 62);
+  }
+  .cross[data-kind="voice"],
+  .cross[data-kind="none"] {
+    font-size: calc(var(--u) * 42);
+  }
+  .cross[data-kind="gone"] {
+    font-size: calc(var(--u) * 52);
+  }
+  .cross[data-kind="some"] {
+    align-items: start;
+  }
+  .cross[data-kind="some"] .deep-knot {
+    top: calc(var(--u) * 36);
+  }
+  /* Como no pasa nada, la frase ocupa ese lado. */
+  .yours-list li:has([data-kind="none"]) {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+  }
+  .yours-list li:has([data-kind="none"]) > * {
+    grid-column: 1;
+  }
+  .yours-list .cross[data-kind="none"] {
+    grid-row: 1 / span 2;
+  }
+  .yours-list .cross[data-kind="none"] + h3 {
+    grid-row: 1;
+    align-self: end;
+    margin-top: 0;
+  }
+  .yours-list .cross[data-kind="none"] ~ p {
+    grid-row: 2;
+  }
+  .cross[data-kind="file"] {
+    align-items: start;
+  }
+  .cross[data-kind="file"] .deep-knot {
+    top: calc(var(--u) * 14);
+  }
+  .cross[data-kind="file"] {
+    padding-bottom: calc(var(--u) * 34);
+  }
+  .cross[data-kind="file"] .cross-kept > div {
+    padding-top: calc(var(--u) * 64);
+  }
+  .cross-cord {
+    top: calc(var(--u) * 24);
+    left: calc(var(--gate) * -1);
+    width: calc(var(--gate) + var(--u) * 240);
+    height: calc(var(--u) * 40);
+  }
+  .cross .tag-hang {
+    width: calc(var(--u) * 480);
+  }
+  .cross .tag {
+    padding: calc(var(--u) * 84) calc(var(--u) * 20) calc(var(--u) * 48);
+    font-size: calc(var(--u) * 39);
+  }
+  .cross[data-kind="some"],
+  .cross[data-kind="file"] .cross-told {
+    font-size: calc(var(--u) * 38);
+    line-height: 1.32;
+  }
+}
+
+/* ── En celular: cada uno arriba de su frase, con su pedacito de hilo en el medio ── */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .cross {
+    --thread: 50%;
+    grid-template-columns: 1fr 2.75rem 1fr;
+    min-height: 5.25rem;
+    margin: 0 calc(var(--gutter) * -1) 1.125rem;
+    padding: 0.75rem var(--gutter);
+    font-size: 1.375rem;
+  }
+  .cross::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 calc(50% - 1px);
+    width: 2px;
+    background: linear-gradient(transparent, #a9b9e6 25% 75%, transparent);
+  }
+  .cross .deep-knot {
+    --bead: 0.9375rem;
+  }
+  .cross:is([data-kind="voice"], [data-kind="none"]) {
+    font-size: 1.125rem;
+  }
+  .cross-told {
+    grid-column: 1;
+  }
+  .cross-kept {
+    grid-column: 3;
+  }
+  .cross-voice {
+    width: 100%;
+    max-width: 10rem;
+  }
+  .cross:is([data-kind="some"], [data-kind="file"]) > * {
+    font-size: 1.0625rem;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+  .cross[data-kind="gone"] .cross-kept {
+    font-size: 1.0625rem;
+  }
+  .cross:is([data-kind="some"], [data-kind="file"]) {
+    align-items: start;
+  }
+  .cross[data-kind="some"] .deep-knot {
+    top: 1.875rem;
+  }
+  .cross[data-kind="file"] .deep-knot {
+    top: 1.125rem;
+  }
+  .cross[data-kind="file"] .cross-kept > div {
+    padding-top: 1.75rem;
+  }
+  .cross-cord {
+    top: 0.75rem;
+    left: -1.375rem;
+    /* hasta el agujero de la etiqueta */
+    width: calc(min(50%, 5.5rem) + 1.375rem);
+    height: 1.25rem;
+  }
+  .cross .tag-hang {
+    --u: 0.5px;
+    max-width: 11rem;
+  }
+  .cross .tag {
+    padding: 2.75rem 0.5rem 1.375rem;
+    font-size: 1.0625rem;
+    line-height: 1.25;
+  }
+}

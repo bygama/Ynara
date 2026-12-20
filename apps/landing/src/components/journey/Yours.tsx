@@ -7,57 +7,21 @@ import { PHONE } from "@/lib/motion";
 import { useTouch } from "@/lib/touch";
 import { useStrand } from "@/lib/useStrand";
 import { Strand } from "./Strand";
+import { YoursCross } from "./YoursCross";
 import "./stage.css";
 import "./deep.css";
 import "./Yours.css";
 
-/** La franja: cuántas medidas del dibujo avanza por segundo, y cuántas mide de alto. */
-const SPEED = 150;
-const TALL = 160;
-
-// Lo que pasa por la franja, dos veces seguidas: así da la vuelta sin que se note el corte.
+// Lo que pasa por la franja, dos veces seguidas: así nunca se ve dónde empieza.
 const SAID = [...yours.band.said, ...yours.band.said].map((text, i) => {
   const told = `«${text}»`;
   return { key: i, told, kept: coded(told, (i % yours.band.said.length) + 1) };
 });
 
 /**
- * Le da a la franja su paso, el mismo en cualquier pantalla, y la frena mientras no se ve.
- * Devuelve cómo dejar todo como estaba.
- */
-function runBand(band: HTMLElement) {
-  const track = band.querySelector<HTMLElement>(".yours-track");
-  // el cartelito de la derecha arranca justo donde sale lo cifrado
-  const out = band.querySelector<HTMLElement>('.yours-tag[data-side="kept"]');
-  if (!track || !out) return () => {};
-  const measure = () => {
-    const speed = (band.clientHeight / TALL) * SPEED;
-    if (!speed) return;
-    band.style.setProperty("--loop", `${track.scrollWidth / 2 / speed}s`);
-    // Lo que tarda algo en ir del hilo al borde: a ese paso aparece lo cifrado, como si
-    // saliera del hilo.
-    band.style.setProperty("--wipe", `${(band.clientWidth - out.offsetLeft) / speed}s`);
-  };
-  const sizes = new ResizeObserver(measure);
-  sizes.observe(band);
-  sizes.observe(track);
-  const seen = new IntersectionObserver(([entry]) => {
-    band.toggleAttribute("data-seen", entry?.isIntersecting ?? false);
-  });
-  seen.observe(band);
-  return () => {
-    sizes.disconnect();
-    seen.disconnect();
-    band.removeAttribute("data-seen");
-    band.style.removeProperty("--loop");
-    band.style.removeProperty("--wipe");
-  };
-}
-
-/**
  * Qué hace Ynara con lo que le contás. De un lado del hilo estás vos y del otro Ynara: lo que
- * le contás pasa en letras grandes por la franja y sale cifrado del otro lado. Las seis frases
- * quedan abajo, a la vista. En compu el hilo lo trae `Thread`, con el scroll; en celular viene
+ * le contás pasa en letras grandes por la franja y sale cifrado del otro lado. Cada promesa que
+ * sigue es otro cruce, con lo suyo (`YoursCross`). En compu el hilo lo trae `Thread`, con el scroll; en celular viene
  * solo desde el margen, cruza la franja por el medio y se va.
  */
 export function Yours() {
@@ -67,14 +31,12 @@ export function Yours() {
     const title = [...root.querySelectorAll<HTMLElement>("h2 [data-line]")].map((el) =>
       cipher(el, wide ? "end" : "start"),
     );
-    const band = root.querySelector<HTMLElement>(".yours-band");
-    const stopBand = band ? runBand(band) : null;
     return {
-      touch: (_el, lit) => {
+      touch: (el, lit) => {
+        if (!el.matches("h2")) return;
         for (const line of title) lit ? line.open() : line.close();
       },
       undo: () => {
-        stopBand?.();
         for (const line of title) line.undo();
       },
     };
@@ -162,6 +124,7 @@ export function Yours() {
       <ul className="yours-list">
         {yours.items.map((item) => (
           <li key={item.name}>
+            {"cross" in item && <YoursCross cross={item.cross} />}
             <h3>{item.name}</h3>
             <p>{item.text}</p>
           </li>

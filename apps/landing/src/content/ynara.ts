@@ -218,6 +218,8 @@ export const recall = {
  * app (la del 15/12/2026): si esa cambia, se revisan estas.
  */
 export const yours = {
+  // `cross` es lo que se ve cruzar el hilo: de un lado lo tuyo (`told`) y del otro lo que queda
+  // (`kept`). Dice lo mismo que la frase y nada más. La primera ya la cuenta la franja.
   title: ["Lo que le contás", "es tuyo."],
   lead: "Para acordarse de las cosas, Ynara las tiene que guardar. Acá te contamos cómo lo hace.",
   items: [
@@ -228,22 +230,41 @@ export const yours = {
     {
       name: "Los audios no se guardan.",
       text: "Si le hablás, lo pasa a texto y no se queda con el audio.",
+      cross: { kind: "voice", kept: "¿qué tengo mañana?" },
     },
     {
       name: "La IA que usa es de otras empresas.",
       text: "De Anthropic, por ejemplo. Les pasa tu mensaje y lo que necesitan para contestarte, nada más.",
+      cross: {
+        kind: "some",
+        told: [
+          "¿qué le regalo a papá?",
+          "papá calza 42",
+          "Caro cumple el 19",
+          "rindo en el aula 4",
+        ],
+        kept: ["¿qué le regalo a papá?", "papá calza 42"],
+      },
     },
     {
       name: "No vendemos tus datos.",
       text: "Tampoco los usamos para hacer publicidad ni para entrenar una IA.",
+      cross: { kind: "none", told: "papá calza 42" },
     },
     {
       name: "Te podés bajar todo.",
       text: "Tu perfil, la memoria, las charlas, la agenda y las tareas, en un archivo.",
+      // El nombre es el del archivo de verdad.
+      cross: {
+        kind: "file",
+        told: ["tu perfil", "la memoria", "las charlas", "la agenda", "las tareas"],
+        kept: "ynara-account-export.json",
+      },
     },
     {
       name: "Si borrás la cuenta, se borra todo.",
       text: "Lo hacés desde la app y es en el momento. No nos queda ninguna copia.",
+      cross: { kind: "gone", told: "Borrar mi cuenta", kept: "«papá calza 42»" },
     },
   ],
   // La franja de arriba de las frases: cosas que ya se vieron en la mesa y en la memoria,
