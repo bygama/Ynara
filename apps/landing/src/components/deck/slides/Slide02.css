@@ -1,31 +1,52 @@
-/* L02 · Qué es Ynara — DIAGRAMA explicativo, no titular. Mundo oscuro.
-   Estructura vertical: encabezado (eyebrow + lead) arriba; abajo el diagrama:
-   tres pilares en columna/grilla, las corrientes que confluyen, y la síntesis
-   ("te aconseja") destacada en violeta. Distinto a las láminas-statement: acá se
-   LEE qué hace la app de un vistazo.
-   Legibilidad: en oscuro el texto de apoyo va marfil >=0.8 (tokens --deck-fg*); el
-   acento es el violeta de señal. */
+/* L02 · Qué es Ynara — tres pilares que confluyen en la síntesis. Mundo oscuro.
+   Arriba el rótulo; abajo el diagrama: tres pilares (cada uno en el color de su
+   modo), las corrientes que bajan y se cruzan, y la cápsula violeta ("te
+   aconseja"). La entrada narra el copy: los pilares llegan sueltos y encajan;
+   una luz baja por cada corriente y la cápsula se enciende (ver Slide02.tsx). */
 .s02 {
   height: 100%;
-  /* centrado: junta encabezado + diagrama en un bloque medio. Antes el
-     space-between dejaba un hueco muerto arriba y cargaba todo abajo. */
   justify-content: center;
-  gap: clamp(1.4rem, 3.6vh, 2.6rem);
+  /* más ancho que el resto del deck: los pilares llenan la proyección. */
+  max-width: min(94vw, 96rem);
 }
 
+.s02__stage {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1.8rem, 5vh, 3.4rem);
+}
+
+/* ── La definición: rótulo, titular y bajada ─────────────────────────────── */
 .s02__head {
   display: flex;
   flex-direction: column;
-  gap: clamp(0.85rem, 2vh, 1.4rem);
+  gap: clamp(0.6rem, 1.6vh, 1.1rem);
 }
+.s02__headline {
+  margin: clamp(0.2rem, 0.8vh, 0.6rem) 0 0;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: clamp(2.2rem, 0.9rem + 3.5vw, 4.6rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  color: var(--deck-fg);
+  text-shadow: var(--deck-halo-strong);
+  text-wrap: balance;
+}
+.s02__subline {
+  margin: 0;
+  max-width: 48ch;
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(1.1rem, 0.85rem + 0.75vw, 1.65rem);
+  line-height: 1.35;
+  color: var(--deck-fg-soft);
+  text-shadow: var(--deck-halo);
+}
+
 /* Rótulo de capítulo: ancla la sección, presente como rotulación. */
 .s02__rotulo {
   font-size: clamp(0.86rem, 0.78rem + 0.4vw, 1.05rem);
   letter-spacing: 0.34em;
-}
-.s02__lead {
-  /* el lead orienta: una sola app, tres cosas sueltas. Marfil legible. */
-  max-width: 46ch;
 }
 
 /* ── El diagrama: pilares → confluencia → síntesis ───────────────────────── */
@@ -35,133 +56,151 @@
   align-items: stretch;
 }
 
-/* Los tres pilares: grilla de tres nodos, cada uno autocontenido. */
+/* Sin gap entre columnas: los centros caen en 1/6, 1/2 y 5/6 del ancho, los
+   mismos x (100, 300, 500 de 600) de donde salen las corrientes. El aire entre
+   tarjetas lo da el padding de cada columna. */
 .s02__pillars {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: clamp(0.9rem, 2.2vw, 2rem);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Color de modo, aclarado para el oscuro. */
+.s02__pillar,
+.s02__streams path,
+.s02__spark {
+  --tone: var(--c-blue-bright);
+}
+/* .s02 delante: gana a `.s02__streams path` (más específico que el atributo solo). */
+.s02 [data-tone="memoria"] {
+  --tone: var(--c-acc);
+}
+.s02 [data-tone="bienestar"] {
+  --tone: color-mix(in srgb, var(--c-violet) 70%, white);
 }
 
 .s02__pillar {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: clamp(0.4rem, 1vh, 0.7rem);
-  /* cuerpo: altura mínima para que cada nodo lea sólido, no una etiqueta flaca.
-     El número se pega arriba y título+línea bajan al pie (margin-bottom:auto en
-     el número) → ritmo editorial en vez de texto suelto al medio. */
-  min-height: clamp(8.5rem, 23vh, 12rem);
-  padding: clamp(1.1rem, 2.6vh, 1.7rem) clamp(1.1rem, 2vw, 1.7rem);
+  gap: clamp(0.5rem, 1.2vh, 0.85rem);
+  /* el número arriba y título + línea al pie (margin-bottom: auto en el
+     número): la tarjeta no queda hueca arriba. */
+  min-height: clamp(8rem, 21vh, 12.5rem);
+  margin-inline: clamp(0.5rem, 1.1vw, 1.1rem);
+  padding: clamp(1.3rem, 3vh, 2.2rem) clamp(1.3rem, 2.2vw, 2.2rem);
   border-radius: var(--r-xl);
   border: 1px solid var(--deck-surface-border);
-  background: var(--deck-surface);
+  /* un velo del color del modo desde arriba: cada pilar tiene su luz. */
+  background:
+    radial-gradient(
+      120% 90% at 50% 0%,
+      color-mix(in srgb, var(--tone) 16%, transparent),
+      transparent 70%
+    ),
+    var(--deck-surface);
 }
-/* hairline superior de marca: lee como "señal" en la cabeza de cada nodo. */
+/* hairline superior de marca, en el color del modo. */
 .s02__pillar::before {
   content: "";
   position: absolute;
-  inset-inline: clamp(1rem, 2vw, 1.6rem);
+  inset-inline: clamp(1.2rem, 2.2vw, 2rem);
   top: 0;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(
-    90deg,
-    var(--c-blue-bright),
-    color-mix(in srgb, var(--c-blue-bright) 30%, transparent)
-  );
-  opacity: 0.85;
+  background: linear-gradient(90deg, var(--tone), color-mix(in srgb, var(--tone) 25%, transparent));
 }
 
 .s02__pillar-num {
+  margin-bottom: auto;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.78rem, 0.72vw, 0.9rem);
+  font-size: clamp(0.8rem, 0.7rem + 0.3vw, 1rem);
   font-weight: 600;
   letter-spacing: 0.18em;
-  /* numeración del diagrama: marfil legible, no azul tenue. */
   color: var(--c-ivory);
   opacity: 0.55;
   font-variant-numeric: tabular-nums;
-  /* empuja título + línea al pie del nodo → estructura editorial. */
-  margin-bottom: auto;
 }
 
 .s02__pillar-title {
   margin: 0;
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
   font-weight: 700;
-  font-size: clamp(1.7rem, 1.1rem + 2.2vw, 3rem);
+  font-size: clamp(1.8rem, 0.8rem + 2.7vw, 3.5rem);
   line-height: 1;
   letter-spacing: -0.035em;
   color: var(--deck-fg);
-  text-wrap: balance;
+  text-shadow: var(--deck-halo-strong);
 }
 
 .s02__pillar-line {
   margin: 0;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.12rem);
+  font-size: clamp(1.05rem, 0.85rem + 0.6vw, 1.45rem);
   line-height: 1.4;
-  /* la línea concreta de QUÉ hace: marfil a opacidad plena del soft (≈0.9) para
-     que la lectura del diagrama no caiga frente a los títulos. */
   color: var(--deck-fg-soft);
+  text-shadow: var(--deck-halo);
   text-wrap: balance;
 }
 
 /* ── Las corrientes que confluyen ────────────────────────────────────────── */
+/* .s02__flow ancla las luces; .s02__confluence es la máscara del revelado. */
+.s02__flow {
+  position: relative;
+  height: clamp(3.4rem, 9vh, 6rem);
+}
 .s02__confluence {
-  height: clamp(2.6rem, 6vh, 4.4rem);
-  margin-block: clamp(0.2rem, 1vh, 0.6rem);
+  height: 100%;
+  overflow: hidden;
 }
 .s02__streams {
   display: block;
   width: 100%;
   height: 100%;
-  overflow: visible;
 }
 .s02__streams path {
   fill: none;
-  stroke: var(--c-blue-bright);
-  /* corrientes engrosadas y subidas a alta opacidad: el ojo las sigue desde cada
-     pilar hasta el diamante sin esfuerzo (antes eran un hilo casi invisible). */
+  stroke: var(--tone);
   stroke-width: 2.5;
   stroke-linecap: round;
   opacity: 0.85;
+  vector-effect: non-scaling-stroke;
 }
-/* la corriente central baja directa a la síntesis; viva pero un punto bajo las
-   laterales para que se lea el cruce, no un haz plano. */
-.s02__streams path:nth-child(2) {
-  opacity: 0.68;
+
+/* La luz que baja: un punto blanco con el halo del modo. Sin entrada queda
+   invisible (con movimiento reducido no aparece). */
+.s02__spark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 28%, var(--tone) 55%, transparent 72%);
+  box-shadow:
+    0 0 18px 6px color-mix(in srgb, var(--tone) 75%, transparent),
+    0 0 48px 14px color-mix(in srgb, var(--tone) 35%, transparent);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ── La síntesis: "te aconseja", el cruce de las tres ────────────────────── */
-/* Grilla espejo de .s02__pillars: el pill ocupa la columna central → su eje
-   coincide con el del pilar del medio y con el del haz de corrientes. Antes el
-   pill se centraba respecto del bloque y rompía el eje del diagrama. */
 .s02__synthesis {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: clamp(0.9rem, 2.2vw, 2rem);
-  margin-top: clamp(0.2rem, 1vh, 0.6rem);
+  display: flex;
+  justify-content: center;
 }
 .s02__intersection {
-  /* centrada sobre el eje del haz (la convergencia cae en el centro), pero con
-     ancho propio para que "Y de cruzar las tres, te aconseja." entre en ~2 líneas
-     parejas en vez de envolver raído dentro del tercio central. */
-  grid-column: 1 / -1;
-  justify-self: center;
-  max-width: min(100%, 31rem);
+  position: relative;
+  max-width: min(100%, 56rem);
   display: inline-flex;
   align-items: center;
-  gap: clamp(0.7rem, 1.4vw, 1.1rem);
+  gap: clamp(0.9rem, 1.6vw, 1.4rem);
   margin: 0;
-  padding: clamp(0.85rem, 2vh, 1.25rem) clamp(1.4rem, 3vw, 2.2rem);
+  padding: clamp(1rem, 2.4vh, 1.5rem) clamp(1.8rem, 3.4vw, 2.8rem);
   border-radius: var(--r-pill);
-  /* La CÁPSULA es el violeta (señal); el TEXTO va marfil. Antes el texto violeta
-     sobre el campo brillante quedaba turbio. Fondo violeta sobre base oscura casi
-     opaca → el marfil siempre apoya sólido, sin lavarse contra las crestas. */
+  /* La CÁPSULA es el violeta (señal); el TEXTO va marfil sobre base casi opaca. */
   border: 1px solid color-mix(in srgb, var(--c-violet) 72%, transparent);
   background: color-mix(in srgb, var(--c-violet) 30%, rgb(16 14 24 / 0.9));
   box-shadow:
@@ -169,33 +208,46 @@
     inset 0 1px 0 0 rgb(255 255 255 / 0.07);
   text-align: center;
 }
+/* El destello de la llegada: detrás de la cápsula (z-index -1 sin stacking
+   propio en el padre), queda tenue cuando termina la entrada. */
+.s02__flare {
+  position: absolute;
+  inset: -45% -12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--c-violet) 60%, transparent),
+    transparent
+  );
+  opacity: 0.55;
+  pointer-events: none;
+}
 .s02__intersection-diamond {
   flex: none;
-  width: clamp(0.7rem, 1.2vw, 1rem);
-  height: clamp(0.7rem, 1.2vw, 1rem);
+  width: clamp(0.85rem, 1.3vw, 1.2rem);
+  height: clamp(0.85rem, 1.3vw, 1.2rem);
   border-radius: 2px;
-  background: var(--c-violet);
+  background: var(--c-ivory);
   transform: rotate(45deg);
-  box-shadow: 0 0 22px -2px var(--c-violet);
+  box-shadow: 0 0 22px 0 var(--c-violet);
 }
 .s02__intersection-text {
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
   font-weight: 700;
-  font-size: clamp(1.25rem, 0.95rem + 1.6vw, 2.2rem);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-  /* texto MARFIL, plena legibilidad (la señal violeta la lleva la cápsula). */
+  font-size: clamp(1.5rem, 0.9rem + 2.2vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
   color: var(--c-ivory);
 }
-/* el arranque ("Y de cruzar las tres,") un punto más tenue para que el remate
-   "te aconseja" gane por jerarquía/peso, sin recurrir al violeta turbio. */
+/* Dos líneas parejas: el arranque arriba, más tenue; el remate abajo, pleno. */
+.s02__intersection-intro,
+.s02__intersection-key {
+  display: block;
+}
 .s02__intersection-intro {
   font-weight: 600;
   color: rgb(243 240 234 / 0.82);
-}
-.s02__intersection-key {
-  font-weight: 800;
-  color: var(--c-ivory);
 }
 
 /* ── Angosto: los pilares se apilan, las corrientes se simplifican ───────── */
@@ -205,40 +257,16 @@
     gap: clamp(0.7rem, 2vh, 1.1rem);
   }
   .s02__pillar {
-    flex-direction: row;
-    align-items: baseline;
-    flex-wrap: wrap;
-    column-gap: 0.9rem;
-  }
-  .s02__pillar::before {
-    inset-inline: 0;
-    width: 2px;
-    height: auto;
-    inset-block: clamp(1rem, 2.4vh, 1.6rem);
-    top: clamp(1rem, 2.4vh, 1.6rem);
-    bottom: clamp(1rem, 2.4vh, 1.6rem);
+    min-height: 0;
+    margin-inline: 0;
   }
   .s02__pillar-title {
     font-size: clamp(1.5rem, 1.1rem + 3vw, 2.1rem);
   }
-  .s02__pillar-line {
-    flex-basis: 100%;
-  }
-  .s02__confluence {
-    height: clamp(1.8rem, 4vh, 2.6rem);
+  .s02__flow {
+    display: none;
   }
   .s02__synthesis {
-    grid-template-columns: 1fr;
-  }
-  .s02__intersection {
-    grid-column: 1;
-    justify-self: stretch;
-    justify-content: center;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .s02__streams path {
-    transition: none;
+    margin-top: clamp(1.2rem, 3vh, 2rem);
   }
 }

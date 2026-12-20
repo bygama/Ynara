@@ -19,8 +19,10 @@
   height: 100%;
   z-index: 0;
   color: var(--c-blue-bright);
-  opacity: 0.2;
+  opacity: 0.28;
   pointer-events: none;
+  /* vacío en el centro: los vínculos rodean el texto, no lo cruzan */
+  mask-image: radial-gradient(ellipse 34% 42% at 50% 50%, transparent 55%, #000 100%);
 }
 
 .s18__content {
@@ -32,7 +34,7 @@
   gap: clamp(1rem, 2.4vh, 1.8rem);
   /* composición plena, centrada: el cierre ocupa el escenario en vez de
      arrinconarse en una columna a la izquierda. */
-  max-width: 42ch;
+  max-width: min(90vw, 70rem);
 }
 
 /* Síntesis: clímax tipográfico. Cierra el arco humor↔memoria. Tamaño acotado
@@ -46,8 +48,23 @@
    la regla global `.deck-slide[data-world=dark] .deck-title` (0,3,0) con (0,4,0)
    para volver a un tamaño acotado: menos líneas, queda lugar para firma + botón. */
 .deck-slide[data-world="dark"] .deck-title.s18__synthesis {
-  font-size: clamp(1.8rem, 1.1rem + 2.2vw, 3rem);
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.3rem, 1vh, 0.7rem);
+  font-size: clamp(1.6rem, 1rem + 2vw, 2.8rem);
   line-height: 1.06;
+}
+.s18__relief {
+  color: rgb(243 240 234 / 0.66);
+  font-weight: 500;
+}
+.s18__answer {
+  font-size: 2.15em;
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  color: var(--c-ivory);
 }
 
 /* Bajada: más contraste — marfil pleno, no soft, para sostener el cierre. */
@@ -101,4 +118,8 @@
   .s18__cta {
     align-self: stretch;
   }
+}
+
+.s18__qr {
+  margin-top: clamp(0.6rem, 2vh, 1.4rem);
 }

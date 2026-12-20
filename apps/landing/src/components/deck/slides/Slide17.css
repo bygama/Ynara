@@ -1,97 +1,138 @@
-/* L17 · Próximas funcionalidades — LISTA SIMPLE DE PROMESAS (mock editable).
-   MUNDO OSCURO, registro CALMA. Cada promesa es una tarjeta clara con un marcador
-   "+" (invita a sumar) + título + descripción. La grilla es auto-fit: agregar
-   promesas en deck.ts reacomoda solo. */
+/* L17 · De la pretesis a la tesis — tres columnas; en cada una, la promesa
+   (nodo hueco) baja por un vínculo hasta lo hecho (nodo lleno). Mundo oscuro. */
 .s17 {
+  height: 100%;
+  max-width: min(90vw, 92rem);
   display: flex;
   flex-direction: column;
-  gap: clamp(1.6rem, 4vh, 3rem);
+  justify-content: center;
+  gap: clamp(1.6rem, 4.5vh, 3.2rem);
 }
 .s17__head {
   display: flex;
   flex-direction: column;
-  gap: clamp(0.9rem, 2vh, 1.4rem);
+  gap: clamp(0.8rem, 2vh, 1.3rem);
 }
-.s17__statement {
-  font-size: clamp(2rem, 1.2rem + 3.4vw, 4rem);
-  max-width: 18ch;
+.deck-slide[data-world="dark"] .s17 .s17__statement {
+  max-width: 20ch;
+  font-size: clamp(2rem, 1rem + 3vw, 4rem);
+  text-wrap: balance;
 }
 
-/* Lista: grilla auto-fit → 3 promesas = 3 columnas; sumar más reacomoda solo. */
 .s17__list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: clamp(1rem, 2.4vw, 1.8rem);
-  align-items: stretch;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1.5rem, 4vw, 4rem);
 }
-@media (max-width: 720px) {
+.s17__item {
+  --x: 9px; /* centro de los nodos */
+  --shot-h: clamp(9rem, 26vh, 17rem);
+  --gap: clamp(0.9rem, 2.4vh, 1.6rem);
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: var(--gap);
+  padding-left: clamp(2rem, 2.6vw, 2.6rem);
+  min-width: 0;
+}
+/* La pantalla real: ocupa todo el ancho de la columna (sin la sangría del hilo). */
+.s17__shot {
+  position: relative;
+  margin: 0 0 clamp(0.3rem, 1vh, 0.8rem) calc(-1 * clamp(2rem, 2.6vw, 2.6rem));
+  height: var(--shot-h);
+}
+.s17__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  border-radius: 14px;
+  border: 1px solid rgb(243 240 234 / 0.14);
+  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.8);
+}
+.s17__shot[data-count="1"] .s17__img--0[src*="voz"] {
+  object-position: center;
+}
+/* Multidispositivo: el celular encima de la computadora, abajo a la derecha. */
+.s17__img--1 {
+  position: absolute;
+  right: -4%;
+  bottom: -10%;
+  width: auto;
+  height: 92%;
+  aspect-ratio: 390 / 844;
+  border-radius: 18px;
+  border: 3px solid #0d1018;
+  box-shadow: 0 24px 50px -18px rgb(0 0 0 / 0.85);
+}
+/* El vínculo: de la promesa a lo hecho (arranca debajo de la pantalla). */
+.s17__item::before {
+  content: "";
+  position: absolute;
+  left: var(--x);
+  top: calc(var(--shot-h) + clamp(0.3rem, 1vh, 0.8rem) + var(--gap) + 0.6rem);
+  height: clamp(4rem, 9vh, 6rem);
+  width: 1.5px;
+  translate: -50% 0;
+  background: linear-gradient(to bottom, rgb(243 240 234 / 0.25), var(--c-blue-bright));
+}
+.s17__then,
+.s17__now {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.s17__node {
+  position: absolute;
+  left: calc(-1 * clamp(2rem, 2.6vw, 2.6rem) + var(--x));
+  top: 0.55rem;
+  width: 18px;
+  height: 18px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--c-night);
+  border: 2px solid rgb(243 240 234 / 0.4);
+}
+.s17__node--done {
+  background: var(--c-blue-bright);
+  border-color: var(--c-blue-bright);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-blue-bright) 18%, transparent);
+}
+.s17__when {
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(0.85rem, 0.78rem + 0.25vw, 1rem);
+  font-weight: 600;
+  line-height: 1.1;
+  color: rgb(243 240 234 / 0.5);
+}
+.s17__when--done {
+  color: var(--c-blue-bright);
+}
+.s17__title {
+  margin: 0;
+  line-height: 1.05;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.25rem, 0.85rem + 1vw, 1.9rem);
+  letter-spacing: -0.02em;
+  color: var(--c-ivory);
+}
+.s17__done {
+  margin: 0;
+  max-width: 34ch;
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(0.95rem, 0.82rem + 0.4vw, 1.2rem);
+  line-height: 1.42;
+  color: rgb(243 240 234 / 0.82);
+}
+
+@media (max-width: 860px) {
   .s17__list {
     grid-template-columns: 1fr;
   }
-}
-
-/* Tarjeta de promesa: superficie de vidrio enmarcada, barra de acento arriba. */
-.s17__promise {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  height: 100%;
-  padding: clamp(1.2rem, 2.6vh, 1.8rem) clamp(1.2rem, 2vw, 1.6rem);
-  border-radius: var(--r-lg);
-  border: 1px solid rgb(243 240 234 / 0.16);
-  border-top: 2px solid color-mix(in srgb, var(--register-accent, var(--c-blue-bright)) 70%, transparent);
-  background: var(--c-glass-2);
-}
-
-/* Marcador "+": señala "lo que viene" y que se pueden sumar promesas (mock). */
-.s17__plus {
-  position: relative;
-  width: 22px;
-  height: 22px;
-  flex: none;
-  margin-bottom: 0.15rem;
-}
-.s17__plus::before,
-.s17__plus::after {
-  content: "";
-  position: absolute;
-  background: var(--register-accent, var(--c-blue-bright));
-  border-radius: 1px;
-  box-shadow: 0 0 12px -2px var(--register-accent, var(--c-blue-bright));
-}
-.s17__plus::before {
-  left: 0;
-  top: 50%;
-  width: 100%;
-  height: 2px;
-  transform: translateY(-50%);
-}
-.s17__plus::after {
-  top: 0;
-  left: 50%;
-  width: 2px;
-  height: 100%;
-  transform: translateX(-50%);
-}
-
-.s17__promise-title {
-  margin: 0;
-  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
-  font-size: clamp(1.2rem, 0.95rem + 1vw, 1.7rem);
-  line-height: 1.08;
-  letter-spacing: -0.02em;
-  color: var(--c-ivory);
-  text-wrap: balance;
-}
-.s17__promise-body {
-  margin: 0;
-  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.1rem);
-  line-height: 1.5;
-  color: rgb(243 240 234 / 0.86);
-  max-width: 34ch;
 }

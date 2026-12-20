@@ -1,59 +1,61 @@
-"use client";
-
 import { DeckEyebrow } from "@/components/deck/DeckEyebrow";
+import { DeckQr } from "@/components/deck/DeckQr";
 import { Slide } from "@/components/deck/Slide";
+import { YnaraMark } from "@/components/ui/YnaraMark";
 import { d13 } from "@/content/deck";
 import "./Slide13.css";
 
 /**
- * L13 · Lanzamiento — la demo (actuada). Mundo oscuro, registro CALMA.
- *
- * NO repite el hilo de chat de la app (slide claro): en vez del historial entero
- * en chico, acá la demo se ACTÚA en vivo y se muestra GRANDE. Dos intercambios
- * (d13.chats), cada uno como un acto: el pedido del usuario en grande y la
- * respuesta de Ynara aún más grande, con su modo como acento. La pantalla
- * respalda al orador mientras dispara la demo "en treinta segundos". El Plan B
- * va al pie, discreto.
- *
- * Legibilidad (estándar oscuro): texto de Ynara en marfil pleno; el pedido del
- * usuario en marfil con opacidad alta; etiquetas de modo en el acento. Nada por
- * debajo del umbral AA, nada de azul-grisáceo tenue.
+ * L13 · Lanzamiento — la demo. Mundo oscuro, registro CALMA. Estática.
+ * A la izquierda el statement, la señal de «en vivo», el QR para que el público
+ * la instale mientras la mostramos, y el plan B. A la derecha
+ * lo que el público va a ver: un celular con la charla real de la demo (los dos
+ * intercambios de d13.chats), en el tema Marfil de la app. Cada respuesta de
+ * Ynara lleva el nodo de su modo.
  */
 export function Slide13({ index }: { index: number }) {
   return (
     <Slide index={index} contentClassName="s13">
-      <header className="s13__head">
+      <div className="s13__text">
         <DeckEyebrow>{d13.eyebrow}</DeckEyebrow>
-        <h2 className="deck-h2 s13__statement" data-reveal>
-          {d13.statement}
-        </h2>
-        <span className="s13__live" data-reveal>
-          <span className="s13__pulse" aria-hidden />
+        <h2 className="deck-title s13__statement">{d13.statement}</h2>
+        <span className="s13__live">
+          <span className="s13__dot" aria-hidden />
           en vivo
         </span>
-      </header>
+        {/* Mientras mostramos la demo, el público la instala desde su asiento. */}
+        <DeckQr className="s13__qr" />
+        <p className="s13__fallback">{d13.fallback}</p>
+      </div>
 
-      <ol className="s13__acts">
-        {d13.chats.map((c, i) => (
-          <li className="s13__act" key={c.mode} data-reveal>
-            <div className="s13__meta">
-              <span className="s13__num">{String(i + 1).padStart(2, "0")}</span>
-              <span className="s13__mode">{c.mode}</span>
-            </div>
-            <p className="s13__ask">
-              <span className="s13__ask-tag" aria-hidden>
-                Le decís
-              </span>
-              {c.user}
-            </p>
-            <p className="s13__reply">{c.ynara}</p>
-          </li>
-        ))}
-      </ol>
+      <figure className="s13__phone" aria-label="La charla de la demo">
+        <div className="s13__screen">
+          <div className="s13__bar">
+            <YnaraMark size={26} title="Ynara" />
+            <span className="s13__bar-name">Ynara</span>
+          </div>
 
-      <p className="deck-meta s13__fallback" data-reveal>
-        {d13.fallback}
-      </p>
+          <ol className="s13__thread">
+            {d13.chats.map((c) => (
+              <li className="s13__turn" key={c.mode} data-mode={c.mode}>
+                <p className="s13__bubble s13__bubble--user">{c.user}</p>
+                <div className="s13__bubble s13__bubble--ynara">
+                  <span className="s13__mode">
+                    <span className="s13__node" aria-hidden />
+                    {c.mode}
+                  </span>
+                  <p>{c.ynara}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          <div className="s13__composer" aria-hidden>
+            <span className="s13__composer-field" />
+            <span className="s13__composer-diamond" />
+          </div>
+        </div>
+      </figure>
     </Slide>
   );
 }
