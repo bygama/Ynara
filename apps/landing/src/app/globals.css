@@ -703,3 +703,8 @@ html[data-tone="paper"] body {
     transform: translateY(0);
   }
 }
+
+/* A las partes se llega desde un enlace: el foco va ahí para seguir con el teclado, sin marco. */
+:is(main, section)[tabindex="-1"]:focus {
+  outline: none;
+}

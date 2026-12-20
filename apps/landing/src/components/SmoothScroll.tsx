@@ -8,8 +8,38 @@ import { useIsDeckRoute } from "@/lib/useDeckRoute";
 declare global {
   interface Window {
     __lenis?: Lenis;
+    /** La persona ya bajó, tocó o usó el teclado: lo anota `layout.tsx`. */
+    __moved?: boolean;
   }
 }
+
+/** Llegar a una parte también es llegar con el teclado y con la dirección: así se puede seguir
+ *  desde ahí, volver atrás o compartirla. */
+const arrive = (target: HTMLElement) => {
+  if (target.id !== "top") {
+    if (window.location.hash.slice(1) !== target.id) {
+      window.history.pushState(window.history.state, "", `#${target.id}`);
+    }
+  } else if (window.location.hash) {
+    const { pathname, search } = window.location;
+    window.history.pushState(window.history.state, "", pathname + search);
+  }
+  if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+};
+
+/** Dónde quedó en la ventana la parte de la dirección al irse o recargar: «#precio -340». */
+const PLACE = "ynara-lugar";
+const backAt = (hash: string) => {
+  const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  if (!hash || !entry || entry.type === "navigate") return 0;
+  try {
+    const [name, top] = (sessionStorage.getItem(PLACE) ?? "").split(" ");
+    return name === hash ? Number(top) || 0 : 0;
+  } catch {
+    return 0;
+  }
+};
 
 /**
  * Smooth scroll Lenis sincronizado con GSAP ScrollTrigger.
@@ -32,6 +62,7 @@ export default function SmoothScroll() {
         const target = id ? document.getElementById(id) : null;
         if (!target || e.defaultPrevented) return;
         e.preventDefault();
+        arrive(target);
         target.scrollIntoView({ behavior: "smooth" });
       };
       document.addEventListener("click", onTap);
@@ -64,13 +95,32 @@ export default function SmoothScroll() {
     const refresh = () => {
       lenis.resize();
       ScrollTrigger.refresh();
+      settle();
     };
+    // Con una parte en la dirección (`/#precio`), el navegador te acomoda antes de que la página
+    // tome su alto de verdad y quedás en otro lado, y cada recarga corre un poco más. Hasta que
+    // toques algo, se corrige: al recargar, a donde estabas; si recién entrás, a la parte.
+    const hash = window.location.hash;
+    const past = backAt(hash);
+    const settle = () => {
+      const part = document.getElementById(hash.slice(1));
+      if (window.__moved || !part || window.location.hash !== hash) return;
+      const off = part.getBoundingClientRect().top - past;
+      if (Math.abs(off) > 1) lenis.scrollTo(window.scrollY + off, { immediate: true });
+    };
+    const onLeave = () => {
+      const part = document.getElementById(window.location.hash.slice(1));
+      const at = part ? `${window.location.hash} ${part.getBoundingClientRect().top}` : "";
+      try {
+        sessionStorage.setItem(PLACE, at);
+      } catch {}
+    };
+    window.addEventListener("pagehide", onLeave);
     const settleTimers = [window.setTimeout(refresh, 350), window.setTimeout(refresh, 1200)];
     document.fonts?.ready?.then(refresh).catch(() => {});
     window.addEventListener("load", refresh);
 
-    // Anclas in-page → scroll suave con Lenis, aterrizando DESPUÉS del wipe de la
-    // sección (si lo tiene) para no caer en el panel de transición vacío.
+    // Los enlaces a una parte bajan suave con Lenis.
     const onAnchorClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey) return;
       const a = (e.target as HTMLElement | null)?.closest?.(
@@ -81,14 +131,15 @@ export default function SmoothScroll() {
       const target = document.getElementById(id);
       if (!target) return;
       e.preventDefault();
-      const wipe = target.querySelector<HTMLElement>("[data-wipe]");
-      lenis.scrollTo(target, { offset: wipe ? wipe.offsetHeight : 0 });
+      arrive(target);
+      lenis.scrollTo(target);
     };
     document.addEventListener("click", onAnchorClick);
 
     return () => {
       document.removeEventListener("click", onAnchorClick);
       window.removeEventListener("load", refresh);
+      window.removeEventListener("pagehide", onLeave);
       settleTimers.forEach(clearTimeout);
       gsap.ticker.remove(raf);
       lenis.destroy();
