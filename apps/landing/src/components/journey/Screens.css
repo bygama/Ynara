@@ -29,7 +29,7 @@
 }
 .screens-text p {
   margin: 0;
-  font-size: max(calc(var(--u) * 24), 1rem);
+  font-size: max(calc(var(--u) * 24), 1.0625rem);
   line-height: 1.45;
   text-wrap: pretty;
 }
@@ -41,7 +41,7 @@
   margin: 0.85em 0 0;
   padding: 0;
   list-style: none;
-  font-size: max(calc(var(--u) * 20), 0.9375rem);
+  font-size: max(calc(var(--u) * 21), 1rem);
   line-height: 1.4;
   text-wrap: pretty;
 }
@@ -68,6 +68,36 @@
   bottom: -0.75em;
   width: 1px;
   background: rgb(47 90 166 / 0.4);
+}
+
+/* El hilo que va de una explicación a su parte de la pantalla (`lib/ties.ts`). */
+.screens-ties {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--c-blue);
+  stroke-width: max(calc(var(--u) * 2.5), 2px);
+}
+.screens-ties g {
+  visibility: hidden;
+}
+.screens-ties path {
+  stroke-dasharray: 1 1;
+}
+.screens-ties rect {
+  stroke: none;
+  fill: var(--c-blue);
+}
+.screens-more li::before {
+  transition: background 0.2s;
+}
+.screens-more li[data-tied]::before {
+  background: var(--c-blue);
 }
 
 /* ── Las pantallas ── */
@@ -110,6 +140,7 @@
   flex: none;
   width: var(--sheet);
   scroll-snap-align: start;
+  position: relative;
 }
 .screens-item > .screens-text {
   margin-top: 1rem;
@@ -191,11 +222,12 @@
 .screens[data-live] .screens-list {
   --sheet: calc(var(--p) * 382);
   display: block;
-  margin: 0 var(--gutter) 0 calc(50% + var(--u) * 367);
+  margin: 0 var(--gutter) 0 calc(50% + var(--u) * 396);
   padding: 0;
   overflow: visible;
 }
 .screens[data-live] .screens-item {
+  position: static;
   width: auto;
 }
 .screens[data-live] .screens-sheet {
@@ -315,7 +347,7 @@
   max-width: 27em;
 }
 .screens[data-joined] .screens-item:not([data-on]) h3 {
-  color: rgb(27 34 51 / 0.5);
+  color: rgb(27 34 51 / 0.62);
 }
 .screens[data-joined] [data-on] .screens-text > div {
   grid-template-rows: 1fr;
@@ -385,6 +417,16 @@
   }
   .screens-stage {
     padding-top: 3.5rem;
+  }
+  /* Los rombos de la lista, en la vertical del hilo que sigue abajo. */
+  .screens-more li {
+    padding-left: 1.65em;
+  }
+  .screens-more li::before {
+    left: 0.25em;
+  }
+  .screens-more li:not(:last-child)::after {
+    left: calc(0.5em - 0.5px);
   }
   .screens-list {
     margin-top: 1rem;

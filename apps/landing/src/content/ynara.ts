@@ -114,7 +114,9 @@ export const hero = {
 
 /**
  * Las cuatro pantallas de la app. Las capturas son de la app de verdad, con datos de ejemplo.
- * En `facts` va solo lo que la app ya hace: se revisó contra su código el 17/12/2026.
+ * En `facts` va solo lo que la app ya hace: se revisó contra su código el 17/12/2026. En `ties`, a
+ * qué parte de la captura se ata cada explicación, y solo si de verdad se ve: si cambia la captura,
+ * hay que volver a medirlas.
  */
 export const screens = {
   title: ["Cada cosa", "en su lugar."],
@@ -132,6 +134,10 @@ export const screens = {
         srcSet: "/app/hoy-780.webp 780w, /app/hoy-1170.webp 1170w",
         alt: "La pantalla Hoy: lo próximo, el dentista mañana a las 19, y abajo el día en orden.",
       },
+      ties: [
+        { part: { x: 10, y: 160, w: 370, h: 169 }, to: 0 },
+        { part: { x: 10, y: 438, w: 370, h: 90 }, to: 1 },
+      ],
     },
     {
       name: "Chat",
@@ -146,6 +152,10 @@ export const screens = {
         srcSet: "/app/chat-780.webp 780w, /app/chat-1170.webp 1170w",
         alt: "El chat: «dentista mañana a las 19», y Ynara contesta que ya lo agendó.",
       },
+      ties: [
+        { part: { x: 156, y: 120, w: 222, h: 50 }, to: "text" },
+        { part: { x: 286, y: 714, w: 42, h: 42 }, to: 0 },
+      ],
     },
     {
       name: "Agenda",
@@ -160,6 +170,10 @@ export const screens = {
         srcSet: "/app/agenda-780.webp 780w, /app/agenda-1170.webp 1170w",
         alt: "La agenda: la semana arriba y los recordatorios del martes 15.",
       },
+      ties: [
+        { part: { x: 10, y: 152, w: 370, h: 82 }, to: 0 },
+        { part: { x: 10, y: 528, w: 370, h: 60 }, to: 2 },
+      ],
     },
     {
       name: "Memoria",
@@ -174,6 +188,10 @@ export const screens = {
         srcSet: "/app/memoria-780.webp 780w, /app/memoria-1170.webp 1170w",
         alt: "La memoria: los recuerdos unidos por hilos y, abajo, uno elegido, «Papá calza 42».",
       },
+      ties: [
+        { part: { x: 10, y: 150, w: 370, h: 444 }, to: "text" },
+        { part: { x: 6, y: 624, w: 146, h: 32 }, to: 0 },
+      ],
     },
   ],
 } as const;
