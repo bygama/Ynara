@@ -10,7 +10,8 @@ celular; de ahí nace el hilo, que junta las pantallas de la app, se enreda, se 
 en el agua, pasa por lo que Ynara recuerda, cruza lo que le contás y lo deja cifrado, sostiene
 los precios y, al final, dibuja el logo: el rombo que lo llevaba era la cabeza.
 
-Los papeles y la letra a mano son de la portada. Del agua para abajo está la noche de la marca,
+Los papeles y la letra a mano son de la portada; del hilo, más abajo, cuelgan etiquetas de
+cartón. Del agua para abajo está la noche de la marca,
 con las ondas de la guía, y mandan el hilo, los rombos y la tipografía. El rombo sale azul, como
 en la app, y se va poniendo violeta, como en el logo, mientras el hilo se enreda.
 
@@ -29,6 +30,7 @@ src/
     journey/            las partes del inicio, en el orden en que las pone `page.tsx`
       Thread.tsx        el hilo en compu: lo mueve el scroll, y dice cuándo corre el final
       Strand.tsx        un tramo suelto del hilo (Precio, Preguntas y los de celular)
+      AskChat.tsx       las preguntas, hechas en una charla
       Depths.tsx        las ondas que están atrás de todo, del agua para abajo
       papers/           los papeles de la portada
       stage.css         las medidas: `--u` es un píxel del dibujo de 2034 × 1013
@@ -37,7 +39,8 @@ src/
     ui/ site/ motion/   primitivos (YnaraMark, YnaraLockup, Phone, SiteNav, Button…)
   content/              todos los textos: ynara.ts (inicio) y deck.ts (deck)
   lib/                  motion.ts (GSAP y cortes de pantalla), strand.ts, tangle.ts, water.ts,
-                        ending.ts (cómo el hilo arma el logo)…
+                        ending.ts (cómo el hilo arma el logo),
+                        cord.ts (un cabo suelto, para la página de error), ties.ts (del texto a la pantalla)…
 public/
   brand/                las ondas, sacadas de docs/brand/Ynara-Universo-de-Marca.html. Las de
                         celular son las mismas, paradas y en imagen: ahí un dibujo cuesta más

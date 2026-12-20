@@ -69,12 +69,12 @@ src/
 │   ├── deck/       motor del deck de tesis (Deck.tsx, Slide.tsx, deck-context.ts) + 30 slides en
 │   │               slides/ + subsistema propio living-field/ (shader de fondo del deck — climate/
 │   │               config/model separados de CascadeField, NO es el mismo motor)
-│   ├── motion/     Magnetic.tsx, RevealText.tsx — primitivos de animación
-│   ├── site/       SiteNav.tsx
+│   ├── motion/     Magnetic.tsx — primitivo de animación
+│   ├── site/       SiteNav.tsx (la barra) y el menú: NavIndex.tsx y NavObject.tsx
 │   └── ui/         YnaraMark.tsx, YnaraLockup.tsx, Phone.tsx, Button.tsx
 ├── content/        banco de copy — ynara.ts (voz rioplatense de home), deck.ts (contenido del deck)
 └── lib/            motion.ts (GSAP y cortes de pantalla), el hilo (strand, useStrand, tangle, dive,
-                    water, touch, ending), cipher.ts, cn.ts, reveal.ts, useDeckRoute.ts, useKeepPlace.ts
+                    water, touch, ties, cord, ending), whereAmI.ts, cipher.ts, cn.ts, reveal.ts, useDeckRoute.ts, useKeepPlace.ts
 ```
 
 `CascadeField` y `living-field/` son **dos fondos separados del deck**, cada uno
@@ -87,7 +87,8 @@ nada va atado al dedo: cada tramo corre solo cuando aparece, una sola vez. Los
 mismos cortes están escritos en el CSS de cada parte: si cambia uno, cambian todos.
 Las medidas van en `--u`, un píxel del dibujo de 2034 × 1013 (`journey/stage.css`).
 
-**La marca en la home.** Los papeles y la letra a mano van solo en la portada. El logo se
+**La marca en la home.** Los papeles y la letra a mano van solo en la portada; las
+etiquetas de cartón (`Tag`), que cuelgan del hilo, van en el menú, los datos, el precio y el final. El logo se
 muestra siempre con `YnaraLockup` (también el grande del final, que `lib/ending.ts` mueve sin
 redibujarlo): a color sobre claro y en marfil sobre oscuro. Las ondas (`public/brand/`) salen de
 la guía de marca y quedan suaves a propósito: los textos que pasan por encima tienen que llegar
