@@ -6,6 +6,7 @@ import { DESK, gsap, PHONE } from "@/lib/motion";
 import { useTouch } from "@/lib/touch";
 import { type Run, useStrand } from "@/lib/useStrand";
 import { Strand } from "./Strand";
+import { Tag } from "./Tag";
 import "./stage.css";
 import "./deep.css";
 import "./Price.css";
@@ -133,20 +134,17 @@ export function Price() {
           <div key={plan.name} className="price-plan" data-plan={plan.id}>
             <Strand className="price-rope" />
             <div className="price-hook">
-              <div className="price-hang">
-                <div className="price-tag">
-                  <i className="price-hole" />
-                  <h3>{plan.name}</h3>
-                  <p className="price-amount">
-                    <b>{plan.amount}</b> <span>{plan.period}</span>
-                  </p>
-                  <ul>
-                    {plan.features.map((feature) => (
-                      <li key={feature}>{feature}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
+              <Tag className="price-tag">
+                <h3>{plan.name}</h3>
+                <p className="price-amount">
+                  <b>{plan.amount}</b> <span>{plan.period}</span>
+                </p>
+                <ul>
+                  {plan.features.map((feature) => (
+                    <li key={feature}>{feature}</li>
+                  ))}
+                </ul>
+              </Tag>
             </div>
           </div>
         ))}
