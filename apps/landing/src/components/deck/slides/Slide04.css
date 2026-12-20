@@ -1,132 +1,167 @@
-/* L04 · El caos con humor — colapso 8→1, en TRES TIEMPOS.
- * Arriba el problema enunciado (full width). Abajo el colapso literal: ocho chips
- * dispersos (el "antes", apagados) · flecha · "Ynara es una." (el "después",
- * dominante). Los tres beats irónicos firman al pie. Mundo oscuro, registro caos. */
+/* L04 · El problema — de ocho apps a una, como pantalla de inicio. Estática.
+ * Dos lados en paralelo, cada uno con su titular arriba y su "pantalla" abajo:
+ * a la izquierda ocho íconos con notificaciones (la sobrecarga), a la derecha un
+ * solo ícono, Ynara, del alto de toda la grilla. Los beats firman al pie. */
 .s04 {
+  height: 100%;
+  max-width: min(94vw, 92rem);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 0.92fr);
+  grid-template-columns: minmax(0, 1.35fr) auto minmax(0, 1fr);
+  /* Los lados se "disuelven" en la grilla (display: contents): los dos titulares
+     comparten fila y las dos pantallas también → quedan alineados. */
   grid-template-areas:
-    "head   head   head"
-    "chaos  bridge answer"
-    "beats  beats  beats";
-  align-items: center;
-  column-gap: clamp(1rem, 3vw, 2.6rem);
-  row-gap: clamp(1.3rem, 4vh, 2.6rem);
-}
-@media (max-width: 820px) {
-  .s04 {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "head"
-      "chaos"
-      "bridge"
-      "answer"
-      "beats";
-    align-items: stretch;
-    row-gap: clamp(1rem, 3vh, 1.8rem);
-  }
+    "eyebrow  eyebrow eyebrow"
+    "problem  .       answer"
+    "apps     bridge  one"
+    "beats    beats   beats";
+  align-content: center;
+  align-items: end;
+  column-gap: clamp(1.5rem, 4vw, 4.5rem);
+  row-gap: clamp(1.4rem, 4vh, 3rem);
 }
 
-/* ── Encabezado: el problema enunciado, a todo el ancho ───────────────────── */
-.s04__head {
-  grid-area: head;
-  display: flex;
-  flex-direction: column;
-  gap: clamp(0.7rem, 1.8vh, 1.2rem);
+.s04__eyebrow {
+  grid-area: eyebrow;
 }
 .s04__rotulo {
   font-size: clamp(0.86rem, 0.78rem + 0.4vw, 1.05rem);
   letter-spacing: 0.34em;
 }
-/* "Vivís entre ocho apps." enuncia el problema arriba; la respuesta lo resuelve
-   abajo. Contenida para no pisar a "Ynara es una." */
-.s04__problem {
-  color: var(--deck-fg);
-  max-width: 22ch;
-  font-size: clamp(1.6rem, 1.05rem + 2.1vw, 2.5rem);
-}
 
-/* ── El caos: ocho chips dispersos (el "antes"), apagados y prolijos ──────── */
-.s04__chips {
-  grid-area: chaos;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: clamp(0.45rem, 1vw, 0.8rem);
-  max-width: 30ch;
+/* ── Cada lado: titular + pantalla ─────────────────────────────────────────── */
+.s04__side {
+  display: contents;
 }
-.s04__chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.5rem 0.95rem;
-  /* Los chips son el RUIDO de fondo (las ocho apps sueltas): legibles pero
-     recesivos — hairline + marfil atenuado. El desorden ahora se lee por
-     CANTIDAD, no por rotación (que leía como glitch). Sin tilt: prolijos. */
-  border: 1px solid var(--c-hair-2);
-  border-radius: var(--r-pill);
-  background: var(--c-glass);
-  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.86rem, 0.8rem + 0.3vw, 1.02rem);
-  font-weight: 500;
-  letter-spacing: -0.005em;
-  color: rgb(243 240 234 / 0.74);
+.s04__side--before .s04__title {
+  grid-area: problem;
+}
+.s04__title--answer {
+  grid-area: answer;
+  justify-self: center;
+}
+.s04__apps {
+  grid-area: apps;
+}
+.s04__title {
+  margin: 0;
+  color: var(--deck-fg);
+  font-size: clamp(1.8rem, 0.9rem + 2.8vw, 3.6rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
   white-space: nowrap;
 }
 
-/* ── El puente: la flecha que hace explícito 8 → 1 ───────────────────────── */
-.s04__bridge {
-  grid-area: bridge;
+/* La grilla de apps: 4 × 2, como una pantalla de inicio. */
+.s04__apps {
+  --tile: clamp(3.8rem, 5.6vw, 6.4rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, var(--tile));
+  justify-content: space-between;
+  row-gap: clamp(1rem, 2.6vh, 1.8rem);
+}
+.s04__app {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 0.55rem;
 }
-.s04__arrow {
-  width: clamp(2.4rem, 5.5vw, 4rem);
-  height: auto;
-  /* marfil legible + halo violeta de señal: la flecha lee siempre, y el violeta
-     firma el registro sin ser texto fino turbio. */
-  color: var(--c-ivory);
-  opacity: 0.92;
-  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--c-violet) 75%, transparent));
+.s04__tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--tile);
+  aspect-ratio: 1;
+  /* squircle de ícono: radio ~23% del lado. */
+  border-radius: 23%;
+  border: 1px solid var(--c-hair-strong);
+  background:
+    linear-gradient(160deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.02)),
+    rgb(22 27 40 / 0.85);
+  box-shadow:
+    0 14px 30px -18px rgb(0 0 0 / 0.8),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
 }
-@media (max-width: 820px) {
-  /* apilado: la flecha apunta hacia abajo (de las apps a la respuesta). */
-  .s04__arrow {
-    transform: rotate(90deg);
-    width: clamp(2rem, 9vw, 2.8rem);
-  }
+.s04__glyph {
+  width: 44%;
+  height: 44%;
+  stroke: rgb(243 240 234 / 0.8);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Globo de notificación en el acento del registro (violeta): la sobrecarga. */
+.s04__badge {
+  position: absolute;
+  top: -0.45rem;
+  right: -0.45rem;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding-inline: 0.4rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--c-violet);
+  border: 2px solid var(--c-night);
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(0.72rem, 0.6rem + 0.3vw, 0.9rem);
+  font-weight: 700;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.s04__label {
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(0.8rem, 0.68rem + 0.35vw, 1.05rem);
+  color: rgb(243 240 234 / 0.78);
+  white-space: nowrap;
+  text-shadow: 0 0 16px rgb(10 12 18 / 0.6);
 }
 
-/* ── La respuesta: 8 → UNA ────────────────────────────────────────────────── */
-.s04__answer {
-  grid-area: answer;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
+/* ── El puente ────────────────────────────────────────────────────────────── */
+.s04__bridge {
+  grid-area: bridge;
+  align-self: center;
+  color: var(--c-ivory);
+  opacity: 0.85;
 }
+.s04__bridge svg {
+  display: block;
+  width: clamp(2.4rem, 4.5vw, 4rem);
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--c-violet) 70%, transparent));
+}
+
+/* ── Ynara: un solo ícono, del alto de la grilla ──────────────────────────── */
 .s04__one {
-  position: relative;
-  font-size: clamp(2.3rem, 1.1rem + 6vw, 5rem);
-  letter-spacing: -0.05em;
-  line-height: 0.96;
-  padding-left: clamp(1rem, 1.6vw, 1.6rem);
-  /* Halo sutil detrás del titular: lo despega de las ondas brillantes del campo
-     sin caja visible (radial que se desvanece). */
-  text-shadow: 0 0 28px rgb(10 12 18 / 0.55);
+  grid-area: one;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
 }
-/* Barra de presencia: el acento del registro (violeta) marca LA respuesta. */
-.s04__one::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0.12em;
-  bottom: 0.12em;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--register-accent, var(--c-violet));
-  box-shadow: 0 0 18px -2px var(--register-accent, var(--c-violet));
+.s04__one-tile {
+  /* alto de la grilla de 2 filas (2 íconos + etiqueta + separación) */
+  --one: clamp(9.5rem, 13.6vw, 15.5rem);
+  display: grid;
+  place-items: center;
+  width: var(--one);
+  aspect-ratio: 1;
+  border-radius: 23%;
+  background: linear-gradient(160deg, #ffffff, var(--c-ivory));
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.5),
+    0 24px 60px -20px rgb(0 0 0 / 0.8),
+    0 0 90px -10px color-mix(in srgb, var(--c-violet) 65%, transparent);
+}
+.s04__one-mark {
+  width: 56%;
+  height: 56%;
+}
+.s04__label--one {
+  font-weight: 600;
+  color: var(--deck-fg);
 }
 
 /* ── Beats: captions irónicos al pie ──────────────────────────────────────── */
@@ -134,18 +169,17 @@
   grid-area: beats;
   list-style: none;
   margin: 0;
-  padding-top: clamp(0.8rem, 2vh, 1.4rem);
+  padding-top: clamp(0.9rem, 2.2vh, 1.5rem);
   border-top: 1px solid var(--deck-hair);
   display: flex;
   flex-wrap: wrap;
-  gap: clamp(0.9rem, 3vw, 2.4rem);
+  gap: clamp(0.9rem, 3vw, 2.8rem);
 }
 .s04__beat {
   position: relative;
   padding-left: 1.1rem;
-  /* Beats a marfil legible. Halo tenue para no caer sobre las ondas del fondo. */
   color: rgb(243 240 234 / 0.86);
-  font-size: clamp(0.92rem, 0.84rem + 0.3vw, 1.08rem);
+  font-size: clamp(1rem, 0.85rem + 0.45vw, 1.3rem);
   line-height: 1.35;
   text-shadow: 0 0 20px rgb(10 12 18 / 0.5);
 }
@@ -160,8 +194,6 @@
   background: var(--register-accent, var(--c-violet));
   transform: rotate(45deg);
 }
-/* El cierre irónico ("El pegamento sos vos.") se separa del par anterior: peso
-   intermedio + marfil pleno, para que firme y no sea un caption más. */
 .s04__beat--closing {
   font-weight: 500;
   color: var(--deck-fg);
@@ -171,8 +203,34 @@
   height: 7px;
   box-shadow: 0 0 16px -2px var(--register-accent, var(--c-violet));
 }
-/* "vos" en el acento de señal: el remate recae en quién carga el pegamento. */
 .s04__beat-accent {
   color: var(--register-accent, var(--c-violet));
   font-weight: 600;
+}
+
+/* ── Angosto: los dos lados apilados ──────────────────────────────────────── */
+@media (max-width: 820px) {
+  .s04 {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "eyebrow"
+      "problem"
+      "apps"
+      "bridge"
+      "answer"
+      "one"
+      "beats";
+    align-items: start;
+  }
+  .s04__title {
+    white-space: normal;
+  }
+  .s04__bridge {
+    justify-self: center;
+    rotate: 90deg;
+  }
+  .s04__title--answer,
+  .s04__one {
+    justify-self: start;
+  }
 }

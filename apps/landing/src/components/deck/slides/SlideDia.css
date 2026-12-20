@@ -54,7 +54,9 @@
   color: rgb(243 240 234 / 0.72);
 }
 .sd__caption {
-  max-width: 880px;
+  /* una sola línea en proyección; en angosto vuelve a partirse (abajo). */
+  max-width: none;
+  white-space: nowrap;
   margin: 0 auto;
   text-align: center;
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
@@ -71,6 +73,7 @@
     aspect-ratio: 4 / 5;
   }
   .sd__caption {
+    white-space: normal;
     font-size: clamp(1.3rem, 6vw, 1.8rem);
   }
 }

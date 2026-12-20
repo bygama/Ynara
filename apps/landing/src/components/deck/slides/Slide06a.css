@@ -1,65 +1,156 @@
-/* L06a · Nombre e isotipo — lockup heroico + etimología + significado, sobre el
-   CAMPO VIVO de la app (variante aurora, claro). MUNDO MARFIL (calma): el texto
-   usa los tokens world-aware del deck → tinta navy sobre el campo claro. */
+/* L06a · Nombre e isotipo — anatomía de la marca, sobre el CAMPO VIVO (claro).
+   Dos lados: el nombre (izquierda) y el isotipo anotado (derecha). Cada
+   anotación es un nodo sobre la parte señalada + un vínculo hasta su texto. */
 .s06a {
   height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: clamp(1.1rem, 2.8vh, 2rem);
-}
-
-/* El lockup oficial a color: lee pleno sobre el campo claro. */
-.s06a__lockup {
-  display: flex;
-  font-size: clamp(3rem, 1rem + 7vw, 6.5rem);
-}
-/* El lockup oficial (<YnaraLockup fluid>): 4.342em = el nombre al font-size. */
-.s06a__mark {
-  width: 4.342em;
-  max-width: 100%;
-  height: auto;
-  /* sombra de contacto suave para asentar el lockup sobre el campo. */
-  filter: drop-shadow(0 8px 22px rgb(27 34 51 / 0.22));
-}
-
-.s06a__etymology {
-  max-width: 46ch;
-  color: var(--deck-fg-soft);
-}
-
-/* Significado (figura / diamante): dos columnas, riel de acento del registro. */
-.s06a__defs {
-  margin: 0;
+  max-width: min(94vw, 92rem);
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: clamp(1rem, 2.4vw, 2.6rem);
-  max-width: 62rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
 }
-.s06a__def {
+
+/* ── El nombre ────────────────────────────────────────────────────────────── */
+.s06a__name {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding-left: clamp(1rem, 1.4vw, 1.3rem);
-  border-left: 2px solid var(--register-accent, var(--c-blue));
+  gap: clamp(0.8rem, 2vh, 1.4rem);
+}
+.s06a__word {
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: clamp(4rem, 1rem + 9vw, 10.5rem);
+  line-height: 0.9;
+  letter-spacing: -0.055em;
+  color: var(--c-navy-deep);
+}
+/* El origen cuelga del nombre: nodo bajo la «Y», vínculo vertical, texto. */
+.s06a__origin {
+  position: relative;
+  padding-left: clamp(1.6rem, 2.2vw, 2.2rem);
+  padding-top: clamp(0.4rem, 1vh, 0.8rem);
+}
+.s06a__origin .s06a__node {
+  left: 0.45em;
+  top: 0;
+}
+.s06a__stem {
+  position: absolute;
+  left: 0.45em;
+  top: 7px;
+  bottom: 0.4rem;
+  width: 1.5px;
+  translate: -50% 0;
+  background: var(--c-blue);
+  opacity: 0.55;
+}
+.s06a__origin .s06a__text {
+  position: static;
+  translate: none;
+  width: auto;
+  max-width: none;
+}
+
+/* ── El isotipo anotado ───────────────────────────────────────────────────── */
+/* La caja tiene la proporción del isotipo (777.4 × 807.36): las anotaciones se
+   ubican en fracciones de ella. Deja a la derecha el lugar de los textos. */
+.s06a__anatomy {
+  position: relative;
+  width: clamp(13rem, 24vw, 25rem);
+  aspect-ratio: 777.4 / 807.36;
+  margin-right: clamp(13rem, 22vw, 24rem);
+  justify-self: start;
+}
+.s06a__mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 18px 40px rgb(27 34 51 / 0.2));
+}
+
+.s06a__note {
+  position: absolute;
+  left: var(--tx);
+  top: var(--ty);
+  /* el vínculo corre desde el nodo hasta pasar el borde derecho de la caja */
+  width: calc(100% - var(--tx) + clamp(2.5rem, 4vw, 4.5rem));
+}
+.s06a__node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--c-paper);
+  border: 2px solid var(--c-blue);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--c-blue) 14%, transparent);
+}
+.s06a__link {
+  position: absolute;
+  left: 7px;
+  right: 0;
+  top: 0;
+  height: 1.5px;
+  translate: 0 -50%;
+  background: var(--c-blue);
+  opacity: 0.55;
+}
+.s06a__text {
+  position: absolute;
+  left: calc(100% + 1rem);
+  top: 0;
+  translate: 0 -50%;
+  width: clamp(12rem, 20vw, 22rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
 }
 .s06a__key {
-  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-weight: 700;
-  font-size: clamp(1rem, 0.92rem + 0.3vw, 1.15rem);
-  letter-spacing: 0.01em;
-  color: color-mix(in srgb, var(--register-accent, var(--c-blue)) 60%, var(--deck-fg));
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.15rem, 0.8rem + 0.9vw, 1.8rem);
+  letter-spacing: -0.02em;
+  color: var(--c-navy-deep);
 }
 .s06a__val {
+  margin: 0;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.98rem, 0.92rem + 0.28vw, 1.12rem);
-  line-height: 1.5;
+  font-size: clamp(0.98rem, 0.8rem + 0.5vw, 1.35rem);
+  line-height: 1.4;
   color: var(--deck-fg-soft);
-  max-width: 32ch;
+  text-wrap: balance;
 }
 
-@media (max-width: 760px) {
-  .s06a__defs {
+/* ── Angosto: el nombre arriba; el isotipo y sus notas en columna ─────────── */
+@media (max-width: 820px) {
+  .s06a {
     grid-template-columns: 1fr;
+  }
+  .s06a__anatomy {
+    margin-right: 0;
+    width: auto;
+    aspect-ratio: auto;
+  }
+  .s06a__mark {
+    width: clamp(8rem, 40vw, 12rem);
+    height: auto;
+  }
+  .s06a__note {
+    position: static;
+    width: auto;
+    margin-top: 1rem;
+  }
+  .s06a__note .s06a__node,
+  .s06a__link {
+    display: none;
+  }
+  .s06a__text {
+    position: static;
+    translate: none;
+    width: auto;
   }
 }

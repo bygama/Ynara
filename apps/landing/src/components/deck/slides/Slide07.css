@@ -1,196 +1,133 @@
-/* L07 · La landing — texto + recorrido a la izquierda; ventana de browser con la
-   captura HEROÍNA (inicio) y debajo las dos de apoyo (precio, CTA) a la derecha.
-   Mundo oscuro, registro CALMA. Las capturas reales de la landing son las
-   protagonistas y se muestran a sangre (cover, ancladas arriba) llenando el
-   marco: sin cajas negras de letterboxing. */
+/* L07 · La landing — el recorrido de quien llega. Mundo oscuro, registro CALMA.
+   Arriba statement | support; abajo un hilo con tres nodos (inicio → precio →
+   cierre) y bajo cada uno su captura en una ventana de navegador. */
 .s07 {
-  display: grid;
-  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.1fr);
-  align-items: center;
-  gap: clamp(1.5rem, 4vw, 4rem);
-}
-@media (max-width: 860px) {
-  .s07 {
-    grid-template-columns: 1fr;
-    gap: clamp(1.25rem, 4vh, 2.25rem);
-  }
-}
-
-.s07__text {
+  height: 100%;
+  max-width: min(92vw, 96rem);
   display: flex;
   flex-direction: column;
-  gap: clamp(0.9rem, 2vh, 1.5rem);
-}
-
-/* El título vive en la columna izquierda (~0.82fr de la lámina): el tamaño
-   gigante del deck-title oscuro lo desbordaba (la última palabra se recortaba
-   contra la ventana). Lo acotamos para que entre completo y respire. Sube por
-   especificidad sobre la fundación `.deck-slide[data-world="dark"] .deck-title`. */
-.deck-slide[data-world="dark"] .s07 .deck-title {
-  font-size: clamp(1.9rem, 1.1rem + 2.6vw, 3.4rem);
-  line-height: 1.06;
-}
-
-/* ── Recorrido rotulado: inicio → precio → CTA (acompaña al mensaje) ───────── */
-.s07__journey {
-  list-style: none;
-  margin: 0.2rem 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: clamp(0.5rem, 1.4vw, 1rem);
-}
-.s07__step {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-}
-/* flecha entre pasos (no antes del primero) */
-.s07__step + .s07__step::before {
-  content: "→";
-  margin-right: clamp(0.1rem, 0.6vw, 0.5rem);
-  /* marfil legible sobre oscuro */
-  color: var(--c-ivory);
-  opacity: 0.55;
-}
-.s07__step-num {
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  flex: none;
-  border-radius: var(--r-pill);
-  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--register-accent, var(--c-blue-bright));
-  background: color-mix(in srgb, var(--register-accent, var(--c-blue-bright)) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--register-accent, var(--c-blue-bright)) 42%, transparent);
-}
-.s07__step-label {
-  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.92rem, 0.88rem + 0.2vw, 1.02rem);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  text-transform: capitalize;
-  /* estándar oscuro: marfil con opacidad alta, no azul-grisáceo tenue */
-  color: var(--c-ivory);
-  opacity: 0.9;
+  gap: clamp(2rem, 6vh, 4.5rem);
 }
 
-/* Columna derecha: marco principal + fila de capturas de apoyo. */
-.s07__gallery {
+.s07__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(1.5rem, 5vw, 5rem);
+}
+.s07__title {
   display: flex;
   flex-direction: column;
-  gap: clamp(0.55rem, 1.3vh, 1rem);
+  gap: clamp(0.8rem, 2vh, 1.3rem);
+}
+/* Gana a `.deck-slide[data-world="dark"] .deck-title` (Deck.css). */
+.deck-slide[data-world="dark"] .s07 .deck-title {
+  font-size: clamp(2rem, 1rem + 3vw, 4rem);
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.s07__support {
+  max-width: 40ch;
+  justify-self: end;
+}
+
+/* ── El hilo: tres paradas de izquierda a derecha ─────────────────────────── */
+.s07__path {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1rem, 2.4vw, 2.4rem);
+}
+/* El vínculo: corre por los nodos, del primero al último. */
+.s07__path::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  right: calc((100% - 2 * clamp(1rem, 2.4vw, 2.4rem)) / 3 - 7px);
+  height: 1.5px;
+  background: linear-gradient(to right, var(--c-blue-bright), var(--c-acc));
+  opacity: 0.7;
+}
+.s07__stop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.7rem, 1.6vh, 1rem);
   min-width: 0;
 }
-
-/* ── Marco tipo ventana / browser ─────────────────────────────────────────── */
-.s07__window {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--c-hair-2);
-  border-radius: var(--r-xl);
-  background: var(--c-glass);
-  box-shadow: 0 24px 60px -32px rgb(0 0 0 / 0.7);
+.s07__node {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--c-night);
+  border: 2px solid var(--c-blue-bright);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--c-blue-bright) 18%, transparent);
+}
+.s07__label {
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.05rem, 0.8rem + 0.7vw, 1.5rem);
+  letter-spacing: -0.015em;
+  color: var(--c-ivory);
 }
 
+/* ── Ventana de navegador con la captura completa ─────────────────────────── */
+.s07__window {
+  margin: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgb(243 240 234 / 0.14);
+  background: #1a1f2c;
+  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.75);
+}
 .s07__chrome {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: clamp(0.5rem, 1vw, 0.75rem) clamp(0.7rem, 1.5vw, 1.1rem);
-  border-bottom: 1px solid var(--c-hair);
-  background: var(--c-glass-2);
+  gap: 0.4rem;
+  padding: 0.55rem 0.75rem;
+  background: rgb(255 255 255 / 0.05);
+  border-bottom: 1px solid rgb(243 240 234 / 0.08);
 }
 .s07__dot {
-  width: clamp(8px, 0.9vw, 11px);
-  height: clamp(8px, 0.9vw, 11px);
-  flex: none;
-  border-radius: var(--r-pill);
-  background: var(--c-hair-strong);
-}
-/* punto activo: el azul de marca (señal de calma) firma la ventana */
-.s07__dot:first-child {
-  background: var(--register-accent, var(--c-blue-bright));
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(243 240 234 / 0.22);
 }
 .s07__addr {
+  margin-left: 0.6rem;
   flex: 1;
-  display: inline-flex;
-  align-items: center;
-  height: clamp(1rem, 2vw, 1.4rem);
-  margin-left: clamp(0.5rem, 1.4vw, 1rem);
-  padding: 0 clamp(0.5rem, 1.2vw, 0.85rem);
-  max-width: 20rem;
-  border-radius: var(--r-pill);
-  background: var(--c-glass-3);
-  border: 1px solid var(--c-hair);
+  max-width: 60%;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.7rem, 0.85vw, 0.84rem);
-  letter-spacing: 0.02em;
-  color: var(--c-ivory);
-  opacity: 0.62;
-}
-
-/* Pantalla heroína: la captura completa (contain) sobre fondo oscuro. */
-.s07__screen {
-  position: relative;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  background: var(--c-void);
+  font-size: 0.75rem;
+  color: rgb(243 240 234 / 0.6);
 }
 .s07__shot {
   display: block;
   width: 100%;
-  height: 100%;
-  /* La captura LLENA el marco mostrando el hero real (anclado arriba): sin cajas negras. */
+  aspect-ratio: 1600 / 920;
   object-fit: cover;
-  object-position: top center;
+  object-position: top;
 }
 
-/* ── Fila de dos capturas de apoyo (precio, CTA) ─────────────────────────── */
-.s07__thumbs {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: clamp(0.5rem, 1.2vw, 0.9rem);
-}
-.s07__thumb {
-  position: relative;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  min-width: 0;
-}
-.s07__thumb-screen {
-  position: relative;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  border: 1px solid var(--c-hair);
-  border-radius: var(--r-lg);
-  background: var(--c-void);
-}
-.s07__thumb-shot {
-  display: block;
-  width: 100%;
-  height: 100%;
-  /* Mismo criterio: llenan el marco ancladas arriba (la misma página, otro momento). */
-  object-fit: cover;
-  object-position: top center;
-}
-.s07__thumb-label {
-  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  /* labels de galería >= 0.9rem */
-  font-size: clamp(0.9rem, 0.86rem + 0.2vw, 0.98rem);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  text-transform: capitalize;
-  /* estándar oscuro: marfil legible */
-  color: var(--c-ivory);
-  opacity: 0.85;
+/* ── Angosto: todo en columna; el hilo se esconde ─────────────────────────── */
+@media (max-width: 860px) {
+  .s07__head,
+  .s07__path {
+    grid-template-columns: 1fr;
+  }
+  .s07__support {
+    justify-self: start;
+  }
+  .s07__path::before {
+    display: none;
+  }
 }

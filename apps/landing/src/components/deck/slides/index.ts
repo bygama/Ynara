@@ -11,6 +11,7 @@ import { Slide11 } from "./Slide11";
 import { Slide13 } from "./Slide13";
 import { Slide16 } from "./Slide16";
 import { Slide17 } from "./Slide17";
+import { Slide17b } from "./Slide17b";
 import { Slide18 } from "./Slide18";
 import { SlideDia1 } from "./SlideDia1";
 import { SlideDia2 } from "./SlideDia2";
@@ -61,15 +62,16 @@ export const SLIDES = [
   Slide16, // 19 · Promoción — resto de objetos (3 renders)
   SlideLanzEscenario, // 20 · Lanzamiento — el escenario
   Slide13, // 21 · Lanzamiento — la demo
-  SlideRedesAnsiedad, // 22 · Promoción — redes: post «Ansiedad de pestaña» (1/5)
-  SlideRedesAtencion, // 23 · Promoción — redes: post «Atención fragmentada» (2/5)
-  SlideRedesTareas, // 24 · Promoción — redes: post lista de tareas (3/5)
-  SlideRedesTweet, // 25 · Promoción — redes: post formato tweet (4/5)
-  SlideRedesHistoria, // 26 · Promoción — redes: historia, formato vertical (5/5)
-  SlideViaCartelCalle, // 27 · Promoción — vía pública: cartel de calle (1/3)
-  SlideViaParadaColectivo, // 28 · Promoción — vía pública: parada de colectivo (2/3)
-  SlideViaAfichePerdida, // 29 · Promoción — vía pública: afiche «Perdida» (3/3)
-  Slide17, // 30 · Próximas funcionalidades — roadmap
-  Slide18, // 31 · Cierre
-  SlideGracias, // 32 · Cierre — gracias (logo grande + nombres)
+  Slide17, // 22 · De la pretesis a la tesis — lo que prometimos, hecho
+  Slide17b, // 23 · De la pretesis a la tesis — y además
+  SlideRedesAnsiedad, // 24 · Promoción — redes: post «Ansiedad de pestaña» (1/5)
+  SlideRedesAtencion, // 25 · Promoción — redes: post «Atención fragmentada» (2/5)
+  SlideRedesTareas, // 26 · Promoción — redes: post lista de tareas (3/5)
+  SlideRedesTweet, // 27 · Promoción — redes: post formato tweet (4/5)
+  SlideRedesHistoria, // 28 · Promoción — redes: historia, formato vertical (5/5)
+  SlideViaCartelCalle, // 29 · Promoción — vía pública: cartel de calle (1/3)
+  SlideViaParadaColectivo, // 30 · Promoción — vía pública: parada de colectivo (2/3)
+  SlideViaAfichePerdida, // 31 · Promoción — vía pública: afiche «Perdida» (3/3)
+  Slide18, // 32 · Cierre
+  SlideGracias, // 33 · Cierre — gracias (logo grande + nombres)
 ] as const;

@@ -203,36 +203,36 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "calma",
     field: 0.3,
   },
+  {
+    id: 22,
+    section: "De la pretesis a la tesis",
+    title: "Lo que prometimos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
+  },
+  {
+    id: 23,
+    section: "De la pretesis a la tesis",
+    title: "Y además",
+    world: "dark",
+    register: "calma",
+    field: 0.4,
+  },
   // ── Promoción (resto): UNA lámina por pieza (Redes: 4 posts + historia;
   //    Vía pública: 3 formatos) — cada una con su proporción real, sin
   //    compartir grilla. Las imágenes mandan; el rótulo dice qué es. ──
-  { id: 22, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 23, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 24, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 25, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
+  { id: 26, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
+  { id: 27, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   {
-    id: 26,
+    id: 28,
     section: "Promoción",
     title: "Redes · historia",
     world: "dark",
     register: "calma",
     field: 0.3,
-  },
-  {
-    id: 27,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  {
-    id: 28,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
   },
   {
     id: 29,
@@ -244,14 +244,22 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 30,
-    section: "Próximas funcionalidades",
-    title: "Roadmap",
+    section: "Promoción",
+    title: "Vía pública",
     world: "dark",
-    register: "calma",
-    field: 0.45,
+    register: "chaos",
+    field: 0.06,
   },
-  { id: 31, section: "Cierre", title: "Cierre", world: "dark", register: "calma", field: 0.32 },
-  { id: 32, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
+  {
+    id: 31,
+    section: "Promoción",
+    title: "Vía pública",
+    world: "dark",
+    register: "chaos",
+    field: 0.06,
+  },
+  { id: 32, section: "Cierre", title: "Cierre", world: "dark", register: "calma", field: 0.32 },
+  { id: 33, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
 ] as const;
 
 export const TOTAL_SLIDES = DECK_SLIDES.length;
@@ -577,23 +585,67 @@ export const d16 = {
   ],
 } as const;
 
-// L17 · Próximas funcionalidades — LISTA SIMPLE DE PROMESAS (mock editable).
-// El equipo carga las suyas: cada item es { title, body }. Sumá o quitá items de
-// `promises` y la lámina se rearma sola. Copy claro y concreto, sin jerga.
+// L17 · De la pretesis a la tesis — las tres funcionalidades que la pretesis
+// prometía como «próximas», hechas. Verificado en el repo y en producción el
+// 2026-12-17: voz por API con ElevenLabs (ADR-029; Scribe v2 y Flash v2.5
+// prendidos en el VPS), la web instalable que se adapta al celular y a la
+// computadora sobre la misma cuenta, y Google Calendar de lectura (ADR-041),
+// ingreso con Google (ADR-032) y avisos por Web Push (ADR-042).
 export const d17 = {
-  eyebrow: "Próximas funcionalidades",
-  statement: "Subirte ahora es entrar antes que nadie.",
+  eyebrow: "De la pretesis a la tesis",
+  statement: "Lo que prometimos, ya está hecho.",
   promises: [
-    { title: "Voz propia", body: "Le hablás y te responde con una voz natural, no robótica." },
+    {
+      title: "Voz propia",
+      shots: ["/promo/app/voz.webp"],
+      alt: "Modo Voz de Ynara: la esfera de la marca escuchando",
+      done: "Le hablás y te contesta con una voz natural. Modo Voz con la esfera de la marca, y cualquier respuesta escrita se puede escuchar.",
+    },
     {
       title: "Multidispositivo",
-      body: "La misma memoria, sincronizada en el teléfono y la computadora.",
+      shots: ["/promo/app/chat.webp", "/promo/app/chat-celular.webp"],
+      alt: "El chat de Ynara en la computadora y en el celular",
+      done: "La misma cuenta y la misma memoria en el celular y en la computadora. La app se adapta a cada pantalla y se instala.",
     },
     {
       title: "Integraciones",
-      body: "Conectás tu calendario, tu mail y tus notas en un solo lugar.",
+      shots: ["/promo/app/agenda-mes.webp"],
+      alt: "Agenda de Ynara en vista de mes, con los eventos del calendario",
+      done: "Tus eventos de Google Calendar aparecen en la Agenda y en Hoy. Entrás con Google, y los avisos llegan al dispositivo.",
     },
-    // ← agregá acá las próximas promesas: { title: "…", body: "…" }
+  ],
+} as const;
+
+// L17b · De la pretesis a la tesis — lo que se sumó sin estar prometido.
+// Verificado en el repo el 2026-12-17: modo automático (ADR-030/035, prendido en
+// producción), red de Memoria con zoom y búsqueda, Agenda en Día/Semana/Mes,
+// avisos con botones (ADR-042) y planes con Mercado Pago (ADR-043, código listo;
+// el cobro está apagado en producción, por eso dice «listo para cobrar»).
+export const d17b = {
+  eyebrow: "De la pretesis a la tesis",
+  statement: "Y sumamos lo que no habíamos prometido.",
+  lead: "Por debajo de todo, el modo automático: Ynara elige el modo con cada mensaje.",
+  extras: [
+    {
+      title: "Tu memoria, a la vista",
+      body: "Una red de recuerdos que recorrés, buscás y corregís.",
+      img: "/promo/app/memoria.webp",
+    },
+    {
+      title: "Agenda completa",
+      body: "Día, semana y mes, con tus tareas y tus eventos juntos.",
+      img: "/promo/app/agenda-semana.webp",
+    },
+    {
+      title: "Avisos a tiempo",
+      body: "Recordatorios en el celular, con «Hecho» y «En 10 minutos».",
+      img: "/promo/app/hoy.webp",
+    },
+    {
+      title: "Planes",
+      body: "Gratuito y Premium con Mercado Pago, listo para cobrar.",
+      img: "/promo/app/premium.webp",
+    },
   ],
 } as const;
 
@@ -602,7 +654,14 @@ export const d18 = {
   eyebrow: "Acceso anticipado · 2026",
   synthesis: "No tenés que acordarte de todo. Para eso está Ynara.",
   signoff: site.signoff, // "Pensar mejor, recordar siempre."
-  cta: { label: "Quiero sumarme", href: site.app },
+  // El QR lleva a /descargar de la web: en Android instala desde Chrome con un
+  // botón; en iPhone muestra los pasos de Safari (no hay tiendas todavía).
+  qr: {
+    img: "/promo/qr-descargar.svg",
+    url: "https://yanarapp.mateogs.tech/descargar",
+    label: "Escaneá y llevate Ynara",
+    hint: "Android, desde Chrome · iPhone, desde Safari",
+  },
 } as const;
 
 // L19 · Gracias — cierre humano. Mundo oscuro. Logo grande + nombres del equipo.

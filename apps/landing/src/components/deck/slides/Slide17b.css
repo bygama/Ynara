@@ -1,0 +1,89 @@
+/* L17b · Y además — statement + línea del modo automático; abajo cuatro
+   pantallas reales con su nodo, título y una línea. Mundo oscuro. */
+.s17b {
+  height: 100%;
+  max-width: min(92vw, 100rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(1.6rem, 4.6vh, 3.2rem);
+}
+.s17b__head {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.7rem, 1.8vh, 1.1rem);
+}
+.deck-slide[data-world="dark"] .s17b .s17b__statement {
+  max-width: 24ch;
+  font-size: clamp(2rem, 1rem + 3vw, 4rem);
+  text-wrap: balance;
+}
+.s17b__lead {
+  max-width: 60ch;
+  color: rgb(243 240 234 / 0.75);
+}
+
+.s17b__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(1rem, 2vw, 2rem);
+}
+.s17b__item {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.9rem, 2.2vh, 1.4rem);
+  min-width: 0;
+}
+.s17b__img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top left;
+  border-radius: 12px;
+  border: 1px solid rgb(243 240 234 / 0.14);
+  box-shadow: 0 26px 50px -28px rgb(0 0 0 / 0.8);
+}
+.s17b__caption {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-left: 1.6rem;
+}
+.s17b__node {
+  position: absolute;
+  left: 0;
+  top: 0.45em;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c-blue-bright);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--c-blue-bright) 18%, transparent);
+}
+.s17b__title {
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.1rem, 0.8rem + 0.8vw, 1.6rem);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--c-ivory);
+}
+.s17b__body {
+  margin: 0;
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(0.9rem, 0.8rem + 0.3vw, 1.1rem);
+  line-height: 1.42;
+  color: rgb(243 240 234 / 0.75);
+  text-wrap: pretty;
+}
+
+@media (max-width: 860px) {
+  .s17b__list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
