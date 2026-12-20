@@ -1,4 +1,4 @@
-/* El movimiento de la portada, en tres tiempos:
+/* El movimiento de la portada, en tres tiempos, después de que el hilo entró al celular:
 
    1. Llega el lío desde la izquierda.
    2. Cuatro papeles se enderezan, se meten en el celular y, al cruzar el borde, siguen
@@ -17,6 +17,8 @@
   .hero {
     --land: cubic-bezier(0.16, 0.84, 0.3, 1);
     --pull: cubic-bezier(0.6, 0, 0.16, 1);
+    /* lo que tarda el hilo en entrar al celular (`HeroThread`): el lío espera */
+    --after: 1.3s;
   }
 
   /* Los tiempos. --in: cuándo llega a la mesa. --at: cuándo se mete en el celular, y --row a
@@ -79,7 +81,7 @@
     will-change: translate;
   }
   .paper {
-    animation: paper-lands var(--slide, 1.15s) var(--land) var(--in) backwards;
+    animation: paper-lands var(--slide, 1.15s) var(--land) calc(var(--after) + var(--in)) backwards;
   }
   .paper[data-when="later"] {
     --slide: 1.4s;
@@ -96,21 +98,20 @@
   }
   .paper[data-when="first"] {
     animation:
-      paper-lands 1.15s var(--land) var(--in) backwards,
-      paper-enters var(--trip) var(--pull) var(--at) forwards,
-      paper-lines-up calc(var(--trip) * 0.7) cubic-bezier(0.5, 0, 0.3, 1) var(--at) forwards,
-      paper-gone 1ms step-start calc(var(--at) + var(--trip)) forwards;
+      paper-lands 1.15s var(--land) calc(var(--after) + var(--in)) backwards,
+      paper-enters var(--trip) var(--pull) calc(var(--after) + var(--at)) forwards,
+      paper-lines-up calc(var(--trip) * 0.7) cubic-bezier(0.5, 0, 0.3, 1) calc(var(--after) + var(--at)) forwards,
+      paper-gone 1ms step-start calc(var(--after) + var(--at) + var(--trip)) forwards;
   }
   .hero .phone-part {
     display: block;
   }
   .phone-part img {
-    animation: part-enters var(--trip) var(--pull) var(--at) backwards;
+    animation: part-enters var(--trip) var(--pull) calc(var(--after) + var(--at)) backwards;
   }
 
-  /* Lo frenan el botón, el telón de entrada y que la portada no se vea. */
-  .hero:is([data-paused], [data-away]) :is(.paper, .phone-part img),
-  :root:has(.intro-curtain) .hero :is(.paper, .phone-part img) {
+  /* Lo frenan el botón y que la portada no se vea. */
+  .hero:is([data-paused], [data-away]) :is(.paper, .phone-part img) {
     animation-play-state: paused;
   }
   .hero[data-rewind] :is(.paper, .phone-part img) {

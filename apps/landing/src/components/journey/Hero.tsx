@@ -2,6 +2,7 @@ import { Phone } from "@/components/ui/Phone";
 import { hero } from "@/content/ynara";
 import { HeroPapers } from "./HeroPapers";
 import { HeroPlayback } from "./HeroPlayback";
+import { HeroThread } from "./HeroThread";
 import "./stage.css";
 import "./Hero.css";
 import "./HeroMotion.css";
@@ -39,6 +40,7 @@ export function Hero() {
           screen={hero.screen}
           sizes="(max-width: 899px) 66vw, (max-aspect-ratio: 1/1) 26rem, min(19vw, 38vh)"
         />
+        <HeroThread />
       </div>
     </section>
   );
