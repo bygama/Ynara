@@ -354,7 +354,7 @@ export const d11 = {
   ],
 } as const;
 
-// ── Lanzamiento · Nerdearla 2026 — cada pieza en su propia lámina de imagen
+// ── Lanzamiento · Nerdearla 2027 — cada pieza en su propia lámina de imagen
 //    (DeckGallery), grande y clara. Orden de oratoria: piezas → stand → escenario
 //    → demo → equipo → folletería. Las imágenes mandan; el rótulo dice "qué es". ──
 
@@ -362,8 +362,8 @@ export const d11 = {
 // orden de las láminas que siguen (afuera → stand → escenario).
 export const dLanzDonde = {
   eyebrow: "Lanzamiento",
-  title: "Lo lanzamos en Nerdearla 2026.",
-  place: "Ciudad Cultural Konex · Buenos Aires",
+  title: "Lo lanzamos en Nerdearla 2027.",
+  place: "24 de septiembre de 2027 · Ciudad Cultural Konex · Buenos Aires",
   stops: [
     { name: "Afuera", what: "Señalética, afiche y roll-up: que nos encuentren antes de entrar." },
     { name: "En el stand", what: "Folletos, merch y el equipo, para probarla ahí mismo." },
@@ -373,7 +373,7 @@ export const dLanzDonde = {
 
 // Piezas físicas que ABREN la oratoria: señalética · afiche en Konex · roll-up.
 export const dLanzPiezas = {
-  eyebrow: "Nerdearla 2026",
+  eyebrow: "Nerdearla 2027",
   pieces: [
     { img: "/promo/tp3-08.webp", label: "Señalética", alt: "Señalética de Ynara en Nerdearla" },
     {
@@ -388,7 +388,7 @@ export const dLanzPiezas = {
 // El stand — una sola imagen grande.
 export const dLanzStand = {
   eyebrow: "El stand",
-  pieces: [{ img: "/promo/tp3-03.webp", alt: "El stand de Ynara en Nerdearla 2026" }],
+  pieces: [{ img: "/promo/tp3-03.webp", alt: "El stand de Ynara en Nerdearla 2027" }],
   caption: "El stand de Ynara, donde la gente se acercó a probarla.",
 } as const;
 
@@ -396,7 +396,7 @@ export const dLanzStand = {
 // era un fondo fantasma a opacidad 0.13 y sólo se veía el título).
 export const dLanzEscenario = {
   eyebrow: "El escenario",
-  pieces: [{ img: "/promo/tp3-02.webp", alt: "Ynara en el escenario principal de Nerdearla 2026" }],
+  pieces: [{ img: "/promo/tp3-02.webp", alt: "Ynara en el escenario principal de Nerdearla 2027" }],
   caption: "Escenario principal de Nerdearla · charla en formato TED.",
 } as const;
 
