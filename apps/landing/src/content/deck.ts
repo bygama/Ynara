@@ -1,5 +1,5 @@
 /**
- * Banco de copy del DECK institucional (/presentacion) — 30 láminas en 11
+ * Banco de copy del DECK institucional (/presentacion) — 28 láminas en 11
  * secciones. Mismo canon de voz que `ynara.ts` (voseo, editorial, sin
  * tics de chatbot, sin emojis). Reusa la copy canónica de la landing donde
  * aplica y agrega lo que la landing no tiene (marca, evento, promoción, roadmap).
@@ -9,7 +9,7 @@
  * asterisco, sin "Sara").
  */
 
-import { feel, problem, site } from "@/content/ynara";
+import { problem, site } from "@/content/ynara";
 
 /* ──────────────────────────────────────────────────────────────────────────
  * META — fuente ÚNICA del orden, el mundo (oscuro/marfil), el registro
@@ -105,29 +105,13 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   {
     id: 9,
     section: "Funcionalidades y la app",
-    title: "Cierre",
-    world: "dark",
-    register: "calma",
-    field: 0.32,
-  },
-  {
-    id: 10,
-    section: "Funcionalidades y la app",
-    title: "La demo",
-    world: "dark",
-    register: "calma",
-    field: 0.3,
-  },
-  {
-    id: 11,
-    section: "Funcionalidades y la app",
     title: "Lo que prometimos",
     world: "dark",
     register: "calma",
     field: 0.45,
   },
   {
-    id: 12,
+    id: 10,
     section: "Funcionalidades y la app",
     title: "Y además",
     world: "dark",
@@ -135,7 +119,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.4,
   },
   {
-    id: 13,
+    id: 11,
     section: "Monetización",
     title: "Viabilidad",
     world: "dark",
@@ -143,7 +127,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 14,
+    id: 12,
     section: "Lanzamiento",
     title: "Piezas",
     world: "dark",
@@ -151,7 +135,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.24,
   },
   {
-    id: 15,
+    id: 13,
     section: "Lanzamiento",
     title: "Folletería",
     world: "dark",
@@ -159,7 +143,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.3,
   },
   {
-    id: 16,
+    id: 14,
     section: "Lanzamiento",
     title: "El stand",
     world: "dark",
@@ -167,7 +151,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.26,
   },
   {
-    id: 17,
+    id: 15,
     section: "Lanzamiento",
     title: "El equipo",
     world: "dark",
@@ -175,12 +159,28 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.28,
   },
   {
-    id: 18,
+    id: 16,
     section: "Lanzamiento",
     title: "El escenario",
     world: "dark",
     register: "calma",
     field: 0.28,
+  },
+  {
+    id: 17,
+    section: "Promoción",
+    title: "Objetos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
+  },
+  {
+    id: 18,
+    section: "Promoción",
+    title: "Objetos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
   },
   {
     id: 19,
@@ -190,33 +190,33 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "calma",
     field: 0.45,
   },
-  {
-    id: 20,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
-    id: 21,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
+  { id: 20, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
+  { id: 21, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 22, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 23, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 24, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 25, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   {
-    id: 26,
+    id: 24,
     section: "Promoción",
     title: "Redes · historia",
     world: "dark",
     register: "calma",
     field: 0.3,
+  },
+  {
+    id: 25,
+    section: "Promoción",
+    title: "Vía pública",
+    world: "dark",
+    register: "chaos",
+    field: 0.06,
+  },
+  {
+    id: 26,
+    section: "Promoción",
+    title: "Vía pública",
+    world: "dark",
+    register: "chaos",
+    field: 0.06,
   },
   {
     id: 27,
@@ -226,23 +226,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "chaos",
     field: 0.06,
   },
-  {
-    id: 28,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  {
-    id: 29,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  { id: 30, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
+  { id: 28, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
 ] as const;
 
 export const TOTAL_SLIDES = DECK_SLIDES.length;
@@ -420,14 +404,6 @@ export const dLanzFolleteria = {
   ],
 } as const;
 
-// L13 · Lanzamiento — la demo (actuada)
-export const d13 = {
-  eyebrow: "La demo",
-  statement: "Ynara, en treinta segundos.",
-  chats: feel.chats.slice(0, 2),
-  fallback: "Plan B: captura fija si no responde en 5 s",
-} as const;
-
 // Promoción · Redes — publicaciones e historia reales de Instagram. UNA
 // lámina por pieza (no comparten grilla) para que cada una tenga su espacio
 // y su proporción real — nada de letterbox por apretar 2-3 en una fila.
@@ -596,21 +572,6 @@ export const d17b = {
       img: "/promo/app/premium.webp",
     },
   ],
-} as const;
-
-// L18 · Cierre
-export const d18 = {
-  eyebrow: "Acceso anticipado · 2026",
-  synthesis: "No tenés que acordarte de todo. Para eso está Ynara.",
-  signoff: site.signoff, // "Pensar mejor, recordar siempre."
-  // El QR lleva a /descargar de la web: en Android instala desde Chrome con un
-  // botón; en iPhone muestra los pasos de Safari (no hay tiendas todavía).
-  qr: {
-    img: "/promo/qr-descargar.svg",
-    url: "https://yanarapp.mateogs.tech/descargar",
-    label: "Escaneá y llevate Ynara",
-    hint: "Android, desde Chrome · iPhone, desde Safari",
-  },
 } as const;
 
 // L19 · Gracias — cierre humano. Mundo oscuro. Logo grande + nombres del equipo.
