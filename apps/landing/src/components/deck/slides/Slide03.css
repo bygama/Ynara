@@ -1,4 +1,4 @@
-/* L03 · El problema (humano) — oscuro, caos. DOS ZONAS que llenan el cuadro: la
+/* L03 · El problema (humano) — en la mesa, caos. DOS ZONAS que llenan el cuadro: la
  * pregunta interpela grande a la izquierda; la carga se enumera a la derecha y
  * cierra en el golpe "Lo cargás vos, en tu cabeza." Baja densidad, jerarquía clara.
  * El riel vertical de la columna derecha hace de divisoria entre ambas zonas. */
@@ -35,9 +35,7 @@
   letter-spacing: 0.34em;
 }
 
-/* Gana a `.deck-slide[data-world="dark"] .deck-title` (Deck.css), que fija el
-   tamaño de todos los titulares oscuros. */
-.deck-slide[data-world="dark"] .s03__statement.deck-title {
+.s03__statement.deck-title {
   /* algo más contenida que el default mega para dejar aire; sigue dominando. */
   font-size: clamp(2.3rem, 1rem + 5vw, 5.4rem);
   max-width: 16ch;
@@ -51,78 +49,51 @@
 }
 
 /* ── Las notas: cinco cargas amontonadas, torcidas, superpuestas ─────────── */
+/* Son las notas de la portada de la landing (journey/papers/StickyNote): acá todas
+   del mismo tamaño y con la letra un poco más chica, para que entren los renglones. */
 .s03__notes {
   list-style: none;
   margin: 0;
   padding: 0;
   position: relative;
-  height: clamp(13rem, 34vh, 21rem);
+  height: calc(var(--u) * 480);
 }
 .s03__note {
-  --paper: var(--c-paper);
   position: absolute;
-  width: 31%;
-  height: 46%;
-  display: flex;
-  align-items: center;
-  padding: clamp(0.8rem, 1.8vh, 1.2rem) clamp(0.8rem, 1.1vw, 1.15rem);
-  border-radius: 4px 4px 14px 4px;
-  background: linear-gradient(170deg, var(--paper), color-mix(in srgb, var(--paper) 88%, #b9b2c9));
-  box-shadow:
-    0 1px 0 rgb(255 255 255 / 0.6) inset,
-    0 18px 34px -16px rgb(0 0 0 / 0.75),
-    0 4px 10px -4px rgb(0 0 0 / 0.5);
-  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 600;
-  font-size: clamp(0.9rem, 0.55rem + 0.8vw, 1.4rem);
-  line-height: 1.12;
-  letter-spacing: -0.02em;
-  color: var(--c-navy-deep);
-  text-wrap: pretty;
 }
-/* La cinta que la sostiene: una tira translúcida arriba. */
-.s03__note::before {
-  content: "";
-  position: absolute;
-  top: -0.55rem;
-  left: 50%;
-  width: 34%;
-  height: 1.1rem;
-  translate: -50% 0;
-  rotate: -2deg;
-  background: rgb(255 255 255 / 0.32);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
+.s03 .sticky-note[data-color] {
+  --size: 236;
 }
-/* Papeles de la paleta: marfil, lavanda (violeta) y celeste (azul) apagados.
-   Disposición simétrica: tres arriba, dos abajo centradas; giros en espejo. */
+.s03 .sticky-note p {
+  font-size: calc(var(--u) * 44);
+  line-height: 1.02;
+}
+/* Tres arriba, dos abajo encimadas; cada una cayó con su giro. */
 .s03__note:nth-child(1) {
+  --r: -6deg;
   left: 0;
   top: 0;
-  rotate: -3deg;
 }
 .s03__note:nth-child(2) {
-  --paper: color-mix(in srgb, var(--c-violet) 22%, var(--c-paper));
-  left: 34.5%;
-  top: -2%;
-  rotate: 1.5deg;
+  --r: 3deg;
+  left: 33%;
+  top: calc(var(--u) * -14);
 }
 .s03__note:nth-child(3) {
-  left: 69%;
-  top: 0;
-  rotate: 3deg;
+  --r: 7deg;
+  left: 66%;
+  top: calc(var(--u) * 10);
 }
 .s03__note:nth-child(4) {
-  --paper: color-mix(in srgb, var(--c-blue) 16%, var(--c-paper));
-  left: 17%;
-  top: 50%;
-  rotate: 2deg;
+  --r: 4deg;
+  left: 15%;
+  top: calc(var(--u) * 232);
   z-index: 1;
 }
 .s03__note:nth-child(5) {
-  --paper: color-mix(in srgb, var(--c-violet) 22%, var(--c-paper));
-  left: 52%;
-  top: 50%;
-  rotate: -2deg;
+  --r: -5deg;
+  left: 50%;
+  top: calc(var(--u) * 240);
   z-index: 1;
 }
 
@@ -139,11 +110,10 @@
   .s03__notes {
     height: auto;
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 0.9rem;
   }
   .s03__note {
     position: static;
-    width: auto;
   }
 }

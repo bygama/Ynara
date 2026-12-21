@@ -1,8 +1,6 @@
 "use client";
 
 import { DeckEyebrow } from "@/components/deck/DeckEyebrow";
-import { useSlideActive } from "@/components/deck/deck-context";
-import { DeckLivingField } from "@/components/deck/living-field/DeckLivingField";
 import { Slide } from "@/components/deck/Slide";
 import { emphasizeYnara } from "@/components/deck/ynara-emphasis";
 import { YnaraMark } from "@/components/ui/YnaraMark";
@@ -11,7 +9,7 @@ import "./Slide06a.css";
 
 /**
  * L06a · Desarrollo de la marca — NOMBRE E ISOTIPO, como una ANATOMÍA de la
- * marca. Mundo marfil, registro NODOS, sobre el campo vivo de la app. Estática.
+ * marca. En la mesa, registro NODOS (el campo vivo se sacó: peleaba con el grano). Estática.
  * A la izquierda el nombre en grande, anotado con su origen; a la derecha el
  * isotipo grande con dos anotaciones (nodo + vínculo, la gramática de la marca)
  * que señalan su parte: el diamante y la figura.
@@ -29,9 +27,8 @@ const cut = d06a.etymology.indexOf(". ") + 1;
 const ETYMOLOGY = [d06a.etymology.slice(0, cut), d06a.etymology.slice(cut + 1)] as const;
 
 export function Slide06a({ index }: { index: number }) {
-  const active = useSlideActive(index);
   return (
-    <Slide index={index} contentClassName="s06a" backdrop={<DeckLivingField active={active} />}>
+    <Slide index={index} contentClassName="s06a">
       <div className="s06a__name">
         <DeckEyebrow>{d06a.eyebrow}</DeckEyebrow>
         <p className="s06a__word">Ynara</p>

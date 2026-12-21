@@ -6,7 +6,7 @@ import { d04 } from "@/content/deck";
 import "./Slide04.css";
 
 /**
- * El problema — de ocho apps a una, como una pantalla de inicio. Mundo oscuro,
+ * El problema — de ocho apps a una, como una pantalla de inicio. En la mesa,
  * registro CAOS (violeta). Lámina ESTÁTICA (sin entrada): a la izquierda las ocho
  * apps como íconos, varias con notificaciones pendientes (la sobrecarga); a la
  * derecha, un solo ícono: Ynara. Cada lado lleva su titular. Los tres beats

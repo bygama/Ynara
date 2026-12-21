@@ -1,4 +1,4 @@
-/* L01 · Portada — LOCKUP HEROICO CENTRADO. Arquetipo propio: nada de texto
+/* L01 · Portada, en la mesa — LOCKUP HEROICO CENTRADO. Arquetipo propio: nada de texto
    arriba-izquierda. El rótulo de capítulo abre arriba; el bloque dominante
    (promesa + lockup colosal) se agrupa y se centra en el eje óptico; el pie
    firma discreto abajo. Sin banda muerta central: la promesa y el lockup viven
@@ -29,7 +29,6 @@
   letter-spacing: -0.02em;
   color: var(--deck-fg);
   max-width: 24ch;
-  text-shadow: var(--deck-halo);
 }
 
 .s01__lockup {
@@ -41,13 +40,32 @@
   margin-top: 0.2835em;
 }
 /* El lockup oficial (<YnaraLockup fluid>): 4.342em de ancho = el nombre al
-   font-size del bloque. En marfil: el de color se disuelve contra el campo
-   oscuro. La sombra de contacto lo despega de las crestas claras de las ondas. */
+   font-size del bloque. A color, como va sobre marfil. */
 .s01__mark {
   width: 4.342em;
   max-width: 100%;
   height: auto;
-  filter: drop-shadow(0 6px 24px rgb(10 12 18 / 0.6));
+}
+
+/* Las notas que asoman: medio afuera de la lámina, giradas como cayeron. */
+.s01__papers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.s01__paper {
+  position: absolute;
+}
+.s01__paper--a {
+  --r: -9deg;
+  left: calc(var(--u) * -40);
+  top: calc(var(--u) * 90);
+}
+.s01__paper--b {
+  --r: 7deg;
+  right: calc(var(--u) * -30);
+  bottom: calc(var(--u) * 150);
 }
 
 .s01__foot {

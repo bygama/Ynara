@@ -1,4 +1,5 @@
-/* L02 · Qué es Ynara — tres pilares que confluyen en la síntesis. Mundo oscuro.
+/* L02 · Qué es Ynara — tres pilares que confluyen en la síntesis. En la mesa:
+   los pilares son papeles y las corrientes, tres hilos que se juntan.
    Arriba el rótulo; abajo el diagrama: tres pilares (cada uno en el color de su
    modo), las corrientes que bajan y se cruzan, y la cápsula violeta ("te
    aconseja"). La entrada narra el copy: los pilares llegan sueltos y encajan;
@@ -25,12 +26,11 @@
 .s02__headline {
   margin: clamp(0.2rem, 0.8vh, 0.6rem) 0 0;
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
+  font-weight: 600;
   font-size: clamp(2.2rem, 0.9rem + 3.5vw, 4.6rem);
   line-height: 1.02;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.045em;
   color: var(--deck-fg);
-  text-shadow: var(--deck-halo-strong);
   text-wrap: balance;
 }
 .s02__subline {
@@ -40,7 +40,6 @@
   font-size: clamp(1.1rem, 0.85rem + 0.75vw, 1.65rem);
   line-height: 1.35;
   color: var(--deck-fg-soft);
-  text-shadow: var(--deck-halo);
 }
 
 /* Rótulo de capítulo: ancla la sección, presente como rotulación. */
@@ -67,18 +66,18 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-/* Color de modo, aclarado para el oscuro. */
+/* El color de cada pilar, de la paleta: del azul de la app al violeta del logo. */
 .s02__pillar,
 .s02__streams path,
 .s02__spark {
-  --tone: var(--c-blue-bright);
+  --tone: var(--c-blue);
 }
 /* .s02 delante: gana a `.s02__streams path` (más específico que el atributo solo). */
 .s02 [data-tone="memoria"] {
-  --tone: var(--c-acc);
+  --tone: var(--c-blue-violet);
 }
 .s02 [data-tone="bienestar"] {
-  --tone: color-mix(in srgb, var(--c-violet) 70%, white);
+  --tone: var(--c-violet);
 }
 
 .s02__pillar {
@@ -91,16 +90,13 @@
   min-height: clamp(8rem, 21vh, 12.5rem);
   margin-inline: clamp(0.5rem, 1.1vw, 1.1rem);
   padding: clamp(1.3rem, 3vh, 2.2rem) clamp(1.3rem, 2.2vw, 2.2rem);
-  border-radius: var(--r-xl);
-  border: 1px solid var(--deck-surface-border);
-  /* un velo del color del modo desde arriba: cada pilar tiene su luz. */
-  background:
-    radial-gradient(
-      120% 90% at 50% 0%,
-      color-mix(in srgb, var(--tone) 16%, transparent),
-      transparent 70%
-    ),
-    var(--deck-surface);
+  border-radius: var(--r-lg);
+  /* un papel apoyado en la mesa, con la sombra de la portada */
+  background: var(--c-paper);
+  box-shadow:
+    0 1px 2px rgb(52 42 28 / 0.14),
+    0 14px 26px -12px rgb(52 42 28 / 0.22),
+    0 34px 60px -30px rgb(52 42 28 / 0.2);
 }
 /* hairline superior de marca, en el color del modo. */
 .s02__pillar::before {
@@ -110,7 +106,7 @@
   top: 0;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--tone), color-mix(in srgb, var(--tone) 25%, transparent));
+  background: var(--tone);
 }
 
 .s02__pillar-num {
@@ -119,20 +115,18 @@
   font-size: clamp(0.8rem, 0.7rem + 0.3vw, 1rem);
   font-weight: 600;
   letter-spacing: 0.18em;
-  color: var(--c-ivory);
-  opacity: 0.55;
+  color: var(--tone);
   font-variant-numeric: tabular-nums;
 }
 
 .s02__pillar-title {
   margin: 0;
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
+  font-weight: 600;
   font-size: clamp(1.8rem, 0.8rem + 2.7vw, 3.5rem);
   line-height: 1;
-  letter-spacing: -0.035em;
-  color: var(--deck-fg);
-  text-shadow: var(--deck-halo-strong);
+  letter-spacing: -0.04em;
+  color: var(--c-ink);
 }
 
 .s02__pillar-line {
@@ -140,8 +134,7 @@
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(1.05rem, 0.85rem + 0.6vw, 1.45rem);
   line-height: 1.4;
-  color: var(--deck-fg-soft);
-  text-shadow: var(--deck-halo);
+  color: var(--c-ink-soft);
   text-wrap: balance;
 }
 
@@ -163,9 +156,8 @@
 .s02__streams path {
   fill: none;
   stroke: var(--tone);
-  stroke-width: 2.5;
+  stroke-width: 1.75;
   stroke-linecap: round;
-  opacity: 0.85;
   vector-effect: non-scaling-stroke;
 }
 
@@ -175,13 +167,11 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 22px;
-  height: 22px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: radial-gradient(circle, #fff 0 28%, var(--tone) 55%, transparent 72%);
-  box-shadow:
-    0 0 18px 6px color-mix(in srgb, var(--tone) 75%, transparent),
-    0 0 48px 14px color-mix(in srgb, var(--tone) 35%, transparent);
+  background: var(--tone);
+  box-shadow: 0 0 0 3px var(--c-stone);
   opacity: 0;
   pointer-events: none;
 }
@@ -200,41 +190,22 @@
   margin: 0;
   padding: clamp(1rem, 2.4vh, 1.5rem) clamp(1.8rem, 3.4vw, 2.8rem);
   border-radius: var(--r-pill);
-  /* La CÁPSULA es el violeta (señal); el TEXTO va marfil sobre base casi opaca. */
-  border: 1px solid color-mix(in srgb, var(--c-violet) 72%, transparent);
-  background: color-mix(in srgb, var(--c-violet) 30%, rgb(16 14 24 / 0.9));
-  box-shadow:
-    0 0 56px -14px var(--c-violet),
-    inset 0 1px 0 0 rgb(255 255 255 / 0.07);
+  /* La cápsula es Noche, plana, como el botón de la landing; el rombo, violeta. */
+  background: var(--c-navy-deep);
+  box-shadow: 0 24px 50px -28px rgb(27 34 51 / 0.7);
   text-align: center;
-}
-/* El destello de la llegada: detrás de la cápsula (z-index -1 sin stacking
-   propio en el padre), queda tenue cuando termina la entrada. */
-.s02__flare {
-  position: absolute;
-  inset: -45% -12%;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--c-violet) 60%, transparent),
-    transparent
-  );
-  opacity: 0.55;
-  pointer-events: none;
 }
 .s02__intersection-diamond {
   flex: none;
   width: clamp(0.85rem, 1.3vw, 1.2rem);
   height: clamp(0.85rem, 1.3vw, 1.2rem);
   border-radius: 2px;
-  background: var(--c-ivory);
+  background: var(--c-violet-soft);
   transform: rotate(45deg);
-  box-shadow: 0 0 22px 0 var(--c-violet);
 }
 .s02__intersection-text {
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
+  font-weight: 600;
   font-size: clamp(1.5rem, 0.9rem + 2.2vw, 3rem);
   line-height: 1.08;
   letter-spacing: -0.025em;

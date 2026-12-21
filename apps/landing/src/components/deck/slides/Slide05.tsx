@@ -7,7 +7,8 @@ import { d05 } from "@/content/deck";
 import "./Slide05.css";
 
 /**
- * L05 · La identidad — "Calma en el caos." Mundo oscuro, registro NODES.
+ * L05 · La identidad — "Calma en el caos." En la mesa, registro NODES:
+ * las dos fotos están impresas y apoyadas, como las de "Un día".
  *
  * Estructura: TÍTULO arriba · DÍPTICO de dos FOTOS grande, que llena el CENTRO
  * (el caos del día enredado → la calma con Ynara, con la flecha del lenguaje de
