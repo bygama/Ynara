@@ -1,27 +1,18 @@
-/* L03 · El problema (humano) — en la mesa, caos. DOS ZONAS que llenan el cuadro: la
- * pregunta interpela grande a la izquierda; la carga se enumera a la derecha y
- * cierra en el golpe "Lo cargás vos, en tu cabeza." Baja densidad, jerarquía clara.
- * El riel vertical de la columna derecha hace de divisoria entre ambas zonas. */
-/* Silueta propia (distinta del resto de la apertura): split a dos columnas
- * pregunta|carga. L01 spread vertical, L02 diagrama centrado, L04 colapso 8→1:
- * esta es la única que parte el cuadro en interpelación + enumeración. */
+/* L04 · Storytelling — en la mesa, caos. Sin texto a la vista: el ping-pong de
+ * preguntas va hablado y la lámina muestra solo las cargas en notas adhesivas. */
 .s03 {
-  /* Dos zonas que LLENAN el cuadro. Antes: columna de 60ch pegada a la izquierda
-     con la derecha vacía ("demasiado espacio libre"). Ahora la izquierda interpela
-     y la derecha enumera la carga → el aire muerto pasa a ser contenido. */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(1.6rem, 5vw, 4rem);
+  /* Sin texto a la vista (el relato va hablado): las notas solas, al centro. */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(1.4rem, 4vh, 2.4rem);
   max-width: var(--maxw);
   margin-inline: auto;
   height: 100%;
 }
 @media (max-width: 820px) {
   .s03 {
-    grid-template-columns: 1fr;
-    gap: clamp(1.4rem, 4vh, 2rem);
-    align-items: start;
+    justify-content: flex-start;
   }
 }
 
@@ -35,17 +26,9 @@
   letter-spacing: 0.34em;
 }
 
-.s03__statement.deck-title {
-  /* algo más contenida que el default mega para dejar aire; sigue dominando. */
-  font-size: clamp(2.3rem, 1rem + 5vw, 5.4rem);
-  max-width: 16ch;
-}
-
 .s03__load {
-  display: flex;
-  align-items: stretch;
-  flex-direction: column;
-  gap: clamp(1.4rem, 3.6vh, 2.6rem);
+  width: min(100%, calc(var(--u) * 1040));
+  margin-inline: auto;
 }
 
 /* ── Las notas: cinco cargas amontonadas, torcidas, superpuestas ─────────── */
@@ -56,16 +39,16 @@
   margin: 0;
   padding: 0;
   position: relative;
-  height: calc(var(--u) * 480);
+  height: calc(var(--u) * 640);
 }
 .s03__note {
   position: absolute;
 }
 .s03 .sticky-note[data-color] {
-  --size: 236;
+  --size: 300;
 }
 .s03 .sticky-note p {
-  font-size: calc(var(--u) * 44);
+  font-size: calc(var(--u) * 54);
   line-height: 1.02;
 }
 /* Tres arriba, dos abajo encimadas; cada una cayó con su giro. */
@@ -87,22 +70,14 @@
 .s03__note:nth-child(4) {
   --r: 4deg;
   left: 15%;
-  top: calc(var(--u) * 232);
+  top: calc(var(--u) * 300);
   z-index: 1;
 }
 .s03__note:nth-child(5) {
   --r: -5deg;
   left: 50%;
-  top: calc(var(--u) * 240);
+  top: calc(var(--u) * 310);
   z-index: 1;
-}
-
-/* El cierre que vuelve todo personal: "Lo cargás vos, en tu cabeza." */
-.s03__closing {
-  align-self: center;
-  text-align: center;
-  max-width: 18ch;
-  font-size: clamp(1.7rem, 1rem + 2.4vw, 3rem);
 }
 
 /* Angosto: las notas en columna, apenas torcidas. */

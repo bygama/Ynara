@@ -7,10 +7,10 @@ import "./Slide03.css";
 
 /**
  * Storytelling — un día (humano). En la mesa, registro CAOS (acento violeta).
- * Lámina ESTÁTICA. La pregunta interpela grande a la izquierda; a la derecha, las
- * cargas de la vida común como NOTAS ADHESIVAS de la portada de la landing,
- * escritas con fibrón, amontonadas y torcidas, y el golpe "Lo cargás vos, en tu
- * cabeza."
+ * Lámina ESTÁTICA y sin texto a la vista: el relato es un ping-pong de preguntas
+ * entre los tres, hablado. Solo quedan las cargas de la vida común como NOTAS
+ * ADHESIVAS de la portada de la landing, escritas con fibrón, amontonadas y
+ * torcidas. La pregunta y el remate siguen en el DOM para lectores de pantalla.
  *
  * Copy VERBATIM de d03: el support se parte por su propia puntuación para
  * enumerar la carga (los fragmentos reconstruyen el texto exacto). No se reescribe.
@@ -42,7 +42,7 @@ export function Slide03({ index }: { index: number }) {
     <Slide index={index} contentClassName="s03">
       <header className="s03__head">
         <DeckEyebrow className="s03__rotulo">{d03.eyebrow}</DeckEyebrow>
-        <h1 className="deck-title s03__statement">{d03.statement}</h1>
+        <h1 className="deck-sr">{d03.statement}</h1>
       </header>
 
       <div className="s03__load">
@@ -62,9 +62,8 @@ export function Slide03({ index }: { index: number }) {
           ))}
         </ul>
 
-        {/* Cierre: la conclusión que vuelve todo personal. Sube a intermedio
-            (h2 contenido) para que lea como remate, no como un ítem más. */}
-        <p className="deck-h2 s03__closing">{closingPart}</p>
+        {/* El remate va hablado en el ping-pong; queda para lectores de pantalla. */}
+        <p className="deck-sr">{closingPart}</p>
       </div>
     </Slide>
   );
