@@ -417,6 +417,33 @@ describe("Hoy (diseño nuevo)", () => {
     fan.remove();
   });
 
+  it("las ideas del abanico no repiten el consejo que ya está en el «Ahora»", async () => {
+    const fan = document.createElement("div");
+    document.body.append(fan);
+    db.suggestions = [
+      {
+        id: "0193e001-0000-4000-8000-000000000001",
+        title: "Armá la lista de hoy",
+        why: "Lo elegiste para agendar, recordar y ejecutar.",
+        mode: "productividad",
+      },
+    ];
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner: null, stack: null, fan }, claim: () => () => {} }}
+      >
+        <Providers>
+          <HoyScreen />
+        </Providers>
+      </FrameSlotsContext.Provider>,
+    );
+    await screen.findByText("Armá la lista de hoy", { selector: ".y-hoy-now-title" });
+    await within(fan).findByRole("button", { name: /Planear la semana/ });
+    expect(within(fan).queryByText("Armar la lista de hoy")).not.toBeInTheDocument();
+    expect(within(fan).queryByText("Armá la lista de hoy")).not.toBeInTheDocument();
+    fan.remove();
+  });
+
   it("«Lo próximo» mira más allá de dos semanas: un evento a los 15 días también cuenta", async () => {
     db.events = [
       {

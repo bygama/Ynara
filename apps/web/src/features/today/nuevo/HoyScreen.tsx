@@ -513,16 +513,25 @@ function HoyContent() {
 
   // ── Ideas del abanico: las sugerencias que el «Ahora» no muestra, y las fijas. ──
   const shownNow = pick.kind === "suggestion" || pick.kind === "advice" ? pick.suggestion.id : null;
+  const otherSuggestions = (suggestions.data ?? []).filter(
+    (s) => s.id !== shownNow && !dismissed.has(s.id),
+  );
+  // Un consejo del día (en el «Ahora» o entre las ideas) ya abre el chat con su pedido:
+  // la idea fija con el mismo pedido sobra («Armá la lista de hoy» y «Armar la lista»).
+  const advicePrompts = new Set(
+    [...(pick.kind === "advice" ? [pick.suggestion] : []), ...otherSuggestions]
+      .filter(isAdvice)
+      .map((s) => ADVICE[s.mode].prompt)
+      .filter(Boolean),
+  );
   const ideaCards = [
-    ...(suggestions.data ?? [])
-      .filter((s) => s.id !== shownNow && !dismissed.has(s.id))
-      .map((s) => ({
-        id: s.id,
-        title: s.title,
-        sub: s.why,
-        onClick: () => (isAdvice(s) ? runAdvice(s.mode) : startChat(chatMode, prepPrompt(s))),
-      })),
-    ...IDEAS.map((i) => ({
+    ...otherSuggestions.map((s) => ({
+      id: s.id,
+      title: s.title,
+      sub: s.why,
+      onClick: () => (isAdvice(s) ? runAdvice(s.mode) : startChat(chatMode, prepPrompt(s))),
+    })),
+    ...IDEAS.filter((i) => !i.prompt || !advicePrompts.has(i.prompt)).map((i) => ({
       id: i.id,
       title: i.title,
       sub: i.sub,
