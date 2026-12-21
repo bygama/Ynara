@@ -18,7 +18,7 @@
   --c-navy-deep: #1b2233; /* ink-deep, titulares con presencia */
   --c-ivory: #f3f0ea; /* marfil */
   --c-paper: #faf9f5; /* ivory canvas */
-  --c-stone: #e3dcd0; /* la mesa de la portada: es el material, no un color de marca */
+  --c-stone: var(--c-ivory); /* la mesa de la portada: el Marfil de la guía */
 
   /* ---- Superficies nocturnas del sitio (derivadas, no de la guía light) ---- */
   --c-void: #0a0c12; /* borde de página, casi negro (fondo de la demo) */

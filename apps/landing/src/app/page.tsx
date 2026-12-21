@@ -11,7 +11,7 @@ import { Thread } from "@/components/journey/Thread";
 import { Yours } from "@/components/journey/Yours";
 
 /** Los colores del navegador: esta página arranca clara, y el resto del sitio es oscuro. */
-export const viewport: Viewport = { themeColor: "#e3dcd0", colorScheme: "light" };
+export const viewport: Viewport = { themeColor: "#f3f0ea", colorScheme: "light" };
 
 /**
  * El inicio, contado con un hilo:
