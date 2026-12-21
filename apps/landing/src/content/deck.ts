@@ -40,7 +40,7 @@ export interface DeckSlideMeta {
 export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   {
     id: 1,
-    section: "Presentarnos",
+    section: "Presentación",
     title: "Ynara",
     world: "ivory",
     register: "calma",
@@ -48,7 +48,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 2,
-    section: "Presentarnos",
+    section: "Qué es Ynara",
     title: "Qué es Ynara",
     world: "ivory",
     register: "calma",
@@ -56,7 +56,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 3,
-    section: "El problema",
+    section: "Problema",
     title: "Ocho apps",
     world: "ivory",
     register: "chaos",
@@ -88,7 +88,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 7,
-    section: "Desarrollo de la marca",
+    section: "La marca",
     title: "Calma en el caos",
     world: "ivory",
     register: "nodes",
@@ -96,7 +96,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 8,
-    section: "Desarrollo de la marca",
+    section: "La marca",
     title: "Nombre e isotipo",
     world: "ivory",
     register: "calma",
@@ -104,7 +104,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 9,
-    section: "Desarrollo de la marca",
+    section: "La marca",
     title: "Tipografía y color",
     world: "ivory",
     register: "calma",
@@ -112,7 +112,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 10,
-    section: "Landing page",
+    section: "Landing",
     title: "La página",
     world: "ivory",
     register: "calma",
@@ -134,11 +134,40 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "calma",
     field: 0.45,
   },
-  // ── Lanzamiento (Nerdearla 2026): piezas físicas → folletería → stand →
-  //    equipo acreditado → merch (remera + buzo → resto de objetos) →
-  //    escenario → demo. Cada imagen en su propia lámina, grande y clara. ──
   {
     id: 13,
+    section: "Funcionalidades y la app",
+    title: "Cierre",
+    world: "dark",
+    register: "calma",
+    field: 0.32,
+  },
+  {
+    id: 14,
+    section: "Funcionalidades y la app",
+    title: "La demo",
+    world: "dark",
+    register: "calma",
+    field: 0.3,
+  },
+  {
+    id: 15,
+    section: "Funcionalidades y la app",
+    title: "Lo que prometimos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
+  },
+  {
+    id: 16,
+    section: "Funcionalidades y la app",
+    title: "Y además",
+    world: "dark",
+    register: "calma",
+    field: 0.4,
+  },
+  {
+    id: 17,
     section: "Lanzamiento",
     title: "Piezas",
     world: "dark",
@@ -146,7 +175,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.24,
   },
   {
-    id: 14,
+    id: 18,
     section: "Lanzamiento",
     title: "Folletería",
     world: "dark",
@@ -154,7 +183,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.3,
   },
   {
-    id: 15,
+    id: 19,
     section: "Lanzamiento",
     title: "El stand",
     world: "dark",
@@ -162,44 +191,9 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.26,
   },
   {
-    id: 16,
-    section: "Lanzamiento",
-    title: "El equipo",
-    world: "dark",
-    register: "calma",
-    field: 0.28,
-  },
-  // Merch: remera + buzo primero (los dos ítems que pidió Mateo), después el
-  // resto de objetos (3 renders). Section queda "Promoción" (categoría real
-  // del contenido) aunque narrativamente viven acá, pegados al equipo.
-  {
-    id: 17,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
-    id: 18,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
-    id: 19,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
     id: 20,
     section: "Lanzamiento",
-    title: "El escenario",
+    title: "El equipo",
     world: "dark",
     register: "calma",
     field: 0.28,
@@ -207,49 +201,46 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   {
     id: 21,
     section: "Lanzamiento",
-    title: "La demo",
+    title: "El escenario",
     world: "dark",
     register: "calma",
-    field: 0.3,
+    field: 0.28,
   },
   {
     id: 22,
-    section: "De la pretesis a la tesis",
-    title: "Lo que prometimos",
+    section: "Promoción",
+    title: "Objetos",
     world: "dark",
     register: "calma",
     field: 0.45,
   },
   {
     id: 23,
-    section: "De la pretesis a la tesis",
-    title: "Y además",
+    section: "Promoción",
+    title: "Objetos",
     world: "dark",
     register: "calma",
-    field: 0.4,
+    field: 0.45,
   },
-  // ── Promoción (resto): UNA lámina por pieza (Redes: 4 posts + historia;
-  //    Vía pública: 3 formatos) — cada una con su proporción real, sin
-  //    compartir grilla. Las imágenes mandan; el rótulo dice qué es. ──
-  { id: 24, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
+  {
+    id: 24,
+    section: "Promoción",
+    title: "Objetos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
+  },
   { id: 25, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 26, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 27, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
+  { id: 28, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   {
-    id: 28,
+    id: 29,
     section: "Promoción",
     title: "Redes · historia",
     world: "dark",
     register: "calma",
     field: 0.3,
-  },
-  {
-    id: 29,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
   },
   {
     id: 30,
@@ -267,7 +258,14 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "chaos",
     field: 0.06,
   },
-  { id: 32, section: "Cierre", title: "Cierre", world: "dark", register: "calma", field: 0.32 },
+  {
+    id: 32,
+    section: "Promoción",
+    title: "Vía pública",
+    world: "dark",
+    register: "chaos",
+    field: 0.06,
+  },
   { id: 33, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
 ] as const;
 
