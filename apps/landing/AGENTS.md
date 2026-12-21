@@ -88,7 +88,7 @@ mismos cortes están escritos en el CSS de cada parte: si cambia uno, cambian to
 Las medidas van en `--u`, un píxel del dibujo de 2034 × 1013 (`journey/stage.css`).
 
 **La marca en la home.** Los papeles y la letra a mano van solo en la portada; las
-etiquetas de cartón (`Tag`), que cuelgan del hilo, van en el menú, los datos, el precio y el final. El logo se
+etiquetas de cartón (`Tag`), que cuelgan del hilo, van en el menú, el precio y el final. El logo se
 muestra siempre con `YnaraLockup` (también el grande del final, que `lib/ending.ts` mueve sin
 redibujarlo): a color sobre claro y en marfil sobre oscuro. Las ondas (`public/brand/`) salen de
 la guía de marca y quedan suaves a propósito: los textos que pasan por encima tienen que llegar
