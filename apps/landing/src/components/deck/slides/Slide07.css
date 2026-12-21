@@ -1,4 +1,4 @@
-/* L07 · La landing — el recorrido de quien llega. Mundo oscuro, registro CALMA.
+/* L07 · La landing — el recorrido de quien llega. En la mesa, registro CALMA.
    Arriba statement | support; abajo un hilo con tres nodos (inicio → precio →
    cierre) y bajo cada uno su captura en una ventana de navegador. */
 .s07 {
@@ -21,8 +21,7 @@
   flex-direction: column;
   gap: clamp(0.8rem, 2vh, 1.3rem);
 }
-/* Gana a `.deck-slide[data-world="dark"] .deck-title` (Deck.css). */
-.deck-slide[data-world="dark"] .s07 .deck-title {
+.s07 .deck-title {
   font-size: clamp(2rem, 1rem + 3vw, 4rem);
   line-height: 1.04;
   text-wrap: balance;
@@ -50,8 +49,7 @@
   left: 7px;
   right: calc((100% - 2 * clamp(1rem, 2.4vw, 2.4rem)) / 3 - 7px);
   height: 1.5px;
-  background: linear-gradient(to right, var(--c-blue-bright), var(--c-acc));
-  opacity: 0.7;
+  background: var(--c-blue-violet);
 }
 .s07__stop {
   position: relative;
@@ -64,40 +62,43 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--c-night);
-  border: 2px solid var(--c-blue-bright);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--c-blue-bright) 18%, transparent);
+  background: var(--c-paper);
+  border: 2px solid var(--c-blue);
+  /* la cuenta del hilo: un aro de la mesa la despega del trazo */
+  box-shadow: 0 0 0 4px var(--c-stone);
 }
 .s07__label {
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
   font-weight: 600;
   font-size: clamp(1.05rem, 0.8rem + 0.7vw, 1.5rem);
   letter-spacing: -0.015em;
-  color: var(--c-ivory);
+  color: var(--c-ink);
 }
 
-/* ── Ventana de navegador con la captura completa ─────────────────────────── */
+/* ── Ventana de navegador con la captura completa: un papel apoyado en la mesa ─ */
 .s07__window {
   margin: 0;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   overflow: hidden;
-  border: 1px solid rgb(243 240 234 / 0.14);
-  background: #1a1f2c;
-  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.75);
+  background: var(--c-paper);
+  box-shadow:
+    0 1px 2px rgb(52 42 28 / 0.14),
+    0 14px 26px -12px rgb(52 42 28 / 0.22),
+    0 34px 60px -30px rgb(52 42 28 / 0.2);
 }
 .s07__chrome {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   padding: 0.55rem 0.75rem;
-  background: rgb(255 255 255 / 0.05);
-  border-bottom: 1px solid rgb(243 240 234 / 0.08);
+  background: var(--c-paper);
+  border-bottom: 1px solid var(--c-ink-hair);
 }
 .s07__dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgb(243 240 234 / 0.22);
+  background: var(--c-ink-hair-strong);
 }
 .s07__addr {
   margin-left: 0.6rem;
@@ -105,10 +106,10 @@
   max-width: 60%;
   padding: 0.15rem 0.7rem;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.06);
+  background: var(--c-stone);
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: 0.75rem;
-  color: rgb(243 240 234 / 0.6);
+  color: var(--c-ink-muted);
 }
 .s07__shot {
   display: block;

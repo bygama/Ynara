@@ -1,5 +1,6 @@
-/* Storytelling · Un día — láminas de imagen. Placeholder hasta que lleguen las
-   fotos del equipo: la lámina queda armada y solo hay que pegar dDiaN.img. */
+/* Storytelling · Un día — láminas de imagen, en la mesa: la foto está impresa,
+   con su borde de papel, y apoyada un poco torcida, con la sombra de los papeles
+   de la landing. Placeholder hasta que lleguen las fotos del equipo. */
 .sd {
   display: flex;
   flex-direction: column;
@@ -15,16 +16,21 @@
   height: clamp(20rem, 64vh, 36rem);
   aspect-ratio: 4 / 5;
   max-width: 92%;
-  border-radius: 18px;
-  overflow: hidden;
-  border: 1px solid rgba(243, 240, 234, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  padding: clamp(0.5rem, 1.1vh, 0.85rem);
+  border-radius: 3px;
+  background: var(--c-paper);
+  box-shadow: var(--deck-photo-shadow);
+  rotate: -1.6deg;
+}
+.sd--b .sd__figure {
+  rotate: 1.4deg;
 }
 .sd__img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  border-radius: 1px;
 }
 .sd__placeholder {
   position: absolute;
@@ -34,16 +40,14 @@
   align-items: center;
   justify-content: center;
   gap: 0.7rem;
-  /* velo navy: tapa el campo WebGL para que el marco vacío lea limpio (sin
-     mezclarse con la cresta de la onda). Solo existe mientras no haya foto. */
-  background: color-mix(in srgb, var(--c-void) 68%, transparent);
-  color: var(--c-ivory);
+  background: var(--c-stone);
+  color: var(--c-ink-muted);
 }
 .sd__placeholder-mark {
   width: 46px;
   height: 46px;
   border-radius: 12px;
-  border: 1.5px dashed rgba(243, 240, 234, 0.45);
+  border: 1.5px dashed var(--c-ink-hair-strong);
 }
 .sd__placeholder-text {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
@@ -51,7 +55,7 @@
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: rgb(243 240 234 / 0.72);
+  color: var(--c-ink-muted);
 }
 .sd__caption {
   /* una sola línea en proyección; en angosto vuelve a partirse (abajo). */
@@ -63,14 +67,18 @@
   font-weight: 500;
   font-size: clamp(1.4rem, 2.6vw, 2.4rem);
   line-height: 1.16;
-  letter-spacing: -0.02em;
-  color: var(--c-ivory);
+  letter-spacing: -0.025em;
+  color: var(--deck-fg);
 }
 @media (max-width: 767px) {
   .sd__figure {
     height: auto;
     width: min(86%, 24rem);
     aspect-ratio: 4 / 5;
+  }
+  .sd__figure,
+  .sd--b .sd__figure {
+    rotate: none;
   }
   .sd__caption {
     white-space: normal;

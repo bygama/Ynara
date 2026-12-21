@@ -1,15 +1,13 @@
 "use client";
 
 import { DeckEyebrow } from "@/components/deck/DeckEyebrow";
-import { useSlideActive } from "@/components/deck/deck-context";
-import { DeckLivingField } from "@/components/deck/living-field/DeckLivingField";
 import { Slide } from "@/components/deck/Slide";
 import { d06b } from "@/content/deck";
 import "./Slide06b.css";
 
 /**
  * L06b · Desarrollo de la marca — TIPOGRAFÍA Y COLOR, como una página de manual
- * de marca. Mundo marfil, registro NODOS, sobre el campo vivo. Estática.
+ * de marca. En la mesa, registro NODOS (el campo vivo se sacó: peleaba con el grano). Estática.
  * Arriba, el espécimen de cada familia (un «Aa» enorme en la letra real y su
  * alfabeto). Abajo, la paleta como una sola franja de bandas, de la noche a la
  * luz, con el ancho de cada color según su peso en la marca.
@@ -29,9 +27,8 @@ const bands = BAND_ORDER.map((n) => d06b.palette.find((c) => c.name === n)).filt
 );
 
 export function Slide06b({ index }: { index: number }) {
-  const active = useSlideActive(index);
   return (
-    <Slide index={index} contentClassName="s06b" backdrop={<DeckLivingField active={active} />}>
+    <Slide index={index} contentClassName="s06b">
       <DeckEyebrow>{d06b.eyebrow}</DeckEyebrow>
 
       <ul className="s06b__fonts">
