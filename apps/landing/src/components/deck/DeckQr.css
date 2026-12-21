@@ -1,4 +1,5 @@
-/* El QR a /descargar (DeckQr): demo y cierre. */
+/* El QR a /descargar (DeckQr): demo y cierre. Un papel marfil sobre la noche,
+   como la charla de la landing. */
 .deck-qr {
   margin: 0;
   display: flex;
@@ -7,8 +8,8 @@
   padding: clamp(0.8rem, 1.6vh, 1.1rem);
   padding-right: clamp(1.2rem, 2.4vw, 2rem);
   border-radius: 22px;
-  background: rgb(243 240 234 / 0.08);
-  border: 1px solid rgb(243 240 234 / 0.18);
+  background: var(--c-paper);
+  box-shadow: var(--deck-photo-shadow);
   text-align: left;
 }
 .deck-qr__code {
@@ -17,7 +18,7 @@
   aspect-ratio: 1;
   padding: clamp(0.5rem, 1vh, 0.75rem);
   border-radius: 14px;
-  background: var(--c-ivory);
+  background: var(--c-text-bright);
   /* el SVG de qrencode sale sin margen: el padding hace de zona quieta */
   image-rendering: pixelated;
 }
@@ -31,10 +32,10 @@
   font-weight: 600;
   font-size: clamp(1.3rem, 0.9rem + 1.1vw, 2rem);
   letter-spacing: -0.02em;
-  color: var(--c-ivory);
+  color: var(--c-ink);
 }
 .deck-qr__hint {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(0.95rem, 0.85rem + 0.3vw, 1.15rem);
-  color: rgb(243 240 234 / 0.7);
+  color: var(--c-ink-muted);
 }

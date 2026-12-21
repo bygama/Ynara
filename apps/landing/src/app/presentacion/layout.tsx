@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { fontMarker } from "@/components/journey/hero-fonts";
 
 export const metadata: Metadata = {
   title: "Presentación",
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/presentacion" },
 };
 
+/** La letra de fibrón de las notas de la mesa (las mismas de la portada de la landing). */
 export default function PresentacionLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <div className={fontMarker.variable}>{children}</div>;
 }

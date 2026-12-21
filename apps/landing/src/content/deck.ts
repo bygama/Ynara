@@ -23,6 +23,8 @@ import { feel, problem, site } from "@/content/ynara";
  * ES la morfología turbulento→sereno (el motor caos↔calma del brief).
  * ────────────────────────────────────────────────────────────────────────── */
 
+/** `ivory` es la mesa de la landing (1–10: el lío, la marca, la página);
+ *  `dark`, la noche de la guía (de la plata en adelante). */
 export type DeckWorld = "dark" | "ivory";
 export type DeckRegister = "chaos" | "calma" | "nodes";
 
@@ -36,12 +38,19 @@ export interface DeckSlideMeta {
 }
 
 export const DECK_SLIDES: readonly DeckSlideMeta[] = [
-  { id: 1, section: "Presentarnos", title: "Ynara", world: "dark", register: "calma", field: 0.12 },
+  {
+    id: 1,
+    section: "Presentarnos",
+    title: "Ynara",
+    world: "ivory",
+    register: "calma",
+    field: 0.12,
+  },
   {
     id: 2,
     section: "Presentarnos",
     title: "Qué es Ynara",
-    world: "dark",
+    world: "ivory",
     register: "calma",
     field: 0.3,
   },
@@ -49,7 +58,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 3,
     section: "El problema",
     title: "Ocho apps",
-    world: "dark",
+    world: "ivory",
     register: "chaos",
     field: 0.05,
   },
@@ -57,7 +66,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 4,
     section: "Storytelling",
     title: "Un día",
-    world: "dark",
+    world: "ivory",
     register: "chaos",
     field: 0.04,
   },
@@ -65,7 +74,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 5,
     section: "Storytelling",
     title: "Un día · imagen",
-    world: "dark",
+    world: "ivory",
     register: "chaos",
     field: 0.05,
   },
@@ -73,7 +82,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 6,
     section: "Storytelling",
     title: "Un día · imagen",
-    world: "dark",
+    world: "ivory",
     register: "chaos",
     field: 0.06,
   },
@@ -81,7 +90,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 7,
     section: "Desarrollo de la marca",
     title: "Calma en el caos",
-    world: "dark",
+    world: "ivory",
     register: "nodes",
     field: 0.55,
   },
@@ -105,7 +114,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 10,
     section: "Landing page",
     title: "La página",
-    world: "dark",
+    world: "ivory",
     register: "calma",
     field: 0.4,
   },
@@ -113,7 +122,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 11,
     section: "Monetización",
     title: "Planes",
-    world: "ivory",
+    world: "dark",
     register: "calma",
     field: 0.45,
   },
@@ -121,7 +130,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     id: 12,
     section: "Monetización",
     title: "Viabilidad",
-    world: "ivory",
+    world: "dark",
     register: "calma",
     field: 0.45,
   },
@@ -279,6 +288,11 @@ export const REGISTER_ACCENT: Record<DeckRegister, string> = {
 export const d01 = {
   tagline: site.tagline, // "Tu asistente personal con memoria."
   authors: ["Facundo Álvarez", "Mateo García", "Mateo Sonzogni"],
+  /** Las dos notas que asoman por los bordes de la portada. */
+  notes: [
+    ["defensa", "de tesis"],
+    ["Da Vinci", "2026"],
+  ],
 } as const;
 
 // L02 · Presentarnos — qué es Ynara (los tres pilares)
@@ -378,9 +392,9 @@ export const d07 = {
   support:
     "Lo primero que ve alguien interesado no es la app: es la landing. La primera impresión de la marca, antes de descargar nada.",
   shots: [
-    { img: "/promo/tp3-12.webp", alt: "Landing de Ynara — inicio" },
-    { img: "/promo/tp3-22.webp", alt: "Landing de Ynara — precio" },
-    { img: "/promo/tp3-23.webp", alt: "Landing de Ynara — cierre y CTA" },
+    { img: "/promo/landing-2026-inicio.webp", alt: "Landing de Ynara — inicio" },
+    { img: "/promo/landing-2026-precio.webp", alt: "Landing de Ynara — precio" },
+    { img: "/promo/landing-2026-cierre.webp", alt: "Landing de Ynara — cierre y CTA" },
   ],
 } as const;
 
@@ -668,4 +682,9 @@ export const d18 = {
 export const dGracias = {
   word: "Gracias",
   authors: ["Facundo Álvarez", "Mateo García", "Mateo Sonzogni"],
+  /** Las dos notas que asoman por los bordes de la portada. */
+  notes: [
+    ["defensa", "de tesis"],
+    ["Da Vinci", "2026"],
+  ],
 } as const;
