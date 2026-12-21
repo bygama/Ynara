@@ -1,5 +1,6 @@
 /* L17 · De la pretesis a la tesis — tres columnas; en cada una, la promesa
-   (nodo hueco) baja por un vínculo hasta lo hecho (nodo lleno). Mundo oscuro. */
+   (cuenta hueca) baja por el hilo hasta lo hecho (cuenta llena). En la noche,
+   con las cuentas y el hilo de «Ynara no pierde el hilo» de la landing. */
 .s17 {
   height: 100%;
   max-width: min(90vw, 92rem);
@@ -51,8 +52,7 @@
   object-fit: cover;
   object-position: top left;
   border-radius: 14px;
-  border: 1px solid rgb(243 240 234 / 0.14);
-  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.8);
+  box-shadow: var(--deck-photo-shadow);
 }
 .s17__shot[data-count="1"] .s17__img--0[src*="voz"] {
   object-position: center;
@@ -66,8 +66,8 @@
   height: 92%;
   aspect-ratio: 390 / 844;
   border-radius: 18px;
-  border: 3px solid #0d1018;
-  box-shadow: 0 24px 50px -18px rgb(0 0 0 / 0.85);
+  border: 3px solid var(--c-night);
+  box-shadow: 0 24px 50px -18px rgb(4 6 12 / 0.85);
 }
 /* El vínculo: de la promesa a lo hecho (arranca debajo de la pantalla). */
 .s17__item::before {
@@ -76,9 +76,9 @@
   left: var(--x);
   top: calc(var(--shot-h) + clamp(0.3rem, 1vh, 0.8rem) + var(--gap) + 0.6rem);
   height: clamp(4rem, 9vh, 6rem);
-  width: 1.5px;
+  width: 2px;
   translate: -50% 0;
-  background: linear-gradient(to bottom, rgb(243 240 234 / 0.25), var(--c-blue-bright));
+  background: var(--c-thread);
 }
 .s17__then,
 .s17__now {
@@ -91,27 +91,25 @@
   position: absolute;
   left: calc(-1 * clamp(2rem, 2.6vw, 2.6rem) + var(--x));
   top: 0.55rem;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   translate: -50% -50%;
   border-radius: 50%;
-  background: var(--c-night);
-  border: 2px solid rgb(243 240 234 / 0.4);
+  background: var(--c-navy-deep);
+  border: 2px solid var(--c-thread);
 }
 .s17__node--done {
-  background: var(--c-blue-bright);
-  border-color: var(--c-blue-bright);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-blue-bright) 18%, transparent);
+  background: var(--c-thread);
 }
 .s17__when {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(0.85rem, 0.78rem + 0.25vw, 1rem);
   font-weight: 600;
   line-height: 1.1;
-  color: rgb(243 240 234 / 0.5);
+  color: var(--deck-fg-muted);
 }
 .s17__when--done {
-  color: var(--c-blue-bright);
+  color: var(--c-thread);
 }
 .s17__title {
   margin: 0;
@@ -128,7 +126,7 @@
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(0.95rem, 0.82rem + 0.4vw, 1.2rem);
   line-height: 1.42;
-  color: rgb(243 240 234 / 0.82);
+  color: var(--deck-fg-soft);
 }
 
 @media (max-width: 860px) {

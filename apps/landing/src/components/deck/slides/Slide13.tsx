@@ -6,7 +6,7 @@ import { d13 } from "@/content/deck";
 import "./Slide13.css";
 
 /**
- * L13 · Lanzamiento — la demo. Mundo oscuro, registro CALMA. Estática.
+ * L13 · Lanzamiento — la demo, en la noche. Registro CALMA. Estática.
  * A la izquierda el statement, la señal de «en vivo», el QR para que el público
  * la instale mientras la mostramos, y el plan B. A la derecha
  * lo que el público va a ver: un celular con la charla real de la demo (los dos

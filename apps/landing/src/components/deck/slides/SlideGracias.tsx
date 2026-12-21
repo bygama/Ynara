@@ -6,7 +6,7 @@ import { dGracias } from "@/content/deck";
 import "./SlideGracias.css";
 
 /**
- * L19 · Gracias — cierre humano y bookend de la portada. Mundo oscuro. El logo de
+ * L19 · Gracias — cierre humano y bookend de la portada, en la noche. El logo de
  * la marca GRANDE (el lockup oficial en marfil, colosal, igual que en la L01), "Gracias" como remate arriba y los nombres del equipo al
  * pie. El deck abre y cierra sobre el mismo lockup.
  */

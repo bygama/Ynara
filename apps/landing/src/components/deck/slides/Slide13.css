@@ -1,5 +1,6 @@
 /* L13 · La demo — texto a la izquierda; a la derecha un celular con la charla
-   de la demo en el tema Marfil de la app. Mundo oscuro, registro CALMA. */
+   de la demo en el tema Marfil de la app. En la noche: sin brillos, el celular
+   apoyado con su sombra, como en la landing. */
 .s13 {
   height: 100%;
   max-width: min(90vw, 84rem);
@@ -26,8 +27,7 @@
   gap: 0.55rem;
   padding: 0.4rem 0.95rem;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--c-blue-bright) 55%, transparent);
-  background: color-mix(in srgb, var(--c-blue-bright) 14%, transparent);
+  border: 1.5px solid var(--c-thread);
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-weight: 600;
   font-size: clamp(0.9rem, 0.8rem + 0.3vw, 1.1rem);
@@ -36,30 +36,28 @@
 .s13__dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--c-blue-bright);
-  box-shadow: 0 0 10px var(--c-blue-bright);
+  border-radius: 2px;
+  background: var(--c-violet-soft);
+  rotate: 45deg;
 }
 .s13__fallback {
   margin: clamp(0.5rem, 2vh, 1.5rem) 0 0;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(0.9rem, 0.82rem + 0.25vw, 1.05rem);
-  color: rgb(243 240 234 / 0.62);
+  color: var(--deck-fg-muted);
 }
 
 /* ── El celular ───────────────────────────────────────────────────────────── */
 .s13__phone {
   margin: 0;
-  height: clamp(30rem, 74vh, 46rem);
+  height: clamp(28rem, 68vh, 44rem);
   aspect-ratio: 9 / 18.5;
   padding: 10px;
   border-radius: 46px;
-  background: #0d1018;
-  border: 1px solid rgb(243 240 234 / 0.16);
+  background: var(--c-night);
   box-shadow:
-    0 0 0 1px rgb(0 0 0 / 0.6),
-    0 50px 90px -40px rgb(0 0 0 / 0.9),
-    0 0 120px -30px color-mix(in srgb, var(--c-blue-bright) 45%, transparent);
+    0 2px 6px rgb(4 6 12 / 0.4),
+    0 50px 90px -40px rgb(4 6 12 / 0.9);
 }
 .s13__screen {
   height: 100%;
@@ -146,7 +144,7 @@
   --mode: #2f5aa6;
 }
 .s13__turn[data-mode="Memoria"] {
-  --mode: #565f81;
+  --mode: var(--c-blue-violet);
 }
 
 .s13__composer {
@@ -169,7 +167,7 @@
   margin-right: 0.5em;
   rotate: 45deg;
   border-radius: 3px;
-  background: linear-gradient(135deg, var(--c-violet), #6b5390);
+  background: var(--c-violet);
 }
 
 @media (max-width: 860px) {

@@ -4,7 +4,7 @@ import { d17 } from "@/content/deck";
 import "./Slide17.css";
 
 /**
- * L17 · De la pretesis a la tesis — lo que prometimos, hecho. Mundo oscuro,
+ * L17 · De la pretesis a la tesis — lo que prometimos, hecho. En la noche,
  * registro CALMA. Estática. Cada promesa es un tramo del HILO de la marca: arriba
  * un nodo hueco con lo que la pretesis prometía (inferido, todavía no), un
  * vínculo vertical, y abajo un nodo lleno con lo que se hizo (confirmado). Es la

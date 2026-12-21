@@ -1,18 +1,17 @@
 "use client";
 
 import { DeckEyebrow } from "@/components/deck/DeckEyebrow";
-import { useSlideActive } from "@/components/deck/deck-context";
-import { DeckLivingField } from "@/components/deck/living-field/DeckLivingField";
 import { Slide } from "@/components/deck/Slide";
 import { d11 } from "@/content/deck";
 import "./Slide11.css";
 
 /**
- * L11 · Monetización — viabilidad. Mundo marfil, registro calma. Estática.
+ * L11 · Monetización — viabilidad. En la noche, registro calma. Estática.
  * A la izquierda el statement y las tres cifras; a la derecha el PUNTO DE
  * EQUILIBRIO dibujado: el costo mensual es una línea plana, los ingresos suben
  * con cada suscriptor, y se cruzan en ~15 (un diamante marca el cruce). Desde
- * ahí, la zona de ganancia. El gráfico es ilustrativo: usa solo las cifras de
+ * ahí, la zona de ganancia. Se dibuja directo sobre la noche, con el trazo del
+ * hilo de la landing. El gráfico es ilustrativo: usa solo las cifras de
  * la lámina (US$70 de costo, equilibrio en ~15).
  */
 // Área de trazado en el viewBox 600×400: suscriptores 0..30 en x, US$ 0..140 en y.
@@ -26,9 +25,8 @@ const COST = 70;
 const EVEN = 15;
 
 export function Slide11({ index }: { index: number }) {
-  const active = useSlideActive(index);
   return (
-    <Slide index={index} contentClassName="s11" backdrop={<DeckLivingField active={active} />}>
+    <Slide index={index} contentClassName="s11">
       <div className="s11__text">
         <DeckEyebrow>{d11.eyebrow}</DeckEyebrow>
         <h2 className="deck-title s11__statement">{d11.statement}</h2>
