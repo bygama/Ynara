@@ -1,0 +1,121 @@
+/* Láminas de «dónde»: titular arriba y, abajo, el recorrido como hilo. */
+.sld {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(2.6rem, 8vh, 5.5rem);
+  width: 100%;
+  max-width: var(--maxw);
+  margin-inline: auto;
+  height: 100%;
+}
+.sld__head {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.8rem, 2vh, 1.4rem);
+}
+.sld__title.deck-title {
+  max-width: 18ch;
+}
+.sld__place {
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 500;
+  font-size: clamp(1.25rem, 0.9rem + 1.2vw, 2rem);
+  color: var(--deck-fg-soft);
+}
+
+/* El recorrido: tres paradas sobre un hilo que las une de la primera a la última. */
+.sld__route {
+  --knot: 18px;
+  --stops: 3;
+  --gap: clamp(1.5rem, 4vw, 3.5rem);
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--stops), minmax(0, 1fr));
+  gap: var(--gap);
+}
+.sld__route::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--knot) / 2);
+  left: calc(var(--knot) / 2);
+  /* termina en el nudo de la última parada: una columna menos medio nudo */
+  right: calc((100% - (var(--stops) - 1) * var(--gap)) / var(--stops) - var(--knot) / 2);
+  height: 2px;
+  translate: 0 -50%;
+  background: var(--c-thread);
+}
+.sld__stop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: calc(var(--knot) + clamp(1rem, 2.6vh, 1.6rem));
+}
+.sld__knot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--knot);
+  height: var(--knot);
+  border-radius: 50%;
+  background: var(--c-navy-deep);
+  border: 2px solid var(--c-thread);
+}
+/* La última parada, el escenario, es donde llega todo: el nudo lleno. */
+.sld__knot--end {
+  background: var(--c-thread);
+}
+.sld__name {
+  margin: 0;
+  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.4rem, 0.9rem + 1.4vw, 2.3rem);
+  letter-spacing: -0.02em;
+  color: var(--deck-fg);
+}
+.sld__what {
+  margin: 0;
+  max-width: 26ch;
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(1rem, 0.85rem + 0.45vw, 1.3rem);
+  line-height: 1.4;
+  color: var(--deck-fg-soft);
+}
+
+/* Angosto: el recorrido baja en columna y el hilo pasa a ser vertical. */
+@media (max-width: 820px) {
+  .sld {
+    justify-content: flex-start;
+  }
+  .sld__route {
+    grid-template-columns: 1fr;
+    --gap: 1.8rem;
+  }
+  /* en columna, cada parada tira su tramo hasta la siguiente: el hilo termina
+     justo en el nudo del escenario */
+  .sld__route::before {
+    content: none;
+  }
+  .sld__stop:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: calc(var(--knot) / 2);
+    bottom: calc(-1.8rem - var(--knot) / 2);
+    left: calc(var(--knot) / 2);
+    width: 2px;
+    translate: -50% 0;
+    background: var(--c-thread);
+  }
+  .sld__knot {
+    z-index: 1;
+  }
+  .sld__stop {
+    padding-top: 0;
+    padding-left: calc(var(--knot) + 1rem);
+  }
+}
