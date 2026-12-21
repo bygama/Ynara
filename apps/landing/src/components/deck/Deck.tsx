@@ -1,15 +1,17 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { YnaraLockup } from "@/components/ui/YnaraLockup";
 import { DECK_SLIDES, TOTAL_SLIDES } from "@/content/deck";
-import { gsap, reducedMotion } from "@/lib/motion";
 import { DeckContext } from "./deck-context";
 import "./Deck.css";
 
-// El campo es client-only (WebGL). En el deck lo conducimos a mano por lámina.
-const CascadeField = dynamic(() => import("@/components/field/CascadeField"), { ssr: false });
+/** Dónde empieza cada sección: los nudos del hilo. */
+const SECTIONS = DECK_SLIDES.flatMap((s, i) =>
+  i === 0 || DECK_SLIDES[i - 1]?.section !== s.section ? [{ start: i, name: s.section }] : [],
+);
+/** Lo que avanzó el hilo en la lámina `i`, de 0 a 1. */
+const along = (i: number) => (TOTAL_SLIDES > 1 ? i / (TOTAL_SLIDES - 1) : 0);
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -17,8 +19,10 @@ const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi 
  * DECK — presentación institucional a pantalla completa, navegada por TECLADO
  * (no por scroll): ←/→ · espacio · Re/Av Pág · Inicio/Fin, swipe táctil y click.
  * Una sola lámina activa por vez (crossfade); cada una reproduce su entrada al
- * activarse. Un único campo WebGL persistente detrás, conducido por la fase de
- * la lámina activa (caos↔calma). Respeta prefers-reduced-motion.
+ * activarse. Atrás, los dos mundos de la landing: la mesa marfil y la noche con
+ * las ondas de la guía. Abajo, el hilo: el rombo lo recorre de punta a punta, de
+ * azul a violeta, y cada nudo es el principio de una sección. Respeta
+ * prefers-reduced-motion.
  */
 export function Deck({ children }: { children: React.ReactNode }) {
   const [{ active, dir }, setState] = useState({ active: 0, dir: 1 });
@@ -51,6 +55,8 @@ export function Deck({ children }: { children: React.ReactNode }) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      // Con un botón enfocado (un nudo del hilo, una flecha), Enter y espacio son suyos.
+      if (t?.closest("button, a") && (e.key === "Enter" || e.key === " ")) return;
       switch (e.key) {
         case "ArrowRight":
         case "PageDown":
@@ -78,53 +84,6 @@ export function Deck({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [next, prev, go]);
-
-  // ── Campo: conducir la fase a la de la lámina activa (transición suave) ──
-  // DECK_SLIDES siempre tiene al menos una lámina — invariante del contenido, no del runtime.
-  const fieldProxy = useRef({ p: DECK_SLIDES[0]!.field });
-  // Set inicial en cuanto CascadeField exponga el driver global.
-  useEffect(() => {
-    let raf = 0;
-    let tries = 0;
-    const tick = () => {
-      if (window.__setFieldProgress) {
-        window.__setFieldProgress(DECK_SLIDES[0]!.field);
-        return;
-      }
-      if (tries++ < 180) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  useEffect(() => {
-    const target = DECK_SLIDES[active]?.field ?? 0.3;
-    if (reducedMotion()) {
-      window.__setFieldProgress?.(target);
-      return;
-    }
-    const tw = gsap.to(fieldProxy.current, {
-      p: target,
-      duration: 1.2,
-      ease: "power2.inOut",
-      onUpdate: () => window.__setFieldProgress?.(fieldProxy.current.p),
-    });
-    return () => {
-      tw.kill();
-    };
-  }, [active]);
-
-  // ── Campo tapado: una lámina marfil es opaca y lo tapa entero; se deja de
-  // renderizar el WebGL cuando termina el crossfade (0.55s en Deck.css) y se
-  // reanuda apenas se sale hacia una lámina oscura.
-  const covered = DECK_SLIDES[active]?.world === "ivory";
-  useEffect(() => {
-    if (!covered) {
-      window.__setFieldCovered?.(false);
-      return;
-    }
-    const t = setTimeout(() => window.__setFieldCovered?.(true), 600);
-    return () => clearTimeout(t);
-  }, [covered]);
 
   // ── Táctil (swipe) ──────────────────────────────────────────────────────
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -157,16 +116,18 @@ export function Deck({ children }: { children: React.ReactNode }) {
   // `active` siempre queda acotado a [0, TOTAL_SLIDES - 1] por clamp/next/prev/go.
   const meta = DECK_SLIDES[active]!;
   const world = meta.world;
+  const p = along(active);
+  const current = SECTIONS.findLast((sec) => sec.start <= active);
 
   return (
     <DeckContext.Provider value={ctx}>
-      <div className="deck" data-world={world}>
-        {/* Campo persistente (una sola instancia WebGL), conducido por lámina. */}
-        <div className="deck-field" aria-hidden>
-          <CascadeField bare />
-          <div className="deck-field__scrim" />
-          <div className="deck-field__vignette" />
-          <div className="grain deck-field__grain" />
+      <div className="deck" data-world={world} style={{ "--deck-p": p } as React.CSSProperties}>
+        {/* Los dos mundos de la landing; se funden al cambiar de lámina. */}
+        <div className="deck-world" aria-hidden>
+          <div className="deck-world__mesa" />
+          <div className="deck-world__noche">
+            <i />
+          </div>
         </div>
 
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: navegación por teclado global (window) + flechas */}
@@ -190,6 +151,28 @@ export function Deck({ children }: { children: React.ReactNode }) {
           <div className="deck-chrome__brand">
             <YnaraLockup size={16} tone={world === "ivory" ? "light" : "dark"} />
           </div>
+          <nav className="deck-thread" aria-label="Secciones">
+            <span className="deck-thread__line" aria-hidden />
+            {SECTIONS.map((sec) => (
+              <button
+                key={sec.start}
+                type="button"
+                className="deck-thread__knot"
+                data-past={sec.start <= active || undefined}
+                aria-current={sec === current ? "true" : undefined}
+                style={{ left: `${along(sec.start) * 100}%` }}
+                onClick={() => go(sec.start)}
+                aria-label={`Ir a ${sec.name} (diapositiva ${sec.start + 1})`}
+                title={sec.name}
+              />
+            ))}
+            <span className="deck-thread__bead" style={{ left: `${p * 100}%` }} aria-hidden />
+          </nav>
+          <p className="deck-counter">
+            <span className="deck-counter__section">{meta.section}</span>
+            <span className="deck-counter__cur">{String(meta.id).padStart(2, "0")}</span>
+            <span className="deck-counter__total">/{String(TOTAL_SLIDES).padStart(2, "0")}</span>
+          </p>
           <div className="deck-chrome__nav">
             <button
               type="button"
@@ -208,12 +191,6 @@ export function Deck({ children }: { children: React.ReactNode }) {
                 />
               </svg>
             </button>
-            <span className="deck-counter">
-              <span className="deck-counter__cur">{String(meta.id).padStart(2, "0")}</span>
-              <span className="deck-counter__sep"> / </span>
-              <span className="deck-counter__total">{String(TOTAL_SLIDES).padStart(2, "0")}</span>
-              <span className="deck-counter__section">{meta.section}</span>
-            </span>
             <button
               type="button"
               className="deck-arrow"
@@ -231,12 +208,6 @@ export function Deck({ children }: { children: React.ReactNode }) {
                 />
               </svg>
             </button>
-          </div>
-          <div className="deck-progress" aria-hidden>
-            <span
-              className="deck-progress__bar"
-              style={{ width: `${((active + 1) / TOTAL_SLIDES) * 100}%` }}
-            />
           </div>
         </div>
       </div>

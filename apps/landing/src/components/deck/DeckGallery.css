@@ -1,4 +1,4 @@
-/* Galería de imágenes del deck (mundo oscuro): fila de 1..N imágenes GRANDES que
+/* Galería de imágenes del deck (en la noche): fila de 1..N imágenes GRANDES que
    llenan el centro de la lámina + rótulo chico bajo cada una. El eyebrow (sección)
    va arriba y un caption opcional al pie; ningún título tapa las imágenes. */
 .deck-gallery {
@@ -14,7 +14,7 @@
 .deck-slide__inner.deck-gallery {
   max-width: min(96vw, 1760px);
   padding-inline: clamp(1.25rem, 3vw, 2.75rem);
-  padding-block: clamp(1.75rem, 5vh, 3.25rem);
+  padding-block: clamp(1.75rem, 5vh, 3.25rem) var(--deck-foot);
 }
 
 /* La grilla TOMA el alto entre el eyebrow y el caption → imágenes lo más grandes
@@ -65,18 +65,17 @@
   height: 100%;
 }
 
-/* Marco: toma el alto disponible; la imagen lo llena (cover). Sombra para
-   despegar las fotos del campo navy. */
+/* Marco: toma el alto disponible; la imagen lo llena (cover). Una foto apoyada:
+   sin borde, con la sombra larga de los papeles de la landing. */
 .deck-gallery__frame {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
-  border-radius: var(--r-xl);
+  border-radius: var(--r-lg);
   overflow: hidden;
-  border: 1px solid var(--deck-hair);
-  background: rgb(255 255 255 / 0.03);
-  box-shadow: 0 20px 48px -30px rgb(8 9 14 / 0.85);
+  background: var(--c-night-2);
+  box-shadow: var(--deck-photo-shadow);
 }
 .deck-gallery__img {
   position: absolute;
@@ -120,11 +119,10 @@
      por viewport, acotado al alto real del grid (viewport menos el chrome de
      eyebrow + caption + padding), mantiene la imagen dentro de la lámina y las
      piezas verticales finas. Mobile lo re-acota más abajo con 62vh. */
-  max-height: min(100%, calc(100svh - 12.5rem));
+  max-height: min(100%, calc(100svh - 14rem));
   object-fit: contain;
-  border-radius: var(--r-xl);
-  border: 1px solid var(--deck-hair);
-  box-shadow: 0 20px 48px -30px rgb(8 9 14 / 0.85);
+  border-radius: var(--r-lg);
+  box-shadow: var(--deck-photo-shadow);
 }
 
 /* Placeholder (si todavía no hay imagen): velo navy + marca + rótulo. */
@@ -153,19 +151,17 @@
   color: rgb(243 240 234 / 0.72);
 }
 
-/* Rótulo bajo cada imagen: marfil legible, con tilde de acento del registro. */
+/* Rótulo bajo cada imagen: como las fechas del hilo en la landing, chico y con
+   su rombo. */
 .deck-gallery__label {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.9rem, 0.82rem + 0.3vw, 1.05rem);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--c-ivory);
-  opacity: 0.92;
+  font-size: clamp(0.95rem, 0.86rem + 0.3vw, 1.1rem);
+  font-weight: 500;
+  color: var(--deck-fg-soft);
 }
 .deck-gallery__label::before {
   content: "";
@@ -173,7 +169,7 @@
   height: 7px;
   flex: none;
   border-radius: 1px;
-  background: var(--register-accent, var(--c-blue-bright));
+  background: var(--c-violet-soft);
   transform: rotate(45deg);
 }
 
