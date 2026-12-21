@@ -1,5 +1,5 @@
 /**
- * Banco de copy del DECK institucional (/presentacion) — 31 láminas en 11
+ * Banco de copy del DECK institucional (/presentacion) — 30 láminas en 11
  * secciones. Mismo canon de voz que `ynara.ts` (voseo, editorial, sin
  * tics de chatbot, sin emojis). Reusa la copy canónica de la landing donde
  * aplica y agrega lo que la landing no tiene (marca, evento, promoción, roadmap).
@@ -9,7 +9,7 @@
  * asterisco, sin "Sara").
  */
 
-import { feel, price, problem, site } from "@/content/ynara";
+import { feel, problem, site } from "@/content/ynara";
 
 /* ──────────────────────────────────────────────────────────────────────────
  * META — fuente ÚNICA del orden, el mundo (oscuro/marfil), el registro
@@ -105,21 +105,13 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   {
     id: 9,
     section: "Monetización",
-    title: "Planes",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
-    id: 10,
-    section: "Monetización",
     title: "Viabilidad",
     world: "dark",
     register: "calma",
     field: 0.45,
   },
   {
-    id: 11,
+    id: 10,
     section: "Funcionalidades y la app",
     title: "Cierre",
     world: "dark",
@@ -127,7 +119,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.32,
   },
   {
-    id: 12,
+    id: 11,
     section: "Funcionalidades y la app",
     title: "La demo",
     world: "dark",
@@ -135,7 +127,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.3,
   },
   {
-    id: 13,
+    id: 12,
     section: "Funcionalidades y la app",
     title: "Lo que prometimos",
     world: "dark",
@@ -143,7 +135,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 14,
+    id: 13,
     section: "Funcionalidades y la app",
     title: "Y además",
     world: "dark",
@@ -151,7 +143,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.4,
   },
   {
-    id: 15,
+    id: 14,
     section: "Lanzamiento",
     title: "Piezas",
     world: "dark",
@@ -159,7 +151,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.24,
   },
   {
-    id: 16,
+    id: 15,
     section: "Lanzamiento",
     title: "Folletería",
     world: "dark",
@@ -167,7 +159,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.3,
   },
   {
-    id: 17,
+    id: 16,
     section: "Lanzamiento",
     title: "El stand",
     world: "dark",
@@ -175,7 +167,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.26,
   },
   {
-    id: 18,
+    id: 17,
     section: "Lanzamiento",
     title: "El equipo",
     world: "dark",
@@ -183,12 +175,20 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.28,
   },
   {
-    id: 19,
+    id: 18,
     section: "Lanzamiento",
     title: "El escenario",
     world: "dark",
     register: "calma",
     field: 0.28,
+  },
+  {
+    id: 19,
+    section: "Promoción",
+    title: "Objetos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
   },
   {
     id: 20,
@@ -206,25 +206,25 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "calma",
     field: 0.45,
   },
-  {
-    id: 22,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
+  { id: 22, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 23, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 24, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 25, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 26, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   {
-    id: 27,
+    id: 26,
     section: "Promoción",
     title: "Redes · historia",
     world: "dark",
     register: "calma",
     field: 0.3,
+  },
+  {
+    id: 27,
+    section: "Promoción",
+    title: "Vía pública",
+    world: "dark",
+    register: "chaos",
+    field: 0.06,
   },
   {
     id: 28,
@@ -242,15 +242,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "chaos",
     field: 0.06,
   },
-  {
-    id: 30,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  { id: 31, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
+  { id: 30, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
 ] as const;
 
 export const TOTAL_SLIDES = DECK_SLIDES.length;
@@ -363,16 +355,6 @@ export const d07 = {
     { img: "/promo/landing-2026-precio.webp", alt: "Landing de Ynara — precio" },
     { img: "/promo/landing-2026-cierre.webp", alt: "Landing de Ynara — cierre y CTA" },
   ],
-} as const;
-
-// L10 · Monetización — planes
-export const d10 = {
-  eyebrow: "Monetización",
-  // Los planes son los de la landing (`price` en content/ynara.ts), así la lámina
-  // y la página dicen lo mismo: hoy es gratis y Premium todavía no se ofrece.
-  title: price.title.join(" "),
-  plans: price.plans,
-  note: "Sin publicidad. Sin venta de datos. Nunca.",
 } as const;
 
 // L11 · Monetización — viabilidad
