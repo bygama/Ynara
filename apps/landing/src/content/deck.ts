@@ -1,5 +1,5 @@
 /**
- * Banco de copy del DECK institucional (/presentacion) — 33 láminas en 11
+ * Banco de copy del DECK institucional (/presentacion) — 31 láminas en 11
  * secciones. Mismo canon de voz que `ynara.ts` (voseo, editorial, sin
  * tics de chatbot, sin emojis). Reusa la copy canónica de la landing donde
  * aplica y agrega lo que la landing no tiene (marca, evento, promoción, roadmap).
@@ -72,22 +72,6 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 5,
-    section: "Storytelling",
-    title: "Un día · imagen",
-    world: "ivory",
-    register: "chaos",
-    field: 0.05,
-  },
-  {
-    id: 6,
-    section: "Storytelling",
-    title: "Un día · imagen",
-    world: "ivory",
-    register: "chaos",
-    field: 0.06,
-  },
-  {
-    id: 7,
     section: "La marca",
     title: "Calma en el caos",
     world: "ivory",
@@ -95,7 +79,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.55,
   },
   {
-    id: 8,
+    id: 6,
     section: "La marca",
     title: "Nombre e isotipo",
     world: "ivory",
@@ -103,7 +87,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 9,
+    id: 7,
     section: "La marca",
     title: "Tipografía y color",
     world: "ivory",
@@ -111,7 +95,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 10,
+    id: 8,
     section: "Landing",
     title: "La página",
     world: "ivory",
@@ -119,7 +103,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.4,
   },
   {
-    id: 11,
+    id: 9,
     section: "Monetización",
     title: "Planes",
     world: "dark",
@@ -127,7 +111,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 12,
+    id: 10,
     section: "Monetización",
     title: "Viabilidad",
     world: "dark",
@@ -135,7 +119,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 13,
+    id: 11,
     section: "Funcionalidades y la app",
     title: "Cierre",
     world: "dark",
@@ -143,7 +127,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.32,
   },
   {
-    id: 14,
+    id: 12,
     section: "Funcionalidades y la app",
     title: "La demo",
     world: "dark",
@@ -151,7 +135,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.3,
   },
   {
-    id: 15,
+    id: 13,
     section: "Funcionalidades y la app",
     title: "Lo que prometimos",
     world: "dark",
@@ -159,7 +143,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 16,
+    id: 14,
     section: "Funcionalidades y la app",
     title: "Y además",
     world: "dark",
@@ -167,7 +151,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.4,
   },
   {
-    id: 17,
+    id: 15,
     section: "Lanzamiento",
     title: "Piezas",
     world: "dark",
@@ -175,7 +159,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.24,
   },
   {
-    id: 18,
+    id: 16,
     section: "Lanzamiento",
     title: "Folletería",
     world: "dark",
@@ -183,7 +167,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.3,
   },
   {
-    id: 19,
+    id: 17,
     section: "Lanzamiento",
     title: "El stand",
     world: "dark",
@@ -191,7 +175,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.26,
   },
   {
-    id: 20,
+    id: 18,
     section: "Lanzamiento",
     title: "El equipo",
     world: "dark",
@@ -199,12 +183,28 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.28,
   },
   {
-    id: 21,
+    id: 19,
     section: "Lanzamiento",
     title: "El escenario",
     world: "dark",
     register: "calma",
     field: 0.28,
+  },
+  {
+    id: 20,
+    section: "Promoción",
+    title: "Objetos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
+  },
+  {
+    id: 21,
+    section: "Promoción",
+    title: "Objetos",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
   },
   {
     id: 22,
@@ -214,33 +214,33 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "calma",
     field: 0.45,
   },
-  {
-    id: 23,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
-    id: 24,
-    section: "Promoción",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
+  { id: 23, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
+  { id: 24, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 25, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   { id: 26, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 27, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 28, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   {
-    id: 29,
+    id: 27,
     section: "Promoción",
     title: "Redes · historia",
     world: "dark",
     register: "calma",
     field: 0.3,
+  },
+  {
+    id: 28,
+    section: "Promoción",
+    title: "Vía pública",
+    world: "dark",
+    register: "chaos",
+    field: 0.06,
+  },
+  {
+    id: 29,
+    section: "Promoción",
+    title: "Vía pública",
+    world: "dark",
+    register: "chaos",
+    field: 0.06,
   },
   {
     id: 30,
@@ -250,23 +250,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     register: "chaos",
     field: 0.06,
   },
-  {
-    id: 31,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  {
-    id: 32,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  { id: 33, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
+  { id: 31, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
 ] as const;
 
 export const TOTAL_SLIDES = DECK_SLIDES.length;
@@ -311,21 +295,6 @@ export const d03 = {
   statement: "¿Vivís solo, trabajás y estudiás?",
   support:
     "la entrega del martes, el turno con el médico, pagar la luz, responderle a tu familia, acordarte de comer. Lo cargás vos, en tu cabeza.",
-} as const;
-
-// Storytelling · Un día — DOS láminas de imagen (las fotos las pega el equipo).
-// Mientras `img` esté vacío, la lámina muestra un placeholder pero queda armada.
-export const dDia1 = {
-  eyebrow: "Un día",
-  caption: "La mañana arranca y ya hay diez cosas en la cabeza.",
-  img: "/promo/un-dia-manana.webp",
-  alt: "De día, frente a una pared cubierta de notas con pendientes, abrumada.",
-} as const;
-export const dDia2 = {
-  eyebrow: "Un día",
-  caption: "Llega la noche y seguís corriendo atrás de todo.",
-  img: "/promo/un-dia-noche.webp",
-  alt: "De noche, llegando a casa con las compras y el teléfono en la mano, todavía corriendo.",
 } as const;
 
 // L04 · El problema — el caos (8 apps → 1)
