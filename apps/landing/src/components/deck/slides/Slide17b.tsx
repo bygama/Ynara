@@ -5,7 +5,7 @@ import "./Slide17b.css";
 
 /**
  * L17b · De la pretesis a la tesis — lo que sumamos sin haberlo prometido.
- * Mundo oscuro, registro CALMA. Estática. El statement y una línea sobre el modo
+ * En la noche, registro CALMA. Estática. El statement y una línea sobre el modo
  * automático arriba; abajo, cuatro pantallas reales (capturas de la web con
  * datos sintéticos), cada una con su nodo, su título y una línea.
  */

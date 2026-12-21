@@ -1,5 +1,5 @@
 /* L11 · Viabilidad — cifras a la izquierda, el punto de equilibrio dibujado a la
-   derecha. Mundo marfil sobre el campo vivo. */
+   derecha, directo sobre la noche: los ingresos van con el trazo del hilo. */
 .s11 {
   height: 100%;
   max-width: min(92vw, 92rem);
@@ -27,7 +27,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(1rem, 2vw, 2rem);
   padding-top: clamp(1rem, 2.4vh, 1.6rem);
-  border-top: 1px solid var(--deck-hair);
+  border-top: 1px solid color-mix(in srgb, var(--c-ivory) 18%, transparent);
 }
 .s11__figure {
   display: flex;
@@ -37,15 +37,16 @@
 }
 .s11__num {
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 700;
+  font-weight: 600;
   font-size: clamp(1.8rem, 1rem + 2.2vw, 3.2rem);
   line-height: 1;
   letter-spacing: -0.04em;
-  color: var(--c-navy-deep);
+  color: var(--c-ivory);
   font-variant-numeric: tabular-nums;
 }
+/* el equilibrio, en el color del hilo */
 .s11__figure:last-child .s11__num {
-  color: var(--c-blue);
+  color: var(--c-thread);
 }
 .s11__detail {
   margin: 0;
@@ -57,7 +58,7 @@
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-weight: 600;
   font-size: clamp(0.95rem, 0.85rem + 0.3vw, 1.15rem);
-  color: var(--c-navy-deep);
+  color: var(--c-ivory);
 }
 .s11__body {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
@@ -66,14 +67,9 @@
   color: var(--deck-fg-soft);
 }
 
-/* ── El gráfico ───────────────────────────────────────────────────────────── */
+/* ── El gráfico, sin caja: el trazo del hilo sobre la noche ──────────────── */
 .s11__chart {
   margin: 0;
-  padding: clamp(1rem, 2vw, 1.8rem);
-  border-radius: 24px;
-  background: rgb(255 255 255 / 0.72);
-  border: 1px solid var(--c-ink-hair-2);
-  box-shadow: 0 30px 60px -40px rgb(27 34 51 / 0.45);
 }
 .s11__chart svg {
   display: block;
@@ -82,33 +78,35 @@
   overflow: visible;
 }
 .s11__axis {
-  stroke: var(--c-navy);
-  stroke-opacity: 0.25;
+  stroke: var(--c-ivory);
+  stroke-opacity: 0.3;
   stroke-width: 1.5;
 }
 .s11__guide {
-  stroke: var(--c-blue);
-  stroke-opacity: 0.45;
+  stroke: var(--c-thread);
+  stroke-opacity: 0.6;
   stroke-width: 1.5;
   stroke-dasharray: 4 6;
 }
 .s11__cost {
-  stroke: var(--c-navy);
-  stroke-width: 3;
+  stroke: var(--c-ivory);
+  stroke-opacity: 0.75;
+  stroke-width: 2.5;
   stroke-linecap: round;
 }
 .s11__revenue {
-  stroke: var(--c-blue);
-  stroke-width: 4;
+  stroke: var(--c-thread);
+  stroke-width: 3.5;
   stroke-linecap: round;
 }
 .s11__gain {
-  fill: var(--c-blue);
-  fill-opacity: 0.12;
+  fill: var(--c-blue-violet);
+  fill-opacity: 0.38;
 }
+/* el cruce: el rombo del nudo, como en las etiquetas */
 .s11__even {
-  fill: var(--c-violet);
-  stroke: var(--c-paper);
+  fill: var(--c-violet-soft);
+  stroke: var(--c-navy-deep);
   stroke-width: 3;
 }
 .s11__label {
@@ -117,24 +115,25 @@
   font-weight: 600;
 }
 .s11__label--cost {
-  fill: var(--c-navy);
+  fill: var(--c-ivory);
+  fill-opacity: 0.85;
 }
 .s11__label--rev {
-  fill: var(--c-blue);
+  fill: var(--c-thread);
 }
 .s11__label--gain {
-  fill: var(--c-blue);
+  fill: var(--c-ivory);
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
   font-size: 22px;
 }
 .s11__tick {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: 15px;
-  fill: var(--c-navy);
-  fill-opacity: 0.6;
+  fill: var(--c-ivory);
+  fill-opacity: 0.7;
 }
 .s11__tick--even {
-  fill: var(--c-violet);
+  fill: var(--c-violet-soft);
   fill-opacity: 1;
   font-weight: 700;
   font-size: 17px;

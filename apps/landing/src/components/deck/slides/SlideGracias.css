@@ -1,6 +1,6 @@
 /* L19 · Gracias — bookend de la portada. "Gracias" como remate, el logo de la
    marca GRANDE debajo (misma proporción canónica que la L01) y los nombres del
-   equipo al pie. Mundo oscuro. */
+   equipo al pie. En la noche, sin sombras: el lockup en marfil, plano. */
 .sgr {
   height: 100%;
   /* dos bandas: hero (toma el aire, centrado) · pie (firma con los nombres). */
@@ -23,7 +23,6 @@
   line-height: 1.1;
   letter-spacing: -0.02em;
   color: var(--deck-fg-soft);
-  text-shadow: var(--deck-halo);
 }
 
 /* Lockup colosal, igual que la portada: el logo, grande, sella la marca. */
@@ -40,7 +39,6 @@
   width: 4.342em;
   max-width: 100%;
   height: auto;
-  filter: drop-shadow(0 6px 24px rgb(10 12 18 / 0.6));
 }
 
 .sgr__foot {

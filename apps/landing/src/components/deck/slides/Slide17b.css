@@ -1,5 +1,5 @@
 /* L17b · Y además — statement + línea del modo automático; abajo cuatro
-   pantallas reales con su nodo, título y una línea. Mundo oscuro. */
+   pantallas reales con su cuenta, título y una línea. En la noche. */
 .s17b {
   height: 100%;
   max-width: min(92vw, 100rem);
@@ -20,7 +20,7 @@
 }
 .s17b__lead {
   max-width: 60ch;
-  color: rgb(243 240 234 / 0.75);
+  color: var(--deck-fg-soft);
 }
 
 .s17b__list {
@@ -44,8 +44,7 @@
   object-fit: cover;
   object-position: top left;
   border-radius: 12px;
-  border: 1px solid rgb(243 240 234 / 0.14);
-  box-shadow: 0 26px 50px -28px rgb(0 0 0 / 0.8);
+  box-shadow: var(--deck-photo-shadow);
 }
 .s17b__caption {
   position: relative;
@@ -61,8 +60,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--c-blue-bright);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--c-blue-bright) 18%, transparent);
+  background: var(--c-thread);
 }
 .s17b__title {
   margin: 0;
@@ -78,7 +76,7 @@
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(0.9rem, 0.8rem + 0.3vw, 1.1rem);
   line-height: 1.42;
-  color: rgb(243 240 234 / 0.75);
+  color: var(--deck-fg-soft);
   text-wrap: pretty;
 }
 
