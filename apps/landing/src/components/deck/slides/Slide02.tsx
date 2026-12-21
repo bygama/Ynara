@@ -74,12 +74,11 @@ export function Slide02({ index }: { index: number }) {
       const sparks = q(".s02__spark");
       const paths = Array.from(root.querySelectorAll<SVGPathElement>(".s02__streams path"));
       const pill = q(".s02__intersection");
-      const flare = q(".s02__flare");
       const diamond = q(".s02__intersection-diamond");
       // El titular sube palabra por palabra desde detrás de su línea (máscara).
       const split = title ? SplitText.create(title, { type: "lines,words", mask: "lines" }) : null;
       const words = split?.words ?? [];
-      const moving = [...pillars, ...mask, ...streams, ...sparks, ...pill, ...flare];
+      const moving = [...pillars, ...mask, ...streams, ...sparks, ...pill];
 
       gsap.set(moving, { willChange: "transform, opacity" });
       const tl = gsap.timeline({
@@ -124,8 +123,6 @@ export function Slide02({ index }: { index: number }) {
       // La llegada: se apagan las luces, destello detrás de la cápsula, la cápsula
       // late una vez y el diamante da media vuelta.
       tl.to(sparks, { opacity: 0, scale: 0.6, duration: 0.25 }, 3.15)
-        .fromTo(flare, { opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1.08, duration: 0.35 }, 3.1)
-        .to(flare, { opacity: 0.55, scale: 1, duration: 0.9, ease: EASE_INOUT }, 3.45)
         .fromTo(pill, { scale: 1 }, { scale: 1.03, duration: 0.18, yoyo: true, repeat: 1 }, 3.1)
         .fromTo(diamond, { rotate: 45 }, { rotate: 225, duration: 0.8 }, 3.1);
     },
@@ -181,7 +178,6 @@ export function Slide02({ index }: { index: number }) {
 
           <div className="s02__synthesis">
             <p className="s02__intersection">
-              <span className="s02__flare" aria-hidden />
               <span className="s02__intersection-diamond" aria-hidden />
               <span className="s02__intersection-text">
                 {introPart && <span className="s02__intersection-intro">{introPart}</span>}

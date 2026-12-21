@@ -16,9 +16,8 @@
   flex-direction: column;
   gap: clamp(0.5rem, 1.4vh, 0.95rem);
 }
-/* Gana a la regla global del titular oscuro (0,3,0 → 0,4,0): prominente pero
-   acotado, para dejar el grueso del alto a las imágenes del centro. */
-.deck-slide[data-world="dark"] .deck-title.s05__statement {
+/* Prominente pero acotado, para dejar el grueso del alto a las imágenes. */
+.deck-title.s05__statement {
   font-size: clamp(2rem, 1.2rem + 3.4vw, 3.6rem);
 }
 
@@ -39,20 +38,27 @@
   position: relative;
   min-height: 0;
   height: 100%;
-  border-radius: var(--r-xl);
-  border: 1px solid var(--deck-hair);
+  /* La foto impresa: el borde de papel es el padding; la imagen va adentro. */
+  --edge: clamp(0.5rem, 1vh, 0.8rem);
+  border-radius: 3px;
   overflow: hidden;
-  background: rgb(255 255 255 / 0.03);
-  /* sombra: despega las fotos del campo navy (que antes se fundía con los marcos). */
-  box-shadow: 0 18px 44px -28px rgb(8 9 14 / 0.82);
+  background: var(--c-paper);
+  box-shadow: var(--deck-photo-shadow);
+}
+.s05__panel--chaos {
+  rotate: -1.2deg;
+}
+.s05__panel--calm {
+  rotate: 1deg;
 }
 .s05__img {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: var(--edge);
+  width: calc(100% - var(--edge) * 2);
+  height: calc(100% - var(--edge) * 2);
   object-fit: cover;
   display: block;
+  border-radius: 1px;
 }
 
 /* Placeholder hasta que lleguen las fotos: velo navy + marca punteada + rótulo.
@@ -66,24 +72,15 @@
   align-items: center;
   justify-content: center;
   gap: 0.7rem;
-  background: color-mix(in srgb, var(--c-void) 68%, transparent);
-  color: var(--c-ivory);
-}
-.s05__panel--chaos .s05__placeholder {
-  background:
-    radial-gradient(120% 120% at 35% 30%, rgb(129 101 163 / 0.2), transparent 60%),
-    color-mix(in srgb, var(--c-void) 66%, transparent);
-}
-.s05__panel--calm .s05__placeholder {
-  background:
-    radial-gradient(130% 130% at 50% 40%, rgb(75 126 230 / 0.2), transparent 62%),
-    color-mix(in srgb, var(--c-void) 66%, transparent);
+  margin: var(--edge);
+  background: var(--c-stone);
+  color: var(--c-ink-muted);
 }
 .s05__placeholder-mark {
   width: clamp(40px, 5vh, 56px);
   height: clamp(40px, 5vh, 56px);
   border-radius: 12px;
-  border: 1.5px dashed rgb(243 240 234 / 0.45);
+  border: 1.5px dashed var(--c-ink-hair-strong);
 }
 .s05__placeholder-text {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
@@ -91,28 +88,27 @@
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: rgb(243 240 234 / 0.72);
+  color: var(--c-ink-muted);
 }
 
-/* Etiquetas de estado: pastilla oscura en la esquina → legibles sobre CUALQUIER
-   foto (antes era texto pelado, que se perdía sobre zonas claras de la imagen). */
+/* Etiquetas de estado: una pastilla de papel en la esquina, legible sobre
+   cualquier foto. */
 .s05__tag {
   position: absolute;
-  left: clamp(0.6rem, 3%, 1rem);
-  bottom: clamp(0.6rem, 3%, 1rem);
+  left: calc(var(--edge) + clamp(0.5rem, 2.4%, 0.9rem));
+  bottom: calc(var(--edge) + clamp(0.5rem, 2.4%, 0.9rem));
   margin: 0;
   display: inline-flex;
   align-items: center;
   padding: 0.4rem 0.8rem;
   border-radius: var(--r-pill);
-  background: rgb(10 12 18 / 0.58);
-  border: 1px solid rgb(243 240 234 / 0.14);
+  background: var(--c-paper);
+  box-shadow: 0 6px 16px -8px rgb(27 34 51 / 0.45);
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(0.86rem, 0.8rem + 0.3vw, 1.02rem);
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--c-ivory);
-  text-shadow: var(--deck-halo);
+  color: var(--c-ink);
 }
 .s05__tag::before {
   content: "";
@@ -125,11 +121,9 @@
 }
 .s05__tag--chaos::before {
   background: var(--c-violet);
-  box-shadow: 0 0 10px -1px var(--c-violet);
 }
 .s05__tag--calm::before {
-  background: var(--c-blue-bright);
-  box-shadow: 0 0 10px -1px var(--c-blue-bright);
+  background: var(--c-blue);
 }
 
 /* ── El puente: flecha de transición caos→calma ───────────────────────────── */
@@ -146,18 +140,16 @@
 .s05__arrow-line,
 .s05__arrow-head {
   stroke: currentColor;
-  stroke-width: 3;
+  stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.85;
 }
 /* la línea arranca violeta (caos); la punta vira al azul (calma): gesto direccional. */
 .s05__arrow-line {
   stroke: var(--c-violet);
 }
 .s05__arrow-head {
-  stroke: var(--c-blue-bright);
-  opacity: 0.95;
+  stroke: var(--c-blue);
 }
 @media (prefers-reduced-motion: no-preference) {
   .s05__arrow-line {
@@ -188,6 +180,7 @@
   .s05__panel {
     height: auto;
     aspect-ratio: 3 / 2;
+    rotate: none;
   }
   .s05__bridge {
     justify-self: center;

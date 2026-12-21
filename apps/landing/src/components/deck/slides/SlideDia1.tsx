@@ -6,13 +6,14 @@ import { dDia1 } from "@/content/deck";
 import "./SlideDia.css";
 
 /**
- * Storytelling · Un día (imagen 1). Mundo oscuro, registro caos. La imagen la
+ * Storytelling · Un día (imagen 1). En la mesa, registro caos: la foto,
+ * impresa y apoyada. La imagen la
  * pega el equipo (dDia1.img en src/content/deck.ts); mientras esté vacía se
  * muestra un placeholder, así la lámina ya queda armada.
  */
 export function SlideDia1({ index }: { index: number }) {
   return (
-    <Slide index={index} contentClassName="sd">
+    <Slide index={index} contentClassName="sd sd--a">
       <DeckEyebrow>{dDia1.eyebrow}</DeckEyebrow>
       <figure className="sd__figure" data-reveal>
         {dDia1.img ? (

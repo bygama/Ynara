@@ -1,5 +1,4 @@
-/* L06b · Tipografía y color — página de manual de marca sobre el CAMPO VIVO
-   (claro). MUNDO MARFIL. Arriba el espécimen de las dos familias; abajo la
+/* L06b · Tipografía y color — página de manual de marca, en la MESA. Arriba el espécimen de las dos familias; abajo la
    paleta como una franja de bandas de la noche a la luz. */
 .s06b {
   height: 100%;
@@ -68,8 +67,12 @@
   height: clamp(9rem, 26vh, 15rem);
   border-radius: var(--r-xl);
   overflow: hidden;
+  /* una muestra impresa apoyada en la mesa; el filo marca la banda marfil */
   border: 1px solid var(--c-ink-hair-2);
-  box-shadow: 0 30px 60px -36px rgb(27 34 51 / 0.45);
+  box-shadow:
+    0 1px 2px rgb(52 42 28 / 0.14),
+    0 14px 26px -12px rgb(52 42 28 / 0.22),
+    0 34px 60px -30px rgb(52 42 28 / 0.2);
 }
 .s06b__band {
   flex: 1 1 0;
@@ -83,6 +86,8 @@
 }
 .s06b__band[data-light] {
   color: var(--c-navy-deep);
+  /* el marfil de la muestra es el de la mesa: lo separa un filo */
+  box-shadow: inset 1px 0 0 var(--c-ink-hair-2);
 }
 .s06b__band-name {
   font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;

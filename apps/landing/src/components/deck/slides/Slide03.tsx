@@ -1,13 +1,16 @@
 import { DeckEyebrow } from "@/components/deck/DeckEyebrow";
 import { Slide } from "@/components/deck/Slide";
+import { Paper } from "@/components/journey/papers/Paper";
+import { StickyNote } from "@/components/journey/papers/StickyNote";
 import { d03 } from "@/content/deck";
 import "./Slide03.css";
 
 /**
- * Storytelling — un día (humano). Mundo oscuro, registro CAOS (acento violeta).
+ * Storytelling — un día (humano). En la mesa, registro CAOS (acento violeta).
  * Lámina ESTÁTICA. La pregunta interpela grande a la izquierda; a la derecha, las
- * cargas de la vida común como NOTAS ADHESIVAS amontonadas y torcidas (las mismas
- * de la foto de la lámina siguiente) y el golpe "Lo cargás vos, en tu cabeza."
+ * cargas de la vida común como NOTAS ADHESIVAS de la portada de la landing,
+ * escritas con fibrón, amontonadas y torcidas, y el golpe "Lo cargás vos, en tu
+ * cabeza."
  *
  * Copy VERBATIM de d03: el support se parte por su propia puntuación para
  * enumerar la carga (los fragmentos reconstruyen el texto exacto). No se reescribe.
@@ -23,6 +26,17 @@ const [enumPart, closingPart] = (() => {
 // fragmento conserva el punto final del original; reunidos = enumPart exacto.
 const burdens = enumPart.split(", ");
 
+// Una nota se escribe en renglones cortos: se corta antes de pasar ~11 letras.
+const toLines = (text: string) =>
+  text.split(" ").reduce<string[]>((lines, word) => {
+    const last = lines.at(-1);
+    if (last !== undefined && `${last} ${word}`.length <= 11)
+      lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+    return lines;
+  }, []);
+const COLORS = ["yellow", "pink", "green", "yellow", "pink"] as const;
+
 export function Slide03({ index }: { index: number }) {
   return (
     <Slide index={index} contentClassName="s03">
@@ -35,9 +49,15 @@ export function Slide03({ index }: { index: number }) {
         {/* Las cargas, amontonadas: cada una en su nota, sin orden (son
             simultáneas). La posición y el giro de cada nota van en el CSS. */}
         <ul className="s03__notes" aria-label="La carga mental de una vida común">
-          {burdens.map((b) => (
+          {burdens.map((b, i) => (
             <li className="s03__note" key={b}>
-              {b.replace(/\.$/, "")}
+              <Paper>
+                <StickyNote
+                  name={`s03-${i}`}
+                  color={COLORS[i % COLORS.length]}
+                  lines={toLines(b.replace(/\.$/, ""))}
+                />
+              </Paper>
             </li>
           ))}
         </ul>

@@ -5,7 +5,7 @@ import { site } from "@/content/ynara";
 import "./Slide07.css";
 
 /**
- * L07 · La landing — el recorrido de quien llega. Mundo oscuro, registro CALMA.
+ * L07 · La landing — el recorrido de quien llega. En la mesa, registro CALMA.
  * Lámina ESTÁTICA. Arriba, el statement y el support en dos columnas. Abajo, el
  * recorrido como un HILO (vínculo con nodos, la gramática de la marca) que va
  * de izquierda a derecha: inicio → precio → cierre, y bajo cada nodo su captura
