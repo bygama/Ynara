@@ -12,8 +12,8 @@
   position: relative;
   margin: 0 auto;
   /* Fotos VERTICALES ("Un día"): marco retrato, manejado por alto para que la
-     imagen + el caption entren en el 16:9 sin recortar a una franja apaisada. */
-  height: clamp(20rem, 64vh, 36rem);
+     imagen entre en el 16:9 con aire sin recortar a una franja apaisada. */
+  height: clamp(20rem, 70vh, 40rem);
   aspect-ratio: 4 / 5;
   max-width: 92%;
   padding: clamp(0.5rem, 1.1vh, 0.85rem);
@@ -57,19 +57,6 @@
   text-transform: uppercase;
   color: var(--c-ink-muted);
 }
-.sd__caption {
-  /* una sola línea en proyección; en angosto vuelve a partirse (abajo). */
-  max-width: none;
-  white-space: nowrap;
-  margin: 0 auto;
-  text-align: center;
-  font-family: var(--font-display), "Space Grotesk", system-ui, sans-serif;
-  font-weight: 500;
-  font-size: clamp(1.4rem, 2.6vw, 2.4rem);
-  line-height: 1.16;
-  letter-spacing: -0.025em;
-  color: var(--deck-fg);
-}
 @media (max-width: 767px) {
   .sd__figure {
     height: auto;
@@ -80,8 +67,4 @@
   .sd--b .sd__figure {
     rotate: none;
   }
-  .sd__caption {
-    white-space: normal;
-    font-size: clamp(1.3rem, 6vw, 1.8rem);
   }
-}

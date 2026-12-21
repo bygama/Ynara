@@ -30,9 +30,7 @@ export function SlideDia2({ index }: { index: number }) {
           </span>
         )}
       </figure>
-      <p className="sd__caption" data-reveal>
-        {dDia2.caption}
-      </p>
+      <p className="deck-sr">{dDia2.caption}</p>
     </Slide>
   );
 }
