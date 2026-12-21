@@ -38,7 +38,7 @@ export function Slide10({ index }: { index: number }) {
         {d10.plans.map((plan, i) => (
           <div
             className="s10__hook"
-            data-plan={plan.featured ? "more" : "free"}
+            data-plan={plan.id}
             data-reveal
             key={plan.name}
             style={{ left: i === 0 ? "59%" : "84%", top: i === 0 ? "23.2%" : "28.5%" }}
@@ -46,12 +46,10 @@ export function Slide10({ index }: { index: number }) {
             <Tag className="s10__tag">
               <div className="s10__head">
                 <h3 className="s10__name">{plan.name}</h3>
-                {plan.featured ? <span className="s10__badge">Recomendado</span> : null}
               </div>
               <p className="s10__amount">
-                <b>{plan.price}</b> <span>{plan.period}</span>
+                <b>{plan.amount}</b> <span>{plan.period}</span>
               </p>
-              {"priceAlt" in plan ? <p className="s10__alt">{plan.priceAlt}</p> : null}
               <ul className="s10__feats">
                 {plan.features.map((feature) => (
                   <li key={feature}>{feature}</li>

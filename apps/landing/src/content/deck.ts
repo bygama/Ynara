@@ -9,7 +9,7 @@
  * asterisco, sin "Sara").
  */
 
-import { feel, problem, site } from "@/content/ynara";
+import { feel, price, problem, site } from "@/content/ynara";
 
 /* ──────────────────────────────────────────────────────────────────────────
  * META — fuente ÚNICA del orden, el mundo (oscuro/marfil), el registro
@@ -399,24 +399,10 @@ export const d07 = {
 // L10 · Monetización — planes
 export const d10 = {
   eyebrow: "Monetización",
-  title: "Empezás gratuito. Subís cuando quieras.",
-  plans: [
-    {
-      name: "Gratuito",
-      price: "$0",
-      period: "para siempre",
-      features: ["Todas las funciones", "Tu memoria, cifrada", "Uso diario de chat y voz"],
-      featured: false,
-    },
-    {
-      name: "Premium",
-      price: "$6.900",
-      priceAlt: "En pesos · con Mercado Pago",
-      period: "por mes",
-      features: ["Todo lo del gratuito", "Más uso de chat por día", "Más uso de voz por día"],
-      featured: true,
-    },
-  ],
+  // Los planes son los de la landing (`price` en content/ynara.ts), así la lámina
+  // y la página dicen lo mismo: hoy es gratis y Premium todavía no se ofrece.
+  title: price.title.join(" "),
+  plans: price.plans,
   note: "Sin publicidad. Sin venta de datos. Nunca.",
 } as const;
 

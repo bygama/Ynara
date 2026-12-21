@@ -96,15 +96,6 @@
   letter-spacing: -0.025em;
   color: var(--c-ink);
 }
-.s10__badge {
-  padding: calc(var(--u) * 6) calc(var(--u) * 16);
-  border-radius: var(--r-pill);
-  background: var(--c-navy-deep);
-  color: var(--c-ivory);
-  font-size: max(calc(var(--u) * 18), 0.8rem);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
 .s10__amount {
   display: flex;
   flex-wrap: wrap;
@@ -121,11 +112,6 @@
   line-height: 1;
   letter-spacing: -0.06em;
   color: var(--c-blue);
-}
-.s10__alt {
-  margin: calc(var(--u) * 8) 0 0;
-  font-size: max(calc(var(--u) * 21), 0.9rem);
-  color: var(--c-ink-muted);
 }
 .s10__feats {
   display: grid;
