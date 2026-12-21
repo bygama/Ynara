@@ -218,63 +218,60 @@ export const recall = {
  * app (la del 15/12/2026): si esa cambia, se revisan estas.
  */
 export const yours = {
-  // `cross` es lo que se ve cruzar el hilo: de un lado lo tuyo (`told`) y del otro lo que queda
-  // (`kept`). Dice lo mismo que la frase y nada más. La primera ya la cuenta la franja.
   title: ["Lo que le contás", "es tuyo."],
   lead: "Para acordarse de las cosas, Ynara las tiene que guardar. Acá te contamos cómo lo hace.",
+  // La franja, lo primero que cruza el hilo: una frase de una charla y cómo queda en la base. Tiene
+  // que ser algo que se cuenta charlando: la agenda y las tareas no llevan ese cifrado. Cada dibujo
+  // de esta parte usa su propio ejemplo, y ninguno es el del papá, que ya se vio en la memoria.
+  band: {
+    kind: "code",
+    tags: { told: "Lo que le contás", kept: "Cómo se guarda" },
+    told: "discutí con Sofi",
+  },
+  // `cross` es lo que se ve cruzar el hilo: de un lado lo tuyo (`told`) y del otro lo que queda
+  // (`kept`). Dice lo mismo que la frase y nada más.
   items: [
     {
       name: "Tus charlas se guardan cifradas.",
-      text: "O sea, en código, y uno distinto para cada persona. También los resúmenes y datos como cuánto calza tu papá.",
+      text: "En la base de datos se ven como letras sueltas, y cada persona tiene su propia clave.",
     },
     {
-      name: "Los audios no se guardan.",
-      text: "Si le hablás, lo pasa a texto y no se queda con el audio.",
+      name: "No guardamos tu voz.",
+      text: "ElevenLabs pasa el audio a texto y nosotros guardamos solo el texto.",
       cross: { kind: "voice", kept: "¿qué tengo mañana?" },
     },
     {
-      name: "La IA que usa es de otras empresas.",
-      text: "De Anthropic, por ejemplo. Les pasa tu mensaje y lo que necesitan para contestarte, nada más.",
+      name: "Para contestarte usa IA de Anthropic.",
+      text: "Le llega tu mensaje y lo que hace falta para contestarte, no toda tu memoria.",
       cross: {
         kind: "some",
+        tags: { told: "Lo que sabe de vos", kept: "Lo que recibe la IA" },
         told: [
-          "¿qué le regalo a papá?",
-          "papá calza 42",
+          "¿qué le llevo a Caro?",
           "Caro cumple el 19",
+          "mamá usa talle M",
           "rindo en el aula 4",
         ],
-        kept: ["¿qué le regalo a papá?", "papá calza 42"],
+        kept: ["¿qué le llevo a Caro?", "Caro cumple el 19"],
       },
     },
     {
       name: "No vendemos tus datos.",
       text: "Tampoco los usamos para hacer publicidad ni para entrenar una IA.",
-      cross: { kind: "none", told: "papá calza 42" },
+      // Se dice sola, en grande: acá no cruza nada.
+      big: true,
     },
     {
-      name: "Te podés bajar todo.",
-      text: "Tu perfil, la memoria, las charlas, la agenda y las tareas, en un archivo.",
-      // El nombre es el del archivo de verdad.
+      name: "Te los llevás o los borrás cuando quieras.",
+      text: "Desde la app bajás todo en un archivo. Si borrás la cuenta, se borra en el momento y no nos queda ninguna copia.",
+      // Los nombres son los de la app, en Vos.
       cross: {
-        kind: "file",
-        told: ["tu perfil", "la memoria", "las charlas", "la agenda", "las tareas"],
-        kept: "ynara-account-export.json",
+        kind: "app",
+        title: "Tus datos",
+        rows: ["Descargar todos mis datos", "Borrar mi cuenta"],
       },
     },
-    {
-      name: "Si borrás la cuenta, se borra todo.",
-      text: "Lo hacés desde la app y es en el momento. No nos queda ninguna copia.",
-      cross: { kind: "gone", told: "Borrar mi cuenta", kept: "«papá calza 42»" },
-    },
   ],
-  // La franja de arriba de las frases: cosas que ya se vieron en la mesa y en la memoria,
-  // cortitas para que entren enteras de un lado del hilo. Solo cosas que le contás en una
-  // charla: la agenda, las tareas y los recordatorios no llevan ese cifrado.
-  band: {
-    told: "Lo que le contás",
-    kept: "Cómo queda guardado",
-    said: ["papá calza 42", "mamá usa talle M", "Caro cumple el 19", "rindo en el aula 4"],
-  },
   policy: {
     text: "Si querés el detalle, está todo en la",
     label: "política de privacidad",

@@ -5,7 +5,7 @@ import { asks, price, recall, screens, yours } from "@/content/ynara";
 import { coded } from "@/lib/cipher";
 
 const free = price.plans[0];
-const said = `«${yours.band.said[0]}»`;
+const said = `«${yours.band.told}»`;
 
 const asked = asks.items[5];
 

@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { yours } from "@/content/ynara";
-import { cipher, coded } from "@/lib/cipher";
+import { cipher } from "@/lib/cipher";
 import { PHONE } from "@/lib/motion";
 import { useTouch } from "@/lib/touch";
 import { useStrand } from "@/lib/useStrand";
@@ -12,17 +12,11 @@ import "./stage.css";
 import "./deep.css";
 import "./Yours.css";
 
-// Lo que pasa por la franja, dos veces seguidas: así nunca se ve dónde empieza.
-const SAID = [...yours.band.said, ...yours.band.said].map((text, i) => {
-  const told = `«${text}»`;
-  return { key: i, told, kept: coded(told, (i % yours.band.said.length) + 1) };
-});
-
 /**
- * Qué hace Ynara con lo que le contás. De un lado del hilo estás vos y del otro Ynara: lo que
- * le contás pasa en letras grandes por la franja y sale cifrado del otro lado. Cada promesa que
- * sigue es otro cruce, con lo suyo (`YoursCross`). En compu el hilo lo trae `Thread`, con el scroll; en celular viene
- * solo desde el margen, cruza la franja por el medio y se va.
+ * Qué hace Ynara con lo que le contás. De un lado del hilo estás vos y del otro Ynara: arriba, una
+ * frase tuya en grande y cómo queda guardada; abajo, cada promesa con lo suyo (`YoursCross`). En
+ * compu el hilo lo trae `Thread`, con el scroll; en celular viene solo desde el margen, cruza la
+ * franja por el medio y se va.
  */
 export function Yours() {
   const ref = useRef<HTMLElement>(null);
@@ -98,32 +92,11 @@ export function Yours() {
         <p>{yours.lead}</p>
       </div>
       <Strand className="yours-line" />
-      {/* Es un dibujo de lo que dicen las frases de abajo: no hace falta leerlo en voz alta. */}
-      <div className="yours-band" aria-hidden="true">
-        {(["told", "kept"] as const).map((side) => (
-          <div key={side} className="yours-pass" data-side={side}>
-            <div className="yours-track">
-              {SAID.map(({ key, told, kept }) => (
-                <span key={key} className="yours-said">
-                  <span data-told="">{told}</span>
-                  <span data-kept="">{kept}</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-        <p className="yours-tag" data-side="told">
-          {yours.band.told}
-        </p>
-        <p className="yours-tag" data-side="kept">
-          {yours.band.kept}
-        </p>
-        {/* Por acá cruza. La franja se prende cuando lo toca el hilo. */}
-        <i className="deep-knot" />
-      </div>
+      {/* Es un dibujo de lo que dice la primera frase: no hace falta leerlo en voz alta. */}
+      <YoursCross cross={yours.band} className="yours-band" own />
       <ul className="yours-list">
         {yours.items.map((item) => (
-          <li key={item.name}>
+          <li key={item.name} data-big={"big" in item || undefined}>
             {"cross" in item && <YoursCross cross={item.cross} />}
             <h3>{item.name}</h3>
             <p>{item.text}</p>
