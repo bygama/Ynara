@@ -104,14 +104,6 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   },
   {
     id: 9,
-    section: "Monetización",
-    title: "Viabilidad",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
-    id: 10,
     section: "Funcionalidades y la app",
     title: "Cierre",
     world: "dark",
@@ -119,7 +111,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.32,
   },
   {
-    id: 11,
+    id: 10,
     section: "Funcionalidades y la app",
     title: "La demo",
     world: "dark",
@@ -127,7 +119,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.3,
   },
   {
-    id: 12,
+    id: 11,
     section: "Funcionalidades y la app",
     title: "Lo que prometimos",
     world: "dark",
@@ -135,12 +127,20 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
     field: 0.45,
   },
   {
-    id: 13,
+    id: 12,
     section: "Funcionalidades y la app",
     title: "Y además",
     world: "dark",
     register: "calma",
     field: 0.4,
+  },
+  {
+    id: 13,
+    section: "Monetización",
+    title: "Viabilidad",
+    world: "dark",
+    register: "calma",
+    field: 0.45,
   },
   {
     id: 14,

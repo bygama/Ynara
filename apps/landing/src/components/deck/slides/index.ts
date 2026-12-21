@@ -46,11 +46,11 @@ export const SLIDES = [
   Slide06a, // 06 · La marca — nombre e isotipo (campo vivo)
   Slide06b, // 07 · La marca — tipografía y color (campo vivo)
   Slide07, // 08 · Landing — la página
-  Slide11, // 09 · Monetización — viabilidad
-  Slide18, // 10 · Funcionalidades y la app — «Para eso está Ynara» y el QR
-  Slide13, // 11 · Funcionalidades y la app — la demo
-  Slide17, // 12 · Funcionalidades y la app — lo que prometimos, hecho
-  Slide17b, // 13 · Funcionalidades y la app — y además
+  Slide18, // 09 · Funcionalidades y la app — «Para eso está Ynara» y el QR
+  Slide13, // 10 · Funcionalidades y la app — la demo
+  Slide17, // 11 · Funcionalidades y la app — lo que prometimos, hecho
+  Slide17b, // 12 · Funcionalidades y la app — y además
+  Slide11, // 13 · Monetización — viabilidad
   SlideLanzPiezas, // 14 · Lanzamiento — piezas físicas (señalética · afiche · roll-up)
   SlideLanzFolleteria, // 15 · Lanzamiento — folletería
   SlideLanzStand, // 16 · Lanzamiento — el stand
