@@ -13,8 +13,6 @@ import { Slide16 } from "./Slide16";
 import { Slide17 } from "./Slide17";
 import { Slide17b } from "./Slide17b";
 import { Slide18 } from "./Slide18";
-import { SlideDia1 } from "./SlideDia1";
-import { SlideDia2 } from "./SlideDia2";
 import { SlideGracias } from "./SlideGracias";
 import { SlideLanzEquipo } from "./SlideLanzEquipo";
 import { SlideLanzEscenario } from "./SlideLanzEscenario";
@@ -33,7 +31,7 @@ import { SlideViaCartelCalle } from "./SlideViaCartelCalle";
 import { SlideViaParadaColectivo } from "./SlideViaParadaColectivo";
 
 /**
- * Las 33 láminas EN ORDEN (la posición acá ES el índice de cada lámina:
+ * Las 31 láminas EN ORDEN (la posición acá ES el índice de cada lámina:
  * la página pasa `index={i}` y cada lámina lee su meta de DECK_SLIDES[i]).
  * Para reordenar/insertar, tocá solo este array y DECK_SLIDES — nada más.
  *
@@ -45,33 +43,31 @@ export const SLIDES = [
   Slide02, // 02 · Qué es Ynara — los tres pilares
   Slide04, // 03 · Problema — ocho apps
   Slide03, // 04 · Storytelling — un día
-  SlideDia1, // 05 · Storytelling — imagen 1
-  SlideDia2, // 06 · Storytelling — imagen 2
-  Slide05, // 07 · La marca — calma en el caos
-  Slide06a, // 08 · La marca — nombre e isotipo (campo vivo)
-  Slide06b, // 09 · La marca — tipografía y color (campo vivo)
-  Slide07, // 10 · Landing — la página
-  Slide10, // 11 · Monetización — planes
-  Slide11, // 12 · Monetización — viabilidad
-  Slide18, // 13 · Funcionalidades y la app — «Para eso está Ynara» y el QR
-  Slide13, // 14 · Funcionalidades y la app — la demo
-  Slide17, // 15 · Funcionalidades y la app — lo que prometimos, hecho
-  Slide17b, // 16 · Funcionalidades y la app — y además
-  SlideLanzPiezas, // 17 · Lanzamiento — piezas físicas (señalética · afiche · roll-up)
-  SlideLanzFolleteria, // 18 · Lanzamiento — folletería
-  SlideLanzStand, // 19 · Lanzamiento — el stand
-  SlideLanzEquipo, // 20 · Lanzamiento — el equipo acreditado
-  SlideLanzEscenario, // 21 · Lanzamiento — el escenario
-  SlideObjetos2, // 22 · Promoción — merch: remera (+ lapicera)
-  SlideObjetos3, // 23 · Promoción — merch: buzo (+ tote)
-  Slide16, // 24 · Promoción — resto de objetos (3 renders)
-  SlideRedesAnsiedad, // 25 · Promoción — redes: post «Ansiedad de pestaña» (1/5)
-  SlideRedesAtencion, // 26 · Promoción — redes: post «Atención fragmentada» (2/5)
-  SlideRedesTareas, // 27 · Promoción — redes: post lista de tareas (3/5)
-  SlideRedesTweet, // 28 · Promoción — redes: post formato tweet (4/5)
-  SlideRedesHistoria, // 29 · Promoción — redes: historia, formato vertical (5/5)
-  SlideViaCartelCalle, // 30 · Promoción — vía pública: cartel de calle (1/3)
-  SlideViaParadaColectivo, // 31 · Promoción — vía pública: parada de colectivo (2/3)
-  SlideViaAfichePerdida, // 32 · Promoción — vía pública: afiche «Perdida» (3/3)
-  SlideGracias, // 33 · Cierre — gracias (logo grande + nombres)
+  Slide05, // 05 · La marca — calma en el caos
+  Slide06a, // 06 · La marca — nombre e isotipo (campo vivo)
+  Slide06b, // 07 · La marca — tipografía y color (campo vivo)
+  Slide07, // 08 · Landing — la página
+  Slide10, // 09 · Monetización — planes
+  Slide11, // 10 · Monetización — viabilidad
+  Slide18, // 11 · Funcionalidades y la app — «Para eso está Ynara» y el QR
+  Slide13, // 12 · Funcionalidades y la app — la demo
+  Slide17, // 13 · Funcionalidades y la app — lo que prometimos, hecho
+  Slide17b, // 14 · Funcionalidades y la app — y además
+  SlideLanzPiezas, // 15 · Lanzamiento — piezas físicas (señalética · afiche · roll-up)
+  SlideLanzFolleteria, // 16 · Lanzamiento — folletería
+  SlideLanzStand, // 17 · Lanzamiento — el stand
+  SlideLanzEquipo, // 18 · Lanzamiento — el equipo acreditado
+  SlideLanzEscenario, // 19 · Lanzamiento — el escenario
+  SlideObjetos2, // 20 · Promoción — merch: remera (+ lapicera)
+  SlideObjetos3, // 21 · Promoción — merch: buzo (+ tote)
+  Slide16, // 22 · Promoción — resto de objetos (3 renders)
+  SlideRedesAnsiedad, // 23 · Promoción — redes: post «Ansiedad de pestaña» (1/5)
+  SlideRedesAtencion, // 24 · Promoción — redes: post «Atención fragmentada» (2/5)
+  SlideRedesTareas, // 25 · Promoción — redes: post lista de tareas (3/5)
+  SlideRedesTweet, // 26 · Promoción — redes: post formato tweet (4/5)
+  SlideRedesHistoria, // 27 · Promoción — redes: historia, formato vertical (5/5)
+  SlideViaCartelCalle, // 28 · Promoción — vía pública: cartel de calle (1/3)
+  SlideViaParadaColectivo, // 29 · Promoción — vía pública: parada de colectivo (2/3)
+  SlideViaAfichePerdida, // 30 · Promoción — vía pública: afiche «Perdida» (3/3)
+  SlideGracias, // 31 · Cierre — gracias (logo grande + nombres)
 ] as const;
