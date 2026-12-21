@@ -53,7 +53,7 @@ export function Deck({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
+      const t = e.target instanceof HTMLElement ? e.target : null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       // Con un botón enfocado (un nudo del hilo, una flecha), Enter y espacio son suyos.
       if (t?.closest("button, a") && (e.key === "Enter" || e.key === " ")) return;
