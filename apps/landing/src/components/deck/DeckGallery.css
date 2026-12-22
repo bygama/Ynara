@@ -8,12 +8,8 @@
   gap: clamp(0.9rem, 2.4vh, 1.6rem);
 }
 
-/* Las láminas de galería usan CASI todo el ancho de la proyección (no la columna
-   de texto acotada del resto del deck) para que las imágenes sean GRANDES y
-   llenen un buen espacio. Override de la max-width/gutter del inner. */
+/* Mismo margen que el resto del deck; menos aire arriba, para que las fotos sean grandes. */
 .deck-slide__inner.deck-gallery {
-  max-width: min(96vw, 1760px);
-  padding-inline: clamp(1.25rem, 3vw, 2.75rem);
   padding-block: clamp(1.75rem, 5vh, 3.25rem) var(--deck-foot);
 }
 
@@ -26,7 +22,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  grid-template-columns: var(--template, repeat(var(--cols, 1), minmax(0, 1fr)));
   /* Fila ACOTADA al alto del grid: sin esto la fila implícita es `auto` y crece
      al alto natural de la imagen (una historia 9:16 = 1920px), desbordando la
      lámina y descentrando la pieza. `minmax(0, 1fr)` la clava al alto disponible
@@ -125,6 +121,49 @@
   box-shadow: var(--deck-photo-shadow);
 }
 
+/* Fila: varias piezas enteras, todas del mismo alto y juntas al centro. El alto es el que
+   entra: lo que deja la lámina o lo que da el ancho repartido entre sus proporciones. */
+.deck-gallery__grid--row {
+  --gap: clamp(1rem, 2.4vw, 2.6rem);
+  --h: min(
+    calc(100svh - 14rem),
+    calc((min(100vw, 125rem) - 2 * var(--deck-edge) - (var(--n) - 1) * var(--gap)) / var(--ratios))
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+}
+.deck-gallery__grid--row :is(.deck-gallery__item, .deck-gallery__figure) {
+  width: auto;
+  height: auto;
+}
+.deck-gallery__grid--row .deck-gallery__frame--fit {
+  flex: none;
+  width: auto;
+}
+.deck-gallery__grid--row .deck-gallery__img {
+  height: var(--h);
+  max-width: none;
+  max-height: none;
+}
+
+/* Mosaico: la primera en grande y las demás apiladas al lado. Con cuatro, las dos del medio
+   comparten renglón. */
+.deck-gallery__grid--mosaic {
+  grid-template-columns: 2.1fr 1fr;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.deck-gallery__grid--mosaic[data-count="4"] {
+  grid-template-columns: 2.7fr 1fr 1fr;
+}
+.deck-gallery__grid--mosaic > :first-child {
+  grid-row: 1 / span 2;
+}
+.deck-gallery__grid--mosaic > :nth-child(4) {
+  grid-column: 2 / span 2;
+}
+
 /* Placeholder (si todavía no hay imagen): velo navy + marca + rótulo. */
 .deck-gallery__placeholder {
   position: absolute;
@@ -159,7 +198,7 @@
   justify-content: center;
   gap: 0.55rem;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.95rem, 0.86rem + 0.3vw, 1.1rem);
+  font-size: clamp(1rem, 0.7rem + 0.55vw, 1.4rem);
   font-weight: 500;
   color: var(--deck-fg-soft);
 }
@@ -178,7 +217,7 @@
   margin: 0;
   text-align: center;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.95rem, 0.88rem + 0.3vw, 1.12rem);
+  font-size: clamp(1rem, 0.7rem + 0.55vw, 1.4rem);
   line-height: 1.45;
   color: var(--deck-fg-soft);
   max-width: 60ch;
@@ -193,8 +232,30 @@
   }
 }
 @media (max-width: 680px) {
+  /* Apiladas, las fotos miden lo suyo y la lámina se desplaza: si la grilla se quedara en el
+     alto de la pantalla, la primera se aplasta y la segunda la pisa. */
+  .deck-slide__inner.deck-gallery {
+    align-self: flex-start;
+    height: auto;
+    max-height: none;
+  }
   .deck-gallery__grid {
+    flex: none;
+    grid-template-rows: none;
+  }
+  .deck-gallery__grid :is(.deck-gallery__item, .deck-gallery__figure) {
+    height: auto;
+  }
+  .deck-gallery__grid,
+  .deck-gallery__grid--mosaic[data-count] {
     --cols: 1 !important;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .deck-gallery__grid--mosaic > :nth-child(n) {
+    grid-area: auto;
+  }
+  .deck-gallery__grid--row {
+    flex-direction: column;
   }
   /* Sólo los marcos "cover" toman 4/3 fijo en mobile; los "fit" conservan su
      comportamiento natural (imagen a proporción real) para no volver a colapsar. */
@@ -205,5 +266,9 @@
   /* Fit en mobile: cap de alto por viewport para que la imagen no empuje el layout. */
   .deck-gallery__frame--fit .deck-gallery__img {
     max-height: 62vh;
+  }
+  .deck-gallery__grid--row .deck-gallery__img {
+    height: auto;
+    max-width: 100%;
   }
 }

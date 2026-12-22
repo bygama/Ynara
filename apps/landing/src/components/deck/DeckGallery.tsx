@@ -1,6 +1,8 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { DeckEyebrow } from "@/components/deck/DeckEyebrow";
+import { cn } from "@/lib/cn";
 import "./DeckGallery.css";
 
 export type GalleryImage = {
@@ -21,6 +23,14 @@ export type GalleryImage = {
    * — la imagen ocupa el marco casi entero, centrada en la lámina.
    */
   aspect?: string;
+  /** Qué parte se ve si la foto se recorta (`object-position`). */
+  position?: string;
+};
+
+/** Ancho sobre alto de una pieza entera: «4/5» es 0,8. */
+const ratio = (aspect = "1/1") => {
+  const [wide = 1, tall = 1] = aspect.split("/").map(Number);
+  return wide / tall;
 };
 
 /**
@@ -35,20 +45,32 @@ export function DeckGallery({
   images,
   caption,
   className,
+  layout,
+  columns,
 }: {
   eyebrow?: string;
   images: ReadonlyArray<GalleryImage>;
   caption?: string;
   /** Clase extra para el grid — p.ej. angostar una galería de 1 imagen vertical. */
   className?: string;
+  /** `row`: piezas enteras del mismo alto. `mosaic`: la primera en grande, las demás al lado. */
+  layout?: "row" | "mosaic";
+  /** Reparto del ancho cuando no es parejo, p.ej. "1.4fr 1fr 1fr". */
+  columns?: string;
 }) {
+  const vars = {
+    "--template": columns,
+    "--n": images.length,
+    "--ratios": images.reduce((sum, it) => sum + ratio(it.aspect), 0),
+  } as CSSProperties;
   return (
     <>
       {eyebrow ? <DeckEyebrow>{eyebrow}</DeckEyebrow> : null}
 
       <ul
-        className={className ? `deck-gallery__grid ${className}` : "deck-gallery__grid"}
+        className={cn("deck-gallery__grid", layout && `deck-gallery__grid--${layout}`, className)}
         data-count={images.length}
+        style={vars}
       >
         {images.map((it) => (
           <li className="deck-gallery__item" data-reveal key={it.img || it.alt}>
@@ -66,7 +88,7 @@ export function DeckGallery({
                     alt={it.alt}
                     loading="lazy"
                     decoding="async"
-                    style={it.fit ? { objectFit: it.fit } : undefined}
+                    style={{ objectFit: it.fit, objectPosition: it.position }}
                   />
                 ) : (
                   <span className="deck-gallery__placeholder" aria-hidden>
