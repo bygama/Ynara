@@ -2,7 +2,6 @@
    pantallas reales con su cuenta, título y una línea. En la noche. */
 .s17b {
   height: 100%;
-  max-width: min(92vw, 100rem);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -74,7 +73,7 @@
 .s17b__body {
   margin: 0;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.9rem, 0.8rem + 0.3vw, 1.1rem);
+  font-size: clamp(0.95rem, 0.75rem + 0.48vw, 1.4rem);
   line-height: 1.42;
   color: var(--deck-fg-soft);
   text-wrap: pretty;

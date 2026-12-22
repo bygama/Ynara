@@ -22,6 +22,8 @@
   --c-thread: #a9b9e6;
   /* Lo que ocupa el pie con el hilo: ninguna lámina pone nada ahí. */
   --deck-foot: clamp(4.75rem, 10vh, 6.5rem);
+  /* El margen de TODAS las láminas: el texto y las fotos arrancan siempre en el mismo lugar. */
+  --deck-edge: clamp(1.5rem, 6.25vw, 8rem);
 }
 
 /* ── Los dos mundos (fondo persistente, se funden entre láminas) ────────── */
@@ -121,9 +123,9 @@
 .deck-slide__inner {
   position: relative;
   width: 100%;
-  max-width: var(--maxw);
+  max-width: 125rem;
   margin-inline: auto;
-  padding-inline: var(--gutter);
+  padding-inline: var(--deck-edge);
   /* aire vertical: deja respirar el chrome inferior, pero acotado a la altura
      (proyección 16:9) para que las láminas densas no se desborden. */
   padding-block: clamp(2.5rem, 7vh, 5rem) var(--deck-foot);
@@ -141,9 +143,9 @@
   gap: 0.7rem;
   margin: 0;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.78rem, 0.72vw, 0.92rem);
+  font-size: clamp(0.82rem, 0.95vw, 1.2rem);
   font-weight: 600;
-  letter-spacing: 0.26em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--deck-fg-soft);
 }

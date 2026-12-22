@@ -74,7 +74,7 @@ export function Slide04({ index }: { index: number }) {
   return (
     <Slide index={index} contentClassName="s04">
       <div className="s04__eyebrow">
-        <DeckEyebrow className="s04__rotulo">{d04.eyebrow}</DeckEyebrow>
+        <DeckEyebrow>{d04.eyebrow}</DeckEyebrow>
       </div>
 
       {/* Antes: ocho apps. */}

@@ -57,6 +57,8 @@
   width: calc(100% - var(--edge) * 2);
   height: calc(100% - var(--edge) * 2);
   object-fit: cover;
+  /* se ve el título del pizarrón, que es lo que cambia de una foto a la otra */
+  object-position: 50% 8%;
   display: block;
   border-radius: 1px;
 }

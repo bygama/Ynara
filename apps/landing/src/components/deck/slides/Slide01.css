@@ -28,7 +28,6 @@
   line-height: 1.18;
   letter-spacing: -0.02em;
   color: var(--deck-fg);
-  max-width: 24ch;
 }
 
 .s01__lockup {
@@ -47,7 +46,7 @@
   height: auto;
 }
 
-/* Las notas que asoman: medio afuera de la lámina, giradas como cayeron. */
+/* Las notas del borde: apenas asomadas, giradas como cayeron. Se tienen que leer enteras. */
 .s01__papers {
   position: absolute;
   inset: 0;
@@ -59,28 +58,27 @@
 }
 .s01__paper--a {
   --r: -9deg;
-  left: calc(var(--u) * -40);
+  left: calc(var(--u) * -4);
   top: calc(var(--u) * 90);
 }
 .s01__paper--b {
   --r: 7deg;
-  right: calc(var(--u) * -30);
+  right: calc(var(--u) * 12);
   bottom: calc(var(--u) * 150);
 }
 
 .s01__foot {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: flex-end;
   flex-wrap: wrap;
   gap: 0.6rem 1.5rem;
 }
-/* Firma del pie: discreta, pero legible. Autores subidos a ~0.9rem / opacidad
-   plena del muted (>=0.8) para que se lean sin competir con la marca. */
+/* Firma del pie, al centro como en «Gracias»: discreta, pero se lee desde el fondo. */
 .s01__authors {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.86rem, 0.82rem + 0.2vw, 0.92rem);
-  letter-spacing: 0.2em;
+  font-size: clamp(0.9rem, 0.6rem + 0.6vw, 1.4rem);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--deck-fg-muted);
 }
@@ -95,6 +93,10 @@
   .s01__hero {
     align-items: flex-start;
     text-align: left;
+  }
+  /* arriba está la frase: la nota baja a donde no hay nada */
+  .s01__paper--a {
+    top: 52%;
   }
   .s01__lockup {
     justify-content: flex-start;

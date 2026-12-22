@@ -5,8 +5,6 @@
   justify-content: center;
   gap: clamp(2.6rem, 8vh, 5.5rem);
   width: 100%;
-  max-width: var(--maxw);
-  margin-inline: auto;
   height: 100%;
 }
 .sld__head {

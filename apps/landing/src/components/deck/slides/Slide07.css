@@ -3,7 +3,6 @@
    cierre) y bajo cada uno su captura en una ventana de navegador. */
 .s07 {
   height: 100%;
-  max-width: min(92vw, 96rem);
   display: flex;
   flex-direction: column;
   justify-content: center;

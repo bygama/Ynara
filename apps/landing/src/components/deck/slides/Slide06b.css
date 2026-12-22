@@ -2,7 +2,6 @@
    paleta como una franja de bandas de la noche a la luz. */
 .s06b {
   height: 100%;
-  max-width: min(92vw, 90rem);
   display: flex;
   flex-direction: column;
   justify-content: center;

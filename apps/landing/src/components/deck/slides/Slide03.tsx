@@ -41,7 +41,7 @@ export function Slide03({ index }: { index: number }) {
   return (
     <Slide index={index} contentClassName="s03">
       <header className="s03__head">
-        <DeckEyebrow className="s03__rotulo">{d03.eyebrow}</DeckEyebrow>
+        <DeckEyebrow>{d03.eyebrow}</DeckEyebrow>
         <h1 className="deck-sr">{d03.statement}</h1>
       </header>
 
