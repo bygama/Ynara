@@ -1,4 +1,4 @@
-/* L17b · Y además — statement + línea del modo automático; abajo cuatro
+/* L17b · Y además — statement + línea del modo automático; abajo tres
    pantallas reales con su cuenta, título y una línea. En la noche. */
 .s17b {
   height: 100%;
@@ -27,7 +27,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(1rem, 2vw, 2rem);
 }
 .s17b__item {
