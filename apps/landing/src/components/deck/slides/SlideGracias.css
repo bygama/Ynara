@@ -43,13 +43,15 @@
 
 .sgr__foot {
   display: flex;
-  justify-content: center;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(1rem, 3vh, 2rem);
 }
 .sgr__authors {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-size: clamp(0.9rem, 0.6rem + 0.6vw, 1.4rem);
   letter-spacing: 0.14em;
+  text-align: center;
   text-transform: uppercase;
   color: var(--deck-fg-muted);
 }
