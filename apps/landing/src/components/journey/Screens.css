@@ -349,6 +349,13 @@
 .screens[data-joined] .screens-item:not([data-on]) h3 {
   color: rgb(27 34 51 / 0.62);
 }
+/* Cada nombre es un botón que lleva a su pantalla. */
+.screens-text button {
+  cursor: pointer;
+}
+.screens[data-joined] .screens-item:not([data-on]) h3:hover {
+  color: var(--c-ink);
+}
 .screens[data-joined] [data-on] .screens-text > div {
   grid-template-rows: 1fr;
   margin-bottom: calc(var(--u) * 26);

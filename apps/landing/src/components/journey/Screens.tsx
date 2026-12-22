@@ -54,7 +54,8 @@ const smooth = (n: number) => n * n * (3 - 2 * n);
  * Las cuatro pantallas de la app. Vienen sueltas, una abajo de la otra, y el hilo que sale
  * del celular de la portada las va enhebrando por el diamante del menú. Al bajar se
  * enderezan alrededor del hilo hasta quedar una sobre otra, adentro del celular. Después el
- * celular queda fijo y va pasando de una a otra, con el papel de donde salió cada cosa.
+ * celular queda fijo y va pasando de una a otra, con el papel de donde salió cada cosa; ahí
+ * cada nombre es un botón que lleva a su pantalla.
  * En celular se pasan con el dedo, y el hilo va marcando por cuál vas.
  */
 export function Screens() {
@@ -64,6 +65,9 @@ export function Screens() {
   const listRef = useRef<HTMLOListElement>(null);
   const [shown, setShown] = useState(0);
   const last = screens.items.length - 1;
+  // Con el celular fijo, cada nombre lleva a su pantalla: el tramo en que se cuentan.
+  const toldRef = useRef<ScrollTrigger | null>(null);
+  const [live, setLive] = useState(false);
 
   const follow = () => {
     const list = listRef.current;
@@ -76,6 +80,15 @@ export function Screens() {
       left: ((list.scrollWidth - list.clientWidth) * i) / last,
       behavior: reducedMotion() ? "auto" : "smooth",
     });
+  };
+  /** Baja (o sube) hasta el medio del tramo de una pantalla. */
+  const go = (i: number) => {
+    const told = toldRef.current;
+    if (!told) return;
+    const at = JOIN + ((1 - JOIN) * (i + 0.5)) / screens.items.length;
+    const y = told.start + (told.end - told.start) * at;
+    if (window.__lenis) window.__lenis.scrollTo(y);
+    else window.scrollTo({ top: y, behavior: "smooth" });
   };
 
   useGSAP(
@@ -235,7 +248,7 @@ export function Screens() {
             place();
           },
         });
-        ScrollTrigger.create({
+        toldRef.current = ScrollTrigger.create({
           trigger: root,
           start: "top top",
           // El final de abajo es aire: el celular ya se soltó.
@@ -249,7 +262,10 @@ export function Screens() {
             place();
           },
         });
+        setLive(true);
         return () => {
+          toldRef.current = null;
+          setLive(false);
           delete root.dataset.live;
           root.removeAttribute("data-joined");
           document.documentElement.removeAttribute("data-still");
@@ -315,7 +331,19 @@ export function Screens() {
                 />
               </div>
               <div className="screens-text">
-                <h3>{item.name}</h3>
+                <h3>
+                  {live ? (
+                    <button
+                      type="button"
+                      aria-current={i === step ? "true" : undefined}
+                      onClick={() => go(i)}
+                    >
+                      {item.name}
+                    </button>
+                  ) : (
+                    item.name
+                  )}
+                </h3>
                 <div>
                   <div className="screens-more">
                     <p>{item.text}</p>
