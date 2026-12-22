@@ -1,0 +1,62 @@
+/* DeckVoice — el botón que hace hablar a Ynara: el rombo de la marca y su
+   nombre. En reposo es discreto; mientras habla, el rombo se enciende y late. */
+.deck-voice__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9em;
+  min-height: 44px;
+  padding: 0.5em 1.3em 0.5em 1.1em;
+  border: 1px solid rgb(243 240 234 / 0.28);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--deck-fg-soft);
+  font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
+  font-size: clamp(0.95rem, 0.75rem + 0.4vw, 1.25rem);
+  cursor: pointer;
+  transition:
+    border-color 0.3s ease,
+    color 0.3s ease;
+}
+.deck-voice__btn:hover,
+.deck-voice__btn[data-playing] {
+  border-color: var(--c-violet-soft);
+  color: var(--deck-fg);
+}
+
+.deck-voice__mark {
+  position: relative;
+  width: 0.72em;
+  height: 0.72em;
+  border-radius: 0.12em;
+  background: var(--c-thread);
+  transform: rotate(45deg);
+  transition: background 0.3s ease;
+}
+.deck-voice__btn[data-playing] .deck-voice__mark {
+  background: var(--c-violet-soft);
+}
+/* El latido: el mismo rombo que se abre y se apaga. */
+.deck-voice__mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid var(--c-violet-soft);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .deck-voice__btn[data-playing] .deck-voice__mark::after {
+    animation: deck-voice-pulse 1.5s ease-out infinite;
+  }
+}
+@keyframes deck-voice-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}

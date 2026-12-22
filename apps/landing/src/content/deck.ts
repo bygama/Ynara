@@ -578,6 +578,14 @@ export const d17b = {
 export const dGracias = {
   word: "Gracias",
   authors: ["Facundo Álvarez", "Mateo García", "Mateo Sonzogni"],
+  /** El gracias de Ynara, con su propia voz. Suena cuando Facu da el pie. */
+  voice: {
+    src: "/audio/ynara-cierre.mp3",
+    label: "Escuchar a Ynara",
+    playingLabel: "Ynara está hablando",
+    transcript:
+      "Hola, soy Ynara. El tridente atrás de mi propio desarrollo me pidió que les hiciera acordar de algo cuando terminara la charla: darles las gracias. Gracias por el tiempo, por las preguntas y por acompañarlos hasta acá. Ellos seguro estaban tan nerviosos que se iban a olvidar. Yo no. Nos vemos en Nerdearla.",
+  },
   /** Las dos notas que asoman por los bordes de la portada. */
   notes: [
     ["defensa", "de tesis"],
