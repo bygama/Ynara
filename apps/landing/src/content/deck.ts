@@ -548,7 +548,7 @@ export const d17 = {
 
 // L17b · De la pretesis a la tesis — lo que se sumó sin estar prometido.
 // Verificado en el repo el 2026-12-17: modo automático (ADR-030/035, prendido en
-// producción), red de Memoria con zoom y búsqueda, Agenda en Día/Semana/Mes,
+// producción), red de Memoria con zoom y búsqueda,
 // avisos con botones (ADR-042) y planes con Mercado Pago (ADR-043, código listo;
 // el cobro está apagado en producción, por eso dice «listo para cobrar»).
 export const d17b = {
@@ -560,11 +560,6 @@ export const d17b = {
       title: "Tu memoria, a la vista",
       body: "Una red de recuerdos que recorrés, buscás y corregís.",
       img: "/promo/app/memoria.webp",
-    },
-    {
-      title: "Agenda completa",
-      body: "Día, semana y mes, con tus tareas y tus eventos juntos.",
-      img: "/promo/app/agenda-semana.webp",
     },
     {
       title: "Avisos a tiempo",

@@ -6,7 +6,7 @@ import "./Slide17b.css";
 /**
  * L17b · De la pretesis a la tesis — lo que sumamos sin haberlo prometido.
  * En la noche, registro CALMA. Estática. El statement y una línea sobre el modo
- * automático arriba; abajo, cuatro pantallas reales (capturas de la web con
+ * automático arriba; abajo, tres pantallas reales (capturas de la web con
  * datos sintéticos), cada una con su nodo, su título y una línea.
  */
 export function Slide17b({ index }: { index: number }) {
