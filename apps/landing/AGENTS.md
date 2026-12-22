@@ -66,7 +66,7 @@ src/
 │   ├── journey/    las partes de la home, en el orden de `page.tsx` (Hero, Screens, Bridge, Recall,
 │   │               Yours, Price, Asks, Closing), el hilo que las une (Thread, Strand), las ondas
 │   │               de la marca (Depths) y los papeles de la portada (papers/)
-│   ├── deck/       motor del deck de tesis (Deck.tsx, Slide.tsx, deck-context.ts) + 30 slides en
+│   ├── deck/       motor del deck de tesis (Deck.tsx, Slide.tsx, deck-context.ts) + 24 slides en
 │   │               slides/ + subsistema propio living-field/ (shader de fondo del deck — climate/
 │   │               config/model separados de CascadeField, NO es el mismo motor)
 │   ├── motion/     Magnetic.tsx — primitivo de animación

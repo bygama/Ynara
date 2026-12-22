@@ -1,5 +1,5 @@
 /**
- * Banco de copy del DECK institucional (/presentacion) — 30 láminas en 11
+ * Banco de copy del DECK institucional (/presentacion) — 24 láminas en 11
  * secciones. Mismo canon de voz que `ynara.ts` (voseo, editorial, sin
  * tics de chatbot, sin emojis). Reusa la copy canónica de la landing donde
  * aplica y agrega lo que la landing no tiene (marca, evento, promoción, roadmap).
@@ -162,7 +162,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   {
     id: 17,
     section: "Lanzamiento",
-    title: "Objetos",
+    title: "Merch",
     world: "dark",
     register: "calma",
     field: 0.45,
@@ -170,7 +170,7 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   {
     id: 18,
     section: "Lanzamiento",
-    title: "Objetos",
+    title: "Merch",
     world: "dark",
     register: "calma",
     field: 0.45,
@@ -178,57 +178,30 @@ export const DECK_SLIDES: readonly DeckSlideMeta[] = [
   {
     id: 19,
     section: "Lanzamiento",
-    title: "Objetos",
-    world: "dark",
-    register: "calma",
-    field: 0.45,
-  },
-  {
-    id: 20,
-    section: "Lanzamiento",
     title: "El escenario",
     world: "dark",
     register: "calma",
     field: 0.28,
   },
-  { id: 21, section: "Promoción", title: "Dónde", world: "dark", register: "calma", field: 0.3 },
-  { id: 22, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 23, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 24, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
-  { id: 25, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
+  { id: 20, section: "Promoción", title: "Dónde", world: "dark", register: "calma", field: 0.3 },
+  { id: 21, section: "Promoción", title: "Redes", world: "dark", register: "chaos", field: 0.05 },
   {
-    id: 26,
+    id: 22,
     section: "Promoción",
-    title: "Redes · historia",
+    title: "Redes",
     world: "dark",
     register: "calma",
     field: 0.3,
   },
   {
-    id: 27,
+    id: 23,
     section: "Promoción",
     title: "Vía pública",
     world: "dark",
     register: "chaos",
     field: 0.06,
   },
-  {
-    id: 28,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  {
-    id: 29,
-    section: "Promoción",
-    title: "Vía pública",
-    world: "dark",
-    register: "chaos",
-    field: 0.06,
-  },
-  { id: 30, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
+  { id: 24, section: "Cierre", title: "Gracias", world: "dark", register: "calma", field: 0.9 },
 ] as const;
 
 export const TOTAL_SLIDES = DECK_SLIDES.length;
@@ -388,8 +361,14 @@ export const dLanzPiezas = {
 // El stand — una sola imagen grande.
 export const dLanzStand = {
   eyebrow: "El stand",
-  pieces: [{ img: "/promo/tp3-03.webp", alt: "El stand de Ynara en Nerdearla 2027" }],
-  caption: "El stand de Ynara, donde la gente se acercó a probarla.",
+  pieces: [
+    {
+      img: "/promo/tp3-03.webp",
+      alt: "El stand de Ynara en Nerdearla 2027",
+      position: "50% 16%",
+    },
+  ],
+  caption: "El stand de Ynara, para probarla ahí mismo.",
 } as const;
 
 // El escenario — imagen real del escenario principal, grande y al frente (antes
@@ -419,9 +398,6 @@ export const dLanzFolleteria = {
   ],
 } as const;
 
-// Promoción · Redes — publicaciones e historia reales de Instagram. UNA
-// lámina por pieza (no comparten grilla) para que cada una tenga su espacio
-// y su proporción real — nada de letterbox por apretar 2-3 en una fila.
 // Abre Promoción: dónde vive la campaña, en el orden de las láminas que siguen
 // (redes → calle).
 export const dPromoDonde = {
@@ -434,107 +410,109 @@ export const dPromoDonde = {
   ],
 } as const;
 
+// Promoción · Redes — piezas reales de Instagram, enteras y en dos láminas: primero las dos
+// definiciones, que se leen, y después los otros formatos.
 export const dRedes = {
   eyebrow: "Promoción · Redes",
-  caption: "@ynara.app — no publicita la solución, documenta el problema.",
+  definitions: {
+    caption: "@ynara.app — no publicita la solución, documenta el problema.",
+    pieces: [
+      {
+        img: "/promo/ig-post-ansiedad-pestana.webp",
+        alt: "Publicación de Instagram de Ynara — «Ansiedad de pestaña»",
+        fit: "contain",
+        aspect: "4/5",
+      },
+      {
+        img: "/promo/ig-post-atencion-fragmentada.webp",
+        alt: "Publicación de Instagram de Ynara — «Atención fragmentada»",
+        fit: "contain",
+        aspect: "4/5",
+      },
+    ],
+  },
+  formats: {
+    caption: "Dos posteos y una historia, que lleva directo a probar la app.",
+    pieces: [
+      {
+        img: "/promo/ig-post-tareas.webp",
+        alt: "Publicación de Instagram de Ynara — lista de tareas surreal",
+        fit: "contain",
+        aspect: "4/5",
+      },
+      {
+        img: "/promo/ig-post-tweet.webp",
+        alt: "Publicación de Instagram de Ynara en formato tweet — «Desesperación» #mePaso",
+        fit: "contain",
+        aspect: "4/5",
+      },
+      {
+        img: "/promo/ig-historia.webp",
+        alt: "Historia de Instagram de Ynara — «Foco. Memoria. Presencia» con CTA a probar",
+        fit: "contain",
+        aspect: "9/16",
+      },
+    ],
+  },
 } as const;
 
-export const dRedesAnsiedad = {
-  img: "/promo/ig-post-ansiedad-pestana.webp",
-  alt: "Publicación de Instagram de Ynara — «Ansiedad de pestaña»",
-  fit: "contain",
-  aspect: "4/5",
-} as const;
-
-export const dRedesAtencion = {
-  img: "/promo/ig-post-atencion-fragmentada.webp",
-  alt: "Publicación de Instagram de Ynara — «Atención fragmentada»",
-  fit: "contain",
-  aspect: "4/5",
-} as const;
-
-export const dRedesTareas = {
-  img: "/promo/ig-post-tareas.webp",
-  alt: "Publicación de Instagram de Ynara — lista de tareas surreal",
-  fit: "contain",
-  aspect: "4/5",
-} as const;
-
-export const dRedesTweet = {
-  img: "/promo/ig-post-tweet.webp",
-  alt: "Publicación de Instagram de Ynara en formato tweet — «Desesperación» #mePaso",
-  fit: "contain",
-  aspect: "4/5",
-} as const;
-
-// Promoción · Redes — historia (formato vertical 9:16, lámina propia).
-export const dRedesHistoria = {
-  eyebrow: "Promoción · Redes",
-  caption: "Historia de Instagram — el swipe-up lleva directo a probar la demo.",
-  img: "/promo/ig-historia.webp",
-  alt: "Historia de Instagram de Ynara — «Foco. Memoria. Presencia» con CTA a probar",
-  fit: "contain",
-  aspect: "9/16",
-} as const;
-
-// Promoción · Vía pública — renders reales de OOH. UN formato por lámina
-// (cartel de calle, parada de colectivo, afiche guerrilla) — mismo criterio
-// que Redes: cada pieza con su proporción real, sin compartir grilla.
+// Promoción · Vía pública — los tres formatos en una lámina. El cartel es el más ancho y se
+// lleva más lugar, para que se lea entero.
 export const dViaPublica = {
   eyebrow: "Promoción · Vía pública",
-} as const;
-
-export const dViaCartelCalle = {
-  img: "/promo/via-publica-cartel-calle.webp",
-  label: "Cartel de calle",
-  alt: "Cartel grande de Ynara en un lote urbano — «Ynara habla en calma»",
-  fit: "contain",
-  aspect: "3/2",
   caption: "Tu propio caos, en la calle.",
+  columns: "1.4fr 1fr 1fr",
+  pieces: [
+    {
+      img: "/promo/via-publica-cartel-calle.webp",
+      label: "Cartel de calle",
+      alt: "Cartel grande de Ynara en un lote urbano — «Ynara habla en calma»",
+    },
+    {
+      img: "/promo/via-publica-parada-colectivo.webp",
+      label: "Parada de colectivo",
+      alt: "Pantalla de Ynara en una parada de colectivo — «Orden que te acompaña»",
+    },
+    {
+      img: "/promo/via-publica-afiche-perdida.webp",
+      label: "Afiche «Perdida»",
+      alt: "Afiche guerrilla de Ynara estilo aviso de mascota perdida — «Perdida: mi paciencia después de las 16hs»",
+    },
+  ],
 } as const;
 
-export const dViaParadaColectivo = {
-  img: "/promo/via-publica-parada-colectivo.webp",
-  label: "Parada de colectivo",
-  alt: "Pantalla de Ynara en una parada de colectivo — «Orden que te acompaña»",
-  fit: "contain",
-  aspect: "3/2",
-} as const;
-
-export const dViaAfichePerdida = {
-  img: "/promo/via-publica-afiche-perdida.webp",
-  label: "Afiche «Perdida»",
-  alt: "Afiche guerrilla de Ynara estilo aviso de mascota perdida — «Perdida: mi paciencia después de las 16hs»",
-  fit: "contain",
-  aspect: "3/2",
-} as const;
-
-// Lanzamiento · Merch (después del stand) — renders reales de producto (TP2), en TRES láminas de
-// hasta 3 imágenes grandes rotuladas (3 + 2 + 2). La marca hecha objeto.
-export const d16 = {
+// Lanzamiento · Merch (después del stand) — renders de producto (TP2) en dos láminas: lo que
+// se usa y lo que va en el escritorio. La marca hecha objeto.
+export const dMerch = {
   eyebrow: "Lanzamiento · Merch",
-  caption: "La marca que se toca.",
-  a: [
-    { img: "/promo/tp2-01.webp", label: "Funda negra", alt: "Funda de teléfono negra de Ynara" },
-    { img: "/promo/tp2-02.webp", label: "Funda marfil", alt: "Funda de teléfono marfil de Ynara" },
-    {
-      img: "/promo/tp2-03.webp",
-      label: "Soporte-cargador",
-      alt: "Soporte-cargador MagSafe de Ynara",
-    },
-  ],
-  b: [
-    {
-      img: "/promo/tp2-04.webp",
-      label: "Lapicera que graba reuniones",
-      alt: "Lapicera que graba reuniones, de Ynara",
-    },
+  wear: [
     { img: "/promo/tp2-05.webp", label: "Remera", alt: "Remera azul de Ynara" },
-  ],
-  c: [
     { img: "/promo/tp2-06.webp", label: "Buzo", alt: "Buzo azul de Ynara" },
     { img: "/promo/tp2-07.webp", label: "Tote", alt: "Tote crudo de Ynara" },
   ],
+  desk: {
+    caption: "La marca que se toca.",
+    pieces: [
+      {
+        img: "/promo/tp2-04.webp",
+        label: "Lapicera que graba reuniones",
+        alt: "Lapicera que graba reuniones, de Ynara",
+        position: "50% 30%",
+      },
+      { img: "/promo/tp2-01.webp", label: "Funda negra", alt: "Funda de teléfono negra de Ynara" },
+      {
+        img: "/promo/tp2-02.webp",
+        label: "Funda marfil",
+        alt: "Funda de teléfono marfil de Ynara",
+      },
+      {
+        img: "/promo/tp2-03.webp",
+        label: "Soporte-cargador",
+        alt: "Soporte-cargador MagSafe de Ynara",
+        position: "50% 42%",
+      },
+    ],
+  },
 } as const;
 
 // L17 · De la pretesis a la tesis — las tres funcionalidades que la pretesis
