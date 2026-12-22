@@ -3,9 +3,8 @@
    anotación es un nodo sobre la parte señalada + un vínculo hasta su texto. */
 .s06a {
   height: 100%;
-  max-width: min(94vw, 92rem);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   align-items: center;
   gap: clamp(2rem, 5vw, 5rem);
 }

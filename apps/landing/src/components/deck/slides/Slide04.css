@@ -5,7 +5,6 @@
  * solo ícono, Ynara, del alto de toda la grilla. Los beats firman al pie. */
 .s04 {
   height: 100%;
-  max-width: min(94vw, 92rem);
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) auto minmax(0, 1fr);
   /* Los lados se "disuelven" en la grilla (display: contents): los dos titulares
@@ -23,10 +22,6 @@
 
 .s04__eyebrow {
   grid-area: eyebrow;
-}
-.s04__rotulo {
-  font-size: clamp(0.86rem, 0.78rem + 0.4vw, 1.05rem);
-  letter-spacing: 0.34em;
 }
 
 /* ── Cada lado: titular + pantalla ─────────────────────────────────────────── */

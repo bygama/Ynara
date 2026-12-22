@@ -7,8 +7,6 @@
 .s02 {
   height: 100%;
   justify-content: center;
-  /* más ancho que el resto del deck: los pilares llenan la proyección. */
-  max-width: min(94vw, 96rem);
 }
 
 .s02__stage {
@@ -43,13 +41,12 @@
 }
 
 /* Rótulo de capítulo: ancla la sección, presente como rotulación. */
-.s02__rotulo {
-  font-size: clamp(0.86rem, 0.78rem + 0.4vw, 1.05rem);
-  letter-spacing: 0.34em;
-}
 
 /* ── El diagrama: pilares → confluencia → síntesis ───────────────────────── */
 .s02__diagram {
+  --air: clamp(0.5rem, 1.1vw, 1.1rem);
+  /* las tarjetas de las puntas llegan hasta el margen de la lámina */
+  margin-inline: calc(var(--air) * -1);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -88,7 +85,7 @@
   /* el número arriba y título + línea al pie (margin-bottom: auto en el
      número): la tarjeta no queda hueca arriba. */
   min-height: clamp(8rem, 21vh, 12.5rem);
-  margin-inline: clamp(0.5rem, 1.1vw, 1.1rem);
+  margin-inline: var(--air);
   padding: clamp(1.3rem, 3vh, 2.2rem) clamp(1.3rem, 2.2vw, 2.2rem);
   border-radius: var(--r-lg);
   /* un papel apoyado en la mesa, con la sombra de la portada */

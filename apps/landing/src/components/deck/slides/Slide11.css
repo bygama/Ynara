@@ -2,7 +2,6 @@
    derecha, directo sobre la noche: los ingresos van con el trazo del hilo. */
 .s11 {
   height: 100%;
-  max-width: min(92vw, 92rem);
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   align-items: center;
@@ -57,12 +56,12 @@
 .s11__title {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
   font-weight: 600;
-  font-size: clamp(0.95rem, 0.85rem + 0.3vw, 1.15rem);
+  font-size: clamp(1rem, 0.8rem + 0.45vw, 1.4rem);
   color: var(--c-ivory);
 }
 .s11__body {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.85rem, 0.78rem + 0.22vw, 1rem);
+  font-size: clamp(0.95rem, 0.75rem + 0.42vw, 1.3rem);
   line-height: 1.4;
   color: var(--deck-fg-soft);
 }

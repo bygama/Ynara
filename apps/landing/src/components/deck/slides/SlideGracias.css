@@ -48,8 +48,8 @@
 }
 .sgr__authors {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.86rem, 0.82rem + 0.2vw, 0.92rem);
-  letter-spacing: 0.2em;
+  font-size: clamp(0.9rem, 0.6rem + 0.6vw, 1.4rem);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--deck-fg-muted);
 }

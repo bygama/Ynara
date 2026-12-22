@@ -134,7 +134,7 @@ export function Slide02({ index }: { index: number }) {
       <div className="s02__stage" ref={ref}>
         <header className="s02__head">
           <div className="s02__eyebrow">
-            <DeckEyebrow className="s02__rotulo">{d02.eyebrow}</DeckEyebrow>
+            <DeckEyebrow>{d02.eyebrow}</DeckEyebrow>
           </div>
           <p className="s02__headline">{headline}</p>
           {subline && <p className="s02__subline">{subline}</p>}

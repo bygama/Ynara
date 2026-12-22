@@ -3,7 +3,6 @@
    con las cuentas y el hilo de «Ynara no pierde el hilo» de la landing. */
 .s17 {
   height: 100%;
-  max-width: min(90vw, 92rem);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -103,7 +102,7 @@
 }
 .s17__when {
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.85rem, 0.78rem + 0.25vw, 1rem);
+  font-size: clamp(0.9rem, 0.75rem + 0.4vw, 1.25rem);
   font-weight: 600;
   line-height: 1.1;
   color: var(--deck-fg-muted);
@@ -124,7 +123,7 @@
   margin: 0;
   max-width: 34ch;
   font-family: var(--font-body), "DM Sans", system-ui, sans-serif;
-  font-size: clamp(0.95rem, 0.82rem + 0.4vw, 1.2rem);
+  font-size: clamp(1rem, 0.8rem + 0.52vw, 1.5rem);
   line-height: 1.42;
   color: var(--deck-fg-soft);
 }
