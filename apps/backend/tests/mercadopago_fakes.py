@@ -25,7 +25,7 @@ from app.integrations.mercadopago import MercadoPagoClient
 ACCESS_TOKEN = "TEST-token-de-mentira"
 WEBHOOK_SECRET = "secreto-de-webhook-de-mentira"
 BASE_URL = "https://api.mercadopago.test"
-PRICE_ARS = 6900
+PRICE_ARS = 8500
 
 
 def billing_settings(*, enabled: bool = True, **updates: Any) -> Settings:

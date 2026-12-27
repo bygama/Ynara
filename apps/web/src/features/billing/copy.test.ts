@@ -15,7 +15,7 @@ const FREE: BillingMe = {
   plan: "free",
   premium_until: null,
   billing_enabled: true,
-  price_ars: 6900,
+  price_ars: 8500,
   subscription: null,
   usage: { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
   premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
@@ -29,7 +29,7 @@ const premium = (subscription: BillingMe["subscription"]): BillingMe => ({
 
 describe("textos del plan", () => {
   it("el precio y el uso, con el espacio duro antes de la unidad", () => {
-    expect(formatPrice(6900)).toBe("$6.900");
+    expect(formatPrice(8500)).toBe("$8.500");
     expect(usageText(FREE.usage)).toBe("Usaste 37\u00a0% del chat y 4 de 30\u00a0min de voz.");
   });
 
@@ -62,7 +62,7 @@ describe("textos del plan", () => {
           cancelled: false,
         }),
       ),
-    ).toBe("Se renueva el 13/1 por $6.900.");
+    ).toBe("Se renueva el 13/1 por $8.500.");
     expect(
       planSubText(premium({ status: "cancelled", next_payment_date: null, cancelled: true })),
     ).toBe("Te diste de baja. Seguís con Premium hasta el 16/1.");

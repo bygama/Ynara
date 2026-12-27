@@ -63,7 +63,7 @@ async def test_create_preapproval_sends_the_contract_body() -> None:
     result = await client.create_preapproval(
         external_reference=_REF,
         payer_email="pagador@example.com",
-        amount_ars=6900,
+        amount_ars=8500,
         back_url="https://app.ynara.test/tu?plan=vuelta",
         reason="Ynara Premium",
     )
@@ -80,7 +80,7 @@ async def test_create_preapproval_sends_the_contract_body() -> None:
         "auto_recurring": {
             "frequency": 1,
             "frequency_type": "months",
-            "transaction_amount": 6900,
+            "transaction_amount": 8500,
             "currency_id": "ARS",
         },
         "back_url": "https://app.ynara.test/tu?plan=vuelta",
@@ -265,7 +265,7 @@ async def test_plan_and_charge_fields_are_read() -> None:
                 auto_recurring={
                     "frequency": 1,
                     "frequency_type": "months",
-                    "transaction_amount": 6900.0,
+                    "transaction_amount": 8500.0,
                     "currency_id": "ARS",
                 },
                 summarized={
@@ -276,7 +276,7 @@ async def test_plan_and_charge_fields_are_read() -> None:
         )
 
     result = await _client(handler).get_preapproval(_PREAPPROVAL_ID)
-    assert result.amount == Decimal(6900)
+    assert result.amount == Decimal(8500)
     assert (result.currency_id, result.frequency, result.frequency_type) == ("ARS", 1, "months")
     assert result.charged_quantity == 2
     assert result.last_charged_date == datetime(2026, 12, 16, 13, 0, tzinfo=UTC)
@@ -285,7 +285,7 @@ async def test_plan_and_charge_fields_are_read() -> None:
 @pytest.mark.parametrize(
     "fields",
     [
-        {"auto_recurring": "6900"},
+        {"auto_recurring": "8500"},
         {"auto_recurring": {"transaction_amount": "NaN", "frequency": True}},
         {"auto_recurring": {"transaction_amount": [1]}, "summarized": {"charged_quantity": "2"}},
         {"summarized": {"charged_quantity": 1.5, "last_charged_date": 12}},

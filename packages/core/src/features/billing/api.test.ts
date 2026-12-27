@@ -22,7 +22,7 @@ const ME = {
   plan: "free",
   premium_until: null,
   billing_enabled: true,
-  price_ars: 6900,
+  price_ars: 8500,
   subscription: null,
   usage: { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
   premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },

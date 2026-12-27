@@ -19,7 +19,7 @@ export const BILLING_MOCK_KEY = "ynara.billing.mock";
 
 const apiUrl = (path: string) => `${env.NEXT_PUBLIC_API_URL}${path}`;
 
-const PRICE_ARS = 6900;
+const PRICE_ARS = 8500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Seed = {

@@ -19,7 +19,7 @@ const PRICE = new Intl.NumberFormat("es-AR", {
   maximumFractionDigits: 0,
 });
 
-/** `$6.900`, sin decimales y con el espacio del formato pegado al número. */
+/** `$8.500`, sin decimales y con el espacio del formato pegado al número. */
 export function formatPrice(ars: number): string {
   return PRICE.format(ars).replace(/\s/g, "");
 }
