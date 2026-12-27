@@ -33,7 +33,7 @@ describe("PaywallSheet — smoke", () => {
 
   it("muestra el precio", () => {
     render(<PaywallSheet open onClose={vi.fn()} />);
-    expect(screen.getByText(/\$6\.900\/mes/i)).toBeInTheDocument();
+    expect(screen.getByText(/\$8\.500\/mes/i)).toBeInTheDocument();
   });
 
   it("muestra CTA primario y secundario", () => {
