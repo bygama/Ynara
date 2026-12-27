@@ -19,6 +19,7 @@ import { modesFixture } from "./modes";
 import { overviewFixture } from "./overview";
 import { playgroundAgentEcho, playgroundEcho, servingFixture } from "./playground";
 import { systemFixture } from "./system";
+import { usageFixture } from "./usage";
 import { usersFixture } from "./users";
 
 /**
@@ -151,6 +152,11 @@ export const adminHandlers = [
 
   // GET /v1/admin/system  (sin range: runtime/config)
   http.get(apiUrl("/v1/admin/system"), () => HttpResponse.json(systemFixture())),
+
+  // GET /v1/admin/usage?days=  (días calendario, no el range global)
+  http.get(apiUrl("/v1/admin/usage"), ({ request }) =>
+    HttpResponse.json(usageFixture(readInt(new URL(request.url), "days", 7, 1))),
+  ),
 
   // GET /v1/admin/serving  (sin range: runtime/config) — backend "api" real.
   http.get(apiUrl("/v1/admin/serving"), () => HttpResponse.json(servingFixture())),

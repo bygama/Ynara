@@ -1,9 +1,10 @@
-# SCREENS.md — Las 6 pantallas del panel
+# SCREENS.md — Las pantallas del panel
 
 Catálogo de las pantallas de `apps/admin` y de los datos que muestra cada una.
 Todas viven bajo `app/(panel)/` y comparten el shell (sidebar + topbar con el
 rango temporal global). El rango (`24h`/`7d`/`30d`/`90d`) vive en el topbar y se
-inyecta como query param `range=` en todas las pantallas salvo System Health.
+inyecta como query param `range=` en todas las pantallas salvo System Health y
+Consumo (que tiene su propio selector de días).
 
 > Invariante: cada pantalla muestra **agregados** o **metadata exponible**.
 > Nunca contenido descifrado, `record_hash`, `target_id` ni PII (reglas #2/#4).
@@ -101,3 +102,22 @@ Estado de runtime e infra (sin métricas de negocio, sin `range`).
 - **RuntimeInventory**: config no sensible — los alias de modelo
   (agente/conversacional), los 5 modos, head de Alembic y build version.
 - **Datos**: `useSystem()` → `GET /v1/admin/system` (sin `range`).
+
+## Consumo · `/consumo`
+
+Cuánta plata gasta Ynara en IA, en dólares estimados.
+
+- **MonthBudget**: gasto del mes calendario contra el presupuesto, con barra y
+  porcentaje. Avisa en texto desde 80% y al llegar a 100%. No depende del
+  selector de días.
+- Selector propio de 7 / 30 / 90 días (default 30).
+- **DailySpend**: gasto por día, con los días en cero.
+- **PlanAverages**: promedio por persona activa (con uso en el período), gratuito
+  y Premium por separado, con cuántas personas son. El plan es el de **hoy**.
+- **PeopleTable**: por persona, id corto, plan, gasto, llamadas y último día.
+- **ModelBreakdown**: por modelo; marca los que no tienen precio cargado.
+- Un gasto al que le falta una parte se lee «al menos US$X» (o «sin dato»), con el
+  motivo en texto: llamadas que no informaron su uso o sin costo guardado.
+- **No incluye** la voz (ElevenLabs), los embeddings, el Playground ni las cuentas
+  borradas.
+- **Datos**: `useUsage(days)` → `GET /v1/admin/usage?days=`.

@@ -11,7 +11,7 @@ del backend FastAPI y valida la respuesta con un Zod schema antes de renderizar.
   contrato de auth es el **real** (`features/auth/schemas.ts`, snake_case);
   `@ynara/shared-schemas/auth` es **provisional y NO se usa acá**.
 - **Range**: query `range ∈ {24h,7d,30d,90d}` (default `7d`) en todas salvo
-  `/system`, `/serving` y `/invite-codes`.
+  `/system`, `/serving`, `/invite-codes` y `/usage` (toma `days`).
 - **Validación cliente**: `Schema.parse(await api.get<unknown>(...))` en el hook
   de cada feature. El `parse` es el **gate de privacidad**: el Zod omite todo lo
   no exponible (ver nota abajo).
@@ -215,6 +215,38 @@ y el resto, el respaldo. Con backend `fake` no se sondea a nadie y el estado es
 `unconfigured`; con `api`, cada proveedor queda `ok` o `down` según responda su
 health. De cada URL base llega solo el host (`null` en embeddings si no hay URL):
 nunca la URL entera, el path ni la credencial.
+
+---
+
+## `GET /v1/admin/usage?days=30`
+
+Este bloque resume `features/usage/schemas.ts`, en snake_case como viaja por la red.
+Los costos van en micro-USD (1 USD = 1.000.000); los días, `YYYY-MM-DD` en el huso de
+la app (`America/Argentina/Buenos_Aires`).
+
+```ts
+const Spend = z.object({
+  cost_micros: count,            // solo lo guardado
+  estimated_calls: count,        // sin uso informado, modelo con precio
+  estimated_cost_micros: count,  // lo que les cobra el tope diario; NO está sumado
+  uncosted_calls: count,         // sin costo guardado ni estimado
+});
+export const UsageDayRow = Spend.extend({
+  day, user_id: z.string().uuid(), model: z.string(), calls: count,
+  model_priced: z.boolean(), plan: z.enum(["free","premium"]), // el plan de HOY
+});
+export const AdminUsageOut = z.object({
+  days: z.number().int().positive(), since: day, today: day,
+  monthly_budget_usd: z.number().positive(), // informativo: no corta nada
+  month: Spend.extend({ start: day }),       // mes calendario, no depende de days
+  rows: z.array(UsageDayRow),
+});
+```
+
+Backend: filas de `llm_usage_daily` (`days` de 1 a 90) con el plan en la misma consulta.
+El contrato completo, qué cuenta y qué no, en
+[`ENDPOINTS.md`](../../backend/docs/ENDPOINTS.md). Los promedios y agrupados los calcula
+el panel (`features/usage/summary.ts`). `user_id` es opaco: sin mail ni nombre.
 
 ---
 
