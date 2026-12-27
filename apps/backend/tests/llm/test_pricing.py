@@ -15,6 +15,16 @@ def test_sonnet_5_5_prices_per_million_tokens() -> None:
     )
 
 
+def test_haiku_5_5_prices_per_million_tokens() -> None:
+    price = MODEL_PRICES["claude-haiku-5-5"]
+    assert (price.input, price.output, price.cache_read, price.cache_write) == (
+        0.10,
+        0.50,
+        0.01,
+        0.125,
+    )
+
+
 def test_price_for_exact_prefix_and_unknown() -> None:
     assert price_for("claude-sonnet-5-5") is MODEL_PRICES["claude-sonnet-5-5"]
     assert price_for("claude-sonnet-5-5-20261001") is MODEL_PRICES["claude-sonnet-5-5"]
