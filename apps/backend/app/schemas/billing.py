@@ -30,10 +30,12 @@ class BillingSubscriptionOut(YnaraBaseModel):
 
 
 class BillingUsageOut(YnaraBaseModel):
-    """El uso de hoy: el chat en porcentaje del tope (el mayor entre plata y tokens) y la
-    voz en minutos transcriptos (redondeados para arriba) contra el tope del plan."""
+    """El uso de hoy en porcentaje del tope del plan, para abajo (100 = se llegó): el chat,
+    el mayor entre plata y tokens; la voz, el mayor entre el audio dictado y los caracteres
+    hablados. Los minutos son solo los transcriptos, redondeados para arriba."""
 
     chat_percent: int = Field(ge=0, le=100)
+    voice_percent: int = Field(ge=0, le=100)
     voice_minutes_used: int = Field(ge=0)
     voice_minutes_limit: int = Field(ge=0)
 
