@@ -6,6 +6,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { ToastProvider } from "@/components/kit/ToastStack";
 import { useUserStore } from "@/stores/user";
 
+const flags = vi.hoisted(() => ({ paidPlan: true }));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
 const get = vi.hoisted(() => vi.fn());
 const post = vi.hoisted(() => vi.fn());
 vi.mock("@ynara/core/api", async (importOriginal) => ({
@@ -20,6 +22,7 @@ const openCheckout = vi.hoisted(() => vi.fn());
 vi.mock("@/features/billing/checkout", () => ({ openCheckout }));
 
 const { ApiError } = await import("@ynara/core/api");
+const { qk } = await import("@ynara/core/query-keys");
 const { VosPlanGroup } = await import("./VosPlanGroup");
 
 const UNTIL = "2027-01-16T12:00:00Z";
@@ -29,7 +32,7 @@ const FREE: BillingMe = {
   billing_enabled: true,
   price_ars: 8500,
   subscription: null,
-  usage: { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
+  usage: { chat_percent: 37, voice_percent: 13, voice_minutes_used: 4, voice_minutes_limit: 30 },
   premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
 };
 const PREMIUM: BillingMe = {
@@ -41,11 +44,12 @@ const PREMIUM: BillingMe = {
     next_payment_date: "2027-01-13T12:00:00Z",
     cancelled: false,
   },
-  usage: { chat_percent: 12, voice_minutes_used: 4, voice_minutes_limit: 90 },
+  usage: { chat_percent: 12, voice_percent: 4, voice_minutes_used: 4, voice_minutes_limit: 90 },
 };
 
-function renderGroup(email = "mateo@ynara.app") {
+function renderGroup(email = "mateo@ynara.app", cached?: BillingMe) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (cached) client.setQueryData(qk.billing.me(), cached);
   render(
     <QueryClientProvider client={client}>
       <ToastProvider>
@@ -67,7 +71,11 @@ beforeAll(() => {
   };
 });
 
+/** El medidor, con su aviso si lo tiene. */
+const meter = (name: string) => screen.findByRole("meter", { name });
+
 beforeEach(() => {
+  flags.paidPlan = true;
   get.mockReset().mockResolvedValue(FREE);
   post.mockReset();
   openCheckout.mockReset();
@@ -84,9 +92,19 @@ describe("VosPlanGroup", () => {
   it("el gratuito: el plan, el uso de hoy y «Pasar a Premium»", async () => {
     renderGroup();
     expect(await screen.findByText("Gratuito")).toBeInTheDocument();
-    expect(screen.getByText("Uso de hoy").nextElementSibling?.textContent).toBe(
-      "Usaste 37\u00a0% del chat y 4 de 30\u00a0min de voz.",
-    );
+    const usage = screen.getByRole("group", { name: "Uso de hoy" });
+    expect(usage).toHaveAttribute("data-plan", "free");
+    const chat = within(usage).getByRole("meter", { name: "Chat" });
+    expect(chat).toHaveAttribute("aria-valuenow", "37");
+    expect(chat).toHaveAttribute("aria-valuetext", "37\u00a0%");
+    const voice = within(usage).getByRole("meter", { name: "Voz" });
+    expect(voice).toHaveAttribute("aria-valuenow", "13");
+    expect(voice).toHaveAttribute("aria-valuetext", "13\u00a0%");
+    // Lo mismo se ve escrito.
+    expect(usage).toHaveTextContent("Chat37 %Voz13 %");
+    expect(
+      within(usage).getByText("Vuelve a cero a la medianoche, hora de Argentina."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pasar a Premium" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Darme de baja" })).toBeNull();
     expect(get).toHaveBeenCalledWith("/v1/billing/me");
@@ -99,9 +117,13 @@ describe("VosPlanGroup", () => {
     await user.click(await screen.findByRole("button", { name: "Pasar a Premium" }));
 
     const sheet = await screen.findByRole("dialog", { name: "Premium" });
-    expect(within(sheet).getByText(/^El triple de chat/).textContent).toBe(
-      "El triple de chat y 90\u00a0min de voz por día. Las mismas funciones que el plan gratuito.",
-    );
+    const rows = within(within(sheet).getByRole("table")).getAllByRole("row");
+    expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+      ["", "Gratuito", "Premium"],
+      ["Chat por día", "Lo normal", "El triple"],
+      ["Voz por día", "30\u00a0min", "90\u00a0min"],
+      ["Agenda, memoria y modos", "Los mismos en los dos"],
+    ]);
     expect(within(sheet).getByText("$8.500")).toBeInTheDocument();
     const field = within(sheet).getByLabelText("Mail de Mercado Pago");
     expect(field).toHaveValue("mateo@ynara.app");
@@ -260,11 +282,103 @@ describe("VosPlanGroup", () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [0, null],
+    [79, null],
+    [80, "Te queda poco por hoy."],
+    [100, "Llegaste al tope de hoy."],
+  ])("el medidor del chat en %i %%", async (percent, notice) => {
+    get.mockResolvedValue({ ...FREE, usage: { ...FREE.usage, chat_percent: percent } });
+    renderGroup();
+    const chat = await meter("Chat");
+    const value = `${percent}\u00a0%`;
+    expect(chat).toHaveAttribute("aria-valuetext", notice ? `${value}. ${notice}` : value);
+    expect(chat.firstElementChild).toHaveStyle({ width: `${percent}%` });
+    // El aviso se lee, no solo se ve en la barra.
+    if (notice) expect(screen.getByText(notice)).toBeInTheDocument();
+    else expect(screen.queryByText(/por hoy|tope de hoy/)).toBeNull();
+  });
+
+  it("el medidor de la voz avisa por su cuenta", async () => {
+    get.mockResolvedValue({ ...FREE, usage: { ...FREE.usage, voice_percent: 100 } });
+    renderGroup();
+    const voice = await meter("Voz");
+    expect(voice).toHaveAttribute("aria-valuetext", "100\u00a0%. Llegaste al tope de hoy.");
+    expect(screen.getByRole("meter", { name: "Chat" })).toHaveAttribute(
+      "aria-valuetext",
+      "37\u00a0%",
+    );
+  });
+
+  it("Premium lleva su diamante y las barras de su color", async () => {
+    get.mockResolvedValue(PREMIUM);
+    renderGroup();
+    const name = await screen.findByText("Premium");
+    expect(name.querySelector(".y-vos-premium-dot")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("group", { name: "Uso de hoy" })).toHaveAttribute(
+      "data-plan",
+      "premium",
+    );
+    expect(await meter("Voz")).toHaveAttribute("aria-valuetext", "4\u00a0%");
+  });
+
+  it("al entrar pide el uso una sola vez", async () => {
+    renderGroup();
+    await meter("Chat");
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it("al volver a entrar enseguida, el uso guardado se vuelve a pedir", async () => {
+    get.mockResolvedValue({ ...FREE, usage: { ...FREE.usage, chat_percent: 52 } });
+    renderGroup(undefined, FREE);
+    // Lo guardado se ve mientras llega lo nuevo.
+    expect(await meter("Chat")).toHaveAttribute("aria-valuenow", "37");
+    await waitFor(() =>
+      expect(screen.getByRole("meter", { name: "Chat" })).toHaveAttribute("aria-valuenow", "52"),
+    );
+    expect(get).toHaveBeenCalledOnce();
+  });
+
   it("si no llega el plan, lo dice y deja reintentar", async () => {
     get.mockRejectedValue(new ApiError(500, null));
     renderGroup();
     expect(await screen.findByText("No pude traer tu plan.")).toBeInTheDocument();
     expect(screen.queryByText("Plan", { selector: "span" })).toBeNull();
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+});
+
+describe("VosPlanGroup con el plan pago apagado (producción)", () => {
+  beforeEach(() => {
+    flags.paidPlan = false;
+  });
+
+  it("el plan y el uso se ven, sin nada que ofrezca pagar", async () => {
+    get.mockResolvedValue({ ...FREE, billing_enabled: false });
+    renderGroup();
+    expect(await screen.findByText("Gratuito")).toBeInTheDocument();
+    expect(await meter("Chat")).toBeInTheDocument();
+    expect(await meter("Voz")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/Premium/)).toBeNull();
+  });
+
+  it.each(["premium&desde=tope", "vuelta"])("?plan=%s no hace nada", async (param) => {
+    window.history.replaceState(null, "", `/tu?plan=${param}`);
+    renderGroup();
+    await meter("Chat");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("una suscripción viva igual se puede dar de baja", async () => {
+    get.mockResolvedValue({ ...PREMIUM, billing_enabled: false });
+    post.mockResolvedValue("");
+    const user = userEvent.setup();
+    renderGroup();
+    await user.click(await screen.findByRole("button", { name: "Darme de baja" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "¿Darte de baja de Premium?" });
+    await user.click(within(confirm).getByRole("button", { name: "Darme de baja" }));
+    expect(post).toHaveBeenCalledWith("/v1/billing/cancel");
   });
 });

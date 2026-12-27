@@ -7,8 +7,16 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const { ApiError } = await import("@/lib/api");
-const { checkoutErrorText, formatPrice, isCheckoutUrl, planSubText, premiumLeadText, usageText } =
-  await import("./copy");
+const {
+  checkoutErrorText,
+  formatPrice,
+  isCheckoutUrl,
+  planSubText,
+  premiumChatText,
+  usageNotice,
+  usageText,
+  minutesText,
+} = await import("./copy");
 
 const UNTIL = "2027-01-16T12:00:00Z";
 const FREE: BillingMe = {
@@ -17,7 +25,7 @@ const FREE: BillingMe = {
   billing_enabled: true,
   price_ars: 8500,
   subscription: null,
-  usage: { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
+  usage: { chat_percent: 37, voice_percent: 13, voice_minutes_used: 4, voice_minutes_limit: 30 },
   premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
 };
 const premium = (subscription: BillingMe["subscription"]): BillingMe => ({
@@ -30,19 +38,23 @@ const premium = (subscription: BillingMe["subscription"]): BillingMe => ({
 describe("textos del plan", () => {
   it("el precio y el uso, con el espacio duro antes de la unidad", () => {
     expect(formatPrice(8500)).toBe("$8.500");
-    expect(usageText(FREE.usage)).toBe("Usaste 37\u00a0% del chat y 4 de 30\u00a0min de voz.");
+    expect(usageText(37)).toBe("37\u00a0%");
+    expect(minutesText(30)).toBe("30\u00a0min");
   });
 
-  it("lo que trae Premium, con números", () => {
-    expect(premiumLeadText({ chat_multiplier: 3, voice_minutes_limit: 90 })).toBe(
-      "El triple de chat y 90\u00a0min de voz por día. Las mismas funciones que el plan gratuito.",
-    );
-    expect(premiumLeadText({ chat_multiplier: 2, voice_minutes_limit: 60 })).toBe(
-      "El doble de chat y 60\u00a0min de voz por día. Las mismas funciones que el plan gratuito.",
-    );
-    expect(premiumLeadText({ chat_multiplier: 5, voice_minutes_limit: 90 })).toBe(
-      "5 veces más chat y 90\u00a0min de voz por día. Las mismas funciones que el plan gratuito.",
-    );
+  it("el chat de Premium, frente a lo normal", () => {
+    expect(premiumChatText(1)).toBe("Lo normal");
+    expect(premiumChatText(2)).toBe("El doble");
+    expect(premiumChatText(3)).toBe("El triple");
+    expect(premiumChatText(5)).toBe("5 veces lo normal");
+  });
+
+  it("el medidor avisa desde 80 % y al llegar al tope", () => {
+    expect(usageNotice(0)).toBeNull();
+    expect(usageNotice(79)).toBeNull();
+    expect(usageNotice(80)).toBe("Te queda poco por hoy.");
+    expect(usageNotice(99)).toBe("Te queda poco por hoy.");
+    expect(usageNotice(100)).toBe("Llegaste al tope de hoy.");
   });
 
   it("una bajada por estado", () => {

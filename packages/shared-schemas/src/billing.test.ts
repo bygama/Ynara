@@ -13,7 +13,7 @@ const ME = {
   billing_enabled: false,
   price_ars: 8500,
   subscription: null,
-  usage: { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
+  usage: { chat_percent: 37, voice_percent: 13, voice_minutes_used: 4, voice_minutes_limit: 30 },
   premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
 };
 
@@ -36,6 +36,7 @@ describe("BillingMeSchema", () => {
   it("rechaza un porcentaje fuera de 0–100, minutos con decimales o un plan desconocido", () => {
     const usage = (patch: Record<string, unknown>) => ({ ...ME, usage: { ...ME.usage, ...patch } });
     expect(BillingMeSchema.safeParse(usage({ chat_percent: 101 })).success).toBe(false);
+    expect(BillingMeSchema.safeParse(usage({ voice_percent: 101 })).success).toBe(false);
     expect(BillingMeSchema.safeParse(usage({ voice_minutes_used: 1.5 })).success).toBe(false);
     expect(BillingMeSchema.safeParse({ ...ME, plan: "pro" }).success).toBe(false);
     expect(

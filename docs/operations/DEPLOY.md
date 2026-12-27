@@ -344,7 +344,8 @@ La web lleva tres variables, las tres con *Build time* prendido y *Build secrets
   Google tiene que listar el origen de la web en *Authorized JavaScript origins*.
 - `NEXT_PUBLIC_NEW_DESIGN`, variable de build: el valor tiene que ser `true`, o
   `false` / vacío: cualquier otro valor rompe el build. `true` prende el diseño nuevo;
-  `false` o vacía y redeployar vuelve al diseño anterior.
+  `false` o vacía y redeployar vuelve al diseño anterior. Con suscripciones vivas no se
+  apaga: la baja de Premium está solo en el diseño nuevo.
 
 Next las inlinea al compilar, así que cambiarlas obliga a redeployar.
 

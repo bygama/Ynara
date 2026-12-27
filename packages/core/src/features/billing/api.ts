@@ -24,7 +24,7 @@ export async function fetchBillingMe(): Promise<BillingMe> {
 }
 
 /**
- * El plan de la cuenta. Solo se pide con `enabled` (el plan pago prendido). Con
+ * El plan de la cuenta. Se pide siempre, salvo que `enabled` sea `false`. Con
  * `refetchInterval` (en ms, o una función del plan de ahora) se vuelve a pedir solo,
  * por ejemplo mientras Mercado Pago no confirma un pago.
  */

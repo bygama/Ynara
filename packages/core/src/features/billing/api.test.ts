@@ -24,7 +24,7 @@ const ME = {
   billing_enabled: true,
   price_ars: 8500,
   subscription: null,
-  usage: { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
+  usage: { chat_percent: 37, voice_percent: 13, voice_minutes_used: 4, voice_minutes_limit: 30 },
   premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
 };
 

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * El tope de hoy del chat: el mensaje de siempre y, con el plan pago prendido y el plan
- * gratuito, «Pasar a Premium». Apagado, nada pide `/v1/billing/me`.
+ * gratuito, «Pasar a Premium». Apagado, el tope no pide `/v1/billing/me`.
  */
 
 const flags = vi.hoisted(() => ({ paidPlan: true, newDesign: true }));

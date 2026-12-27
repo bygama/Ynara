@@ -29,12 +29,14 @@ export const BillingSubscriptionSchema = z.object({
 export type BillingSubscription = z.infer<typeof BillingSubscriptionSchema>;
 
 /**
- * El uso de hoy. `chat_percent` es el mayor entre tokens y costo, redondeado y con
- * tope en 100 (nunca USD ni tokens crudos). Los minutos de voz usados van redondeados
- * hacia arriba y el tope, hacia abajo.
+ * El uso de hoy, en porcentaje del tope y redondeado hacia abajo: 100 es que se llegó.
+ * `chat_percent` es el mayor entre tokens y costo (nunca USD ni tokens crudos) y
+ * `voice_percent`, el mayor entre lo dictado y lo que Ynara leyó en voz alta. Los minutos
+ * son solo los dictados: los usados, hacia arriba, y el tope, hacia abajo.
  */
 export const BillingUsageSchema = z.object({
   chat_percent: z.number().int().min(0).max(100),
+  voice_percent: z.number().int().min(0).max(100),
   voice_minutes_used: z.number().int().nonnegative(),
   voice_minutes_limit: z.number().int().nonnegative(),
 });

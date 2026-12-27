@@ -17,11 +17,12 @@ import {
   planSubText,
   returnErrorText,
   returnText,
-  usageText,
 } from "@/features/billing/copy";
+import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 import { PremiumSheet } from "./PremiumSheet";
-import { VosGroup, VosRow } from "./parts";
+import { PremiumName, VosGroup, VosRow } from "./parts";
+import { VosUsage } from "./VosUsage";
 
 /** El ancla del grupo (`/tu#plan`). */
 export const PLAN_ANCHOR = "plan";
@@ -54,11 +55,12 @@ function usePlanParam(ready: boolean, onParam: (param: PlanParam, fromLimit: boo
 }
 
 /**
- * «Plan» de Vos (ADR-043, con `FEATURES.paidPlan`): el plan, el uso de hoy y una sola
- * acción, «Pasar a Premium» (abre el paywall) o «Darme de baja» (una confirmación y
- * listo, Res. 316/2018). Una suscripción que puede cobrar (autorizada o pausada)
- * siempre se puede dar de baja, aunque el plan ya sea el gratuito. También atiende la
- * vuelta del pago (`/tu?plan=vuelta`).
+ * «Plan» de Vos (ADR-043): el plan, el uso de hoy y una sola acción, «Pasar a Premium»
+ * (abre el paywall) o «Darme de baja» (una confirmación y listo, Res. 316/2018). El plan
+ * y el uso se ven siempre. Lo que ofrece pagar (el botón, el paywall y `/tu?plan=`, la
+ * vuelta del pago incluida) va con `FEATURES.paidPlan`. La baja no: una suscripción que
+ * puede cobrar (autorizada o pausada) siempre se puede dar de baja, aunque el plan ya sea
+ * el gratuito o el plan pago esté apagado.
  */
 export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefined }) {
   const router = useRouter();
@@ -85,6 +87,13 @@ export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefine
   const planRow = useRef<HTMLDivElement>(null);
   const data = me.data;
 
+  // Al entrar a Vos el uso se vuelve a pedir, aunque lo guardado tenga menos de un minuto
+  // (se viene de chatear). Si ya hay un pedido en curso, es ese.
+  const { refetch } = me;
+  useEffect(() => {
+    if (token) void refetch({ cancelRefetch: false });
+  }, [token, refetch]);
+
   // La fila cambia sola (la vuelta del pago, la consulta cada 20 s): se anuncia. Lo que
   // cambia por un toque lo dice el foco.
   const [announce, setAnnounce] = useState(false);
@@ -97,7 +106,7 @@ export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefine
     toast("Listo, ya tenés Premium.");
   }, [pollUntil, plan, toast]);
 
-  usePlanParam(Boolean(token), (param, fromLimit) => {
+  usePlanParam(FEATURES.paidPlan && Boolean(token), (param, fromLimit) => {
     if (param === "premium") {
       // Solo el enlace del tope vuelve atrás al cerrar: desde afuera, la persona queda en Vos.
       fromLink.current = fromLimit;
@@ -143,7 +152,7 @@ export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefine
             <VosRow
               rowRef={planRow}
               liveSub={announce}
-              title={data.plan === "premium" ? "Premium" : "Gratuito"}
+              title={data.plan === "premium" ? <PremiumName /> : "Gratuito"}
               sub={sync.isPending ? "Revisando el pago…" : planSubText(data)}
               control={() =>
                 sync.isPending ? null : canCancel(data) ? (
@@ -158,7 +167,7 @@ export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefine
                   >
                     {cancel.isPending ? "Dando de baja…" : "Darme de baja"}
                   </button>
-                ) : data.plan === "free" ? (
+                ) : FEATURES.paidPlan && data.plan === "free" ? (
                   <button
                     type="button"
                     className="y-btn y-btn-ghost y-btn-sm"
@@ -170,10 +179,7 @@ export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefine
                 ) : null
               }
             />
-            <VosRow
-              title="Uso de hoy"
-              sub={<span className="y-tnum">{usageText(data.usage)}</span>}
-            />
+            <VosUsage me={data} />
           </>
         ) : me.isError ? (
           <VosRow
@@ -193,7 +199,7 @@ export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefine
         )}
       </VosGroup>
 
-      {data ? (
+      {FEATURES.paidPlan && data ? (
         <PremiumSheet
           open={paywallOpen}
           onClose={closePaywall}

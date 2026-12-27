@@ -34,10 +34,30 @@ export function formatDay(iso: string): string {
 /** Espacio duro entre el número y su unidad. */
 const NBSP = " ";
 
-/** «Usaste 37 % del chat y 4 de 30 min de voz.»: el chat en %, nunca en tokens ni USD. */
-export function usageText(usage: BillingMe["usage"]): string {
-  return `Usaste ${usage.chat_percent}${NBSP}% del chat y ${usage.voice_minutes_used} de ${usage.voice_minutes_limit}${NBSP}min de voz.`;
+/** `30 min`: los minutos de voz por día. */
+export function minutesText(minutes: number): string {
+  return `${minutes}${NBSP}min`;
 }
+
+/** `37 %`: lo usado del tope de hoy. */
+export function usageText(percent: number): string {
+  return `${percent}${NBSP}%`;
+}
+
+/** Desde qué porcentaje un medidor avisa que queda poco. */
+const LOW_FROM = 80;
+
+/** Lo que dice un medidor cuando queda poco o se llegó al tope; antes, nada. */
+export function usageNotice(percent: number): string | null {
+  if (percent >= 100) return "Llegaste al tope de hoy.";
+  return percent >= LOW_FROM ? "Te queda poco por hoy." : null;
+}
+
+/**
+ * Cuándo vuelven a cero los dos: el backend corta el día del chat y el de la voz a la
+ * medianoche de Buenos Aires (`APP_TIMEZONE`), esté donde esté la persona.
+ */
+export const USAGE_RENEWAL_TEXT = "Vuelve a cero a la medianoche, hora de Argentina.";
 
 /** La bajada después de la baja (la fecha la dice solo la fila). */
 export function cancelledText(premiumUntil: string): string {
@@ -66,17 +86,11 @@ export function planSubText(me: BillingMe): string | undefined {
   return `Hasta el ${formatDay(until)}.`;
 }
 
-const TIMES: Readonly<Record<number, string>> = { 2: "El doble", 3: "El triple" };
+const TIMES: Readonly<Record<number, string>> = { 1: "Lo normal", 2: "El doble", 3: "El triple" };
 
-/**
- * Lo que trae Premium, con números: «El triple de chat y 90 min de voz por día. Las
- * mismas funciones que el plan gratuito.»
- */
-export function premiumLeadText(premium: BillingMe["premium_usage"]): string {
-  const times = TIMES[premium.chat_multiplier];
-  const chat = times ? `${times} de chat` : `${premium.chat_multiplier} veces más chat`;
-  const voice = `${premium.voice_minutes_limit}${NBSP}min`;
-  return `${chat} y ${voice} de voz por día. Las mismas funciones que el plan gratuito.`;
+/** El chat por día de Premium, frente a «Lo normal» del gratuito: «El triple». */
+export function premiumChatText(multiplier: number): string {
+  return TIMES[multiplier] ?? `${multiplier} veces lo normal`;
 }
 
 /** El fallo de «Ir a Mercado Pago», dicho para quien paga. */

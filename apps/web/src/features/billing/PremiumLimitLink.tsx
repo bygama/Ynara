@@ -9,7 +9,7 @@ import { PREMIUM_HREF } from "./copy";
 
 /**
  * El enlace a Premium se ofrece solo con el plan pago prendido y en el diseño nuevo
- * (el paywall vive en Vos del diseño nuevo). Apagado, nada pide `/v1/billing/me`.
+ * (el paywall vive en Vos del diseño nuevo). Apagado, el tope no pide `/v1/billing/me`.
  */
 export const PREMIUM_UPSELL = FEATURES.paidPlan && FEATURES.newDesign;
 

@@ -19,6 +19,15 @@ const ME_DATA = {
   has_google: false,
   preferences: {} as Record<string, unknown>,
 };
+const PLAN = {
+  plan: "free",
+  premium_until: null,
+  billing_enabled: false,
+  price_ars: 8500,
+  subscription: null,
+  usage: { chat_percent: 37, voice_percent: 13, voice_minutes_used: 4, voice_minutes_limit: 30 },
+  premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
+};
 const me = vi.hoisted(() => ({
   data: undefined as Record<string, unknown> | undefined,
   isError: false,
@@ -43,6 +52,12 @@ vi.mock("@/features/memory/api", () => ({
     reset: vi.fn(),
   }),
   useMemoryWipeExecute: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
+}));
+
+// El plan: `VosPlanGroup.test.tsx` prueba el grupo; acá, que esté.
+vi.mock("@ynara/core/features/billing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ynara/core/features/billing")>()),
+  useBillingMe: () => ({ data: PLAN, isError: false, refetch: vi.fn() }),
 }));
 
 import { clampVoiceSpeed } from "@/features/profile/useAccountPreferences";
@@ -97,6 +112,14 @@ describe("VosView — diseño nuevo", () => {
   it("la cabecera de marca con tu nombre", () => {
     renderView();
     expect(screen.getByRole("heading", { level: 1, name: "Mateo" })).toBeInTheDocument();
+  });
+
+  it("el plan y el uso de hoy se ven siempre, sin ofrecer pagar", () => {
+    renderView();
+    const plan = screen.getByRole("region", { name: "Plan" });
+    expect(within(plan).getByText("Gratuito")).toBeInTheDocument();
+    expect(within(plan).getByRole("meter", { name: "Chat" })).toBeInTheDocument();
+    expect(within(plan).queryByRole("button")).toBeNull();
   });
 
   it("los interruptores de la cuenta guardan solo lo que cambió", async () => {
