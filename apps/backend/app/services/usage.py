@@ -8,7 +8,8 @@
 - ``tokens_on``: los tokens (entrada + salida) de un usuario en un día, para el tope.
 - ``spend_on``: lo mismo partido en plata (modelos con precio) y tokens (sin precio), para
   el tope en plata.
-- ``daily``: las filas de un rango de días, para ``GET /v1/admin/usage``.
+- ``daily``: las filas de un rango de días, para ``GET /v1/admin/usage``, con el
+  ``premium_until`` de cada usuario en la misma consulta.
 
 El día es la fecha en ``APP_TIMEZONE`` (``usage_day``), fija para todos los usuarios.
 
@@ -31,7 +32,8 @@ plata, todo cuenta en tokens, como antes.
 Para el tope, cada llamada con uso desconocido se cobra ``unknown_call_tokens()``, el
 contexto más grande entre los alias de ``ynara.config.json``: sin eso, un proveedor que
 no informa el uso dejaría el tope abierto (en plata, a precio de entrada sin caché). En la
-vista del admin se muestran tal cual (``unknown_calls``), sin la estimación.
+vista del admin esa misma estimación (``unknown_calls_cost_micros``) va aparte del costo
+guardado, no sumada: es una cota conservadora, no una medición (``usage_cost``).
 
 ``record_usage`` es la forma de sumar desde cualquier llamador (el turno, el clasificador,
 la consolidación, la pasada del agente): en un savepoint propio y sin romper al que llama.
@@ -56,6 +58,7 @@ from app.llm.config import load_llm_config
 from app.llm.pricing import MICROS_PER_USD, cost_micros, price_for
 from app.llm.usage import UsageTally
 from app.models.llm_usage import MODEL_NAME_MAX_LENGTH, LlmUsageDaily
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +100,11 @@ def usage_day(now: datetime) -> date:
     return now.astimezone(_TZ).date()
 
 
+def month_start(day: date) -> date:
+    """El primer día del mes calendario de ``day`` (una fecha de ``usage_day``)."""
+    return day.replace(day=1)
+
+
 def seconds_until_next_day(now: datetime) -> int:
     """Segundos hasta la medianoche siguiente en ``APP_TIMEZONE`` (al menos 1)."""
     local = now.astimezone(_TZ)
@@ -115,7 +123,10 @@ class DaySpend:
 
 @dataclass(frozen=True)
 class DailyUsageRow:
-    """Una fila de ``llm_usage_daily`` sin el ORM (lo que ve el admin)."""
+    """Una fila de ``llm_usage_daily`` sin el ORM (lo que ve el admin).
+
+    ``premium_until`` es el de la cuenta hoy, no el que tenía en ``day``.
+    """
 
     day: date
     user_id: UUID
@@ -127,6 +138,64 @@ class DailyUsageRow:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     cost_micros: int = 0
+    premium_until: datetime | None = None
+
+
+@dataclass(frozen=True)
+class UsageCost:
+    """El costo de una fila, con lo que le falta a la vista.
+
+    - ``cost_micros``: el guardado al sumar el uso.
+    - ``estimated_calls`` / ``estimated_cost_micros``: las llamadas con uso desconocido de
+      un modelo con precio y su costo con el criterio del tope. No están en ``cost_micros``.
+    - ``uncosted_calls``: las llamadas sin costo guardado ni estimación.
+    """
+
+    priced: bool
+    cost_micros: int
+    estimated_calls: int
+    estimated_cost_micros: int
+    uncosted_calls: int
+
+
+def unknown_calls_cost_micros(model: str, *, calls: int, tokens_per_call: int) -> int | None:
+    """Lo que se le cobra a ``calls`` llamadas con uso desconocido de ``model``.
+
+    Cada una, ``tokens_per_call`` (``unknown_call_tokens()``) tokens de entrada sin caché.
+    ``None`` si el modelo no tiene precio.
+    """
+    price = price_for(model)
+    if price is None:
+        return None
+    return cost_micros(price, prompt_tokens=calls * tokens_per_call, completion_tokens=0)
+
+
+def usage_cost(row: DailyUsageRow, *, tokens_per_unknown_call: int) -> UsageCost:
+    """El costo de ``row`` separando lo guardado, lo estimado y lo que no se sabe.
+
+    Con precio, cualquier uso con tokens cuesta al menos 1 micro-USD (se redondea para
+    arriba): tokens con costo 0 es una fila anterior a que se guardara el costo (la
+    migración no lo calculó para atrás) o a que el modelo tuviera precio, no un uso gratis.
+    """
+    estimated = unknown_calls_cost_micros(
+        row.model, calls=row.unknown_calls, tokens_per_call=tokens_per_unknown_call
+    )
+    if estimated is None:
+        return UsageCost(
+            priced=False,
+            cost_micros=row.cost_micros,
+            estimated_calls=0,
+            estimated_cost_micros=0,
+            uncosted_calls=row.calls if row.cost_micros == 0 else row.unknown_calls,
+        )
+    not_saved = row.cost_micros == 0 and row.prompt_tokens + row.completion_tokens > 0
+    return UsageCost(
+        priced=True,
+        cost_micros=row.cost_micros,
+        estimated_calls=row.unknown_calls,
+        estimated_cost_micros=estimated,
+        uncosted_calls=row.calls - row.unknown_calls if not_saved else 0,
+    )
 
 
 def tally_cost_micros(
@@ -235,21 +304,26 @@ class LlmUsageStore:
         unpriced = 0
         unknown_tokens = unknown_call_tokens()
         for row in rows:
-            price = price_for(row.model)
-            if price is None:
+            unknown_cost = unknown_calls_cost_micros(
+                row.model, calls=row.unknown_calls, tokens_per_call=unknown_tokens
+            )
+            if unknown_cost is None:
                 unpriced += (
                     row.prompt_tokens + row.completion_tokens + row.unknown_calls * unknown_tokens
                 )
             else:
-                cost += row.cost_micros + cost_micros(
-                    price, prompt_tokens=row.unknown_calls * unknown_tokens, completion_tokens=0
-                )
+                cost += row.cost_micros + unknown_cost
         return DaySpend(cost_micros=cost, unpriced_tokens=unpriced)
 
     async def daily(self, *, since: date) -> list[DailyUsageRow]:
-        """Las filas desde ``since`` (inclusive), del día más nuevo al más viejo."""
-        rows = await self._session.scalars(
-            select(LlmUsageDaily)
+        """Las filas desde ``since`` (inclusive), del día más nuevo al más viejo.
+
+        El ``premium_until`` sale del mismo ``SELECT`` (join por la FK): una sola consulta
+        sin importar cuántos usuarios haya. De ``users`` no se lee nada más.
+        """
+        rows = await self._session.execute(
+            select(LlmUsageDaily, User.premium_until)
+            .join(User, User.id == LlmUsageDaily.user_id)
             .where(LlmUsageDaily.day >= since)
             .order_by(
                 LlmUsageDaily.day.desc(),
@@ -270,8 +344,9 @@ class LlmUsageStore:
                 cache_read_tokens=row.cache_read_tokens,
                 cache_write_tokens=row.cache_write_tokens,
                 cost_micros=row.cost_micros,
+                premium_until=premium_until,
             )
-            for row in rows
+            for row, premium_until in rows
         ]
 
 

@@ -19,6 +19,7 @@ from uuid import UUID
 
 from app.enums import AuditOperation, MemoryLayer, Mode
 from app.schemas.base import YnaraBaseModel
+from app.services.plans import Plan
 
 # Dirección de un delta entre el período actual y el anterior.
 DeltaDirection = Literal["up", "down", "flat"]
@@ -354,7 +355,7 @@ class AdminSystemOut(YnaraBaseModel):
 
 
 # ---------------------------------------------------------------------------
-# GET /v1/admin/usage — tokens del modelo por día, usuario y modelo
+# GET /v1/admin/usage — tokens y costo del modelo por día, usuario y modelo
 # ---------------------------------------------------------------------------
 
 
@@ -363,6 +364,13 @@ class UsageDayRow(YnaraBaseModel):
 
     ``user_id`` es opaco (sin email). ``unknown_calls`` son llamadas que respondieron sin
     informar el uso: están en ``calls`` pero no en los tokens (desconocido, no cero).
+
+    El costo va en micro-USD (1 USD = 1.000.000). ``cost_micros`` es el guardado; lo que le
+    falta va aparte y sin sumar: ``estimated_cost_micros`` es lo que el tope diario le cobra
+    a las ``estimated_calls`` (uso desconocido, modelo con precio), y las ``uncosted_calls``
+    no tienen costo de ninguna forma (modelo sin precio, o fila anterior a que se guardara).
+    ``model_priced`` dice si el modelo tiene precio hoy. ``plan`` es el plan de HOY del
+    usuario, no el que tenía ese día.
     """
 
     day: date
@@ -373,16 +381,42 @@ class UsageDayRow(YnaraBaseModel):
     total_tokens: int
     calls: int
     unknown_calls: int
+    cost_micros: int
+    model_priced: bool
+    estimated_calls: int
+    estimated_cost_micros: int
+    uncosted_calls: int
+    plan: Plan
+
+
+class UsageMonth(YnaraBaseModel):
+    """El gasto de todos en el mes calendario en curso, no importa cuántos ``days`` se pidan.
+
+    ``start`` es el día 1 en ``timezone``. Los demás campos, como en ``UsageDayRow``: si
+    ``estimated_calls`` o ``uncosted_calls`` no son 0, ``cost_micros`` está incompleto.
+    """
+
+    start: date
+    cost_micros: int
+    estimated_calls: int
+    estimated_cost_micros: int
+    uncosted_calls: int
 
 
 class AdminUsageOut(YnaraBaseModel):
     """Uso del modelo en los últimos ``days`` días, con el tope diario vigente.
 
     ``timezone`` es el huso en que se corta el día (el del tope). ``rows`` va del día
-    más nuevo al más viejo y, dentro del día, de mayor a menor gasto.
+    más nuevo al más viejo y, dentro del día, de más a menos tokens. ``since`` y ``today``
+    son el primer y el último día del período (inclusive), en ``timezone``.
+    ``monthly_budget_usd`` es informativo: no corta nada.
     """
 
     daily_token_limit: int
     timezone: str
     days: int
+    since: date
+    today: date
+    monthly_budget_usd: float
+    month: UsageMonth
     rows: list[UsageDayRow]
