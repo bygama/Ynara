@@ -3,7 +3,9 @@
 ## Estado
 
 Propuesto (2026-12-16). Decisiones del dueño del producto del 16/12: Premium es solo más
-uso, cuesta $6.900 por mes y se cobra con Mercado Pago. El cobro queda construido y
+uso y se cobra con Mercado Pago. El precio era $6.900 por mes y pasó a $8.500 el 27/12, antes
+de prender el cobro. Cambiarlo con suscripciones vivas las deja sin reconocer: el webhook
+compara el monto con el precio vigente. El cobro queda construido y
 **apagado** (`BILLING_ENABLED=false`) hasta cerrar lo que falta (abajo). Endurecido el mismo
 día tras una revisión de seguridad (D3, D5, D7 y D9).
 
@@ -72,7 +74,7 @@ La tabla `subscriptions` guarda la suscripción con Mercado Pago: `id` (que es t
 
 `POST /v1/billing/checkout` crea un preapproval **sin plan** (`POST /preapproval` sin
 `preapproval_plan_id`) con `status: "pending"`, `reason` «Ynara Premium»,
-`auto_recurring { frequency: 1, frequency_type: "months", transaction_amount: 6900,
+`auto_recurring { frequency: 1, frequency_type: "months", transaction_amount: 8500,
 currency_id: "ARS" }`, `back_url` a `/tu?plan=vuelta` y `external_reference` =
 `subscriptions.id`. Mercado Pago devuelve un `init_point`: la web redirige ahí y la persona
 paga en el checkout de Mercado Pago. Ynara nunca ve la tarjeta.

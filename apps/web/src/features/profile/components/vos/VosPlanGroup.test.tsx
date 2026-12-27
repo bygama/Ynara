@@ -27,7 +27,7 @@ const FREE: BillingMe = {
   plan: "free",
   premium_until: null,
   billing_enabled: true,
-  price_ars: 6900,
+  price_ars: 8500,
   subscription: null,
   usage: { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
   premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
@@ -102,7 +102,7 @@ describe("VosPlanGroup", () => {
     expect(within(sheet).getByText(/^El triple de chat/).textContent).toBe(
       "El triple de chat y 90\u00a0min de voz por día. Las mismas funciones que el plan gratuito.",
     );
-    expect(within(sheet).getByText("$6.900")).toBeInTheDocument();
+    expect(within(sheet).getByText("$8.500")).toBeInTheDocument();
     const field = within(sheet).getByLabelText("Mail de Mercado Pago");
     expect(field).toHaveValue("mateo@ynara.app");
     expect(field).toHaveAccessibleDescription(
@@ -160,7 +160,7 @@ describe("VosPlanGroup", () => {
     const user = userEvent.setup();
     renderGroup();
     expect(await screen.findByText("Premium")).toBeInTheDocument();
-    expect(screen.getByText("Se renueva el 13/1 por $6.900.")).toBeInTheDocument();
+    expect(screen.getByText("Se renueva el 13/1 por $8.500.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Darme de baja" }));
     const confirm = await screen.findByRole("alertdialog", { name: "¿Darte de baja de Premium?" });

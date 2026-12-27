@@ -897,7 +897,7 @@ class Settings(BaseSettings):
     # production con el cobro prendido tiene que ser https y no local.
     web_app_url: str = Field("http://localhost:3000", alias="WEB_APP_URL")
     # Precio de Premium por mes, en pesos. Vive acá y no en cada fila: va al preapproval.
-    billing_premium_price_ars: int = Field(6900, gt=0, alias="BILLING_PREMIUM_PRICE_ARS")
+    billing_premium_price_ars: int = Field(8500, gt=0, alias="BILLING_PREMIUM_PRICE_ARS")
     # Días de gracia sobre la fecha del próximo cobro: si el cobro de un mes se demora,
     # Premium sigue esos días hasta que Mercado Pago informe el pago.
     billing_grace_days: int = Field(3, ge=0, le=30, alias="BILLING_GRACE_DAYS")

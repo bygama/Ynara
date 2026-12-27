@@ -28,7 +28,7 @@ def test_billing_is_off_by_default_and_free_limits_do_not_change() -> None:
     assert settings.premium_chat_daily_cost_limit_usd == 6.0
     assert settings.premium_voice_daily_audio_seconds == 5400
     assert settings.premium_voice_daily_speech_chars == 60000
-    assert settings.billing_premium_price_ars == 6900
+    assert settings.billing_premium_price_ars == 8500
     assert settings.billing_grace_days == 3
     assert settings.mp_api_base_url == "https://api.mercadopago.com"
 

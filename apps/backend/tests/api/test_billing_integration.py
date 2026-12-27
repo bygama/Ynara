@@ -150,7 +150,7 @@ async def test_me_with_billing_off_is_the_free_plan_without_calls(
         "plan": "free",
         "premium_until": None,
         "billing_enabled": False,
-        "price_ars": 6900,
+        "price_ars": 8500,
         "subscription": None,
         "usage": {"chat_percent": 0, "voice_minutes_used": 0, "voice_minutes_limit": 30},
         # 6.0 / 2.0 USD por día y 5400 s de voz.
@@ -256,7 +256,7 @@ async def test_checkout_creates_the_subscription_and_returns_the_init_point(
     assert str(user.id) not in request.content.decode()
     assert sent["payer_email"] == "cuenta-mp@example.com"
     assert sent["back_url"] == "https://app.ynara.test/tu?plan=vuelta"
-    assert sent["auto_recurring"]["transaction_amount"] == 6900
+    assert sent["auto_recurring"]["transaction_amount"] == 8500
     assert await _premium_until(db_session, user.id) is None
 
 

@@ -309,7 +309,7 @@ export const price = {
     {
       id: "more",
       name: "Premium",
-      amount: "$6.900",
+      amount: "$8.500",
       period: "por mes",
       features: [
         "Las mismas funciones",
