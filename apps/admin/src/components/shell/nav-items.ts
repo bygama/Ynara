@@ -16,6 +16,7 @@ import type { IconName } from "@ynara/ui";
  *  - `conexion` → System Health: el enlace con la infra (DB/Redis).
  *  - `dialogo` → Playground: el probe conversacional crudo del modelo.
  *  - `enviar` → Invitaciones: los códigos del registro por invitación (opcional).
+ *  - `idea` → Consumo: lo que se gasta en IA (el set no tiene un ícono de plata).
  */
 export type NavItem = {
   href: string;
@@ -37,6 +38,7 @@ export const NAV_ITEMS: readonly NavGroup[] = [
       { href: "/usuarios", label: "Usuarios", icon: "red" },
       { href: "/modos", label: "Modos", icon: "adaptacion" },
       { href: "/invitaciones", label: "Invitaciones", icon: "enviar" },
+      { href: "/consumo", label: "Consumo", icon: "idea" },
     ],
   },
   {

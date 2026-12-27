@@ -65,6 +65,7 @@ geométrico que no pinte dígitos puede marcar `// tabular-nums-guard: n/a`.
 | `moat/` | `MoatHealthHero`, `MoatTower`, `LayerGrowth`, `ProceduralHealth`, `ConsolidationHeartbeat` |
 | `audit/` | `AuditFilters`, `AuditTable`, `AuditRow` |
 | `system/` | `ProdGuardBanner`, `StatusCard`, `AiProviders`, `RuntimeInventory` |
+| `usage/` | `UsageView`, `MonthBudget`, `DailySpend`, `PlanAverages`, `PeopleTable`, `ModelBreakdown`, `SpendBar`. Cálculos y formato de dólares en `summary.ts`. |
 | `auth/` | (sin componentes; `hooks/useLogin.ts` + `hooks/useLogout.ts` + `schemas.ts`). UI en `app/login/page.tsx`. Ver [`AUTH.md`](./AUTH.md). |
 
 Cada feature también tiene `hooks/use<Feature>.ts` (TanStack Query + `Schema.parse`)

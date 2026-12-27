@@ -17,7 +17,7 @@ personal, solo métricas agregadas y estado de infra.
 
 ## Qué muestra
 
-Seis pantallas, todas sobre datos **agregados** (nunca contenido del usuario):
+Las pantallas principales, todas sobre datos **agregados** (nunca contenido del usuario):
 
 1. **Overview** (`/`) — KPIs, sesiones/día, mix de modos, preview de audit.
 2. **Usuarios** (`/usuarios`) — DAU/WAU/MAU (proxy por sesiones), heatmap, conversión, signups.
@@ -25,6 +25,7 @@ Seis pantallas, todas sobre datos **agregados** (nunca contenido del usuario):
 4. **Salud del Moat** (`/moat`) — memoria por capa (semántica/episódica/procedural), procedural health, backlog de consolidación.
 5. **Audit Log** (`/audit`) — vista soberana del `audit_log`: filtrable, **sin** `record_hash` ni contenido descifrado.
 6. **System Health** (`/sistema`) — DB/Redis, guard anti-prod, proveedores de IA (LLM y embeddings), inventario de runtime.
+7. **Consumo** (`/consumo`) — gasto estimado en IA por día, persona, plan y modelo, contra el presupuesto del mes. No incluye la voz.
 
 ## Levantar en dev (con mocks)
 

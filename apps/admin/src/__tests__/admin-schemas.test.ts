@@ -6,6 +6,7 @@ import { AdminModesOut } from "@/features/modes/schemas";
 import { AdminOverviewOut } from "@/features/overview/schemas";
 import { PlaygroundAgentOut, PlaygroundOut, ServingOut } from "@/features/playground/schemas";
 import { AdminSystemOut } from "@/features/system/schemas";
+import { AdminUsageOut } from "@/features/usage/schemas";
 import { AdminUsersOut } from "@/features/users/schemas";
 import { auditPage, FIXTURE_MODEL_IDS } from "@/fixtures/audit";
 import { invitesFixture } from "@/fixtures/invites";
@@ -14,6 +15,7 @@ import { modesFixture } from "@/fixtures/modes";
 import { overviewFixture } from "@/fixtures/overview";
 import { playgroundAgentEcho, playgroundEcho, servingFixture } from "@/fixtures/playground";
 import { systemFixture } from "@/fixtures/system";
+import { usageFixture } from "@/fixtures/usage";
 import { usersFixture } from "@/fixtures/users";
 import { RANGE_IDS, type RangeId } from "@/stores/range";
 
@@ -180,6 +182,45 @@ const AUDIT_API_PAYLOAD = {
   sensitive_pct: 33.3,
 };
 
+/**
+ * Respuesta de `GET /v1/admin/usage` tal como la arma el backend (`_usage_out`), con un
+ * mail de más en la fila que el parse tiene que descartar. Es la forma del wire.
+ */
+const USAGE_API_PAYLOAD = {
+  daily_token_limit: 200000,
+  timezone: "America/Argentina/Buenos_Aires",
+  days: 7,
+  since: "2026-12-04",
+  today: "2026-12-10",
+  monthly_budget_usd: 100.0,
+  month: {
+    start: "2026-12-01",
+    cost_micros: 2000,
+    estimated_calls: 0,
+    estimated_cost_micros: 0,
+    uncosted_calls: 0,
+  },
+  rows: [
+    {
+      day: "2026-12-10",
+      user_id: "11111111-1111-4111-8111-111111111111",
+      model: "claude-sonnet-5-5",
+      prompt_tokens: 1000,
+      completion_tokens: 0,
+      total_tokens: 1000,
+      calls: 1,
+      unknown_calls: 0,
+      cost_micros: 2000,
+      model_priced: true,
+      estimated_calls: 0,
+      estimated_cost_micros: 0,
+      uncosted_calls: 0,
+      plan: "premium",
+      email: "alguien@example.com",
+    },
+  ],
+};
+
 describe("contrato fixtures ↔ Zod (blueprint §4)", () => {
   it("overview parsea en todos los rangos", () => {
     for (const range of RANGES) {
@@ -265,6 +306,20 @@ describe("contrato fixtures ↔ Zod (blueprint §4)", () => {
       },
     };
     expect(AdminSystemOut.safeParse(unknownStatus).success).toBe(false);
+  });
+
+  it("usage parsea en los tres períodos y el mes no depende del período", () => {
+    const [week, month, quarter] = [7, 30, 90].map((days) =>
+      AdminUsageOut.parse(usageFixture(days)),
+    );
+    expect(week?.month).toEqual(month?.month);
+    expect(week?.month).toEqual(quarter?.month);
+  });
+
+  it("usage: la respuesta real del backend parsea y descarta lo que no declara", () => {
+    const parsed = AdminUsageOut.parse(USAGE_API_PAYLOAD);
+    expect(parsed.rows[0]).toMatchObject({ cost_micros: 2000, plan: "premium" });
+    expect(JSON.stringify(parsed)).not.toContain("alguien@example.com");
   });
 
   it("audit page parsea sin filtros y paginada", () => {
