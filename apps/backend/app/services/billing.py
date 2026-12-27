@@ -53,7 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.token_store import TokenStore, TokenStoreUnavailableError
-from app.core.voice_quota import stt_seconds_used
+from app.core.voice_quota import speech_chars_used, stt_seconds_used
 from app.enums import SubscriptionStatus
 from app.integrations.mercadopago import (
     AuthorizedPayment,
@@ -613,6 +613,11 @@ def _shown_subscription(subscriptions: list[Subscription]) -> Subscription | Non
     return subscriptions[0] if subscriptions else None
 
 
+def _percent(used: float, limit: float) -> int:
+    """El uso en porcentaje, para abajo: 100 dice que se llegó al tope, no que falta poco."""
+    return max(0, min(100, math.floor(used * 100 / limit))) if limit > 0 else 0
+
+
 async def _chat_percent(
     session: AsyncSession, *, user_id: UUID, limits: PlanLimits, now: datetime
 ) -> int:
@@ -623,14 +628,13 @@ async def _chat_percent(
     store = LlmUsageStore(session)
     day = usage_day(now)
     if limits.chat_cost_limit_usd is None:
-        ratio = await store.tokens_on(user_id=user_id, day=day) / limits.chat_token_limit
-    else:
-        spend = await store.spend_on(user_id=user_id, day=day)
-        ratio = max(
-            spend.cost_micros / (limits.chat_cost_limit_usd * MICROS_PER_USD),
-            spend.unpriced_tokens / limits.chat_token_limit,
-        )
-    return max(0, min(100, round(ratio * 100)))
+        tokens = await store.tokens_on(user_id=user_id, day=day)
+        return _percent(tokens, limits.chat_token_limit)
+    spend = await store.spend_on(user_id=user_id, day=day)
+    return max(
+        _percent(spend.cost_micros, limits.chat_cost_limit_usd * MICROS_PER_USD),
+        _percent(spend.unpriced_tokens, limits.chat_token_limit),
+    )
 
 
 def _premium_usage(settings: Settings) -> BillingPremiumUsageOut:
@@ -670,7 +674,8 @@ async def billing_overview(
     )
     shown = _shown_subscription(list(rows))
     voice_limit = limits.voice_audio_seconds // 60
-    voice_used = math.ceil(await stt_seconds_used(store, user_id=str(user_id), now=now) / 60)
+    audio_seconds = await stt_seconds_used(store, user_id=str(user_id), now=now)
+    speech_chars = await speech_chars_used(store, user_id=str(user_id), now=now)
     return BillingMeOut(
         plan=plan,
         premium_until=premium_until if plan is Plan.PREMIUM else None,
@@ -687,7 +692,12 @@ async def billing_overview(
         ),
         usage=BillingUsageOut(
             chat_percent=await _chat_percent(session, user_id=user_id, limits=limits, now=now),
-            voice_minutes_used=min(voice_used, voice_limit),
+            # La voz tiene dos topes, lo que se dicta y lo que se escucha: manda el más usado.
+            voice_percent=max(
+                _percent(audio_seconds, limits.voice_audio_seconds),
+                _percent(speech_chars, limits.voice_speech_chars),
+            ),
+            voice_minutes_used=min(math.ceil(audio_seconds / 60), voice_limit),
             voice_minutes_limit=voice_limit,
         ),
         premium_usage=_premium_usage(settings),

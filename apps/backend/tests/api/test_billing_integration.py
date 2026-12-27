@@ -24,7 +24,7 @@ from app.api.v1 import billing
 from app.core.deps import get_db, get_mercadopago_client, get_token_store
 from app.core.security import create_access_token, hash_password
 from app.core.token_store import InMemoryTokenStore
-from app.core.voice_quota import reserve_stt_seconds
+from app.core.voice_quota import reserve_speech_chars, reserve_stt_seconds
 from app.enums import SubscriptionStatus
 from app.main import app
 from app.models.admin_audit import AdminAudit
@@ -152,7 +152,12 @@ async def test_me_with_billing_off_is_the_free_plan_without_calls(
         "billing_enabled": False,
         "price_ars": 8500,
         "subscription": None,
-        "usage": {"chat_percent": 0, "voice_minutes_used": 0, "voice_minutes_limit": 30},
+        "usage": {
+            "chat_percent": 0,
+            "voice_percent": 0,
+            "voice_minutes_used": 0,
+            "voice_minutes_limit": 30,
+        },
         # 6.0 / 2.0 USD por día y 5400 s de voz.
         "premium_usage": {"chat_multiplier": 3, "voice_minutes_limit": 90},
     }
@@ -196,7 +201,25 @@ async def test_me_shows_premium_and_voice_usage(
     # 61 s: 2 minutos (para arriba), contra el tope de Premium (5400 s = 90 min).
     assert body["usage"]["voice_minutes_used"] == 2
     assert body["usage"]["voice_minutes_limit"] == 90
+    assert body["usage"]["voice_percent"] == 1
     assert mp.requests == []
+
+
+async def test_me_voice_percent_counts_what_ynara_reads_aloud(
+    db_session: AsyncSession, store: InMemoryTokenStore, mp: FakeMercadoPago
+) -> None:
+    """Con los caracteres hablados casi agotados, avisa aunque no se haya dictado nada."""
+    user = await _seed_user(db_session)
+    limit = billing_settings().voice_daily_speech_chars
+    await reserve_speech_chars(store, user_id=str(user.id), chars=limit - 1, limit=limit)
+    async with _client(db_session, mp, store) as client:
+        almost = (await client.get("/v1/billing/me", headers=_bearer(user.id))).json()
+        await reserve_speech_chars(store, user_id=str(user.id), chars=1, limit=limit)
+        full = (await client.get("/v1/billing/me", headers=_bearer(user.id))).json()
+
+    assert almost["usage"]["voice_percent"] == 99
+    assert full["usage"]["voice_percent"] == 100
+    assert full["usage"]["voice_minutes_used"] == 0
 
 
 async def test_billing_off_with_credentials_keeps_existing_subscriptions_alive(
