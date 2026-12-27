@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal, Protocol, runtime_checkable
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import __version__
 from app.core.config import Settings, get_settings
-from app.core.constants import EMBEDDING_DIM
+from app.core.constants import EMBEDDING_DIM, LLM_MONTHLY_BUDGET_USD
 from app.core.db_guard import _host_of, is_prod_db_host
 from app.core.deps import CurrentAdmin, DbSession, get_embedder, get_llm_client
 from app.core.llm_protocol import EmbeddingClientProtocol, LLMClientProtocol
@@ -58,10 +58,19 @@ from app.schemas.admin import (
     SystemRuntime,
     SystemServices,
     UsageDayRow,
+    UsageMonth,
 )
 from app.schemas.admin_api import AdminAuditPage
 from app.services.admin_metrics import AdminMetricsService
-from app.services.usage import LlmUsageStore, usage_day
+from app.services.plans import effective_plan
+from app.services.usage import (
+    DailyUsageRow,
+    LlmUsageStore,
+    month_start,
+    unknown_call_tokens,
+    usage_cost,
+    usage_day,
+)
 
 router = APIRouter()
 
@@ -180,17 +189,52 @@ async def admin_usage(
     admin_id: CurrentAdmin,
     days: Annotated[int, Query(ge=1, le=_USAGE_DAYS_MAX)] = _USAGE_DAYS_DEFAULT,
 ) -> AdminUsageOut:
-    """Tokens del modelo por día, usuario y modelo, en los últimos ``days`` días.
+    """Tokens y costo del modelo por día, usuario y modelo, en los últimos ``days`` días.
 
     ``days=1`` es solo hoy. El día se corta en ``APP_TIMEZONE``, el mismo que usa el tope
-    diario de ``/v1/chat``. Solo contadores y ``user_id`` opaco: nada de texto ni email.
+    diario de ``/v1/chat``. ``month`` es el mes calendario en curso, aparte de ``days``. El
+    plan de cada usuario es el de hoy. Solo contadores, plan y ``user_id`` opaco: nada de
+    texto ni email.
     """
-    since = usage_day(datetime.now(UTC)) - timedelta(days=days - 1)
-    rows = await LlmUsageStore(session).daily(since=since)
+    now = datetime.now(UTC)
+    today = usage_day(now)
+    # Una sola lectura cubre el período pedido y el mes en curso.
+    first_day = min(_usage_since(today, days), month_start(today))
+    rows = await LlmUsageStore(session).daily(since=first_day)
+    return _usage_out(rows, now=now, days=days, settings=get_settings())
+
+
+def _usage_since(today: date, days: int) -> date:
+    """El primer día de los últimos ``days`` días, contando hoy."""
+    return today - timedelta(days=days - 1)
+
+
+def _usage_out(
+    rows: list[DailyUsageRow], *, now: datetime, days: int, settings: Settings
+) -> AdminUsageOut:
+    """Arma la respuesta con ``rows``, que cubren el período de ``days`` y el mes en curso."""
+    today = usage_day(now)
+    since = _usage_since(today, days)
+    month = month_start(today)
+    tokens_per_unknown_call = unknown_call_tokens()
+    costed = [
+        (row, usage_cost(row, tokens_per_unknown_call=tokens_per_unknown_call)) for row in rows
+    ]
+    month_costs = [cost for row, cost in costed if row.day >= month]
     return AdminUsageOut(
-        daily_token_limit=get_settings().chat_daily_token_limit,
+        daily_token_limit=settings.chat_daily_token_limit,
         timezone=APP_TIMEZONE,
         days=days,
+        since=since,
+        today=today,
+        monthly_budget_usd=LLM_MONTHLY_BUDGET_USD,
+        month=UsageMonth(
+            start=month,
+            cost_micros=sum(cost.cost_micros for cost in month_costs),
+            estimated_calls=sum(cost.estimated_calls for cost in month_costs),
+            estimated_cost_micros=sum(cost.estimated_cost_micros for cost in month_costs),
+            uncosted_calls=sum(cost.uncosted_calls for cost in month_costs),
+        ),
         rows=[
             UsageDayRow(
                 day=row.day,
@@ -201,8 +245,15 @@ async def admin_usage(
                 total_tokens=row.prompt_tokens + row.completion_tokens,
                 calls=row.calls,
                 unknown_calls=row.unknown_calls,
+                cost_micros=cost.cost_micros,
+                model_priced=cost.priced,
+                estimated_calls=cost.estimated_calls,
+                estimated_cost_micros=cost.estimated_cost_micros,
+                uncosted_calls=cost.uncosted_calls,
+                plan=effective_plan(row.premium_until, now),
             )
-            for row in rows
+            for row, cost in costed
+            if row.day >= since
         ],
     )
 

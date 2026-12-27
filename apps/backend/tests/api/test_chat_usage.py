@@ -288,7 +288,18 @@ async def test_admin_usage_lists_rows_with_the_limit(db_session: AsyncSession) -
             "total_tokens",
             "calls",
             "unknown_calls",
+            "cost_micros",
+            "model_priced",
+            "estimated_calls",
+            "estimated_cost_micros",
+            "uncosted_calls",
+            "plan",
         }
+        # ``org/modelo`` no tiene precio: sin costo, y dicho.
+        assert (ours[0]["cost_micros"], ours[0]["model_priced"]) == (0, False)
+        assert (ours[0]["uncosted_calls"], ours[0]["plan"]) == (1, "free")
+        assert body["month"]["start"] == usage_day(datetime.now(UTC)).replace(day=1).isoformat()
+        assert body["month"] == month.json()["month"]
         month_ours = [r for r in month.json()["rows"] if r["user_id"] == str(user.id)]
         assert len(month_ours) == 2
         assert bad.status_code == 422

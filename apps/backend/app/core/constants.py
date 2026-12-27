@@ -45,3 +45,7 @@ INVITE_CODE_MAX_LENGTH = 32
 # corta el día de las cuotas diarias (voz en ``app/core/voice_quota.py``, tokens del chat en
 # ``app/services/usage.py``). Fijo para todos: un huso editable dejaría correr el corte.
 APP_TIMEZONE = "America/Argentina/Buenos_Aires"
+
+# Presupuesto mensual de IA en USD, contra el que ``GET /v1/admin/usage`` compara el gasto
+# del mes. Solo informativo: no corta nada (los topes son los diarios por usuario).
+LLM_MONTHLY_BUDGET_USD = 100.0

@@ -166,6 +166,23 @@ async def test_daily_orders_newest_day_first_then_biggest_spend(db_session: Asyn
 
 
 @pytest.mark.integration
+async def test_daily_brings_the_premium_until_of_each_user(db_session: AsyncSession) -> None:
+    free = await _seed_user(db_session)
+    premium = await _seed_user(db_session)
+    premium.premium_until = datetime(2027, 1, 10, 12, 0, tzinfo=UTC)
+    await db_session.flush()
+    store = LlmUsageStore(db_session)
+    day = date(2026, 12, 10)
+    for user in (free, premium):
+        await store.record(user_id=user.id, day=day, tally=_tally(("org/a", 10, 1, True)))
+
+    until = {row.user_id: row.premium_until for row in await store.daily(since=day)}
+
+    assert until[free.id] is None
+    assert until[premium.id] == premium.premium_until
+
+
+@pytest.mark.integration
 async def test_usage_rows_go_with_the_user(db_session: AsyncSession) -> None:
     """``ON DELETE CASCADE``: el borrado de cuenta se lleva su uso."""
     user = await _seed_user(db_session)
