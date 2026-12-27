@@ -28,8 +28,8 @@ const ClientEnvSchema = z.object({
   NEXT_PUBLIC_NEW_DESIGN: z
     .preprocess((v) => (v === "" ? undefined : v), z.enum(["true", "false"]).default("false"))
     .transform((v) => v === "true"),
-  // Plan pago (ADR-043), solo para desarrollo: con los mocks prendidos, `true` muestra
-  // el grupo «Plan», el paywall y el enlace del tope. En producción no hace nada.
+  // Plan pago (ADR-043), solo para desarrollo: con los mocks prendidos, `true` muestra lo
+  // que ofrece pagar (el botón, el paywall y el enlace del tope). En producción no hace nada.
   NEXT_PUBLIC_PAID_PLAN: z
     .preprocess((v) => (v === "" ? undefined : v), z.enum(["true", "false"]).default("false"))
     .transform((v) => v === "true"),

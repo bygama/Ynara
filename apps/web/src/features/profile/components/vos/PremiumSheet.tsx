@@ -10,21 +10,24 @@ import {
   checkoutErrorText,
   formatPrice,
   isCheckoutUrl,
-  premiumLeadText,
+  minutesText,
+  premiumChatText,
 } from "@/features/billing/copy";
+import { PremiumName } from "./parts";
 
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** Con el plan gratuito: su tope de voz es el de la columna «Gratuito». */
   me: BillingMe;
   /** El mail de la cuenta, para prellenar el de Mercado Pago. */
   accountEmail: string | undefined;
 };
 
 /**
- * El paywall del diseño nuevo (ADR-043): qué es Premium, cuánto sale y el pago con
- * Mercado Pago. Premium es solo más uso por día; las funciones son las mismas. Con el
- * cobro apagado no hay botón: dice que todavía no se puede pagar.
+ * El paywall del diseño nuevo (ADR-043): el gratuito y Premium lado a lado, cuánto sale y
+ * el pago con Mercado Pago. Premium es solo más uso por día; las funciones son las mismas.
+ * Con el cobro apagado no hay botón: dice que todavía no se puede pagar.
  */
 export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
   const id = useId();
@@ -99,7 +102,7 @@ export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
       }
     >
       <div className="y-vos-pay-head">
-        <p>{premiumLeadText(me.premium_usage)}</p>
+        <PlanComparison me={me} />
         <p>
           <span className="y-tnum">{formatPrice(me.price_ars)}</span> por mes
           {me.billing_enabled ? ", con Mercado Pago. Te das de baja cuando quieras." : "."}
@@ -139,5 +142,39 @@ export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
         <p>{BILLING_OFF_TEXT}</p>
       )}
     </DragSheet>
+  );
+}
+
+/** Gratuito y Premium, con lo que trae cada uno por día. Los números vienen de la API. */
+function PlanComparison({ me }: { me: BillingMe }) {
+  return (
+    <table className="y-vos-compare">
+      <caption className="sr-only">Gratuito y Premium, comparados</caption>
+      <thead>
+        <tr>
+          <td />
+          <th scope="col">Gratuito</th>
+          <th scope="col">
+            <PremiumName />
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">Chat por día</th>
+          <td>Lo normal</td>
+          <td>{premiumChatText(me.premium_usage.chat_multiplier)}</td>
+        </tr>
+        <tr>
+          <th scope="row">Voz por día</th>
+          <td>{minutesText(me.usage.voice_minutes_limit)}</td>
+          <td>{minutesText(me.premium_usage.voice_minutes_limit)}</td>
+        </tr>
+        <tr>
+          <th scope="row">Agenda, memoria y modos</th>
+          <td colSpan={2}>Los mismos en los dos</td>
+        </tr>
+      </tbody>
+    </table>
   );
 }

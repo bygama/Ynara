@@ -22,7 +22,6 @@ import {
   VOICE_SPEED_MAX,
   VOICE_SPEED_MIN,
 } from "@/features/profile/useAccountPreferences";
-import { FEATURES } from "@/lib/features";
 import { clearWebSession } from "@/lib/session";
 import {
   applyA11yClasses,
@@ -74,8 +73,8 @@ const SPEED_COMMIT_MS = 500;
  * razonamiento, retención, exportar, borrar memoria y cuenta, instalar, cerrar
  * sesión) más lo que viaja con la cuenta: voz y su velocidad, manos libres, leer
  * las respuestas, pausar la memoria y los avisos (con el interruptor del
- * dispositivo) y, con `FEATURES.paidPlan`, el plan (ADR-043). El tema y la
- * accesibilidad se aplican en el acto (store local) y además se guardan en la cuenta.
+ * dispositivo), y el plan con el uso de hoy (ADR-043). El tema y la accesibilidad se
+ * aplican en el acto (store local) y además se guardan en la cuenta.
  */
 // react-doctor-disable-next-line react-doctor/no-giant-component
 export function VosView() {
@@ -264,7 +263,7 @@ export function VosView() {
           />
         </VosGroup>
 
-        {FEATURES.paidPlan ? <VosPlanGroup accountEmail={me.data?.email} /> : null}
+        <VosPlanGroup accountEmail={me.data?.email} />
 
         <VosGroup title="Apariencia">
           <VosRow

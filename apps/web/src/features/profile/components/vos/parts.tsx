@@ -30,7 +30,8 @@ export function VosGroup({
 }
 
 type RowProps = {
-  title: string;
+  /** El rótulo, que puede llevar una marca al lado (el diamante de Premium). */
+  title: ReactNode;
   sub?: ReactNode;
   /** El control, que recibe los ids de rótulo y bajada para enlazarse. */
   control?: (ids: { label: string; hint: string | undefined }) => ReactNode;
@@ -68,6 +69,16 @@ export function VosRow({ title, sub, control, rowRef, liveSub, after }: RowProps
       </div>
       {control?.({ label, hint })}
     </div>
+  );
+}
+
+/** «Premium» con su diamante violeta, la marca del plan. */
+export function PremiumName() {
+  return (
+    <>
+      Premium
+      <span className="y-dot y-vos-premium-dot" aria-hidden />
+    </>
   );
 }
 

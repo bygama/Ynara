@@ -80,8 +80,8 @@ function me(): BillingMe {
       ? { status: s.sub, next_payment_date: nextPayment, cancelled: s.sub === "cancelled" }
       : null,
     usage: premium
-      ? { chat_percent: 12, voice_minutes_used: 4, voice_minutes_limit: 90 }
-      : { chat_percent: 37, voice_minutes_used: 4, voice_minutes_limit: 30 },
+      ? { chat_percent: 12, voice_percent: 4, voice_minutes_used: 4, voice_minutes_limit: 90 }
+      : { chat_percent: 37, voice_percent: 13, voice_minutes_used: 4, voice_minutes_limit: 30 },
     premium_usage: { chat_multiplier: 3, voice_minutes_limit: 90 },
   };
 }
