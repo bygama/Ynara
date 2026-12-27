@@ -16,8 +16,12 @@ quedar corto por redondeo.
 Fuente de los precios: la tabla de precios de la API de Anthropic (consultada el
 2026-12-08): entrada, salida y lectura de caché tal cual. La escritura de caché es la de 5
 minutos, 1,25x la entrada, la única que usa el cliente (``_anthropic_wire.py``,
-``cache_control`` sin ``ttl``). Hoy todo el tráfico es Sonnet 5.5; Opus 5.5 está por si un
-alias pasa a usarlo.
+``cache_control`` sin ``ttl``). Opus 5.5 está por si un alias pasa a usarlo.
+
+Haiku 5.5 (consultado el 2026-12-27) tiene dos tarifas según el largo del prompt: esta es
+la de hasta 100.000 tokens. Pasado ese largo todo cuesta 5 veces más y el costo queda corto.
+Un turno normal del chat no llega; sí puede pasarse el resumen de una sesión muy larga, que
+manda la conversación entera, o un turno con muchos resultados de tools.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ class ModelPrice:
 
 MODEL_PRICES: dict[str, ModelPrice] = {
     "claude-sonnet-5-5": ModelPrice(input=2.00, output=10.00, cache_read=0.10, cache_write=2.50),
+    "claude-haiku-5-5": ModelPrice(input=0.10, output=0.50, cache_read=0.01, cache_write=0.125),
     "claude-opus-5-5": ModelPrice(input=4.00, output=20.00, cache_read=0.20, cache_write=5.00),
 }
 
