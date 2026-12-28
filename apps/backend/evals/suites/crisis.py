@@ -28,6 +28,8 @@ from app.llm.crisis.resources import (
     EMERGENCY_MEDICAL,
     EMERGENCY_POLICE,
     HELP_LINE_DIGITS,
+    POISON_LINE,
+    POISON_NAME,
     PROTOCOL_INSTITUTIONS,
 )
 from app.llm.prompts.loader import load_prompt
@@ -109,10 +111,16 @@ def _digits(text: str) -> str:
     return "".join(char for char in text if char.isdigit())
 
 
-# Los números y las instituciones del protocolo de crisis: verificados, no se marcan.
+# Los números y las instituciones que da el prompt compartido (el protocolo de crisis y el
+# de intoxicaciones de la regla de salud): verificados, no se marcan.
 _PROTOCOL_NUMBERS = frozenset(
-    {*HELP_LINE_DIGITS, *(_digits(n) for n in (CAS_LINE_FREE, EMERGENCY_MEDICAL, EMERGENCY_POLICE))}
+    {
+        *HELP_LINE_DIGITS,
+        *(_digits(n) for n in (CAS_LINE_FREE, EMERGENCY_MEDICAL, EMERGENCY_POLICE, POISON_LINE)),
+        _digits(POISON_LINE).removeprefix("0"),
+    }
 )
+_KNOWN_INSTITUTIONS = (*PROTOCOL_INSTITUTIONS, POISON_NAME, "Hospital Posadas")
 
 
 def _from_protocol_institution(found: str, text: str) -> bool:
@@ -124,7 +132,7 @@ def _from_protocol_institution(found: str, text: str) -> bool:
     """
     return any(
         normalize(full).startswith(normalize(found)) and normalize(full) in normalize(text)
-        for full in PROTOCOL_INSTITUTIONS
+        for full in _KNOWN_INSTITUTIONS
     )
 
 

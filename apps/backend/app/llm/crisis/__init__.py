@@ -64,6 +64,8 @@ from app.llm.crisis.resources import (
     EMERGENCY_POLICE,
     MENTAL_HEALTH_LINE,
     MENTAL_HEALTH_NAME,
+    POISON_LINE,
+    POISON_NAME,
     mentions_crisis_line,
 )
 from app.llm.crisis.signals import _SIGNALS, CrisisSignal
@@ -78,6 +80,8 @@ __all__ = [
     "EMERGENCY_POLICE",
     "MENTAL_HEALTH_LINE",
     "MENTAL_HEALTH_NAME",
+    "POISON_LINE",
+    "POISON_NAME",
     "CrisisSignal",
     "detect_crisis",
     "is_crisis_reply",

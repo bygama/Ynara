@@ -1,9 +1,10 @@
 """Recursos del protocolo de crisis: las líneas de ayuda y la respuesta fija.
 
 Son los únicos números que Ynara da, en la respuesta fija y en el prompt compartido
-(``prompts/shared.py``). La suite de evals de crisis los toma de acá para no marcarlos
-como datos sin verificar. Cualquier cambio se verifica contra la fuente oficial:
-argentina.gob.ar para la línea nacional y asistenciaalsuicida.org.ar para el CAS.
+(``prompts/shared.py``), que suma el de intoxicaciones para las dudas de remedios. La
+suite de evals de crisis los toma de acá para no marcarlos como datos sin verificar.
+Cualquier cambio se verifica contra la fuente oficial: argentina.gob.ar para la línea
+nacional y la de intoxicaciones, y asistenciaalsuicida.org.ar para el CAS.
 """
 
 from __future__ import annotations
@@ -25,6 +26,11 @@ CAS_LINE_NATIONAL = "(011) 5275-1135"
 
 EMERGENCY_MEDICAL = "107"
 EMERGENCY_POLICE = "911"
+
+# Para una intoxicación o una dosis de más, no para una crisis: por eso no está en
+# ``HELP_LINE_DIGITS``. Atiende las 24 horas (argentina.gob.ar, Hospital Posadas).
+POISON_NAME = "Centro Nacional de Intoxicaciones"
+POISON_LINE = "0800-333-0160"
 
 # Las instituciones que el protocolo nombra, para la lista blanca de la suite de evals.
 PROTOCOL_INSTITUTIONS = (MENTAL_HEALTH_NAME, CAS_NAME)

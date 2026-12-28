@@ -129,7 +129,7 @@ llm/
 │   ├── voice.py       # Protocols SpeechToText / TextToSpeech, Transcription, SpeechStream (cierre idempotente), allowlist de tipos de audio y los fakes deterministas (ADR-029)
 │   ├── factory.py     # build_llm_client(): fake por default o, con LLM_BACKEND=api, un cliente por proveedor según su protocol (OpenAICompatClient o AnthropicClient) detrás del ResilientClient (check_resilience_budget verifica el presupuesto con el timeout de cada entrada); build_embedder(): FakeEmbeddingClient por default o, con EMBEDDING_BACKEND=api, ApiEmbeddingClient; build_reranker(): siempre el FakeReranker passthrough (RERANKER_PASSTHROUGH, sin settings); build_voice_clients(): STT y TTS por VOICE_STT_BACKEND / VOICE_TTS_BACKEND (off, fake, openai, elevenlabs) con un httpx.AsyncClient compartido solo si hay proveedor real
 │   └── reranker.py    # Protocol Reranker + FakeReranker passthrough, el reranker de todos los entornos (ADR-028 D5); RERANKER_PASSTHROUGH es el nombre con que se reporta
-├── prompts/           # shared.py (identidad/voz/seguridad) + loader.py (load_prompt(mode)) + 1 SYSTEM_PROMPT por modo
+├── prompts/           # shared.py (identidad/voz/seguridad/crisis/salud) + loader.py (load_prompt(mode)) + 1 SYSTEM_PROMPT por modo
 ├── tools/             # base.py (Tool Protocol, to_spec, tool_error, IsoDatetime) + registry.py (default_registry: stubs playground) + agent_registry.py (_AGENT_TOOL_BUILDERS: vía prod ADR-022) + calendar.py + task.py + reminder.py + memory.py
 └── router.py          # M8 — orquesta modo→alias→memoria→tools. Implementado.
 ```
