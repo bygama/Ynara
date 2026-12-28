@@ -277,11 +277,18 @@ class AgentSetReminderTool:
             return tool_error("invalid_arguments", _RECURRENCE_ENDED)
 
 
+# Con uno puesto para mañana, «pasámelo a las 22» a veces lo traía a hoy. Va con la lista y no
+# en el prompt ni en las descripciones: ahí hacía que el modelo escribiera la cuenta de la
+# fecha antes de agendar (suite ``tool_reply``), también en pedidos que no son de esto.
+_KEEP_THE_DAY = "Si te piden cambiar solo la hora de uno, dejale el día que ya tiene."
+
+
 class AgentListRemindersTool:
     """Lista recordatorios REALES del usuario (todos los activos, o en una ventana).
 
     Read-only sobre ``reminders`` vía ``ReminderStore`` (ligado al ``user_id`` real).
-    Devuelve ``{"reminders": [...]}`` (serializados, sin metadata interna). La ventana
+    Devuelve ``{"reminders": [...]}`` (serializados, sin metadata interna) y, si hay alguno,
+    ``note`` con cómo cambiarles la hora. La ventana
     ``[from_dt, to_dt)`` es OPCIONAL: sin ella lista los activos del usuario.
     """
 
@@ -321,7 +328,7 @@ class AgentListRemindersTool:
             reminders = await self._store.list_window(
                 validated.from_dt, validated.to_dt, limit=AGENT_LIST_RESULT_LIMIT
             )
-        return {"reminders": reminders}
+        return {"reminders": reminders, "note": _KEEP_THE_DAY} if reminders else {"reminders": []}
 
 
 _REMINDER_ID_DESCRIPTION = "El id del recordatorio, tal como lo devolvió reminder.list."
