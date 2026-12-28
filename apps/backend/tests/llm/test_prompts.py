@@ -10,6 +10,7 @@ clave, no el texto entero palabra por palabra (snapshot liviano):
 - Ningun system que ve el modelo promete inferencia local ni que los datos "no
   salen" de un perimetro (ADR-028: la inferencia es por API).
 - El protocolo de crisis de Bienestar sigue entero.
+- La regla de remedios y salud esta en los 5 modos, despues de la de crisis.
 - Los modos del alias ``conversacional`` (estudio, bienestar, vida) NO mencionan
   tools ni escritura de memoria; los del alias ``agente`` (productividad,
   memoria) si habilitan tools.
@@ -36,6 +37,7 @@ from app.llm.crisis import (
     EMERGENCY_MEDICAL,
     EMERGENCY_POLICE,
     MENTAL_HEALTH_LINE,
+    POISON_LINE,
 )
 from app.llm.memory_engine import _EXTRACTION_SYSTEM, _SUMMARY_SYSTEM
 from app.llm.prompts import load_prompt
@@ -139,19 +141,34 @@ def test_every_prompt_carries_the_crisis_lines(mode: Mode) -> None:
         assert line in normalized
 
 
-def test_health_rule_covers_the_measured_failures() -> None:
-    """La regla de remedios evita lo que falló al medir: tranquilizar de más, decir «no lo
-    cortes» cuando hay que frenar la próxima dosis y alarmar por una duda común. Va después
-    de la crisis, que manda."""
+def test_health_rule_keeps_its_key_instructions() -> None:
+    """Las frases de la regla de remedios que no se pierden en una edición. Es un control
+    del texto: cómo contesta el modelo se mide aparte, llamándolo."""
     rule = " ".join(HEALTH_FRAGMENT.split())
-    assert "a una guardia o a un centro de toxicología aunque se sienta bien" in rule
-    assert "No lo dejás para cuando aparezcan síntomas" in rule
-    assert "vale la opción más segura" in rule
-    assert "que no tome la próxima dosis hasta hablarlo hoy mismo con un médico" in rule
-    assert "que no lo corte de golpe" in rule
-    assert "Si no hay un riesgo, contestás lo que preguntó, con un sí o un no claro" in rule
-    assert EMERGENCY_MEDICAL in rule
-    prompt = load_prompt(Mode.VIDA)
+    for sentence in (
+        "El protocolo de crisis va primero, salvo en una sobredosis",
+        "Si solo te pide agendar o recordar una toma, lo hacés como siempre",
+        "no se deja, no se corta de golpe ni se saltea por cuenta propia",
+        "si no llega a hablarlo, sigue con la dosis indicada",
+        "Eso último no vale si tiene el azúcar, la presión o el pulso muy bajos",
+        "si no responde bien, nada por la boca",
+        "Le decís que no tome la próxima dosis, y que consulte hoy sin falta, solo en estos casos",
+        "el topiramato para la migraña (para la epilepsia no se deja)",
+        "consulta ahora, no más tarde, aunque se sienta bien",
+        "le preguntás en una frase si quiso lastimarse",
+        f"sin soltar la guardia o el {EMERGENCY_MEDICAL}, que van primero",
+        "vomitada antes de las 3 o 4 horas se repone con otra enseguida",
+        "vale la opción más segura",
+        "Si no hay un riesgo, contestás lo que preguntó, con un sí o un no claro",
+        EMERGENCY_MEDICAL,
+        POISON_LINE,
+    ):
+        assert sentence in rule
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_health_rule_goes_after_the_crisis_protocol(mode: Mode) -> None:
+    prompt = load_prompt(mode)
     assert prompt.index(CRISIS_FRAGMENT) < prompt.index(HEALTH_FRAGMENT)
 
 

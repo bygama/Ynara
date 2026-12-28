@@ -3,7 +3,7 @@
 Convencion: un archivo por modo (``productividad.py``, ``estudio.py``,
 ``bienestar.py``, ``vida.py``, ``memoria.py``), cada uno expone una constante
 ``SYSTEM_PROMPT``; ``shared.py`` con fragmentos comunes (identidad, voz,
-seguridad); ``loader.py`` ensambla el prompt final por modo.
+seguridad, crisis, salud); ``loader.py`` ensambla el prompt final por modo.
 
 Los prompts se versionan con commits; cualquier cambio significativo debe poder
 reproducirse con el test de regresion en ``tests/llm/test_prompts.py``.
