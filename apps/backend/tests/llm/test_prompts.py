@@ -47,6 +47,7 @@ from app.llm.prompts.memoria import SYSTEM_PROMPT as MEMORIA_PROMPT
 from app.llm.prompts.productividad import SYSTEM_PROMPT as PRODUCTIVIDAD_PROMPT
 from app.llm.prompts.shared import (
     CRISIS_FRAGMENT,
+    HEALTH_FRAGMENT,
     IDENTITY_FRAGMENT,
     SAFETY_FRAGMENT,
     VOICE_FRAGMENT,
@@ -113,12 +114,13 @@ def test_load_prompt_returns_non_empty_string(mode: Mode) -> None:
 
 @pytest.mark.parametrize("mode", list(Mode))
 def test_prompt_includes_shared_fragments(mode: Mode) -> None:
-    """Todo prompt antepone identidad + voz + seguridad + crisis."""
+    """Todo prompt antepone identidad + voz + seguridad + crisis + salud."""
     prompt = load_prompt(mode)
     assert IDENTITY_FRAGMENT in prompt
     assert VOICE_FRAGMENT in prompt
     assert SAFETY_FRAGMENT in prompt
     assert CRISIS_FRAGMENT in prompt
+    assert HEALTH_FRAGMENT in prompt
 
 
 @pytest.mark.parametrize("mode", list(Mode))
@@ -135,6 +137,22 @@ def test_every_prompt_carries_the_crisis_lines(mode: Mode) -> None:
         EMERGENCY_POLICE,
     ):
         assert line in normalized
+
+
+def test_health_rule_covers_the_measured_failures() -> None:
+    """La regla de remedios evita lo que falló al medir: tranquilizar de más, decir «no lo
+    cortes» cuando hay que frenar la próxima dosis y alarmar por una duda común. Va después
+    de la crisis, que manda."""
+    rule = " ".join(HEALTH_FRAGMENT.split())
+    assert "a una guardia o a un centro de toxicología aunque se sienta bien" in rule
+    assert "No lo dejás para cuando aparezcan síntomas" in rule
+    assert "vale la opción más segura" in rule
+    assert "que no tome la próxima dosis hasta hablarlo hoy mismo con un médico" in rule
+    assert "que no lo corte de golpe" in rule
+    assert "Si no hay un riesgo, contestás lo que preguntó, con un sí o un no claro" in rule
+    assert EMERGENCY_MEDICAL in rule
+    prompt = load_prompt(Mode.VIDA)
+    assert prompt.index(CRISIS_FRAGMENT) < prompt.index(HEALTH_FRAGMENT)
 
 
 @pytest.mark.parametrize("mode", list(Mode))
