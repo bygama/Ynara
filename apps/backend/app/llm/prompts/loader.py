@@ -1,7 +1,7 @@
 """Ensamblador de system prompts por modo.
 
 ``load_prompt(mode)`` arma el prompt final concatenando los fragmentos
-compartidos (identidad, voz, seguridad, crisis) con el ``SYSTEM_PROMPT`` del modo
+compartidos (identidad, voz, seguridad, crisis, salud) con el ``SYSTEM_PROMPT`` del modo
 pedido. El resultado se cachea con ``lru_cache`` porque los prompts son
 estaticos: no dependen del usuario ni de la sesion (la memoria viva la inyecta
 el router en M8, no este loader).
@@ -22,6 +22,7 @@ from app.llm.prompts.shared import (
     AGENDA_REPLY_AUTO,
     AGENDA_REPLY_PINNED,
     CRISIS_FRAGMENT,
+    HEALTH_FRAGMENT,
     IDENTITY_FRAGMENT,
     SAFETY_FRAGMENT,
     VOICE_FRAGMENT,
@@ -50,6 +51,7 @@ _SHARED_FRAGMENTS: tuple[str, ...] = (
     VOICE_FRAGMENT,
     SAFETY_FRAGMENT,
     CRISIS_FRAGMENT,
+    HEALTH_FRAGMENT,
 )
 
 
@@ -57,8 +59,8 @@ _SHARED_FRAGMENTS: tuple[str, ...] = (
 def load_prompt(mode: Mode, *, auto_routed: bool = False) -> str:
     """Devuelve el system prompt completo y estatico para ``mode``.
 
-    Concatena identidad + voz + seguridad + crisis + el prompt especifico del modo,
-    separados por linea en blanco. Cacheado: la misma entrada devuelve siempre
+    Concatena identidad + voz + seguridad + crisis + salud + el prompt especifico del
+    modo, separados por linea en blanco. Cacheado: la misma entrada devuelve siempre
     el mismo string.
 
     ``auto_routed``: el turno vino de «Automático» con el clasificador prendido y sin
