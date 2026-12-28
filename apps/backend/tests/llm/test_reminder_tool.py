@@ -195,7 +195,7 @@ class TestAgentListReminders:
         result = await tool.execute({})
 
         assert "error" not in result
-        assert result == {"reminders": [{"id": "r-1"}, {"id": "r-2"}]}
+        assert result["reminders"] == [{"id": "r-1"}, {"id": "r-2"}]
         assert len(store.all_calls) == 1
         assert not store.window_calls
         from app.llm.tools.base import AGENT_LIST_RESULT_LIMIT
@@ -209,12 +209,20 @@ class TestAgentListReminders:
         result = await tool.execute({"from_dt": _FROM, "to_dt": _TO})
 
         assert "error" not in result
-        assert result == {"reminders": [{"id": "r-1"}, {"id": "r-2"}]}
+        assert result["reminders"] == [{"id": "r-1"}, {"id": "r-2"}]
         assert len(store.window_calls) == 1
         assert not store.all_calls
         from app.llm.tools.base import AGENT_LIST_RESULT_LIMIT
 
         assert store.window_calls[0]["limit"] == AGENT_LIST_RESULT_LIMIT
+
+    async def test_the_list_says_to_keep_the_day(self) -> None:
+        # Con uno puesto para mañana, «pasámelo a las 22» a veces lo traía a hoy.
+        tool = AgentListRemindersTool(FakeReminderStore(list_result=[{"id": "r-1"}]))  # type: ignore[arg-type]
+        assert "dejale el día que ya tiene" in str((await tool.execute({}))["note"])
+
+        empty = AgentListRemindersTool(FakeReminderStore(list_result=[]))  # type: ignore[arg-type]
+        assert await empty.execute({}) == {"reminders": []}
 
     async def test_partial_window_only_from_dt_rejected(self) -> None:
         # Solo from_dt (sin to_dt) → ventana incompleta → invalid_arguments.
