@@ -31,12 +31,17 @@ Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (D2, D
 > - El control no siempre contesta igual ante el mismo turno. Por eso, si deja pasar un dato
 >   de salud, se hace una segunda lectura, y se guarda solo lo que pasa en las dos.
 > - Aceptar («dale») da permiso solo si lo que Ynara había dicho antes ofrecía recordar ese
->   dato. El worker lee ese mensaje de `conversation_turns` y lo pasa al motor, que usa solo
->   las oraciones que ofrecen recordar algo. Aceptar otra oferta («¿te busco recetas por tu
->   alergia?») no da permiso.
+>   dato. El worker lee ese mensaje de `conversation_turns` y lo pasa al motor. El extractor
+>   recibe solo las oraciones que ofrecen recordar algo; el control, también las otras
+>   preguntas de ese mensaje que se contestan con «dale», porque puede ser por una de ellas.
+>   Aceptar otra oferta («¿te busco recetas por tu alergia?») no da permiso.
+> - Editar un «dale» ya guardado a «no» no borra el recuerdo, y repetirlo puede guardarlo dos
+>   veces: la persona lo borra desde la lista de recuerdos.
+> - Si Ynara venía de ofrecerlo, su respuesta a ese «dale» no va al extractor ni al control:
+>   el dato está en la oferta, y una respuesta que cambia de tema hacía que se perdiera.
 > - **Consecuencia:** los turnos que proponen guardar algo cuestan dos llamadas, o tres si
->   hay un dato de salud con permiso. Las dos
->   marcas las pone un modelo, así que puede equivocarse: la suite de extracción lo mide.
+>   hay un dato de salud con permiso. Las dos marcas las pone un modelo, así que puede
+>   equivocarse: la suite de extracción lo mide.
 
 ## Fecha
 2026-05-30

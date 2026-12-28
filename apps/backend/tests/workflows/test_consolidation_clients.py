@@ -113,7 +113,7 @@ async def _consolidate_turn(**overrides: object) -> int:
     kwargs: dict[str, object] = {
         "user_id": USER_ID,
         "session_id": SESSION_ID,
-        "mode": "vida",
+        "mode": "productividad",
         "turn_seq": 0,
     }
     kwargs.update(overrides)
@@ -121,7 +121,9 @@ async def _consolidate_turn(**overrides: object) -> int:
 
 
 async def _consolidate_session(session_id: str = SESSION_ID) -> int:
-    return await _async_consolidate_session(user_id=USER_ID, session_id=session_id, mode="vida")
+    return await _async_consolidate_session(
+        user_id=USER_ID, session_id=session_id, mode="productividad"
+    )
 
 
 # ---------------------------------------------------------------------------

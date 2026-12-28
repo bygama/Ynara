@@ -134,19 +134,23 @@ async def load_previous_reply(
 ) -> str | None:
     """Lee y descifra lo que Ynara dijo justo antes del turno del usuario ``seq``.
 
-    Es la respuesta del turno anterior (``seq - 1``, rol ``model``), con los mismos filtros
-    que ``load_turn_pair``. ``None`` si el turno abre la sesion o si esa fila no esta.
+    Es el ultimo turno guardado antes de ``seq``, si es del modelo, con los mismos filtros
+    que ``load_turn_pair``. No es ``seq - 1``: editar o repetir un mensaje borra los turnos
+    que reemplaza y deja un hueco. ``None`` si el turno abre la sesion.
     """
     rows = (
         await session.execute(
-            select(ConversationTurn.content).where(
+            select(ConversationTurn.role, ConversationTurn.content)
+            .where(
                 ConversationTurn.user_id == user_id,
                 ConversationTurn.session_id == session_id,
-                ConversationTurn.seq == seq - 1,
-                ConversationTurn.role == TurnRole.MODEL,
+                ConversationTurn.seq < seq,
             )
+            .order_by(ConversationTurn.seq.desc())
+            .limit(1)
         )
     ).all()
-    for (content,) in rows:
-        return decrypt_for_user(user_id, content)
+    for role, content in rows:
+        if role == TurnRole.MODEL:
+            return decrypt_for_user(user_id, content)
     return None

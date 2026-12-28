@@ -24,6 +24,7 @@ from app.llm.prompts.shared import (
     CRISIS_FRAGMENT,
     HEALTH_FRAGMENT,
     IDENTITY_FRAGMENT,
+    REMEMBER_RULE,
     SAFETY_FRAGMENT,
     VOICE_FRAGMENT,
 )
@@ -44,6 +45,10 @@ _AGENDA_RULES: dict[Mode, str] = {
     Mode.VIDA: vida.AGENDA_RULE,
     Mode.MEMORIA: memoria.AGENDA_RULE,
 }
+
+# Modos que ofrecen recordar un dato (ADR-028 D3). Bienestar no ofrece; Productividad y
+# Memoria tienen la tool de memoria.
+_REMEMBER_MODES = frozenset({Mode.ESTUDIO, Mode.VIDA})
 
 # Orden de los fragmentos compartidos que anteceden al prompt de modo.
 _SHARED_FRAGMENTS: tuple[str, ...] = (
@@ -83,4 +88,6 @@ def load_prompt(mode: Mode, *, auto_routed: bool = False) -> str:
     if agenda_rule is not None:
         reply = AGENDA_REPLY_AUTO if auto_routed else AGENDA_REPLY_PINNED
         sections = (*sections, agenda_rule.format(reply=reply))
+    if mode in _REMEMBER_MODES:
+        sections = (*sections, REMEMBER_RULE)
     return "\n\n".join(sections)

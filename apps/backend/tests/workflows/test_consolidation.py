@@ -116,7 +116,7 @@ async def _fetch_only_semantic_row(session: AsyncSession, user_id: str) -> Seman
 
 USER_ID = str(uuid.uuid4())
 SESSION_ID = str(uuid.uuid4())
-MODE = "vida"
+MODE = "productividad"
 
 
 def _make_llm_with_ops(ops_json: str) -> FakeLlmClient:

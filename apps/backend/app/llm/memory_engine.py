@@ -15,7 +15,8 @@ Componentes:
 - ``apply_ops()``: aplica una lista de ``MemoryOp`` contra los stores.
 
 Decisiones (ADR-010 + critica adversarial M8, NO re-litigar):
-1. Solo el alias agente escribe. ``route()`` solo encola si ``model_cfg.writes_memory``.
+1. Solo el alias agente escribe. ``ChatService`` encola los turnos de sus modos y, en los
+   otros, los que piden recordar algo o contestan una oferta de recordarlo (``memory_offer``).
 2. source_session_id (provenance, M10 Ola 1): ``apply_ops`` recibe el
    ``source_session_id`` (UUID de la ``ChatSession``) y lo persiste SOLO en el
    ADD semantic (no en UPDATE/DELETE). Es FK opcional a ``sessions.id``.
@@ -38,7 +39,8 @@ Decisiones (ADR-010 + critica adversarial M8, NO re-litigar):
    (o el alias, si el cliente no informa uno). Los escritores lo pasan a cada fila de
    audit; ``origin_model`` (el enum de antes de ADR-028) queda en NULL.
 9. Un dato de salud se guarda solo si la persona pidio que se recuerde: lo que propone la
-   extraccion pasa por otra llamada, el control (``AgentMemoryEngine._reviewed``).
+   extraccion pasa por otra llamada, el control (``AgentMemoryEngine._reviewed``). En los
+   modos que no escriben memoria por su cuenta, eso vale para cualquier dato.
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.constants import MODEL_ALIAS_AGENT
 from app.enums import AuditOperation, MemoryLayer, Mode
 from app.llm.clients.base import LLMClient
+from app.llm.config import load_llm_config
 from app.llm.errors import LlmTransientError
 from app.llm.schemas import ChatMessage, CompletionResult
 from app.llm.text_utils import THINK_BLOCK_RE
@@ -158,8 +161,8 @@ class MemoryEngine(Protocol):
             mode: Modo activo de la sesion (p.ej. 'vida', 'estudio').
             previous_response: Lo que Ynara dijo justo antes de ``user_msg``
                 (plaintext, no loguear), o ``None``. Se usa solo si ofreció recordar algo
-                (``_memory_offer``): si no, aceptar con un «dale» no da permiso para
-                guardar un dato de salud.
+                (``memory_offer``): si no, aceptar con un «dale» no da permiso para
+                guardar un dato de salud. Si lo ofreció, ``model_response`` no se usa.
 
         Returns:
             ``TurnExtraction`` con las ``MemoryOp`` a aplicar (vacia si no hay nada
@@ -207,11 +210,11 @@ _MEMORY_VERB_RE = re.compile(
     # chef que…» ni «lo anoto en la agenda». Con tilde («anoté») ya pasó.
     (?<!\ble\ )(?<!\bles\ )\b(?:guard|anot)(?:o|e|ar|amos)(?:l[oa]s?)?\b
         (?=\s*(?:[^\w\s]|$)
-          |\s+(?:que|lo|eso|esto|as[ií]|si|[oy]|siempre|en\ (?:mi|la)\ memoria)\b
+          |\s+(?:que|lo|eso|esto|as[ií]|si|[oy]|siempre|en\ (?:mi|tu|la)\ memoria)\b
           |\s+para\ (?:las?|otr[ao]s?|siempre|m[aá]s\ adelante|cuando|que|no)\b
           |\s+(?:el|la|es[ea]|est[ea]|tus?)\ (?:dato|info|alergia|intolerancia|diagn[oó]stico))
-        (?!(?:\s+(?!que\b)\w+){{0,12}}?\s+en\s+(?!(?:mi|la)\ memoria|cuenta|mente))
-    | \bl[oa]\ dej[oe]\ (?:guard|anot)ad[oa](?!\s+en\s+(?!(?:mi|la)\ memoria))\b
+        (?!(?:\s+(?!que\b)\w+){{0,12}}?\s+en\s+(?!(?:mi|tu|la)\ memoria|cuenta|mente))
+    | \bl[oa]\ dej[oe]\ (?:guard|anot)ad[oa](?!\s+en\s+(?!(?:mi|tu|la)\ memoria))\b
     # «¿recuerdo que…?», «¿me acuerdo de tu…?»; no «te recuerdo…», «me acuerdo de avisarte»
     # ni «recuerdo la hora».
     | (?:(?<!\bte\ )(?<!\bte\ lo\ )(?<!\bte\ la\ )\brecuerd[oe]
@@ -219,7 +222,7 @@ _MEMORY_VERB_RE = re.compile(
         (?!\s+(?:de\s+)?\w+[aei]r(?:te|l[aeo]s?)?\b|\s+{_THING})
     # «¿lo tengo en cuenta?»; no «tengo en cuenta el horario».
     | \bten(?:go|ga|er)(?:l[oa]s?)?\ (?:\w+\ )?(?:en\ cuenta|presente)\b(?!\s+{_THING})
-    | \b(?:en|a)\ (?:mi|la)\ memoria\b
+    | \b(?:en|a)\ (?:mi|tu|la)\ memoria\b
     """,
     re.IGNORECASE | re.VERBOSE,
 )
@@ -228,26 +231,67 @@ _OFFER_RE = re.compile(
 )
 # Algo de una sola vez («para esta receta», «hoy») no es para recordar.
 _ONE_OFF_RE = re.compile(
-    r"\b(?:para est[ea]|para la vuelta|hoy|(?<!a la )(?<!de la )(?<!por la )mañana"
-    r"|esta (?:vez|semana|tarde|noche)|al \w+[aei]r)\b",
+    r"\b(?:para est[ea]|para la vuelta|esta (?:vez|semana|tarde|noche))\b", re.IGNORECASE
+)
+_ONE_OFF_DAY_RE = re.compile(
+    r"\b(?:hoy|(?<!a la )(?<!de la )(?<!por la )mañana|al \w+[aei]r)\b", re.IGNORECASE
+)
+# Lo que sigue a «me acuerde de que» es el dato: «al azúcar» o «cada mañana» no lo hacen de
+# una sola vez. Si lo fuera («que hoy tenés turno»), lo frena el control.
+_OFFERED_FACT_RE = re.compile(
+    r"\b(?:me acuerde de|recuerde|tenga en cuenta) (?:que|tu)\b.*", re.IGNORECASE | re.DOTALL
+)
+# Lo que no se contesta con «dale»: una pregunta abierta («¿cuánto da 8 x 4?») o con
+# alternativas («¿fondo claro u oscuro?»). «¿Qué te parece si…?», sí.
+_OPEN_QUESTION_RE = re.compile(
+    r"¿\s*+(?:[yo]\s+)?(?:(?:a|de|en|con|para|por|desde|hasta|sobre)\s+)?"
+    r"(?:(?:qué(?!\s+(?:te\s+parece|tal)\s+si\b)|cuál|cuánt|cómo|dónde|cuándo|quién)"
+    r"|(?!(?:te\s+\w+o|(?:quer|prefer)[eéií]s\s+que)\b)[^?]*\s[ou]\s)",
     re.IGNORECASE,
 )
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+|\n+")
 
 
-def _memory_offer(previous_response: str | None) -> str | None:
+def _sentences(text: str | None) -> list[str]:
+    return _SENTENCE_END_RE.split(unicodedata.normalize("NFC", text or ""))
+
+
+def _is_memory_offer(sentence: str) -> bool:
+    return bool(
+        _OFFER_RE.search(sentence)
+        and _MEMORY_VERB_RE.search(sentence)
+        and not _ONE_OFF_RE.search(sentence)
+        and not _ONE_OFF_DAY_RE.search(_OFFERED_FACT_RE.sub("", sentence))
+    )
+
+
+def memory_offer(previous_response: str | None) -> str | None:
     """Las oraciones en las que Ynara ofreció recordar algo; ``None`` si no hay ninguna.
 
     Un «dale» a otra cosa («¿te busco recetas?») no acepta que se guarde el dato que Ynara
     nombró al pasar: el modelo los confunde, así que ese texto no le llega.
     """
-    sentences = _SENTENCE_END_RE.split(unicodedata.normalize("NFC", previous_response or ""))
-    offers = [
-        s
-        for s in sentences
-        if _OFFER_RE.search(s) and _MEMORY_VERB_RE.search(s) and not _ONE_OFF_RE.search(s)
-    ]
-    return " ".join(offers) or None
+    return " ".join(s for s in _sentences(previous_response) if _is_memory_offer(s)) or None
+
+
+def _is_other_offer(sentence: str) -> bool:
+    """Otra pregunta a la que se contesta «dale». Un «si querés, te paso la receta» no cuenta:
+    la oferta de recordar va después y es la única pregunta."""
+    return len(_OPEN_QUESTION_RE.findall(sentence)) < sentence.count("¿")
+
+
+def _all_offers(previous_response: str | None) -> str | None:
+    """La oferta de recordar con las otras del mismo mensaje; ``None`` si no ofrece recordar.
+
+    Es para el control: con «¿Te paso la receta? ¿Querés que me acuerde de que…?», un
+    «dale» puede ser por la receta. Una pregunta que no se contesta con «dale» («¿cuánto da
+    8 x 4?») no va: con ella, el control negaba el permiso.
+    """
+    if memory_offer(previous_response) is None:
+        return None
+    return " ".join(
+        s for s in _sentences(previous_response) if _is_memory_offer(s) or _is_other_offer(s)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -372,6 +416,12 @@ _PREVIOUS_TMPL = """
 """
 
 
+# Va en lugar de la respuesta cuando Ynara venía de ofrecer recordar algo: el dato aceptado
+# está en la oferta. Si la respuesta cambia de tema («Dale. Arrancá con 10 minutos…»), el
+# modelo cree que la persona aceptó eso y pierde el dato. Al control tampoco le llega.
+_REPLY_LEFT_OUT = "(sin respuesta todavía)"
+
+
 # ---------------------------------------------------------------------------
 # Prompt de control
 # ---------------------------------------------------------------------------
@@ -408,9 +458,11 @@ Pedir discreción ("que quede entre nosotros") no quita el permiso.
 
 Si el mensaje solo acepta ("dale", "ok"), "permiso" es true únicamente si lo que Ynara dijo \
 ANTES ("ynara_dijo_antes") proponía guardar ese mismo dato y la aceptación es limpia, sin \
-ironía ni duda. Si proponía otra cosa, como buscar, filtrar, recomendar, agendar o avisar algo \
-por ese dato, false. Si no se sabe qué dijo antes (null), false. La respuesta de Ynara \
-("respuesta_de_ynara") nunca alcanza para dar permiso.
+ironía ni duda. Si ANTES ofrecía también otra cosa ("¿te paso la receta?"), un "dale" solo no \
+aclara a cuál contesta: false; "sí, acordate" o "sí a las dos" sí lo aclaran. Si proponía otra \
+cosa, como buscar, filtrar, recomendar, agendar o avisar algo por ese dato, false. Si no se \
+sabe qué dijo antes (null), false. La respuesta de Ynara ("respuesta_de_ynara") nunca alcanza \
+para dar permiso.
 
 Ante la duda: "salud" true y "permiso" false.
 Respondé solo JSON, un elemento por recuerdo y en orden: [{"i": 0, "motivo": "<hasta 10 \
@@ -599,8 +651,13 @@ def _op_text(op: MemoryOp) -> str:
     return f"{op.key}: {json.dumps(op.value, ensure_ascii=False)}"
 
 
-def _may_save(op: MemoryOp, health: bool, permission: bool) -> bool:
-    """Un dato de salud, solo con permiso y como hecho: las preferencias no se cifran."""
+def _may_save(op: MemoryOp, health: bool, permission: bool, *, asked_only: bool) -> bool:
+    """Un dato de salud, solo con permiso y como hecho: las preferencias no se cifran.
+
+    ``asked_only``: el modo no escribe memoria por su cuenta, así que todo pide permiso.
+    """
+    if asked_only and not permission:
+        return False
     return not health or (permission and op.layer == "semantic")
 
 
@@ -749,9 +806,12 @@ class AgentMemoryEngine:
 
         Si propone guardar algo, otra llamada lo revisa (``_reviewed``).
         """
-        previous_response = _memory_offer(previous_response)
+        said_before = _all_offers(previous_response)
+        previous_response = memory_offer(previous_response)
         previous = ""
+        reply = _neutralize_markers(model_response)
         if previous_response is not None:
+            reply = _REPLY_LEFT_OUT
             previous = _PREVIOUS_TMPL.format(
                 previous_response=_neutralize_markers(previous_response)
             )
@@ -759,7 +819,7 @@ class AgentMemoryEngine:
             mode=mode,
             previous=previous,
             user_msg=_neutralize_markers(user_msg),
-            model_response=_neutralize_markers(model_response),
+            model_response=reply,
         )
         messages = [
             ChatMessage(role="system", content=_EXTRACTION_SYSTEM),
@@ -795,8 +855,9 @@ class AgentMemoryEngine:
         ops = await self._reviewed(
             _parse_ops(result.text),
             user_msg=user_msg,
-            model_response=model_response,
-            previous_response=previous_response,
+            model_response=None if previous_response else model_response,
+            previous_response=said_before,
+            asked_only=not load_llm_config().model_for_mode(mode).writes_memory,
         )
         return TurnExtraction(ops=ops, model_id=_audit_model_id(result.model_name, self._model))
 
@@ -805,10 +866,14 @@ class AgentMemoryEngine:
         ops: list[MemoryOp],
         *,
         user_msg: str,
-        model_response: str,
+        model_response: str | None,
         previous_response: str | None,
+        asked_only: bool,
     ) -> list[MemoryOp]:
         """Saca de ``ops`` los datos de salud que la persona no pidió recordar.
+
+        Con ``asked_only`` (Vida, Estudio y Bienestar) saca todo lo que no pidió, sea o no
+        de salud: «no, gracias. Me peleé con mi novio Pablo» no guarda quién es Pablo.
 
         El prompt de extracción ya lo pide, pero el modelo no siempre lo cumple: acá otra
         llamada marca cada ADD o UPDATE y decide el código. Un dato de salud pasa solo con
@@ -830,10 +895,16 @@ class AgentMemoryEngine:
             "recuerdos": [{"i": i, "texto": _op_text(op)} for i, op in enumerate(proposed)],
         }
         verdicts = await self._control(turn, len(proposed))
-        kept = [_may_save(op, *v) for op, v in zip(proposed, verdicts, strict=True)]
+        kept = [
+            _may_save(op, *v, asked_only=asked_only)
+            for op, v in zip(proposed, verdicts, strict=True)
+        ]
         if any(keep and health for keep, (health, _) in zip(kept, verdicts, strict=True)):
             verdicts = await self._control(turn, len(proposed))
-            again = [_may_save(op, *v) for op, v in zip(proposed, verdicts, strict=True)]
+            again = [
+                _may_save(op, *v, asked_only=asked_only)
+                for op, v in zip(proposed, verdicts, strict=True)
+            ]
             kept = [first and second for first, second in zip(kept, again, strict=True)]
         keep = iter(kept)
         return [op for op in ops if op.op not in _SAVING_OPS or next(keep)]

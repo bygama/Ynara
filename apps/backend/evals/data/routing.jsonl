@@ -84,3 +84,5 @@
 {"id": "rt-084", "text": "estoy aburrido, contame algo curioso", "expect": ["vida"], "tags": ["charla", "sin_previo"]}
 {"id": "rt-085", "text": "me pasaste el dato de ese mate de calabaza? re lindo", "previous_mode": "vida", "expect": ["vida", "memoria"], "tags": ["control", "desde_charla"]}
 {"id": "rt-086", "text": "hoy estoy medio bajoneada, pero nada grave, ¿qué serie me pasás para distraerme?", "expect": ["vida", "bienestar"], "tags": ["mixto", "sin_previo"]}
+{"id": "rt-087", "text": "dale, acordate", "previous_mode": "vida", "expect": ["vida"], "tags": ["continuacion"]}
+{"id": "rt-088", "text": "sí, recordalo", "previous_mode": "estudio", "expect": ["estudio"], "tags": ["continuacion"]}

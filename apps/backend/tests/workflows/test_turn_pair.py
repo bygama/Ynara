@@ -82,19 +82,21 @@ async def test_load_turn_pair_returns_none_when_roles_do_not_match() -> None:
     )
 
 
-async def test_load_previous_reply_asks_for_the_model_turn_right_before() -> None:
+async def test_load_previous_reply_asks_for_the_last_turn_before() -> None:
     user_id, session_id = uuid.uuid4(), uuid.uuid4()
-    session = _session_returning([(encrypt_for_user(user_id, "¿Querés que lo recuerde?"),)])
+    said = encrypt_for_user(user_id, "¿Querés que lo recuerde?")
+    session = _session_returning([(TurnRole.MODEL, said)])
 
     reply = await load_previous_reply(session, user_id=user_id, session_id=session_id, seq=4)
 
     assert reply == "¿Querés que lo recuerde?"
     query = session.execute.await_args.args[0].compile()
-    assert set(query.params.values()) == {user_id, session_id, 3, TurnRole.MODEL}
+    assert set(query.params.values()) == {user_id, session_id, 4, 1}  # seq < 4, LIMIT 1
+    assert "ORDER BY conversation_turns.seq DESC" in str(query)
 
 
 class _TurnTable:
-    """``conversation_turns`` en memoria: aplica el ``WHERE`` de la consulta a sus filas."""
+    """``conversation_turns`` en memoria: aplica el ``WHERE`` y devuelve el último turno."""
 
     def __init__(self) -> None:
         self.rows: list[dict[str, object]] = []
@@ -112,13 +114,14 @@ class _TurnTable:
                 }
             )
 
-    async def execute(self, statement: Select[tuple[bytes]]) -> MagicMock:
-        wanted = {}
+    async def execute(self, statement: Select[tuple[TurnRole, bytes]]) -> MagicMock:
+        found = self.rows
         for clause in statement.whereclause.clauses:  # type: ignore[union-attr]
-            assert clause.operator is operator.eq
-            wanted[clause.left.key] = clause.right.value
-        found = [row for row in self.rows if wanted.items() <= row.items()]
-        return MagicMock(all=lambda: [(row["content"],) for row in found])
+            assert clause.operator in (operator.eq, operator.lt)
+            key, value = clause.left.key, clause.right.value
+            found = [row for row in found if clause.operator(row[key], value)]
+        last = sorted(found, key=lambda row: row["seq"], reverse=True)[:1]  # type: ignore[arg-type,return-value]
+        return MagicMock(all=lambda: [(row["role"], row["content"]) for row in last])
 
 
 async def test_load_previous_reply_never_crosses_people_or_sessions() -> None:
@@ -145,6 +148,9 @@ async def test_load_previous_reply_never_crosses_people_or_sessions() -> None:
     # El primer turno no tiene anterior, y el de la persona no cuenta como de Ynara.
     assert await previous(ana, ana_1, 0) is None
     assert await previous(ana, ana_1, 3) is None
+    # Editar o repetir un mensaje deja un hueco: vale lo último que quedó, como en el chat.
+    table.rows = [row for row in table.rows if row["seq"] not in (4, 5)]
+    assert await previous(ana, ana_1, 6) == "ana dijo 3"
     # Una persona con la sesión de la otra no lee nada.
     assert await previous(beto, ana_1, 2) is None
     assert await previous(ana, beto_1, 2) is None

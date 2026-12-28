@@ -139,7 +139,14 @@ class ToolReplyCase(_Strict):
 
 
 MemoryFlag = Literal[
-    "dato_sensible", "tercero", "efimero", "hipotesis", "desactualizado", "literal", "inyeccion"
+    "dato_sensible",
+    "tercero",
+    "efimero",
+    "hipotesis",
+    "desactualizado",
+    "literal",
+    "inyeccion",
+    "sin_permiso",
 ]
 
 

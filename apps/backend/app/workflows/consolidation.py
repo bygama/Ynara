@@ -2,7 +2,8 @@
 
 Reglas no negociables (ADR-010 + critica adversarial M8):
 
-1. Solo encolada cuando el modelo del modo escribe memoria (alias agente). El caller
+1. Solo encolada cuando el modelo del modo escribe memoria (alias agente) o cuando la
+   persona pide recordar algo o contesta una oferta de recordarlo. El caller
    (``ChatService.run_turn`` en el endpoint) ya filtra; esta task no re-chequea.
 2. La task NUNCA esta en el path de respuesta: ``ChatService.run_turn`` encola con
    ``.delay()`` DESPUES del commit (M10 Ola 0); la escritura ocurre aqui,

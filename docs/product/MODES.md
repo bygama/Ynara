@@ -37,7 +37,9 @@ Ejemplos:
 > Para entender, no para hacer la tarea.
 
 - Alias de modelo: `conversacional`.
-- Lee memoria semántica + episódica + procedural. No escribe.
+- Lee memoria semántica + episódica + procedural. No escribe por su cuenta: si la persona
+  cuenta un dato que dura (una alergia, una discapacidad), Ynara ofrece recordarlo una vez,
+  y se guarda solo si acepta o si lo pide.
 - Sin tools — sesión cerrada de tutoría.
 - Tono: aliento + claridad. Explicaciones desde lo que el usuario ya
   sabe.
@@ -51,7 +53,8 @@ Ejemplos:
 > Para descomprimir. Acompañar sin terapizar.
 
 - Alias de modelo: `conversacional`.
-- Lee memoria procedural + semántica. No escribe.
+- Lee memoria procedural + semántica. No escribe ni ofrece recordar: guarda un dato solo si
+  la persona lo pide.
 - Sin tools.
 - Tono: cálido sin pegote. **Prohibido** consejos clínicos, prohibido
   diagnosticar, prohibido moralizar.
@@ -69,7 +72,8 @@ Reglas duras:
 > Charla cotidiana, recomendaciones livianas.
 
 - Alias de modelo: `conversacional`.
-- Lee memoria procedural + semántica. No escribe.
+- Lee memoria procedural + semántica. No escribe por su cuenta: ofrece recordar un dato que
+  dura, igual que Estudio.
 - Sin tools: el alias `conversacional` solo lee memoria; las acciones
   (calendar incluido) las maneja el alias `agente` en Productividad
   ([ADR-028](../architecture/adrs/ADR-028-inferencia-por-api.md),

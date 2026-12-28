@@ -44,7 +44,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 025 | Recall de HNSW a escala — índice global con post-filtro user_id y ef_search sin tunear (MEM-SACRED-02) | Propuesto — diferido |
 | 026 | Contrato de intake del onboarding (señales → operativo vs memoria) | Propuesto |
 | 027 | Web en Vercel + backend/GPU en la PC por Tailscale Funnel, con toggle de IA | Reemplazado por ADR-028 |
-| 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno) |
+| 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno); enmienda a D3 (recordar un dato desde Estudio, Vida y Bienestar), aprobada |
 | 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado — enmendado por ADR-035 (D2, D4 y D7, el modo automático) |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado — enmendado por ADR-036 (D7, el rechazo en el stream) y por ADR-039 (D5 y D6, caché del historial y topes por turno) |

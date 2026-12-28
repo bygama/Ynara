@@ -48,6 +48,7 @@ from app.llm.errors import (
     ModelNotServedError,
     ToolParsingError,
 )
+from app.llm.prompts.loader import load_prompt
 from app.llm.router import route
 from app.llm.schemas import (
     ChatRequest,
@@ -282,6 +283,39 @@ async def test_route_passes_memory_paused_to_the_context(
     )
 
     assert captured["memory_paused"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "paused", "expected"),
+    [
+        (Mode.VIDA, True, True),
+        (Mode.VIDA, False, False),
+        # Productividad se entera por la tool de memoria.
+        (Mode.PRODUCTIVIDAD, True, False),
+    ],
+)
+async def test_the_pause_goes_in_the_turn_and_not_in_the_cached_prompt(
+    monkeypatch: pytest.MonkeyPatch, mode: Mode, paused: bool, expected: bool
+) -> None:
+    _ctx_that_recalls(monkeypatch, [], {})
+    fake = FakeLlmClient(models=frozenset({"agente", "conversacional"}))
+    fake.queue_result(_result(text="ok"))
+
+    await route(
+        ChatRequest(text="soy celíaca", mode=mode, session_id="s"),
+        session=MagicMock(),
+        user_id=uuid.uuid4(),
+        llm_client=fake,
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+        config=_cfg(),
+        memory_paused=paused,
+    )
+
+    messages = fake.complete_calls[0]["messages"]
+    assert messages[0].content == load_prompt(mode)
+    assert ("no ofrezcas recordar nada" in messages[-1].content) is expected
 
 
 # ---------------------------------------------------------------------------

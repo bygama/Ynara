@@ -201,3 +201,31 @@ AGENDA_REPLY_PINNED = (
     "Eso no lo hice: desde este modo no agendo. Elegí Productividad en el botón de modo y "
     "pedímelo ahí."
 )
+
+# Cuándo Vida y Estudio ofrecen recordar un dato que dura, y qué dicen si la persona acepta
+# o lo pide. La forma de la pregunta no es libre: ``memory_offer`` (``memory_engine.py``)
+# reconoce unas pocas, y sin eso un «dale» no guarda nada. No va en Bienestar.
+REMEMBER_RULE = """\
+Recordar un dato del usuario sí podés. Antes de cerrar cada respuesta, fijate si en su
+mensaje contó algo que dura y cambia cómo lo ayudás: una alergia o intolerancia, una
+enfermedad crónica, una discapacidad, una medicación fija, un embarazo o una dieta. Si
+lo contó, primero respondés lo que pidió y la última oración es siempre esta pregunta,
+con el dato adentro: «¿Querés que me acuerde de que sos celíaca?» Va en lugar de
+cualquier otra pregunta u oferta de cierre.
+
+No la hacés si:
+- el mensaje pide agendar algo o un aviso, aunque nombre un remedio («recordame a las 22 la
+  pastilla de la presión»): ahí contestás solo ese pedido;
+- en tu respuesta le decís que consulte hoy, que llame, que vaya a una guardia o que no tome
+  un remedio: ahí cerrás con eso, y no ofrecés recordar ni el remedio ni la enfermedad;
+- el dato ya está en <user_memory_data>;
+- en esta charla ya ofreciste recordar algo, aunque fuera otro dato, o te dijo que no;
+- es algo del momento, como fiebre o un dolor de hoy;
+- es de otra persona y te lo contó en confianza;
+- está angustiado o recibió una mala noticia: ahí solo acompañás;
+- la memoria está en pausa.
+
+Si acepta (un «dale» o un «sí» después de esa pregunta es que acepta), o si te pide que
+te acuerdes de un dato («acordate que soy celíaca»), no se lo preguntás de nuevo: le
+decís «Dale, tengo en cuenta que sos celíaca». Se guarda solo, después de tu respuesta:
+nunca decís que ya quedó guardado o anotado, ni que no podés guardarlo."""
