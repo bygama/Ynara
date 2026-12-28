@@ -227,6 +227,8 @@ html.text-size-lg { font-size: 18px; }
   .shadow-lifted { box-shadow: 0 8px 24px rgb(36 44 63 / 0.08), 0 24px 48px rgb(36 44 63 / 0.06); }
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
+  /* Barra fina con los colores del tema: la nativa sale blanca sobre Noche. */
+  .scrollbar-soft { scrollbar-width: thin; scrollbar-color: var(--color-border-strong) transparent; }
 
   /* Grano del fondo vivo (DESIGN.md §3.6): ruido fractal monocromo en
      soft-light. Capa estática (la deriva la pone el canvas de LivingField);

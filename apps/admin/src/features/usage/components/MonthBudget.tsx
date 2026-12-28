@@ -57,7 +57,8 @@ export function MonthBudget({ data }: Props) {
         </p>
       ))}
       <p className="text-body-sm text-[var(--color-ink-soft)]">
-        El presupuesto es una referencia: superarlo no corta nada.
+        Cuenta solo el uso dentro de la app. Las pruebas hechas por fuera gastan del mismo
+        presupuesto y acá no aparecen. Es una referencia: superarlo no corta nada.
       </p>
     </Card>
   );
