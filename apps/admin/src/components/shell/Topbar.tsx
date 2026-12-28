@@ -56,7 +56,8 @@ export function Topbar() {
 
       {/* Derecha: rango, tema, identidad. */}
       <div className="ml-auto flex items-center gap-4">
-        <RangeSelector />
+        {/* Consumo tiene su propio período: el global ahí no cambia nada. */}
+        {pathname.startsWith("/consumo") ? null : <RangeSelector />}
         <ThemeToggle />
         <AdminMenu />
       </div>

@@ -22,7 +22,7 @@ export function PeopleTable({ people }: Props) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: región con scroll, tiene que recibir foco
         tabIndex={0}
         aria-label="Tabla de gasto por persona"
-        className="max-h-96 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+        className="max-h-96 overflow-auto pr-4 scrollbar-soft outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
       >
         <table className="w-full min-w-[27rem] whitespace-nowrap border-collapse text-body-sm">
           <thead>

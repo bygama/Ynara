@@ -22,7 +22,7 @@ export function DailySpend({ days, total }: Props) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: región con scroll, tiene que recibir foco
         tabIndex={0}
         aria-label="Gasto por día"
-        className="max-h-80 overflow-y-auto pr-2 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+        className="max-h-80 overflow-y-auto pr-4 scrollbar-soft outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
       >
         <ul className="flex flex-col gap-2">
           {days.map((d) => (
