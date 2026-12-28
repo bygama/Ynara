@@ -42,6 +42,7 @@ from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.memory import ProceduralMemoryUpsert, SemanticMemoryCreate
 from app.workflows.consolidation import _async_consolidate
+from tests.memory_control import control_ok
 
 # ---------------------------------------------------------------------------
 # Helpers de siembra / lectura
@@ -101,16 +102,17 @@ _MODEL_ID = "org/agent-model-2026-06"
 
 def _make_llm_with_ops(ops_json: str) -> FakeLlmClient:
     client = FakeLlmClient(models=frozenset({"agente"}))
-    client.queue_result(
-        CompletionResult(
-            text=ops_json,
-            finish_reason="stop",
-            prompt_tokens=10,
-            completion_tokens=20,
-            model_name="org/agent",
-            latency_ms=5.0,
+    for text in (ops_json, control_ok(ops_json)):
+        client.queue_result(
+            CompletionResult(
+                text=text,
+                finish_reason="stop",
+                prompt_tokens=10,
+                completion_tokens=20,
+                model_name="org/agent",
+                latency_ms=5.0,
+            )
         )
-    )
     return client
 
 

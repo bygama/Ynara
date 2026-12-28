@@ -12,6 +12,32 @@ Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (D2, D
 > - **D6:** el threat model suma al proveedor, que procesa el texto en claro de
 >   cada llamada. El cifrado at-rest de la base no cambia.
 
+**Enmienda a D4, aprobada el 2026-12-28:** qué operaciones ofrece hoy la extracción
+
+> - El extractor recibe el turno, no los hechos guardados ni sus ids. Por eso el
+>   prompt ofrece `ADD`, `NOOP` y `DELETE` de una preferencia por `key`. Cambiar una
+>   preferencia es un `ADD` sobre la misma `key`.
+> - `UPDATE` y `DELETE` de un hecho siguen en el contrato de `MemoryOp` y `apply_ops`,
+>   para cuando el motor reciba los hechos candidatos con sus ids.
+> - **Consecuencia:** la corrección de un hecho se guarda como un hecho nuevo, y el viejo
+>   y el corregido conviven hasta que la persona borre el viejo.
+> - Los datos de salud se guardan solo si la persona pide que se recuerden. El prompt de
+>   extracción lo pide, pero no alcanza: cuando propone un `ADD` o un `UPDATE`, otra
+>   llamada al mismo alias (el control) marca, por cada recuerdo, si es de salud y si hay
+>   permiso.
+> - Con esas dos marcas decide el código: un dato de salud sin permiso no se guarda, y uno
+>   en la capa procedural tampoco, aunque haya permiso, porque esa capa no se cifra. Si una
+>   respuesta del control no es válida, no se guarda nada de lo propuesto en ese turno.
+> - El control no siempre contesta igual ante el mismo turno. Por eso, si deja pasar un dato
+>   de salud, se hace una segunda lectura, y se guarda solo lo que pasa en las dos.
+> - Aceptar («dale») da permiso solo si lo que Ynara había dicho antes ofrecía recordar ese
+>   dato. El worker lee ese mensaje de `conversation_turns` y lo pasa al motor, que usa solo
+>   las oraciones que ofrecen recordar algo. Aceptar otra oferta («¿te busco recetas por tu
+>   alergia?») no da permiso.
+> - **Consecuencia:** los turnos que proponen guardar algo cuestan dos llamadas, o tres si
+>   hay un dato de salud con permiso. Las dos
+>   marcas las pone un modelo, así que puede equivocarse: la suite de extracción lo mide.
+
 ## Fecha
 2026-05-30
 

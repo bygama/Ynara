@@ -28,6 +28,7 @@ from app.llm.schemas import CompletionResult
 from app.workflows import consolidation
 from app.workflows._turn_marker import TurnClaim
 from app.workflows.consolidation import _async_consolidate, _async_consolidate_session
+from tests.memory_control import control_ok
 
 USER_ID = str(uuid4())
 SESSION_ID = str(uuid4())
@@ -99,6 +100,7 @@ def built() -> Iterator[_Clients]:
             "load_turn_pair",
             AsyncMock(return_value=("vivo en Rosario", "anotado")),
         ),
+        patch.object(consolidation, "load_previous_reply", AsyncMock(return_value=None)),
         patch.object(consolidation, "claim_turn", AsyncMock(return_value=TurnClaim.CLAIMED)),
         patch.object(consolidation, "SemanticMemoryStore", return_value=semantic),
         patch.object(consolidation, "ProceduralMemoryStore", return_value=AsyncMock()),
@@ -129,6 +131,7 @@ async def _consolidate_session(session_id: str = SESSION_ID) -> int:
 
 async def test_turn_closes_the_clients_it_built(built: _Clients) -> None:
     built.llm.queue_result(_result(_OPS))
+    built.llm.queue_result(_result(control_ok(_OPS)))
 
     assert await _consolidate_turn() == 1
 
@@ -151,6 +154,7 @@ async def test_turn_closes_only_the_clients_it_built(built: _Clients) -> None:
     """Un cliente inyectado es del caller: se cierran solo los que armo la task."""
     injected = _clients()
     injected.llm.queue_result(_result(_OPS))
+    injected.llm.queue_result(_result(control_ok(_OPS)))
 
     assert await _consolidate_turn(llm_client=injected.llm) == 1
 
@@ -165,6 +169,7 @@ async def test_a_failing_close_does_not_change_the_result(
 ) -> None:
     """Si un cliente no cierra, el intento vale igual y los demas se cierran."""
     built.llm.queue_result(_result(_OPS))
+    built.llm.queue_result(_result(control_ok(_OPS)))
     built.embedder_aclose.side_effect = RuntimeError("socket roto")
 
     with caplog.at_level(logging.WARNING, logger="app.workflows.consolidation"):

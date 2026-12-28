@@ -91,6 +91,38 @@ def test_the_extraction_example_parses_and_speaks_to_the_person() -> None:
     assert _THIRD_PERSON.search(fact) is None
 
 
+def test_the_extraction_prompt_offers_only_ops_it_can_fulfill() -> None:
+    """Sin ids de hechos guardados, un UPDATE o DELETE semantic no tendría destino.
+
+    DELETE procedural queda: va por ``key``, y ninguna tool borra una preferencia.
+    """
+    for impossible in ("UPDATE", "DELETE semantic", "target_id"):
+        assert impossible not in _EXTRACTION_SYSTEM, impossible
+    assert "- DELETE procedural: op, layer, key\n" in _EXTRACTION_SYSTEM
+
+
+def test_the_extraction_prompt_asks_consent_for_health_data_of_anyone() -> None:
+    normalized = " ".join(_EXTRACTION_SYSTEM.split())
+    assert "NO guardes datos de salud sin el consentimiento explícito" in normalized
+    assert "de la persona o de cualquier otra" in normalized
+    assert "Hay consentimiento si en este turno te pide que recuerdes ese dato" in normalized
+    assert 'guardalo siempre, en "semantic"' in normalized
+
+
+def test_the_summary_prompt_leaves_health_out_and_is_never_empty_for_it() -> None:
+    """``topics`` se guarda sin cifrar: ahí no va salud ni con consentimiento."""
+    normalized = " ".join(_SUMMARY_SYSTEM.split())
+    assert "NO nombres datos de salud de la persona ni de nadie más" in normalized
+    assert 'agendado es solo "un turno"' in normalized
+    assert "Una medicación, un diagnóstico o una alergia no se nombran ni se insinúan" in normalized
+    assert 'Bien: "Me pediste que recordara algo."' in normalized
+    assert "No cuentes nada que la persona haya pedido no guardar" in normalized
+    assert "Nunca lleva nada de salud" in normalized
+    assert "Nunca dejes el summary vacío" in normalized
+    examples = re.findall(r'"temas": \[([^\]]*)\]', _SUMMARY_SYSTEM)
+    assert examples and not any("salud" in example for example in examples)
+
+
 def test_the_summary_example_parses_and_speaks_to_the_person() -> None:
     summary = _parse_summary(_output_example(_SUMMARY_SYSTEM))
     assert summary.summary.startswith("Me contaste que")

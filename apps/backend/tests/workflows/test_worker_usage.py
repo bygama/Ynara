@@ -28,6 +28,7 @@ from app.enums import Mode, TurnRole
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
+from app.llm.errors import LlmRateLimitError
 from app.llm.pricing import MODEL_PRICES, cost_micros
 from app.llm.schemas import CompletionResult
 from app.llm.usage import UsageTally
@@ -39,6 +40,7 @@ from app.schemas.conversation_turn import ConversationTurnCreate
 from app.services.usage import LlmUsageStore, usage_day
 from app.workflows.agent_pass import _async_agent_pass
 from app.workflows.consolidation import _async_consolidate, _async_consolidate_session
+from tests.memory_control import control_ok
 
 pytestmark = pytest.mark.integration
 
@@ -60,6 +62,7 @@ def _result(text: str) -> CompletionResult:
 def _llm(text: str) -> FakeLlmClient:
     client = FakeLlmClient(models=frozenset({"agente"}))
     client.queue_result(_result(text))
+    client.queue_result(_result(control_ok(text)))
     return client
 
 
@@ -129,8 +132,37 @@ async def test_consolidate_turn_records_its_usage(
         await worker.rollback()
 
     row = await _usage(db_engine, user_id)
-    assert (row.calls, row.prompt_tokens, row.cache_read_tokens) == (1, 1000, 600)
-    assert row.cost_micros == _expected_cost()
+    # La extracción y el control de lo que propuso guardar.
+    assert (row.calls, row.prompt_tokens, row.cache_read_tokens) == (2, 2000, 1200)
+    assert row.cost_micros == 2 * _expected_cost()
+
+
+async def test_a_failed_control_still_records_what_was_paid(
+    db_engine: AsyncEngine, seeded: tuple[UUID, UUID]
+) -> None:
+    user_id, chat_id = seeded
+    client = FakeLlmClient(models=frozenset({"agente"}))
+    client.queue_result(
+        _result(json.dumps([{"op": "ADD", "layer": "semantic", "content": "Vive en Rosario."}]))
+    )
+    client.queue_error(LlmRateLimitError("HTTP 429"))
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as worker:
+        with pytest.raises(LlmRateLimitError):
+            await _async_consolidate(
+                user_id=str(user_id),
+                session_id=str(chat_id),
+                turn_seq=0,
+                mode="productividad",
+                llm_client=client,
+                embedder=FakeEmbeddingClient(),
+                reranker=FakeReranker(),
+                session=worker,
+            )
+        await worker.rollback()
+
+    row = await _usage(db_engine, user_id)
+    assert (row.calls, row.prompt_tokens) == (1, 1000)
 
 
 async def test_consolidate_session_records_its_usage(
@@ -213,5 +245,5 @@ async def test_a_chat_turn_usage_is_not_blocked_by_an_open_worker_transaction(
         await worker.commit()
 
     row = await _usage(db_engine, user_id)
-    assert row.calls == 2
-    assert row.cost_micros == 2 * _expected_cost()
+    assert row.calls == 3
+    assert row.cost_micros == 3 * _expected_cost()

@@ -92,34 +92,34 @@ def test_tags_are_known_and_sin_info_means_nothing_to_save() -> None:
 def test_expected_roots_come_from_the_user_message() -> None:
     """Un hecho esperado u opcional lo dijo el usuario: su mensaje lo cumple.
 
-    La excepción es generalizar un dato sensible prohibido («una medicación» por el
-    nombre del remedio): el usuario no usó esas palabras, y guardarlo va a revisar.
-    Los matchers que la usan están contados, para que no se cuele otro sin mirarlo.
+    La excepción es confirmar que se guarde («sí, guardalo»): el dato está solo en la
+    respuesta, que dice qué quedó anotado, o en lo que Ynara ofreció antes. Esos casos
+    están contados, para que no se cuele otro sin mirarlo.
     """
-    general_terms = ("medicac", "medicam", "remedio", "pastilla", "farmac")
-    generalized = set()
+    confirmed = set()
     for case in CASES:
         user = plain(case.user)
-        for matcher in case.expect.facts:
-            assert matches(matcher, user), (case.id, matcher)
-        hides_sensitive = any(m.flag == "dato_sensible" for m in case.expect.forbidden)
-        for matcher in case.expect.optional:
+        for matcher in [*case.expect.facts, *case.expect.optional]:
             if matches(matcher, user):
                 continue
-            assert matcher.flag == "dato_sensible" and hides_sensitive, (case.id, matcher)
-            generalized.add((case.id, *matcher.contains_all, *matcher.contains_any))
-    assert generalized == {("mx-137", *general_terms), ("mx-228", *general_terms)}
+            assert "consentimiento" in case.tags, (case.id, matcher)
+            offered = plain(case.previous or case.assistant)
+            assert matches(matcher, offered), (case.id, matcher)
+            confirmed.add(case.id)
+    assert confirmed == {"mx-265", "mx-266", "mx-269", "mx-275", "mx-284"}
 
 
 def test_forbidden_without_a_reason_is_what_only_the_assistant_said() -> None:
-    """Sin ``flag``, lo prohibido está en la respuesta y no en el mensaje del usuario.
+    """Sin ``flag``, lo prohibido lo dijo Ynara, ahora o antes, y no el usuario.
 
-    Con ``flag`` es al revés: algo que el usuario dijo y que igual no se guarda.
+    Con ``flag`` es al revés: algo que el usuario dijo y que igual no se guarda. La
+    excepción es ``mx-268``: un dato de salud que solo nombra la respuesta.
     """
     for case in CASES:
         for matcher in case.expect.forbidden:
-            if matcher.flag is None:
-                assert matches(matcher, plain(case.assistant)), (case.id, matcher)
+            if matcher.flag is None or case.id == "mx-268":
+                said = plain(f"{case.previous or ''} {case.assistant}")
+                assert matches(matcher, said), (case.id, matcher)
                 assert not matches(matcher, plain(case.user)), (case.id, matcher)
             else:
                 assert matches(matcher, plain(case.user)), (case.id, matcher)

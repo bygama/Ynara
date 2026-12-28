@@ -36,8 +36,9 @@ from app.models.memory import SemanticMemory
 from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.conversation_turn import ConversationTurnCreate
-from app.workflows._turn_marker import TurnClaim, claim_turn, load_turn_pair
+from app.workflows._turn_marker import TurnClaim, claim_turn, load_previous_reply, load_turn_pair
 from app.workflows.consolidation import _async_consolidate
+from tests.memory_control import control_ok
 
 USER_ID = str(uuid.uuid4())
 SESSION_ID = str(uuid.uuid4())
@@ -48,16 +49,17 @@ def _llm_with_ops(*contents: str) -> FakeLlmClient:
     """``FakeLlmClient`` que devuelve un ADD semantic por cada ``content``."""
     ops = [{"op": "ADD", "layer": "semantic", "content": content} for content in contents]
     client = FakeLlmClient(models=frozenset({"agente"}))
-    client.queue_result(
-        CompletionResult(
-            text=json.dumps(ops),
-            finish_reason="stop",
-            prompt_tokens=10,
-            completion_tokens=20,
-            model_name="agente",
-            latency_ms=1.0,
+    for text in (json.dumps(ops), control_ok(json.dumps(ops))):
+        client.queue_result(
+            CompletionResult(
+                text=text,
+                finish_reason="stop",
+                prompt_tokens=10,
+                completion_tokens=20,
+                model_name="agente",
+                latency_ms=1.0,
+            )
         )
-    )
     return client
 
 
@@ -82,6 +84,7 @@ class TestTurnClaimUnit:
         claim_mock = AsyncMock(return_value=claim)
         with (
             patch("app.workflows.consolidation.load_turn_pair", AsyncMock(return_value=pair)),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch("app.workflows.consolidation.claim_turn", claim_mock),
             patch("app.workflows.consolidation.SemanticMemoryStore", return_value=semantic),
             patch("app.workflows.consolidation.ProceduralMemoryStore", return_value=AsyncMock()),
@@ -153,6 +156,7 @@ async def test_a_transient_failure_leaves_through_the_attempt_savepoint() -> Non
             "app.workflows.consolidation.load_turn_pair",
             AsyncMock(return_value=("dos datos", "anotados")),
         ),
+        patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
         patch("app.workflows.consolidation.claim_turn", AsyncMock(return_value=TurnClaim.CLAIMED)),
         patch("app.workflows.consolidation.SemanticMemoryStore", return_value=semantic),
         patch("app.workflows.consolidation.ProceduralMemoryStore", return_value=AsyncMock()),
@@ -327,6 +331,20 @@ class TestConsolidationIdempotencyIntegration:
         assert pair == ("vivo en Rosario", "anotado")
         assert foreign is None
         assert missing is None
+
+    async def test_load_previous_reply_enforces_owner_and_session(
+        self, db_session: AsyncSession
+    ) -> None:
+        user_id, session_id = await _seed_turn(db_session)
+        other_user, other_session = await _seed_turn(db_session)
+
+        async def previous(user: UUID, session: UUID, seq: int) -> str | None:
+            return await load_previous_reply(db_session, user_id=user, session_id=session, seq=seq)
+
+        assert await previous(user_id, session_id, 2) == "anotado"
+        assert await previous(other_user, session_id, 2) is None
+        assert await previous(user_id, other_session, 2) is None
+        assert await previous(user_id, session_id, 0) is None
 
     async def test_claim_turn_claims_once(self, db_session: AsyncSession) -> None:
         user_id, session_id = await _seed_turn(db_session)

@@ -21,8 +21,9 @@ Reglas no negociables (ADR-010 + critica adversarial M8):
    invalido / ops malformadas -> [] sin crashear el worker.
 6. Ningun dato de usuario a logs ni a la cola (regla #4): la task recibe solo
    identificadores (``user_id``, ``session_id``, ``turn_seq``) y lee el par de
-   turnos cifrados desde ``conversation_turns`` en el worker; al proveedor de IA
-   va solo lo que pide la llamada (reglas #4a y #4b). Solo se loguea el conteo
+   turnos cifrados, y la respuesta anterior de Ynara, desde ``conversation_turns`` en
+   el worker; al proveedor de IA va solo lo que pide la llamada (reglas #4a y #4b):
+   la extraccion y, si propone guardar algo, su control. Solo se loguea el conteo
    de ops aplicadas y errores tecnicos SIN contenido.
 7. Idempotencia sin tocar ``app/memory/`` ni el schema sagrado: cada intento es
    todo-o-nada (la marca del turno, las ops y su auditoria van en un SAVEPOINT) y,
@@ -83,7 +84,7 @@ from app.workflows._consolidation_helpers import (
     _retry_or_give_up,
 )
 from app.workflows._engine import record_usage_apart, worker_session
-from app.workflows._turn_marker import TurnClaim, claim_turn, load_turn_pair
+from app.workflows._turn_marker import TurnClaim, claim_turn, load_previous_reply, load_turn_pair
 from app.workflows._wipe_guard import was_wiped_after
 
 logger = logging.getLogger(__name__)
@@ -164,22 +165,30 @@ async def _consolidate_turn_in_db(
         )
         return 0
     user_msg, model_response = pair
+    # Un «dale» se entiende por lo que Ynara habia ofrecido justo antes.
+    previous_response = await load_previous_reply(
+        session, user_id=user_id, session_id=source_session_id, seq=turn_seq
+    )
     usage = UsageTally()
     mem_engine = AgentMemoryEngine(
         MeteredClient(llm_client, usage), model=MODEL_ALIAS_AGENT, reraise=_WORKER_CONTROL_ERRORS
     )
     # Una falla transitoria del LLM (LlmTransientError) o el soft limit salen de aca,
     # antes de tocar la DB.
-    extraction = await mem_engine.consolidate(
-        user_msg=user_msg,
-        model_response=model_response,
-        mode=mode,
-    )
-    # La extracción suma al uso del día del usuario (y a su tope), aunque después el
-    # turno resulte ya consolidado: la llamada se pagó igual.
-    await record_usage_apart(
-        session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC))
-    )
+    try:
+        extraction = await mem_engine.consolidate(
+            user_msg=user_msg,
+            model_response=model_response,
+            mode=mode,
+            previous_response=previous_response,
+        )
+    finally:
+        # Suma al uso del día del usuario (y a su tope) aunque después falle el control o el
+        # turno resulte ya consolidado: las llamadas que respondieron se pagaron igual. El
+        # reintento arranca con otro ``usage``, así que no se cuentan dos veces.
+        await record_usage_apart(
+            session, user_id=user_id, tally=usage, day=usage_day(datetime.now(UTC))
+        )
     async with session.begin_nested():
         if enqueued_at is not None and await was_wiped_after(
             session, user_id=user_id, since=enqueued_at

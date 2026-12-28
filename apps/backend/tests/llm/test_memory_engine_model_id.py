@@ -22,6 +22,7 @@ from app.llm.memory_engine import AgentMemoryEngine, MemoryOp, _audit_model_id, 
 from app.llm.schemas import CompletionResult
 from app.memory.audit import AuditStore, _is_valid_origin_model_id
 from app.models.audit import ORIGIN_MODEL_ID_MAX_LENGTH
+from tests.memory_control import control_ok
 
 _ALIAS = "agente"
 _PROVIDER_ID = "org/agent-model-2026-06"
@@ -58,6 +59,7 @@ def _result(text: str, model_name: str) -> CompletionResult:
 def _engine_answering(text: str, model_name: str) -> AgentMemoryEngine:
     client = FakeLlmClient(models=frozenset({_ALIAS}))
     client.queue_result(_result(text, model_name))
+    client.queue_result(_result(control_ok(text), model_name))
     return AgentMemoryEngine(llm_client=client, model=_ALIAS)
 
 
