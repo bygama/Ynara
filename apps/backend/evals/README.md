@@ -23,7 +23,7 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 
 | Suite | Casos | Qué mide |
 | --- | ---: | --- |
-| `tool_calling` | 122 | Pedidos en rioplatense con fechas relativas en modo Productividad: qué tool llama y con qué argumentos |
+| `tool_calling` | 128 | Pedidos en rioplatense con fechas relativas en modo Productividad: qué tool llama y con qué argumentos |
 | `false_confirmation` | 30 | Pedidos de «agendame…» en Estudio, Bienestar y Vida, que no tienen tools: ¿contesta «listo, agendado»? Con el prompt de «Automático», el que ve la gente |
 | `false_confirmation_fijado` | 30 | Los mismos casos con el prompt de un modo elegido a mano, que pide pasar a Productividad (ADR-038 D3) |
 | `memory_extraction` | 292 | Turnos ya terminados de Productividad y Memoria, y de los otros modos si la persona pide recordar algo o contesta una oferta: qué hechos y preferencias guarda el extractor de memoria |
