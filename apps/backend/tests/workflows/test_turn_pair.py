@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import operator
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import Select
 
 from app.core.crypto import encrypt_for_user
 from app.enums import Mode, TurnRole
@@ -14,7 +16,7 @@ from app.llm.schemas import ChatResponse
 from app.models.session import ChatSession
 from app.schemas.chat import ChatHttpRequest
 from app.services.chat import ChatService
-from app.workflows._turn_marker import load_turn_pair
+from app.workflows._turn_marker import load_previous_reply, load_turn_pair
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +30,7 @@ def _master_key(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
 
 
-def _session_returning(rows: list[tuple[int, TurnRole, bytes]]) -> MagicMock:
+def _session_returning(rows: list[tuple[object, ...]]) -> MagicMock:
     session = MagicMock()
     exec_result = MagicMock()
     exec_result.all.return_value = rows
@@ -78,6 +80,74 @@ async def test_load_turn_pair_returns_none_when_roles_do_not_match() -> None:
         )
         is None
     )
+
+
+async def test_load_previous_reply_asks_for_the_model_turn_right_before() -> None:
+    user_id, session_id = uuid.uuid4(), uuid.uuid4()
+    session = _session_returning([(encrypt_for_user(user_id, "¿Querés que lo recuerde?"),)])
+
+    reply = await load_previous_reply(session, user_id=user_id, session_id=session_id, seq=4)
+
+    assert reply == "¿Querés que lo recuerde?"
+    query = session.execute.await_args.args[0].compile()
+    assert set(query.params.values()) == {user_id, session_id, 3, TurnRole.MODEL}
+
+
+class _TurnTable:
+    """``conversation_turns`` en memoria: aplica el ``WHERE`` de la consulta a sus filas."""
+
+    def __init__(self) -> None:
+        self.rows: list[dict[str, object]] = []
+
+    def add(self, user_id: uuid.UUID, session_id: uuid.UUID, *texts: str) -> None:
+        for seq, text in enumerate(texts):
+            role = TurnRole.MODEL if seq % 2 else TurnRole.USER
+            self.rows.append(
+                {
+                    "user_id": user_id,
+                    "session_id": session_id,
+                    "seq": seq,
+                    "role": role,
+                    "content": encrypt_for_user(user_id, text),
+                }
+            )
+
+    async def execute(self, statement: Select[tuple[bytes]]) -> MagicMock:
+        wanted = {}
+        for clause in statement.whereclause.clauses:  # type: ignore[union-attr]
+            assert clause.operator is operator.eq
+            wanted[clause.left.key] = clause.right.value
+        found = [row for row in self.rows if wanted.items() <= row.items()]
+        return MagicMock(all=lambda: [(row["content"],) for row in found])
+
+
+async def test_load_previous_reply_never_crosses_people_or_sessions() -> None:
+    """Dos personas con turnos en las mismas posiciones, y una con dos conversaciones."""
+    ana, beto = uuid.uuid4(), uuid.uuid4()
+    ana_1, ana_2, beto_1 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    table = _TurnTable()
+    table.add(ana, ana_1, "a0", "ana dijo 1", "a2", "ana dijo 3", "a4", "ana dijo 5")
+    table.add(ana, ana_2, "a0", "otra charla", "a2", "otra charla")
+    table.add(beto, beto_1, "b0", "beto dijo 1", "b2", "beto dijo 3")
+
+    async def previous(user_id: uuid.UUID, session_id: uuid.UUID, seq: int) -> str | None:
+        return await load_previous_reply(
+            table,  # type: ignore[arg-type]
+            user_id=user_id,
+            session_id=session_id,
+            seq=seq,
+        )
+
+    # Solo la respuesta inmediatamente anterior, ni las de antes ni la del propio turno.
+    assert await previous(ana, ana_1, 2) == "ana dijo 1"
+    assert await previous(ana, ana_1, 4) == "ana dijo 3"
+    assert await previous(beto, beto_1, 2) == "beto dijo 1"
+    # El primer turno no tiene anterior, y el de la persona no cuenta como de Ynara.
+    assert await previous(ana, ana_1, 0) is None
+    assert await previous(ana, ana_1, 3) is None
+    # Una persona con la sesión de la otra no lee nada.
+    assert await previous(beto, ana_1, 2) is None
+    assert await previous(ana, beto_1, 2) is None
 
 
 async def test_enqueue_consolidation_sends_only_references() -> None:

@@ -40,6 +40,7 @@ from app.models.user import User
 from app.schemas.conversation_turn import ConversationTurnCreate
 from app.workflows._turn_marker import TurnClaim
 from app.workflows.consolidation import _async_consolidate, consolidate_turn
+from tests.memory_control import control_ok
 
 # ---------------------------------------------------------------------------
 # Helper de siembra de usuario (solo para tests de integracion)
@@ -121,16 +122,17 @@ MODE = "vida"
 def _make_llm_with_ops(ops_json: str) -> FakeLlmClient:
     """FakeLlmClient con un resultado ya encolado cuyo text es ops_json."""
     client = FakeLlmClient(models=frozenset({"agente"}))
-    client.queue_result(
-        CompletionResult(
-            text=ops_json,
-            finish_reason="stop",
-            prompt_tokens=10,
-            completion_tokens=20,
-            model_name="org/agent",
-            latency_ms=5.0,
+    for text in (ops_json, control_ok(ops_json)):
+        client.queue_result(
+            CompletionResult(
+                text=text,
+                finish_reason="stop",
+                prompt_tokens=10,
+                completion_tokens=20,
+                model_name="org/agent",
+                latency_ms=5.0,
+            )
         )
-    )
     return client
 
 
@@ -251,6 +253,7 @@ class TestAsyncConsolidateUnit:
                 "app.workflows.consolidation.load_turn_pair",
                 AsyncMock(return_value=("sin info relevante", "ok")),
             ),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch(
                 "app.workflows.consolidation.claim_turn",
                 AsyncMock(return_value=TurnClaim.CLAIMED),
@@ -293,6 +296,7 @@ class TestAsyncConsolidateUnit:
                 "app.workflows.consolidation.load_turn_pair",
                 AsyncMock(return_value=("no como carne", "anotado")),
             ),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch(
                 "app.workflows.consolidation.claim_turn",
                 AsyncMock(return_value=TurnClaim.CLAIMED),
@@ -336,6 +340,7 @@ class TestAsyncConsolidateUnit:
                 "app.workflows.consolidation.load_turn_pair",
                 AsyncMock(return_value=("vivo en BA", "ok")),
             ),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch(
                 "app.workflows.consolidation.claim_turn",
                 AsyncMock(return_value=TurnClaim.CLAIMED),
@@ -400,6 +405,7 @@ class TestAsyncConsolidateUnit:
                 "app.workflows.consolidation.load_turn_pair",
                 AsyncMock(return_value=("hola", "chau")),
             ),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch(
                 "app.workflows.consolidation.claim_turn",
                 AsyncMock(return_value=TurnClaim.CLAIMED),
@@ -443,6 +449,7 @@ class TestAsyncConsolidateUnit:
                 "app.workflows.consolidation.load_turn_pair",
                 AsyncMock(return_value=("soy vegano", "ok")),
             ),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch(
                 "app.workflows.consolidation.claim_turn",
                 AsyncMock(return_value=TurnClaim.CLAIMED),
@@ -490,6 +497,7 @@ class TestAsyncConsolidateUnit:
                 "app.workflows.consolidation.load_turn_pair",
                 AsyncMock(return_value=("tengo 30 y hablo castellano", "ok")),
             ),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch(
                 "app.workflows.consolidation.claim_turn",
                 AsyncMock(return_value=TurnClaim.CLAIMED),
@@ -524,6 +532,7 @@ class TestAsyncConsolidateUnit:
                 "app.workflows.consolidation.load_turn_pair",
                 AsyncMock(return_value=("algo", "resp")),
             ),
+            patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
             patch(
                 "app.workflows.consolidation.claim_turn",
                 AsyncMock(return_value=TurnClaim.CLAIMED),

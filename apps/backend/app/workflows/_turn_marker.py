@@ -35,7 +35,7 @@ from app.core.crypto import decrypt_for_user
 from app.enums import TurnRole
 from app.models.conversation_turn import ConversationTurn
 
-__all__ = ["TurnClaim", "claim_turn", "load_turn_pair"]
+__all__ = ["TurnClaim", "claim_turn", "load_previous_reply", "load_turn_pair"]
 
 
 class TurnClaim(enum.Enum):
@@ -127,3 +127,26 @@ async def load_turn_pair(
         decrypt_for_user(user_id, user_blob),
         decrypt_for_user(user_id, model_blob),
     )
+
+
+async def load_previous_reply(
+    session: AsyncSession, *, user_id: UUID, session_id: UUID, seq: int
+) -> str | None:
+    """Lee y descifra lo que Ynara dijo justo antes del turno del usuario ``seq``.
+
+    Es la respuesta del turno anterior (``seq - 1``, rol ``model``), con los mismos filtros
+    que ``load_turn_pair``. ``None`` si el turno abre la sesion o si esa fila no esta.
+    """
+    rows = (
+        await session.execute(
+            select(ConversationTurn.content).where(
+                ConversationTurn.user_id == user_id,
+                ConversationTurn.session_id == session_id,
+                ConversationTurn.seq == seq - 1,
+                ConversationTurn.role == TurnRole.MODEL,
+            )
+        )
+    ).all()
+    for (content,) in rows:
+        return decrypt_for_user(user_id, content)
+    return None

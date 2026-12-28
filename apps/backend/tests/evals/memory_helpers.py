@@ -18,6 +18,7 @@ from evals.suites.memory_extraction import (
     MemoryExtractionSuite,
     extract,
 )
+from tests.memory_control import control_ok
 
 SUITE = MemoryExtractionSuite()
 CASES = SUITE.load()
@@ -68,6 +69,7 @@ def make_case(**expect: Any) -> MemoryExtractionCase:
 async def verdict_for(case: MemoryExtractionCase, text: str, **kwargs: Any) -> Verdict:
     fake = FakeLlmClient(models=frozenset({MODEL_ALIAS_AGENT}))
     fake.queue_result(make_result(text, **kwargs))
+    fake.queue_result(make_result(control_ok(text)))
     return grade_record(SUITE, case, await extract(fake, case))
 
 

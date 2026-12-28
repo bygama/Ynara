@@ -43,6 +43,7 @@ from app.llm.memory_engine import (
     apply_ops,
 )
 from app.llm.schemas import CompletionResult
+from tests.memory_control import control_ok, control_verdicts
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -170,6 +171,7 @@ async def test_agent_engine_valid_json_add_semantic() -> None:
             _json_ops([{"op": "ADD", "layer": "semantic", "content": "El usuario es medico."}])
         )
     )
+    fake_llm.queue_result(_make_result(control_verdicts((False, False))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(
         user_msg="soy medico", model_response="interesante!", mode="vida"
@@ -197,6 +199,7 @@ async def test_agent_engine_consolidate_tolerates_think_block() -> None:
         [{"op": "ADD", "layer": "semantic", "content": "El usuario es medico."}]
     )
     fake_llm.queue_result(_make_result(raw))
+    fake_llm.queue_result(_make_result(control_verdicts((False, False))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(user_msg="soy medico", model_response="ok", mode="vida")
     ops = extraction.ops
@@ -233,6 +236,7 @@ async def test_agent_engine_valid_json_add_procedural() -> None:
             )
         )
     )
+    fake_llm.queue_result(_make_result(control_verdicts((False, False))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(
         user_msg="prefiero tono informal", model_response="dale!", mode="vida"
@@ -253,6 +257,7 @@ async def test_agent_engine_multiple_ops() -> None:
         {"op": "NOOP", "layer": "semantic"},
     ]
     fake_llm.queue_result(_make_result(_json_ops(raw_ops)))
+    fake_llm.queue_result(_make_result(control_ok(_json_ops(raw_ops))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(
         user_msg="vivo en Buenos Aires", model_response="genial", mode="vida"
@@ -294,6 +299,7 @@ async def test_agent_engine_update_procedural() -> None:
             )
         )
     )
+    fake_llm.queue_result(_make_result(control_verdicts((False, False))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(
         user_msg="ahora prefiero mexicano", model_response="anotado", mode="vida"
@@ -349,6 +355,7 @@ async def test_agent_engine_invalid_op_value_skipped() -> None:
         {"op": "ADD", "layer": "semantic", "content": "hecho valido"},
     ]
     fake_llm.queue_result(_make_result(_json_ops(raw_ops)))
+    fake_llm.queue_result(_make_result(control_ok(_json_ops(raw_ops))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(user_msg="x", model_response="y", mode="vida")
     ops = extraction.ops
@@ -364,6 +371,7 @@ async def test_agent_engine_invalid_layer_skipped() -> None:
         {"op": "ADD", "layer": "semantic", "content": "hecho valido"},
     ]
     fake_llm.queue_result(_make_result(_json_ops(raw_ops)))
+    fake_llm.queue_result(_make_result(control_ok(_json_ops(raw_ops))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(user_msg="x", model_response="y", mode="vida")
     ops = extraction.ops
@@ -381,6 +389,7 @@ async def test_agent_engine_non_string_op_or_layer_skipped() -> None:
         {"op": "ADD", "layer": "semantic", "content": "hecho valido"},
     ]
     fake_llm.queue_result(_make_result(_json_ops(raw_ops)))
+    fake_llm.queue_result(_make_result(control_ok(_json_ops(raw_ops))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(user_msg="x", model_response="y", mode="vida")
     assert [op.content for op in extraction.ops] == ["hecho valido"]
@@ -399,6 +408,7 @@ async def test_agent_engine_non_string_fields_count_as_missing() -> None:
         {"op": "DELETE", "layer": "semantic", "target_id": " "},
     ]
     fake_llm.queue_result(_make_result(_json_ops(raw_ops)))
+    fake_llm.queue_result(_make_result(control_ok(_json_ops(raw_ops))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(user_msg="x", model_response="y", mode="vida")
     ops = extraction.ops
@@ -417,6 +427,7 @@ async def test_agent_engine_blank_update_does_not_overwrite_a_fact() -> None:
     target_id = "00000000-0000-0000-0000-000000000001"
     raw_ops = [{"op": "UPDATE", "layer": "semantic", "target_id": target_id, "content": "   "}]
     fake_llm.queue_result(_make_result(_json_ops(raw_ops)))
+    fake_llm.queue_result(_make_result(control_ok(_json_ops(raw_ops))))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")
     extraction = await engine.consolidate(user_msg="x", model_response="y", mode="vida")
     assert [(op.target_id, op.content) for op in extraction.ops] == [(target_id, "")]
@@ -446,7 +457,7 @@ async def test_agent_engine_llm_failure_returns_empty() -> None:
 
 
 async def test_agent_engine_calls_llm_once() -> None:
-    """consolidate hace exactamente 1 llamada al LLM por turno."""
+    """Sin nada para guardar, consolidate hace una sola llamada al LLM."""
     fake_llm = FakeLlmClient(models=frozenset({"agente"}))
     fake_llm.queue_result(_make_result("[]"))
     engine = AgentMemoryEngine(llm_client=fake_llm, model="agente")

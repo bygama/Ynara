@@ -44,6 +44,7 @@ from app.llm.schemas import ChatMessage, CompletionResult
 from app.workflows import _consolidation_helpers, consolidation
 from app.workflows._turn_marker import TurnClaim
 from app.workflows.consolidation import consolidate_session, consolidate_turn
+from tests.memory_control import control_ok
 
 USER_ID = str(uuid4())
 SESSION_ID = str(uuid4())
@@ -144,6 +145,7 @@ def semantic_add() -> Iterator[AsyncMock]:
             "load_turn_pair",
             AsyncMock(return_value=(_SECRET, "anotado")),
         ),
+        patch.object(consolidation, "load_previous_reply", AsyncMock(return_value=None)),
         patch.object(consolidation, "claim_turn", AsyncMock(return_value=TurnClaim.CLAIMED)),
         patch.object(consolidation, "SemanticMemoryStore", return_value=semantic),
         patch.object(consolidation, "ProceduralMemoryStore", return_value=AsyncMock()),
@@ -184,14 +186,20 @@ def test_a_429_is_retried_and_the_memory_is_saved_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """429 en todo el primer intento: la task se reintenta y guarda el hecho UNA vez."""
-    scripted = provider(_rate_limited(), _rate_limited(), _rate_limited(), _completion(_OPS))
+    scripted = provider(
+        _rate_limited(),
+        _rate_limited(),
+        _rate_limited(),
+        _completion(_OPS),
+        _completion(control_ok(_OPS)),
+    )
 
     with caplog.at_level(logging.INFO):
         result = consolidate_turn.apply(kwargs=_TURN)
 
     assert result.state == "SUCCESS"
-    # Primer intento: los 3 requests del cliente, todos 429. Segundo intento: el que anda.
-    assert len(scripted.requests) == 4
+    # Primer intento: los 3 requests del cliente, todos 429. Segundo: la extraccion y su control.
+    assert len(scripted.requests) == 5
     semantic_add.assert_awaited_once()
     assert any("intento=1: LlmTransientError, se reintenta" in m for m in caplog.messages)
     assert any("applied=1" in m for m in caplog.messages)
@@ -221,7 +229,13 @@ def test_each_attempt_closes_its_http_client(
     semantic_add: AsyncMock, provider: Callable[..., _ScriptedProvider]
 ) -> None:
     """El intento que falla y el que anda cierran el cliente HTTP que armaron."""
-    scripted = provider(_rate_limited(), _rate_limited(), _rate_limited(), _completion(_OPS))
+    scripted = provider(
+        _rate_limited(),
+        _rate_limited(),
+        _rate_limited(),
+        _completion(_OPS),
+        _completion(control_ok(_OPS)),
+    )
 
     consolidate_turn.apply(kwargs=_TURN)
 
@@ -234,13 +248,68 @@ def test_a_degraded_response_is_retried(semantic_add: AsyncMock) -> None:
     fake = FakeLlmClient(models=frozenset({"agente"}))
     fake.queue_result(degraded_response(text="probá en un ratito", model_name="agente"))
     fake.queue_result(_result(_OPS))
+    fake.queue_result(_result(control_ok(_OPS)))
 
     with patch.object(consolidation, "_build_consolidation_llm", return_value=fake):
         result = consolidate_turn.apply(kwargs=_TURN)
 
     assert result.state == "SUCCESS"
-    assert len(fake.complete_calls) == 2
+    assert len(fake.complete_calls) == 3
     semantic_add.assert_awaited_once()
+
+
+def test_the_engine_gets_what_ynara_said_before(semantic_add: AsyncMock) -> None:
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result("[]"))
+    previous = AsyncMock(return_value="¿Querés que lo recuerde?")
+
+    with (
+        patch.object(consolidation, "_build_consolidation_llm", return_value=fake),
+        patch.object(consolidation, "load_previous_reply", previous),
+    ):
+        consolidate_turn.apply(kwargs=_TURN)
+
+    assert {k: str(v) for k, v in previous.await_args.kwargs.items()} == {
+        "user_id": _TURN["user_id"],
+        "session_id": _TURN["session_id"],
+        "seq": str(_TURN["turn_seq"]),
+    }
+    assert "¿Querés que lo recuerde?" in fake.complete_calls[0]["messages"][1].content
+    semantic_add.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        ["no es json"],
+        [_OPS, "no es json"],
+        [_OPS, RuntimeError(_SECRET)],
+        [RuntimeError(_SECRET)],
+        [_OPS, control_ok(_OPS)],
+    ],
+)
+def test_what_ynara_said_before_never_reaches_a_log(
+    semantic_add: AsyncMock, caplog: pytest.LogCaptureFixture, answers: list[str | Exception]
+) -> None:
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    for answer in answers:
+        if isinstance(answer, Exception):
+            fake.queue_error(answer)
+        else:
+            fake.queue_result(_result(answer))
+
+    with (
+        patch.object(consolidation, "_build_consolidation_llm", return_value=fake),
+        patch.object(consolidation, "load_previous_reply", AsyncMock(return_value=_SECRET)),
+        patch.object(consolidation, "record_usage_apart", AsyncMock()),
+        caplog.at_level(logging.DEBUG),
+    ):
+        consolidate_turn.apply(kwargs=_TURN)
+
+    assert len(fake.complete_calls) == len(answers)
+    assert _SECRET in fake.complete_calls[0]["messages"][1].content
+    assert caplog.messages
+    assert _SECRET not in caplog.text
 
 
 def test_an_attempt_past_the_soft_time_limit_is_retried(
@@ -269,6 +338,7 @@ def test_the_soft_limit_during_the_extraction_is_retried(
     fake = FakeLlmClient(models=frozenset({"agente"}))
     fake.queue_error(SoftTimeLimitExceeded())
     fake.queue_result(_result(_OPS))
+    fake.queue_result(_result(control_ok(_OPS)))
 
     with (
         patch.object(consolidation, "_build_consolidation_llm", return_value=fake),
@@ -277,10 +347,37 @@ def test_the_soft_limit_during_the_extraction_is_retried(
         result = consolidate_turn.apply(kwargs=_TURN)
 
     assert result.state == "SUCCESS"
-    assert len(fake.complete_calls) == 2
+    assert len(fake.complete_calls) == 3
     semantic_add.assert_awaited_once()
     assert any("intento=1: SoftTimeLimitExceeded, se reintenta" in m for m in caplog.messages)
     assert not any("extraccion descartada" in m for m in caplog.messages)
+
+
+def test_a_transient_failure_of_the_control_is_retried(
+    semantic_add: AsyncMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Si falla el control, el turno no se da por revisado: se reintenta entero."""
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(_OPS))
+    fake.queue_error(LlmRateLimitError("HTTP 429"))
+    fake.queue_result(_result(_OPS))
+    fake.queue_result(_result(control_ok(_OPS)))
+
+    with (
+        patch.object(consolidation, "_build_consolidation_llm", return_value=fake),
+        # Sin base no hay dónde sumar el uso: se mira qué se manda a sumar.
+        patch.object(consolidation, "record_usage_apart", AsyncMock()) as record,
+        caplog.at_level(logging.INFO),
+    ):
+        result = consolidate_turn.apply(kwargs=_TURN)
+
+    assert result.state == "SUCCESS"
+    assert len(fake.complete_calls) == 4
+    # La extracción del primer intento se pagó: suma una vez, y el segundo suma lo suyo.
+    tallies = [call.kwargs["tally"].by_model() for call in record.await_args_list]
+    assert [sum(used.calls for used in tally.values()) for tally in tallies] == [1, 2]
+    semantic_add.assert_awaited_once()
+    assert _SECRET not in caplog.text
 
 
 def test_the_soft_limit_during_an_op_is_retried(
@@ -291,7 +388,9 @@ def test_the_soft_limit_during_an_op_is_retried(
     semantic_add.side_effect = [SoftTimeLimitExceeded(), MagicMock(id=uuid4())]
     fake = FakeLlmClient(models=frozenset({"agente"}))
     fake.queue_result(_result(_OPS))
+    fake.queue_result(_result(control_ok(_OPS)))
     fake.queue_result(_result(_OPS))
+    fake.queue_result(_result(control_ok(_OPS)))
 
     with (
         patch.object(consolidation, "_build_consolidation_llm", return_value=fake),

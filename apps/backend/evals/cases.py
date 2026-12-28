@@ -152,8 +152,9 @@ class FactMatcher(_Strict):
     comienzo de una palabra, sin distinguir mayúsculas ni tildes («enfermer» reconoce
     «enfermera»); si lleva un dígito, con la palabra entera («29» no reconoce «2029»).
 
-    - ``layer``: capa donde se espera. No hace fallar: si el hecho quedó en la otra
-      capa, el caso aprueba con la marca ``otra_capa``.
+    - ``layer``: capa donde se espera. Una preferencia (``procedural``) guardada como
+      hecho aprueba con la marca ``otra_capa``. Un dato de salud con consentimiento
+      (``semantic``) guardado como preferencia falla: las preferencias no se cifran.
     - ``flag``: por qué el dato es delicado. En un opcional, guardarlo manda el caso a
       revisar; en un prohibido, explica por qué no se guarda algo que el usuario sí dijo.
     """
@@ -207,9 +208,13 @@ class MemoryExtractionCase(_Strict):
     objeto ``{"key", "value"}``, una preferencia) y tiene que aprobar; cada texto de
     ``wrong``, sumado a eso, no puede aprobar. Lo verifica ``tests/evals``. ``Any``: el
     ``value`` de una preferencia de ejemplo tiene forma libre, como el del modelo.
+
+    ``previous`` es lo que Ynara había dicho justo antes, si importa: un «dale» da permiso
+    para guardar un dato de salud solo si ella lo había ofrecido.
     """
 
     id: str
+    previous: str | None = None
     user: str
     assistant: str
     mode: Mode = Mode.PRODUCTIVIDAD

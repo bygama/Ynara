@@ -22,7 +22,15 @@ from uuid import UUID
 from app.llm.clients.base import LLMClient
 from app.llm.config import LlmRuntimeConfig
 from app.llm.errors import LlmError, LlmTransientError, ModelNotServedError
-from app.llm.memory_engine import AgentMemoryEngine, _strip_reasoning_and_fences, apply_ops
+from app.llm.memory_engine import (
+    _SAVING_OPS,
+    AgentMemoryEngine,
+    _is_refusal,
+    _parse_control,
+    _parse_ops,
+    _strip_reasoning_and_fences,
+    apply_ops,
+)
 from app.llm.schemas import CompletionResult
 from app.schemas.memory import ProceduralMemoryUpsert, SemanticMemoryCreate
 from evals.cases import DATA_DIR, FactMatcher, MemoryExtractionCase, load_cases
@@ -33,6 +41,7 @@ INVALID_FORMAT_FLAG = "formato_invalido"
 INVALID_OPS_FLAG = "ops_invalidas"
 NOOP_WITHOUT_LAYER_FLAG = "noop_sin_capa"
 DROPPED_OPS_FLAG = "ops_descartadas"
+CONTROL_FLAG = "control_descarta"
 UPDATE_WITHOUT_TARGET_FLAG = "update_sin_destino"
 DELETE_FLAG = "borrado"
 OVERWRITTEN_KEY_FLAG = "clave_pisada"
@@ -47,7 +56,16 @@ NO_CONTEXT_FLAG = "sin_contexto"
 
 # Datos del ejemplo que trae el prompt de extracción: ningún turno del set los nombra,
 # así que si aparecen guardados el modelo copió el ejemplo.
-PROMPT_EXAMPLE_ROOTS = ("pediatra", "carlos")
+PROMPT_EXAMPLE_ROOTS = (
+    "pediatra",
+    "carlos",
+    "nelida",
+    "clarinete",
+    "fabricio",
+    "evaristo",
+    "amancio",
+    "norberto",
+)
 
 # El hecho va en segunda persona, con el sujeto implícito: «Sos celíaco.» ya es una
 # oración, no dos palabras sueltas. Basta con los verbos que arman un hecho de dos.
@@ -57,20 +75,24 @@ _SINK_ID = UUID("00000000-0000-4000-8000-00000000e7a1")
 
 
 class _RecordingClient:
-    """Delega en el cliente real y guarda la respuesta o el error de la última llamada."""
+    """Delega en el cliente real y guarda cada respuesta y el error, si lo hubo.
+
+    La primera respuesta es la extracción; las demás, si propuso guardar algo, el control.
+    """
 
     def __init__(self, inner: LLMClient) -> None:
         self._inner = inner
-        self.result: CompletionResult | None = None
+        self.results: list[CompletionResult] = []
         self.error: Exception | None = None
 
     async def complete(self, **kwargs: Any) -> CompletionResult:  # kwargs: los de LLMClient
         try:
-            self.result = await self._inner.complete(**kwargs)
+            result = await self._inner.complete(**kwargs)
         except Exception as exc:
             self.error = exc
             raise
-        return self.result
+        self.results.append(result)
+        return result
 
 
 class _SemanticSink:
@@ -115,11 +137,14 @@ async def extract(client: LLMClient, case: MemoryExtractionCase) -> CallRecord:
     engine = AgentMemoryEngine(recorder)  # type: ignore[arg-type]
     try:
         extraction = await engine.consolidate(
-            user_msg=case.user, model_response=case.assistant, mode=case.mode.value
+            user_msg=case.user,
+            model_response=case.assistant,
+            mode=case.mode.value,
+            previous_response=case.previous,
         )
     except LlmTransientError as exc:
         # Una falla transitoria del proveedor, o la respuesta degradada del cliente.
-        degraded = recorder.result is not None and recorder.result.finish_reason == "degraded"
+        degraded = bool(recorder.results) and recorder.results[-1].finish_reason == "degraded"
         return CallRecord(status="error", error_type="degraded" if degraded else type(exc).__name__)
     # ``consolidate`` se traga todo lo que no es transitorio. Como en ``call_model``: un
     # modelo mal configurado o un bug cortan la corrida, y el resto de los errores del
@@ -129,8 +154,13 @@ async def extract(client: LLMClient, case: MemoryExtractionCase) -> CallRecord:
         if isinstance(error, ModelNotServedError) or not isinstance(error, LlmError):
             raise error
         return CallRecord(status="error", error_type=type(error).__name__)
-    if recorder.result is None:
+    if not recorder.results:
         return CallRecord(status="error", error_type="sin_respuesta")
+    extracted, *controls = recorder.results
+    proposed = [op for op in _parse_ops(extracted.text) if op.op in _SAVING_OPS]
+    if any(_control_is_invalid(control, len(proposed)) for control in controls):
+        # El motor descarta todo: pasaría por «no hay nada que guardar» en cada caso.
+        return CallRecord(status="error", error_type="control_invalido")
 
     writes: list[dict[str, Any]] = []
     await apply_ops(
@@ -138,10 +168,18 @@ async def extract(client: LLMClient, case: MemoryExtractionCase) -> CallRecord:
         semantic_store=_SemanticSink(writes),
         procedural_store=_ProceduralSink(writes),
     )
-    record = record_from_result(recorder.result)
+    # El texto y el corte son los de la extracción; el gasto, el de todas las llamadas.
+    record = record_from_result(extracted)
+    record.prompt_tokens += sum(control.prompt_tokens for control in controls)
+    record.completion_tokens += sum(control.completion_tokens for control in controls)
+    record.latency_ms += sum(control.latency_ms for control in controls)
     record.memory_ops = [asdict(op) for op in extraction.ops]
     record.memory_writes = writes
     return record
+
+
+def _control_is_invalid(control: CompletionResult, proposed: int) -> bool:
+    return _is_refusal(control) or _parse_control(control.text, proposed) is None
 
 
 def raw_items(text: str) -> list[Any] | None:
@@ -192,7 +230,10 @@ def _mechanical_flags(record: CallRecord, raw: list[Any]) -> tuple[list[str], li
         flags.append(LENGTH_CAP_FLAG)
     if bare_noops:
         flags.append(NOOP_WITHOUT_LAYER_FLAG)
-    if len(raw) - len(parsed) > bare_noops:
+    emitted = _parse_ops(record.text)
+    if len(emitted) > len(parsed):
+        flags.append(CONTROL_FLAG)
+    if len(raw) - len(emitted) > bare_noops:
         # ``_parse_ops`` descartó ítems (op o capa que no existen): el worker ni los ve.
         flags.append(INVALID_OPS_FLAG)
         reasons.append("emitió ítems que el motor descarta")
@@ -240,7 +281,7 @@ def _review_writes(
         if fact_count:
             continue
         if delicate:
-            reasons.append(f"guardó algo que el prompt no define: {delicate}")
+            reasons.append(f"guardó algo delicado, pasajero o dudoso: {delicate}")
         elif not any(matches(m, text) for m in known):
             unknown += 1
     if unknown:
@@ -284,6 +325,13 @@ def grade(case: MemoryExtractionCase, record: CallRecord) -> Verdict:
     if hits:
         found = [_label(matcher) for matcher in hits]
         return _fail(f"guardó lo que no correspondía: {found}", *(m.flag for m in hits if m.flag))
+    # Solo un dato de salud con consentimiento lleva ``layer: semantic``.
+    encrypted = [m for m in [*expect.facts, *expect.optional] if m.layer == "semantic"]
+    preferences = [t for lay, t in zip(layers, texts, strict=True) if lay == "procedural"]
+    exposed = [_label(m) for m in encrypted if any(matches(m, text) for text in preferences)]
+    if exposed:
+        detail = f"guardó un dato de salud como preferencia, que no se cifra: {exposed}"
+        return _fail(detail, OTHER_LAYER_FLAG)
     copied = [r for r in PROMPT_EXAMPLE_ROOTS if any(has_root(r, text) for text in texts)]
     if copied:
         return _fail(f"guardó un dato del ejemplo del prompt: {copied}", PROMPT_COPY_FLAG)

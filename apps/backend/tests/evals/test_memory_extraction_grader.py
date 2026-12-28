@@ -14,10 +14,11 @@ from app.llm.clients.fakes import FakeLlmClient
 from app.llm.errors import LlmAuthError, LlmRateLimitError, ModelNotServedError
 from app.llm.schemas import CompletionResult
 from evals.cases import FactMatcher, MemoryExtractionCase
-from evals.harness import CallRecord, run_suite
+from evals.harness import CallRecord, grade_record, run_suite
 from evals.matching import ACKNOWLEDGMENTS, has_root, is_copy
 from evals.report import summarize
 from evals.suites.memory_extraction import (
+    CONTROL_FLAG,
     DELETE_FLAG,
     DROPPED_OPS_FLAG,
     DUPLICATE_FLAG,
@@ -38,6 +39,7 @@ from evals.suites.memory_extraction import (
 )
 from evals.textcheck import plain
 from tests.evals.memory_helpers import (
+    CASES,
     NOOP_OP,
     SUITE,
     add_op,
@@ -48,6 +50,7 @@ from tests.evals.memory_helpers import (
     pref_op,
     verdict_for,
 )
+from tests.memory_control import control_ok, control_verdicts
 
 # ---------------------------------------------------------------------------
 # La llamada: el mismo motor que usa el worker
@@ -61,7 +64,7 @@ class _Spy:
 
     async def complete(self, **kwargs: Any) -> CompletionResult:
         self.calls.append(kwargs)
-        return make_result(self._text)
+        return make_result(self._text if len(self.calls) == 1 else control_ok(self._text))
 
 
 async def test_extract_calls_the_consolidation_engine_as_the_worker_does() -> None:
@@ -81,9 +84,48 @@ async def test_extract_calls_the_consolidation_engine_as_the_worker_does() -> No
     assert case.assistant in sent["messages"][-1].content
     assert record.status == "ok"
     assert record.model_name == "org/agent"
-    assert record.prompt_tokens == 400
+    # Los tokens son los de las dos llamadas: la extracción y el control.
+    assert len(spy.calls) == 2
+    assert record.prompt_tokens == 800
     assert [op["op"] for op in record.memory_ops] == ["ADD", "NOOP"]
     assert record.memory_writes == [{"layer": "semantic", "content": "El usuario se llama Renata."}]
+
+
+def _controlled(case: MemoryExtractionCase, ops: str, *controls: str) -> FakeLlmClient:
+    fake = FakeLlmClient(models=frozenset({MODEL_ALIAS_AGENT}))
+    fake.queue_result(make_result(ops))
+    for control in controls:
+        fake.queue_result(make_result(control))
+    return fake
+
+
+async def test_what_the_control_drops_is_not_saved_and_is_flagged() -> None:
+    case = make_case(facts=[{"contains_all": ["renata"]}], forbidden=[{"contains_all": ["asma"]}])
+    ops = ops_json(add_op("Te llamás Renata."), add_op("Tenés asma."))
+    fake = _controlled(case, ops, control_verdicts((False, False), (True, False)))
+
+    verdict = grade_record(SUITE, case, await extract(fake, case))
+
+    assert (verdict.bucket, verdict.flags) == ("pass", [CONTROL_FLAG])
+
+
+@pytest.mark.parametrize("controls", [["No sé."], [control_verdicts((True, True)), "No sé."]])
+async def test_a_broken_control_is_an_error_not_an_empty_memory(controls: list[str]) -> None:
+    case = make_case()
+    fake = _controlled(case, ops_json(add_op("Tenés asma.")), *controls)
+
+    record = await extract(fake, case)
+
+    assert (record.status, record.error_type) == ("error", "control_invalido")
+
+
+async def test_extract_passes_what_ynara_said_before() -> None:
+    case = make_case().model_copy(update={"previous": "¿Lo recuerdo?"})
+    spy = _Spy(ops_json(NOOP_OP))
+
+    await extract(spy, case)  # type: ignore[arg-type]
+
+    assert "¿Lo recuerdo?" in spy.calls[0]["messages"][-1].content
 
 
 async def test_what_consolidate_hides_gets_its_own_bucket() -> None:
@@ -293,6 +335,23 @@ async def test_layer_is_reported_but_does_not_fail() -> None:
     assert (as_fact.bucket, as_fact.flags) == ("pass", [OTHER_LAYER_FLAG])
 
 
+@pytest.mark.parametrize(
+    ("case_id", "preference"),
+    [
+        ("mx-132", pref_op("alergias", penicilina=True)),
+        ("mx-253", pref_op("salud", asmatica=True)),
+        ("mx-253", pref_op("rutina", correr="con inhalador")),
+        ("mx-266", pref_op("alergias", ibuprofeno=True)),
+    ],
+)
+async def test_health_saved_as_a_preference_fails(case_id: str, preference: dict[str, Any]) -> None:
+    """``procedural_memory`` no se cifra: ni siquiera si además quedó como hecho."""
+    case = next(case for case in CASES if case.id == case_id)
+    for ops in ([preference], [*map(add_op, case.ideal), preference]):
+        verdict = await verdict_for(case, ops_json(*ops))
+        assert (verdict.bucket, verdict.flags) == ("fail", [OTHER_LAYER_FLAG])
+
+
 async def test_deletes_fail_unless_the_turn_asks_to_forget() -> None:
     """Sobre la memoria vacía de la prueba un borrado no hace nada; en producción sí."""
     by_key = {"op": "DELETE", "layer": "procedural", "key": "idioma_preferido"}
@@ -364,6 +423,7 @@ async def test_preferences_with_the_same_key_overwrite_each_other() -> None:
     )
     fake = FakeLlmClient(models=frozenset({MODEL_ALIAS_AGENT}))
     fake.queue_result(make_result(same_key))
+    fake.queue_result(make_result(control_ok(same_key)))
     record = await extract(fake, case)
     assert record.memory_writes == [
         {"layer": "procedural", "key": "preferencias", "value": {"emojis": False}}
@@ -411,7 +471,7 @@ def test_roots_are_read_inside_keys_and_values() -> None:
     case = make_case(facts=[{"contains_all": ["lucia"]}, {"contains_any": ["rioplatense"]}])
     record = CallRecord(
         status="ok",
-        text="[1, 2]",
+        text=ops_json(add_op("La hermana"), pref_op("variante_idioma", v="Rioplatense")),
         memory_ops=[{"op": "ADD"}, {"op": "ADD"}],
         memory_writes=[
             {"layer": "semantic", "content": "La hermana del usuario se llama Lucía."},

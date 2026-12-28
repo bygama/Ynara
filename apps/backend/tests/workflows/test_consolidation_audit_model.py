@@ -31,6 +31,7 @@ from app.memory.audit import AuditStore
 from app.workflows import _consolidation_helpers, consolidation
 from app.workflows._turn_marker import TurnClaim
 from app.workflows.consolidation import consolidate_session, consolidate_turn
+from tests.memory_control import control_ok
 
 USER_ID = str(uuid4())
 SESSION_ID = str(uuid4())
@@ -103,6 +104,7 @@ def audit() -> Iterator[MagicMock]:
             "load_turn_pair",
             AsyncMock(return_value=("vivo en Salta", "anotado")),
         ),
+        patch.object(consolidation, "load_previous_reply", AsyncMock(return_value=None)),
         patch.object(consolidation, "claim_turn", AsyncMock(return_value=TurnClaim.CLAIMED)),
         patch.object(consolidation, "SemanticMemoryStore", return_value=semantic),
         patch.object(consolidation, "ProceduralMemoryStore", return_value=AsyncMock()),
@@ -151,7 +153,7 @@ def test_the_turn_audits_the_model_that_answered(
     reported: str | None,
     expected: str,
 ) -> None:
-    provider(_completion(_OPS, reported))
+    provider(_completion(_OPS, reported), _completion(control_ok(_OPS), reported))
 
     result = consolidate_turn.apply(kwargs=_TURN)
 

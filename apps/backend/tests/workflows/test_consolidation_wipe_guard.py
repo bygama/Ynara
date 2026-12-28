@@ -119,6 +119,7 @@ async def test_consolidate_turn_aborts_before_apply_when_wiped_during_extraction
             "app.workflows.consolidation.load_turn_pair",
             AsyncMock(return_value=("me gusta el mate amargo", "anotado")),
         ),
+        patch("app.workflows.consolidation.load_previous_reply", AsyncMock(return_value=None)),
         patch("app.workflows.consolidation.apply_ops", AsyncMock(return_value=1)) as mock_apply,
     ):
         applied = await _consolidate_turn_in_db(
