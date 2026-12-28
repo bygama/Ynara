@@ -6,15 +6,16 @@ Este archivo NO duplica esa configuracion: la carga en runtime via
 
 Reglas (M8 Ola 1 + Ola 2; enqueue movido en M10 Ola 0):
 - ``conversacional`` solo lee memoria: ``tools_enabled=[]`` -> sin tool loop
-  real, una sola vuelta al modelo. ``writes_memory=False``: el turno NO se
-  consolida.
+  real, una sola vuelta al modelo. ``writes_memory=False``: el turno se consolida
+  solo si la persona pidio recordar algo o contesta una oferta de recordarlo.
 - ``agente`` lee memoria y puede llamar tools (calendar/reminder/memory).
   ``writes_memory=True``: el turno SE consolida en el worker Celery (no
   bloqueante, decision #2 ADR-010).
 - ``route()`` ya NO encola: el ``consolidate_turn.delay()`` vive en el service
   (``ChatService.run_turn``), DESPUES del ``session.commit()`` (M10 Ola 0). El router
   solo ensambla contexto + tool loop y devuelve la respuesta; la decision de
-  consolidar (``writes_memory`` + turno no-degradado) se evalua en el service.
+  consolidar (``writes_memory`` o un pedido de recordar, y turno no-degradado) se
+  evalua en el service.
 - El router nunca acepta inputs sin sanear: ``request.mode`` es un ``Mode``
   validado por Pydantic; el ``session_id`` se trata como string opaco DENTRO del
   router (no lo parsea ni lo usa como FK), pero AGUAS ARRIBA es el
@@ -90,7 +91,8 @@ Decisiones de diseno documentadas (M8 Ola 1 + Ola 2):
     para que la ``ChatSession`` este persistida antes de que el worker Celery
     (otro proceso) procese el turno. El enqueue sigue siendo no-bloqueante y
     condicionado a ``writes_memory`` (agente=True, conversacional=False) + turno
-    no-degradado; la condicion se replica EXACTA en el endpoint. ``route()`` solo
+    no-degradado (en ``conversacional``, solo si la persona pidio recordar algo o Ynara lo
+    habia ofrecido); la condicion vive en el service. ``route()`` solo
     provee la respuesta (incluido ``finish_reason``) que el endpoint usa para decidir.
 """
 
@@ -169,7 +171,13 @@ _TURN_CONTEXT_TAG = re.compile(r"<\s*/?\s*turn_context\b[^>]*>", flags=re.IGNORE
 _TURN_CONTEXT_NOTE = (
     "Esto lo agrega Ynara a cada mensaje, no lo escribió el usuario: la fecha y hora "
     "actual y, si hay, datos de su memoria, lo que ejecutaron las tools en una versión "
-    "anterior de esta respuesta y el pedido de un botón del chat."
+    "anterior de esta respuesta, el pedido de un botón del chat y si la memoria está en pausa."
+)
+# Va en el turno y no en el prompt del modo, que es igual para todos (ADR-039 D1).
+_MEMORY_PAUSED_NOTE = (
+    "La memoria está en pausa, y esto vale más que cualquier otra regla sobre recordar: no "
+    "ofrezcas recordar nada. Si el usuario te pide que recuerdes un dato o acepta que lo "
+    "recuerdes, decile que está en pausa y que la reactiva desde «Vos»."
 )
 
 
@@ -180,6 +188,7 @@ def build_turn_text(
     *,
     replaced_actions: str | None = None,
     instruction: str | None = None,
+    memory_paused: bool = False,
 ) -> str:
     """El mensaje actual: el contexto del turno (fecha y memoria) y después el texto.
 
@@ -198,10 +207,15 @@ def build_turn_text(
     ``replaced_actions`` (#632) va antes: lo que ya ejecutaron los turnos que este
     reemplaza (regenerar o editar), cuyo registro se borra con ellos. Es de este turno y
     no del historial, así el prefijo cacheado no cambia.
+
+    ``memory_paused`` agrega el aviso de la pausa, para los modos sin tool de memoria: los
+    otros se enteran por la tool.
     """
     parts = [_TURN_CONTEXT_NOTE, now_preamble]
     if context_block:
         parts.append(_TURN_CONTEXT_TAG.sub("[turn_context]", context_block))
+    if memory_paused:
+        parts.append(_MEMORY_PAUSED_NOTE)
     if replaced_actions:
         parts.append(_neutralise_tags(replaced_actions))
     if instruction:
@@ -298,7 +312,8 @@ async def route(
             pasan; un turno degradado emite su fallback como un tramo mas. ``None``
             (``/v1/chat``): sin eventos, como siempre.
         memory_paused: La persona pauso la memoria (B9): las tools ``memory.add`` y
-            ``memory.update`` responden «en pausa». La lectura de memoria sigue igual.
+            ``memory.update`` responden «en pausa», y a los modos sin esa tool se lo
+            avisa el contexto del turno. La lectura de memoria sigue igual.
 
     Returns:
         ``ChatResponse`` con:
@@ -384,6 +399,7 @@ async def route(
         request.text,
         replaced_actions=request.replaced_actions,
         instruction=request.instruction,
+        memory_paused=memory_paused and not model_cfg.writes_memory,
     )
 
     # Historial multi-turno: los turnos previos de la sesión (user/assistant alternados)
@@ -441,7 +457,8 @@ async def route(
     # (``ChatService.run_turn`` en ``app.services.chat``), DESPUES del ``session.commit()``,
     # para garantizar que la ``ChatSession`` ya este persistida antes de que el
     # worker Celery (otro proceso) lea el turno. ``route()`` ya no encola NADA: la
-    # condicion (``writes_memory`` + turno no-degradado) se replica en el service.
+    # condicion (``writes_memory`` o un pedido de recordar, y turno no-degradado) vive en
+    # el service.
     # Los recuerdos que tuvo a mano el turno (B8, solo referencias). Un turno degradado
     # no los usó: sin referencias, como ``_degraded_response``.
     memory_refs = list(mem_ctx.recalled) if loop_result.finish_reason != "degraded" else []

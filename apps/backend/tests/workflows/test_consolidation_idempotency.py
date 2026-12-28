@@ -42,7 +42,7 @@ from tests.memory_control import control_ok
 
 USER_ID = str(uuid.uuid4())
 SESSION_ID = str(uuid.uuid4())
-MODE = "vida"
+MODE = "productividad"
 
 
 def _llm_with_ops(*contents: str) -> FakeLlmClient:
@@ -342,6 +342,9 @@ class TestConsolidationIdempotencyIntegration:
             return await load_previous_reply(db_session, user_id=user, session_id=session, seq=seq)
 
         assert await previous(user_id, session_id, 2) == "anotado"
+        # Editar o repetir un mensaje borra los turnos que reemplaza y deja un hueco.
+        assert await previous(user_id, session_id, 4) == "anotado"
+        assert await previous(user_id, session_id, 1) is None  # lo anterior es del usuario
         assert await previous(other_user, session_id, 2) is None
         assert await previous(user_id, other_session, 2) is None
         assert await previous(user_id, session_id, 0) is None

@@ -10,6 +10,25 @@ Aceptado — **enmendado por [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.m
 >   sigue siendo la entrada para responder el turno. Va por el mismo cliente
 >   que el chat: no hay HTTP nuevo fuera de `clients/providers/`.
 
+**Enmienda a D3, aprobada el 2026-12-28:** recordar un dato desde Estudio, Vida y Bienestar
+
+> - El alias `conversacional` sigue sin escribir memoria y sin tools. Lo que cambia es que
+>   algunos turnos de sus modos también pasan por la consolidación, que corre en el worker
+>   con el alias `agente`.
+> - Un turno se encola solo si la persona pide recordar algo («acordate que soy celíaca») o
+>   si contesta un mensaje en el que Ynara ofreció recordarlo. Es un filtro por texto, para
+>   no pagar una extracción por turno: si hay permiso para guardar lo decide el control de
+>   [ADR-010](./ADR-010-memory-architecture-v2.md) (enmienda a D4).
+> - No se encola un turno degradado, rechazado por el proveedor, de crisis o con la memoria
+>   en pausa.
+> - En Vida y Estudio, si la persona cuenta un dato que dura y cambia la ayuda (una alergia,
+>   una discapacidad, una dieta), Ynara ofrece recordarlo una vez, después de responder. No lo
+>   ofrece si le pidieron agendar algo ni si la respuesta manda a consultar por un riesgo.
+>   Bienestar no ofrece: solo guarda si la persona lo pide.
+> - En estos modos se guarda solo lo que la persona pidió o aceptó recordar, sea o no un
+>   dato de salud. Lo demás que diga en ese mensaje no se guarda: en Productividad y
+>   Memoria sí, salvo la salud.
+
 ## Fecha
 
 2026-11-16

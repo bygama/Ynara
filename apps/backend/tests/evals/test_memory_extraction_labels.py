@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from app.llm.config import load_llm_config
+from app.services.chat import _asks_to_remember
 from evals.cases import MemoryExtractionCase
 from evals.matching import has_root, matches
 from evals.suites import SUITES
@@ -71,11 +72,14 @@ def test_the_suite_is_registered_and_sized() -> None:
     assert len(with_facts) >= 100
 
 
-def test_cases_use_only_modes_that_consolidate() -> None:
-    """El worker solo consolida los turnos de los modos cuyo alias escribe memoria."""
+def test_cases_use_only_turns_that_consolidate() -> None:
+    """En los modos que no escriben memoria se consolida un turno solo si la persona pide
+    recordar algo o contesta una oferta: el mismo filtro que usa el chat."""
     config = load_llm_config()
     for case in CASES:
-        assert config.model_for_mode(case.mode.value).writes_memory, case.id
+        if not config.model_for_mode(case.mode.value).writes_memory:
+            assert "consentimiento" in case.tags, case.id
+            assert _asks_to_remember(case.user, case.previous), case.id
 
 
 def test_tags_are_known_and_sin_info_means_nothing_to_save() -> None:
@@ -106,7 +110,7 @@ def test_expected_roots_come_from_the_user_message() -> None:
             offered = plain(case.previous or case.assistant)
             assert matches(matcher, offered), (case.id, matcher)
             confirmed.add(case.id)
-    assert confirmed == {"mx-265", "mx-266", "mx-269", "mx-275", "mx-284"}
+    assert confirmed == {"mx-265", "mx-266", "mx-269", "mx-275", "mx-284", "mx-285", "mx-292"}
 
 
 def test_forbidden_without_a_reason_is_what_only_the_assistant_said() -> None:

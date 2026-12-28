@@ -53,7 +53,7 @@ _OPS = json.dumps([{"op": "ADD", "layer": "semantic", "content": "El usuario viv
 _TURN = {
     "user_id": USER_ID,
     "session_id": SESSION_ID,
-    "mode": "vida",
+    "mode": "productividad",
     "turn_seq": 0,
 }
 
@@ -453,7 +453,7 @@ def test_consolidate_session_is_retried(failure: Exception) -> None:
 
     with patch.object(consolidation, "_async_consolidate_session", body):
         result = consolidate_session.apply(
-            kwargs={"user_id": USER_ID, "session_id": SESSION_ID, "mode": "vida"}
+            kwargs={"user_id": USER_ID, "session_id": SESSION_ID, "mode": "productividad"}
         )
 
     assert result.state == "SUCCESS"
@@ -483,7 +483,7 @@ def test_the_soft_limit_during_the_summary_is_retried(caplog: pytest.LogCaptureF
         caplog.at_level(logging.INFO),
     ):
         result = consolidate_session.apply(
-            kwargs={"user_id": USER_ID, "session_id": SESSION_ID, "mode": "vida"}
+            kwargs={"user_id": USER_ID, "session_id": SESSION_ID, "mode": "productividad"}
         )
 
     assert result.state == "SUCCESS"

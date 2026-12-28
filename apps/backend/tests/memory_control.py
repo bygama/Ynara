@@ -18,6 +18,6 @@ def control_verdicts(*verdicts: tuple[bool, bool]) -> str:
 
 
 def control_ok(ops_text: str) -> str:
-    """El control no ve datos de salud en lo que propone la extracción ``ops_text``."""
+    """El control deja pasar todo lo que propone la extracción ``ops_text``, en cualquier modo."""
     proposed = [op for op in _parse_ops(ops_text) if op.op in _SAVING_OPS]
-    return control_verdicts(*[(False, False)] * len(proposed))
+    return control_verdicts(*[(False, True)] * len(proposed))

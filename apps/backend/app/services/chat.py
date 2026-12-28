@@ -40,7 +40,7 @@ calls que el modelo emita ESCRIBEN dentro de ``route()`` sobre ESTA misma sesió
 ``session.commit()`` de abajo las persiste atómicas con el turno (un solo commit). Por
 eso ``run_turn`` ya NO encola ``agent_turn_pass`` (seguir haciéndolo dispararía al
 agente DOS veces por turno; ver ADR-022). La consolidación de MEMORIA sí sigue async
-(``_enqueue_consolidation``, gateada por ``writes_memory``): no cambia.
+(``_enqueue_consolidation``, gateada por ``writes_memory`` o por un pedido de recordar).
 
 SAVEPOINT en turnos degradados (fix de la consecuencia negativa de ADR-022): ``route()``
 degrada el turno ante un ``LlmError`` (``finish_reason='degraded'``), pero una tool pudo
@@ -57,7 +57,9 @@ iteración posterior"), eliminando el desajuste DB-tiene-evento / turnos-vacíos
 from __future__ import annotations
 
 import logging
+import re
 import time
+import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -77,6 +79,7 @@ from app.llm.clients.reranker import Reranker
 from app.llm.config import load_llm_config
 from app.llm.context import history_window_start
 from app.llm.crisis import CRISIS_RESPONSE, detect_crisis, is_crisis_reply
+from app.llm.memory_engine import memory_offer
 from app.llm.mode_classifier import ModeChoice, classify_mode
 from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
@@ -274,6 +277,33 @@ _PERSIST_MAX_ATTEMPTS = 3
 # rechazó (ADR-031 D7). En los dos, lo que ve el usuario no es una respuesta del modelo.
 _NO_CONSOLIDATION_REASONS = frozenset({"degraded", "content_filter"})
 
+# La persona pide recordar algo («acordate», «guardalo», «anotá que soy…»). Es solo un filtro
+# para no pagar una extracción por turno: si hay permiso para guardar lo decide el control
+# (``memory_engine``). Por eso es amplio: si sobra, cuesta una llamada; si falta, se pierde.
+# No entran «¿te acordás?» (pregunta) ni «recordame» (un aviso, que es agenda).
+_MEMORY_REQUEST_RE = re.compile(
+    r"""
+    \b(?:
+        acord(?:ate|arte)|acu[eé]rdate|acuerdes|recuerdes|sepas
+        |(?:guard|anot|memoriz)(?:[aá](?:me|te)?(?:l[oa]s?)?|es|ar(?:me|te)?l[oa]s?|ar\ que)
+        |record(?:[aá]|al[oa]s?|arl[oa]s?|ar\ que)
+        |(?<!me\ )(?<!te\ )recuerda(?:l[oa]s?|\ que)|gu[aá]rda(?:l[oa]s?|tel[oa]s?)
+        |registr[aá](?:l[oa]s?|\ que)
+        |(?:no|nunca|ni)\ (?:te\ )?(?:l[oa]s?\ )?(?:vayas\ a\ )?olvid(?:[eé]s|ar(?:te)?(?:l[oa]s?)?)
+        |(?:no|nunca)\ se\ te\ (?:vaya\ a\ )?olvid(?:e|ar)
+        |t[eé]n(?:[eé]|[eé]?l[oa]s?|erl[oa]s?|gas)?\ (?:\w+\ )?(?:en\ cuenta|presente)
+        |tom[aá]\ nota|tu\ memoria
+    )\b
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def _asks_to_remember(text: str, previous_reply: str | None) -> bool:
+    """``True`` si ``text`` pide recordar algo o contesta una oferta de Ynara de recordarlo."""
+    text = unicodedata.normalize("NFC", text)
+    return bool(_MEMORY_REQUEST_RE.search(text)) or memory_offer(previous_reply) is not None
+
 
 class ChatService:
     """Ejecuta el turno de chat de UN usuario sobre una ``ChatSession`` resuelta.
@@ -465,6 +495,10 @@ class ChatService:
             drop=body.drop_last_turns,
             stopped=body.text if body.replace_stopped else None,
         )
+        # Antes de traer el de otra sesión: el worker busca la oferta solo en esta.
+        previous_reply = (
+            history[-1].content if history and history[-1].role == "assistant" else None
+        )
         if not history and carry_from is not None:
             history = await self._carried_history(carry_from, mode=body.mode)
 
@@ -560,7 +594,13 @@ class ChatService:
         # y se commitearon atómicas con el turno arriba. Seguir encolando la pasada async
         # dispararía al agente DOS veces por turno. La consolidación de memoria SÍ sigue async.
         if not memory_paused:
-            await self._enqueue_consolidation(chat_session, body=body, resp=resp, turn_seq=turn_seq)
+            await self._enqueue_consolidation(
+                chat_session,
+                body=body,
+                resp=resp,
+                turn_seq=turn_seq,
+                previous_reply=previous_reply,
+            )
 
         # Traza del turno (ids y números, regla #4a): una línea de log, ya commiteado.
         log_turn_trace(
@@ -874,17 +914,21 @@ class ChatService:
         body: ChatHttpRequest,
         resp: ChatResponse,
         turn_seq: int | None,
+        previous_reply: str | None = None,
     ) -> None:
         """Encola ``consolidate_turn`` DESPUÉS del commit (M10 Ola 0), best-effort.
 
-        MISMA condición que tenía ``route()`` (no se re-litiga): encolar SOLO si el modelo
-        del modo escribe memoria (``writes_memory``: agente=True, conversacional=False)
-        y el turno NO degradó. ``finish_reason 'degraded'`` lo produce el fallback de
-        ``route()`` (error LLM) o un ``CompletionResult`` degradado (cadena principal →
-        respaldo agotada); en ambos casos NO consolidamos. Tampoco un turno que el
-        proveedor rechazó (``'content_filter'``, ADR-031 D7): el texto que se muestra es
-        el acuse o el fallback, no una respuesta del modelo. Un turno con
-        ``'max_iterations'`` NO es degradado y SÍ consolida.
+        Encola si el modelo del modo escribe memoria (``writes_memory``: agente=True,
+        conversacional=False) y el turno NO degradó. En un modo que no escribe, solo si la
+        persona pide recordar algo o ``previous_reply`` (lo que Ynara dijo justo antes)
+        ofrecía recordarlo (``_asks_to_remember``), y nunca si la respuesta atiende una
+        crisis: el modelo del chat sigue sin escribir, escribe el worker.
+
+        ``finish_reason 'degraded'`` lo produce el fallback de ``route()`` (error LLM) o un
+        ``CompletionResult`` degradado (cadena principal → respaldo agotada); en ambos casos
+        NO consolidamos. Tampoco un turno que el proveedor rechazó (``'content_filter'``,
+        ADR-031 D7): el texto que se muestra es el acuse o el fallback, no una respuesta del
+        modelo. Un turno con ``'max_iterations'`` NO es degradado y SÍ consolida.
 
         Fail-open (doctrina del stack): ``.delay()`` publica al broker Redis de forma
         SÍNCRONA; si Redis está caído tira ``OperationalError`` / ``ConnectionError`` /
@@ -899,7 +943,11 @@ class ChatService:
         una re-entrega del mensaje no duplique memoria.
         """
         writes_memory = load_llm_config().model_for_mode(body.mode.value).writes_memory
-        if not writes_memory or resp.finish_reason in _NO_CONSOLIDATION_REASONS:
+        if resp.finish_reason in _NO_CONSOLIDATION_REASONS:
+            return
+        if not writes_memory and (
+            not _asks_to_remember(body.text, previous_reply) or is_crisis_reply(resp.text)
+        ):
             return
         if turn_seq is None:
             logger.warning(

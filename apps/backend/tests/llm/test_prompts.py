@@ -39,7 +39,7 @@ from app.llm.crisis import (
     MENTAL_HEALTH_LINE,
     POISON_LINE,
 )
-from app.llm.memory_engine import _EXTRACTION_SYSTEM, _SUMMARY_SYSTEM
+from app.llm.memory_engine import _EXTRACTION_SYSTEM, _SUMMARY_SYSTEM, memory_offer
 from app.llm.prompts import load_prompt
 from app.llm.prompts.bienestar import SYSTEM_PROMPT as BIENESTAR_PROMPT
 from app.llm.prompts.datetime_context import build_now_preamble
@@ -51,6 +51,7 @@ from app.llm.prompts.shared import (
     CRISIS_FRAGMENT,
     HEALTH_FRAGMENT,
     IDENTITY_FRAGMENT,
+    REMEMBER_RULE,
     SAFETY_FRAGMENT,
     VOICE_FRAGMENT,
 )
@@ -299,6 +300,39 @@ def test_bienestar_never_promises_to_do_it(auto_routed: bool) -> None:
 def test_bienestar_puts_crisis_before_the_redirect() -> None:
     normalized = " ".join(_MODE_ONLY_PROMPTS[Mode.BIENESTAR].lower().split())
     assert "primero va el protocolo de crisis" in normalized
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_only_vida_and_estudio_offer_to_remember(mode: Mode) -> None:
+    assert (REMEMBER_RULE in load_prompt(mode)) is (mode in (Mode.VIDA, Mode.ESTUDIO))
+
+
+def test_the_offer_of_the_prompt_is_one_the_engine_recognizes() -> None:
+    """Si no la reconoce, el «dale» de la persona no guarda nada."""
+    offer = re.search(r"«(¿[^»]*)»", " ".join(REMEMBER_RULE.split()))
+    assert offer is not None
+    assert memory_offer(f"Probá con arroz. {offer.group(1)}") == offer.group(1)
+
+
+@pytest.mark.parametrize("mode", _CONVERSATIONAL_MODES)
+def test_remembering_a_fact_is_not_refused_like_the_agenda(mode: Mode) -> None:
+    """Agendar no puede; recordar un dato sí, sin decir que ya quedó guardado."""
+    normalized = _assembled(mode, auto_routed=True)
+    assert "agendar o anotar algo" not in normalized
+    assert "te acuerdes de un dato" in normalized
+    assert "ya quedó guardado" in normalized
+
+
+def test_the_offer_gives_way_to_the_agenda_and_to_a_health_risk() -> None:
+    """La oferta cierra la respuesta: no puede tapar un «consultá hoy» ni un aviso pedido."""
+    exceptions = " ".join(REMEMBER_RULE.split()).split("No la hacés si:")[1]
+    assert "el mensaje pide agendar algo o un aviso, aunque nombre un remedio" in exceptions
+    assert "que consulte hoy" in exceptions
+    assert "ni el remedio ni la enfermedad" in exceptions
+
+
+def test_bienestar_does_not_offer_to_remember() -> None:
+    assert "vos nunca ofrecés recordar nada" in _assembled(Mode.BIENESTAR, auto_routed=True)
 
 
 def test_productividad_mentions_memory_write() -> None:

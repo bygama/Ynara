@@ -79,8 +79,8 @@ que no encaja en otro modo.
 de…?») o pedidos de ver, corregir u olvidar lo que Ynara guardó.
 
 Si te paso el modo anterior y el mensaje es una continuación corta o ambigua («¿y \
-eso?», «dale», «¿por qué?»), respondé el modo anterior. Cambiá solo si el mensaje pide \
-claramente otra cosa."""
+eso?», «dale», «sí, acordate», «¿por qué?»), respondé el modo anterior. Cambiá solo si \
+el mensaje pide claramente otra cosa."""
 
 _VALID_IDS = {mode.value: mode for mode in Mode}
 

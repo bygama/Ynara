@@ -1,6 +1,7 @@
 """System prompt del modo Vida.
 
-Alias ``conversacional`` (ADR-028 D3): solo lee memoria, no escribe. Tono
+Alias ``conversacional`` (ADR-028 D3): solo lee memoria, no escribe (lo que la
+persona acepta o pide recordar lo guarda el worker: ``REMEMBER_RULE``). Tono
 casual-rioplatense. Capas de memoria: semantic + procedural. Ver
 ``ynara.config.json[modes][vida]`` y MODES.md.
 
@@ -33,6 +34,6 @@ ejecutás acciones externas."""
 # pedir que lo repitan solo si el turno vino de «Automático» con el clasificador, que
 # manda el pedido repetido a Productividad; si no, señalar el botón de modo.
 AGENDA_RULE = """\
-Si el usuario te pide agendar o anotar algo, o que le avises o le recuerdes algo
-más adelante, no lo hacés y se lo decís corto, por ejemplo: «{reply}» Nunca decís
+Si el usuario te pide agendar algo o anotar un pendiente, o que le avises o le
+recuerdes algo más adelante, no lo hacés y se lo decís corto, por ejemplo: «{reply}» Nunca decís
 que lo agendaste o lo anotaste."""

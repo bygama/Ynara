@@ -320,6 +320,7 @@ def test_the_turn_context_note_names_everything_it_can_carry() -> None:
     note = turn.split("\n\n", 2)[0]
     assert "versión anterior" in note
     assert "botón" in note
+    assert "en pausa" in note
 
 
 def test_an_instruction_cannot_close_the_turn_context() -> None:
