@@ -371,6 +371,15 @@ def test_productividad_guards_edits_and_deletes() -> None:
     assert "solo si la tool devolvió éxito" in PRODUCTIVIDAD_PROMPT
 
 
+def test_productividad_moves_the_reminder_that_already_exists() -> None:
+    # «Pasame el recordatorio de la basura a las 22» creaba otro y el viejo seguía sonando
+    # (#670): con «el» es uno que ya tiene; si no está en la lista, lo crea y lo cuenta.
+    normalized = " ".join(PRODUCTIVIDAD_PROMPT.split())
+    assert "es cambiarle la hora a ese, no crear otro" in normalized
+    assert '"Un recordatorio", "otro" o "recordame…" sí es crear' in normalized
+    assert "no está en la lista, crealo con lo que te dijo y contáselo" in normalized
+
+
 def test_productividad_keeps_its_working_out_of_the_reply() -> None:
     # Sin razonar, el modelo escribía la cuenta de la fecha y el valor por defecto antes
     # de la tool («No dijo hora, así que va a las 09:00.»), y el chat lo mostraba (#665).
