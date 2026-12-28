@@ -185,6 +185,26 @@ async def test_old_days_are_purged_and_hidden_from_the_tool(db_session: AsyncSes
     assert len(await store.list_all(past_occurrences=False)) == 1
 
 
+async def test_pending_ones_come_first_for_the_tool(db_session: AsyncSession) -> None:
+    # La tool corta la lista: por fecha sola, los que ya sonaron taparían lo que viene (#670).
+    store = await _store(db_session)
+    for text, days, status in (
+        ("Viejo", -3, ReminderStatus.SENT),
+        ("Ayer", -1, ReminderStatus.SENT),
+        ("Pasado", 2, ReminderStatus.PENDING),
+        ("Mañana", 1, ReminderStatus.PENDING),
+    ):
+        row = await store.add_reminder(ReminderCreate(text=text, remind_at=_NINE + days * _DAY))
+        await store.update_reminder(_id(row), {"status": status})
+
+    assert [r["text"] for r in await store.list_all(limit=3, past_occurrences=False)] == [
+        "Mañana",
+        "Pasado",
+        "Ayer",
+    ]
+    assert [r["text"] for r in await store.list_all(limit=2)] == ["Viejo", "Ayer"]
+
+
 async def test_deleting_the_series_deletes_its_days(db_session: AsyncSession) -> None:
     store = await _store(db_session)
     series_id = _id(await _series(store))

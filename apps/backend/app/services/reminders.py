@@ -16,7 +16,8 @@ Operaciones:
 - ``list_window(from_dt, to_dt, *, limit)``: recordatorios en ``[from_dt, to_dt)`` por
   ``remind_at`` ASC — para el tool ``reminder.list`` (cap ``AGENT_LIST_RESULT_LIMIT``).
 - ``list_all(*, limit, offset)``: todos los del user por ``remind_at`` ASC (desempate por
-  ``id``, para paginar sin saltear ni repetir) — para el GET
+  ``id``, para paginar sin saltear ni repetir) — para el GET y, con los pendientes primero
+  (``past_occurrences=False``), para ``reminder.list``
   (sin ``limit``, todos de una: el export completo de la cuenta).
 - ``update_reminder(id, updates)`` / ``delete_reminder(id)``: edición/borrado por id con
   aislamiento (``None``/``False`` si ajeno/inexistente → 404 sin oráculo). Deshacer un
@@ -38,7 +39,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import case, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.recurrence import local_wall, next_occurrence
@@ -311,17 +312,21 @@ class ReminderStore:
         misma hora salen siempre en el mismo orden y el ``offset`` no saltea ni repite.
         ``limit`` ``None`` trae todo en una sola query (lo usa el export completo de la
         cuenta). El GET y la tool pasan siempre su ``limit``/``offset``. Con
-        ``past_occurrences=False`` (la tool) no vienen los días ya pasados de una serie: son
-        lo primero de la lista y taparían lo que viene.
+        ``past_occurrences=False`` (la tool) no vienen los días ya pasados de una serie, y van
+        primero los pendientes y después el resto, del más nuevo al más viejo: por
+        fecha sola, los viejos llenarían el ``limit`` y taparían lo que viene.
         """
-        stmt = (
-            select(Reminder)
-            .where(Reminder.user_id == self._user_id)
-            .order_by(Reminder.remind_at.asc(), Reminder.id.asc())
-        )
-        if not past_occurrences:
-            stmt = stmt.where(
-                or_(Reminder.series_id.is_(None), Reminder.status == ReminderStatus.PENDING)
+        stmt = select(Reminder).where(Reminder.user_id == self._user_id)
+        if past_occurrences:
+            stmt = stmt.order_by(Reminder.remind_at.asc(), Reminder.id.asc())
+        else:
+            pending = Reminder.status == ReminderStatus.PENDING
+            stmt = stmt.where(or_(Reminder.series_id.is_(None), pending)).order_by(
+                Reminder.status != ReminderStatus.PENDING,
+                # Solo ordena los pendientes: en el resto vale NULL y decide la línea de abajo.
+                case((pending, Reminder.remind_at)).asc(),
+                Reminder.remind_at.desc(),
+                Reminder.id.asc(),
             )
         if limit is not None:
             stmt = stmt.limit(limit)
