@@ -111,7 +111,7 @@ describe("accountExportErrorMessage", () => {
   });
 
   it("cualquier otro error da el mensaje genérico", () => {
-    const generic = "No se pudieron descargar tus datos. Intentá de nuevo.";
+    const generic = "No pude descargar tus datos. Fijate si tenés conexión y probá de nuevo.";
     expect(accountExportErrorMessage(new ApiError(500, null))).toBe(generic);
     expect(accountExportErrorMessage(new Error("red"))).toBe(generic);
   });

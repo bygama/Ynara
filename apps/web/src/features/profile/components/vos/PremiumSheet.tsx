@@ -2,8 +2,10 @@
 
 import { type BillingMe, useCheckout } from "@ynara/core/features/billing";
 import { CheckoutInSchema } from "@ynara/shared-schemas";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/kit/Button";
 import { DragSheet } from "@/components/kit/DragSheet";
+import { focusFirstError, Input } from "@/components/kit/Field";
 import { openCheckout } from "@/features/billing/checkout";
 import {
   BILLING_OFF_TEXT,
@@ -13,6 +15,7 @@ import {
   minutesText,
   premiumChatText,
 } from "@/features/billing/copy";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { PremiumName } from "./parts";
 
 type Props = {
@@ -30,8 +33,9 @@ type Props = {
  * Con el cobro apagado no hay botón: dice que todavía no se puede pagar.
  */
 export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
-  const id = useId();
-  const formId = `${id}-f`;
+  const formId = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const reduced = useReducedMotion();
   const checkout = useCheckout();
   const [email, setEmail] = useState(accountEmail ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +71,7 @@ export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
     const parsed = CheckoutInSchema.safeParse(value ? { payer_email: value } : {});
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Revisá el mail.");
+      focusFirstError(form.current, { reduced });
       return;
     }
     setError(null);
@@ -90,14 +95,15 @@ export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
       title="Premium"
       footer={
         me.billing_enabled ? (
-          <button
+          <Button
             type="submit"
             form={formId}
-            className="y-btn y-btn-primary"
-            aria-disabled={pending || undefined}
+            variant="primary"
+            state={pending ? "loading" : "idle"}
+            loadingText="Abriendo Mercado Pago…"
           >
-            {pending ? "Abriendo Mercado Pago…" : "Ir a Mercado Pago"}
-          </button>
+            Ir a Mercado Pago
+          </Button>
         ) : undefined
       }
     >
@@ -109,11 +115,11 @@ export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
         </p>
       </div>
       {me.billing_enabled ? (
-        <form id={formId} className="y-field" onSubmit={submit} noValidate>
-          <label htmlFor={`${id}-m`}>Mail de Mercado Pago</label>
-          <input
-            id={`${id}-m`}
-            className="y-input"
+        <form ref={form} id={formId} onSubmit={submit} noValidate>
+          <Input
+            label="Mail de Mercado Pago"
+            hint="Tiene que ser el de la cuenta de Mercado Pago con la que vas a pagar."
+            error={error}
             type="email"
             inputMode="email"
             autoComplete="email"
@@ -122,21 +128,11 @@ export function PremiumSheet({ open, onClose, me, accountEmail }: Props) {
             // Vacío, se usa el de la cuenta: se ve cuál.
             placeholder={accountEmail}
             maxLength={254}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${id}-h ${id}-e` : `${id}-h`}
             onChange={(event) => {
               setEmail(event.target.value);
               setError(null);
             }}
           />
-          <p id={`${id}-h`} className="y-note">
-            Tiene que ser el de la cuenta de Mercado Pago con la que vas a pagar.
-          </p>
-          {error ? (
-            <p id={`${id}-e`} className="y-field-error" role="alert">
-              {error}
-            </p>
-          ) : null}
         </form>
       ) : (
         <p>{BILLING_OFF_TEXT}</p>

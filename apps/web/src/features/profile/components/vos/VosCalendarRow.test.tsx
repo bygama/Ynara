@@ -110,6 +110,20 @@ describe("VosCalendarRow", () => {
     expect(screen.queryByRole("button", { name: "Actualizar" })).not.toBeInTheDocument();
   });
 
+  it("antes de conectar dice qué leo y que el cartel de Google es normal", async () => {
+    get.mockResolvedValue(NOT_CONNECTED);
+    renderRow();
+    expect(await screen.findByText(/No escribo nada en Google/)).toBeInTheDocument();
+    expect(screen.getByText(/no está verificada, elegí seguir/)).toBeInTheDocument();
+  });
+
+  it("conectado, ese aviso ya no está", async () => {
+    get.mockResolvedValue(CONNECTED);
+    renderRow();
+    await screen.findByRole("button", { name: "Desconectar" });
+    expect(screen.queryByText(/no está verificada/)).toBeNull();
+  });
+
   it("desconectar pide confirmación y recién ahí llama al backend", async () => {
     get.mockResolvedValue(CONNECTED);
     del.mockResolvedValue(undefined);
@@ -117,7 +131,7 @@ describe("VosCalendarRow", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Desconectar" }));
     expect(del).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     const confirm = Array.from(dialog.querySelectorAll("button")).find(
       (b) => b.textContent === "Desconectar",
     );

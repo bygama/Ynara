@@ -1,6 +1,6 @@
 "use client";
 
-import type { PreferencesPatch, UserPreferences } from "@ynara/shared-schemas";
+import type { NotifyLeadMinutes, PreferencesPatch, UserPreferences } from "@ynara/shared-schemas";
 import { useState } from "react";
 import { useToast } from "@/components/kit/ToastStack";
 import { useUpdatePreferences } from "./api";
@@ -14,6 +14,10 @@ export type AccountPrefs = {
   notify_reminders: boolean;
   notify_events: boolean;
   notify_daily: boolean;
+  /** Cuántos minutos antes avisa de un evento. */
+  notify_events_lead_min: NotifyLeadMinutes;
+  /** A qué hora llega el resumen de la mañana, `HH:MM`. */
+  notify_daily_time: string;
 };
 
 /** Lo que vale para una cuenta que nunca tocó estos ajustes. */
@@ -27,6 +31,8 @@ export const ACCOUNT_PREF_DEFAULTS: AccountPrefs = {
   notify_reminders: true,
   notify_events: true,
   notify_daily: true,
+  notify_events_lead_min: 10,
+  notify_daily_time: "08:30",
 };
 
 export const VOICE_SPEED_MIN = 0.8;
@@ -46,7 +52,7 @@ const SAVE_ERROR = "No pude guardarlo en tu cuenta. Probá de nuevo.";
  * rechaza, vuelve atrás y avisa.
  *
  *  - `value`: manos libres, leer respuestas, velocidad de la voz, pausa de la
- *    memoria y los avisos por tipo, con lo elegido acá encima de lo que trajo `me`.
+ *    memoria y los avisos (cuáles, con cuánta anticipación y a qué hora), con lo elegido acá encima de lo que trajo `me`.
  *  - `set`: cambia uno de esos.
  *  - `save`: manda un parche de los que además tienen store local (tema, letra,
  *    contraste, movimiento). Si falla, `revert` deshace el cambio local, pero solo
@@ -59,21 +65,20 @@ export function useAccountPreferences(server: UserPreferences | undefined) {
   // Lo elegido acá que el servidor todavía no confirmó.
   const [pending, setPending] = useState<Partial<AccountPrefs>>({});
 
+  const read = <K extends keyof AccountPrefs>(key: K): AccountPrefs[K] =>
+    pending[key] ??
+    (server?.[key] as AccountPrefs[K] | null | undefined) ??
+    ACCOUNT_PREF_DEFAULTS[key];
   const value: AccountPrefs = {
-    hands_free: pending.hands_free ?? server?.hands_free ?? ACCOUNT_PREF_DEFAULTS.hands_free,
-    speak_replies:
-      pending.speak_replies ?? server?.speak_replies ?? ACCOUNT_PREF_DEFAULTS.speak_replies,
-    voice_speed: pending.voice_speed ?? server?.voice_speed ?? ACCOUNT_PREF_DEFAULTS.voice_speed,
-    memory_paused:
-      pending.memory_paused ?? server?.memory_paused ?? ACCOUNT_PREF_DEFAULTS.memory_paused,
-    notify_reminders:
-      pending.notify_reminders ??
-      server?.notify_reminders ??
-      ACCOUNT_PREF_DEFAULTS.notify_reminders,
-    notify_events:
-      pending.notify_events ?? server?.notify_events ?? ACCOUNT_PREF_DEFAULTS.notify_events,
-    notify_daily:
-      pending.notify_daily ?? server?.notify_daily ?? ACCOUNT_PREF_DEFAULTS.notify_daily,
+    hands_free: read("hands_free"),
+    speak_replies: read("speak_replies"),
+    voice_speed: read("voice_speed"),
+    memory_paused: read("memory_paused"),
+    notify_reminders: read("notify_reminders"),
+    notify_events: read("notify_events"),
+    notify_daily: read("notify_daily"),
+    notify_events_lead_min: read("notify_events_lead_min"),
+    notify_daily_time: read("notify_daily_time"),
   };
 
   /** Saca `key` de lo pendiente solo si sigue siendo `sent` (otro cambio pudo pisarlo). */

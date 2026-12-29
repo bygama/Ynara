@@ -58,7 +58,7 @@
   .y-vos-set .y-row-title {
     white-space: normal;
   }
-  .y-vos-set > :last-child:not(.y-row-main) {
+  .y-vos-set > :not(.y-row-main) {
     flex: none;
   }
   /* Filas con el control debajo (la retención, el nombre). */
@@ -98,8 +98,6 @@
     border: 0;
   }
   .y-vos-fieldset:disabled,
-  .y-vos-set .y-switch:disabled,
-  .y-vos-set .y-switch[aria-disabled="true"],
   .y-vos-range:disabled {
     opacity: 0.5;
   }
@@ -107,9 +105,46 @@
   .y-vos-test {
     justify-self: start;
   }
-  .y-vos-retry {
+
+  /* Un mail largo baja de renglón antes que empujar la fila. */
+  .y-vos-mail {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  /* El desplegable va debajo de la bajada, angosto y con la opción más larga entera. */
+  .y-vos-select {
     justify-self: start;
-    margin-top: var(--s2);
+    width: 13em;
+    max-width: 100%;
+    margin-top: var(--s1);
+  }
+  /* Los ajustes plegados siguen en la misma lista: sin sangría, con los filetes de las
+     filas de arriba. */
+  .y-vos-more > .y-more-body {
+    padding: 0;
+  }
+  .y-vos-more > .y-more-body > :last-child {
+    border-bottom: 0;
+  }
+
+  /* Los formularios y las salidas de las hojas de la cuenta (contraseña, borrados). */
+  .y-vos-form {
+    display: grid;
+    gap: var(--s4);
+  }
+  .y-vos-acts {
+    display: flex;
+    flex-direction: row-reverse;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+  /* Cuánto se va a borrar. */
+  .y-vos-count {
+    display: grid;
+    gap: var(--s1);
+    padding: var(--s3);
+    border-radius: var(--r);
+    background: var(--soft);
   }
 
   /* Google Calendar (ADR-041): los botones van debajo del texto, juntos. */
@@ -130,51 +165,13 @@
     margin-inline-start: 10px;
   }
   .y-vos-usage {
-    --plan: var(--m-productividad);
+    --meter: var(--m-productividad);
     gap: var(--s3);
     padding-block: var(--s3);
   }
   .y-vos-usage[data-plan="premium"] {
-    --plan: var(--m-bienestar);
+    --meter: var(--m-bienestar);
   }
-  .y-vos-meter {
-    display: grid;
-    gap: var(--s1);
-  }
-  .y-vos-meter-head {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    column-gap: var(--s3);
-  }
-  /* El filete marca hasta dónde llega el tope (sube en alto contraste). */
-  .y-vos-meter-bar {
-    height: 6px;
-    overflow: hidden;
-    border-radius: var(--r-pill);
-    background: var(--soft);
-    box-shadow: inset 0 0 0 1px var(--rule-strong);
-  }
-  .y-vos-meter-bar > span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--plan);
-  }
-  .y-vos-meter-notice {
-    font-size: var(--fs-small);
-    color: var(--ink);
-  }
-  /* Con los colores del sistema, los fondos se pierden: la barra usa los suyos. */
-  @media (forced-colors: active) {
-    .y-vos-meter-bar {
-      border: 1px solid CanvasText;
-    }
-    .y-vos-meter-bar > span {
-      background: Highlight;
-    }
-  }
-
   /* Gratuito y Premium lado a lado, en el paywall. */
   .y-vos-compare {
     width: 100%;
