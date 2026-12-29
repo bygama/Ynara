@@ -48,6 +48,14 @@ export function ConfirmModal({
         event.preventDefault();
         onClose();
       }}
+      onClose={(event) => {
+        // El navegador puede cerrarlo sin un `cancel` que se pueda frenar, igual que a
+        // `DragSheet`: se avisa y se vuelve a mostrar, y el padre decide.
+        const dialog = event.currentTarget;
+        if (event.target !== dialog || !open || dialog.open) return;
+        onClose();
+        dialog.showModal();
+      }}
     >
       {rendered ? (
         <div ref={panelRef} className="y-sheet-in" inert={leaving}>
