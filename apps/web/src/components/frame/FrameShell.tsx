@@ -15,6 +15,7 @@ import {
 import { Banner } from "@/components/kit/Banner";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { ToastProvider } from "@/components/kit/ToastStack";
+import { Tooltip } from "@/components/kit/Tooltip";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { useIsApple } from "@/components/sidebar/useSidebarShortcuts";
 import { YnaraMark } from "@/components/ui/YnaraMark";
@@ -371,16 +372,17 @@ export function FrameShell({ children }: { children: ReactNode }) {
                 <svg className="y-notch-bite" viewBox="-34 -56 70 112" aria-hidden="true">
                   <path d={BITE} />
                 </svg>
-                <button
-                  ref={notchBtnRef}
-                  type="button"
-                  className="y-notch-btn"
-                  aria-label="Hablar con Ynara"
-                  title="Hablar con Ynara"
-                  onClick={(event) => openVoice(event.currentTarget)}
-                >
-                  <YnaraDiamond size={40} />
-                </button>
+                <Tooltip text="Hablar con Ynara">
+                  <button
+                    ref={notchBtnRef}
+                    type="button"
+                    className="y-notch-btn"
+                    aria-label="Hablar con Ynara"
+                    onClick={(event) => openVoice(event.currentTarget)}
+                  >
+                    <YnaraDiamond size={40} />
+                  </button>
+                </Tooltip>
               </div>
 
               {/* ── Columna derecha (≥ 1320 px) ── */}
@@ -417,7 +419,6 @@ export function FrameShell({ children }: { children: ReactNode }) {
                   type="button"
                   className="y-ask"
                   aria-label="Hablar con Ynara"
-                  title="Hablar con Ynara"
                   onClick={(event) => openVoice(event.currentTarget)}
                 >
                   <YnaraDiamond size={38} />

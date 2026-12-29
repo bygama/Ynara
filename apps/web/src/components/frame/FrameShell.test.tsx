@@ -156,6 +156,13 @@ describe("FrameShell — modo", () => {
     expect(send("Explicame las derivadas")).toBe("estudio");
   });
 
+  it("la muesca dice qué hace con la ayuda del kit, no con `title`", async () => {
+    const { container } = renderShell();
+    expect(container.querySelector(":is(.y-notch-btn, .y-ask)[title]")).toBeNull();
+    fireEvent.pointerOver(container.querySelector(".y-notch-btn") as Element);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Hablar con Ynara");
+  });
+
   it("el campo global es una zona de la página, con nombre", () => {
     renderShell();
     const zone = screen.getByRole("form", { name: "Pedirle algo a Ynara" });
