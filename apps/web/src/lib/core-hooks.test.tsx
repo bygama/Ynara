@@ -17,7 +17,7 @@ import {
   usePatchMemory,
 } from "@ynara/core/features/memory";
 import { useUpdatePreferences } from "@ynara/core/features/profile";
-import { useReminders } from "@ynara/core/features/reminders";
+import { useCreateReminder, useReminders } from "@ynara/core/features/reminders";
 import {
   useCreateTask,
   usePatchTask,
@@ -309,6 +309,29 @@ describe("useReminders", () => {
     await waitFor(() => expect(result.current.data).toEqual([reminder]));
     expect(get).toHaveBeenCalledWith("/v1/reminders?limit=200&offset=0");
     expect(client.getQueryData(qk.reminders.all())).toEqual([reminder]);
+  });
+});
+
+describe("useCreateReminder", () => {
+  it("al asentarse, salga bien o mal, refresca la lista", async () => {
+    const { client, wrapper } = wrap();
+    const body = { text: "Llamar a Sofi", remind_at: "2026-12-14T10:00:00-03:00" };
+    const created = { ...body, id: "0193c001-0000-4000-8000-0000000000b1", status: "pending" };
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useCreateReminder(), { wrapper });
+
+    post.mockResolvedValueOnce(created);
+    await act(async () => {
+      expect(await result.current.mutateAsync(body)).toEqual(created);
+    });
+    post.mockRejectedValueOnce(new ApiError(429, "demasiados intentos"));
+    await act(async () => {
+      await expect(result.current.mutateAsync(body)).rejects.toThrow();
+    });
+    expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toEqual([
+      qk.reminders.all(),
+      qk.reminders.all(),
+    ]);
   });
 });
 

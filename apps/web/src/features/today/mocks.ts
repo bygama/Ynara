@@ -2,6 +2,7 @@ import { withOrder } from "@ynara/core/features/today";
 import {
   type ApiErrorBody,
   type Recap,
+  ReminderCreateSchema,
   type ReminderOut,
   ReminderPatchSchema,
   ReminderPostponeSchema,
@@ -303,6 +304,23 @@ export const todayHandlers = [
     }
     const all = [...getReminders()].sort((a, b) => a.remind_at.localeCompare(b.remind_at));
     return HttpResponse.json({ items: all.slice(offset, offset + limit), total: all.length });
+  }),
+
+  // POST /v1/reminders — alta a mano. No corre `remind_at` a la próxima fecha de la regla.
+  http.post(apiUrl("/v1/reminders"), async ({ request }) => {
+    const parsed = ReminderCreateSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return validation(parsed.error.issues);
+    const { text, remind_at, recurrence } = parsed.data;
+    const reminder: ReminderOut = {
+      id: crypto.randomUUID(),
+      text,
+      remind_at,
+      status: "pending",
+      recurrence: recurrence ?? null,
+      series_id: null,
+    };
+    getReminders().push(reminder);
+    return HttpResponse.json(reminder, { status: 201 });
   }),
 
   // PATCH /v1/reminders/:id — cerrarlo (`done`) o deshacer (`pending`). `sent` es
