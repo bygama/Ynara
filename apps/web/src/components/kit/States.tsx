@@ -120,13 +120,15 @@ export type MeterProps = {
   max: number;
   /** Cómo se lee el valor: «12 de 30 mensajes». */
   valueText: string;
+  /** Lo que se dibuja en lugar de `valueText` (un `AnimatedNumber`); se sigue leyendo aquel. */
+  valueNode?: ReactNode;
   /** Algo para saber debajo: «Se renueva mañana.». */
   notice?: ReactNode;
   className?: string;
 };
 
 /** Cuánto va usado de un tope. El color de la barra es `--meter` (el acento si no se pone). */
-export function Meter({ label, value, max, valueText, notice, className }: MeterProps) {
+export function Meter({ label, value, max, valueText, valueNode, notice, className }: MeterProps) {
   const id = useId();
   const now = max > 0 ? Math.max(0, Math.min(value, max)) : 0;
   const pct = max > 0 ? (now / max) * 100 : 0;
@@ -135,7 +137,7 @@ export function Meter({ label, value, max, valueText, notice, className }: Meter
     <div className={cn("y-meter", className)}>
       <div className="y-meter-head">
         <span id={id}>{label}</span>
-        <span className="y-tnum">{valueText}</span>
+        <span className="y-tnum">{valueNode ?? valueText}</span>
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: la barra de <meter> no toma los mismos estilos en todos los navegadores. */}
       <div
