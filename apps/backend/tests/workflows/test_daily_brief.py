@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -19,6 +19,7 @@ from app.workflows.daily_brief import (
     _async_dispatch_daily_brief,
     daily_body,
     dispatch_daily_brief,
+    in_send_window,
 )
 from tests.workflows.push_fakes import FakeNotifier, seed_user, seed_web_subscription
 
@@ -50,6 +51,23 @@ class TestTaskWrapper:
 )
 def test_body(events: int, reminders: int, suggestion: str | None, expected: str) -> None:
     assert daily_body(events, reminders, suggestion) == expected
+
+
+@pytest.mark.parametrize(
+    ("send_from", "at", "sends"),
+    [
+        (time(8, 30), "08:29", False),
+        (time(8, 30), "08:30", True),
+        (time(8, 30), "09:59", True),
+        (time(8, 30), "10:00", False),
+        (time(5, 0), "05:00", True),
+        (time(5, 0), "06:30", False),
+        (time(11, 55), "13:20", True),
+        (time(11, 55), "13:25", False),
+    ],
+)
+def test_send_window(send_from: time, at: str, sends: bool) -> None:
+    assert in_send_window(datetime.fromisoformat(f"2026-12-16T{at}-03:00"), send_from) is sends
 
 
 async def _seed_day(session: AsyncSession, user_id: object) -> None:
@@ -116,6 +134,27 @@ async def test_sends_once_a_day_with_counts_and_a_suggestion(db_session: AsyncSe
     assert message.url == "/hoy"
     assert message.tag == "daily:2026-12-16"
     assert message.body == "1 evento y 1 recordatorio. Ynara sugiere: preparate para el informe"
+
+
+@pytest.mark.integration
+async def test_goes_out_at_the_time_each_person_chose(db_session: AsyncSession) -> None:
+    user = await seed_user(db_session, time_zone=_BA)
+    user.preferences = {"notify_daily_time": "06:45"}
+    await seed_web_subscription(db_session, user.id)
+    await _seed_day(db_session, user.id)
+
+    notifier = FakeNotifier()
+    store = InMemoryTokenStore()
+    sent = [
+        await _async_dispatch_daily_brief(
+            session=db_session,
+            now=_MORNING - timedelta(minutes=left),
+            notifier=notifier,
+            store=store,
+        )
+        for left in (115, 110, 105)  # 06:40, 06:45 y 06:50
+    ]
+    assert sent == [0, 1, 0]
 
 
 @pytest.mark.integration

@@ -139,13 +139,13 @@ celery_app.conf.beat_schedule = {
         "schedule": timedelta(minutes=1),
         "options": {"expires": 55},
     },
-    # Eventos: cada minuto, el aviso de los que empiezan en ~10 minutos.
+    # Eventos: cada minuto, el aviso de los que están por empezar.
     "dispatch-event-alerts-every-minute": {
         "task": "workflows.dispatch_event_alerts",
         "schedule": timedelta(minutes=1),
         "options": {"expires": 55},
     },
-    # Resumen de la mañana: cada 5 minutos, a quien en su hora local pasó las 08:30.
+    # Resumen de la mañana: cada 5 minutos, a quien ya pasó la hora local que eligió.
     "dispatch-daily-brief-every-5-minutes": {
         "task": "workflows.dispatch_daily_brief",
         "schedule": timedelta(minutes=5),
