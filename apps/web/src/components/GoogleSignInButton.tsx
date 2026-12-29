@@ -20,7 +20,7 @@ type Props = {
 };
 
 const DEFAULT_UNAVAILABLE_MESSAGE =
-  "No pudimos cargar el botón de Google. Revisá tu conexión o entrá con tu mail.";
+  "No pude cargar el botón de Google. Revisá tu conexión o entrá con tu mail.";
 
 /** Ancho máximo que acepta Google para su botón, en píxeles. */
 const MAX_WIDTH = 400;
