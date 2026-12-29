@@ -7,10 +7,14 @@ los lectores tienen que tolerar filas viejas (``{}``) o valores raros sin fallar
 
 from __future__ import annotations
 
+from datetime import time
+
 import pytest
 
 from app.schemas.user import PreferencesPatch
 from app.services.preferences import (
+    daily_brief_time,
+    events_lead_minutes,
     memory_paused,
     merge_preferences,
     notify_enabled,
@@ -161,3 +165,53 @@ class TestNotifyPreferences:
         assert notify_enabled(prefs, "reminders") is True
         assert notify_enabled(prefs, "events") is False
         assert notify_enabled(prefs, "daily") is False
+
+
+class TestWhenToNotify:
+    """``notify_events_lead_min`` y ``notify_daily_time``: cuándo avisar."""
+
+    @pytest.mark.parametrize("lead", [5, 10, 15, 30, 60])
+    def test_saves_and_reads_the_lead(self, lead: int) -> None:
+        merged = merge_preferences({}, _patch(notify_events_lead_min=lead))
+        assert events_lead_minutes(merged) == lead
+
+    @pytest.mark.parametrize("at", ["05:00", "07:05", "11:55"])
+    def test_saves_and_reads_the_time(self, at: str) -> None:
+        merged = merge_preferences({}, _patch(notify_daily_time=at))
+        assert merged == {"notify_daily_time": at}
+        assert daily_brief_time(merged) == time.fromisoformat(at)
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"notify_events_lead_min": 0},
+            {"notify_events_lead_min": 20},
+            {"notify_events_lead_min": True},
+            {"notify_events_lead_min": "10"},
+            {"notify_daily_time": "04:55"},
+            {"notify_daily_time": "12:00"},
+            {"notify_daily_time": "08:33"},
+            {"notify_daily_time": "8:30"},
+            {"notify_daily_time": "08:30\n"},
+        ],
+    )
+    def test_other_values_are_rejected(self, fields: dict[str, object]) -> None:
+        with pytest.raises(ValueError, match="notify_"):
+            _patch(**fields)
+
+    @pytest.mark.parametrize(
+        "prefs",
+        [
+            None,
+            {},
+            {"notify_events_lead_min": None, "notify_daily_time": None},
+            {"notify_events_lead_min": "60", "notify_daily_time": 830},
+            {"notify_events_lead_min": 7, "notify_daily_time": "25:00"},
+            {"notify_events_lead_min": [60], "notify_daily_time": "08:30\n"},
+        ],
+    )
+    def test_without_a_valid_value_they_stay_as_always(
+        self, prefs: dict[str, object] | None
+    ) -> None:
+        assert events_lead_minutes(prefs) == 10
+        assert daily_brief_time(prefs) == time(8, 30)

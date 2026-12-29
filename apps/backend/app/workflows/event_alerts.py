@@ -1,11 +1,12 @@
 """Aviso por Web Push antes de cada evento de la agenda (ADR-042).
 
-Cada minuto (beat) busca los ``calendar_events`` que empiezan en ``[now, now + 11)``
-minutos, sin cancelar y que no son de día completo, de personas con alguna suscripción web
-con claves y con ``notify_events`` prendido. Lo normal es que el aviso salga en la corrida
-de 10 minutos antes; la ventana arranca en ``now`` para que una corrida perdida, o un evento
-creado con menos de 10 minutos de anticipación, igual avise en la corrida siguiente. El
-cuerpo dice los minutos que faltan de verdad («En 4 minutos», «En 1 minuto», «Ahora»).
+Cada persona elige la anticipación (``notify_events_lead_min``: 10 minutos si no la tocó).
+Cada minuto (beat) busca los ``calendar_events`` que empiezan en ``[now, now + anticipación
++ 1)`` minutos, sin cancelar y que no son de día completo, de personas con alguna
+suscripción web con claves y con ``notify_events`` prendido. Lo normal es que el aviso salga
+en la corrida de esa anticipación; la ventana arranca en ``now`` para que una corrida
+perdida, o un evento creado con menos tiempo, igual avise en la corrida siguiente. El cuerpo
+dice lo que falta de verdad («En 1 hora», «En 4 minutos», «En 1 minuto», «Ahora»).
 
 Como un evento cae en varias corridas, el aviso se reclama antes de mandarlo con una marca
 en Redis (``SET NX``) por evento y hora de inicio, sin columnas nuevas: si el evento se
@@ -30,7 +31,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import case, exists, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -42,23 +43,32 @@ from app.models.calendar_event import CalendarEvent
 from app.models.device_token import DeviceToken
 from app.models.user import User
 from app.services.notifications import NotificationDelivery, PushMessage
-from app.services.preferences import notify_enabled
+from app.services.preferences import (
+    EVENTS_LEAD_CHOICES,
+    EVENTS_LEAD_DEFAULT,
+    events_lead_minutes,
+    notify_enabled,
+)
 from app.workers.celery_app import celery_app
 from app.workflows._engine import worker_session
 from app.workflows._push import notifier_for, push_to_user, user_zone, worker_token_store
 
 logger = logging.getLogger(__name__)
 
-LEAD = timedelta(minutes=11)
-# Tope de eventos de una sola vez por corrida (los que empiezan en los próximos 11 minutos).
+# Tope de eventos de una sola vez por corrida (los que están en la ventana de su dueño).
 BATCH_SIZE = 500
 # Eventos repetidos que se miran de una persona por corrida: que una cuenta no frene al resto.
 MAX_SERIES_PER_USER = 200
-# La marca dura más que la ventana: un evento no avisa dos veces.
-_CLAIM_TTL_S = 60 * 60
+# La marca dura más que la ventana más larga: un evento no avisa dos veces.
+_CLAIM_TTL_S = 2 * 60 * 60
 # Pasado el inicio el aviso no sirve: el servicio de push lo guarda hasta entonces (con un
 # piso de un minuto, para el «Ahora»).
 _MIN_TTL_S = 60
+
+
+def alert_window(lead_minutes: int) -> timedelta:
+    """Hasta cuándo se mira: la anticipación más un minuto, el que separa dos corridas."""
+    return timedelta(minutes=lead_minutes + 1)
 
 
 def minutes_until(start_at: datetime, now: datetime) -> int:
@@ -67,11 +77,13 @@ def minutes_until(start_at: datetime, now: datetime) -> int:
 
 
 def lead_text(minutes: int) -> str:
-    """«Ahora», «En 1 minuto» o «En N minutos»."""
+    """«Ahora», «En 1 minuto», «En N minutos» o «En 1 hora» (la anticipación más larga)."""
     if minutes <= 0:
         return "Ahora"
     if minutes == 1:
         return "En 1 minuto"
+    if minutes >= 60:
+        return "En 1 hora"
     return f"En {minutes} minutos"
 
 
@@ -83,7 +95,7 @@ def event_message(
     now: datetime,
     location: str | None = None,
 ) -> PushMessage:
-    """El aviso de un evento (contrato con la web): su título y cuánto falta, a ``/agenda``.
+    """El aviso de un evento (contrato con la web): su título y cuánto falta, a su hoja.
 
     El cuerpo es «En 10 minutos · 16:00», con « · <lugar>» al final si el evento tiene uno.
     """
@@ -94,7 +106,7 @@ def event_message(
     return PushMessage(
         title=title,
         body=" · ".join(parts),
-        url="/agenda",
+        url=f"/agenda?evento={event_id}",
         tag=f"event:{event_id}",
         ttl=max(_MIN_TTL_S, seconds_left),
         urgency="high",
@@ -124,7 +136,13 @@ async def _run(
         )
         .correlate(CalendarEvent)
     )
-    until = now + LEAD
+    # El límite de cada dueño. Un valor raro guardado cae al de siempre, como en el lector.
+    instant = CalendarEvent.start_at.type
+    until = case(
+        {str(lead): literal(now + alert_window(lead), instant) for lead in EVENTS_LEAD_CHOICES},
+        value=User.preferences["notify_events_lead_min"].astext,
+        else_=literal(now + alert_window(EVENTS_LEAD_DEFAULT), instant),
+    )
     stmt = (
         select(
             CalendarEvent.id,
@@ -162,7 +180,8 @@ async def _run(
                 continue
         try:
             tz = tz_or_app(row.event_zone or row.time_zone)
-            starts = event_starts(row.start_at, row.recurrence, tz=tz, from_dt=now, to_dt=until)
+            to_dt = now + alert_window(events_lead_minutes(row.preferences))
+            starts = event_starts(row.start_at, row.recurrence, tz=tz, from_dt=now, to_dt=to_dt)
         except Exception as exc:
             failed += 1
             logger.error("dispatch_event_alerts: falló event_id=%s: %s", row.id, type(exc).__name__)
@@ -209,7 +228,7 @@ async def _async_dispatch_event_alerts(
     notifier: NotificationDelivery | None = None,
     store: TokenStore | None = None,
 ) -> int:
-    """Avisa los eventos que empiezan en menos de 11 minutos. Devuelve cuántos avisos llegaron.
+    """Avisa los eventos que están por empezar. Devuelve cuántos avisos llegaron.
 
     Con ``session`` inyectada (tests) no commitea; ``store`` y ``notifier`` también se
     inyectan en los tests.

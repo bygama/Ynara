@@ -4,7 +4,8 @@ Sin framework (regla de ``app/services/``): funciones puras sobre el ``dict`` de
 columna, más ``paused_users`` (una consulta con la sesión que recibe). Las usan
 ``PATCH /v1/users/me`` (merge de ``PreferencesPatch``), el onboarding (merge de lo
 operativo), el chat y el cierre de sesiones (``memory_paused`` / ``paused_users``), la
-voz (``voice_speed``) y los despachos de avisos (``notify_enabled``).
+voz (``voice_speed``) y los despachos de avisos (``notify_enabled``, ``events_lead_minutes``,
+``daily_brief_time``).
 
 La columna es un ``dict`` libre: las filas viejas tienen ``{}`` y nada garantiza la forma
 de lo guardado, así que los lectores toleran un valor ausente o de otro tipo y caen al
@@ -14,15 +15,23 @@ default en vez de fallar el request.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Collection, Mapping
-from typing import Any, Literal
+from datetime import time
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
-from app.schemas.user import VOICE_SPEED_MAX, VOICE_SPEED_MIN, PreferencesPatch
+from app.schemas.user import (
+    DAILY_TIME_PATTERN,
+    VOICE_SPEED_MAX,
+    VOICE_SPEED_MIN,
+    NotifyLeadMinutes,
+    PreferencesPatch,
+)
 
 # ``a11y`` completo de partida cuando la cuenta todavía no tiene uno guardado (no pasó por
 # el onboarding): los mismos defaults de la app. El front valida ``a11y`` con los tres
@@ -92,3 +101,24 @@ def notify_enabled(preferences: Mapping[str, Any] | None, kind: NotifyKind) -> b
     recibe el aviso si tiene una suscripción. Solo un ``false`` guardado lo apaga.
     """
     return (preferences or {}).get(f"notify_{kind}") is not False
+
+
+EVENTS_LEAD_CHOICES: tuple[int, ...] = get_args(NotifyLeadMinutes)
+EVENTS_LEAD_DEFAULT = 10
+DAILY_TIME_DEFAULT = time(8, 30)
+
+
+def events_lead_minutes(preferences: Mapping[str, Any] | None) -> int:
+    """Con cuántos minutos de anticipación avisar un evento (``notify_events_lead_min``)."""
+    raw = (preferences or {}).get("notify_events_lead_min")
+    if isinstance(raw, int) and raw in EVENTS_LEAD_CHOICES:
+        return raw
+    return EVENTS_LEAD_DEFAULT
+
+
+def daily_brief_time(preferences: Mapping[str, Any] | None) -> time:
+    """La hora local de «Tu día» (``notify_daily_time``)."""
+    raw = (preferences or {}).get("notify_daily_time")
+    if isinstance(raw, str) and re.fullmatch(DAILY_TIME_PATTERN, raw):
+        return time.fromisoformat(raw)
+    return DAILY_TIME_DEFAULT

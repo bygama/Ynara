@@ -94,6 +94,19 @@ export type Theme = z.infer<typeof ThemeSchema>;
 /** Velocidad de la voz guardada: el deslizador de «Vos → Voz», 0.8 a 1.3. */
 export const VoiceSpeedSchema = z.number().min(0.8).max(1.3);
 
+/** Con cuántos minutos de anticipación se puede avisar un evento (sin guardar: 10). */
+export const NotifyLeadMinutesSchema = z.union([
+  z.literal(5),
+  z.literal(10),
+  z.literal(15),
+  z.literal(30),
+  z.literal(60),
+]);
+export type NotifyLeadMinutes = z.infer<typeof NotifyLeadMinutesSchema>;
+
+/** Hora local de «Tu día», `"HH:MM"`: de 05:00 a 11:55, cada 5 minutos (sin guardar: 08:30). */
+export const DailyTimeSchema = z.string().regex(/^(0[5-9]|1[01]):[0-5][05]$/);
+
 /**
  * `preferences` de `PATCH /v1/users/me` — mirror de `PreferencesPatch` (Pydantic,
  * `extra=forbid`). El backend lo MERGEA sobre lo guardado: cambia solo lo que viene,
@@ -127,6 +140,8 @@ export const PreferencesPatchSchema = z
     notify_reminders: z.boolean().nullable().optional(),
     notify_events: z.boolean().nullable().optional(),
     notify_daily: z.boolean().nullable().optional(),
+    notify_events_lead_min: NotifyLeadMinutesSchema.nullable().optional(),
+    notify_daily_time: DailyTimeSchema.nullable().optional(),
   })
   .strict();
 export type PreferencesPatch = z.infer<typeof PreferencesPatchSchema>;
@@ -214,6 +229,8 @@ export const UserPreferencesSchema = z.object({
   notify_reminders: z.boolean().optional(),
   notify_events: z.boolean().optional(),
   notify_daily: z.boolean().optional(),
+  notify_events_lead_min: NotifyLeadMinutesSchema.optional(),
+  notify_daily_time: DailyTimeSchema.optional(),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
