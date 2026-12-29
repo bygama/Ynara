@@ -18,7 +18,12 @@ import {
 } from "@ynara/core/features/memory";
 import { useUpdatePreferences } from "@ynara/core/features/profile";
 import { useReminders } from "@ynara/core/features/reminders";
-import { useCreateTask, usePatchTask } from "@ynara/core/features/today";
+import {
+  useCreateTask,
+  usePatchTask,
+  useReorderTasks,
+  useToggleTask,
+} from "@ynara/core/features/today";
 import type { AgendaEvent, Task } from "@ynara/shared-schemas";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -207,6 +212,40 @@ describe("useEvents con keepPreviousData", () => {
     await waitFor(() => expect(result.current.data).toEqual([event]));
     rerender({ range: NEXT_WEEK });
     expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe("useReorderTasks", () => {
+  const second: Task = { ...task, id: "0193c001-0000-4000-8000-000000000003", title: "Otra" };
+
+  it("reordena al instante y vuelve si el servidor lo rechaza", async () => {
+    const { client, wrapper } = wrap();
+    client.setQueryData(qk.today.tasks(), [task, second]);
+    let fail: (reason: unknown) => void = () => {};
+    post.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const { result } = renderHook(() => useReorderTasks(), { wrapper });
+
+    act(() => result.current.mutate([second.id, task.id]));
+    await waitFor(() => expect(client.getQueryData(qk.today.tasks())).toEqual([second, task]));
+
+    fail(new ApiError(404, { detail: "tarea no encontrada" }));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(client.getQueryData(qk.today.tasks())).toEqual([task, second]);
+  });
+});
+
+describe("useToggleTask", () => {
+  it("al asentarse refresca «Cómo te fue hoy», que cuenta lo completado", async () => {
+    const { client, wrapper } = wrap();
+    patch.mockResolvedValue({ ...task, status: "done" });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useToggleTask(), { wrapper });
+    await act(() => result.current.mutateAsync(task));
+    expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(qk.today.recap());
   });
 });
 

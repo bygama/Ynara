@@ -36,12 +36,14 @@ en la misma transacción donde corre el tool loop.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.recurrence import event_starts
+from app.core.timezones import tz_or_app
 from app.enums import EventSource, EventStatus
 from app.models.calendar_event import CalendarEvent
 from app.schemas.calendar_event import CalendarEventOut, EventCreate
@@ -206,6 +208,39 @@ class CalendarEventStore:
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
 
+    async def list_starts(
+        self, from_dt: datetime, to_dt: datetime, *, tz: str
+    ) -> list[tuple[datetime, datetime, str]]:
+        """``(inicio, fin, título)`` de lo que arranca en ``[from_dt, to_dt)``, en orden.
+
+        Con cada fecha de una serie y sin los cancelados. ``tz`` es el huso de los eventos que
+        no traen uno. Alimenta «Cómo te fue hoy» (``GET /v1/recap``). Read-only.
+        """
+        rows = await self._session.execute(
+            select(
+                CalendarEvent.start_at,
+                CalendarEvent.duration_min,
+                CalendarEvent.title,
+                CalendarEvent.recurrence,
+                CalendarEvent.time_zone,
+            ).where(
+                CalendarEvent.user_id == self._user_id,
+                CalendarEvent.start_at < to_dt,
+                or_(
+                    CalendarEvent.start_at >= from_dt,
+                    func.cardinality(CalendarEvent.recurrence) > 0,
+                ),
+                CalendarEvent.status != EventStatus.CANCELLED,
+            )
+        )
+        return sorted(
+            (start, start + timedelta(minutes=duration_min), title)
+            for start_at, duration_min, title, recurrence, zone in rows
+            for start in event_starts(
+                start_at, recurrence, tz=tz_or_app(zone or tz), from_dt=from_dt, to_dt=to_dt
+            )
+        )
+
     async def count_range(self, from_dt: datetime, to_dt: datetime) -> int:
         """Cuántos eventos devuelve el rango completo (mismo filtro que ``list_range``)."""
         stmt = (
@@ -254,6 +289,8 @@ class CalendarEventStore:
             time_zone=payload.time_zone,
             all_day=payload.all_day,
             recurrence=payload.recurrence,
+            notes=payload.notes,
+            meeting_url=payload.meeting_url,
         )
         self._session.add(event)
         await self._session.flush()
@@ -263,8 +300,9 @@ class CalendarEventStore:
     async def get_event(self, event_id: UUID) -> dict[str, object] | None:
         """Un evento del usuario como dict serializable, o ``None`` si es ajeno/inexistente.
 
-        Lo usan las tools del agente que editan o borran: el huso guardado del evento y lo
-        borrado para contarlo en el chat. Filtra por ``self._user_id`` (aislamiento).
+        Lo usan ``GET /v1/events/{id}`` y las tools del agente que editan o borran: el huso
+        guardado del evento y lo borrado para contarlo en el chat. Filtra por
+        ``self._user_id`` (aislamiento).
         """
         event = await self._get_owned(event_id)
         return None if event is None else self._to_result(event)

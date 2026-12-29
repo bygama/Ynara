@@ -6,13 +6,13 @@ El front (web + mobile) ya consume estos endpoints contra mocks
 del wire vive en ``packages/shared-schemas/src/agenda.ts`` y lo espejan los
 schemas ``app/schemas/calendar_event.py`` ("Pydantic gana, Zod sigue").
 
-Las 4 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del
+Las 5 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del
 JWT (``CurrentUser``) y todo query filtra por él. Las mutaciones commitean.
 
 Decisiones de diseño (mismas que ``sessions.py``, NO re-litigar):
 
 (1) Aislamiento sin oráculo. Un evento inexistente y un evento de otro usuario dan
-    el MISMO 404 (mismo status + mismo ``detail``) en ``PATCH``/``DELETE``; nunca
+    el MISMO 404 (mismo status + mismo ``detail``) al pedirlo, editarlo o borrarlo; nunca
     se revela la existencia de un evento ajeno. El ``GET /events`` lista SOLO los
     del user (``WHERE user_id == current``) y su ``total`` es el conteo del user.
 
@@ -32,7 +32,7 @@ Decisiones de diseño (mismas que ``sessions.py``, NO re-litigar):
     NO se expande recurrencia server-side (fase posterior): se guarda como array de
     texto y se devuelve tal cual.
 
-(5) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 4 rutas comparten
+(5) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 5 rutas comparten
     UN bucket por ``user_id`` (mismo patrón que ``/v1/sessions``): el guard 429 corre
     ANTES de cualquier query, así un usuario throttleado no consume conexiones del
     pool. fail-OPEN si Redis cae (``incr_with_ttl`` => 0 => permite). 429 con
@@ -74,7 +74,7 @@ router = APIRouter()
 _LIMIT_DEFAULT = 100
 _LIMIT_MAX = 200
 
-# Detail ÚNICO del 404 de ``PATCH``/``DELETE``: ajeno e inexistente comparten
+# Detail ÚNICO del 404 de un evento por id: ajeno e inexistente comparten
 # exactamente este mensaje (sin oráculo de existencia ajena).
 _NOT_FOUND_DETAIL = "evento no encontrado"
 
@@ -129,7 +129,7 @@ async def list_events(
       El front no manda estos params y recibe el default (backward-compatible: el
       shape ``items``/``total`` no cambia).
     - Solo lectura: un SELECT + un COUNT, sin mutar nada.
-    - Rate-limit (decisión #5): bucket por ``user_id`` compartido con las 4 rutas,
+    - Rate-limit (decisión #5): bucket por ``user_id`` compartido con las 5 rutas,
       ANTES de tocar la DB. fail-open si Redis cae. 429 + ``Retry-After`` al cruzar.
 
     Returns:
@@ -197,6 +197,27 @@ async def create_event(
     await session.commit()
 
     return CalendarEventOut.model_validate(created, strict=False)
+
+
+@router.get("/events/{event_id}", response_model=CalendarEventOut, status_code=200)
+async def get_event(
+    event_id: UUID,
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+) -> CalendarEventOut:
+    """Un evento del usuario por id: el de un enlace (``/agenda?evento=``) o un aviso.
+
+    El listado está paginado, así que buscarlo ahí no alcanza con una agenda larga. Un evento
+    inexistente o ajeno da el MISMO 404 (decisión #1); uno importado de Google se puede leer.
+    Mismo rate-limit que las demás rutas, ANTES de tocar la DB.
+    """
+    if not await check_events_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(get_settings().events_window_seconds)
+    event = await CalendarEventStore(session, user_id).get_event(event_id)
+    if event is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND_DETAIL)
+    return CalendarEventOut.model_validate(event, strict=False)
 
 
 @router.patch("/events/{event_id}", response_model=CalendarEventOut, status_code=200)

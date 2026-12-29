@@ -154,6 +154,96 @@ def test_exdate_on_an_hour_that_happens_twice() -> None:
     assert occurrences_between(lines, _at("2026-10-30T01:30", zone), tz=zone, **window) == []
 
 
+_SANTIAGO = "America/Santiago"
+
+
+@pytest.mark.parametrize(
+    ("start", "zone", "lines", "days"),
+    [
+        # De día completo (medianoche local): con la hora de la serie y con la fecha sola.
+        (
+            "2026-12-18T00:00",
+            _BA,
+            ["RRULE:FREQ=DAILY", f"EXDATE;TZID={_BA}:20261220T000000"],
+            ["18", "19", "21"],
+        ),
+        (
+            "2026-12-18T00:00",
+            _BA,
+            ["RRULE:FREQ=DAILY", "EXDATE;VALUE=DATE:20261220"],
+            ["18", "19", "21"],
+        ),
+        # La medianoche de Buenos Aires en UTC.
+        (
+            "2026-12-18T00:00",
+            _BA,
+            ["RRULE:FREQ=DAILY", "EXDATE:20261220T030000Z"],
+            ["18", "19", "21"],
+        ),
+        # La primera fecha también se puede borrar, y dos en líneas distintas.
+        (
+            "2026-12-18T09:00",
+            _BA,
+            [
+                "RRULE:FREQ=DAILY",
+                f"EXDATE;TZID={_BA}:20261218T090000",
+                f"EXDATE;TZID={_BA}:20261220T090000",
+            ],
+            ["19", "21"],
+        ),
+        # Una borrada cuenta para COUNT: la serie no se estira.
+        (
+            "2026-12-18T09:00",
+            _BA,
+            ["RRULE:FREQ=DAILY;COUNT=3", f"EXDATE;TZID={_BA}:20261219T090000"],
+            ["18", "20"],
+        ),
+        # Otra hora no es una fecha de la serie: no borra nada.
+        (
+            "2026-12-18T09:00",
+            _BA,
+            ["RRULE:FREQ=DAILY", f"EXDATE;TZID={_BA}:20261220T100000"],
+            ["18", "19", "20", "21"],
+        ),
+    ],
+)
+def test_deleting_one_date_keeps_the_rest(
+    start: str, zone: str, lines: list[str], days: list[str]
+) -> None:
+    found = event_starts(
+        _at(start, zone),
+        lines,
+        tz=zone,
+        from_dt=_at("2026-12-18T00:00", zone),
+        to_dt=_at("2026-12-22T00:00", zone),
+    )
+    assert [at.astimezone(ZoneInfo(zone)).strftime("%d") for at in found] == days
+
+
+def test_deleting_the_all_day_date_without_midnight() -> None:
+    """Santiago, 6/9/2026: ese día empieza a la 1. Se borra igual y el 7 sigue a las 0."""
+    window = {
+        "from_dt": _at("2026-09-05T00:00", _SANTIAGO),
+        "to_dt": _at("2026-09-08T00:00", _SANTIAGO),
+    }
+    for line in (f"EXDATE;TZID={_SANTIAGO}:20260906T000000", "EXDATE;VALUE=DATE:20260906"):
+        found = event_starts(
+            _at("2026-09-01T00:00", _SANTIAGO), ["RRULE:FREQ=DAILY", line], tz=_SANTIAGO, **window
+        )
+        assert found == [
+            _at("2026-09-05T00:00", _SANTIAGO),
+            _at("2026-09-07T00:00", _SANTIAGO),
+        ]
+
+
+@pytest.mark.parametrize("line", ["EXDATE:ayer", "EXDATE;VALUE=DATE:20261399", "EXDATE:", "??"])
+def test_a_broken_exdate_leaves_only_the_first_date(line: str) -> None:
+    first = _at("2026-12-20T09:00")
+    assert event_starts(first, ["RRULE:FREQ=DAILY", line], tz=_BA, **_WINDOW) == [first]
+    later = {"from_dt": _at("2026-12-21T00:00"), "to_dt": _at("2026-12-22T00:00")}
+    assert event_starts(first, ["RRULE:FREQ=DAILY", line], tz=_BA, **later) == []
+
+
 def test_event_starts_falls_back_to_the_first_date() -> None:
     assert event_starts(_TODAY, None, tz=_BA, **_WINDOW) == [_TODAY]
     assert event_starts(_TODAY, ["RRULE:FREQ=HOURLY"], tz=_BA, **_WINDOW) == [_TODAY]

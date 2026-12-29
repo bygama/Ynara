@@ -102,6 +102,38 @@ export function useEvents(range?: EventsRange, options?: UseEventsOptions) {
   });
 }
 
+/**
+ * La clave de un evento suelto. No cuelga de `qk.agenda.all()` a propósito: debajo de esa hay
+ * listas, y `useDeleteEventById` las filtra como tales. Editar y borrar la invalidan aparte.
+ */
+const eventKey = (id: string) => ["agenda", "event", id] as const;
+
+/**
+ * Un evento por id (`GET /v1/events/{id}`), o `null` si no está: lo borraron o es de otra
+ * cuenta (el backend da el mismo 404). Cualquier otro error se propaga.
+ */
+export async function fetchEventById(id: string): Promise<AgendaEvent | null> {
+  try {
+    const raw = await api.get<unknown>(`/v1/events/${encodeURIComponent(id)}`);
+    return AgendaEventSchema.parse(raw);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+/**
+ * El evento de un enlace o un aviso (`fetchEventById`): la lista está paginada y puede no
+ * traerlo. Con `id` en `null` no pide nada.
+ */
+export function useEvent(id: string | null) {
+  return useQuery({
+    queryKey: eventKey(id ?? ""),
+    queryFn: () => fetchEventById(id ?? ""),
+    enabled: id !== null,
+  });
+}
+
 /** Crea un evento (`POST /v1/events`) e invalida la lista. */
 export function useCreateEvent() {
   const queryClient = useQueryClient();
@@ -126,6 +158,7 @@ export function usePatchEvent(id: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
+      queryClient.invalidateQueries({ queryKey: eventKey(id) });
     },
   });
 }
@@ -142,8 +175,9 @@ export function usePatchEventById() {
       const raw = await api.patch<unknown>(`/v1/events/${encodeURIComponent(id)}`, patch);
       return AgendaEventSchema.parse(raw);
     },
-    onSuccess: () => {
+    onSuccess: (_event, { id }) => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
+      queryClient.invalidateQueries({ queryKey: eventKey(id) });
     },
   });
 }
@@ -155,6 +189,7 @@ export function useDeleteEvent(id: string) {
     mutationFn: () => api.delete<void>(`/v1/events/${encodeURIComponent(id)}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
+      queryClient.invalidateQueries({ queryKey: eventKey(id) });
     },
   });
 }
@@ -200,8 +235,9 @@ export function useDeleteEventById() {
         list?.filter((event) => event.id !== id),
       );
     },
-    onSettled: () => {
+    onSettled: (_void, _error, id) => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
+      queryClient.invalidateQueries({ queryKey: eventKey(id) });
     },
   });
 }

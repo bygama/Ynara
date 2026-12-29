@@ -1,17 +1,23 @@
-import { configureApi } from "@ynara/core/api";
-import { fetchEvents } from "@ynara/core/features/agenda";
+import { api, configureApi } from "@ynara/core/api";
+import { fetchEventById, fetchEvents } from "@ynara/core/features/agenda";
+import {
+  changePassword,
+  requestPasswordChallenge,
+  revokeOtherSessions,
+  setPassword,
+} from "@ynara/core/features/auth";
 import { fetchMemoryRef } from "@ynara/core/features/memory";
 import { updatePreferences } from "@ynara/core/features/profile";
 import { fetchReminders, patchReminder } from "@ynara/core/features/reminders";
-import { createTask, patchTask } from "@ynara/core/features/today";
-import { StreamDoneSchema } from "@ynara/shared-schemas";
+import { createTask, patchTask, reorderTasks } from "@ynara/core/features/today";
+import { AgendaEventSchema, StreamDoneSchema, TasksResponseSchema } from "@ynara/shared-schemas";
 import { getResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetAgendaMocks } from "@/features/agenda/mocks";
 import { resetMemoryMocks } from "@/features/memory/mocks";
-import { resetProfileMocks } from "@/features/profile/mocks";
+import { getCurrentUser, resetProfileMocks, setMockSignInMethods } from "@/features/profile/mocks";
 import { resetTodayMocks } from "@/features/today/mocks";
-import { handlers } from "./api.mocks";
+import { handlers, WRONG_CURRENT_PASSWORD } from "./api.mocks";
 import { env } from "./env";
 
 /**
@@ -144,12 +150,63 @@ describe("agenda por rango", () => {
     }
   });
 
+  it("uno por id trae el mismo evento; uno que no está, null", async () => {
+    const [first] = await fetchEvents();
+    expect(first).toBeDefined();
+    expect(await fetchEventById(first?.id ?? "")).toEqual(first);
+    expect(await fetchEventById("00000000-0000-4000-8000-000000000999")).toBeNull();
+  });
+
   it("from sin to es un 422", async () => {
     const response = await getResponse(
       handlers,
       new Request(url("/v1/events?from=2026-12-14T00%3A00%3A00%2B00%3A00")),
     );
     expect(response?.status).toBe(422);
+  });
+});
+
+describe("pendientes: cuándo se completan y su orden", () => {
+  const list = async () => TasksResponseSchema.parse(await api.get<unknown>("/v1/tasks")).items;
+
+  it("se fecha al completar, repetirlo no mueve la fecha y destildar la limpia", async () => {
+    const task = (await list()).find((t) => t.status === "pending");
+    const id = task?.id ?? "";
+    const done = await patchTask(id, { status: "done" });
+    expect(done.completed_at).toEqual(expect.any(String));
+    expect((await patchTask(id, { status: "done" })).completed_at).toBe(done.completed_at);
+    expect((await patchTask(id, { status: "pending" })).completed_at).toBeNull();
+  });
+
+  it("el orden a mano queda; con una que no está es un 404 y no cambia nada", async () => {
+    const ids = (await list()).map((t) => t.id);
+    const reversed = [...ids].reverse();
+    await reorderTasks(reversed);
+    expect((await list()).map((t) => t.id)).toEqual(reversed);
+    await expect(
+      reorderTasks([...ids, "00000000-0000-4000-8000-000000000999"]),
+    ).rejects.toMatchObject({ status: 404 });
+    expect((await list()).map((t) => t.id)).toEqual(reversed);
+  });
+});
+
+describe("notas y enlace de un evento", () => {
+  it("se guardan al crear y se limpian con null; un enlace que no es http(s) es un 422", async () => {
+    const extras = { notes: "Llevar el TP", meeting_url: "https://meet.example.com/abc" };
+    const created = AgendaEventSchema.parse(
+      await api.post<unknown>("/v1/events", {
+        title: "Consulta",
+        start_at: "2026-12-30T15:00:00Z",
+        duration_min: 30,
+        ...extras,
+      }),
+    );
+    expect(created).toMatchObject(extras);
+    const cleared = await api.patch<unknown>(`/v1/events/${created.id}`, { meeting_url: null });
+    expect(cleared).toMatchObject({ notes: extras.notes, meeting_url: null });
+    await expect(
+      api.patch(`/v1/events/${created.id}`, { meeting_url: "javascript:alert(1)" }),
+    ).rejects.toMatchObject({ status: 422 });
   });
 });
 
@@ -170,6 +227,17 @@ describe("ajustes de Vos", () => {
     expect(user.preferences.theme).toBeUndefined();
   });
 
+  it("guardan cuándo avisar", async () => {
+    const user = await updatePreferences({
+      notify_events_lead_min: 30,
+      notify_daily_time: "07:15",
+    });
+    expect(user.preferences).toMatchObject({
+      notify_events_lead_min: 30,
+      notify_daily_time: "07:15",
+    });
+  });
+
   it("un a11y con todo en null no toca nada", async () => {
     const user = await updatePreferences({ a11y: { motion: null, text_size: null } });
     expect(user.preferences.a11y).toEqual({
@@ -177,6 +245,45 @@ describe("ajustes de Vos", () => {
       high_contrast: false,
       motion: "auto",
     });
+  });
+});
+
+describe("contraseña y sesiones", () => {
+  const newPassword = "nueva-clave-77";
+
+  it("cambiarla devuelve tokens; la actual mal, 403; una floja, 422 con su campo", async () => {
+    const tokens = await changePassword({ currentPassword: "vieja-clave-11", newPassword });
+    expect(tokens.refresh_token).toMatch(/^mock-refresh-/);
+    await expect(
+      changePassword({ currentPassword: WRONG_CURRENT_PASSWORD, newPassword }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      changePassword({ currentPassword: "vieja-clave-11", newPassword: "corta-1" }),
+    ).rejects.toMatchObject({
+      status: 422,
+      body: { detail: [{ loc: ["body", "new_password"] }] },
+    });
+  });
+
+  it("una cuenta de Google crea la suya una vez, y después entra de las dos formas", async () => {
+    // La de demo ya tiene contraseña: no hay nada que crear.
+    await expect(requestPasswordChallenge()).rejects.toMatchObject({ status: 403 });
+
+    setMockSignInMethods({ password: false, google: true });
+    await expect(
+      changePassword({ currentPassword: "vieja-clave-11", newPassword }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await requestPasswordChallenge()).nonce).not.toBe("");
+    await setPassword({ googleCredential: "id-token", newPassword });
+
+    expect(getCurrentUser()).toMatchObject({ has_password: true, has_google: true });
+    await expect(setPassword({ googleCredential: "id-token", newPassword })).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
+  it("cerrar las otras sesiones devuelve los tokens de esta", async () => {
+    expect((await revokeOtherSessions()).access_token).toMatch(/^mock-token-/);
   });
 });
 
