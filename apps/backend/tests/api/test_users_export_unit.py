@@ -113,6 +113,8 @@ def _patch_service(
                     "time_zone": None,
                     "all_day": False,
                     "recurrence": None,
+                    "notes": "Nota sintetica",
+                    "meeting_url": "https://meet.example.com/abc",
                 }
             ],
         ),
@@ -129,6 +131,7 @@ def _patch_service(
                     "status": "pending",
                     "scheduled_at": None,
                     "duration_min": None,
+                    "completed_at": "2026-11-21T18:00:00Z",
                 }
             ],
         ),
@@ -274,8 +277,13 @@ async def test_export_arma_todo_el_envelope(monkeypatch: pytest.MonkeyPatch) -> 
     ]
     assert [t["content"] for t in body["turns"]] == [_TURN_TEXT]
     assert set(body["turns"][0]) == set(AccountTurnExport.model_fields)
-    assert len(body["events"]) == 1
-    assert len(body["tasks"]) == 1
+    [event] = body["events"]
+    assert (event["notes"], event["meeting_url"]) == (
+        "Nota sintetica",
+        "https://meet.example.com/abc",
+    )
+    [task] = body["tasks"]
+    assert task["completed_at"] == "2026-11-21T18:00:00Z"
     assert len(body["reminders"]) == 1
     assert set(body["devices"][0]) == {"id", "platform", "last_seen_at"}
     # Solo lectura: el export no commitea nada.

@@ -52,6 +52,18 @@ function recurrenceNeedsTimeZone(
   }
 }
 
+/** Notas de un evento: hasta 4000 caracteres, contados por code point como Pydantic. */
+const EventNotesInSchema = z
+  .string()
+  .refine((notes) => [...notes].length <= 4000, { message: "Máximo 4000 caracteres" });
+
+/** Enlace de la reunión: solo `http` o `https`, porque la pantalla lo pone en un `href`. */
+const MeetingUrlInSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .regex(/^https?:\/\/[^\s/?#\\:@][^\s\\]*$/i, "Pegá un enlace que empiece con https://");
+
 /**
  * Un evento de la agenda. `start_at` + `duration_min` arman el bloque ("14:00 ·
  * 45 min"); el fin se deriva. `mode` lo tinta y lo asocia a un modo (`null` si es
@@ -91,6 +103,10 @@ export const AgendaEventSchema = z
      * los mocks ni los eventos armados a mano (ausente = `ynara`).
      */
     source: EventSourceSchema.optional(),
+    /** Notas de la persona. Siempre `null` en un evento de Google (no se importan). */
+    notes: z.string().nullable().optional(),
+    /** Enlace de la reunión (`http`/`https`). Siempre `null` en un evento de Google. */
+    meeting_url: z.string().nullable().optional(),
     // Overrides de instancias ("solo este" de una serie: `recurrence_id` +
     // `original_start`) se agregan cuando se construya la edición de recurrentes;
     // hoy no tienen consumidor (ADR-023).
@@ -120,6 +136,8 @@ export const EventCreateSchema = z
     time_zone: z.string().nullable().optional(),
     all_day: z.boolean().optional(),
     recurrence: z.array(z.string()).nullable().optional(),
+    notes: EventNotesInSchema.nullable().optional(),
+    meeting_url: MeetingUrlInSchema.nullable().optional(),
   })
   .superRefine(recurrenceNeedsTimeZone);
 export type EventCreate = z.infer<typeof EventCreateSchema>;
@@ -138,5 +156,7 @@ export const EventPatchSchema = z.object({
   time_zone: z.string().nullable().optional(),
   all_day: z.boolean().optional(),
   recurrence: z.array(z.string()).nullable().optional(),
+  notes: EventNotesInSchema.nullable().optional(),
+  meeting_url: MeetingUrlInSchema.nullable().optional(),
 });
 export type EventPatch = z.infer<typeof EventPatchSchema>;

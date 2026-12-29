@@ -165,3 +165,45 @@ describe("EventPatchSchema", () => {
     expect(() => EventPatchSchema.parse({ duration_min: -5 })).toThrow();
   });
 });
+
+describe("notas y enlace de la reunión", () => {
+  const extras = { notes: "Llevar el TP impreso", meeting_url: "https://meet.example.com/abc" };
+
+  it("viajan al crear, al editar (null limpia) y al leer", () => {
+    const create = { title: "Clase", start_at: ISO, duration_min: 60, ...extras };
+    expect(EventCreateSchema.parse(create)).toMatchObject(extras);
+    expect(EventPatchSchema.parse(extras)).toEqual(extras);
+    expect(EventPatchSchema.parse({ notes: null, meeting_url: null })).toEqual({
+      notes: null,
+      meeting_url: null,
+    });
+    expect(AgendaEventSchema.parse({ ...event, ...extras })).toMatchObject(extras);
+  });
+
+  it("saca los espacios de los bordes del enlace", () => {
+    expect(EventPatchSchema.parse({ meeting_url: " http://meet.example.com " }).meeting_url).toBe(
+      "http://meet.example.com",
+    );
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,hola",
+    "ftp://example.com",
+    "//example.com",
+    "example.com/abc",
+    "https://",
+    "https:///abc",
+    "https://a b.com",
+    "https:\\\\example.com",
+    "",
+    `https://example.com/${"a".repeat(2048)}`,
+  ])("rechaza el enlace %s", (meeting_url) => {
+    expect(EventPatchSchema.safeParse({ meeting_url }).success).toBe(false);
+  });
+
+  it("topa las notas en 4000 caracteres, por code point", () => {
+    expect(EventPatchSchema.safeParse({ notes: "\u{1F4DA}".repeat(4000) }).success).toBe(true);
+    expect(EventPatchSchema.safeParse({ notes: "a".repeat(4001) }).success).toBe(false);
+  });
+});

@@ -17,9 +17,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, model_validator
 from pydantic_core import PydanticCustomError
 
 from app.enums import EventSource, EventStatus, Mode
@@ -29,6 +30,32 @@ from app.schemas.base import YnaraBaseModel
 # entero positivo (``z.string().min(1)`` / ``z.number().int().positive()``).
 _Title = Annotated[str, Field(min_length=1)]
 _DurationMin = Annotated[int, Field(gt=0)]
+
+_NOTES_MAX = 4000
+_MEETING_URL_MAX = 2048
+
+
+def _check_meeting_url(value: str) -> str:
+    """Un enlace ``http`` o ``https`` con servidor: la pantalla lo pone tal cual en un ``href``.
+
+    ``PydanticCustomError`` con ``type``/``msg`` estables y sin el valor (regla #4).
+    """
+    try:
+        parts = urlsplit(value)
+        valid = parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        valid = False
+    if not valid or not value.isprintable() or " " in value or "\\" in value:
+        raise PydanticCustomError("meeting_url_invalid", "meeting_url debe ser un enlace http(s).")
+    return value
+
+
+_NotesIn = Annotated[str, Field(max_length=_NOTES_MAX)]
+_MeetingUrlIn = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=_MEETING_URL_MAX),
+    AfterValidator(_check_meeting_url),
+]
 
 # Los bodies de request reciben tipos del wire como strings JSON (``start_at``
 # str->datetime, ``mode``/``status`` str->enum) y FastAPI valida el ``dict`` ya
@@ -88,6 +115,9 @@ class CalendarEventOut(YnaraBaseModel):
     # Origen (ADR-041): ``google`` = importado de Google Calendar, de solo lectura en Ynara.
     # Siempre está en la respuesta; el default solo cubre a quien lo construye a mano.
     source: EventSource = EventSource.YNARA
+    # Notas y enlace de la reunión. Siempre ``None`` en un evento de Google (no se importan).
+    notes: str | None = None
+    meeting_url: str | None = None
 
     @model_validator(mode="after")
     def _check_recurrence_time_zone(self) -> CalendarEventOut:
@@ -99,9 +129,9 @@ class EventCreate(YnaraBaseModel):
     """Body de ``POST /v1/events`` (crear).
 
     Form mínimo: ``title`` + ``start_at`` + ``duration_min``. ``mode`` /
-    ``location`` / ``time_zone`` / ``recurrence`` son opcionales (default
-    ``None``); ``all_day`` default ``False``. El ``status`` arranca ``confirmed``
-    en el server (no se acepta del body). El fin es derivado.
+    ``location`` / ``time_zone`` / ``recurrence`` / ``notes`` / ``meeting_url`` (solo
+    http(s)) son opcionales (default ``None``); ``all_day`` default ``False``. El
+    ``status`` arranca ``confirmed`` en el server (no se acepta del body). El fin es derivado.
     """
 
     model_config = _WIRE_REQUEST_CONFIG
@@ -114,6 +144,8 @@ class EventCreate(YnaraBaseModel):
     time_zone: str | None = None
     all_day: bool = False
     recurrence: list[str] | None = None
+    notes: _NotesIn | None = None
+    meeting_url: _MeetingUrlIn | None = None
 
     @model_validator(mode="after")
     def _check_recurrence_time_zone(self) -> EventCreate:
@@ -140,3 +172,5 @@ class EventPatch(YnaraBaseModel):
     time_zone: str | None = None
     all_day: bool | None = None
     recurrence: list[str] | None = None
+    notes: _NotesIn | None = None
+    meeting_url: _MeetingUrlIn | None = None

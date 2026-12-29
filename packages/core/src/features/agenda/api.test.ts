@@ -8,7 +8,7 @@ vi.mock("../../api", async (importOriginal) => ({
   api: { get, delete: del },
 }));
 
-const { deleteEventById, eventsPath, fetchEvents } = await import("./api");
+const { deleteEventById, eventsPath, fetchEventById, fetchEvents } = await import("./api");
 const { ApiError } = await import("../../api");
 const { qk } = await import("../../query-keys");
 
@@ -36,6 +36,31 @@ describe("deleteEventById", () => {
     await expect(deleteEventById(ID)).rejects.toMatchObject({ status: 500 });
     del.mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(deleteEventById(ID)).rejects.toBeInstanceOf(TypeError);
+  });
+});
+
+describe("fetchEventById", () => {
+  const event = {
+    id: "00000000-0000-4000-8000-0000000000e1",
+    title: "Clase",
+    start_at: "2026-12-16T18:30:00+00:00",
+    duration_min: 60,
+    mode: null,
+    status: "confirmed",
+    location: null,
+  };
+
+  it("GET /v1/events/{id}, validado", async () => {
+    get.mockResolvedValue(event);
+    expect(await fetchEventById(event.id)).toEqual(event);
+    expect(get).toHaveBeenCalledWith(`/v1/events/${event.id}`);
+  });
+
+  it("un 404 es que ya no está; otro error se propaga", async () => {
+    get.mockRejectedValue(new ApiError(404, { detail: "evento no encontrado" }));
+    expect(await fetchEventById(event.id)).toBeNull();
+    get.mockRejectedValue(new ApiError(500, {}));
+    await expect(fetchEventById(event.id)).rejects.toMatchObject({ status: 500 });
   });
 });
 

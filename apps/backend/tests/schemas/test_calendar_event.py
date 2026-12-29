@@ -77,6 +77,8 @@ class TestCalendarEventOut:
             "all_day",
             "recurrence",
             "source",
+            "notes",
+            "meeting_url",
         }
         assert data["source"] == "ynara"
         assert "user_id" not in data
@@ -325,3 +327,58 @@ class TestEventsResponse:
     def test_extra_field_rejected(self) -> None:
         with pytest.raises(ValidationError):
             EventsResponse.model_validate({"items": [], "total": 0, "page": 1})
+
+
+_CLASS = {"title": "Clase", "start_at": "2026-12-30T15:00:00Z", "duration_min": 60}
+
+
+class TestNotesAndMeetingUrl:
+    @pytest.mark.parametrize(
+        ("url", "saved"),
+        [
+            ("https://meet.example.com/abc?pwd=1#x", "https://meet.example.com/abc?pwd=1#x"),
+            ("  http://meet.example.com  ", "http://meet.example.com"),
+            ("HTTPS://meet.example.com", "HTTPS://meet.example.com"),
+            (None, None),
+        ],
+    )
+    def test_accepts_http_links(self, url: str | None, saved: str | None) -> None:
+        assert EventCreate.model_validate({**_CLASS, "meeting_url": url}).meeting_url == saved
+        assert EventPatch.model_validate({"meeting_url": url}).meeting_url == saved
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "javascript:alert(1)",
+            "java\nscript:alert(1)",
+            "data:text/html,hola",
+            "ftp://example.com",
+            "//example.com",
+            "example.com/abc",
+            "https://",
+            "https:///abc",
+            "https://[mal",
+            "https://a b.com",
+            "https://example.com/\x00",
+            "https:\\\\example.com",
+            "",
+            "https://example.com/" + "a" * 2048,
+        ],
+    )
+    def test_rejects_anything_else(self, url: str) -> None:
+        for model, body in ((EventCreate, _CLASS), (EventPatch, {})):
+            with pytest.raises(ValidationError) as exc:
+                model.model_validate({**body, "meeting_url": url})
+            assert [e["loc"] for e in exc.value.errors()] == [("meeting_url",)]
+
+    def test_the_error_does_not_repeat_the_link(self) -> None:
+        with pytest.raises(ValidationError) as exc:
+            EventPatch.model_validate({"meeting_url": "ftp://privado.example.com"})
+        [error] = exc.value.errors()
+        assert error["type"] == "meeting_url_invalid"
+        assert "privado" not in f"{error['msg']}{error.get('ctx')}"
+
+    def test_notes_up_to_4000(self) -> None:
+        assert EventPatch.model_validate({"notes": "a" * 4000}).notes == "a" * 4000
+        with pytest.raises(ValidationError):
+            EventPatch.model_validate({"notes": "a" * 4001})
