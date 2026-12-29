@@ -14,9 +14,13 @@ export {
   DELETE_CHALLENGE_REFRESH_MS,
   DELETE_CHALLENGE_TTL_MS,
   useAccountExport,
+  useChangePassword,
   useDeleteAccount,
   useDeleteChallenge,
   useMe,
+  usePasswordChallenge,
+  useRevokeOtherSessions,
+  useSetPassword,
   useUpdateMe,
   useUpdatePreferences,
 } from "@ynara/core/features/profile";
