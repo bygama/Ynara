@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { siteConfig } from "@/config/site";
 import { THEME_COLORS } from "@/config/themeColor";
@@ -45,6 +45,12 @@ export const metadata: Metadata = {
     statusBarStyle: DEFAULT_THEME === "dark" ? "black" : "default",
   },
 };
+
+/**
+ * El teclado del celular achica la página en vez de taparla: el campo del chat queda a la
+ * vista. Next completa el ancho y la escala. Sin `themeColor`: lo pone el pre-paint de abajo.
+ */
+export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 /**
  * El pre-paint de a11y y tema, con el tema por defecto del interruptor. El color de la
