@@ -176,6 +176,14 @@ describe("useVoice", () => {
     await waitFor(() => expect(result.current.state.kind).toBe("idle"));
   });
 
+  it("una respuesta que termina con la pantalla cerrada no se lee ni gasta voz", async () => {
+    const { result, unmount } = renderHook(() => useVoice({ onTranscript: vi.fn() }));
+    const { speakReply } = result.current;
+    unmount();
+    await act(async () => speakReply("Listo."));
+    expect(synthesizeMock).not.toHaveBeenCalled();
+  });
+
   it("speakReply no hace nada si la voz está ocupada", async () => {
     pendingSynthesis();
     const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));

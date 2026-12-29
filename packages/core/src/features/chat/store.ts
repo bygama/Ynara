@@ -11,7 +11,12 @@ import {
 } from "@ynara/shared-schemas";
 import { create } from "zustand";
 import { persist, type StateStorage } from "zustand/middleware";
-import { createChatPersistStorage, pruneChatHistory } from "./persistence";
+import {
+  type ChatHistory,
+  createChatPersistStorage,
+  mergeSavedChats,
+  pruneChatHistory,
+} from "./persistence";
 import { TURN_SEGMENT_SEPARATOR, type TurnActivity, type TurnStep } from "./turnActivity";
 
 /**
@@ -372,6 +377,8 @@ type ChatActions = {
   reset: () => void;
 };
 
+type SetChat = (change: (s: ChatState) => ChatState | Partial<ChatState>) => void;
+
 const initialState: ChatState = {
   sessions: {},
   messages: {},
@@ -414,12 +421,21 @@ function newId(): string {
  * vez con el storage de su plataforma.
  */
 export function createChatStore(storage: StateStorage) {
-  let storeRef: { getState: () => ChatState } | null = null;
-  const persistStorage = createChatPersistStorage<Pick<ChatState, "sessions" | "messages">>(
-    storage,
-    () => storeRef?.getState().streamStatus === "streaming",
-  );
-  const store = create<ChatState & ChatActions>()(
+  // Prendido solo mientras se aplica un cambio del stream: esos no se escriben
+  // (serían todo el historial en cada token). No mira `streamStatus`: puede
+  // haber dos conversaciones respondiendo a la vez, y borrar o renombrar otra
+  // mientras tanto tiene que guardarse ya.
+  let applyingStream = false;
+  const setUnsaved = (set: SetChat, change: Parameters<SetChat>[0]) => {
+    applyingStream = true;
+    try {
+      set(change);
+    } finally {
+      applyingStream = false;
+    }
+  };
+  const persistStorage = createChatPersistStorage<ChatHistory>(storage, () => applyingStream);
+  return create<ChatState & ChatActions>()(
     persist(
       (set, get) => ({
         ...initialState,
@@ -521,7 +537,7 @@ export function createChatStore(storage: StateStorage) {
 
         startAssistantStream: (sessionId, userMessageId) => {
           const assistantId = newId();
-          set((s) => {
+          setUnsaved(set, (s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
             // 1) Cerrar el optimistic del usuario (sending → done).
@@ -559,7 +575,7 @@ export function createChatStore(storage: StateStorage) {
         },
 
         appendStreamDelta: (sessionId, assistantId, delta) =>
-          set((s) => {
+          setUnsaved(set, (s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
             return {
@@ -582,7 +598,7 @@ export function createChatStore(storage: StateStorage) {
           }),
 
         appendReasoningDelta: (sessionId, assistantId, delta) =>
-          set((s) => {
+          setUnsaved(set, (s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
             return {
@@ -605,7 +621,7 @@ export function createChatStore(storage: StateStorage) {
           }),
 
         setStreamStep: (sessionId, assistantId, step) =>
-          set((s) => {
+          setUnsaved(set, (s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
             return {
@@ -626,7 +642,7 @@ export function createChatStore(storage: StateStorage) {
           }),
 
         discardStreamText: (sessionId, assistantId) =>
-          set((s) => {
+          setUnsaved(set, (s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
             return {
@@ -885,31 +901,18 @@ export function createChatStore(storage: StateStorage) {
         // acota sesiones/mensajes recientes y excluye `reasoning` para no inflar
         // el storage local.
         partialize: (s) => pruneChatHistory(s.sessions, s.messages),
-        // Reconciliación post-rehidratación: si la app se cerró/crasheó con un
-        // stream en vuelo, el status del mensaje (que vive en `messages`, SÍ
-        // persistido) quedó en "streaming"/"sending". `streamStatus` se resetea a
-        // "idle", pero el status del mensaje no, así que sin esto el bubble queda
-        // colgado (un spinner que nunca cierra) y, peor, el user en "done" no
-        // muestra "Reintentar". Bajamos esos estados huérfanos a uno terminal: el
-        // assistant con parcial → "error" (se conserva lo leído), el placeholder
-        // vacío se descarta, y el user → "error" (rehabilita el retry).
-        onRehydrateStorage: () => (state) => {
-          if (!state) return;
-          for (const [sid, list] of Object.entries(state.messages)) {
-            state.messages[sid] = list
-              .filter((m) => !(m.role === "assistant" && m.status === "streaming" && m.text === ""))
-              .map((m) =>
-                m.status === "streaming" || m.status === "sending"
-                  ? { ...m, status: "error" as const }
-                  : m,
-              );
-          }
-        },
+        // Si la app se cerró con un turno abierto, el status del mensaje (que sí se
+        // guarda) quedó en "streaming" o "sending" sin nadie que lo siga: la
+        // burbuja quedaría colgada y sin «Reintentar». `mergeSavedChats` lo baja a
+        // uno terminal, sin tocar los turnos que esta pestaña tiene abiertos si lo
+        // que se vuelve a leer es lo que escribió otra.
+        merge: (saved, current) => ({
+          ...current,
+          ...mergeSavedChats(saved as ChatHistory | undefined, current),
+        }),
       },
     ),
   );
-  storeRef = store;
-  return store;
 }
 
 /**

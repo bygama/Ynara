@@ -1,12 +1,12 @@
 import { useBackendSessionStore } from "../backendSessions";
 import { deleteConversation, undelete } from "../conversations";
 import { readDraft, saveDraft } from "../drafts";
+import { stopTurn } from "../liveTurns";
 import { type ChatSessionMeta, type ChatUiMessage, useChatStore } from "../store";
 
 /**
- * Lo que vuelve al deshacer: lo que estaba en camino al borrar ya se cortó (el
- * stream se cancela al irse de la charla), así que se asienta como en la
- * rehidratación del store: el lugar vacío de una respuesta se va y lo que estaba
+ * Lo que vuelve al deshacer: si algo quedó en camino al borrar, ya no llega, así
+ * que se asienta como en la rehidratación del store: el lugar vacío de una respuesta se va y lo que estaba
  * enviándose o llegando queda en error, con su «Reintentar». Sin lo efímero.
  */
 export function settleRestored(messages: readonly ChatUiMessage[]): ChatUiMessage[] {
@@ -37,6 +37,9 @@ export function settleRestored(messages: readonly ChatUiMessage[]): ChatUiMessag
  * la salida de la pantalla para no dejarla viva en el almacenamiento.
  */
 export function deleteWithUndo(sessionId: string): { undo: () => void; forget: () => void } {
+  // Con una respuesta en camino, primero se detiene: al deshacer, vuelve como una
+  // detenida por la persona, para seguirla o mandar la pregunta de nuevo.
+  stopTurn(sessionId);
   const state = useChatStore.getState();
   let snapshot: {
     session: ChatSessionMeta;
