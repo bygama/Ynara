@@ -35,6 +35,7 @@
  *   5. Pila, abanico, chips del rincón, segmentado
  *   6. Hojas, modales, avisos, menú de modo, paleta
  *   7. El marco: móvil (< 900), marco (≥ 900), columna derecha (≥ 1320)
+ *   8. Piezas de `components/kit`: lo que cada una suma a las clases de arriba
  * ============================================================ */
 
 @keyframes y-rise-fade {
@@ -398,7 +399,8 @@
     display: grid;
     gap: 6px;
   }
-  .y-field > label {
+  .y-field > label,
+  .y-field-label {
     font-size: var(--fs-small);
     color: var(--ink-soft);
   }
@@ -450,7 +452,7 @@
     font-size: var(--fs-small);
     color: var(--ink-deep);
   }
-  .y-chip[aria-pressed="true"] {
+  .y-chip:is([aria-pressed="true"], [aria-checked="true"]) {
     background: var(--ink-deep);
     color: var(--bg);
     box-shadow: none;
@@ -2429,14 +2431,17 @@
     }
     .y-btn-ghost:hover,
     .y-icon-btn:hover,
-    .y-chip:not([aria-pressed="true"]):hover,
+    .y-chip:not([aria-pressed="true"], [aria-checked="true"], .is-removable, :disabled):hover,
     .y-mode-pick:hover,
     .y-menu button:hover,
+    .y-menuitem:not(:disabled, [aria-disabled="true"]):hover,
+    .y-cal-day:not(.is-chosen, [aria-disabled="true"]):hover,
     .y-ask:hover::before {
       background: var(--soft);
     }
     .y-btn-quiet:hover,
     .y-link-btn:hover,
+    .y-tab:hover,
     .y-tabbar a:hover,
     .y-seg button:hover {
       color: var(--ink-deep);
@@ -3098,6 +3103,721 @@
     }
     .y-side-find:hover {
       color: var(--ink-deep);
+    }
+  }
+
+  /* ───────── 8. Piezas de components/kit ─────────
+     Cada pieza usa las clases de arriba; acá va solo lo que suma. */
+
+  /* Apagado: se ve igual en todas. */
+  :is(.y-input, .y-textarea, .y-chip, .y-chip-x, .y-switch):disabled,
+  .y-switch[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /* Botón: cargando y listo tapan el rótulo sin sacarlo, así no cambia de ancho. */
+  .y-btn-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+  }
+  .y-btn.is-busy {
+    position: relative;
+  }
+  .y-btn.is-busy[aria-disabled="true"] {
+    opacity: 1;
+  }
+  .y-btn.is-busy > .y-btn-label {
+    opacity: 0;
+  }
+  .y-btn-state {
+    --mode-vis: currentColor;
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  /* Campo: el contador y el aviso de Bloq Mayús van en el renglón de la etiqueta. */
+  .y-field-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: var(--s3);
+  }
+  .y-field-over {
+    color: var(--error);
+  }
+  .y-pass {
+    display: grid;
+    align-items: center;
+  }
+  .y-pass > * {
+    grid-area: 1 / 1;
+  }
+  .y-pass > .y-input {
+    padding-right: 48px;
+  }
+  .y-pass > .y-input::-ms-reveal {
+    display: none;
+  }
+  .y-pass > .y-icon-btn {
+    justify-self: end;
+    margin-right: 2px;
+  }
+  .y-pass-reqs {
+    display: grid;
+    gap: var(--s1);
+    margin: var(--s1) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .y-pass-reqs > li {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .y-pass-reqs > .is-met {
+    color: var(--ink-deep);
+  }
+
+  /* Chips de a varios: el cuadrito con el tilde dice que se pueden sumar. */
+  .y-chip-tick {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-left: -4px;
+    border: 1.5px solid currentColor;
+    border-radius: 5px;
+  }
+  .y-chip:not([aria-checked="true"]) > .y-chip-tick > svg {
+    opacity: 0;
+  }
+  .y-chip.is-removable {
+    padding-right: 4px;
+  }
+  .y-chip-x {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: var(--ink-soft);
+  }
+  .y-chip-x::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+
+  /* Casilla y opción: el propio <input> es la marca; el tilde va encima. */
+  .y-ticks {
+    display: grid;
+  }
+  .y-tick {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 44px;
+    padding: 10px 0;
+    color: var(--ink-deep);
+  }
+  .y-tick:has(:disabled) {
+    opacity: 0.4;
+  }
+  .y-tick-text {
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .y-tick-box {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 20px;
+    margin-top: 2px;
+    color: var(--on-accent);
+  }
+  .y-tick-box > * {
+    grid-area: 1 / 1;
+  }
+  .y-tick-box > input {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border: 1.5px solid var(--ink-soft);
+    border-radius: 6px;
+    transition:
+      background-color var(--d-fast) var(--ease-out),
+      border-color var(--d-fast) var(--ease-out);
+  }
+  .y-tick-box > input[type="radio"] {
+    border-radius: 50%;
+  }
+  .y-tick-box > input:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .y-tick-box > input[aria-invalid="true"] {
+    border-color: var(--error);
+  }
+  .y-tick-box > :is(svg, i) {
+    pointer-events: none;
+    scale: 0.6;
+    opacity: 0;
+    transition:
+      scale var(--d-snappy) var(--spring-snappy),
+      opacity var(--d-fast) var(--ease-out);
+  }
+  .y-tick-box > i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .y-tick-box > input:checked + :is(svg, i) {
+    scale: 1;
+    opacity: 1;
+  }
+
+  /* Filas en lista, y la fila con sus botones al lado. */
+  .y-rows:is(ul) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .y-rows > li {
+    min-width: 0;
+  }
+  .y-rows > li:last-child :is(.y-row, .y-row-line) {
+    border-bottom: 0;
+  }
+  .y-row-line {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    min-width: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .y-row-line > .y-row {
+    flex: 1;
+    min-width: 0;
+    border-bottom: 0;
+  }
+  .y-row.is-wrap .y-row-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .y-row:disabled {
+    opacity: 0.4;
+  }
+
+  .y-empty-text {
+    display: grid;
+    gap: var(--s1);
+  }
+  .y-empty-act {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+
+  /* Esqueletos: cada forma con el alto de lo que va a llegar. */
+  .y-skels {
+    display: grid;
+  }
+  .y-skels:is(.is-card, .is-thread) {
+    gap: var(--s3);
+  }
+  .is-row > .y-skels-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .is-row > .y-skels-item:last-child {
+    border-bottom: 0;
+  }
+  .y-skel.is-dot {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+  }
+  .is-row > .y-skels-item > .y-skel-line {
+    width: 60%;
+  }
+  .is-row > :nth-child(odd) > .y-skel-line {
+    width: 45%;
+  }
+  :is(.is-thread, .is-sheet) > .y-skels-item {
+    display: grid;
+    gap: var(--s2);
+  }
+  .is-thread .y-skel-line:first-child {
+    justify-self: end;
+    width: 45%;
+    height: 40px;
+    border-radius: var(--r);
+  }
+  .is-sheet .y-skel-line:first-child {
+    width: 65%;
+    height: 28px;
+  }
+  .y-skels-item > .y-skel-line:last-child:not(:nth-child(2)) {
+    width: 70%;
+  }
+
+  /* Medidor. El filete marca hasta dónde llega el tope. */
+  .y-meter {
+    display: grid;
+    gap: var(--s1);
+  }
+  .y-meter-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: var(--s3);
+  }
+  .y-meter-bar {
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    box-shadow: inset 0 0 0 1px var(--rule-strong);
+  }
+  .y-meter-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--meter, var(--accent));
+  }
+  .y-meter-notice {
+    font-size: var(--fs-small);
+    color: var(--ink);
+  }
+  /* Con los colores del sistema los fondos se pierden: cada marca usa los suyos. */
+  @media (forced-colors: active) {
+    .y-meter-bar {
+      border: 1px solid CanvasText;
+    }
+    .y-meter-bar > span,
+    .y-tick-box > i {
+      background: Highlight;
+    }
+    .y-tick-box {
+      color: CanvasText;
+    }
+  }
+
+  /* Lo que flota: menús, desplegables, paneles y ayudas (Floating.tsx). `place` escribe
+     `left`, `top`, `--float-max` y `data-side`. La caja de afuera no se anima: se mide. */
+  .y-float {
+    position: fixed;
+    inset: auto;
+    z-index: 60;
+    width: max-content;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+    color: var(--ink);
+    font-size: var(--fs-body);
+    font-weight: 400;
+    line-height: 1.5;
+    text-align: left;
+    white-space: normal;
+    cursor: auto;
+  }
+  .y-float-in {
+    max-height: var(--float-max);
+    padding: 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+    border-radius: 16px;
+    box-shadow: var(--elev-3);
+    transform-origin: 50% 0;
+    animation:
+      y-pop-in var(--d-snappy) var(--spring-snappy) both,
+      y-rise-fade var(--d-fade) var(--ease-out) both;
+  }
+  [data-side="top"] > .y-float-in {
+    transform-origin: 50% 100%;
+  }
+  .y-float-in.y-popover {
+    max-width: 360px;
+    padding: var(--s3);
+  }
+  .y-tip-host {
+    display: contents;
+  }
+  /* La ayuda es tinta sobre papel al revés: no se confunde con un menú. */
+  .y-float-in.y-tip {
+    max-width: 280px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--ink-deep);
+    color: var(--bg);
+    font-size: var(--fs-small);
+    box-shadow: var(--elev-2);
+  }
+  .y-tip > [role="tooltip"] {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .y-tip .y-kbd {
+    padding: 0 6px;
+    border-color: currentColor;
+    color: inherit;
+  }
+
+  .y-menu-list,
+  .y-listbox {
+    display: grid;
+    gap: 2px;
+    min-width: 180px;
+  }
+  .y-menuitem {
+    --press-scale: 0.985;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    text-align: left;
+    color: var(--ink-deep);
+    cursor: default;
+  }
+  .y-menuitem > svg {
+    flex: none;
+    color: var(--ink-soft);
+  }
+  .y-menuitem-main {
+    flex: 1;
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .y-menuitem.is-danger,
+  .y-menuitem.is-danger > svg {
+    color: var(--error);
+  }
+  .y-menuitem:is(.is-active, :focus) {
+    background: var(--soft);
+  }
+  .y-menuitem:is(:disabled, [aria-disabled="true"]) {
+    opacity: 0.4;
+  }
+  .y-menu-sep {
+    height: 1px;
+    margin: 4px 10px;
+    border: 0;
+    background: var(--rule);
+  }
+  /* En el celular es una hoja: filas altas con su filete, como `.y-opt`. */
+  .y-float-sheet .y-menuitem {
+    min-height: 56px;
+  }
+  .y-float-sheet .y-menuitem .y-kbd {
+    display: none;
+  }
+
+  .y-select {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    text-align: left;
+  }
+  .y-select-value {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .y-select.is-empty > .y-select-value,
+  .y-select > svg {
+    color: var(--ink-soft);
+  }
+  .y-listbox-find {
+    margin-bottom: 6px;
+  }
+  .y-listbox-empty {
+    justify-items: start;
+    padding: var(--s2) 10px;
+  }
+
+  /* Apretar largo abre las acciones: sin la selección ni el menú del sistema encima. */
+  @media (pointer: coarse) {
+    .y-actionable {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+  }
+  @media (max-width: 56.2488rem), (pointer: coarse) {
+    .y-menuitem {
+      min-height: 44px;
+    }
+  }
+
+  /* Calendario chico. */
+  .y-cal {
+    width: 100%;
+    max-width: 336px;
+  }
+  .y-cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    font-weight: 600;
+    color: var(--ink-deep);
+  }
+  .y-cal-head > .is-next > svg {
+    rotate: 180deg;
+  }
+  .y-cal table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+  .y-cal th {
+    padding: var(--s1) 0;
+    font-size: var(--fs-small);
+    font-weight: 400;
+    color: var(--ink-soft);
+  }
+  .y-cal td {
+    padding: 1px 0;
+  }
+  .y-cal-day {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: min(100%, 40px);
+    aspect-ratio: 1;
+    margin-inline: auto;
+    border-radius: 50%;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-deep);
+  }
+  .y-cal-day.is-out {
+    color: var(--ink-soft);
+  }
+  .y-cal-day[aria-current="date"] {
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1.5px var(--accent-text);
+    --focus-elev: inset 0 0 0 1.5px var(--accent-text);
+  }
+  .y-cal-day.is-chosen {
+    background: var(--ink-deep);
+    color: var(--bg);
+  }
+  .y-cal-day[aria-disabled="true"] {
+    opacity: 0.4;
+    text-decoration: line-through;
+  }
+  .y-cal-day > i {
+    position: absolute;
+    bottom: 5px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .y-times {
+    display: grid;
+    min-width: 120px;
+  }
+  .y-times > .y-menuitem {
+    min-height: 36px;
+  }
+  .y-repeat {
+    display: grid;
+    gap: var(--s3);
+  }
+  .y-repeat-until {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+  }
+  @media (max-width: 56.2488rem), (pointer: coarse) {
+    .y-cal-day {
+      width: min(100%, 44px);
+    }
+    .y-times > .y-menuitem {
+      min-height: 44px;
+    }
+  }
+
+  /* Franja de aviso: una sola por pantalla. */
+  .y-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) 12px;
+    min-height: 48px;
+    padding: var(--s1) var(--s3);
+    border-radius: var(--r);
+    background: var(--soft);
+    color: var(--ink-deep);
+    animation: y-rise-fade var(--d-fade) var(--ease-out) both;
+  }
+  .y-banner > svg {
+    flex: none;
+    color: var(--ink-soft);
+  }
+  .y-banner.is-error > svg {
+    color: var(--error);
+  }
+  .y-banner > p {
+    flex: 1 1 12rem;
+    margin: 0;
+  }
+
+  /* Mostrar más, y pestañas. */
+  .y-more-btn {
+    --press-scale: 0.985;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+    color: var(--ink-deep);
+  }
+  .y-more-btn > svg {
+    flex: none;
+    color: var(--ink-soft);
+    rotate: -90deg;
+    transition: rotate var(--d-snappy) var(--spring-snappy);
+  }
+  .y-more-btn[aria-expanded="true"] > svg {
+    rotate: 0deg;
+  }
+  .y-more-body:not([hidden]) {
+    padding: var(--s1) 0 var(--s3) 24px;
+    animation: y-rise-fade var(--d-fade) var(--ease-out) both;
+  }
+  .y-tabs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+  }
+  .y-tablist {
+    display: flex;
+    gap: var(--s3);
+    overflow-x: auto;
+    padding: 4px;
+    margin: -4px;
+    box-shadow: inset 0 -5px 0 -4px var(--rule);
+  }
+  .y-tab {
+    position: relative;
+    flex: none;
+    min-height: 44px;
+    border-radius: 6px;
+    color: var(--ink-soft);
+  }
+  .y-tab::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent-text);
+    opacity: 0;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+  .y-tab[aria-selected="true"] {
+    font-weight: 600;
+    color: var(--ink-deep);
+  }
+  .y-tab[aria-selected="true"]::after {
+    opacity: 1;
+  }
+
+  /* Fila que se desliza: la acción viaja pegada al borde de la fila. */
+  .y-swipe {
+    touch-action: pan-y;
+  }
+  .y-swipe.is-live {
+    overflow: clip;
+  }
+  .y-swipe:not(.is-live) .y-swipe-act {
+    display: none;
+  }
+  .y-swipe-in {
+    position: relative;
+    transition: translate var(--d-smooth) var(--spring-smooth);
+  }
+  .y-swipe.is-dragging > .y-swipe-in {
+    transition: none;
+  }
+  .y-swipe-act {
+    position: absolute;
+    inset-block: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+    padding: 0 var(--s3);
+    border-radius: var(--r);
+    background: var(--soft);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--ink-soft);
+    transition:
+      background-color var(--d-fast) var(--ease-out),
+      color var(--d-fast) var(--ease-out);
+  }
+  .y-swipe-act.is-right {
+    right: 100%;
+    justify-content: flex-end;
+  }
+  .y-swipe-act.is-left {
+    left: 100%;
+  }
+  .y-swipe.is-armed .y-swipe-act {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* Listas que se acomodan (AnimatedList mide cada fila contra la lista). */
+  .y-moving {
+    position: relative;
+  }
+  .y-moving > .is-leaving {
+    animation: y-fade-out var(--d-exit) var(--ease-out) forwards;
+  }
+  .y-num {
+    display: inline-block;
+    overflow: clip;
+  }
+  .y-num > span {
+    display: inline-block;
+  }
+  @media (forced-colors: active) {
+    .y-tab::after {
+      background: Highlight;
     }
   }
 }

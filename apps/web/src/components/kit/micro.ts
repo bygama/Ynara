@@ -53,6 +53,12 @@ export function pop(el: Element | null, { reduced }: { reduced: boolean }): void
   el.animate([{ scale: "0.85" }, { scale: "1" }], motion("pop"));
 }
 
+/** Un corrimiento corto de costado: lo que no se pudo mandar (un campo con error). */
+export function nudge(el: Element | null, { reduced }: { reduced: boolean }): void {
+  if (!el || reduced || typeof el.animate !== "function") return;
+  el.animate([{ translate: "-6px 0" }, { translate: "0 0" }], motion("snappy"));
+}
+
 /** Destello sobrio en el color del modo, centrado en `el` (cerrar el último pendiente). */
 export function glint(el: Element | null, { reduced }: { reduced: boolean }): void {
   if (!el || reduced) return;
