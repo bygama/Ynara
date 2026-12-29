@@ -47,6 +47,11 @@ class UserBase(YnaraBaseModel):
 VOICE_SPEED_MIN = 0.8
 VOICE_SPEED_MAX = 1.3
 
+# Con cuántos minutos de anticipación se puede avisar un evento.
+NotifyLeadMinutes = Literal[5, 10, 15, 30, 60]
+# «Tu día» sale a la mañana, de 05:00 a 11:55 y cada 5 minutos (la frecuencia del beat).
+DAILY_TIME_PATTERN = r"^(0[5-9]|1[01]):[0-5][05]$"
+
 # Los ajustes llegan como JSON del wire (``theme`` str->Literal, ``voice_speed`` int->float):
 # ``strict=False`` a nivel modelo, como el resto de los requests, con ``extra='forbid'``:
 # una clave desconocida es 422 (no se guarda basura en el JSONB).
@@ -84,6 +89,10 @@ class PreferencesPatch(YnaraBaseModel):
     de aviso por Web Push (ADR-042). Valen ``true`` mientras la persona no los apague: el
     default vive en el lector (``app.services.preferences.notify_enabled``), no acá, porque
     un ``true`` por default se guardaría en cada PATCH y pisaría un ``false`` guardado.
+
+    ``notify_events_lead_min`` es la anticipación del aviso de un evento y
+    ``notify_daily_time`` la hora local de «Tu día» (``"HH:MM"``); sin guardar valen 10
+    minutos y 08:30 (también en el lector).
     """
 
     model_config = _PREFS_REQUEST_CONFIG
@@ -97,6 +106,8 @@ class PreferencesPatch(YnaraBaseModel):
     notify_reminders: bool | None = None
     notify_events: bool | None = None
     notify_daily: bool | None = None
+    notify_events_lead_min: NotifyLeadMinutes | None = None
+    notify_daily_time: str | None = Field(default=None, pattern=DAILY_TIME_PATTERN)
 
 
 class UserUpdate(YnaraBaseModel):

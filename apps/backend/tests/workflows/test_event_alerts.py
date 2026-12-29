@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects.postgresql import asyncpg
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.recurrence import event_starts
 from app.core.token_store import InMemoryTokenStore, TokenStoreUnavailableError
 from app.enums import EventStatus
 from app.models.calendar_event import CalendarEvent
 from app.services.notifications import DeliveryReport
+from app.services.preferences import EVENTS_LEAD_CHOICES, EVENTS_LEAD_DEFAULT
 from app.workflows.event_alerts import (
+    _CLAIM_TTL_S,
     _async_dispatch_event_alerts,
+    alert_window,
     claim_key,
     dispatch_event_alerts,
     event_message,
@@ -46,7 +51,7 @@ def test_message_follows_the_contract() -> None:
     assert (message.title, message.body, message.url, message.tag) == (
         "Dentista",
         "En 10 minutos · 18:30",
-        "/agenda",
+        f"/agenda?evento={event_id}",
         f"event:{event_id}",
     )
     assert message.ttl == 600  # el servicio de push lo guarda hasta que empieza
@@ -55,6 +60,9 @@ def test_message_follows_the_contract() -> None:
 @pytest.mark.parametrize(
     ("left", "text"),
     [
+        (timedelta(minutes=60, seconds=59), "En 1 hora"),
+        (timedelta(minutes=60), "En 1 hora"),
+        (timedelta(minutes=59), "En 59 minutos"),
         (timedelta(minutes=10), "En 10 minutos"),
         (timedelta(minutes=4, seconds=40), "En 5 minutos"),
         (timedelta(minutes=2), "En 2 minutos"),
@@ -67,6 +75,45 @@ def test_message_follows_the_contract() -> None:
 )
 def test_lead_text_says_the_real_minutes(left: timedelta, text: str) -> None:
     assert lead_text(minutes_until(_NOW + left, _NOW)) == text
+
+
+@pytest.mark.parametrize("lead", EVENTS_LEAD_CHOICES)
+def test_each_lead_alerts_on_its_minute(lead: int) -> None:
+    """A ``lead`` minutos ya entra; un minuto antes, todavía no."""
+    start = _NOW + timedelta(minutes=lead)
+
+    def starts(at: datetime) -> list[datetime]:
+        return event_starts(start, None, tz="UTC", from_dt=at, to_dt=at + alert_window(lead))
+
+    assert starts(_NOW) == [start]
+    assert starts(_NOW - timedelta(minutes=1)) == []
+
+
+def test_the_claim_outlives_the_longest_window() -> None:
+    assert _CLAIM_TTL_S > alert_window(max(EVENTS_LEAD_CHOICES)).total_seconds()
+
+
+async def test_sql_limits_each_owner_by_their_lead() -> None:
+    """Las dos consultas cortan por la anticipación guardada; lo que no se reconoce, 10."""
+    result = MagicMock()
+    result.all.return_value = []
+    db = MagicMock()
+    db.execute = AsyncMock(return_value=result)
+    await _async_dispatch_event_alerts(
+        session=db, now=_NOW, notifier=FakeNotifier(), store=InMemoryTokenStore()
+    )
+    assert db.execute.await_count == 2
+    for call in db.execute.await_args_list:
+        compiled = call.args[0].compile(
+            dialect=asyncpg.dialect(), compile_kwargs={"literal_binds": True}
+        )
+        whens = " ".join(
+            f"WHEN '{lead}' THEN '{_NOW + alert_window(lead)}'" for lead in EVENTS_LEAD_CHOICES
+        )
+        assert (
+            "calendar_events.start_at < CASE (users.preferences ->> 'notify_events_lead_min') "
+            f"{whens} ELSE '{_NOW + alert_window(EVENTS_LEAD_DEFAULT)}' END"
+        ) in " ".join(str(compiled).split())
 
 
 @pytest.mark.parametrize(
@@ -324,6 +371,37 @@ async def test_without_redis_nothing_is_sent(db_session: AsyncSession) -> None:
     )
     assert sent == 0
     assert notifier.calls == []
+
+
+@pytest.mark.integration
+async def test_each_person_gets_their_own_lead(db_session: AsyncSession) -> None:
+    """A 40 minutos avisa solo a quien pidió una hora; un repetido, también."""
+    notifier = FakeNotifier()
+    for name, lead in (("hora", 60), ("media", 30), ("raro", "60 minutos"), ("nada", None)):
+        user = await seed_user(db_session)
+        user.preferences = {} if lead is None else {"notify_events_lead_min": lead}
+        await seed_web_subscription(db_session, user.id)
+        at = _NOW + timedelta(minutes=40)
+        await _seed_event(db_session, user.id, title=name, start_at=at)
+        weekly = await _seed_event(
+            db_session, user.id, title=f"{name} semanal", start_at=at - timedelta(days=7)
+        )
+        weekly.recurrence = ["RRULE:FREQ=WEEKLY"]
+    await db_session.flush()
+
+    store = InMemoryTokenStore()
+    await _async_dispatch_event_alerts(session=db_session, now=_NOW, notifier=notifier, store=store)
+    assert sorted(m.title for m in notifier.messages) == ["hora", "hora semanal"]
+    # Quince minutos después le toca al de media hora, y la marca frena al que ya avisó.
+    await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW + timedelta(minutes=15), notifier=notifier, store=store
+    )
+    assert sorted(m.title for m in notifier.messages) == [
+        "hora",
+        "hora semanal",
+        "media",
+        "media semanal",
+    ]
 
 
 @pytest.mark.integration

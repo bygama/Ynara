@@ -1,10 +1,11 @@
 """Resumen de la mañana por Web Push: «Tu día» (ADR-042).
 
 Cada 5 minutos (beat) recorre a las personas con alguna suscripción web con claves y
-``notify_daily`` prendido. A quien en su hora local ya pasó las 08:30, y todavía no pasó
-las 10:00, le manda una vez por día cuántos eventos y recordatorios tiene hoy y la primera
-sugerencia de ``build_suggestions``. El tope de las 10:00 evita que una suscripción nueva a
-la tarde, o un deploy a la noche, mande «Tu día» fuera de hora.
+``notify_daily`` prendido. A quien en su hora local ya pasó la que eligió
+(``notify_daily_time``: 08:30 si no la tocó), y no hace más de una hora y media, le manda una
+vez por día cuántos eventos y recordatorios tiene hoy y la primera sugerencia de
+``build_suggestions``. Ese tope evita que una suscripción nueva a la tarde, o un deploy a la
+noche, mande «Tu día» fuera de hora.
 
 Si la persona no tiene ningún evento ni recordatorio hoy, no se manda: la sugerencia sola
 casi siempre existe (los nudges de arranque por modo) y sería un aviso diario sin nada
@@ -40,7 +41,7 @@ from app.models.device_token import DeviceToken
 from app.models.reminder import Reminder
 from app.models.user import User
 from app.services.notifications import NotificationDelivery, PushMessage
-from app.services.preferences import notify_enabled
+from app.services.preferences import daily_brief_time, notify_enabled
 from app.services.today import build_suggestions
 from app.workers.celery_app import celery_app
 from app.workflows._engine import worker_session
@@ -48,11 +49,17 @@ from app.workflows._push import notifier_for, push_to_user, user_zone, worker_to
 
 logger = logging.getLogger(__name__)
 
-SEND_FROM = time(8, 30)
-SEND_UNTIL = time(10, 0)
+_SEND_WINDOW = timedelta(minutes=90)
 _CLAIM_TTL_S = 36 * 60 * 60
 # Si el dispositivo está apagado, el resumen sirve hasta el mediodía más o menos.
 _DAILY_TTL_S = 3 * 60 * 60
+
+
+def in_send_window(local: datetime, send_from: time) -> bool:
+    """¿Ya es la hora elegida, y no pasó hace más de ``_SEND_WINDOW``? (En hora de reloj.)"""
+    wall = local.replace(tzinfo=None)
+    start = datetime.combine(wall.date(), send_from)
+    return start <= wall < start + _SEND_WINDOW
 
 
 def _plural(count: int, singular: str, plural: str) -> str:
@@ -134,7 +141,9 @@ async def _brief_one(
 ) -> int:
     zone = user_zone(time_zone)
     local = now.astimezone(zone)
-    if not (SEND_FROM <= local.time() < SEND_UNTIL) or not notify_enabled(preferences, "daily"):
+    if not notify_enabled(preferences, "daily"):
+        return 0
+    if not in_send_window(local, daily_brief_time(preferences)):
         return 0
     key = f"push:daily:{user_id}:{local.date().isoformat()}"
     if await store.has_flag(key):

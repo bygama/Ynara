@@ -326,7 +326,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
 
 - **PATCH** `/v1/users/me` — update parcial del perfil propio.
   - Request: `UserUpdate = { display_name?: string (<=40), onboarding_completed?: bool, time_zone?: string (huso IANA, p.ej. `America/Argentina/Buenos_Aires`), retention_sensitive_days?: int (30..365), preferences?: PreferencesPatch }`. Solo se aplican los campos **enviados con valor no nulo** (`exclude_none`); un PATCH sin campos es un no-op idempotente, y no se puede pisar con `null` un campo NOT NULL.
-  - `PreferencesPatch = { theme?: "light"|"dark"|"system", a11y?: { text_size?: "sm"|"md"|"lg", high_contrast?: bool, motion?: "auto"|"reduce"|"normal" }, hands_free?: bool, speak_replies?: bool, voice_speed?: number (0.8..1.3), memory_paused?: bool, notify_reminders?: bool, notify_events?: bool, notify_daily?: bool }` (`extra: forbid`, también dentro de `a11y`). Se **mergea** sobre `users.preferences`: cambia solo lo que viene (`a11y` campo por campo; `null` = no tocar) y nunca pisa `interested_modes` ni otra clave del onboarding. `voice_speed` la usa `POST /v1/voice/speech`; `memory_paused` pausa la memoria (ver [/v1/chat](#v1chat)); `notify_*` prenden o apagan cada tipo de aviso por Web Push (ausentes valen `true`, ver [/v1/push](#v1push)).
+  - `PreferencesPatch = { theme?: "light"|"dark"|"system", a11y?: { text_size?: "sm"|"md"|"lg", high_contrast?: bool, motion?: "auto"|"reduce"|"normal" }, hands_free?: bool, speak_replies?: bool, voice_speed?: number (0.8..1.3), memory_paused?: bool, notify_reminders?: bool, notify_events?: bool, notify_daily?: bool, notify_events_lead_min?: 5|10|15|30|60, notify_daily_time?: string ("HH:MM", de 05:00 a 11:55, cada 5 minutos) }` (`extra: forbid`, también dentro de `a11y`). Se **mergea** sobre `users.preferences`: cambia solo lo que viene (`a11y` campo por campo; `null` = no tocar) y nunca pisa `interested_modes` ni otra clave del onboarding. `voice_speed` la usa `POST /v1/voice/speech`; `memory_paused` pausa la memoria (ver [/v1/chat](#v1chat)); `notify_*` prenden o apagan cada tipo de aviso por Web Push (ausentes valen `true`, ver [/v1/push](#v1push)); `notify_events_lead_min` es la anticipación del aviso de un evento (ausente vale 10) y `notify_daily_time` la hora local de «Tu día» (ausente vale `08:30`).
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed` / `time_zone` / `retention_sensitive_days` / timestamps; **nunca** `password_hash`).
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
   - Response 422: `retention_sensitive_days` fuera de `30..365`, `display_name` > 40, `time_zone` que no es un huso IANA (`ZoneInfo` no lo conoce; el error no devuelve el valor mandado), o `preferences` con una clave desconocida o un valor fuera de rango.
@@ -1131,7 +1131,7 @@ pedidos, y sin esa lista sería un SSRF.
 | Aviso | `title` | `body` | `url` | Botones |
 |---|---|---|---|---|
 | Recordatorio | su texto (≤ 80, con «…») | «Recordatorio · 19:34» (hora local) | `/hoy` | `done` «Hecho», `snooze` «En 10 minutos», con `action_token` (JWT de 24 h, un solo uso) |
-| Evento | su título | «En 10 minutos · 16:00 · Aula 3» (el lugar, solo si tiene) | `/agenda` | — |
+| Evento | su título | «En 10 minutos · 16:00 · Aula 3» (lo que falta de verdad, hasta «En 1 hora»; el lugar, solo si tiene) | `/agenda?evento=<id>` | — |
 | Resumen | «Tu día» | eventos, tareas y recordatorios del día | `/hoy` | — |
 | Prueba | «Ynara» | «Así te van a llegar los avisos.» | `/tu` | — |
 
@@ -1153,6 +1153,10 @@ generación con voz propia por **LLM** es la próxima fase (roadmap F, ver
     `SuggestionOut = { id, title, why, mode }` (`mode` ∈ Mode o `null`). `items` vacío
     es válido (la web oculta la sección): no se inventa contenido sin señal real.
 - **GET** `/v1/recap` — recap del día (borrador derivado de las tareas reales).
+Cuándo salen el del evento y el resumen lo elige cada persona en `users.preferences`
+(`notify_events_lead_min`, `notify_daily_time`): sin tocarlas, 10 minutos antes y desde las
+08:30 de su hora local. El resumen sale hasta una hora y media después de la hora elegida.
+
   - Request: ninguno.
   - Response 200: `RecapOut = { pending, date, headline, highlights }`. `pending` es
     `true` solo si hay contenido (la web muestra el CTA "Recap pendiente" solo si

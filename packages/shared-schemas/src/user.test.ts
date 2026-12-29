@@ -291,6 +291,26 @@ describe("UserOutSchema con los ajustes de Vos", () => {
   });
 });
 
+describe("cuándo avisar", () => {
+  it("acepta la anticipación y la hora de la mañana, al guardar y al leer", () => {
+    const prefs = { notify_events_lead_min: 30, notify_daily_time: "07:05" };
+    expect(PreferencesPatchSchema.parse(prefs)).toEqual(prefs);
+    expect(UserPreferencesSchema.parse(prefs)).toEqual(prefs);
+  });
+
+  it.each([
+    { notify_events_lead_min: 0 },
+    { notify_events_lead_min: 20 },
+    { notify_events_lead_min: "10" },
+    { notify_daily_time: "04:55" },
+    { notify_daily_time: "12:00" },
+    { notify_daily_time: "08:33" },
+    { notify_daily_time: "8:30" },
+  ])("rechaza %o", (prefs) => {
+    expect(PreferencesPatchSchema.safeParse(prefs).success).toBe(false);
+  });
+});
+
 describe("UserPreferencesSchema: avisos", () => {
   it("lee los avisos por tipo, y una cuenta sin ellos sigue validando", () => {
     const prefs = { notify_reminders: false, notify_events: true, notify_daily: false };

@@ -242,6 +242,8 @@ escrituras toman la fila con `FOR UPDATE`.
 | `notify_reminders` | bool (ausente = `true`) | `PATCH` | `dispatch_due_reminders`: con `false` no manda el aviso del recordatorio (ADR-042) |
 | `notify_events` | bool (ausente = `true`) | `PATCH` | `dispatch_event_alerts`: con `false` no avisa antes de un evento |
 | `notify_daily` | bool (ausente = `true`) | `PATCH` | `dispatch_daily_brief`: con `false` no manda «Tu día» |
+| `notify_events_lead_min` | `5` / `10` / `15` / `30` / `60` (ausente = `10`) | `PATCH` | `dispatch_event_alerts`: cuántos minutos antes avisa |
+| `notify_daily_time` | `"HH:MM"`, de `05:00` a `11:55` cada 5 minutos (ausente = `08:30`) | `PATCH` | `dispatch_daily_brief`: desde qué hora local manda «Tu día» |
 
 Un `PATCH` de `a11y` sobre una cuenta sin `a11y` lo completa con `md` / `false` / `auto`:
 el front valida los tres campos juntos.
