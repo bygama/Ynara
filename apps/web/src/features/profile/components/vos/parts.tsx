@@ -3,9 +3,9 @@
 import { type ReactNode, type Ref, useId } from "react";
 
 /**
- * Piezas chicas de «Vos» en el diseño nuevo (demo `views.js → setRow`, `toggle`,
- * `block`): un grupo con título, una fila de ajuste con rótulo y bajada, y el
- * interruptor del kit. Los ids enlazan cada control con su rótulo y su bajada.
+ * Piezas chicas de «Vos» en el diseño nuevo (demo `views.js → setRow`, `block`): un
+ * grupo con título y una fila de ajuste con rótulo y bajada. Los ids enlazan cada
+ * control (los del kit) con su rótulo y su bajada.
  */
 
 export function VosGroup({
@@ -79,44 +79,5 @@ export function PremiumName() {
       Premium
       <span className="y-dot y-vos-premium-dot" aria-hidden />
     </>
-  );
-}
-
-type SwitchProps = {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  labelledBy: string;
-  describedBy?: string;
-  disabled?: boolean;
-  /**
-   * Ocupado: no responde, pero sigue en el orden del foco (`aria-disabled`). Con
-   * `disabled` el foco se perdería mientras espera.
-   */
-  busy?: boolean;
-};
-
-/** Interruptor del kit (`.y-switch`): un botón con `role="switch"`. */
-export function VosSwitch({
-  checked,
-  onChange,
-  labelledBy,
-  describedBy,
-  disabled,
-  busy,
-}: SwitchProps) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
-      aria-disabled={busy || undefined}
-      disabled={disabled}
-      className="y-switch"
-      onClick={() => {
-        if (!busy) onChange(!checked);
-      }}
-    />
   );
 }

@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const ME_DATA = {
+  email: "ana@ynara.test",
   retention_sensitive_days: 90,
   has_password: true,
   has_google: false,
@@ -44,6 +45,11 @@ vi.mock("@/features/profile/api", () => ({
   useAccountExport: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteAccount: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
   useDeleteChallenge: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
+  // La contraseña y las sesiones se prueban en `VosAccountGroup.test.tsx`.
+  useChangePassword: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
+  useSetPassword: () => ({ mutateAsync: vi.fn(), isPending: false, reset: vi.fn() }),
+  usePasswordChallenge: () => ({ data: undefined, isError: false, refetch: vi.fn() }),
+  useRevokeOtherSessions: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/features/memory/api", () => ({
   useMemoryExport: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -60,6 +66,7 @@ vi.mock("@ynara/core/features/billing", async (importOriginal) => ({
   useBillingMe: () => ({ data: PLAN, isError: false, refetch: vi.fn() }),
 }));
 
+import { PRIVACY_CONTROLLER } from "@/features/legal/controller";
 import { clampVoiceSpeed } from "@/features/profile/useAccountPreferences";
 import { VosView } from "./VosView";
 
@@ -82,6 +89,9 @@ function renderView() {
     </QueryClientProvider>,
   );
 }
+
+/** Contraste, movimiento, velocidad y razonamiento van plegados. */
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: /^Contraste/ }));
 
 const SERVER_PREFS = {
   hands_free: false,
@@ -179,6 +189,7 @@ describe("VosView — diseño nuevo", () => {
 
   it("la accesibilidad manda solo el campo que cambió", async () => {
     renderView();
+    openMore();
     await userEvent.click(screen.getByRole("radio", { name: "Grande" }));
     expect(useA11yStore.getState().textSize).toBe("lg");
     expect(prefs.mutateAsync).toHaveBeenLastCalledWith({ a11y: { text_size: "lg" } });
@@ -192,10 +203,11 @@ describe("VosView — diseño nuevo", () => {
   it("mientras no llega la cuenta, lo que vive en ella no se toca", () => {
     me.data = undefined;
     renderView();
+    openMore();
     for (const name of ["Manos libres", "Leer las respuestas", "Pausar la memoria"]) {
       expect(screen.getByRole("switch", { name })).toBeDisabled();
     }
-    expect(screen.getByRole("slider", { name: "Velocidad" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "Velocidad de la voz" })).toBeDisabled();
     const retention = screen.getByRole("radiogroup", { name: "Cuánto tiempo guardar lo sensible" });
     for (const radio of within(retention).getAllByRole("radio")) expect(radio).toBeDisabled();
     // El tema y la accesibilidad son de este dispositivo: siguen andando.
@@ -217,7 +229,8 @@ describe("VosView — diseño nuevo", () => {
   it("la velocidad de la voz se guarda cuando el deslizador queda quieto", () => {
     vi.useFakeTimers();
     renderView();
-    const slider = screen.getByRole("slider", { name: "Velocidad" });
+    openMore();
+    const slider = screen.getByRole("slider", { name: "Velocidad de la voz" });
     fireEvent.change(slider, { target: { value: "1.15" } });
     fireEvent.change(slider, { target: { value: "1.2" } });
     expect(prefs.mutateAsync).not.toHaveBeenCalled();
@@ -231,7 +244,8 @@ describe("VosView — diseño nuevo", () => {
   it("si te vas con el deslizador recién movido, la velocidad se guarda igual", () => {
     vi.useFakeTimers();
     const { unmount } = renderView();
-    fireEvent.change(screen.getByRole("slider", { name: "Velocidad" }), {
+    openMore();
+    fireEvent.change(screen.getByRole("slider", { name: "Velocidad de la voz" }), {
       target: { value: "0.9" },
     });
     expect(prefs.mutateAsync).not.toHaveBeenCalled();
@@ -250,6 +264,47 @@ describe("VosView — diseño nuevo", () => {
     expect(updateMe.mutateAsync).toHaveBeenCalledWith({ retention_sensitive_days: 30 });
   });
 
+  it("las secciones van en orden y lo que borra, al final", () => {
+    renderView();
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(titles).toEqual([
+      "Cuenta y seguridad",
+      "Preferencias",
+      "Avisos",
+      "Datos y privacidad",
+      "Plan",
+      "Ayuda",
+      "Borrar tu memoria o tu cuenta",
+    ]);
+  });
+
+  it("lo de privacidad está a la vista, sin abrir nada", () => {
+    renderView();
+    const data = screen.getByRole("region", { name: "Datos y privacidad" });
+    expect(within(data).getByRole("switch", { name: "Pausar la memoria" })).toBeVisible();
+    for (const name of ["Exportar", "Descargar"]) {
+      expect(within(data).getByRole("button", { name })).toBeVisible();
+    }
+    expect(within(data).queryByRole("button", { expanded: false })).toBeNull();
+  });
+
+  it("la ayuda responde preguntas y dice a quién escribirle", async () => {
+    renderView();
+    const help = screen.getByRole("region", { name: "Ayuda" });
+    expect(within(help).getByRole("link", { name: PRIVACY_CONTROLLER.email })).toHaveAttribute(
+      "href",
+      `mailto:${PRIVACY_CONTROLLER.email}`,
+    );
+    await userEvent.click(
+      within(help).getByRole("button", { name: "Ver las preguntas frecuentes" }),
+    );
+    const sheet = screen.getByRole("dialog", { name: "Preguntas frecuentes" });
+    const question = within(sheet).getByRole("button", { name: /no me llegan los avisos/ });
+    await userEvent.click(question);
+    expect(question).toHaveAttribute("aria-expanded", "true");
+    expect(within(sheet).getByText(/pantalla de inicio/)).toBeVisible();
+  });
+
   it("en tus datos, la política de privacidad está a un toque", () => {
     renderView();
     expect(screen.getByRole("link", { name: "Leer" })).toHaveAttribute("href", "/privacidad");
@@ -257,17 +312,17 @@ describe("VosView — diseño nuevo", () => {
 
   it("borrar la memoria abre su confirmación (y no la de la cuenta)", async () => {
     renderView();
-    expect(screen.queryByRole("dialog", { name: "Borrar toda mi memoria" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Borrar" }));
-    expect(screen.getByRole("dialog", { name: "Borrar toda mi memoria" })).toHaveAttribute("open");
-    expect(screen.queryByRole("dialog", { name: "Borrar mi cuenta" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Borrar tu memoria" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Borrar memoria" }));
+    expect(screen.getByRole("dialog", { name: "Borrar tu memoria" })).toHaveAttribute("open");
+    expect(screen.queryByRole("dialog", { name: "Borrar tu cuenta" })).toBeNull();
   });
 
   it("borrar la cuenta abre su confirmación (con la contraseña)", async () => {
     renderView();
-    expect(screen.queryByRole("dialog", { name: "Borrar mi cuenta" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Borrar tu cuenta" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Borrar cuenta" }));
-    const dialog = screen.getByRole("dialog", { name: "Borrar mi cuenta" });
+    const dialog = screen.getByRole("dialog", { name: "Borrar tu cuenta" });
     expect(dialog).toHaveAttribute("open");
     expect(within(dialog).getAllByLabelText(/contraseña/i).length).toBeGreaterThan(0);
   });

@@ -7,9 +7,9 @@ import {
   useSyncGoogleCalendar,
 } from "@ynara/core/features/integrations";
 import { useState } from "react";
+import { Button } from "@/components/kit/Button";
+import { ConfirmModal } from "@/components/kit/ConfirmModal";
 import { useToast } from "@/components/kit/ToastStack";
-import { Button } from "@/components/ui/Button";
-import { Sheet } from "@/components/ui/Sheet";
 import { useGoogleCalendarConnect } from "@/features/integrations/useGoogleCalendarConnect";
 import { env } from "@/lib/env";
 import { relativeTime } from "@/lib/relativeTime";
@@ -22,7 +22,7 @@ export function updatedCopy(lastSyncedAt: string | null, now: number = Date.now(
 }
 
 /**
- * Google Calendar en «Tus datos» (ADR-041 D8): estado de la conexión, cuándo se actualizó,
+ * Google Calendar en «Datos y privacidad» (ADR-041 D8): estado de la conexión, cuándo se actualizó,
  * «Actualizar» y «Desconectar» (con confirmación), o «Reconectar» si Google revocó el acceso.
  * No se muestra sin `NEXT_PUBLIC_GOOGLE_CLIENT_ID` ni si el backend dice `available: false`.
  */
@@ -48,7 +48,9 @@ function CalendarRow({ clientId, state }: RowProps) {
     onConnected: (next) =>
       toast(
         next.imported_count > 0
-          ? `Listo, entraron ${next.imported_count} eventos.`
+          ? next.imported_count === 1
+            ? "Listo, entró 1 evento."
+            : `Listo, entraron ${next.imported_count} eventos.`
           : "Google Calendar conectado.",
       ),
   });
@@ -57,14 +59,14 @@ function CalendarRow({ clientId, state }: RowProps) {
   const connected = state.connected && !revoked;
 
   const sub = revoked
-    ? "Perdimos el acceso a tu calendario. Reconectalo para seguir viendo tus eventos."
+    ? "Perdí el acceso a tu calendario. Reconectalo para seguir viendo tus eventos."
     : connected
       ? `Conectado, solo lectura. ${
           state.status === "error"
             ? "No pude actualizar la última vez."
             : updatedCopy(state.last_synced_at)
         }`
-      : "Traé tus eventos para verlos en Hoy y en Agenda. Solo lectura: no escribo nada en Google.";
+      : "Leo tus eventos para mostrártelos en Hoy y en Agenda y tenerlos en cuenta cuando charlamos. No escribo nada en Google, y lo desconectás cuando quieras.";
 
   async function refresh() {
     try {
@@ -77,22 +79,23 @@ function CalendarRow({ clientId, state }: RowProps) {
   async function confirmDisconnect() {
     try {
       await disconnect.mutateAsync();
-      setConfirmOpen(false);
-      toast("Desconectamos Google Calendar y sacamos sus eventos.");
+      toast("Desconecté Google Calendar y saqué sus eventos.");
     } catch (error) {
       toast(googleCalendarErrorMessage(error), { variant: "error" });
     }
   }
 
   const disconnectButton = (
-    <button
-      type="button"
-      className="y-btn y-btn-danger y-btn-sm"
+    <Button
+      variant="danger"
+      size="sm"
       aria-haspopup="dialog"
+      state={disconnect.isPending ? "loading" : "idle"}
+      loadingText="Desconectando…"
       onClick={() => setConfirmOpen(true)}
     >
       Desconectar
-    </button>
+    </Button>
   );
 
   return (
@@ -110,72 +113,56 @@ function CalendarRow({ clientId, state }: RowProps) {
               </span>
             ) : null}
           </span>
+          {/* Antes de conectar: el cartel de Google asusta a quien no lo espera. */}
+          {connected ? null : (
+            <span className="y-row-sub">
+              Si Google te avisa que la app no está verificada, elegí seguir: es normal por ahora.
+            </span>
+          )}
         </div>
         <span className="y-vos-calendar-actions">
           {connected ? (
             <>
-              <button
-                type="button"
-                className="y-btn y-btn-ghost y-btn-sm"
+              <Button
+                size="sm"
                 onClick={refresh}
-                disabled={sync.isPending}
+                state={sync.isPending ? "loading" : "idle"}
+                loadingText="Actualizando…"
               >
-                {sync.isPending ? "Actualizando…" : "Actualizar"}
-              </button>
+                Actualizar
+              </Button>
               {disconnectButton}
             </>
           ) : (
             <>
-              <button
-                type="button"
-                className="y-btn y-btn-ghost y-btn-sm"
+              <Button
+                size="sm"
                 onClick={google.connect}
-                disabled={!google.ready || google.busy}
+                disabled={!google.ready || google.phase === "popup"}
+                state={google.saving ? "loading" : "idle"}
+                loadingText="Conectando…"
               >
-                {google.saving
-                  ? "Conectando…"
-                  : google.phase === "retry"
-                    ? "Terminar de conectar"
-                    : revoked
-                      ? "Reconectar"
-                      : "Conectar"}
-              </button>
+                {google.phase === "retry"
+                  ? "Terminar de conectar"
+                  : revoked
+                    ? "Reconectar"
+                    : "Conectar"}
+              </Button>
               {/* Revocada también se puede desconectar: así se sacan los eventos importados. */}
               {revoked ? disconnectButton : null}
             </>
           )}
         </span>
       </div>
-      <Sheet
+      <ConfirmModal
         open={confirmOpen}
-        onClose={() => (disconnect.isPending ? undefined : setConfirmOpen(false))}
-        title="Desconectar Google Calendar"
-      >
-        <div className="flex flex-col gap-5">
-          <p className="text-body text-[var(--color-ink)]">
-            Dejo de leer tu calendario y saco de Ynara los eventos que traje de Google. Tus eventos
-            en Google no se tocan.
-          </p>
-          <div className="flex flex-col gap-3 sm:flex-row-reverse">
-            <Button
-              variant="primary"
-              fullWidth
-              onClick={confirmDisconnect}
-              disabled={disconnect.isPending}
-            >
-              {disconnect.isPending ? "Desconectando…" : "Desconectar"}
-            </Button>
-            <Button
-              variant="ghost"
-              fullWidth
-              onClick={() => setConfirmOpen(false)}
-              disabled={disconnect.isPending}
-            >
-              Cancelar
-            </Button>
-          </div>
-        </div>
-      </Sheet>
+        onClose={() => setConfirmOpen(false)}
+        title="¿Desconectar Google Calendar?"
+        text="Dejo de leer tu calendario y saco de Ynara los eventos que traje de Google. Tus eventos en Google no se tocan."
+        confirm="Desconectar"
+        danger
+        onConfirm={() => void confirmDisconnect()}
+      />
     </>
   );
 }

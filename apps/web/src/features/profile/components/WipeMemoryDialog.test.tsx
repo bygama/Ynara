@@ -7,6 +7,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 const previewMock = {
   mutateAsync: vi.fn(),
   isPending: false,
+  isError: false,
   reset: vi.fn(),
 };
 const executeMock = {
@@ -38,6 +39,7 @@ beforeAll(() => {
 beforeEach(() => {
   previewMock.mutateAsync = vi.fn().mockResolvedValue(PREVIEW);
   previewMock.reset = vi.fn();
+  previewMock.isError = false;
   executeMock.mutateAsync = vi.fn().mockResolvedValue({ deleted: 7 });
   executeMock.reset = vi.fn();
   executeMock.isPending = false;
@@ -98,7 +100,7 @@ describe("WipeMemoryDialog", () => {
     fireEvent.change(getConfirmInput(), { target: { value: "BORRAR" } });
     fireEvent.click(getConfirmButton());
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/conteos cambiaron/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/tu memoria cambió/i);
     expect(onSuccess).not.toHaveBeenCalled();
     // Re-trajo el preview (1 al abrir + 1 tras el 409) y limpió el input.
     expect(previewMock.mutateAsync).toHaveBeenCalledTimes(2);
@@ -109,6 +111,6 @@ describe("WipeMemoryDialog", () => {
     executeMock.error = new Error("boom");
     render(<WipeMemoryDialog open onClose={vi.fn()} />);
     await screen.findByText(/7 recuerdos/i);
-    expect(screen.getByRole("alert")).toHaveTextContent(/ocurrió un error al borrar/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/no pude borrar tu memoria/i);
   });
 });

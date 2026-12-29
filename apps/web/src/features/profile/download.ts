@@ -66,5 +66,5 @@ export function accountExportErrorMessage(error: unknown): string {
       ? "Hubo varias descargas hace poco. Probá de nuevo en un rato."
       : `Hubo varias descargas hace poco. Probá de nuevo en ${formatWait(seconds)}, como mucho.`;
   }
-  return "No se pudieron descargar tus datos. Intentá de nuevo.";
+  return "No pude descargar tus datos. Fijate si tenés conexión y probá de nuevo.";
 }

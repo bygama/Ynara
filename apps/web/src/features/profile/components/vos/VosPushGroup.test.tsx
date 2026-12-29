@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { DailyTimeSchema } from "@ynara/shared-schemas";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/kit/ToastStack";
+import { useInstallStore } from "@/features/install/installStore";
 import { ACCOUNT_PREF_DEFAULTS, type AccountPrefs } from "@/features/profile/useAccountPreferences";
 
 // Con mocks, `usePush` usa el dispositivo simulado (el SW real no corre en jsdom).
@@ -51,6 +53,7 @@ const general = () => screen.getByRole("switch", { name: "Avisos en este disposi
 
 beforeEach(() => {
   localStorage.clear();
+  useInstallStore.setState({ promptEvent: null, ios: false, installed: false });
   resetMockPushDevice();
   get.mockReset().mockResolvedValue({ public_key: KEY });
   post.mockReset().mockResolvedValue("");
@@ -175,6 +178,77 @@ describe("VosPushGroup", () => {
     const { set } = renderGroup();
     await userEvent.click(await screen.findByRole("switch", { name: "Resumen de la mañana" }));
     expect(set).toHaveBeenCalledWith("notify_daily", false);
+  });
+
+  it("elegís cuánto antes avisa de un evento", async () => {
+    seed({ permission: "granted", subscribed: true });
+    const { set } = renderGroup({ notify_events_lead_min: 30 });
+    const lead = await screen.findByRole("combobox", { name: "Cuánto antes te aviso" });
+    expect(lead).toHaveTextContent("30 minutos antes");
+    await userEvent.click(lead);
+    expect(screen.getAllByRole("option").map((o) => o.textContent?.trim())).toEqual([
+      "5 minutos antes",
+      "10 minutos antes",
+      "15 minutos antes",
+      "30 minutos antes",
+      "1 hora antes",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: "1 hora antes" }));
+    expect(set).toHaveBeenCalledWith("notify_events_lead_min", 60);
+  });
+
+  it("elegís a qué hora llega el resumen, de 5:00 a 11:55", async () => {
+    seed({ permission: "granted", subscribed: true });
+    const { set } = renderGroup();
+    const time = await screen.findByRole("combobox", { name: "A qué hora te llega" });
+    expect(time).toHaveTextContent("8:30");
+    await userEvent.click(time);
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(84);
+    expect(options[0]).toHaveTextContent("5:00");
+    expect(options[83]).toHaveTextContent("11:55");
+    await userEvent.click(screen.getByRole("option", { name: "7:05" }));
+    expect(set).toHaveBeenCalledWith("notify_daily_time", "07:05");
+    expect(DailyTimeSchema.safeParse("07:05").success).toBe(true);
+  });
+
+  // Guardado: 8:30. El backend manda hasta 90 minutos después de la hora elegida.
+  it.each([
+    { at: 7, pick: "8:00", says: null },
+    { at: 9, pick: "7:00", says: "Desde mañana te llega a las 7:00." },
+    { at: 9, pick: "8:00", says: "Si el de hoy ya te llegó, el próximo es mañana a las 8:00." },
+    { at: 9, pick: "10:00", says: "Si el de hoy ya te llegó, el próximo es mañana a las 10:00." },
+  ])("a las $at, elegir las $pick dice desde cuándo rige", async ({ at, pick, says }) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 0, 5, at, 0) });
+    try {
+      seed({ permission: "granted", subscribed: true });
+      renderGroup();
+      await userEvent.click(await screen.findByRole("combobox", { name: "A qué hora te llega" }));
+      await userEvent.click(screen.getByRole("option", { name: pick }));
+      if (says) expect(await toast(says)).toBeInTheDocument();
+      else expect(screen.queryByText(/mañana (te|a las)/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("con un tipo apagado, su ajuste no se muestra", async () => {
+    seed({ permission: "granted", subscribed: true });
+    renderGroup({ notify_events: false });
+    expect(await screen.findByRole("combobox", { name: "A qué hora te llega" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Cuánto antes te aviso" })).toBeNull();
+  });
+
+  it("ofrece instalar Ynara si el navegador deja", async () => {
+    const prompt = vi.fn().mockResolvedValue(undefined);
+    const event = Object.assign(new Event("beforeinstallprompt"), {
+      prompt,
+      userChoice: Promise.resolve({ outcome: "dismissed" }),
+    });
+    useInstallStore.setState({ promptEvent: event });
+    renderGroup();
+    await userEvent.click(screen.getByRole("button", { name: "Instalar" }));
+    expect(prompt).toHaveBeenCalledTimes(1);
   });
 
   it("si la persona lo bloquea, el foco pasa a la fila, que lo explica", async () => {
