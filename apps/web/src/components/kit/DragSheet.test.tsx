@@ -160,6 +160,30 @@ describe("ConfirmModal", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("si el navegador lo cierra solo, avisa sin confirmar y sigue abierto", () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ConfirmModal
+        open
+        onClose={onClose}
+        title="¿Seguro?"
+        text="Texto"
+        confirm="Sí"
+        onConfirm={onConfirm}
+      />,
+    );
+    const dialog = screen.getByRole("alertdialog") as HTMLDialogElement;
+    // Un `close` atrasado, con el modal ya abierto de nuevo.
+    fireEvent(dialog, new Event("close"));
+    expect(onClose).not.toHaveBeenCalled();
+    dialog.open = false;
+    fireEvent(dialog, new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(dialog.open).toBe(true);
+  });
+
   it("«Cancelar» cierra sin confirmar", async () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();
