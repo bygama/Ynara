@@ -1,17 +1,14 @@
 import { AdminMoatOut, type AdminMoatOutT, type MoatLayerT } from "@/features/moat/schemas";
 import { RANGE_DAYS } from "@/lib/time";
 import type { RangeId } from "@/stores/range";
-import { daysBack, FIXTURE_NOW, minutesBack, mulberry32, seededUuid } from "./seed";
+import { FIXTURE_NOW, launchSeries, minutesBack, mulberry32, seededUuid } from "./seed";
 
 /**
- * Fixture de `GET /v1/admin/moat` (blueprint §4.7).
+ * Fixture de `GET /v1/admin/moat`, con la escala de producción: unos cientos de recuerdos.
+ * `growth` son los nuevos de cada día (así lo manda el backend), no el acumulado.
  *
- * counts {semantic 8400, episodic 2100, procedural 460}, 3 series de crecimiento
- * ascendentes, procedural staleCount 38 / healthy 422, buckets de confidence,
- * backlog 12 + recentEpisodic (solo metadata, sin contenido).
- *
- * Privacidad: `recentEpisodic` jamás trae `summary`/`content` — id + timestamp +
- * flag de sensible y nada más.
+ * Privacidad: `recent_episodic` jamás trae `summary`/`content`: id, fecha y si es
+ * delicado, nada más.
  */
 
 const RANGE_SEED: Record<RangeId, number> = {
@@ -21,24 +18,14 @@ const RANGE_SEED: Record<RangeId, number> = {
   "90d": 490,
 };
 
-const COUNTS = { semantic: 8400, episodic: 2100, procedural: 460 } as const;
+const COUNTS = { semantic: 184, episodic: 71, procedural: 16 } as const;
 
-/** Serie de crecimiento acumulado por capa: termina en su count actual. */
-function growthSeries(
-  key: MoatLayerT,
-  endCount: number,
-  days: number,
-  seed: number,
-  now: Date,
-): { key: MoatLayerT; points: { date: string; value: number }[] } {
-  const dates = daysBack(days, now);
-  const rand = mulberry32(seed);
-  const start = Math.round(endCount * 0.82); // empezó 18% más bajo
-  const points = dates.map((date, i) => {
-    const progress = i / Math.max(1, days - 1);
-    const jitter = 1 + (rand() - 0.5) * 0.02;
-    return { date, value: Math.round((start + (endCount - start) * progress) * jitter) };
-  });
+/** Recuerdos nuevos por día: van detrás de las charlas, `perChat` por cada una. */
+function growthSeries(key: MoatLayerT, perChat: number, days: number, now: Date) {
+  const points = launchSeries(days, now).map(({ date, value }) => ({
+    date,
+    value: Math.round(value * perChat),
+  }));
   return { key, points };
 }
 
@@ -54,23 +41,23 @@ export function moatFixture(range: RangeId, now: Date = FIXTURE_NOW): AdminMoatO
       procedural: { pct: 0.4, direction: "flat" },
     },
     growth: [
-      growthSeries("semantic", COUNTS.semantic, days, seed + 1, now),
-      growthSeries("episodic", COUNTS.episodic, days, seed + 2, now),
-      growthSeries("procedural", COUNTS.procedural, days, seed + 3, now),
+      growthSeries("semantic", 1.5, days, now),
+      growthSeries("episodic", 0.6, days, now),
+      growthSeries("procedural", 0.13, days, now),
     ],
     procedural: {
-      stale_count: 38,
-      healthy_count: 422,
+      stale_count: 2,
+      healthy_count: 14,
       confidence_buckets: [
-        { range: "0.0–0.2", count: 6 },
-        { range: "0.2–0.4", count: 14 },
-        { range: "0.4–0.6", count: 58 },
-        { range: "0.6–0.8", count: 162 },
-        { range: "0.8–1.0", count: 220 },
+        { range: "0.0–0.2", count: 1 },
+        { range: "0.2–0.4", count: 1 },
+        { range: "0.4–0.6", count: 3 },
+        { range: "0.6–0.8", count: 5 },
+        { range: "0.8–1.0", count: 6 },
       ],
     },
     consolidation: {
-      backlog: 12,
+      backlog: 0,
       recent_episodic: Array.from({ length: 8 }, (_, i) => ({
         id: seededUuid(seed * 31 + i),
         occurred_at: minutesBack(i * 13 + 4, now),

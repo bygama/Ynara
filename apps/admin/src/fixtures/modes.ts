@@ -2,14 +2,15 @@ import type { ModeIdT } from "@/features/_shared/schemas";
 import { AdminModesOut, type AdminModesOutT } from "@/features/modes/schemas";
 import { RANGE_DAYS } from "@/lib/time";
 import type { RangeId } from "@/stores/range";
+import { launchSeries } from "./seed";
 
 /**
  * Fixture de `GET /v1/admin/modes` (blueprint §4.7).
  *
  * Mix [productividad 42%, estudio 23%, bienestar 14%, vida 12%, memoria 9%].
  * Duración media por modo (memoria la más larga: sesiones de recordar son más
- * extensas), con `closedSessions`/`openSessions` coherentes para poder rotular
- * "media de N cerradas". El total escala con los días del rango.
+ * extensas), con cerradas y abiertas coherentes. El total es el de las charlas del
+ * período, como en `overview`.
  */
 
 /** Pesos del mix por modo (suman 1.0). Orden de dominancia del producto. */
@@ -22,14 +23,14 @@ const MIX_WEIGHTS: { mode: ModeIdT; pct: number; avg_minutes: number }[] = [
 ];
 
 export function modesFixture(range: RangeId): AdminModesOutT {
-  // ~210 sesiones/día base × días del rango → total coherente con overview.
-  const total = Math.round(210 * RANGE_DAYS[range] * 0.98);
+  const charlas = launchSeries(RANGE_DAYS[range]).reduce((sum, d) => sum + d.value, 0);
 
   const mix = MIX_WEIGHTS.map(({ mode, pct }) => ({
     mode,
-    sessions: Math.round((total * pct) / 100),
+    sessions: Math.round((charlas * pct) / 100),
     pct,
   }));
+  const total = mix.reduce((sum, m) => sum + m.sessions, 0);
 
   const duration = MIX_WEIGHTS.map(({ mode, pct, avg_minutes }) => {
     const sessions = Math.round((total * pct) / 100);

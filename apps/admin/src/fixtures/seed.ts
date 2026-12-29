@@ -126,6 +126,19 @@ export function seededUuid(seed: number): string {
 }
 
 /**
+ * Las charlas por día de un producto recién salido: semanas en cero, un día fuerte (el
+ * de la demo) y después pocas. Es la forma que tiene producción, así las pantallas se
+ * prueban con ceros. Las ventanas más cortas son la cola de la misma serie.
+ */
+export function launchSeries(days: number, now: Date = FIXTURE_NOW) {
+  const recent = [2, 0, 1, 3, 0, 0, 5, 41, 22, 9, 4, 0, 6, 11, 5, 4, 3, 1];
+  return daysBack(days, now).map((date, i) => {
+    const fromEnd = days - 1 - i;
+    return { date, value: recent[recent.length - 1 - fromEnd] ?? 0 };
+  });
+}
+
+/**
  * Construye una serie temporal con estacionalidad semanal (picos lun–vie, valle
  * fin de semana) de forma determinista. Devuelve `{ date, value }[]` para los
  * últimos `days` días. `base` es el piso aproximado del día laboral; `seed`

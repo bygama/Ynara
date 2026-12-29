@@ -1,155 +1,114 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { DayLine } from "@/components/charts/DayLine";
+import { Block, Figure } from "@/components/ui/Block";
 import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
+import { LoadError } from "@/components/ui/LoadError";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useMoat } from "@/features/moat/hooks/useMoat";
-import type { MoatLayerT } from "@/features/moat/schemas";
-import { cn } from "@/lib/cn";
-import { useRangeStore } from "@/stores/range";
-import { ConsolidationHeartbeat } from "./ConsolidationHeartbeat";
-import { LayerGrowth } from "./LayerGrowth";
-import { MoatHealthHero } from "./MoatHealthHero";
-import { MoatTower } from "./MoatTower";
-import { ProceduralHealth } from "./ProceduralHealth";
+import type { AdminMoatOutT } from "@/features/moat/schemas";
+import { relativeTime } from "@/lib/relativeTime";
+import { fmtInt, RANGE_HUMAN } from "@/lib/time";
+import { type RangeId, useRangeStore } from "@/stores/range";
+import { LAYERS } from "../layers";
 
-/** Banda con stagger de entrada (la página "se arma sola" en page-load, §5). */
-function Band({
-  index,
-  className,
-  children,
-}: {
-  index: number;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className={cn("anim-stagger-up", className)}
-      style={{ "--stagger-index": index } as CSSProperties}
-    >
-      {children}
-    </div>
-  );
-}
+const GRID = "grid gap-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-16";
 
-/** Skeleton de carga acorde a la grilla de la pantalla (banda hero + bandas). */
-function MoatSkeleton() {
-  return (
-    <div role="status" aria-label="Cargando salud del moat" className="flex flex-col gap-8">
-      <div className="anim-pulse-soft h-72 rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-bg-soft)]" />
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="anim-pulse-soft h-64 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-soft)]"
-          />
-        ))}
-      </div>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="anim-pulse-soft h-80 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] lg:col-span-8" />
-        <div className="anim-pulse-soft h-80 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] lg:col-span-4" />
-      </div>
-      <div className="anim-pulse-soft h-56 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-soft)]" />
-    </div>
-  );
-}
-
-/** Orden de capas (externo→interno = skyline de mayor a menor en el fixture). */
-const LAYER_ORDER: MoatLayerT[] = ["semantic", "episodic", "procedural"];
-
-/**
- * `MoatScreen` — cuerpo client de la pantalla F1.4 (Salud del Moat). Lee el
- * rango global, hace `useMoat(range)` y compone la grilla de bandas:
- *
- *  1. Hero "latido de la memoria" (`MoatHealthHero`).
- *  2. Skyline: 3 `MoatTower` (una por capa) en altura proporcional compartida.
- *  3. Crecimiento por capa (`LayerGrowth`) + salud procedural (`ProceduralHealth`).
- *  4. Pulso de consolidación (`ConsolidationHeartbeat`).
- *
- * Estados cuidados: loading (skeleton acorde a la grilla), error (empty con
- * reintento), data vacía (counts en cero → empty editorial). Entrada con
- * `anim-stagger-up` escalonado por banda. Cero gradiente fuera del campo vivo,
- * cero hex, `tabular-nums` en todo número.
- */
+/** Memoria: cuántos recuerdos hay, de qué tipo, cuántos se suman y si está al día. */
 export function MoatScreen() {
   const range = useRangeStore((s) => s.range);
-  const { data, isPending, isError, refetch } = useMoat(range);
+  const { data, isError, isFetching, refetch } = useMoat(range);
 
-  if (isPending) return <MoatSkeleton />;
+  if (isError) {
+    return <LoadError what="la memoria" onRetry={() => refetch()} retrying={isFetching} />;
+  }
+  if (!data) return <Skeleton label="la memoria" className="h-96" />;
 
-  if (isError || !data) {
+  const total = LAYERS.reduce((sum, { id }) => sum + data.counts[id], 0);
+  if (total === 0) {
     return (
       <EmptyStateCard
-        title="No pudimos leer la salud del moat."
-        hint="Reintentá en unos segundos."
-        action={
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="text-button text-[var(--color-accent)] underline-offset-4 hover:underline"
-          >
-            Reintentar
-          </button>
-        }
+        title="Todavía no hay recuerdos."
+        hint="Aparecen cuando alguien charla y le cuenta algo de su vida."
       />
     );
   }
-
-  const { counts, deltas, growth, procedural, consolidation } = data;
-
-  const totalMemories = counts.semantic + counts.episodic + counts.procedural;
-  if (totalMemories === 0) {
-    return (
-      <EmptyStateCard
-        title="El moat todavía está vacío."
-        hint="Cuando Ynara empiece a recordar, las tres capas van a poblarse acá."
-      />
-    );
-  }
-
-  // Altura relativa del skyline: la capa más grande define el 100%.
-  const maxCount = Math.max(counts.semantic, counts.episodic, counts.procedural, 1);
-  // Sparkline por torre: la serie de crecimiento de su capa.
-  const sparkByLayer = new Map<MoatLayerT, number[]>(
-    growth.map((g) => [g.key, g.points.map((p) => p.value)]),
+  return (
+    <div className="flex flex-col gap-10">
+      <Growth data={data} total={total} range={range} />
+      <Health data={data} />
+    </div>
   );
+}
+
+function Growth({ data, total, range }: { data: AdminMoatOutT; total: number; range: RangeId }) {
+  const added = new Map(
+    data.growth.map(({ key, points }) => [key, points.reduce((sum, p) => sum + p.value, 0)]),
+  );
+  const addedTotal = [...added.values()].reduce((sum, n) => sum + n, 0);
+  const byDay = new Map<string, number>();
+  for (const { points } of data.growth) {
+    for (const { date, value } of points) byDay.set(date, (byDay.get(date) ?? 0) + value);
+  }
 
   return (
-    <div className="flex flex-col gap-8">
-      {/* Banda 1 — Hero "latido de la memoria". */}
-      <Band index={0}>
-        <MoatHealthHero counts={counts} backlog={consolidation.backlog} />
-      </Band>
-
-      {/* Banda 2 — Skyline: 3 torres de capa. */}
-      <Band index={1}>
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          {LAYER_ORDER.map((layer, i) => (
-            <MoatTower
-              key={layer}
-              layer={layer}
-              count={counts[layer]}
-              delta={deltas[layer]}
-              relativeHeight={counts[layer] / maxCount}
-              spark={sparkByLayer.get(layer)}
-              staggerIndex={i}
-            />
+    <div className={GRID}>
+      <Block title="Recuerdos nuevos">
+        <Figure value={fmtInt(addedTotal)}>
+          en {RANGE_HUMAN[range]}. En total hay {fmtInt(total)}.
+        </Figure>
+        {range === "24h" ? null : (
+          <DayLine
+            points={[...byDay].map(([date, value]) => ({ date, value }))}
+            label="Recuerdos nuevos por día"
+          />
+        )}
+      </Block>
+      <Block title="De qué tipo son">
+        <dl className="flex flex-col tabular-nums">
+          {LAYERS.map(({ id, label, blurb }) => (
+            <div
+              key={id}
+              className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0"
+            >
+              <dt className="font-semibold text-[var(--color-ink-deep)]">{label}</dt>
+              <dd className="text-right text-[var(--color-ink-deep)]">{fmtInt(data.counts[id])}</dd>
+              <dd className="text-body-sm text-[var(--color-ink-soft)]">{blurb}</dd>
+              <dd className="text-body-sm text-right text-[var(--color-ink-soft)]">
+                {fmtInt(added.get(id) ?? 0)} en el período
+              </dd>
+            </div>
           ))}
-        </div>
-      </Band>
+        </dl>
+      </Block>
+    </div>
+  );
+}
 
-      {/* Banda 3 — Crecimiento por capa + salud procedural. */}
-      <Band index={2}>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <LayerGrowth growth={growth} className="lg:col-span-8" />
-          <ProceduralHealth procedural={procedural} className="lg:col-span-4" />
-        </div>
-      </Band>
+function Health({ data }: { data: AdminMoatOutT }) {
+  const { backlog, recent_episodic } = data.consolidation;
+  const { healthy_count: healthy, stale_count: stale } = data.procedural;
+  const latest = Math.max(...recent_episodic.map((e) => Date.parse(e.occurred_at)));
 
-      {/* Banda 4 — Pulso de consolidación. */}
-      <Band index={3}>
-        <ConsolidationHeartbeat consolidation={consolidation} />
-      </Band>
+  return (
+    <div className={GRID}>
+      <Block
+        title="Charlas por guardar"
+        note="Cuando una charla termina, Ynara la repasa y guarda lo que vale la pena recordar."
+      >
+        <Figure value={fmtInt(backlog)}>
+          {backlog === 0 ? "Está al día." : "Terminaron y todavía no pasaron a la memoria."}
+          {recent_episodic.length > 0
+            ? ` El momento más nuevo que guardó es de ${relativeTime(latest)}.`
+            : ""}
+        </Figure>
+      </Block>
+      <Block
+        title="Costumbres vencidas"
+        note="Una costumbre se vence cuando pasa mucho tiempo sin volver a aparecer."
+      >
+        <Figure value={fmtInt(stale)}>de {fmtInt(healthy + stale)} que aprendió.</Figure>
+      </Block>
     </div>
   );
 }

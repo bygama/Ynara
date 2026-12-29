@@ -54,6 +54,11 @@ export function systemFixture(now: Date = FIXTURE_NOW): AdminSystemOutT {
               { alias: "conversacional", model_id: "proveedor/modelo-chat" },
             ],
             status: "ok",
+            last_call: {
+              last_ok_at: minutesBack(190, now),
+              last_error_at: minutesBack(140, now),
+              last_error_kind: "no_credit",
+            },
           },
           {
             name: "respaldo",

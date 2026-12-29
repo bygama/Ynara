@@ -59,7 +59,7 @@ export function SessionSidebar({
         onClick={onNew}
         className="flex items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 py-2.5 text-button text-[var(--color-ink)] transition-colors duration-[var(--duration-fast)] hover:border-[var(--color-ink)] hover:bg-[var(--color-bg-soft)]"
       >
-        <span aria-hidden className="text-[var(--color-blue-flat)]">
+        <span aria-hidden className="text-[var(--color-accent)]">
           +
         </span>
         Nueva sesión
@@ -92,7 +92,7 @@ export function SessionSidebar({
                     onKeyDown={onEditKey}
                     onBlur={commitEdit}
                     aria-label="Renombrar sesión"
-                    className="w-full rounded-[var(--radius-md)] border border-[var(--color-blue-flat)] bg-[var(--color-bg)] px-3 py-2 text-body-sm text-[var(--color-ink)] outline-none"
+                    className="w-full rounded-[var(--radius-md)] border border-[var(--color-accent)] bg-[var(--color-bg)] px-3 py-2 text-body-sm text-[var(--color-ink)] outline-none"
                   />
                 ) : (
                   <button
@@ -102,7 +102,7 @@ export function SessionSidebar({
                     className={cn(
                       "flex w-full flex-col gap-0.5 rounded-[var(--radius-md)] border px-3 py-2 pr-9 text-left transition-colors duration-[var(--duration-fast)]",
                       active
-                        ? "border-[var(--color-blue-flat)] bg-[var(--color-bg-soft)]"
+                        ? "border-[var(--color-accent)] bg-[var(--color-bg-soft)]"
                         : "border-transparent hover:border-[var(--color-border)] hover:bg-[var(--color-bg-soft)]",
                     )}
                   >

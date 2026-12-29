@@ -76,6 +76,12 @@ export function plural(n: number, one: string, many: string): string {
   return `${fmtInt(n)} ${n === 1 ? one : many}`;
 }
 
+/** Cuántas llamadas quedaron afuera del gasto, en una frase. */
+export function missingCalls(spend: SpendT): string {
+  const n = spend.estimated_calls + spend.uncosted_calls;
+  return n === 1 ? "Falta el costo de 1 llamada." : `Faltan los costos de ${fmtInt(n)} llamadas.`;
+}
+
 /** Qué le falta al gasto, una frase por motivo. Vacío si está completo. */
 export function missingNotes(spend: SpendT): string[] {
   const notes: string[] = [];
@@ -144,6 +150,31 @@ export function budgetStatus(data: Pick<AdminUsageOutT, "month" | "monthly_budge
     );
   }
   return { pct, level, warnings } satisfies BudgetStatus;
+}
+
+const monthFmt = new Intl.DateTimeFormat("es-AR", { month: "long", timeZone: "UTC" });
+
+/** `2026-06-01` → `junio`. */
+export function monthName(day: string): string {
+  return monthFmt.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** Con menos días que estos, un solo día fuerte dispara la proyección. */
+const MIN_DAYS_TO_PROJECT = 5;
+
+/** Cuánto del presupuesto va y a dónde llega el mes si sigue igual. */
+export function monthPace(data: Pick<AdminUsageOutT, "month" | "monthly_budget_usd" | "today">) {
+  const budgetMicros = data.monthly_budget_usd * MICROS_PER_USD;
+  const dayOfMonth = Number(data.today.slice(8, 10));
+  const [year = 0, month = 1] = data.today.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const enough = dayOfMonth >= MIN_DAYS_TO_PROJECT && data.month.cost_micros > 0;
+  const projectedMicros = enough ? (data.month.cost_micros / dayOfMonth) * daysInMonth : null;
+  return {
+    pct: (data.month.cost_micros * 100) / budgetMicros,
+    projectedMicros,
+    projectedPct: projectedMicros === null ? null : (projectedMicros * 100) / budgetMicros,
+  };
 }
 
 // ---- Período elegido ----

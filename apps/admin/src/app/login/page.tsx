@@ -13,6 +13,7 @@ import { googleLoginErrorMessage, useGoogleLogin } from "@/features/auth/hooks/u
 import { loginErrorMessage, useLogin } from "@/features/auth/hooks/useLogin";
 import { LoginRequest, type LoginRequestT } from "@/features/auth/schemas";
 import { env } from "@/lib/env";
+import { nextFrom } from "@/lib/loginReturn";
 import { useThemeStore } from "@/stores/theme";
 
 /**
@@ -21,15 +22,15 @@ import { useThemeStore } from "@/stores/theme";
  *
  * Editorial y consistente con la marca: lockup oficial arriba, `LivingField`
  * sutil de atmósfera, una `Card` central con el form (email + password) sobre
- * react-hook-form + Zod (`LoginRequest`). Tema Noche por default (igual que el
- * resto del panel). En éxito redirige a "/".
+ * react-hook-form + Zod (`LoginRequest`). Tema Marfil por default (igual que el
+ * resto del panel). En éxito vuelve a la pantalla pedida.
  *
  * Client component: usa stores, form, router y efectos. El form se aísla en
  * `LoginForm` para envolverlo en `<Suspense>` (lo exige `useSearchParams`).
  */
 export default function LoginPage() {
   // Lockup por fondo: mono-light sobre Noche, color sobre claro. `mounted` evita
-  // el mismatch de hidratación (el server siempre renderiza el default Noche).
+  // el mismatch de hidratación (el server no conoce el tema guardado).
   const dark = useThemeStore((s) => s.theme === "dark");
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -51,9 +52,7 @@ export default function LoginPage() {
           </Suspense>
         </Card>
 
-        <p className="text-caption text-[var(--color-ink-muted)]">
-          Panel interno · Acceso restringido
-        </p>
+        <p className="text-caption text-[var(--color-ink-soft)]">Solo para el equipo de Ynara.</p>
       </div>
     </main>
   );
@@ -78,14 +77,16 @@ function LoginForm() {
   });
 
   const onSubmit: SubmitHandler<LoginRequestT> = (values) => {
-    mutation.mutate(values, { onSuccess: () => router.replace("/") });
+    mutation.mutate(values, { onSuccess: () => router.replace(nextFrom(searchParams)) });
   };
 
   // El mensaje de "permisos de admin" (rebote del guard) se muestra hasta que
   // el operador vuelve a intentar; el error de credenciales gana si existe.
   const serverError = mutation.isError ? loginErrorMessage(mutation.error) : null;
   const forbiddenNotice =
-    reason === "forbidden" && !serverError ? "Necesitás permisos de admin" : null;
+    reason === "forbidden" && !serverError
+      ? "Esa cuenta no tiene permiso para ver el panel."
+      : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -93,13 +94,13 @@ function LoginForm() {
         <header className="flex flex-col gap-1">
           <h1 className="text-subtitle text-[var(--color-ink-deep)]">Iniciá sesión</h1>
           <p className="text-body-sm text-[var(--color-ink-soft)]">
-            Acceso al panel de soberanía de Ynara.
+            Entrá al panel con tu cuenta de Ynara.
           </p>
         </header>
 
         <div className="flex flex-col gap-5">
           <Field
-            label="EMAIL"
+            label="Mail"
             type="email"
             autoComplete="email"
             autoFocus
@@ -108,7 +109,7 @@ function LoginForm() {
             {...form.register("email")}
           />
           <Field
-            label="CONTRASEÑA"
+            label="Contraseña"
             type="password"
             autoComplete="current-password"
             placeholder="Tu contraseña"
@@ -146,11 +147,12 @@ function LoginForm() {
  */
 function GoogleSignIn({ clientId }: { clientId: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const mutation = useGoogleLogin();
 
   const onCredential = (credential: string) => {
     if (mutation.isPending) return;
-    mutation.mutate(credential, { onSuccess: () => router.replace("/") });
+    mutation.mutate(credential, { onSuccess: () => router.replace(nextFrom(searchParams)) });
   };
 
   return (

@@ -19,7 +19,7 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {
  * prefers-reduced-motion vía la transición global de globals.css.
  */
 const BASE =
-  "text-button inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] transition-[background-color,color,transform,opacity,box-shadow] duration-[var(--duration-base)] ease-[var(--ease-out-soft)] disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]";
+  "text-button inline-flex items-center justify-center gap-2 rounded-[var(--radius-pill)] transition-[background-color,color,transform,opacity,box-shadow] duration-[var(--duration-base)] ease-[var(--ease-out-soft)] disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]";
 
 /*
  * - primary: azul plano de marca (no gradient). El gradient saturado

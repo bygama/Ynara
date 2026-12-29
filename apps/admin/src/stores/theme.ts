@@ -6,9 +6,8 @@ export type ThemePreference = "light" | "dark";
 type ThemeState = {
   /**
    * Tema visual del panel (DESIGN.md §3.1): marfil (light) o Noche (dark).
-   * Default Noche: el panel es una herramienta interna de uso prolongado y el
-   * mockup canónico es dark-first. Decisión del usuario vía store — sin depender
-   * de `prefers-color-scheme`.
+   * Default Marfil, como el resto de Ynara (DESIGN.md v6). Noche se elige desde el
+   * menú de la cuenta; no depende de `prefers-color-scheme`.
    */
   theme: ThemePreference;
 };
@@ -20,9 +19,7 @@ type ThemeActions = {
 };
 
 const initialState: ThemeState = {
-  // Noche por default (paridad con el web dark-first). El usuario puede pasar a
-  // claro desde el switcher; persiste su elección.
-  theme: "dark",
+  theme: "light",
 };
 
 /**

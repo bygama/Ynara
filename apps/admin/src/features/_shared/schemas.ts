@@ -29,6 +29,8 @@ export type RangeIdT = z.infer<typeof RangeId>;
 export const Delta = z.object({
   pct: z.number(),
   direction: z.enum(["up", "down", "flat"]),
+  /** El valor del período anterior. Opcional: un backend viejo no lo manda. */
+  previous: z.number().int().nonnegative().optional(),
 });
 export type DeltaT = z.infer<typeof Delta>;
 
@@ -46,7 +48,7 @@ export type TimePointT = z.infer<typeof TimePoint>;
 /**
  * Nivel de intensidad discreto del heatmap de actividad (escala plana de azul
  * `--heat-0..5`). Union literal `0..5` (no `number`) para que el fixture, el
- * contrato Zod y el componente (`UsageHeatmap`) compartan EXACTAMENTE el mismo
+ * contrato Zod y el componente (`WeekMap`) compartan EXACTAMENTE el mismo
  * tipo sin casts. Es estrictamente equivalente a un entero `[0, 5]` pero el tipo
  * inferido es el union, no `number`.
  */

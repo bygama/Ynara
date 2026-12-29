@@ -29,9 +29,8 @@ export function TurnInspector({ turn, live, className }: Props) {
   return (
     <Card className={cn("flex flex-col gap-4", className)}>
       <header className="flex flex-col gap-1">
-        <p className="text-caption text-[var(--color-ink-soft)]">Inspector</p>
         <h3 className="text-subtitle text-[var(--color-ink-deep)]">
-          {streaming ? "Turno en vivo" : "Último turno"}
+          {streaming ? "Contestando" : "Última respuesta"}
         </h3>
       </header>
 

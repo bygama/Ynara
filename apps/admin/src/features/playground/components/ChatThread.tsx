@@ -33,6 +33,7 @@ export function ChatThread({ messages, live, agentPending, isReal, onRetry, clas
   // Autoscroll: al fondo en cada mensaje nuevo o delta del stream.
   // biome-ignore lint/correctness/useExhaustiveDependencies: el scroll debe correr en cada delta (live.rawText) y cada turno (messages.length).
   useEffect(() => {
+    if (messages.length === 0 && live.phase === "idle") return;
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, live.rawText, live.phase, agentPending]);
 
@@ -42,8 +43,8 @@ export function ChatThread({ messages, live, agentPending, isReal, onRetry, clas
     return (
       <div className={cn("flex flex-1 items-center justify-center", className)}>
         <EmptyStateCard
-          title="Serving fake: no hay generación real."
-          hint="Corré el backend con LLM_BACKEND=api para chatear con el modelo."
+          title="La IA está en modo de prueba: no contesta de verdad."
+          hint="Para hablar con un modelo, el servidor tiene que correr con LLM_BACKEND=api."
         />
       </div>
     );
@@ -68,7 +69,7 @@ export function ChatThread({ messages, live, agentPending, isReal, onRetry, clas
             ),
           )}
           {live.phase === "streaming" ? <LiveBubble live={live} /> : null}
-          {agentPending ? <PendingBubble label="Corriendo el tool-loop…" /> : null}
+          {agentPending ? <PendingBubble label="Usando herramientas…" /> : null}
         </>
       )}
       <div ref={bottomRef} aria-hidden />
@@ -123,7 +124,7 @@ function LiveBubble({ live }: { live: LiveTurn }) {
           {live.text}
           <span
             aria-hidden
-            className="anim-pulse-soft ml-0.5 inline-block text-[var(--color-blue-flat)]"
+            className="anim-pulse-soft ml-0.5 inline-block text-[var(--color-accent)]"
           >
             ▍
           </span>
@@ -143,10 +144,7 @@ function PendingBubble({ label }: { label: string }) {
   return (
     <div className="flex justify-start">
       <p className="rounded-[var(--radius-lg)] rounded-tl-[var(--radius-sm)] border border-[var(--color-border)] px-4 py-3 text-body text-[var(--color-ink-soft)]">
-        <span
-          aria-hidden
-          className="anim-pulse-soft mr-1 inline-block text-[var(--color-blue-flat)]"
-        >
+        <span aria-hidden className="anim-pulse-soft mr-1 inline-block text-[var(--color-accent)]">
           ▍
         </span>
         {label}

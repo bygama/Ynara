@@ -30,6 +30,11 @@ const FORBIDDEN =
  *  porta 1:1 de web; cualquier otro componente debe usar tokens planos. */
 const ALLOWLIST = new Set(["LivingField.tsx", "YnaraMark.tsx", "YnaraOrb.tsx"]);
 
+/** Las superficies de marca de `globals.css` (DESIGN.md v6) y los únicos que las usan: el
+ *  logo y la sección activa del rail, y la tarjeta de estado del Inicio. */
+const BRAND_SURFACE = /surface-(?:brand|isotipo)/;
+const BRAND_SURFACE_ALLOWLIST = new Set(["Rail.tsx", "HomeStatus.tsx"]);
+
 function* walk(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
@@ -50,10 +55,12 @@ describe("guard anti-gradiente (blueprint §0.1)", () => {
       // pantallas en F1): el guard igual cubre lo que ya esté escrito.
       if (!existsSync(root)) continue;
       for (const file of walk(root)) {
-        if (ALLOWLIST.has(file.split(sep).at(-1) ?? "")) continue;
+        const name = file.split(sep).at(-1) ?? "";
+        if (ALLOWLIST.has(name)) continue;
+        const brandAllowed = BRAND_SURFACE_ALLOWLIST.has(name);
         const lines = readFileSync(file, "utf8").split("\n");
         lines.forEach((line, i) => {
-          if (FORBIDDEN.test(line)) {
+          if (FORBIDDEN.test(line) || (!brandAllowed && BRAND_SURFACE.test(line))) {
             hits.push(`${relative(SRC_DIR, file)}:${i + 1} → ${line.trim()}`);
           }
         });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Delta, HeatLevel } from "@/features/_shared/schemas";
+import { Delta, HeatLevel, TimePoint } from "@/features/_shared/schemas";
 
 /**
  * Contrato de `GET /v1/admin/users?range=` (blueprint §4.2).
@@ -12,6 +12,8 @@ import { Delta, HeatLevel } from "@/features/_shared/schemas";
  * conversión). El schema clava esos flags como `z.literal(true)` para que la UI
  * NO pueda olvidar rotularlos: si el backend manda `false`, el parse falla.
  */
+
+const count = z.number().int().nonnegative();
 
 /** Métrica de actividad con sparkline (siempre approximate, ver `is_approximate`). */
 const ActivityMetric = z.object({
@@ -41,6 +43,17 @@ export const AdminUsersOut = z.object({
     is_estimate: z.literal(true),
   }),
   signups: z.array(z.object({ date: z.string(), count: z.number().int() })),
+  /** Personas en el período elegido. Opcional: un backend viejo no lo manda. */
+  people: z
+    .object({
+      total: count,
+      new: count,
+      previous_new: count,
+      active: count,
+      previous_active: count,
+      active_series: z.array(TimePoint),
+    })
+    .optional(),
 });
 
 export type AdminUsersOutT = z.infer<typeof AdminUsersOut>;

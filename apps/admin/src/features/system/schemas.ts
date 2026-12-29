@@ -37,12 +37,29 @@ export type AiBackendT = z.infer<typeof AiBackend>;
 export const AiStatus = z.enum(["ok", "down", "unconfigured"]);
 export type AiStatusT = z.infer<typeof AiStatus>;
 
+/** Por qué falló la última llamada a un proveedor. */
+export const AiErrorKind = z.enum(["no_credit", "auth", "rate_limit", "unavailable", "other"]);
+export type AiErrorKindT = z.infer<typeof AiErrorKind>;
+
+/**
+ * El resultado de la última llamada real a un proveedor. Es lo único que delata que no
+ * queda saldo: sin saldo, el health responde bien igual.
+ */
+export const AiLastCall = z.object({
+  last_ok_at: z.string().nullable(),
+  last_error_at: z.string().nullable(),
+  last_error_kind: AiErrorKind.nullable(),
+});
+export type AiLastCallT = z.infer<typeof AiLastCall>;
+
 /** Un proveedor de `LLM_PROVIDERS`: nombre, host, sus alias → id de modelo y estado. */
 export const SystemLlmProvider = z.object({
   name: z.string(),
   host: z.string(),
   models: z.array(z.object({ alias: z.string(), model_id: z.string() })),
   status: AiStatus,
+  /** `null` sin registro; ausente con un backend viejo. */
+  last_call: AiLastCall.nullish(),
 });
 export type SystemLlmProviderT = z.infer<typeof SystemLlmProvider>;
 

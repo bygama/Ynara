@@ -117,9 +117,9 @@ export function ChipGroup<T extends string>({
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(opt.value)}
               className={cn(
-                "text-button shrink-0 rounded-[var(--radius-pill)] px-4 py-2 transition-colors duration-[var(--duration-base)] ease-[var(--ease-out-soft)]",
+                "text-body-sm h-9 shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-4 transition-colors duration-[var(--duration-base)] ease-[var(--ease-out-soft)]",
                 selected
-                  ? "bg-[var(--color-bg)] text-[var(--color-ink)] shadow-soft"
+                  ? "bg-[var(--color-bg)] font-semibold text-[var(--color-ink-deep)] shadow-soft"
                   : "text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]",
               )}
             >

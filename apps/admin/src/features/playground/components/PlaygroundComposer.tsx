@@ -65,7 +65,7 @@ export function PlaygroundComposer({
 
   return (
     <div className={cn("flex items-end gap-3", className)}>
-      <div className="flex flex-1 flex-col gap-2 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 focus-within:border-[var(--color-blue-flat)]">
+      <div className="flex flex-1 flex-col gap-2 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)] p-3 focus-within:border-[var(--color-accent)]">
         <textarea
           ref={textareaRef}
           value={value}

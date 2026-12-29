@@ -2,7 +2,7 @@
  * Fallback de carga del grupo `(panel)` (blueprint §5). Skeleton genérico de
  * pantalla: una banda de header + una grilla de tarjetas placeholder con
  * shimmer suave. Es el boundary de Suspense de todos los segmentos anidados, así
- * que cubre las 6 pantallas. Vive dentro del `<main>` del shell (no el viewport
+ * que cubre todas las pantallas. Vive dentro del `<main>` del shell (no el viewport
  * entero) y entra con el mismo fade del template que lo envuelve.
  *
  * `role="status"` para que el lector de pantalla anuncie la carga sin robar el

@@ -22,5 +22,7 @@ export function useSystem() {
   return useQuery<AdminSystemOutT>({
     queryKey: qk.admin.system(),
     queryFn: async () => AdminSystemOut.parse(await api.get<unknown>("/v1/admin/system")),
+    // Una pestaña abierta no se queda con una foto vieja.
+    refetchInterval: 2 * 60 * 1000,
   });
 }
