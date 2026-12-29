@@ -12,7 +12,8 @@ IA). Cubre:
    que arma la factory es el que sabe dar esa salud por proveedor.
 3. Embeddings: modo, host, modelo, dimensión y estado.
 4. Privacidad: ninguna credencial, URL completa ni path sale en la respuesta.
-5. Runtime: lleva solo el inventario (alias, modos, schema head y build); el modelo
+5. ``last_call``: lo anotado en Redis de las llamadas reales, o ``None``.
+6. Runtime: lleva solo el inventario (alias, modos, schema head y build); el modelo
    de embeddings sale en el bloque ``ai``.
 """
 
@@ -21,6 +22,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import httpx
@@ -35,11 +37,12 @@ from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.factory import build_llm_client
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.pool import build_provider_pool
+from app.llm.clients.provider_calls import ProviderCallRecorder, RedisProviderCallRecorder
 from app.llm.clients.providers.embeddings import ApiEmbeddingClient
 from app.llm.clients.providers.openai_compat import OpenAICompatClient
 from app.llm.clients.resilient import ResilientClient
 from app.llm.config import load_llm_config
-from app.llm.schemas import ModelHealth
+from app.llm.schemas import ChatMessage, ModelHealth
 from app.main import app
 from app.schemas.admin import AdminSystemOut
 
@@ -114,7 +117,9 @@ def _unreachable(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("sin red", request=request)
 
 
-def _llm_client(settings: Settings, handler: Handler) -> ResilientClient:
+def _llm_client(
+    settings: Settings, handler: Handler, *, recorder: ProviderCallRecorder | None = None
+) -> ResilientClient:
     """El ``ResilientClient`` de los proveedores de ``settings``, como lo arma el factory."""
     clients = [
         OpenAICompatClient(
@@ -126,7 +131,7 @@ def _llm_client(settings: Settings, handler: Handler) -> ResilientClient:
         )
         for provider in settings.llm_providers
     ]
-    return ResilientClient(build_provider_pool(clients))
+    return ResilientClient(build_provider_pool(clients), recorder=recorder)
 
 
 def _embedder(settings: Settings, handler: Handler) -> ApiEmbeddingClient:
@@ -357,6 +362,41 @@ async def test_ai_block_never_exposes_credentials_or_urls() -> None:
     _assert_no_secrets(ai.model_dump_json())
 
 
+# ---------- last_call ----------
+
+
+class _Redis:
+    """``set`` y ``mget`` sobre un dict, como el cliente de Redis (devuelve bytes)."""
+
+    def __init__(self, data: dict[str, bytes]) -> None:
+        self._data = data
+
+    async def set(self, key: str, value: str, *, ex: int) -> None:
+        self._data[key] = value.encode()
+
+    async def mget(self, keys: list[str]) -> list[bytes | None]:
+        return [self._data.get(key) for key in keys]
+
+
+async def test_last_call_comes_from_redis_and_does_not_change_the_status() -> None:
+    redis = _Redis(
+        {
+            "llm:provider_last_ok:principal": b"2026-12-29T14:00:00+00:00",
+            "llm:provider_last_error:principal": b"no_credit 2026-12-29T15:00:00+00:00",
+        }
+    )
+
+    ai = await _probe_ai(_api_settings(), _CountingLlm(), _CountingEmbedder(), redis)  # type: ignore[arg-type]
+
+    principal, respaldo = ai.llm.providers
+    assert principal.status == "ok"
+    assert principal.last_call is not None
+    assert principal.last_call.last_ok_at == datetime(2026, 12, 29, 14, tzinfo=UTC)
+    assert principal.last_call.last_error_at == datetime(2026, 12, 29, 15, tzinfo=UTC)
+    assert principal.last_call.last_error_kind == "no_credit"
+    assert respaldo.last_call is None
+
+
 # ---------- endpoint ----------
 
 
@@ -406,6 +446,60 @@ async def test_system_endpoint_returns_ai_block_from_the_app_clients() -> None:
         "ok",
     )
     _assert_no_secrets(resp.text)
+
+
+@pytest.mark.usefixtures("_system_overrides")
+async def test_system_endpoint_reads_last_call_from_the_app_redis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = {"llm:provider_last_error:respaldo": b"auth 2026-12-29T15:00:00+00:00"}
+    monkeypatch.setattr(app.state, "redis", _Redis(data), raising=False)
+
+    providers = (await _get_system()).json()["ai"]["llm"]["providers"]
+
+    assert [p["last_call"] for p in providers] == [
+        None,
+        {
+            "last_ok_at": None,
+            "last_error_at": "2026-12-29T15:00:00Z",
+            "last_error_kind": "auth",
+        },
+    ]
+
+
+@pytest.mark.usefixtures("_system_overrides")
+async def test_system_endpoint_shows_what_the_real_client_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Punta a punta: el principal contesta sin crédito, atiende el respaldo, y el panel lee
+    lo que el ``ResilientClient`` anotó de cada uno."""
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.principal.example.com":
+            message = "Your credit balance is too low to access the Anthropic API."
+            return httpx.Response(400, json={"error": {"message": message}})
+        choice = {"index": 0, "message": {"content": "hola"}, "finish_reason": "stop"}
+        return httpx.Response(200, json={"model": "m", "choices": [choice]})
+
+    settings = _api_settings()
+    redis = _Redis({})
+    recorder = RedisProviderCallRecorder(redis, last_ok={})  # type: ignore[arg-type]
+    llm = _llm_client(settings, _handler, recorder=recorder)
+    result = await llm.complete(
+        model="conversacional", messages=[ChatMessage(role="user", content="x")]
+    )
+    await llm.aclose()
+    assert result.text == "hola"
+
+    monkeypatch.setattr(app.state, "redis", redis, raising=False)
+    principal, respaldo = (await _get_system()).json()["ai"]["llm"]["providers"]
+
+    assert principal["status"] == "ok"
+    assert principal["last_call"]["last_error_kind"] == "no_credit"
+    assert principal["last_call"]["last_error_at"] is not None
+    assert principal["last_call"]["last_ok_at"] is None
+    assert respaldo["last_call"]["last_ok_at"] is not None
+    assert respaldo["last_call"]["last_error_kind"] is None
 
 
 @pytest.mark.usefixtures("_system_overrides")

@@ -18,6 +18,7 @@ from typing import Literal
 from uuid import UUID
 
 from app.enums import AuditOperation, MemoryLayer, Mode
+from app.llm.clients.provider_calls import ProviderErrorKind
 from app.schemas.base import YnaraBaseModel
 from app.services.plans import Plan
 
@@ -301,17 +302,34 @@ class SystemModelRoute(YnaraBaseModel):
     model_id: str
 
 
+class SystemLastCall(YnaraBaseModel):
+    """Cómo terminaron las últimas llamadas reales a un proveedor, según lo anotado.
+
+    El último ok y el último error son independientes: el más nuevo de los dos dice cómo
+    está. ``no_credit`` incluye el tope de gasto de la cuenta. Se guarda 7 días.
+    """
+
+    last_ok_at: datetime | None
+    last_error_at: datetime | None
+    last_error_kind: ProviderErrorKind | None
+
+
 class SystemLlmProvider(YnaraBaseModel):
     """Un proveedor de ``LLM_PROVIDERS`` (sin su credencial).
 
     ``host`` es solo el host de la URL base: sin esquema, puerto, path ni usuario. La
     credencial (``LLM_API_KEY_<NAME>``) nunca sale del backend (regla #2).
+
+    ``status`` es el health (responde o no), que da ``ok`` aunque la cuenta no tenga
+    crédito; ``last_call`` es lo que pasó con las llamadas de verdad, o ``None`` si no hay
+    registro o Redis no responde.
     """
 
     name: str
     host: str
     models: list[SystemModelRoute]
     status: AiStatus
+    last_call: SystemLastCall | None = None
 
 
 class SystemLlm(YnaraBaseModel):
