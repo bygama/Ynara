@@ -9,6 +9,7 @@ import { persist } from "zustand/middleware";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { qk } from "@/lib/queryKeys";
 import { useActiveModeStore } from "@/stores/mode";
+import { syncHistory } from "./historySync";
 
 /**
  * Si el backend ofrece «Automático» (`auto_mode_enabled` de `GET /v1/modes`,
@@ -30,6 +31,7 @@ export function useAutoModeEnabled(): boolean {
 
 /** Lee el catálogo una vez por carga y deja el flag en `useAutoModeStore`. */
 export function AutoModeFlag(): null {
+  useEffect(syncHistory, []);
   const { data } = useQuery({
     queryKey: qk.modes.catalog(),
     queryFn: getModes,

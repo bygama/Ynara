@@ -54,8 +54,9 @@ vi.mock("@/features/chat/useVoice", () => ({
 }));
 
 const { useChatStore } = await import("@/features/chat/store");
+const { startTurn } = await import("@/features/chat/liveTurns");
 const {
-  CUT_TOAST,
+  ANSWERING_TOAST,
   SAVED_TOAST,
   VoiceScreen,
   VOICE_HINT,
@@ -376,13 +377,23 @@ describe("VoiceScreen", () => {
     expect(push).toHaveBeenCalledWith(`/chat/${id}`);
   });
 
-  it("si se cerró con la respuesta en camino, el aviso dice que quedó a medias", () => {
+  it("si se cerró con la respuesta en camino, el turno sigue y el aviso lo dice", async () => {
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => {
+        signal = init.signal;
+        return new Promise(() => {});
+      }),
+    );
     const { unmount } = renderScreen();
     const id = openedSession();
-    const chat = useChatStore.getState();
-    chat.startAssistantStream(id, chat.appendUserMessage(id, "¿Qué tengo hoy?"));
+    const question = useChatStore.getState().appendUserMessage(id, "¿Qué tengo hoy?");
+    void startTurn(id, { text: "¿Qué tengo hoy?", mode: "vida", session_id: null }, question);
     unmount();
-    expect(toast).toHaveBeenCalledWith(CUT_TOAST, expect.anything());
+    expect(toast).toHaveBeenCalledWith(ANSWERING_TOAST, expect.anything());
+    expect(signal?.aborted).toBe(false);
+    vi.unstubAllGlobals();
   });
 
   it("al salir por «Escribir en el chat» no hace falta el aviso", () => {

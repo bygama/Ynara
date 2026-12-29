@@ -4,6 +4,7 @@ import {
   createChatStorage,
   MAX_PERSISTED_MESSAGES_PER_SESSION,
   MAX_PERSISTED_SESSIONS,
+  mergeSavedChats,
   pruneChatHistory,
 } from "./persistence";
 import { type ChatSessionMeta, type ChatUiMessage, createChatStore } from "./store";
@@ -63,6 +64,43 @@ describe("pruneChatHistory", () => {
     expect(kept).toHaveLength(MAX_PERSISTED_MESSAGES_PER_SESSION);
     expect(kept[0]?.id).toBe("m-20");
     expect(kept[kept.length - 1]?.id).toBe(`m-${MAX_PERSISTED_MESSAGES_PER_SESSION + 19}`);
+  });
+});
+
+describe("mergeSavedChats", () => {
+  const meta = (id: string) => ({ id, mode: "vida" as const, createdAt: 1, updatedAt: 1 });
+  const msg = (over: Partial<ChatUiMessage>): ChatUiMessage => ({
+    id: "m",
+    role: "user",
+    text: "hola",
+    status: "done",
+    ...over,
+  });
+
+  it("sin nada guardado no cambia nada", () => {
+    const current = { sessions: { a: meta("a") }, messages: { a: [msg({})] } };
+    expect(mergeSavedChats(undefined, current)).toEqual(current);
+  });
+
+  it("no adopta un turno que la otra pestaña todavía tiene abierto", () => {
+    const here = [msg({ id: "q0" })];
+    const merged = mergeSavedChats(
+      {
+        sessions: { a: meta("a") },
+        messages: { a: [...here, msg({ id: "a1", role: "assistant", status: "streaming" })] },
+      },
+      { sessions: { a: meta("a") }, messages: { a: here } },
+    );
+    expect(merged.messages.a).toBe(here);
+  });
+
+  it("una lista recortada por el tope no achica la que está en memoria", () => {
+    const here = Array.from({ length: 5 }, (_, i) => msg({ id: `m${i}` }));
+    const merged = mergeSavedChats(
+      { sessions: { a: meta("a") }, messages: { a: here.slice(-3) } },
+      { sessions: { a: meta("a") }, messages: { a: here } },
+    );
+    expect(merged.messages.a).toBe(here);
   });
 });
 
@@ -141,5 +179,45 @@ describe("createChatStore — persistencia en streaming", () => {
     const persisted = String(setItem.mock.calls[0]?.[1] ?? "");
     expect(persisted).toContain("tok0 ");
     expect(persisted).toContain("tok49 ");
+  });
+
+  it("con otra charla respondiendo, los tokens tampoco escriben y un borrado sí", () => {
+    const setItem = vi.fn();
+    const useStore = createChatStore({ getItem: () => null, setItem, removeItem: vi.fn() });
+    const chat = useStore.getState();
+    const a = chat.createSession("vida");
+    const b = chat.createSession("vida");
+    const answerA = chat.startAssistantStream(a, chat.appendUserMessage(a, "a"));
+    const answerB = chat.startAssistantStream(b, chat.appendUserMessage(b, "b"));
+    chat.finishAssistantStream(a, answerA);
+    setItem.mockClear();
+
+    // Terminó la de `a`, pero `b` sigue: sus tokens no escriben todo el historial.
+    chat.appendStreamDelta(b, answerB, "tok");
+    expect(setItem).not.toHaveBeenCalled();
+    chat.deleteSession(a);
+    expect(setItem).toHaveBeenCalledOnce();
+    expect(String(setItem.mock.calls[0]?.[1])).not.toContain(a);
+  });
+
+  it("una respuesta que termina en la charla más vieja, pasado el tope, se guarda", () => {
+    const setItem = vi.fn();
+    const useStore = createChatStore({ getItem: () => null, setItem, removeItem: vi.fn() });
+    const chat = useStore.getState();
+    vi.useFakeTimers();
+    try {
+      const old = chat.createSession("vida");
+      const answer = chat.startAssistantStream(old, chat.appendUserMessage(old, "hola"));
+      for (let i = 0; i < MAX_PERSISTED_SESSIONS; i += 1) {
+        vi.advanceTimersByTime(1000);
+        chat.createSession("vida");
+      }
+      vi.advanceTimersByTime(1000);
+      chat.appendStreamDelta(old, answer, "la respuesta entera");
+      chat.finishAssistantStream(old, answer);
+      expect(String(setItem.mock.calls.at(-1)?.[1])).toContain("la respuesta entera");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

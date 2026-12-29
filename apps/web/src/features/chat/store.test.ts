@@ -441,7 +441,8 @@ describe("useChatStore — streaming (W3)", () => {
     expect(list.find((m) => m.id === "a")?.status).toBe("error");
     expect(list.find((m) => m.id === "a")?.text).toBe("parci");
     expect(list.find((m) => m.id === "u2")?.status).toBe("error");
-    expect(list.find((m) => m.id === "u")?.status).toBe("done");
+    // La pregunta de la respuesta cortada, también: es la que lleva «Reintentar».
+    expect(list.find((m) => m.id === "u")?.status).toBe("error");
   });
 
   it("onRehydrateStorage descarta un placeholder de assistant vacío en streaming", async () => {
@@ -462,8 +463,7 @@ describe("useChatStore — streaming (W3)", () => {
     await useChatStore.persist.rehydrate();
 
     const list = useChatStore.getState().messages[sid] ?? [];
-    expect(list.find((m) => m.id === "a")).toBeUndefined();
-    expect(list).toHaveLength(1);
+    expect(list).toEqual([expect.objectContaining({ id: "u", status: "error" })]);
   });
 
   it("onRehydrateStorage preserva un turno 'degraded' (terminal, no lo baja a error)", async () => {

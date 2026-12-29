@@ -9,3 +9,13 @@ import { clientStorage } from "@/lib/clientStorage";
  * de core.
  */
 export const useBackendSessionStore = createBackendSessionStore(clientStorage);
+
+// Como las charlas (`store.ts`): la otra pestaña también anota acá la sesión de cada
+// una, y sin releerlo se pisarían.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === useBackendSessionStore.persist.getOptions().name) {
+      void useBackendSessionStore.persist.rehydrate();
+    }
+  });
+}
