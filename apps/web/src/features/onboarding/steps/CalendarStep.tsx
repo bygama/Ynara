@@ -4,6 +4,7 @@ import { useGoogleCalendarStatus } from "@ynara/core/features/integrations";
 import type { GoogleCalendarState } from "@ynara/shared-schemas";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Button as KitButton } from "@/components/kit/Button";
 import { Button } from "@/components/ui/Button";
 import { useGoogleCalendarConnect } from "@/features/integrations/useGoogleCalendarConnect";
 import { env } from "@/lib/env";
@@ -112,14 +113,13 @@ function CalendarStepBody({
       backLabel="Ahora no"
       customNext={
         FEATURES.newDesign ? (
-          <button
-            type="button"
-            className="y-btn y-btn-primary"
+          <KitButton
+            variant="primary"
             onClick={google.connect}
             disabled={!google.ready || google.busy}
           >
             {label}
-          </button>
+          </KitButton>
         ) : (
           <Button
             fullWidth
