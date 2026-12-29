@@ -43,7 +43,16 @@ from app.services.tasks import TaskStore
 pytestmark = pytest.mark.integration
 
 # Las claves del ``TaskOut`` del wire: sin user_id / created_at / updated_at, ni ``created``.
-_TASK_KEYS = {"id", "title", "status", "scheduled_at", "duration_min", "mode", "priority"}
+_TASK_KEYS = {
+    "id",
+    "title",
+    "status",
+    "scheduled_at",
+    "duration_min",
+    "mode",
+    "priority",
+    "completed_at",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -745,5 +754,87 @@ async def test_patch_task_reschedule_and_clear(db_session: AsyncSession) -> None
         assert cleared.status_code == 200
         assert cleared.json()["scheduled_at"] is None
         assert cleared.json()["mode"] is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_completed_at_follows_the_check(db_session: AsyncSession) -> None:
+    """Se fecha al completar, repetir ``done`` no la mueve y destildar la limpia."""
+    user = await _seed_user(db_session)
+    task = await _seed_task(db_session, user_id=user.id)
+    old = await _seed_task(db_session, user_id=user.id, status=TaskStatus.DONE)
+
+    client = await _client(db_session)
+    try:
+        async with client:
+
+            async def _set(task_id: uuid.UUID, status: str) -> str | None:
+                resp = await client.patch(
+                    f"/v1/tasks/{task_id}", json={"status": status}, headers=_bearer(user.id)
+                )
+                assert resp.status_code == 200
+                return resp.json()["completed_at"]
+
+            done_at = await _set(task.id, "done")
+            assert done_at is not None
+            assert await _set(task.id, "done") == done_at
+            assert await _set(task.id, "pending") is None
+            # Una hecha de antes no tiene fecha, y repetir ``done`` no le inventa una.
+            assert await _set(old.id, "done") is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_reorder_is_saved_and_new_ones_go_last(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    a, b, c = [
+        await _seed_task(
+            db_session, user_id=user.id, title=t, scheduled_at=f"2026-12-29T{h}:00:00+00:00"
+        )
+        for t, h in (("a", "08"), ("b", "09"), ("c", "10"))
+    ]
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            resp = await client.post(
+                "/v1/tasks/reorder",
+                json={"ids": [str(c.id), str(a.id), str(b.id)]},
+                headers=_bearer(user.id),
+            )
+            assert resp.status_code == 204
+            await _seed_task(
+                db_session, user_id=user.id, title="nueva", scheduled_at="2026-12-29T07:00:00+00:00"
+            )
+            listed = await client.get("/v1/tasks", headers=_bearer(user.id))
+        assert [t["title"] for t in listed.json()["items"]] == ["c", "a", "b", "nueva"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_reorder_with_a_foreign_task_404_and_changes_nothing(
+    db_session: AsyncSession,
+) -> None:
+    user_a = await _seed_user(db_session)
+    user_b = await _seed_user(db_session)
+    mine = await _seed_task(db_session, user_id=user_a.id, title="mía")
+    foreign = await _seed_task(db_session, user_id=user_b.id, title="ajena")
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            responses = [
+                await client.post(
+                    "/v1/tasks/reorder",
+                    json={"ids": [str(other), str(mine.id)]},
+                    headers=_bearer(user_a.id),
+                )
+                for other in (foreign.id, uuid.uuid4())
+            ]
+        assert [r.status_code for r in responses] == [404, 404]
+        assert responses[0].json() == responses[1].json() == {"detail": "tarea no encontrada"}
+        for task in (mine, foreign):
+            await db_session.refresh(task)
+            assert task.position is None
     finally:
         app.dependency_overrides.clear()

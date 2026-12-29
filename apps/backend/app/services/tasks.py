@@ -17,8 +17,10 @@ Operaciones:
   inserta siempre y devuelve el dict del wire sin ``created``.
 - ``update_task(task_id, updates)``: update parcial (``PATCH /v1/tasks/{id}``); ``None``
   si la tarea no existe o es ajena.
-- ``list_tasks()``: lista TODAS las tareas del usuario, pending primero y luego por
-  ``scheduled_at`` ASC, como dicts serializables.
+- ``list_tasks()``: lista TODAS las tareas del usuario, pending primero, luego en el orden
+  que les dio la persona y después por ``scheduled_at`` ASC, como dicts serializables.
+- ``reorder(ids)``: guarda el orden a mano de los pendientes; ``False`` si alguna tarea no
+  existe o es ajena (y no cambia nada).
 - ``set_status(task_id, status)``: togglea el estado de UNA tarea del usuario;
   devuelve el dict serializable, o ``None`` si la tarea no existe o es ajena (el
   caller HTTP traduce el ``None`` a un 404 sin oráculo).
@@ -43,14 +45,15 @@ misma transacción donde corre el tool loop.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import TaskStatus
 from app.models.task import Task
+from app.models.user import User
 from app.schemas.task import TaskCreate, TaskOut
 
 
@@ -117,7 +120,10 @@ class TaskStore:
         if task is None:
             return None
         for field, value in updates.items():
-            setattr(task, field, value)
+            if field != "status":
+                setattr(task, field, value)
+        if "status" in updates:
+            self._apply_status(task, TaskStatus(updates["status"]))
         await self._session.flush()
         await self._session.refresh(task)
         return self._to_result(task)
@@ -141,10 +147,11 @@ class TaskStore:
     async def list_tasks(
         self, *, limit: int | None = None, offset: int = 0
     ) -> list[dict[str, object]]:
-        """Lista las tareas del usuario, pending primero y luego por horario ASC.
+        """Lista las tareas del usuario, pending primero, orden a mano y horario ASC.
 
         Filtra por ``user_id`` (aislamiento). Orden sensato para el dashboard "Hoy":
-        las pendientes arriba (lo que falta hacer), y dentro de cada grupo por
+        las pendientes arriba (lo que falta hacer), y dentro de cada grupo las que la
+        persona ordenó a mano (``position``) y después el resto por
         ``scheduled_at`` ASC (la próxima primero; las sin horario al final, porque
         ``NULL`` ordena último con ``nulls_last``). El último criterio, ``id`` ASC, hace
         el orden total: todas las tareas sin horario empatan, y sin él el ``offset``
@@ -168,6 +175,7 @@ class TaskStore:
                 # pending (estado del enum) antes que done: comparamos contra el
                 # valor pending para que el bool ordene pending=False primero.
                 (Task.status != TaskStatus.PENDING),
+                Task.position.asc().nulls_last(),
                 Task.scheduled_at.asc().nulls_last(),
                 Task.id.asc(),
             )
@@ -205,19 +213,25 @@ class TaskStore:
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
 
-    async def list_recent_done(self, *, limit: int) -> list[dict[str, object]]:
-        """Tareas DONE del usuario, más recientes primero (``updated_at`` DESC), acotadas.
+    async def list_done_between(
+        self, from_dt: datetime, to_dt: datetime
+    ) -> list[dict[str, object]]:
+        """Tareas que se completaron en ``[from_dt, to_dt)``, la última primero.
 
-        Empuja el filtro a SQL y acota a ``limit`` (no trae toda la tabla: las DONE se
-        acumulan sin archivar). Filtra por ``user_id`` (aislamiento). Read-only.
+        Las que ya estaban hechas antes de que existiera ``completed_at`` no tienen fecha y
+        no aparecen. Filtra por ``user_id`` (aislamiento). Read-only.
 
         Alimenta los highlights del recap de ``GET /v1/recap``.
         """
         stmt = (
             select(Task)
-            .where(Task.user_id == self._user_id, Task.status == TaskStatus.DONE)
-            .order_by(Task.updated_at.desc())
-            .limit(limit)
+            .where(
+                Task.user_id == self._user_id,
+                Task.status == TaskStatus.DONE,
+                Task.completed_at >= from_dt,
+                Task.completed_at < to_dt,
+            )
+            .order_by(Task.completed_at.desc(), Task.id.asc())
         )
         rows = list((await self._session.execute(stmt)).scalars().all())
         return [self._to_result(row) for row in rows]
@@ -258,10 +272,44 @@ class TaskStore:
         task = await self._get_owned(task_id)
         if task is None:
             return None
-        task.status = status
+        self._apply_status(task, status)
         await self._session.flush()
         await self._session.refresh(task)
         return self._to_result(task)
+
+    async def reorder(self, ids: list[UUID]) -> bool:
+        """Deja los pendientes de ``ids`` en ese orden; ``False`` si alguna tarea no es del user.
+
+        ``ids`` puede ser una parte de la lista: esos pendientes se reparten los lugares que
+        ya ocupaban y los demás no se mueven. Una hecha se ignora (se pudo completar en otro
+        dispositivo). La fila del usuario se bloquea para que dos pedidos a la vez no mezclen
+        sus órdenes. Solo ``flush``.
+        """
+        await self._session.execute(
+            select(User.id).where(User.id == self._user_id).with_for_update(key_share=True)
+        )
+        stmt = (
+            select(Task)
+            .where(
+                Task.user_id == self._user_id,
+                or_(Task.status == TaskStatus.PENDING, Task.id.in_(ids)),
+            )
+            .order_by(
+                Task.position.asc().nulls_last(),
+                Task.scheduled_at.asc().nulls_last(),
+                Task.id.asc(),
+            )
+        )
+        tasks = {row.id: row for row in (await self._session.execute(stmt)).scalars().all()}
+        if any(task_id not in tasks for task_id in ids):
+            return False
+        moved = set(ids)
+        wanted = (tasks[i] for i in ids if tasks[i].status == TaskStatus.PENDING)
+        pending = [t for t in tasks.values() if t.status == TaskStatus.PENDING]
+        for position, task in enumerate(pending):
+            (next(wanted) if task.id in moved else task).position = position
+        await self._session.flush()
+        return True
 
     async def delete_task(self, task_id: UUID) -> bool:
         """Borra una tarea del usuario; ``True`` si existía, ``False`` si ajena/inexistente.
@@ -275,6 +323,15 @@ class TaskStore:
         await self._session.delete(task)
         await self._session.flush()
         return True
+
+    @staticmethod
+    def _apply_status(task: Task, status: TaskStatus) -> None:
+        """Cambia el estado y cuándo se completó: repetir ``done`` no mueve la fecha."""
+        if status == TaskStatus.PENDING:
+            task.completed_at = None
+        elif task.status != TaskStatus.DONE:
+            task.completed_at = datetime.now(UTC)
+        task.status = status
 
     async def _get_owned(self, task_id: UUID) -> Task | None:
         """Devuelve la tarea del usuario por id, o ``None`` si no existe / es ajena.

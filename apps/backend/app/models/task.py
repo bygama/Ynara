@@ -76,6 +76,11 @@ class Task(UUIDPKMixin, TimestampMixin, Base):
     # tener horario fijo. El front lo declara ``.nullable()``.
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Cuándo pasó a ``done``; ``None`` si está pendiente o se hizo antes de que existiera la
+    # columna (de esas no se sabe). La mantiene ``TaskStore``.
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # El lugar que le dio la persona al reordenar (desde 0); ``None`` si nunca la movió.
+    position: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Modo que tinta la tarea en Hoy; ``None`` si es transversal (mismo criterio que
     # ``CalendarEvent.mode``). mode_enum ya existe (dueño: ``ChatSession.mode``):
     # create_type=False evita el doble-create en Alembic.

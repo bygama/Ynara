@@ -6,6 +6,7 @@ import {
   SuggestionsResponseSchema,
   TaskCreateSchema,
   TaskPatchSchema,
+  TaskReorderSchema,
   TaskSchema,
   TasksResponseSchema,
   TaskUpdateSchema,
@@ -169,6 +170,32 @@ describe("TaskCreateSchema", () => {
     expect(() => TaskCreateSchema.parse({ title: "x".repeat(201) })).toThrow();
     expect(() => TaskCreateSchema.parse({ title: "x", duration_min: 43201 })).toThrow();
     expect(() => TaskUpdateSchema.parse({ title: "x".repeat(201) })).toThrow();
+  });
+});
+
+describe("TaskReorderSchema", () => {
+  const other = UUID.replace(/.$/, "0");
+
+  it("acepta los ids en orden", () => {
+    expect(TaskReorderSchema.parse({ ids: [UUID, other] })).toEqual({ ids: [UUID, other] });
+  });
+
+  it("rechaza vacío, repetidos, algo que no es un id y más de 200", () => {
+    for (const ids of [[], [UUID, UUID], [UUID, UUID.toUpperCase()], ["1"]]) {
+      expect(TaskReorderSchema.safeParse({ ids }).success).toBe(false);
+    }
+    const many = Array.from({ length: 201 }, () => crypto.randomUUID());
+    expect(TaskReorderSchema.safeParse({ ids: many }).success).toBe(false);
+    expect(TaskReorderSchema.safeParse({ ids: many.slice(1) }).success).toBe(true);
+  });
+});
+
+describe("TaskSchema: completed_at", () => {
+  it("lo lee, y lo tolera nulo o ausente", () => {
+    const done = { ...task, status: "done" as const, completed_at: "2026-12-29T21:10:00Z" };
+    expect(TaskSchema.parse(done).completed_at).toBe("2026-12-29T21:10:00Z");
+    expect(TaskSchema.parse({ ...task, completed_at: null }).completed_at).toBeNull();
+    expect(TaskSchema.parse(task).completed_at).toBeUndefined();
   });
 });
 

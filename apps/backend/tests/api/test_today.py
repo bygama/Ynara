@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -24,9 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db
 from app.core.security import create_access_token
-from app.enums import Mode, TaskStatus
+from app.enums import EventStatus, Mode, TaskStatus
 from app.main import app
 from app.memory.procedural import ProceduralMemoryStore
+from app.models.calendar_event import CalendarEvent
 from app.models.task import Task
 from app.models.user import User
 from app.schemas.memory import ProceduralMemoryUpsert
@@ -63,12 +64,14 @@ async def _seed_task(
     title: str = "Tarea",
     status: TaskStatus = TaskStatus.PENDING,
     scheduled_at: str | None = None,
+    completed_at: datetime | None = None,
 ) -> Task:
     task = Task(
         user_id=user_id,
         title=title,
         status=status,
         scheduled_at=datetime.fromisoformat(scheduled_at) if scheduled_at else None,
+        completed_at=(completed_at or _NOW) if status == TaskStatus.DONE else None,
     )
     session.add(task)
     await session.flush()
@@ -316,6 +319,42 @@ async def test_recap_dedups_identical_done_titles(db_session: AsyncSession) -> N
     assert recap.highlights.count("Cerraste: Reunión") == 1
 
 
+async def test_recap_counts_only_today_in_the_user_zone(db_session: AsyncSession) -> None:
+    """Lo de ayer y lo que no tiene fecha no aparece; los eventos de hoy, sí."""
+    user = await _seed_user(db_session)
+    now = datetime(2026, 6, 22, 1, 0, tzinfo=UTC)  # 21/6 a las 22:00 en Buenos Aires
+    for title, at in (
+        ("a la mañana", datetime(2026, 6, 21, 3, 0, tzinfo=UTC)),
+        ("anoche", datetime(2026, 6, 21, 2, 59, tzinfo=UTC)),
+    ):
+        await _seed_task(
+            db_session, user_id=user.id, title=title, status=TaskStatus.DONE, completed_at=at
+        )
+    old = await _seed_task(db_session, user_id=user.id, title="vieja", status=TaskStatus.DONE)
+    old.completed_at = None
+    other = await _seed_user(db_session)
+    for owner, title, at, extra in (
+        (user, "Almuerzo", now - timedelta(hours=9), {}),
+        (user, "Serie", now - timedelta(days=7, hours=2), {"recurrence": ["RRULE:FREQ=WEEKLY"]}),
+        (user, "Película", now + timedelta(hours=1), {}),
+        (user, "Mañana", now + timedelta(hours=3), {}),
+        (user, "Cancelado", now, {"status": EventStatus.CANCELLED}),
+        (other, "De otro", now, {}),
+    ):
+        fields = {"status": EventStatus.CONFIRMED, "duration_min": 60, **extra}
+        db_session.add(CalendarEvent(user_id=owner.id, title=title, start_at=at, **fields))
+    await db_session.flush()
+
+    recap = await build_recap(db_session, user.id, now=now, tz="America/Argentina/Buenos_Aires")
+
+    assert recap.highlights == [
+        "Cerraste: a la mañana",
+        "Tuviste: Almuerzo",
+        "Tuviste: Serie",
+        "Más tarde: Película, 23:00",
+    ]
+
+
 async def test_recap_isolation(db_session: AsyncSession) -> None:
     """El recap de A no se arma con tareas de B."""
     user_a = await _seed_user(db_session)
@@ -358,7 +397,13 @@ async def test_get_suggestions_http_shape(db_session: AsyncSession) -> None:
 async def test_get_recap_http_shape(db_session: AsyncSession) -> None:
     """GET /v1/recap → 200 con las 4 keys del wire y pending=True con contenido."""
     user = await _seed_user(db_session)
-    await _seed_task(db_session, user_id=user.id, title="Hecha", status=TaskStatus.DONE)
+    await _seed_task(
+        db_session,
+        user_id=user.id,
+        title="Hecha",
+        status=TaskStatus.DONE,
+        completed_at=datetime.now(UTC),
+    )
 
     client = await _client(db_session)
     try:

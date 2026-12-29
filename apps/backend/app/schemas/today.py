@@ -60,8 +60,8 @@ class RecapOut(YnaraBaseModel):
     - ``headline``: frase editorial de cierre. La generación real es por LLM (roadmap
       F); la v1 derivada arma una frase simple según la actividad, o ``None`` si no
       hay nada.
-    - ``highlights``: lo más importante del día, en bullets, derivado de las tareas
-      reales del usuario.
+    - ``highlights``: lo más importante del día, en bullets: lo que se completó hoy, los
+      eventos de hoy y cuántos pendientes quedan.
     """
 
     pending: bool

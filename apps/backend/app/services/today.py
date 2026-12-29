@@ -3,10 +3,10 @@
 
 Hasta ahora la web las consumía contra mocks (``packages/core/.../today/api.ts``
 degradaba el 404 a vacío). Acá se vuelven endpoints reales: NO inventan data ni
-persisten nada — **derivan** de las tareas reales del usuario (``TaskStore``), con
-queries ACOTADAS en SQL (``list_upcoming_pending`` / ``list_recent_done`` /
-``count_pending``: no traen toda la tabla, evitando la regresión de API-002 en el
-camino caliente del dashboard):
+persisten nada — **derivan** de las tareas y los eventos reales del usuario (``TaskStore``,
+``CalendarEventStore``), con queries ACOTADAS en SQL (``list_upcoming_pending`` /
+``list_done_between`` / ``count_pending`` / ``list_starts``: no traen toda la tabla,
+evitando la regresión de API-002 en el camino caliente del dashboard):
 
 - ``build_suggestions``: surfacea las próximas prioridades pendientes con horario
   como nudges de preparación ("Preparate para X"). Tocarlas abre un chat para
@@ -14,8 +14,9 @@ camino caliente del dashboard):
   nada agendado a futuro (la web oculta la sección). ``mode=None`` (transversal): la
   v1 no puede derivar el modo real de la tarea, y un valor fijo incorrecto teñiría
   mal; ``None`` es lo que el wire/Zod aceptan como "transversal".
-- ``build_recap``: arma un borrador del día con highlights de las tareas reales
-  (cerradas + el conteo de pendientes). ``pending=True`` solo si hay contenido.
+- ``build_recap``: arma un borrador del día con lo que se completó HOY (en el huso de la
+  persona), los eventos de hoy y el conteo de pendientes. ``pending=True`` solo si hay
+  contenido.
 
 La **generación por LLM** (Ynara lee el día y escribe recap + sugerencias con voz
 propia, roadmap F documentado en ``shared-schemas/today.ts``) es la PRÓXIMA fase;
@@ -28,7 +29,7 @@ comparación con ``scheduled_at`` (que es ``timestamptz``).
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
@@ -38,14 +39,15 @@ from app.enums import Mode
 from app.memory.procedural import ProceduralMemoryStore
 from app.models.user import User
 from app.schemas.today import RecapOut, SuggestionOut
+from app.services.calendar import CalendarEventStore
 from app.services.onboarding_seed import DEDICATION_KEY
 from app.services.tasks import TaskStore
 
 # Cuántos nudges de preparación surfaceamos (las próximas, no toda la agenda).
 _MAX_SUGGESTIONS = 2
-# Cuántas tareas cerradas listamos como highlights del recap (las más recientes),
-# para que el borrador sea conciso.
-_MAX_RECAP_DONE = 3
+# Cuántas líneas de cada cosa (tareas cerradas, eventos) entran en el recap, para que sea
+# conciso. Si hay más, una línea dice cuántas quedaron afuera.
+_MAX_RECAP_LINES = 5
 # Namespace estable para derivar el ``id`` (uuid5) de cada sugerencia desde el id
 # de su tarea: misma tarea -> mismo id de sugerencia entre requests (key de React).
 _SUGGESTION_NS = uuid5(NAMESPACE_URL, "ynara:today:suggestion")
@@ -205,44 +207,74 @@ async def _mode_suggestions(
     return out
 
 
-def _recap_headline(*, done_count: int, pending_count: int) -> str:
+def _event_line(start: datetime, end: datetime, title: str, *, now: datetime) -> str:
+    """Si ya terminó, si está pasando (o es de día completo) o a qué hora arranca."""
+    if end <= now:
+        return f"Tuviste: {title}"
+    if start <= now:
+        return f"Hoy: {title}"
+    return f"Más tarde: {title}, {start.astimezone(now.tzinfo):%H:%M}"
+
+
+def _recap_lines(lines: list[str], more: str) -> list[str]:
+    """Las primeras ``_MAX_RECAP_LINES`` sin repetir y, si quedan, ``more`` con cuántas son.
+
+    Dos con el MISMO texto no duplican la línea (ni la key de React del front).
+    """
+    unique = list(dict.fromkeys(lines))
+    left = len(unique) - _MAX_RECAP_LINES
+    return unique[:_MAX_RECAP_LINES] + ([more.format(left)] if left > 0 else [])
+
+
+def _recap_headline(*, done_count: int, pending_count: int, event_count: int) -> str:
     """Frase editorial derivada del balance del día (placeholder de la voz LLM)."""
     if done_count and not pending_count:
         return "Cerraste todo lo del día. Bien ahí."
     if done_count and pending_count:
         return "Buen avance, con algo que queda para después."
+    if event_count and not pending_count:
+        return "Un día de agenda, sin pendientes."
     return "El día arranca con prioridades por delante."
 
 
 async def build_recap(
     session: AsyncSession, user_id: UUID, *, now: datetime | None = None, tz: str = "UTC"
 ) -> RecapOut:
-    """Recap v1: borrador del día derivado de las tareas reales del usuario.
+    """Recap v1: borrador del día derivado de las tareas y los eventos del usuario.
 
-    Arma highlights de las tareas cerradas recientes ("Cerraste: X", vía SQL acotado)
-    y una línea con el conteo de pendientes. ``pending=True`` solo si hay contenido;
-    si el usuario no tiene tareas, ``pending=False`` y la web no muestra el CTA hacia
-    un recap vacío. ``headline`` es una frase derivada (la voz real es por LLM,
-    roadmap F). ``date`` es ``now`` expresado en el huso ``tz`` del usuario (el día del
-    recap es el de SU calendario, no el de UTC).
+    «Hoy» es el día de ``now`` en el huso ``tz``. Arma highlights de lo que se completó hoy
+    («Cerraste: X»), los eventos de hoy («Tuviste: X» los que ya terminaron, «Hoy: X» el
+    que está pasando o es de día completo, «Más tarde: X, 21:00» los que faltan)
+    y una línea con el conteo de pendientes. ``pending=True`` solo si hay contenido; si no,
+    ``pending=False`` y la web no muestra el CTA hacia un recap vacío.
+    ``headline`` es una frase derivada (la voz real es por LLM, roadmap F).
+    ``date`` es ``now`` expresado en el huso ``tz`` del usuario (el día del recap es el de
+    SU calendario, no el de UTC).
     """
     now = _local_now(now, tz)
     store = TaskStore(session, user_id)
-    done = await store.list_recent_done(limit=_MAX_RECAP_DONE)
+    day_start = datetime.combine(now.date(), time(), tzinfo=now.tzinfo)
+    day_end = datetime.combine(now.date() + timedelta(days=1), time(), tzinfo=now.tzinfo)
+    done = await store.list_done_between(day_start, day_end)
     pending_count = await store.count_pending()
+    events = await CalendarEventStore(session, user_id).list_starts(day_start, day_end, tz=tz)
 
-    highlights = [f"Cerraste: {task['title']}" for task in done]
+    highlights = _recap_lines(
+        [f"Cerraste: {task['title']}" for task in done], "Y {} más que cerraste"
+    )
+    highlights += _recap_lines(
+        [_event_line(start, end, title, now=now) for start, end, title in events],
+        "Y {} más en la agenda",
+    )
     if pending_count:
         plural = "es" if pending_count > 1 else ""
         verb = "n" if pending_count > 1 else ""
         highlights.append(f"Te queda{verb} {pending_count} prioridad{plural} por hacer")
 
-    # Únicos preservando orden: dos tareas cerradas con el MISMO título no duplican
-    # la línea (ni la key de React del front, que usa el string como key).
-    highlights = list(dict.fromkeys(highlights))
-
     has_content = bool(highlights)
     headline = (
-        _recap_headline(done_count=len(done), pending_count=pending_count) if has_content else None
+        _recap_headline(done_count=len(done), pending_count=pending_count, event_count=len(events))
+        if has_content
+        else None
     )
     return RecapOut(pending=has_content, date=now, headline=headline, highlights=highlights)
