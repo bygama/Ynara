@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/kit/Button";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn } from "@/lib/cn";
 import { GUIDE_COPY, GUIDE_SLIDES } from "./copy";
@@ -220,13 +221,13 @@ export function GuideSlides({ variant, finishLabel, onFinish, onSkip }: Props) {
 
         <div className="y-guide-actions">
           {onSkip ? (
-            <button type="button" className="y-btn y-btn-quiet" onClick={onSkip}>
+            <Button variant="quiet" onClick={onSkip}>
               {GUIDE_COPY.skip}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" className="y-btn y-btn-primary" onClick={primary}>
+          <Button variant="primary" onClick={primary}>
             {isLast ? finishLabel : GUIDE_COPY.next}
-          </button>
+          </Button>
         </div>
       </div>
     </section>

@@ -14,7 +14,7 @@ import "./legal.css";
  * Si cambia uno de esos, se revisa este texto y su fecha.
  */
 
-export const PRIVACY_UPDATED_AT = "15 de diciembre de 2026";
+export const PRIVACY_UPDATED_AT = "29 de diciembre de 2026";
 
 const LINKS = {
   anthropic: "https://www.anthropic.com/legal/privacy",
@@ -230,7 +230,7 @@ export function PrivacyPolicy() {
         </Section>
 
         <Section title="Cómo exportar y borrar tus datos">
-          <p>En Vos, dentro de «Tus datos»:</p>
+          <p>En Vos, en «Datos y privacidad» y, lo que borra, al final de la pantalla:</p>
           <ul>
             <li>
               <strong>Exportar tu memoria</strong> descarga todo lo que Ynara recuerda de vos.
