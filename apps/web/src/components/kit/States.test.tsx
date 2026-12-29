@@ -60,4 +60,11 @@ describe("Skeleton y Meter", () => {
     expect(meter).toHaveAttribute("aria-valuetext", "34 de 30. Se renueva mañana.");
     expect(meter.firstElementChild).toHaveStyle({ width: "100%" });
   });
+
+  it("puede dibujar el valor de otra forma sin cambiar lo que se lee", () => {
+    render(<Meter label="Chat" value={3} max={30} valueText="3 de 30" valueNode={<b>3/30</b>} />);
+    expect(screen.getByText("3/30")).toBeInTheDocument();
+    expect(screen.queryByText("3 de 30")).not.toBeInTheDocument();
+    expect(screen.getByRole("meter")).toHaveAttribute("aria-valuetext", "3 de 30");
+  });
 });
