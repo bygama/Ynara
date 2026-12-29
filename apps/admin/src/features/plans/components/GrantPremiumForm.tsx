@@ -5,16 +5,15 @@ import { type FormEvent, useId, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { cn } from "@/lib/cn";
+import { fmtDate } from "@/lib/time";
 import { endOfLocalDay, grantPremiumErrorCopy, useGrantPremium } from "../hooks/useGrantPremium";
 
 const CONTROL_CLASS =
   "text-body-sm h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-ink)] transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:border-[var(--color-border-strong)]";
 
-const DATE_FORMAT = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" });
-
 function resultCopy(result: AdminPlanOut): string {
   return result.plan === "premium" && result.premium_until
-    ? `Listo: Premium hasta el ${DATE_FORMAT.format(new Date(result.premium_until))}.`
+    ? `Listo: Premium hasta el ${fmtDate(result.premium_until)}.`
     : "Listo: la cuenta quedó en el plan gratuito.";
 }
 

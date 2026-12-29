@@ -1,42 +1,39 @@
 import type { ReactNode } from "react";
-import { LivingField } from "@/components/ui/LivingField";
-import { Sidebar } from "./Sidebar";
-import { Topbar } from "./Topbar";
+import { BottomBar } from "./BottomBar";
+import { MobileTopbar } from "./MobileTopbar";
+import { Rail } from "./Rail";
 
 /**
- * Cáscara del panel (blueprint §2.1). Server-friendly wrapper: monta los hijos
- * client (`Sidebar`, `Topbar`) y la atmósfera.
- *
- * Layout: grid de 2 columnas a `lg+` (`248px 1fr`); por debajo de `lg` el rail
- * colapsa a 64px (icon-only — lo resuelve el propio `Sidebar`). El `Topbar` es
- * sticky dentro de la columna de contenido. El `LivingField` va en `-z-field`
- * con profundidad sutil (única atmósfera ambiental del chrome). El `<main>`
- * acota el contenido a `--admin-main` centrado con `px-8`.
- *
- * El contenedor raíz es `relative isolate` para que el LivingField (montado
- * `absolute inset-0`) quede confinado al shell y detrás del contenido.
+ * Marco del panel (DESIGN.md v6). Desde 900px, un canal con el rail a la izquierda y el
+ * contenido en un panel de Marfil; por debajo, una columna a pantalla completa con la
+ * barra de secciones flotando abajo. El contenido scrollea con la página: el rail queda
+ * pegado.
  */
 export function AdminShell({ children }: { children: ReactNode }) {
   return (
-    <div className="relative isolate grid min-h-screen grid-cols-[64px_1fr] lg:grid-cols-[248px_1fr]">
-      {/* Atmósfera del chrome: profundidad sutil, detrás de todo (--z-field = -10).
-          El token ya es negativo, así que se usa sin el prefijo `-z`. */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 z-[var(--z-field)]">
-        <LivingField variant="depth" density="sutil" />
+    <div className="admin-frame desk:p-4">
+      <a
+        href="#contenido"
+        className="text-button sr-only z-[var(--z-toast)] rounded-[var(--radius-pill)] bg-[var(--color-bg)] px-4 py-3 text-[var(--color-ink)] shadow-lifted focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Ir al contenido
+      </a>
+      <div className="desk:grid desk:min-h-[calc(100dvh-2rem)] desk:grid-cols-[200px_minmax(0,1fr)] desk:gap-3.5 desk:rounded-[var(--radius-frame)] desk:bg-[var(--color-canal)] desk:p-3.5 desk:shadow-lifted">
+        <div className="hidden desk:block">
+          <Rail />
+        </div>
+        <div className="min-w-0 desk:rounded-[var(--radius-xl)] desk:bg-[var(--color-bg-canvas)] desk:shadow-soft">
+          <MobileTopbar />
+          <main
+            id="contenido"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[var(--admin-main)] px-4 pb-28 pt-4 outline-none desk:px-12 desk:py-10"
+          >
+            {children}
+          </main>
+        </div>
       </div>
-
-      {/* Columna izquierda: rail de navegación (alto completo, sticky). */}
-      <div className="sticky top-0 h-screen">
-        <Sidebar />
-      </div>
-
-      {/* Columna derecha: topbar sticky + contenido scrolleable. */}
-      <div className="flex min-w-0 flex-col">
-        <Topbar />
-        <main className="mx-auto w-full max-w-[var(--admin-main)] flex-1 px-8 py-8">
-          {children}
-        </main>
-      </div>
+      <BottomBar />
     </div>
   );
 }

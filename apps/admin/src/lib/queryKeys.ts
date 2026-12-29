@@ -19,6 +19,7 @@ export const qk = {
     all: () => ["admin"] as const,
     overview: (range: RangeId) => ["admin", "overview", range] as const,
     users: (range: RangeId) => ["admin", "users", range] as const,
+    people: (range: RangeId) => ["admin", "people", range] as const,
     modes: (range: RangeId) => ["admin", "modes", range] as const,
     moat: (range: RangeId) => ["admin", "moat", range] as const,
     audit: (range: RangeId, filters: unknown, page: number) =>

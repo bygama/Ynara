@@ -32,10 +32,10 @@ type Props = {
 };
 
 /** Hint del preset bajo rendimiento (la materialización del toggle, §2.2 paso 4). */
-const LOW_PERF_HINT = "256 tokens · sin thinking · temp 0.2 · timeout 10s";
+const LOW_PERF_HINT = "256 tokens, sin razonar, temperatura 0,2, corta a los 10 s";
 
 /** Hint del modo agente (Fase B): qué hace el tool-loop observado. */
-const AGENT_MODE_HINT = "Corre el tool-loop con tools observadas (sin efecto real)";
+const AGENT_MODE_HINT = "Usa las herramientas sin que cambien nada de verdad";
 
 const THINKING_OPTIONS: readonly { value: ThinkingChoice; label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -70,8 +70,7 @@ export function PlaygroundControls({ models, config, onChange, className }: Prop
   return (
     <Card className={cn("flex flex-col gap-6", className)}>
       <header className="flex flex-col gap-1">
-        <p className="text-caption text-[var(--color-ink-soft)]">Controles</p>
-        <h3 className="text-subtitle text-[var(--color-ink-deep)]">Parámetros del turno</h3>
+        <h3 className="text-subtitle text-[var(--color-ink-deep)]">Ajustes</h3>
       </header>
 
       <ChipGroup

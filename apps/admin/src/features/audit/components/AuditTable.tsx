@@ -6,18 +6,10 @@ import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
 import type { AdminAuditRowT } from "@/features/audit/schemas";
 import { cn } from "@/lib/cn";
 import { fmtInt, fmtPct } from "@/lib/time";
-import { AuditRow } from "./AuditRow";
-
-/**
- * Grilla compartida por el header y cada `AuditRow`: 6 columnas alineadas
- * (timestamp · operación · capa · modo · origen · sensible). Definida una sola
- * vez acá y duplicada en `AuditRow` para que header y filas no se desalineen si
- * se toca una. Última columna angosta (solo el Diamond de sensibilidad).
- */
-const GRID_COLS = "grid-cols-[8rem_9rem_8.5rem_minmax(0,1fr)_minmax(0,1fr)_3rem]";
+import { AUDIT_GRID, AuditRow } from "./AuditRow";
 
 /** Columnas del header — `text-caption` uppercase (estilo tabla editorial). */
-const HEADERS = ["Cuándo", "Operación", "Capa", "Modo", "Origen", "Sens."] as const;
+const HEADERS = ["Cuándo", "Qué pasó", "Recuerdo", "Modo", "Modelo", "Delicado"] as const;
 
 type Props = {
   rows: AdminAuditRowT[];
@@ -70,60 +62,62 @@ export function AuditTable({
 
   return (
     <div className={cn("flex flex-col gap-4", className)}>
-      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)]">
-        {/* Header sticky bajo los filtros (z bajo el sticky de AuditFilters). */}
-        <div
-          className={cn(
-            "grid items-center gap-4 border-b border-[var(--color-border-strong)] bg-[var(--color-bg)] px-4 py-3",
-            GRID_COLS,
-          )}
-        >
-          {HEADERS.map((label, i) => (
-            <span
-              key={label}
-              className={cn(
-                "text-caption text-[var(--color-ink-soft)]",
-                // La última columna (Sens.) centra para alinear con el Diamond.
-                i === HEADERS.length - 1 && "text-center",
-              )}
-            >
-              {label}
-            </span>
-          ))}
-        </div>
-
-        {/* Cuerpo */}
-        {rows.length === 0 ? (
-          <div className="p-6">
-            <EmptyStateCard
-              title="Sin eventos para estos filtros"
-              hint="Ajustá la operación, la capa o el modo — o ampliá el rango temporal en el topbar."
-            />
-          </div>
-        ) : (
+      <div className="overflow-x-auto overflow-y-hidden rounded-[var(--radius-lg)] bg-[var(--color-bg)] shadow-soft scrollbar-soft">
+        <div className="min-w-[52rem]">
+          {/* Header sticky bajo los filtros (z bajo el sticky de AuditFilters). */}
           <div
             className={cn(
-              "transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]",
-              isFetching && "opacity-60",
+              "grid items-center gap-4 border-b border-[var(--color-border-strong)] bg-[var(--color-bg)] px-4 py-3",
+              AUDIT_GRID,
             )}
-            aria-busy={isFetching}
           >
-            {rows.map((row, i) => (
-              <AuditRow key={row.id} row={row} staggerIndex={Math.min(i, 6)} />
+            {HEADERS.map((label, i) => (
+              <span
+                key={label}
+                className={cn(
+                  "text-caption text-[var(--color-ink-soft)]",
+                  // La última columna (Sens.) centra para alinear con el Diamond.
+                  i === HEADERS.length - 1 && "text-center",
+                )}
+              >
+                {label}
+              </span>
             ))}
           </div>
-        )}
+
+          {/* Cuerpo */}
+          {rows.length === 0 ? (
+            <div className="p-6">
+              <EmptyStateCard
+                title="No hay movimientos con estos filtros"
+                hint="Sacá alguno o elegí un período más largo."
+              />
+            </div>
+          ) : (
+            <div
+              className={cn(
+                "transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-out-soft)]",
+                isFetching && "opacity-60",
+              )}
+              aria-busy={isFetching}
+            >
+              {rows.map((row, i) => (
+                <AuditRow key={row.id} row={row} staggerIndex={Math.min(i, 6)} />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Banner soberano + paginación */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-caption inline-flex items-center gap-2 text-[var(--color-ink-soft)]">
-          <Diamond size={9} color="var(--color-azul)" />
-          Vista soberana — sin hash de integridad ni contenido descifrado.
+          <Diamond size={9} color="var(--color-accent)" />
+          Acá nunca se ve qué dice el recuerdo.
           {total > 0 ? (
-            <span className="text-[var(--color-ink-muted)]">
+            <span className="text-[var(--color-ink-soft)]">
               {" "}
-              <span className="tabular-nums">{fmtPct(sensitive_pct)}</span> sensibles (aprox.)
+              <span className="tabular-nums">{fmtPct(sensitive_pct)}</span> son datos delicados
             </span>
           ) : null}
         </p>
@@ -131,7 +125,7 @@ export function AuditTable({
         <div className="flex items-center gap-3">
           <span className="text-body-sm tabular-nums text-[var(--color-ink-soft)]">
             {total === 0 ? (
-              "0 eventos"
+              "Sin movimientos"
             ) : (
               <>
                 {fmtInt(from)}–{fmtInt(to)} de {fmtInt(total)}

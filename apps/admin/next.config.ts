@@ -72,6 +72,18 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [],
   },
+  // Las direcciones de antes de las cinco secciones: que un marcador viejo no se rompa.
+  async redirects() {
+    return Object.entries({
+      "/usuarios": "/personas",
+      "/modos": "/personas/modos",
+      "/invitaciones": "/personas/invitaciones",
+      "/consumo": "/gasto",
+      "/moat": "/memoria",
+      "/audit": "/sistema/registro",
+      "/playground": "/sistema/probar",
+    }).map(([source, destination]) => ({ source, destination, permanent: false }));
+  },
   async headers() {
     return [
       {

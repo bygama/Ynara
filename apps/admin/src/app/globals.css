@@ -9,6 +9,8 @@
   --color-bg-canvas: #faf9f5;
   --color-bg: #ffffff;
   --color-bg-soft: #f3f0ea;
+  --color-canal: #ebe7df;   /* marco: el rail y el borde del panel */
+  --color-out: #e4dfd5;     /* fuera del marco (≥900px) */
   --color-glass: color-mix(in srgb, var(--color-bg) 88%, transparent);
 
   /* ---- Texto (ink) ---- */
@@ -27,7 +29,7 @@
   --color-blue-flat: #2f5aa6;
   --color-blue-flat-hover: #26498a;
   --color-blue-flat-active: #1f3c75;
-  --color-accent: var(--color-blue-flat);
+  --color-accent: var(--color-blue-flat);   /* texto, líneas y nodos: en Noche se aclara */
   --color-selected-ring: var(--color-blue-flat);
   --color-violet-glow: rgb(129 101 163 / 0.18);
 
@@ -45,14 +47,14 @@
   /* ---- Tints por modo (ambiente, plano baja opacidad) ---- */
   --mode-productividad: var(--color-azul);
   --mode-estudio: var(--color-indigo);
-  --mode-bienestar: var(--color-violeta);
-  --mode-vida: var(--color-violaceo);
-  --mode-memoria: var(--color-lavanda);
+  --mode-bienestar: #6e5893;
+  --mode-vida: #5160a0;
+  --mode-memoria: var(--color-lavanda-deep);
   /* ---- Fills por modo (texto blanco encima, AA >= 4.5:1) ---- */
   --mode-productividad-fill: var(--color-azul);
   --mode-estudio-fill: var(--color-indigo);
-  --mode-bienestar-fill: var(--color-violeta);
-  --mode-vida-fill: var(--color-violaceo);
+  --mode-bienestar-fill: var(--mode-bienestar);
+  --mode-vida-fill: var(--mode-vida);
   --mode-memoria-fill: var(--color-lavanda-deep);
   /* Derivado: color de "modo memoria" theme-aware (texto) */
   --color-memory: var(--color-lavanda-deep);
@@ -74,27 +76,37 @@
 
   /* ---- Escala de intensidad heatmap (opacidad plana de azul) ---- */
   --heat-0: var(--color-bg-soft);
-  --heat-1: color-mix(in srgb, var(--color-azul) 18%, transparent);
-  --heat-2: color-mix(in srgb, var(--color-azul) 38%, transparent);
-  --heat-3: color-mix(in srgb, var(--color-azul) 62%, transparent);
-  --heat-4: color-mix(in srgb, var(--color-azul) 85%, transparent);
-  --heat-5: var(--color-azul);
+  --heat-1: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  --heat-2: color-mix(in srgb, var(--color-accent) 38%, transparent);
+  --heat-3: color-mix(in srgb, var(--color-accent) 62%, transparent);
+  --heat-4: color-mix(in srgb, var(--color-accent) 85%, transparent);
+  --heat-5: var(--color-accent);
 
   /* ---- Gradientes utilitarios (uso restringido por gradient-guard) ---- */
   --gradient-blue-base: linear-gradient(135deg, var(--color-azul), var(--color-celeste));
   --gradient-blue-relief: linear-gradient(135deg, var(--color-celeste), var(--color-lavanda));
 
-  /* ---- Radius ---- */
+  /* Gradientes de marca (DESIGN.md v6). Solo vía .surface-brand / .surface-isotipo. */
+  --grad-brand: linear-gradient(135deg, #2f5aa6 0%, color-mix(in srgb, #2f5aa6 62%, #242552) 100%);
+  --grad-isotipo: linear-gradient(140deg, #2f5aa6 15%, #8165a3 100%);
+
+  /* ---- Elevación: sombra en capas O borde, nunca los dos ---- */
+  --elev-1: 0 0 0 0.5px rgb(36 44 63 / 0.08), 0 1px 2px rgb(36 44 63 / 0.06);
+  --elev-2: 0 0 0 0.5px rgb(36 44 63 / 0.1), 0 1px 2px -1px rgb(36 44 63 / 0.08),
+    0 12px 28px -14px rgb(36 44 63 / 0.28);
+
+  /* ---- Radius (escala v6: 12 · 20 · 24 · 28 · 36 · pill; sm es solo para lo mínimo) ---- */
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.25rem;
+  --radius-ctl: 1.25rem;
+  --radius-lg: 1.5rem;
+  --radius-xl: 1.75rem;
+  --radius-frame: 2.25rem;
   --radius-pill: 9999px;
 
   /* ---- Z-index (admin SÍ tokeniza; web solo tenía literales) ---- */
   --z-field: -10;     /* LivingField */
   --z-base: 0;
-  --z-sticky: 30;     /* filtros sticky bajo topbar */
   --z-sidebar: 40;
   --z-topbar: 50;
   --z-toast: 60;
@@ -110,12 +122,13 @@
 
   /* ---- Medida ---- */
   --measure-prose: 60ch;
-  --admin-col: 1100px;     /* columna editorial B */
-  --admin-main: 1440px;    /* max-w del MAIN A */
+  --admin-main: 1240px;    /* ancho máximo del contenido del panel */
 }
 
 /* ---- Fuentes (fallback chain; vars inyectadas por next/font en <html>) ---- */
 @theme inline {
+  --breakpoint-desk: 900px;   /* rail lateral desde acá; abajo, barra inferior */
+
   --font-display: var(--font-display), "Space Grotesk", system-ui, sans-serif;
   --font-body: var(--font-body), "DM Sans", system-ui, sans-serif;
 
@@ -157,12 +170,15 @@
 
 /* ---- Tema Noche (re-declara SOLO color/shadow afectados; NO segundo @theme) ---- */
 html.theme-dark {
+  color-scheme: dark;
   --color-bg-canvas: #242c3f;
   --color-bg: #2b3346;
   --color-bg-soft: #313a52;
+  --color-canal: #191f2e;
+  --color-out: #141925;
   --color-ink-deep: #ffffff;
   --color-ink: #f3f0ea;
-  --color-ink-soft: rgb(243 240 234 / 0.65);
+  --color-ink-soft: rgb(243 240 234 / 0.72);
   --color-ink-muted: rgb(243 240 234 / 0.45);
   --color-ink-faint: rgb(243 240 234 / 0.18);
   --color-border: rgb(243 240 234 / 0.10);
@@ -171,14 +187,29 @@ html.theme-dark {
      Noche (falla AA como texto, y el error se usa como texto en form fields). Se
      sube a un coral claro que cumple AA en las tres: 4.82:1 sobre bg-soft, 5.37:1
      sobre bg, 5.94:1 sobre canvas. Espeja el fix de apps/web. */
-  --color-error: #ff8585;
-  --color-error-soft: rgb(255 133 133 / 0.15);
+  --color-error: #ff8f8f;
+  --color-error-soft: rgb(255 143 143 / 0.15);
   --color-on-error: #242c3f;
   --color-on-ink: #242c3f;
   /* Overlay (DESIGN.md §2.6): la noche profunda con más alpha; el azul-noche del
      claro no separa el backdrop de las superficies oscuras. Espeja apps/web. */
   --color-overlay: rgb(15 19 30 / 0.55);
-  --color-selected-ring: var(--color-celeste);
+  /* El azul plano no llega a contraste como texto ni como línea sobre Noche. */
+  --color-accent: #a9b9e6;
+  --color-selected-ring: var(--color-accent);
+  --mode-productividad: #7d9fd6;
+  --mode-estudio: #8b9ad0;
+  --mode-bienestar: #b29acb;
+  --mode-vida: #95a3d6;
+  --mode-memoria: #a3abc7;
+  --mode-productividad-fill: var(--mode-productividad);
+  --mode-estudio-fill: var(--mode-estudio);
+  --mode-memoria-fill: var(--mode-memoria);
+  --layer-semantic: #7d9fd6;
+  --layer-episodic: #95a3d6;
+  --elev-1: inset 0 0.5px 0 rgb(255 255 255 / 0.08), 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  --elev-2: inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 0 0 0.5px rgb(255 255 255 / 0.1),
+    0 12px 28px -14px rgb(0 0 0 / 0.6);
   --color-memory: var(--color-lavanda); /* texto de modo claro sobre oscuro */
   --layer-procedural: var(--color-lavanda);
   --heat-0: var(--color-bg-soft);
@@ -204,27 +235,32 @@ html.text-size-sm { font-size: 15px; }
 html.text-size-lg { font-size: 18px; }
 
 @layer utilities {
-  /* Tipografía editorial */
-  .text-display { font-family: var(--font-display); font-weight: 700;
-    font-size: clamp(2.625rem, 2rem + 3.125vw, 3.5rem); line-height: 1.04; letter-spacing: -0.04em; }
-  .text-hero { font-family: var(--font-display); font-weight: 700;
-    font-size: clamp(2.25rem, 1.5rem + 3.75vw, 3rem); line-height: 1.08; letter-spacing: -0.04em; }
+  /* Tipografía (DESIGN.md v6): Space Grotesk 600 solo en títulos y cifras; DM Sans
+     400/600 en el resto. Sin mayúsculas espaciadas. */
+  .text-display, .text-hero { font-family: var(--font-display); font-weight: 600;
+    font-size: clamp(2rem, 1.6rem + 2vw, 2.5rem); line-height: 1.1; letter-spacing: -0.01em; }
   .text-title { font-family: var(--font-display); font-weight: 600;
-    font-size: clamp(2rem, 1.6rem + 2vw, 2.5rem); line-height: 1.04; letter-spacing: -0.025em; }
-  .text-subtitle { font-family: var(--font-display); font-weight: 500;
-    font-size: 1.375rem; line-height: 1.75rem; letter-spacing: -0.018em; }
+    font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.01em; }
+  .text-subtitle { font-family: var(--font-display); font-weight: 600;
+    font-size: 1.25rem; line-height: 1.35; letter-spacing: -0.01em; }
+  .text-heading { font-family: var(--font-display); font-weight: 600;
+    font-size: 1rem; line-height: 1.4; }
   .text-body { font-family: var(--font-body); font-weight: 400;
-    font-size: 1rem; line-height: 1.5rem; letter-spacing: -0.006em; }
-  .text-body-sm { font-family: var(--font-body); font-weight: 400;
-    font-size: 0.875rem; line-height: 1.25rem; letter-spacing: -0.003em; }
-  .text-caption { font-family: var(--font-body); font-weight: 500;
-    font-size: 0.75rem; line-height: 1rem; letter-spacing: 0.06em; text-transform: uppercase; }
-  .text-button { font-family: var(--font-body); font-weight: 500;
-    font-size: 1rem; line-height: 1.25rem; letter-spacing: -0.006em; }
+    font-size: 1rem; line-height: 1.5; }
+  .text-body-sm, .text-caption { font-family: var(--font-body);
+    font-size: 0.875rem; line-height: 1.45; }
+  .text-button { font-family: var(--font-body); font-weight: 600;
+    font-size: 1rem; line-height: 1.25rem; }
+  .text-tab { font-family: var(--font-body); font-size: 0.6875rem; line-height: 1rem; }
+
+  /* Superficies de marca: el logo, la sección activa y la tarjeta de estado.
+     `gradient-guard.test.ts` dice quién las puede usar. */
+  .surface-brand { background-image: var(--grad-brand); color: var(--color-on-dark); }
+  .surface-isotipo { background-image: var(--grad-isotipo); color: var(--color-on-dark); }
 
   /* Sombras */
-  .shadow-soft { box-shadow: 0 1px 2px rgb(36 44 63 / 0.06), 0 4px 12px rgb(36 44 63 / 0.04); }
-  .shadow-lifted { box-shadow: 0 8px 24px rgb(36 44 63 / 0.08), 0 24px 48px rgb(36 44 63 / 0.06); }
+  .shadow-soft { box-shadow: var(--elev-1); }
+  .shadow-lifted { box-shadow: var(--elev-2); }
   .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
   /* Barra fina con los colores del tema: la nativa sale blanca sobre Noche. */
@@ -240,14 +276,16 @@ html.text-size-lg { font-size: 18px; }
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   }
 }
-html.theme-dark .shadow-soft { box-shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 4px 12px rgb(0 0 0 / 0.16); }
-html.theme-dark .shadow-lifted { box-shadow: 0 8px 24px rgb(0 0 0 / 0.28), 0 24px 48px rgb(0 0 0 / 0.2); }
 
 /* ---- Focus ring global ---- */
 :focus-visible {
   outline: 2px solid transparent; outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent);
   border-radius: var(--radius-sm);
+}
+/* Sobre el azul de marca el anillo azul no se ve. */
+.surface-brand :focus-visible {
+  box-shadow: 0 0 0 2px var(--color-blue-flat), 0 0 0 4px var(--color-on-dark);
 }
 
 /* ---- Reduced transparency ---- */
@@ -286,3 +324,5 @@ html.motion-off *::after {
 
 body { background: var(--color-bg-canvas); color: var(--color-ink);
   font-family: var(--font-body); }
+/* El fondo de afuera solo existe donde hay marco: el panel, desde 900px. */
+@media (min-width: 900px) { body:has(.admin-frame) { background: var(--color-out); } }

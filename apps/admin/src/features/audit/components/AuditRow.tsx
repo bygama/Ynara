@@ -2,8 +2,13 @@ import type { CSSProperties } from "react";
 import { Diamond } from "@/components/ui/Diamond";
 import { ModeChip } from "@/components/ui/ModeChip";
 import type { AdminAuditRowT, AuditOperationT, AuditTargetLayerT } from "@/features/audit/schemas";
+import { LAYER_LABEL } from "@/features/moat/layers";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/relativeTime";
+import { APP_TIMEZONE } from "@/lib/time";
+
+/** Las seis columnas del registro: las comparten el encabezado y cada fila. */
+export const AUDIT_GRID = "grid-cols-[8rem_9rem_8.5rem_minmax(0,1fr)_minmax(0,1fr)_4.5rem]";
 
 /**
  * Color plano del chip por `operation` (blueprint §2.3): read = ink-soft (lectura
@@ -13,7 +18,7 @@ import { relativeTime } from "@/lib/relativeTime";
  */
 const OPERATION_DOT: Record<AuditOperationT, string> = {
   read: "var(--color-ink-soft)",
-  write: "var(--color-azul)",
+  write: "var(--color-accent)",
   update: "var(--color-violaceo)",
   delete: "var(--color-error)",
 };
@@ -32,12 +37,6 @@ const LAYER_VAR: Record<AuditTargetLayerT, string> = {
   procedural: "var(--layer-procedural)",
 };
 
-const LAYER_LABEL: Record<AuditTargetLayerT, string> = {
-  semantic: "Semántica",
-  episodic: "Episódica",
-  procedural: "Procedural",
-};
-
 /**
  * Tiempo absoluto compacto (`19 jun 14:32`) para la columna de timestamp.
  * Tabular-nums obligatorio: la columna de tiempo es la que más se escanea
@@ -50,6 +49,7 @@ const absFmt = new Intl.DateTimeFormat("es-AR", {
   hour: "2-digit",
   minute: "2-digit",
   hour12: false,
+  timeZone: APP_TIMEZONE,
 });
 
 /**
@@ -118,7 +118,8 @@ export function AuditRow({ row, staggerIndex = 0, className }: Props) {
     <div
       style={{ "--stagger-index": staggerIndex } as CSSProperties}
       className={cn(
-        "anim-stagger-up grid grid-cols-[8rem_9rem_8.5rem_minmax(0,1fr)_minmax(0,1fr)_3rem] items-center gap-4 border-b border-[var(--color-border)] px-4 py-3 transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-bg-soft)]",
+        "anim-stagger-up grid items-center gap-4 border-b border-[var(--color-border)] px-4 py-3 transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:bg-[var(--color-bg-soft)]",
+        AUDIT_GRID,
         className,
       )}
     >
@@ -144,7 +145,7 @@ export function AuditRow({ row, staggerIndex = 0, className }: Props) {
         {row.origin_mode ? (
           <ModeChip modeId={row.origin_mode} size="sm" />
         ) : (
-          <span className="text-body-sm text-[var(--color-ink-muted)]">—</span>
+          <span className="text-body-sm text-[var(--color-ink-soft)]">—</span>
         )}
       </div>
 
@@ -156,10 +157,10 @@ export function AuditRow({ row, staggerIndex = 0, className }: Props) {
             {originModel}
           </span>
         ) : (
-          <span className="text-[var(--color-ink-muted)]">sin modelo</span>
+          <span className="text-[var(--color-ink-soft)]">sin modelo</span>
         )}
         {row.origin_tool ? (
-          <span className="text-[var(--color-ink-muted)]"> · {row.origin_tool}</span>
+          <span className="text-[var(--color-ink-soft)]"> · {row.origin_tool}</span>
         ) : null}
       </div>
 

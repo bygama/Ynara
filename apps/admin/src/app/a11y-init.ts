@@ -3,7 +3,7 @@
  *
  * Leen el estado persistido de los stores (a11y y tema) desde localStorage y
  * aplican las clases al <html> sincronicamente. Esto evita el FOUC entre el
- * HTML server-rendered (text-size-md default, data-theme="dark") y el render del
+ * HTML server-rendered (text-size-md default, data-theme="light") y el render del
  * client (que conoce la preferencia real del usuario).
  *
  * Patrón inspirado en next-themes / tailwindcss-next-themes.
@@ -30,11 +30,8 @@ else if(s.motion==='normal') root.classList.add('motion-on');
 }catch(e){}})();`;
 
 /**
- * Pre-paint del tema: Noche es el default server-rendered (`<html>` ya trae
- * `.theme-dark` + `data-theme="dark"`). Si el usuario eligió **claro**, esta
- * rama le saca la clase antes del primer paint — sin esto hay flash oscuro→claro
- * en cada carga para ese usuario. Sin preferencia persistida, no toca nada
- * (queda en Noche).
+ * Pre-paint del tema: el server manda Marfil. Si la persona eligió Noche, se pone la
+ * clase antes del primer paint para que no haya un destello claro en cada carga.
  */
 export const themeInitScript = `(function(){try{
 var raw = localStorage.getItem('ynara.theme');

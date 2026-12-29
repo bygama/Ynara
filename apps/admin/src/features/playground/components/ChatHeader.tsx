@@ -36,7 +36,7 @@ export function ChatHeader({
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] pb-4">
       <div className="flex min-w-0 flex-col gap-1">
         <h2 className="truncate text-subtitle text-[var(--color-ink-deep)]">
-          {sessionTitle ?? "Playground"}
+          {sessionTitle ?? "Charla nueva"}
         </h2>
         {activeModel ? (
           <div className="flex items-center gap-2">
@@ -66,7 +66,7 @@ export function ChatHeader({
 
       <div className="flex items-center gap-2">
         {isStreaming ? (
-          <span className="inline-flex items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--color-blue-flat)] px-3 py-1">
+          <span className="inline-flex items-center gap-2 rounded-[var(--radius-pill)] border border-[var(--color-accent)] px-3 py-1">
             <span
               aria-hidden
               className="anim-pulse-soft size-1.5 rounded-[var(--radius-pill)]"

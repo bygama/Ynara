@@ -2,7 +2,7 @@ import type { RangeId } from "@/stores/range";
 
 /**
  * Helpers de tiempo del panel: rangos temporales globales (24h/7d/30d/90d),
- * cálculo de ventanas [from, to) y formateo numérico con `tabular-nums`
+ * fechas en hora argentina y formateo numérico con `tabular-nums`
  * (regla dura del DS: todo número del panel usa cifras tabulares).
  *
  * Puro y testeable: `now` es inyectable para no mockear el reloj.
@@ -10,26 +10,18 @@ import type { RangeId } from "@/stores/range";
 
 /** Etiqueta corta del rango para los segmented controls. */
 export const RANGE_LABEL: Record<RangeId, string> = {
-  "24h": "24h",
-  "7d": "7d",
-  "30d": "30d",
-  "90d": "90d",
+  "24h": "24 horas",
+  "7d": "7 días",
+  "30d": "30 días",
+  "90d": "90 días",
 };
 
-/** Etiqueta humana del rango (captions, tooltips). */
+/** El período dentro de una frase: «en los últimos 7 días». */
 export const RANGE_HUMAN: Record<RangeId, string> = {
-  "24h": "Últimas 24 horas",
-  "7d": "Últimos 7 días",
-  "30d": "Últimos 30 días",
-  "90d": "Últimos 90 días",
-};
-
-/** Duración del rango en milisegundos. */
-export const RANGE_MS: Record<RangeId, number> = {
-  "24h": 24 * 60 * 60 * 1000,
-  "7d": 7 * 24 * 60 * 60 * 1000,
-  "30d": 30 * 24 * 60 * 60 * 1000,
-  "90d": 90 * 24 * 60 * 60 * 1000,
+  "24h": "las últimas 24 horas",
+  "7d": "los últimos 7 días",
+  "30d": "los últimos 30 días",
+  "90d": "los últimos 90 días",
 };
 
 /** Cantidad de días que abarca el rango (1 para 24h). */
@@ -40,22 +32,18 @@ export const RANGE_DAYS: Record<RangeId, number> = {
   "90d": 90,
 };
 
-export type TimeWindow = { from: Date; to: Date };
+/** Los días de Ynara son los de Buenos Aires, mire quien mire. */
+export const APP_TIMEZONE = "America/Argentina/Buenos_Aires";
 
-/**
- * Ventana [from, to) del rango terminando en `now`. La ventana anterior (para
- * deltas) es [from - dur, from).
- */
-export function rangeWindow(range: RangeId, now: Date = new Date()): TimeWindow {
-  const to = now;
-  const from = new Date(to.getTime() - RANGE_MS[range]);
-  return { from, to };
-}
+const dateOptions = { day: "numeric", month: "short", timeZone: APP_TIMEZONE } as const;
+const dateFmt = new Intl.DateTimeFormat("es-AR", dateOptions);
+const dateYearFmt = new Intl.DateTimeFormat("es-AR", { ...dateOptions, year: "numeric" });
+const yearFmt = new Intl.DateTimeFormat("es-AR", { year: "numeric", timeZone: APP_TIMEZONE });
 
-/** Ventana del período inmediatamente anterior, para comparar deltas. */
-export function previousWindow(range: RangeId, now: Date = new Date()): TimeWindow {
-  const { from } = rangeWindow(range, now);
-  return { from: new Date(from.getTime() - RANGE_MS[range]), to: from };
+/** Un día corto (`28 ene`), con el año si no es el actual. */
+export function fmtDate(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  return (yearFmt.format(date) === yearFmt.format(now) ? dateFmt : dateYearFmt).format(date);
 }
 
 // ---- Formateo numérico (siempre pensado para render con `tabular-nums`) ----
@@ -91,18 +79,4 @@ export function fmtDelta(pct: number): string {
   if (pct === 0) return "0%";
   const sign = pct > 0 ? "+" : "";
   return `${sign}${pctFmt.format(pct)}%`;
-}
-
-/** Dispatcher de formato por tipo de métrica del panel. */
-export function fmtValue(value: number, format: "int" | "pct" | "ms" | "min" = "int"): string {
-  switch (format) {
-    case "pct":
-      return fmtPct(value);
-    case "ms":
-      return fmtMs(value);
-    case "min":
-      return fmtMin(value);
-    default:
-      return fmtInt(value);
-  }
 }

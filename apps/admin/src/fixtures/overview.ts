@@ -1,24 +1,12 @@
 import { AdminOverviewOut, type AdminOverviewOutT } from "@/features/overview/schemas";
 import { RANGE_DAYS } from "@/lib/time";
 import type { RangeId } from "@/stores/range";
-import {
-  FIXTURE_NOW,
-  minutesBack,
-  mulberry32,
-  pick,
-  seededUuid,
-  weeklySeasonalSeries,
-} from "./seed";
+import { FIXTURE_NOW, launchSeries, minutesBack, mulberry32, pick, seededUuid } from "./seed";
 
 /**
- * Fixture de `GET /v1/admin/overview` (blueprint §4.7).
- *
- * Determinista por `range`: cada rango deriva su propia seed, así 7d y 30d dan
- * datos distintos pero estables. Valores realistas — ~1240 users, sesiones con
- * picos lun–vie, mix con productividad dominante, 6 filas de audit preview.
- *
- * Se devuelve YA PARSEADO por `AdminOverviewOut`: el fixture es la garantía viva
- * de que el contrato Zod y los datos de demo no driftean.
+ * Fixture de `GET /v1/admin/overview`, con la escala de producción: 26 personas y unas
+ * decenas de charlas, para que las pantallas se prueben con números chicos y ceros. Sale
+ * ya parseado por su Zod: si el contrato y la demo se separan, falla acá.
  */
 
 /** Seed base por rango (suma un offset por rango para variar entre ventanas). */
@@ -49,15 +37,19 @@ function buildAuditPreview(seed: number): AdminOverviewOutT["audit_preview"] {
 export function overviewFixture(range: RangeId, now: Date = FIXTURE_NOW): AdminOverviewOutT {
   const seed = RANGE_SEED[range];
   const days = RANGE_DAYS[range];
-  const sessions_series = weeklySeasonalSeries(days, 210, seed, now);
+  const sessions_series = launchSeries(days, now);
   const sessionsTotal = sessions_series.reduce((acc, p) => acc + p.value, 0);
   const spark = sessions_series.slice(-14).map((p) => p.value);
 
   const data: AdminOverviewOutT = {
     kpis: {
-      users_total: { value: 1240, delta: { pct: 3.4, direction: "up" } },
-      sessions: { value: sessionsTotal, delta: { pct: 5.1, direction: "up" }, spark },
-      memories: { value: 8400 + 2100 + 460, delta: { pct: 2.2, direction: "up" } }, // suma 3 capas
+      users_total: { value: 26, delta: { pct: 100, direction: "up", previous: 0 } },
+      sessions: {
+        value: sessionsTotal,
+        delta: { pct: -64.6, direction: "down", previous: 82 },
+        spark,
+      },
+      memories: { value: 271, delta: { pct: 2.2, direction: "up", previous: 265 } },
       audit_events: {
         value: Math.round(sessionsTotal * 1.8),
         delta: { pct: -1.2, direction: "down" },

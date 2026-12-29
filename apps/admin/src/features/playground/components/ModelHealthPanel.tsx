@@ -34,8 +34,7 @@ export function ModelHealthPanel({ serving, activeModel, className }: Props) {
     <Card className={cn("flex flex-col gap-4", className)}>
       <header className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <p className="text-caption text-[var(--color-ink-soft)]">Serving</p>
-          <h3 className="text-subtitle text-[var(--color-ink-deep)]">IA activa</h3>
+          <h3 className="text-subtitle text-[var(--color-ink-deep)]">Modelos</h3>
         </div>
         <BackendBadge isReal={serving.is_real} healthy={serving.serving_healthy} />
       </header>
@@ -48,10 +47,11 @@ export function ModelHealthPanel({ serving, activeModel, className }: Props) {
 
       <footer className="flex flex-wrap gap-x-5 gap-y-1 border-t border-[var(--color-border)] pt-3 text-caption text-[var(--color-ink-soft)]">
         <span>
-          Embedder <span className="tabular-nums text-[var(--color-ink)]">{serving.embedder}</span>
+          Búsqueda <span className="tabular-nums text-[var(--color-ink)]">{serving.embedder}</span>
         </span>
         <span>
-          Reranker <span className="tabular-nums text-[var(--color-ink)]">{serving.reranker}</span>
+          Reordenamiento{" "}
+          <span className="tabular-nums text-[var(--color-ink)]">{serving.reranker}</span>
         </span>
       </footer>
     </Card>
@@ -69,7 +69,7 @@ function BackendBadge({ isReal, healthy }: { isReal: boolean; healthy: boolean }
           style={{ backgroundColor: "var(--color-error)" }}
         />
         <span className="text-caption" style={{ color: "var(--color-error)" }}>
-          Serving fake
+          De prueba
         </span>
       </span>
     );
@@ -88,7 +88,7 @@ function BackendBadge({ isReal, healthy }: { isReal: boolean; healthy: boolean }
         style={{ backgroundColor: `var(${statusVar})` }}
       />
       <span className="text-caption" style={{ color: `var(${statusVar})` }}>
-        {healthy ? "Serving activo" : "Serving caído"}
+        {healthy ? "Responde" : "No responde"}
       </span>
     </span>
   );
@@ -101,7 +101,7 @@ function ModelRow({ model, active }: { model: ServingModelOutT; active: boolean 
       className={cn(
         "flex items-center justify-between gap-3 rounded-[var(--radius-md)] border px-3 py-2 transition-colors duration-[var(--duration-fast)]",
         active
-          ? "border-[var(--color-blue-flat)] bg-[var(--color-bg-soft)]"
+          ? "border-[var(--color-accent)] bg-[var(--color-bg-soft)]"
           : "border-[var(--color-border)]",
       )}
     >

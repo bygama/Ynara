@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/Button";
 
 /**
  * Error boundary del route group `(panel)`: captura cualquier error de render en
- * las 6 pantallas y muestra un fallback editorial en vez de una pantalla rota.
+ * las pantallas y muestra un fallback editorial en vez de una pantalla rota.
  * Se renderiza DENTRO del `AdminShell` del layout (el chrome se conserva).
- * `reset()` re-monta el segmento; el link a "/" (Overview) es la salida si el
+ * `reset()` re-monta el segmento; el link a "/" es la salida si el
  * reintento no alcanza.
  *
  * Next exige que `error.tsx` sea client component y reciba `error` + `reset`. El
@@ -35,7 +35,7 @@ export default function PanelError({
       <h1 className="text-title text-[var(--color-ink)]">Algo no salió como esperábamos</h1>
       <p className="max-w-[44ch] text-body text-[var(--color-ink-soft)]">
         Hubo un problema al cargar esta pantalla del panel. Probá de nuevo; si persiste, volvé al
-        Overview.
+        inicio.
       </p>
       <div className="mt-2 flex items-center gap-3">
         <Button onClick={reset}>Reintentar</Button>
@@ -43,7 +43,7 @@ export default function PanelError({
           href="/"
           className="text-button px-1 py-1 text-[var(--color-ink-soft)] underline decoration-[var(--color-ink-faint)] underline-offset-4 hover:text-[var(--color-ink)]"
         >
-          Volver al Overview
+          Volver al inicio
         </Link>
       </div>
     </div>

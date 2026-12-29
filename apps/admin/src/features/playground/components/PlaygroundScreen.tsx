@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
+import { LoadError } from "@/components/ui/LoadError";
 import { ApiError } from "@/lib/api";
 import { type ChatTurn, usePlaygroundSessions } from "@/stores/playgroundSessions";
 import { usePlaygroundAgent } from "../hooks/usePlaygroundAgent";
@@ -38,26 +38,12 @@ export function PlaygroundScreen() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const { data, isPending, isError, refetch } = useServing();
+  const { data, isPending, isError, isFetching, refetch } = useServing();
 
   if (!mounted || isPending) return <PlaygroundSkeleton />;
 
   if (isError || !data) {
-    return (
-      <EmptyStateCard
-        title="No pudimos leer el estado del serving."
-        hint="El endpoint /v1/admin/serving no respondió. Reintentá en unos segundos."
-        action={
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="rounded-[var(--radius-pill)] border border-[var(--color-border-strong)] px-4 py-2 text-button text-[var(--color-ink)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--color-bg-soft)]"
-          >
-            Reintentar
-          </button>
-        }
-      />
-    );
+    return <LoadError what="los modelos" onRetry={() => refetch()} retrying={isFetching} />;
   }
 
   return <PlaygroundBody serving={data} />;
@@ -154,7 +140,7 @@ function PlaygroundBody({ serving }: { serving: ServingOutT }) {
   };
 
   return (
-    <div className="anim-screen-in flex flex-col gap-6 xl:h-[calc(100dvh-9rem)] xl:min-h-[34rem] xl:flex-row">
+    <div className="anim-screen-in flex flex-col gap-6 xl:h-[calc(100dvh-6rem)] xl:min-h-[34rem] xl:flex-row">
       <SessionSidebar
         sessions={sessions}
         activeId={activeId}
@@ -288,7 +274,7 @@ function statusOf(err: unknown): number | null {
 function PlaygroundSkeleton() {
   return (
     <div
-      className="flex flex-col gap-6 xl:h-[calc(100dvh-9rem)] xl:min-h-[34rem] xl:flex-row"
+      className="flex flex-col gap-6 xl:h-[calc(100dvh-6rem)] xl:min-h-[34rem] xl:flex-row"
       aria-hidden
     >
       <div className="anim-fade-in hidden h-full rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] xl:block xl:w-[clamp(180px,15vw,240px)]" />

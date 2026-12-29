@@ -20,7 +20,7 @@ import { overviewFixture } from "./overview";
 import { playgroundAgentEcho, playgroundEcho, servingFixture } from "./playground";
 import { systemFixture } from "./system";
 import { usageFixture } from "./usage";
-import { usersFixture } from "./users";
+import { peopleFixture, usersFixture } from "./users";
 
 /**
  * Handlers MSW de `/v1/admin/*` (blueprint §4.7 + §6 paso 8).
@@ -29,6 +29,8 @@ import { usersFixture } from "./users";
  * y devuelve el fixture **ya parseado por su Zod** (el parse vive dentro de cada
  * `*Fixture`/`auditPage`). Así el handler es la última garantía de que lo que
  * sale por la red cumple el contrato que el hook va a re-parsear.
+ *
+ * Los datos terminan hoy (`new Date()`); los tests llaman a los fixtures con su fecha fija.
  *
  * El panel desarrolla 100% sobre estos handlers hasta que existan los endpoints
  * reales; el gate de activación (solo dev + `NEXT_PUBLIC_ENABLE_MOCKS`) está en
@@ -120,13 +122,21 @@ export const adminHandlers = [
   // GET /v1/admin/overview?range=
   http.get(apiUrl("/v1/admin/overview"), ({ request }) => {
     const url = new URL(request.url);
-    return HttpResponse.json(overviewFixture(readRange(url)));
+    return HttpResponse.json(overviewFixture(readRange(url), new Date()));
   }),
 
   // GET /v1/admin/users?range=
   http.get(apiUrl("/v1/admin/users"), ({ request }) => {
     const url = new URL(request.url);
-    return HttpResponse.json(usersFixture(readRange(url)));
+    return HttpResponse.json(usersFixture(readRange(url), new Date()));
+  }),
+
+  // GET /v1/admin/people?range=&limit=&offset=
+  http.get(apiUrl("/v1/admin/people"), ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json(
+      peopleFixture(readInt(url, "limit", 50, 1), readInt(url, "offset", 0), new Date()),
+    );
   }),
 
   // GET /v1/admin/modes?range=
@@ -138,7 +148,7 @@ export const adminHandlers = [
   // GET /v1/admin/moat?range=
   http.get(apiUrl("/v1/admin/moat"), ({ request }) => {
     const url = new URL(request.url);
-    return HttpResponse.json(moatFixture(readRange(url)));
+    return HttpResponse.json(moatFixture(readRange(url), new Date()));
   }),
 
   // GET /v1/admin/audit?range=&operation=&target_layer=&origin_mode=&origin_model_id=&sensitive=&limit=&offset=
@@ -151,11 +161,11 @@ export const adminHandlers = [
   }),
 
   // GET /v1/admin/system  (sin range: runtime/config)
-  http.get(apiUrl("/v1/admin/system"), () => HttpResponse.json(systemFixture())),
+  http.get(apiUrl("/v1/admin/system"), () => HttpResponse.json(systemFixture(new Date()))),
 
   // GET /v1/admin/usage?days=  (días calendario, no el range global)
   http.get(apiUrl("/v1/admin/usage"), ({ request }) =>
-    HttpResponse.json(usageFixture(readInt(new URL(request.url), "days", 7, 1))),
+    HttpResponse.json(usageFixture(readInt(new URL(request.url), "days", 7, 1), new Date())),
   ),
 
   // GET /v1/admin/serving  (sin range: runtime/config) — backend "api" real.

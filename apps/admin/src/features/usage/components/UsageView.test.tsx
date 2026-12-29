@@ -1,8 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import ConsumoPage from "@/app/(panel)/consumo/page";
-import { NAV_ITEMS } from "@/components/shell/nav-items";
+import GastoPage from "@/app/(panel)/gasto/page";
 import { usageFixture } from "@/fixtures/usage";
 import type { AdminUsageOutT } from "../schemas";
 
@@ -16,7 +15,6 @@ vi.mock("../hooks/useUsage", () => ({
   useUsage: (days: number) => {
     query.days.push(days);
     return {
-      isPending: false,
       isError: false,
       isPlaceholderData: false,
       refetch,
@@ -54,15 +52,15 @@ beforeEach(() => {
 
 describe("UsageView", () => {
   it("anuncia la carga", () => {
-    query.current = { isPending: true };
+    query.current = { data: undefined };
     render(<UsageView />);
-    expect(screen.getByRole("status")).toHaveTextContent("Cargando el consumo…");
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando el gasto");
   });
 
   it("con error ofrece reintentar", async () => {
     query.current = { isError: true };
     render(<UsageView />);
-    expect(screen.getByText("No pudimos cargar el consumo.")).toBeInTheDocument();
+    expect(screen.getByText("No pudimos cargar el gasto.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(refetch).toHaveBeenCalledOnce();
     // Se puede volver a otro período sin recargar.
@@ -74,8 +72,7 @@ describe("UsageView", () => {
     query.current = { data: EMPTY };
     render(<UsageView />);
     expect(screen.getByText("Nadie usó la IA en los últimos 30 días.")).toBeInTheDocument();
-    expect(screen.getByText("0,0% de US$100,00")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Gasto de diciembre" })).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -90,37 +87,32 @@ describe("UsageView", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "superó el presupuesto del mes por US$12,50",
     );
-    expect(screen.getByText("112,5% de US$100,00")).toBeInTheDocument();
   });
 
-  it("con datos muestra las secciones y solo el id corto de cada persona", () => {
+  it("con datos muestra las secciones y ningún id de persona", () => {
     const data = usageFixture(30);
     query.current = { data };
-    render(<UsageView />);
+    const { container } = render(<UsageView />);
 
-    for (const name of [
-      "Gasto contra el presupuesto",
-      "Gasto por día",
-      "Promedio por persona activa",
-      "Gasto por persona",
-      "Gasto por modelo",
-    ]) {
+    for (const name of ["Gasto por día", "Lo que cuesta cada persona", "Qué modelos se usaron"]) {
       expect(screen.getByRole("heading", { name })).toBeInTheDocument();
     }
-    const ids = [...new Set(data.rows.map((r) => r.user_id))];
-    const people = within(screen.getByRole("table")).getAllByRole("rowheader");
-    expect(people.map((el) => el.textContent).sort()).toEqual(
-      ids.map((id) => id.slice(0, 8)).sort(),
+    for (const { user_id } of data.rows) {
+      expect(container.textContent).not.toContain(user_id.slice(0, 8));
+    }
+    expect(screen.getByRole("link", { name: "Ver el gasto de cada una" })).toHaveAttribute(
+      "href",
+      "/personas",
     );
-    expect(screen.getByText("Sin precio cargado: su gasto no se conoce.")).toBeInTheDocument();
-    expect(screen.getByText("En este período falta una parte del gasto:")).toBeInTheDocument();
+    expect(screen.getByText(/Sin precio cargado: su gasto no se conoce/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Faltan los costos de \d+ llamadas/)).toHaveLength(2);
   });
 
   it("sin nadie Premium lo dice en vez de mostrar un promedio", () => {
     const data = usageFixture(30);
     query.current = { data: { ...data, rows: data.rows.filter((r) => r.plan === "free") } };
     render(<UsageView />);
-    expect(screen.getByText("Sin personas activas")).toBeInTheDocument();
+    expect(screen.getByText("Nadie la usó con este plan.")).toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
   });
 
@@ -133,17 +125,10 @@ describe("UsageView", () => {
   });
 });
 
-describe("página Consumo", () => {
-  it("dice que es estimado y que no incluye la voz", () => {
+describe("página Gasto", () => {
+  it("dice que la voz no está en el número", () => {
     query.current = { data: EMPTY };
-    render(<ConsumoPage />);
-    expect(screen.getByText(/Es un gasto estimado/)).toHaveTextContent(
-      "No incluye la voz (ElevenLabs): hoy ese costo no se guarda",
-    );
-  });
-
-  it("está en el menú", () => {
-    const items = NAV_ITEMS.flatMap((group) => group.items);
-    expect(items).toContainEqual(expect.objectContaining({ href: "/consumo", label: "Consumo" }));
+    render(<GastoPage />);
+    expect(screen.getByText("No incluye la voz")).toBeInTheDocument();
   });
 });

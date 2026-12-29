@@ -11,6 +11,7 @@ import {
   EMPTY_AUDIT_FILTERS,
   ORIGIN_MODEL_ID_MAX_LENGTH,
 } from "@/features/audit/schemas";
+import { LAYERS } from "@/features/moat/layers";
 import { cn } from "@/lib/cn";
 
 /**
@@ -20,9 +21,7 @@ import { cn } from "@/lib/cn";
  * orden y los textos sean una sola fuente.
  */
 const LAYER_OPTIONS: ReadonlyArray<{ value: AuditTargetLayerT; label: string }> = [
-  { value: "semantic", label: "Semántica" },
-  { value: "episodic", label: "Episódica" },
-  { value: "procedural", label: "Procedural" },
+  ...LAYERS.map(({ id, label }) => ({ value: id, label })),
 ];
 
 const OPERATION_OPTIONS: ReadonlyArray<{ value: AuditOperationT; label: string }> = [
@@ -34,7 +33,7 @@ const OPERATION_OPTIONS: ReadonlyArray<{ value: AuditOperationT; label: string }
 
 /** Estilo compartido del select de capa y del input de modelo. */
 const CONTROL_CLASS =
-  "text-body-sm h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-[var(--color-ink)] transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:border-[var(--color-border-strong)]";
+  "text-body-sm h-9 rounded-[var(--radius-pill)] border border-[var(--color-border)] bg-[var(--color-bg)] px-4 text-[var(--color-ink)] transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-soft)] hover:border-[var(--color-border-strong)]";
 
 /**
  * Botón-toggle plano para una opción de filtro (operación / sensible). Reusa el
@@ -97,11 +96,10 @@ type Props = {
 /**
  * Filtros de la tabla soberana (blueprint §2.3 + §3 F1.5).
  *
- * Sticky bajo el topbar (`z-sticky`) para que los filtros queden a mano mientras
- * se scrollea la tabla. Expone SOLO campos publicables: operación (toggles),
+ * Expone SOLO campos publicables: operación (toggles),
  * capa objetivo (select), modo de origen (toggles `ModeChip`), modelo de origen
  * (texto: el id exacto, ADR-028) y sensibilidad (tri-estado: todos / sensibles /
- * no sensibles). El rango temporal NO está acá: lo hereda del topbar global.
+ * no sensibles). El rango temporal NO está acá: lo elige el selector de la pantalla.
  *
  * Cada `onChange` reemplaza el estado completo (inmutable) y resetea
  * implícitamente la paginación en el page (que vuelve a página 0 al cambiar
@@ -132,15 +130,10 @@ export function AuditFilters({ value, onChange, className }: Props) {
     value.sensitive !== null;
 
   return (
-    <div
-      className={cn(
-        "sticky top-0 z-[var(--z-sticky)] flex flex-col gap-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-glass)] px-5 py-4 backdrop-blur",
-        className,
-      )}
-    >
+    <div className={cn("flex flex-col gap-4", className)}>
       <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
         {/* Operación — toggles */}
-        <FilterField label="Operación">
+        <FilterField label="Qué pasó">
           <div className="flex flex-wrap gap-2">
             {OPERATION_OPTIONS.map((opt) => (
               <ToggleChip
@@ -157,7 +150,7 @@ export function AuditFilters({ value, onChange, className }: Props) {
         </FilterField>
 
         {/* Capa objetivo — select */}
-        <FilterField label="Capa" htmlFor={layerId}>
+        <FilterField label="Tipo de recuerdo" htmlFor={layerId}>
           <select
             id={layerId}
             value={value.targetLayer ?? ""}
@@ -166,7 +159,7 @@ export function AuditFilters({ value, onChange, className }: Props) {
             }
             className={CONTROL_CLASS}
           >
-            <option value="">Todas</option>
+            <option value="">Todos</option>
             {LAYER_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
@@ -187,7 +180,7 @@ export function AuditFilters({ value, onChange, className }: Props) {
               if (e.key === "Enter") commitModel();
             }}
             maxLength={ORIGIN_MODEL_ID_MAX_LENGTH}
-            placeholder="Todos (id exacto)"
+            placeholder="Todos (nombre exacto)"
             autoComplete="off"
             spellCheck={false}
             className={cn(CONTROL_CLASS, "w-56")}
@@ -195,19 +188,19 @@ export function AuditFilters({ value, onChange, className }: Props) {
         </FilterField>
 
         {/* Sensibilidad — tri-estado */}
-        <FilterField label="Sensibilidad">
+        <FilterField label="Dato delicado">
           <div className="flex flex-wrap gap-2">
             <ToggleChip
               active={value.sensitive === true}
               onClick={() => patch({ sensitive: value.sensitive === true ? null : true })}
             >
-              Sensibles
+              Sí
             </ToggleChip>
             <ToggleChip
               active={value.sensitive === false}
               onClick={() => patch({ sensitive: value.sensitive === false ? null : false })}
             >
-              No sensibles
+              No
             </ToggleChip>
           </div>
         </FilterField>
@@ -215,7 +208,7 @@ export function AuditFilters({ value, onChange, className }: Props) {
 
       {/* Modo de origen — ModeChip toggles (los 5 tints) */}
       <div className="flex flex-col gap-2">
-        <span className="text-caption text-[var(--color-ink-soft)]">Modo de origen</span>
+        <span className="text-caption text-[var(--color-ink-soft)]">Modo</span>
         <div className="flex flex-wrap items-center gap-2">
           {MODES.map((mode) => {
             const active = value.originMode === mode.id;

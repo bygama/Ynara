@@ -1,64 +1,38 @@
 import type { IconName } from "@ynara/ui";
 
 /**
- * IA de navegación del panel (blueprint §2.1). A diferencia del web (4 tabs
- * planas), el panel agrupa sus 6 destinos en bloques semánticos con
- * separadores caption uppercase: el grupo sin label es el "Overview" suelto
- * arriba, después Producto, El Moat y Soberanía.
- *
- * Los íconos salen del set propio de marca (`@ynara/ui`, registry validado),
- * nunca emojis ni flechas:
- *  - `foco` (diamante) → Overview: la presencia/foco del panel.
- *  - `red` → Usuarios: el grafo de personas/actividad.
- *  - `adaptacion` → Modos: el carácter adaptativo de Ynara por modo.
- *  - `memoria` → Salud del Moat: las tres capas de memoria (el isotipo de capas).
- *  - `nota` → Audit Log: el registro escrito de operaciones.
- *  - `conexion` → System Health: el enlace con la infra (DB/Redis).
- *  - `dialogo` → Playground: el probe conversacional crudo del modelo.
- *  - `enviar` → Invitaciones: los códigos del registro por invitación (opcional).
- *  - `idea` → Consumo: lo que se gasta en IA (el set no tiene un ícono de plata).
+ * Las cinco secciones del panel. Cada una responde una pregunta: cómo está todo
+ * (Inicio), quién la usa (Personas), cuánto cuesta (Gasto), qué recuerda (Memoria) y si
+ * lo de atrás anda (Sistema). Las que tienen más de una pantalla las muestran como
+ * pestañas dentro del panel (`SectionTabs`), no en el menú.
  */
-export type NavItem = {
-  href: string;
-  label: string;
-  icon: IconName;
-};
+export type NavItem = { href: string; label: string; icon: IconName };
 
-export type NavGroup = {
-  /** Caption del grupo (uppercase). Vacío = grupo sin separador (Overview). */
-  label: string;
-  items: readonly NavItem[];
-};
+export const NAV_ITEMS: readonly NavItem[] = [
+  { href: "/", label: "Inicio", icon: "foco" },
+  { href: "/personas", label: "Personas", icon: "persona" },
+  { href: "/gasto", label: "Gasto", icon: "nota" },
+  { href: "/memoria", label: "Memoria", icon: "memoria" },
+  { href: "/sistema", label: "Sistema", icon: "conexion" },
+];
 
-export const NAV_ITEMS: readonly NavGroup[] = [
-  { label: "", items: [{ href: "/", label: "Overview", icon: "foco" }] },
-  {
-    label: "Producto",
-    items: [
-      { href: "/usuarios", label: "Usuarios", icon: "red" },
-      { href: "/modos", label: "Modos", icon: "adaptacion" },
-      { href: "/invitaciones", label: "Invitaciones", icon: "enviar" },
-      { href: "/consumo", label: "Consumo", icon: "idea" },
-    ],
-  },
-  {
-    label: "El Moat",
-    items: [{ href: "/moat", label: "Salud del Moat", icon: "memoria" }],
-  },
-  {
-    label: "Soberanía",
-    items: [
-      { href: "/audit", label: "Audit Log", icon: "nota" },
-      { href: "/sistema", label: "System Health", icon: "conexion" },
-      { href: "/playground", label: "Playground", icon: "dialogo" },
-    ],
-  },
+export type SectionTab = { href: string; label: string };
+
+export const PEOPLE_TABS: readonly SectionTab[] = [
+  { href: "/personas", label: "Quiénes son" },
+  { href: "/personas/modos", label: "Para qué la usan" },
+  { href: "/personas/invitaciones", label: "Invitaciones" },
+];
+
+export const SYSTEM_TABS: readonly SectionTab[] = [
+  { href: "/sistema", label: "Estado" },
+  { href: "/sistema/registro", label: "Registro" },
+  { href: "/sistema/probar", label: "Probar la IA" },
 ];
 
 /**
- * Un item está activo si la ruta es exactamente su `href` o cuelga de él.
- * Caso especial "/": al ser prefijo de todo, sólo matchea exacto (si no, el
- * Overview quedaría activo en todas las pantallas). Pura para testear sin router.
+ * Una sección está activa en su ruta y en las que cuelgan de ella. "/" es prefijo de
+ * todas: solo matchea exacta.
  */
 export function isNavItemActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";

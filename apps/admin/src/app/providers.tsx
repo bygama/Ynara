@@ -4,6 +4,7 @@ import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-qu
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { shouldEnableMocks } from "@/lib/env";
+import { loginPath } from "@/lib/loginReturn";
 import { applyA11yClasses, useA11yStore } from "@/stores/a11y";
 import { useAdminStore } from "@/stores/admin";
 import { applyThemeClass, useThemeStore } from "@/stores/theme";
@@ -26,7 +27,8 @@ function handleQueryError(error: unknown): void {
   if (useAdminStore.getState().token === null) return;
   useAdminStore.getState().reset();
   if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-    window.location.assign("/login?reason=forbidden");
+    const { pathname, search } = window.location;
+    window.location.assign(loginPath(`${pathname}${search}`, "forbidden"));
   }
 }
 

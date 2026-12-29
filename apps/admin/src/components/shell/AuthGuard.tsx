@@ -2,7 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
+import { loginPath } from "@/lib/loginReturn";
 import { useAdminStore } from "@/stores/admin";
+
+const toLogin = () => loginPath(`${window.location.pathname}${window.location.search}`);
 
 /**
  * Guard de sesión del route group `(panel)`: si no hay token admin, rebota a
@@ -13,7 +16,8 @@ import { useAdminStore } from "@/stores/admin";
  * **SSR-safe**: el token vive en Zustand persist (sessionStorage), que NO existe
  * en el server ni en el primer paint pre-hidratación. Por eso el chequeo corre
  * en un `useEffect` (post-mount) y hasta entonces no se renderiza el panel: se
- * evita el flash de contenido protegido y el mismatch de hidratación. El
+ * evita el flash de contenido protegido y el mismatch de hidratación. El login recibe la
+ * pantalla pedida para volver a ella. El
  * `replace` (no `push`) no deja el panel en el historial del navegador.
  */
 export function AuthGuard({ children }: { children: ReactNode }) {
@@ -32,14 +36,14 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     const { token: current, expiresAt: until } = state;
     if (current === null || until === null || Date.now() >= until) {
       if (current !== null) state.reset();
-      router.replace("/login");
+      router.replace(toLogin());
       return;
     }
     setChecked(true);
     const remainingMs = until - Date.now();
     const timer = window.setTimeout(() => {
       useAdminStore.getState().reset();
-      router.replace("/login");
+      router.replace(toLogin());
     }, remainingMs);
     return () => window.clearTimeout(timer);
   }, [token, expiresAt, router]);

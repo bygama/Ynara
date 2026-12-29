@@ -1,7 +1,8 @@
 "use client";
 
 import { type CSSProperties, useEffect, useState } from "react";
-import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
+import { LoadError } from "@/components/ui/LoadError";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { AUDIT_PAGE_SIZE, useAudit } from "@/features/audit/hooks/useAudit";
 import { type AuditFilterState, EMPTY_AUDIT_FILTERS } from "@/features/audit/schemas";
 import { cn } from "@/lib/cn";
@@ -15,28 +16,6 @@ import { AuditTable } from "./AuditTable";
  * que hay datos, `keepPreviousData` evita volver a este estado (la tabla se
  * atenúa en su lugar).
  */
-/** Claves estables para las filas del skeleton (cantidad fija, nunca reordena). */
-const SKELETON_ROWS = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"] as const;
-
-function TableSkeleton() {
-  return (
-    <div
-      role="status"
-      aria-label="Cargando eventos"
-      className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-bg)]"
-    >
-      <div className="border-b border-[var(--color-border-strong)] px-4 py-3">
-        <div className="anim-pulse-soft h-3 w-40 rounded-[var(--radius-pill)] bg-[var(--color-bg-soft)]" />
-      </div>
-      {SKELETON_ROWS.map((rowKey) => (
-        <div key={rowKey} className="border-b border-[var(--color-border)] px-4 py-3">
-          <div className="anim-pulse-soft h-4 w-full rounded-[var(--radius-sm)] bg-[var(--color-bg-soft)]" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /**
  * Composición interactiva de la pantalla F1.5 — Audit Log soberano (blueprint
  * §3). Vive en un client component porque es dueña del estado de filtros + página
@@ -81,15 +60,12 @@ export function AuditScreen() {
       {/* Banda 2 — tabla + banner soberano (col-span-12). */}
       <div className="anim-stagger-up" style={{ "--stagger-index": 1 } as CSSProperties}>
         {query.isLoading ? (
-          <TableSkeleton />
+          <Skeleton label="el registro" className="h-96" />
         ) : query.isError ? (
-          <EmptyStateCard
-            title="No se pudo cargar el audit log"
-            hint={
-              query.error?.status
-                ? `Error ${query.error.status}. Reintentá o ajustá los filtros.`
-                : "Reintentá en unos segundos o ajustá los filtros."
-            }
+          <LoadError
+            what="el registro"
+            onRetry={() => query.refetch()}
+            retrying={query.isFetching}
           />
         ) : query.data ? (
           <AuditTable
