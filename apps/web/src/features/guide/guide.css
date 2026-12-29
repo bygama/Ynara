@@ -483,4 +483,12 @@
 }
 html.motion-off :is(.y-guide-slide, .y-guide-stage, .y-guide-bit) {
   transition: none;
+
+  /* El mail de contacto: enlace a la vista, y baja de renglón antes que cortarse. */
+  .y-guide-mail {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
 }
