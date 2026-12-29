@@ -37,9 +37,11 @@ import { useToast } from "@/components/kit/ToastStack";
 import { useDayEvents, useDayReminders } from "@/features/agenda/nuevo/data";
 import { type DayEvent, firstGap, onDay, upcoming } from "@/features/agenda/nuevo/day";
 import { EventSheet } from "@/features/agenda/nuevo/EventSheet";
+import { eventsNear } from "@/features/agenda/nuevo/eventView";
 import { Hilo } from "@/features/agenda/nuevo/Hilo";
 import { ReminderSheet, useReminderSheet } from "@/features/agenda/nuevo/ReminderSheet";
 import {
+  addDays,
   capitalize,
   countdown,
   dayDiff,
@@ -314,6 +316,13 @@ function HoyContent() {
   useNudgeClock(pick.kind === "push" || (pick.kind === "step" && pick.step === "avisos"));
   const suggestion: Suggestion | undefined =
     pick.kind === "suggestion" ? pick.suggestion : undefined;
+  const openDay = useMemo(
+    () =>
+      openEvent && agendaReady
+        ? eventsNear(events, openEvent, today, addDays(today, AHEAD_DAYS))
+        : null,
+    [openEvent, agendaReady, events, today],
+  );
   const gap = suggestion && agendaReady ? firstGap(todays, now, SUGGESTION_MIN) : null;
   const dismiss = (s: Suggestion) => {
     moveFocus();
@@ -868,6 +877,7 @@ function HoyContent() {
       <EventSheet
         event={openEvent}
         now={now}
+        day={openDay}
         onClose={() => setOpenEvent(null)}
         onDelete={(e) => {
           setOpenEvent(null);

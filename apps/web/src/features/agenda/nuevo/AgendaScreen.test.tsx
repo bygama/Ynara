@@ -131,10 +131,9 @@ describe("Agenda (diseño nuevo)", () => {
   it("alta en lenguaje natural: vista previa antes de crear y deshacer", async () => {
     const user = userEvent.setup();
     renderAgenda();
-    await user.type(
-      screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }),
-      "dentista mañana 19 hs{Enter}",
-    );
+    await user.click(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    await user.paste("dentista mañana 19 hs");
+    await user.keyboard("{Enter}");
     const sheet = await screen.findByRole("dialog", { name: "Revisá antes de agendar" });
     expect(within(sheet).getByRole("textbox", { name: "Qué" })).toHaveValue("Dentista");
     expect(within(sheet).getByText("Dentista · mañana 19 hs · 1 h")).toBeInTheDocument();
@@ -156,6 +155,8 @@ describe("Agenda (diseño nuevo)", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Lunes 14"),
     );
+    // El aviso se muda de la hoja a la página cuando la hoja termina de salir.
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
     await user.click(await screen.findByRole("button", { name: "Deshacer" }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === "DELETE" && c.path.startsWith("/v1/events/"))).toBe(
@@ -182,8 +183,7 @@ describe("Agenda (diseño nuevo)", () => {
     const user = userEvent.setup();
     renderAgenda();
     const sheet = await screen.findByRole("dialog", { name: "Clase de Sistemas" });
-    expect(within(sheet).getByText("Aula Magna")).toBeInTheDocument();
-    expect(within(sheet).getByText("Estudio")).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Estudio · Aula Magna/)).toBeInTheDocument();
     await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
     expect(replace).toHaveBeenCalledWith("/agenda");
     // Se oculta al instante, pero el DELETE no sale hasta que vence el aviso.
@@ -278,8 +278,8 @@ describe("Agenda (diseño nuevo)", () => {
     renderAgenda();
     const sheet = await screen.findByRole("dialog", { name: "Yoga" });
     // Hoy es domingo 13: la próxima es el martes 15.
-    expect(within(sheet).getByText(/El martes, de 08:00 a 09:00/)).toBeInTheDocument();
-    expect(within(sheet).getByText("Sí, es parte de una serie")).toBeInTheDocument();
+    expect(within(sheet).getByText(/El martes, 08:00 a 09:00/)).toBeInTheDocument();
+    expect(within(sheet).getByText("Los martes")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Martes 15");
   });
 
@@ -542,7 +542,8 @@ describe("Agenda en grilla: Día, Semana y Mes", () => {
     expect(rows[0]).toHaveTextContent("Del 12 al 13 de diciembre");
     await user.click(rows[0] as HTMLElement);
     const sheet = await screen.findByRole("dialog", { name: "Viaje a Córdoba" });
-    expect(within(sheet).getByText(/todo el día \(2 días\)/)).toBeInTheDocument();
+    expect(within(sheet).getByText("De ayer a hoy, todo el día")).toBeInTheDocument();
+    expect(within(sheet).getByText(/2 días/)).toBeInTheDocument();
   });
 
   it("un evento de Google en la grilla lleva su marca y no se puede borrar", async () => {

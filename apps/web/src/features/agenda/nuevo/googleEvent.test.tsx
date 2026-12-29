@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { toDayEvents } from "./day";
 import { EventSheet } from "./EventSheet";
 import { Hilo } from "./Hilo";
+import { Providers } from "./testing";
 
 // jsdom no implementa showModal/close del <dialog>.
 beforeAll(() => {
@@ -50,14 +51,18 @@ describe("eventos importados de Google (ADR-041 D4)", () => {
   });
 
   it("la hoja de un evento de Google no ofrece borrar y dice que es de solo lectura", () => {
-    render(<EventSheet event={day(google)} now={NOW} onClose={() => {}} onDelete={() => {}} />);
+    render(<EventSheet event={day(google)} now={NOW} onClose={() => {}} onDelete={() => {}} />, {
+      wrapper: Providers,
+    });
     expect(screen.queryByRole("button", { name: /Borrar/ })).not.toBeInTheDocument();
     expect(screen.getByText(/solo lectura/)).toBeInTheDocument();
   });
 
   it("la de un evento propio sigue ofreciendo borrar", () => {
     const onDelete = vi.fn();
-    render(<EventSheet event={day(base)} now={NOW} onClose={() => {}} onDelete={onDelete} />);
+    render(<EventSheet event={day(base)} now={NOW} onClose={() => {}} onDelete={onDelete} />, {
+      wrapper: Providers,
+    });
     fireEvent.click(screen.getByRole("button", { name: "Borrar" }));
     expect(onDelete).toHaveBeenCalled();
   });
