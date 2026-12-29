@@ -6,7 +6,17 @@ const post = vi.fn();
 const get = vi.fn();
 vi.mock("../../api", () => ({ api: { post, get } }));
 
-const { logInWithGoogle, logOut, register, signUp, SignupLoginError } = await import("./api");
+const {
+  changePassword,
+  logInWithGoogle,
+  logOut,
+  register,
+  requestPasswordChallenge,
+  revokeOtherSessions,
+  setPassword,
+  signUp,
+  SignupLoginError,
+} = await import("./api");
 const { GoogleSignInIncompleteError } = await import("./google");
 
 beforeEach(() => {
@@ -33,6 +43,50 @@ describe("logOut", () => {
     post.mockRejectedValue(new Error("network"));
 
     await expect(logOut("t1")).rejects.toThrow();
+  });
+});
+
+describe("contraseña y sesiones con la sesión iniciada", () => {
+  const TOKENS = { access_token: "a2", token_type: "bearer", refresh_token: "r2" };
+
+  it("cambiarla manda las dos en snake_case y con el Bearer de la sesión", async () => {
+    post.mockResolvedValue(TOKENS);
+
+    const tokens = await changePassword({
+      currentPassword: "vieja-clave-11",
+      newPassword: "nueva-clave-77",
+    });
+
+    // Sin `skipAuth`: el cliente adjunta el Bearer.
+    expect(post.mock.calls).toEqual([
+      [
+        "/v1/auth/password/change",
+        { current_password: "vieja-clave-11", new_password: "nueva-clave-77" },
+      ],
+    ]);
+    expect(tokens).toEqual(TOKENS);
+  });
+
+  it("crearla pide el desafío y manda la credencial de Google", async () => {
+    post.mockResolvedValueOnce({ nonce: "n1" }).mockResolvedValueOnce(TOKENS);
+
+    expect(await requestPasswordChallenge()).toEqual({ nonce: "n1" });
+    expect(
+      await setPassword({ googleCredential: "id-token", newPassword: "nueva-clave-77" }),
+    ).toEqual(TOKENS);
+    expect(post.mock.calls).toEqual([
+      ["/v1/auth/password/set/challenge", {}],
+      ["/v1/auth/password/set", { google_credential: "id-token", new_password: "nueva-clave-77" }],
+    ]);
+  });
+
+  it("cerrar las otras sesiones devuelve los tokens nuevos; sin refresh no los acepta", async () => {
+    post.mockResolvedValueOnce(TOKENS);
+    expect(await revokeOtherSessions()).toEqual(TOKENS);
+    expect(post).toHaveBeenCalledWith("/v1/auth/sessions/revoke-others", {});
+
+    post.mockResolvedValueOnce({ access_token: "a2", token_type: "bearer", refresh_token: null });
+    await expect(revokeOtherSessions()).rejects.toThrow();
   });
 });
 

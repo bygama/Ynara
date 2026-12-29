@@ -1,4 +1,11 @@
-import { type UserOut, UserOutSchema } from "@ynara/shared-schemas";
+import {
+  type PasswordChallengeOut,
+  PasswordChallengeOutSchema,
+  type PasswordChangeRequest,
+  type PasswordSetRequest,
+  type UserOut,
+  UserOutSchema,
+} from "@ynara/shared-schemas";
 import { api } from "../../api";
 import { GoogleSignInIncompleteError } from "./google";
 import {
@@ -160,6 +167,55 @@ export async function refreshAuthToken(refreshToken: string): Promise<TokenRespo
     { refresh_token: refreshToken },
     { skipAuth: true },
   );
+  return TokenResponseSchema.parse(raw);
+}
+
+/*
+ * Contraseña y sesiones de la cuenta propia, con la sesión iniciada. Los tres devuelven un par
+ * nuevo porque cortan todas las sesiones, también los tokens con los que se los pidió: hay que
+ * guardar los nuevos antes de cualquier otro pedido (los hooks de `features/profile` lo hacen
+ * con `saveTokens`).
+ *
+ * Errores (`ApiError`): 403 si la contraseña actual no coincide o la confirmación con Google no
+ * sirve, 422 si la nueva no cumple las reglas o incluye el mail, 429 con `Retry-After`, y 503 si
+ * el backend no pudo cortar las sesiones (no cambió nada).
+ */
+
+/** `POST /v1/auth/password/change` — cambia la contraseña. */
+export async function changePassword(input: PasswordChangeRequest): Promise<TokenResponse> {
+  const raw = await api.post<unknown>("/v1/auth/password/change", {
+    current_password: input.currentPassword,
+    new_password: input.newPassword,
+  });
+  return TokenResponseSchema.parse(raw);
+}
+
+/**
+ * `POST /v1/auth/password/set/challenge` — el `nonce` para pedirle a Google el ID token que
+ * confirma `setPassword`. Vale 5 minutos y pedir otro reemplaza al anterior. Solo para una
+ * cuenta sin contraseña unida a Google: las demás reciben 403.
+ */
+export async function requestPasswordChallenge(): Promise<PasswordChallengeOut> {
+  const raw = await api.post<unknown>("/v1/auth/password/set/challenge", {});
+  return PasswordChallengeOutSchema.parse(raw);
+}
+
+/**
+ * `POST /v1/auth/password/set` — crea la contraseña de una cuenta que entra con Google. El token
+ * de Google es de un solo uso: después de un error (menos un 422) hay que pedir otro desafío y
+ * otra credencial.
+ */
+export async function setPassword(input: PasswordSetRequest): Promise<TokenResponse> {
+  const raw = await api.post<unknown>("/v1/auth/password/set", {
+    google_credential: input.googleCredential,
+    new_password: input.newPassword,
+  });
+  return TokenResponseSchema.parse(raw);
+}
+
+/** `POST /v1/auth/sessions/revoke-others` — cierra la sesión en los otros dispositivos. */
+export async function revokeOtherSessions(): Promise<TokenResponse> {
+  const raw = await api.post<unknown>("/v1/auth/sessions/revoke-others", {});
   return TokenResponseSchema.parse(raw);
 }
 

@@ -24,7 +24,6 @@ con un ID token nuevo de Google, pedido con el ``nonce`` del desafío (ADR-032 D
 from __future__ import annotations
 
 import asyncio
-import hmac
 import logging
 import secrets
 from datetime import UTC, datetime
@@ -34,6 +33,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 
+from app.api.v1._google_confirm import (
+    confirm_with_google,
+    confirms_with_google,
+    google_forbidden,
+)
 from app.api.v1._http import service_unavailable, too_many_requests
 from app.core.config import get_settings
 from app.core.deps import (
@@ -48,12 +52,6 @@ from app.core.deps import (
     get_embedder,
     get_reranker,
 )
-from app.core.google_id_token import (
-    GoogleIdTokenVerifier,
-    GoogleKeysUnavailableError,
-    InvalidGoogleTokenError,
-    single_use_ttl,
-)
 from app.core.ratelimit import check_account_delete_rate_limit, check_memory_export_rate_limit
 from app.core.security import (
     SID_CLAIM,
@@ -61,7 +59,7 @@ from app.core.security import (
     ttl_from_exp,
     verify_password,
 )
-from app.core.token_store import TokenStore, TokenStoreUnavailableError
+from app.core.token_store import TokenStoreUnavailableError
 from app.integrations.mercadopago import MercadoPagoError
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
@@ -80,9 +78,6 @@ router = APIRouter()
 # Detail del 403 del borrado con la contraseña mal. Estático y sin eco (regla #4). No es
 # un 401: el front trata el 401 como sesión vencida y cerraría la sesión.
 _DELETE_FORBIDDEN_DETAIL = "contrasena incorrecta"
-# Detail del 403 cuando la confirmación con Google no sirve (token inválido, de otra
-# cuenta, sin el desafío vigente) o la cuenta no confirma con Google. Mismo criterio.
-_DELETE_GOOGLE_FORBIDDEN_DETAIL = "confirmacion con google invalida"
 
 # Vida del desafío del borrado con Google (ADR-032 D6): lo que tarda la persona en elegir
 # su cuenta en la ventana de Google.
@@ -107,58 +102,6 @@ def _unauthorized() -> HTTPException:
         detail=UNAUTHORIZED_DETAIL,
         headers={"WWW-Authenticate": "Bearer"},
     )
-
-
-def _google_forbidden() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN, detail=_DELETE_GOOGLE_FORBIDDEN_DETAIL
-    )
-
-
-def _confirms_with_google(user: User) -> bool:
-    """Una cuenta sin contraseña y unida a Google confirma el borrado con Google (D6)."""
-    return user.password_hash is None and user.google_sub is not None
-
-
-async def _confirm_with_google(
-    user: User,
-    credential: str,
-    verifier: GoogleIdTokenVerifier | None,
-    store: TokenStore,
-) -> None:
-    """Confirma el borrado con un ID token nuevo de Google (ADR-032 D6), o levanta.
-
-    403 si la cuenta no confirma con Google, si el token no es válido, si es de otra
-    cuenta de Google o si no trae el desafío vigente de este usuario. 503 sin el
-    verificador, sin las claves de Google o sin Redis: no se puede confirmar, y no es
-    culpa de quien pide. El desafío se consume una sola vez y el ``jti`` queda marcado,
-    así el token tampoco sirve después para ``POST /v1/auth/google``.
-    """
-    if not _confirms_with_google(user):
-        raise _google_forbidden()
-    if verifier is None:
-        raise service_unavailable()
-    try:
-        identity = await verifier.verify(credential)
-    except InvalidGoogleTokenError as exc:
-        raise _google_forbidden() from exc
-    except GoogleKeysUnavailableError as exc:
-        raise service_unavailable() from exc
-    # En bytes: con ``str``, ``compare_digest`` levanta ante cualquier carácter no ASCII.
-    google_sub = (user.google_sub or "").encode()
-    if identity.nonce is None or not hmac.compare_digest(identity.sub.encode(), google_sub):
-        raise _google_forbidden()
-    try:
-        consumed = await store.consume_delete_challenge(str(user.id), identity.nonce)
-        if not consumed:
-            raise _google_forbidden()
-        first_use = await store.claim_google_token(
-            identity.jti, ttl_seconds=single_use_ttl(identity)
-        )
-    except TokenStoreUnavailableError as exc:
-        raise service_unavailable() from exc
-    if not first_use:
-        raise _google_forbidden()
 
 
 @router.patch("/users/me", response_model=UserOut, status_code=status.HTTP_200_OK)
@@ -252,8 +195,8 @@ async def create_delete_challenge(
     user = await session.get(User, user_id)
     if user is None:
         raise _unauthorized()
-    if not _confirms_with_google(user):
-        raise _google_forbidden()
+    if not confirms_with_google(user):
+        raise google_forbidden()
     if verifier is None:
         raise service_unavailable()
     nonce = secrets.token_urlsafe(32)
@@ -289,7 +232,7 @@ async def delete_me(
         token nuevo de la misma cuenta de Google, con el ``nonce`` del desafío vigente
         (``POST /v1/users/me/delete-challenge``), que se consume una sola vez. Si no
         sirve → **403**; sin verificador, sin claves de Google o sin Redis → **503**
-        (``_confirm_with_google``).
+        (``confirm_with_google``).
     - Rate-limit: bucket propio por ``user_id`` (``check_account_delete_rate_limit``),
       chequeado ANTES de tocar la DB y bcrypt. Cuenta CADA intento, acertado o no: con un
       access robado frena el brute force de la contraseña. 429 con ``Retry-After``;
@@ -344,7 +287,13 @@ async def delete_me(
                 status_code=status.HTTP_403_FORBIDDEN, detail=_DELETE_FORBIDDEN_DETAIL
             )
     else:
-        await _confirm_with_google(user, body.google_credential or "", verifier, store)
+        await confirm_with_google(
+            user,
+            body.google_credential or "",
+            verifier,
+            store,
+            consume_challenge=store.consume_delete_challenge,
+        )
 
     # Mercado Pago (ADR-043): la baja va ANTES de borrar y NO es best-effort (un cobro que
     # sigue es peor que un borrado que hay que reintentar).
