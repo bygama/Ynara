@@ -1,18 +1,24 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { type ReactNode, useMemo, useState } from "react";
 import { Controller, type SubmitHandler, useForm } from "react-hook-form";
 import { z } from "zod";
+import { Checkbox } from "@/components/kit/Toggle";
 import { Button } from "@/components/ui/Button";
 import { MODE_BY_ID } from "@/components/ui/modes";
 import { OptionCard } from "@/components/ui/OptionCard";
+import { FEATURES } from "@/lib/features";
 import { AVAILABLE_MODES } from "@/lib/modes";
+import { CelebrationOutro } from "../components/CelebrationOutro";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
 import { STEP_COPY } from "../constants";
+import { useCompleteOnboarding } from "../hooks/useCompleteOnboarding";
 import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { ModeSchema } from "../schemas";
 import { useOnboardingStore } from "../store";
+import { FirstThing } from "./FirstThing";
 
 const ModesFormSchema = z.object({
   interestedModes: z.array(ModeSchema).min(1, "Elegí al menos uno"),
@@ -29,8 +35,58 @@ const MODES_NEXT_BUTTON = (
 );
 
 export function ModesStep() {
-  const copy = STEP_COPY.modos;
+  return FEATURES.newDesign ? <LastModesStep /> : <MiddleModesStep />;
+}
+
+function MiddleModesStep() {
   const { next, back } = useOnboardingNav("modos");
+  return <ModesForm onSaved={next} onBack={back} action={MODES_NEXT_BUTTON} />;
+}
+
+/**
+ * Con el diseño nuevo es el último paso: guarda la cuenta y, ya adentro, ofrece anotar lo
+ * primero antes del cierre. Todo en la misma ruta: la ventana de celebración del layout es
+ * la de este paso.
+ */
+function LastModesStep() {
+  const { back } = useOnboardingNav("modos");
+  const { complete, isPending, isCelebrating, error, triggerOutroComplete } =
+    useCompleteOnboarding();
+  // `undefined`: todavía no contestó; `null`: siguió sin anotar nada.
+  const [noted, setNoted] = useState<string | null>();
+  // react-doctor-disable-next-line react-doctor/rerender-memo-before-early-return
+  const action = useMemo(
+    () => (
+      <Button type="submit" fullWidth form="modes-form" disabled={isPending}>
+        {isPending ? "Guardando…" : "Listo"}
+      </Button>
+    ),
+    [isPending],
+  );
+
+  if (isCelebrating) {
+    return noted === undefined ? (
+      <FirstThing onDone={setNoted} />
+    ) : (
+      <CelebrationOutro onComplete={triggerOutroComplete} noted={noted} />
+    );
+  }
+  return <ModesForm onSaved={complete} onBack={back} action={action} error={error} />;
+}
+
+function ModesForm({
+  onSaved,
+  onBack,
+  action,
+  error,
+}: {
+  onSaved: () => void;
+  onBack: () => void;
+  action: ReactNode;
+  /** Lo que falló al guardar la cuenta. */
+  error?: string | null;
+}) {
+  const copy = STEP_COPY.modos;
   const draftModes = useOnboardingStore((s) => s.interestedModes);
   const setInterestedModes = useOnboardingStore((s) => s.setInterestedModes);
 
@@ -50,14 +106,14 @@ export function ModesStep() {
 
   const onSubmit: SubmitHandler<ModesFormValues> = (values) => {
     setInterestedModes(values.interestedModes);
-    next();
+    onSaved();
   };
 
   return (
     <StepShell
       title={copy.title}
       subtitle={copy.subtitle}
-      footer={<StepFooter onBack={back} customNext={MODES_NEXT_BUTTON} />}
+      footer={<StepFooter onBack={onBack} customNext={action} />}
     >
       <form
         id="modes-form"
@@ -70,6 +126,33 @@ export function ModesStep() {
           name="interestedModes"
           render={({ field }) => {
             const selected = field.value;
+            const toggle = (modeId: (typeof selected)[number]) =>
+              field.onChange(
+                selected.includes(modeId)
+                  ? selected.filter((v) => v !== modeId)
+                  : [...selected, modeId],
+              );
+            if (FEATURES.newDesign) {
+              return (
+                <fieldset className="y-onb-picks">
+                  <legend>Podés elegir más de una.</legend>
+                  {AVAILABLE_MODES.map((modeId) => (
+                    <Checkbox
+                      key={modeId}
+                      label={MODE_BY_ID[modeId].label}
+                      hint={MODE_BY_ID[modeId].blurb}
+                      checked={selected.includes(modeId)}
+                      onChange={() => toggle(modeId)}
+                    />
+                  ))}
+                  {form.formState.errors.interestedModes ? (
+                    <p role="alert" className="y-field-error">
+                      {form.formState.errors.interestedModes.message}
+                    </p>
+                  ) : null}
+                </fieldset>
+              );
+            }
             return (
               <fieldset className="flex flex-col gap-3 border-none p-0">
                 <legend className="sr-only">Modos que te interesan — elegí al menos uno</legend>
@@ -97,13 +180,7 @@ export function ModesStep() {
                       title={descriptor.label}
                       hint={descriptor.blurb}
                       selected={isSelected}
-                      onClick={() => {
-                        if (isSelected) {
-                          field.onChange(selected.filter((v) => v !== modeId));
-                        } else {
-                          field.onChange([...selected, modeId]);
-                        }
-                      }}
+                      onClick={() => toggle(modeId)}
                     />
                   );
                 })}
@@ -116,6 +193,11 @@ export function ModesStep() {
             );
           }}
         />
+        {error ? (
+          <p role="alert" className="text-body-sm text-[var(--color-error)]">
+            {error}
+          </p>
+        ) : null}
       </form>
     </StepShell>
   );

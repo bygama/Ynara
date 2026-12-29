@@ -1,14 +1,36 @@
-import { ONBOARDING_STEPS, type OnboardingStep, STEP_INDEX } from "@ynara/core/features/onboarding";
+import {
+  type Dedication,
+  ONBOARDING_STEPS,
+  type OnboardingStep,
+} from "@ynara/core/features/onboarding";
+import { FEATURES } from "@/lib/features";
 
 export type { OnboardingStep };
-// La estructura de steps (orden, índice, tipo) se movió a @ynara/core (ADR-012)
+// La estructura de steps (orden, tipo) se movió a @ynara/core (ADR-012)
 // para compartirla con mobile. Se re-exporta acá para no tocar los call-sites
 // que importan desde "../constants". El copy de cada step es web-specific y
 // se queda en este archivo.
-export { ONBOARDING_STEPS, STEP_INDEX };
+export { ONBOARDING_STEPS };
 
 /**
- * El paso «Traé tu calendario» (ADR-041 D8) es solo de la web y condicional: no está en
+ * Los pasos que pide la bienvenida en la web, en orden. Con el diseño nuevo, solo lo que
+ * hace falta para empezar: cuenta, nombre y para qué la querés. Lo demás espera adentro:
+ * el día y «sobre vos» en `/tu/contame`, cómo se lee y el calendario en Vos.
+ */
+export const WEB_STEPS: readonly OnboardingStep[] = FEATURES.newDesign
+  ? ["auth", "nombre", "modos"]
+  : ONBOARDING_STEPS;
+
+/**
+ * El paso que corresponde a uno guardado en el borrador o pedido por la URL. Los que ya no
+ * se piden venían todos después del nombre: siguen en `modos`.
+ */
+export function webStep(step: OnboardingStep): OnboardingStep {
+  return WEB_STEPS.includes(step) ? step : "modos";
+}
+
+/**
+ * El paso «Traé tu calendario» (ADR-041 D8) es solo de la web, del diseño de siempre, y condicional: no está en
  * `ONBOARDING_STEPS` de core (mobile recorre esa lista) ni en el store del draft. Va entre
  * `auth` y `nombre`, y solo se ofrece con `NEXT_PUBLIC_GOOGLE_CLIENT_ID` y si el backend dice
  * que Google Calendar está disponible.
@@ -110,6 +132,26 @@ export const MOOD_OPTIONS: readonly MoodOption[] = [
   { value: "confuso", label: "Confuso, no sé por dónde arrancar" },
   { value: "creativo", label: "Creativo, con ideas" },
   { value: "cansado", label: "Cansado" },
+] as const;
+
+export const DEDICATION_OPTIONS: readonly { value: Dedication; label: string }[] = [
+  { value: "estudio", label: "Estudio" },
+  { value: "trabajo", label: "Trabajo" },
+  { value: "ambos", label: "Ambos" },
+  { value: "otro", label: "Otro" },
+];
+
+/** El primer logro: algo anotado antes de entrar. */
+export const FIRST_THING_COPY = {
+  title: "¿Qué no te podés olvidar esta semana?",
+  subtitle: "Escribilo como te sale y lo dejo anotado en Hoy.",
+} as const;
+
+/** Lo que se tocó de ejemplo queda escrito en el campo, para cambiarlo. */
+export const FIRST_THING_EXAMPLES = [
+  "Pagar la luz el viernes",
+  "Turno con el dentista el jueves a las 16",
+  "Mandar un mail pendiente",
 ] as const;
 
 /** Modo pre-marcado por default en Step 4 (modos) — fuente única en core. */

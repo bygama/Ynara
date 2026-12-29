@@ -30,8 +30,8 @@ import {
 import { type SubmitHandler, useForm } from "react-hook-form";
 import type { z } from "zod";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
+import { PASSWORD_REQUIREMENTS } from "@/components/kit/PasswordField";
 import { Button } from "@/components/ui/Button";
-import { TextField } from "@/components/ui/TextField";
 import { rememberGoogleLoginHint } from "@/features/integrations/useGoogleCalendarConnect";
 // Importar desde `@/lib/api` corre el side-effect que configura el cliente HTTP
 // de core (base URL + token provider) antes de la primera llamada signUp/logIn.
@@ -40,6 +40,7 @@ import { env } from "@/lib/env";
 import { FEATURES } from "@/lib/features";
 import { hasKnownAccount, markKnownAccount } from "@/lib/knownAccount";
 import { qk } from "@/lib/queryKeys";
+import { StepField } from "../components/StepField";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
 import { AUTH_PRIVACY_COPY, AUTH_STEP_COPY } from "../constants";
@@ -332,7 +333,7 @@ function SignupForm({
         noValidate
         className="flex flex-col gap-5"
       >
-        <TextField
+        <StepField
           label="Email"
           type="email"
           autoComplete="email"
@@ -341,16 +342,17 @@ function SignupForm({
           error={form.formState.errors.email?.message}
           {...form.register("email")}
         />
-        <TextField
+        <StepField
           label="Contraseña"
           type="password"
           autoComplete="new-password"
           placeholder="Mínimo 10, con letras y números"
+          requirements={PASSWORD_REQUIREMENTS}
           error={form.formState.errors.password?.message}
           // Con el aviso de «no coinciden» a la vista, corregir esta también revisa la repetida.
           {...form.register("password", { deps: ["passwordConfirm"] })}
         />
-        <TextField
+        <StepField
           label="Repetir contraseña"
           type="password"
           autoComplete="new-password"
@@ -359,7 +361,7 @@ function SignupForm({
           {...form.register("passwordConfirm")}
         />
         {showInvite ? (
-          <TextField
+          <StepField
             label="Código de invitación"
             autoComplete="off"
             autoCapitalize="characters"
@@ -499,7 +501,7 @@ function LoginForm({
         noValidate
         className="flex flex-col gap-5"
       >
-        <TextField
+        <StepField
           label="Email"
           type="email"
           autoComplete="email"
@@ -508,7 +510,7 @@ function LoginForm({
           error={form.formState.errors.email?.message}
           {...form.register("email")}
         />
-        <TextField
+        <StepField
           label="Contraseña"
           type="password"
           autoComplete="current-password"
@@ -768,7 +770,7 @@ function bindServerError(error: unknown, setError: SetErrorFn): void {
     return;
   }
   setError("password", {
-    message: detail ?? "No pudimos validar tus datos. Reintentá.",
+    message: detail ?? "No pude validar tus datos. Probá de nuevo.",
   });
 }
 
