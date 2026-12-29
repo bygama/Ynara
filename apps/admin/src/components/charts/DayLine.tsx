@@ -65,6 +65,11 @@ export function DayLine({ points, label, format = fmtInt }: Props) {
   const x = (i: number) => SIDE + i * step;
   const y = (value: number) => BASE - 8 - (max === 0 ? 0 : (value / max) * (BASE - 8 - TOP));
 
+  // Con muchos días, el valor va arriba de lo más alto que tiene cerca, o la línea lo cruza.
+  const reach = dense ? Math.ceil((longest * CHAR_WIDTH) / step) : 0;
+  const labelY = (i: number) =>
+    Math.min(...points.slice(Math.max(0, i - reach), i + reach + 1).map((p) => y(p.value))) - 14;
+
   const total = points.reduce((sum, p) => sum + p.value, 0);
   const summary = many
     ? `${label}: ${format(total)} en ${points.length} días. El día con más, el ${shortDay(points[peak]?.date ?? "")}, con ${format(max)}. Hoy, ${format(points[last]?.value ?? 0)}.`
@@ -136,7 +141,7 @@ export function DayLine({ points, label, format = fmtInt }: Props) {
                 {shown ? (
                   <text
                     x={x(i)}
-                    y={y(p.value) - 14}
+                    y={labelY(i)}
                     textAnchor={dense && i === last ? "end" : dense && i < 2 ? "start" : "middle"}
                     fill="var(--color-ink)"
                   >
