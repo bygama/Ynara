@@ -47,7 +47,7 @@ type Props = {
 };
 
 /** Hasta dónde una hoja sube desde abajo (y se arrastra): DESIGN.md, hojas en angosto. */
-const NARROW = "(max-width: 40rem)";
+export const NARROW = "(max-width: 40rem)";
 
 /** Elementos desde donde no se arrastra (se usan para otra cosa). */
 const NO_DRAG = "button, a, input, select, textarea, [contenteditable]";
@@ -88,6 +88,8 @@ export function DragSheet({
     const target = event.target as HTMLElement;
     if (drag.current || event.button !== 0 || !window.matchMedia?.(NARROW).matches) return;
     if (!target.closest(".y-sheet-grip, .y-sheet-head") || target.closest(NO_DRAG)) return;
+    // Una hoja abierta desde adentro de esta (un menú en el celular) se arrastra sola.
+    if (target.closest("dialog") !== dialogRef.current) return;
     const panel = event.currentTarget;
     drag.current = {
       id: event.pointerId,
@@ -151,6 +153,8 @@ export function DragSheet({
         if (event.target === event.currentTarget) onClose();
       }}
       onCancel={(event) => {
+        // En React sube desde un diálogo abierto adentro de esta: el Escape es de aquel.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}
