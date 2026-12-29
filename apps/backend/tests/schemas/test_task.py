@@ -24,7 +24,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.enums import Mode, TaskPriority, TaskStatus
-from app.schemas.task import TaskCreate, TaskOut, TaskPatch
+from app.schemas.task import TaskCreate, TaskOut, TaskPatch, TaskReorder
 from app.schemas.task_api import TasksResponse
 
 
@@ -63,6 +63,7 @@ class TestTaskOut:
             "duration_min",
             "mode",
             "priority",
+            "completed_at",
         }
         assert "user_id" not in data
         assert "created_at" not in data
@@ -321,3 +322,24 @@ class TestTasksResponse:
     def test_extra_field_rejected(self) -> None:
         with pytest.raises(ValidationError):
             TasksResponse.model_validate({"items": [], "total": 0, "page": 1})
+
+
+# ---------- TaskReorder ----------
+
+
+class TestTaskReorder:
+    def test_keeps_the_order(self) -> None:
+        ids = [uuid4(), uuid4()]
+        assert TaskReorder.model_validate({"ids": [str(i) for i in ids]}).ids == ids
+
+    def test_rejects_empty_repeated_too_many_and_other_fields(self) -> None:
+        one = str(uuid4())
+        for body in (
+            {"ids": []},
+            {"ids": [one, one.upper()]},
+            {"ids": [str(uuid4()) for _ in range(201)]},
+            {"ids": ["1"]},
+            {"ids": [one], "user_id": one},
+        ):
+            with pytest.raises(ValidationError):
+                TaskReorder.model_validate(body)

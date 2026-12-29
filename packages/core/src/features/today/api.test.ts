@@ -8,7 +8,7 @@ vi.mock("../../api", async () => {
   return { ...actual, api: { post, patch } };
 });
 
-const { createTask, patchTask } = await import("./api");
+const { createTask, patchTask, reorderTasks, withOrder } = await import("./api");
 
 const ID = "00000000-0000-4000-8000-0000000000a1";
 const TASK = {
@@ -53,6 +53,44 @@ describe("createTask", () => {
   it("rechaza una respuesta que no es un Task", async () => {
     post.mockResolvedValue({ created: true });
     await expect(createTask({ title: "Algo" })).rejects.toThrow();
+  });
+});
+
+describe("reorderTasks", () => {
+  const OTHER = "00000000-0000-4000-8000-0000000000a2";
+
+  it("POST /v1/tasks/reorder con los ids en orden", async () => {
+    post.mockResolvedValue("");
+    await reorderTasks([OTHER, ID]);
+    expect(post).toHaveBeenCalledWith("/v1/tasks/reorder", { ids: [OTHER, ID] });
+  });
+
+  it("no sale vacío ni con repetidos", async () => {
+    await expect(reorderTasks([])).rejects.toThrow();
+    await expect(reorderTasks([ID, ID])).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("withOrder", () => {
+  const tasks = ["a", "b", "c", "d"].map((id) => ({ ...TASK, id })) as Parameters<
+    typeof withOrder
+  >[0];
+  const order = (ids: string[]) =>
+    withOrder(tasks, ids)
+      .map((t) => t.id)
+      .join("");
+
+  it("la lista entera queda en el orden pedido", () => {
+    expect(order(["d", "a", "c", "b"])).toBe("dacb");
+  });
+
+  it("una parte se reparte sus lugares y el resto no se mueve", () => {
+    expect(order(["d", "b"])).toBe("adcb");
+  });
+
+  it("un id que ya no está no pierde ni repite ninguna", () => {
+    expect([...order(["z", "c", "a"])].sort().join("")).toBe("abcd");
   });
 });
 

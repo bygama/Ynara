@@ -2,7 +2,7 @@
 
 Completa las dos superficies que la web consumía contra mocks (las prioridades
 ``/v1/tasks`` ya eran reales). No hay tabla ni persistencia: se DERIVAN de las tareas
-reales del usuario (``app/services/today.py``); ``suggestions`` además rellena el
+y los eventos reales del usuario (``app/services/today.py``); ``suggestions`` además rellena el
 cold-start con prefs + memoria sembrada (G5). La generación por LLM real es la próxima
 fase (roadmap F, ver ``shared-schemas/today.ts``).
 
@@ -75,7 +75,7 @@ async def get_recap(
 ) -> RecapOut:
     """Recap del día (borrador derivado de las tareas reales del usuario).
 
-    - AISLAMIENTO: ``build_recap`` deriva del ``TaskStore`` ligado al ``user_id``.
+    - AISLAMIENTO: ``build_recap`` lee de stores ligados al ``user_id``.
     - Rate-limit: mismo bucket del dashboard Hoy, ANTES de tocar la DB. fail-open.
     - ``pending=False`` cuando no hay nada que recapitular (la web oculta el CTA).
 
