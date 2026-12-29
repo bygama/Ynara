@@ -1,9 +1,32 @@
 "use client";
 
-import { type PointerEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import { cn } from "@/lib/cn";
 import { KitIcon } from "./KitIcon";
 import { useAnimatedDialog } from "./useAnimatedDialog";
+
+/**
+ * La portada de una hoja (DESIGN.md v6 §7.7.3): la cabecera como superficie de marca (un
+ * evento, en el tinte de su modo) o sobre Noche profunda (un recuerdo).
+ */
+export type SheetCover = {
+  surface: "marca" | "noche";
+  /** El tinte de la superficie (uno de los `--tint-*`). Sin él, el del modo activo. */
+  tint?: string;
+  /** El renglón de arriba, al lado de «Cerrar». */
+  top?: ReactNode;
+  /** Va entre el renglón de arriba y el título (un dibujo). */
+  art?: ReactNode;
+  /** Lo que se lee en grande en lugar del título, que queda para el lector de pantalla. */
+  headline?: ReactNode;
+};
 
 type Props = {
   open: boolean;
@@ -15,6 +38,8 @@ type Props = {
    * llevar una marca junto al texto (el diamante de un recuerdo).
    */
   eyebrow?: ReactNode;
+  /** Con portada, la cabecera es una superficie de color. Sin ella, la de siempre. */
+  cover?: SheetCover;
   children: ReactNode;
   /** Acciones al pie (botones). */
   footer?: ReactNode;
@@ -37,7 +62,16 @@ const NO_DRAG = "button, a, input, select, textarea, [contenteditable]";
  * Los avisos (`useToast`) que se disparan con la hoja abierta aparecen adentro
  * de ella (la capa superior), no detrás.
  */
-export function DragSheet({ open, onClose, title, eyebrow, children, footer, className }: Props) {
+export function DragSheet({
+  open,
+  onClose,
+  title,
+  eyebrow,
+  cover,
+  children,
+  footer,
+  className,
+}: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -99,6 +133,12 @@ export function DragSheet({ open, onClose, title, eyebrow, children, footer, cla
     dialogRef.current?.style.removeProperty("--drag");
   };
 
+  const closeButton = (
+    <button type="button" className="y-icon-btn" aria-label="Cerrar" onClick={onClose}>
+      <KitIcon name="cerrar" />
+    </button>
+  );
+
   return (
     // Escape cierra por `onCancel` y el botón «Cerrar» es la vía de teclado; el
     // clic en el fondo es un atajo de puntero, no la única salida.
@@ -126,17 +166,38 @@ export function DragSheet({ open, onClose, title, eyebrow, children, footer, cla
           onPointerCancel={onPointerEnd}
         >
           <i className="y-sheet-grip" aria-hidden />
-          <div className="y-sheet-head">
-            <div>
-              <h2 id={titleId} className="y-subtitle">
-                {title}
-              </h2>
-              {eyebrow ? <p className="y-note">{eyebrow}</p> : null}
+          {cover ? (
+            <div
+              className={cn(
+                "y-sheet-head y-sheet-cover",
+                cover.surface === "marca" ? "y-brand-surface" : "y-surface-noche",
+              )}
+              style={cover.tint ? ({ "--tint": cover.tint } as CSSProperties) : undefined}
+            >
+              <div className="y-sheet-cover-top">
+                <div className="y-small">{cover.top}</div>
+                {closeButton}
+              </div>
+              {cover.art}
+              <div className="y-sheet-cover-main">
+                <h2 id={titleId} className={cover.headline ? "sr-only" : "y-subtitle"}>
+                  {title}
+                </h2>
+                {cover.headline ? <p className="y-subtitle">{cover.headline}</p> : null}
+                {eyebrow ? <p className="y-note">{eyebrow}</p> : null}
+              </div>
             </div>
-            <button type="button" className="y-icon-btn" aria-label="Cerrar" onClick={onClose}>
-              <KitIcon name="cerrar" />
-            </button>
-          </div>
+          ) : (
+            <div className="y-sheet-head">
+              <div>
+                <h2 id={titleId} className="y-subtitle">
+                  {title}
+                </h2>
+                {eyebrow ? <p className="y-note">{eyebrow}</p> : null}
+              </div>
+              {closeButton}
+            </div>
+          )}
           <div className="y-sheet-body">{children}</div>
           {footer ? <div className="y-sheet-foot">{footer}</div> : null}
         </div>

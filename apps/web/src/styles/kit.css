@@ -1532,6 +1532,9 @@
     margin: 0 0 0 auto;
     width: min(440px, 100%);
     height: 100dvh;
+    /* Scrollea el cuerpo, nunca el diálogo: al entrar, el foco cae en un botón que todavía
+       está afuera y el navegador correría la hoja para mostrarlo. */
+    overflow: clip;
   }
   .y-sheet::backdrop {
     opacity: calc(1 - var(--drag, 0) * 0.9);
@@ -1545,6 +1548,11 @@
     box-shadow: var(--elev-3);
     animation: y-sheet-in-x var(--d-smooth) var(--spring-smooth) both;
     transition: translate var(--d-smooth) var(--spring-smooth);
+  }
+  /* Con letra muy grande en una ventana baja, la portada se achica y scrollea: el cuerpo y
+     los botones quedan siempre a la vista. */
+  .y-sheet-in:has(> .y-sheet-cover) {
+    grid-template-rows: minmax(0, auto) minmax(96px, 1fr) auto;
   }
   .y-sheet-in.is-dragging {
     transition: none;
@@ -1573,6 +1581,41 @@
     align-items: center;
     min-height: 40px;
   }
+  /* Con portada (`cover`): la cabecera es una superficie de color, con aire alrededor. */
+  .y-sheet-cover {
+    display: grid;
+    min-height: 0;
+    overflow-y: auto;
+    justify-content: stretch;
+    gap: var(--s3);
+    margin: 8px 8px 0;
+    padding: 12px 12px 20px 20px;
+    border-radius: var(--r-brand);
+  }
+  .y-sheet-cover > .y-sheet-cover-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+  }
+  .y-sheet-cover-top > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .y-sheet-cover-main {
+    padding-right: 8px;
+  }
+  .y-sheet-cover .y-subtitle {
+    min-height: 0;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .y-sheet-cover p.y-subtitle {
+    display: block;
+  }
+  .y-sheet-cover .y-icon-btn {
+    color: inherit;
+  }
   .y-sheet-body {
     padding: var(--s3) var(--s4);
     overflow-y: auto;
@@ -1583,6 +1626,7 @@
   }
   .y-sheet-foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--s2);
     padding: var(--s3) var(--s4) var(--s4);
@@ -1614,6 +1658,15 @@
       margin-left: -18px;
       border-radius: 3px;
       background: var(--ink-faint);
+    }
+    /* Sobre la portada, el asa va arriba de la superficie y en claro. */
+    .y-sheet-in:has(> .y-sheet-cover) > .y-sheet-grip {
+      z-index: 2;
+      top: 14px;
+      background: rgb(255 255 255 / 0.5);
+    }
+    .y-sheet-cover {
+      padding-top: 20px;
     }
     .y-sheet-head {
       touch-action: none;
