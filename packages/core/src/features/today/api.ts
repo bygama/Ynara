@@ -9,6 +9,7 @@ import {
   type Task,
   type TaskCreate,
   TaskCreateSchema,
+  TaskReorderSchema,
   TaskSchema,
   type TaskStatus,
   type TasksResponse,
@@ -23,7 +24,7 @@ import { qk } from "../../query-keys";
  * Hooks de data de "Hoy", compartidos web + mobile (ADR-012). Validación Zod
  * en cliente: un contrato roto se ve en dev.
  *
- * `/v1/tasks` (listar, togglear y borrar), `/v1/suggestions` y `/v1/recap` ya
+ * `/v1/tasks` (listar, togglear, reordenar y borrar), `/v1/suggestions` y `/v1/recap` ya
  * existen en el backend.
  * `suggestions`/`recap` son la v1 DERIVADA de las tareas del usuario (sin LLM
  * todavía; la generación con voz propia por LLM es roadmap F). `notImplementedOr`
@@ -112,6 +113,8 @@ export function useToggleTask() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
+      // «Cómo te fue hoy» cuenta lo que se completó hoy.
+      queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
   });
 }
@@ -226,6 +229,47 @@ export function usePatchTask() {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
+    },
+  });
+}
+
+/** Guarda el orden a mano de los pendientes (`POST /v1/tasks/reorder`, 204). */
+export async function reorderTasks(ids: string[]): Promise<void> {
+  await api.post<void>("/v1/tasks/reorder", TaskReorderSchema.parse({ ids }));
+}
+
+/**
+ * `tasks` con las de `ids` en ese orden, en los lugares que ya ocupaban. Es la misma regla
+ * que el backend (`TaskStore.reorder`), para que lo optimista coincida con lo guardado.
+ */
+export function withOrder(tasks: readonly Task[], ids: readonly string[]): Task[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const wanted = ids.flatMap((id) => byId.get(id) ?? []);
+  const moved = new Set(ids);
+  let next = 0;
+  return tasks.map((t) => (moved.has(t.id) ? (wanted[next++] ?? t) : t));
+}
+
+/**
+ * Reordenar los pendientes a mano. Recibe los ids en el orden nuevo (alcanza con los que
+ * están a la vista). Optimista: la lista cambia al instante y vuelve si el request falla.
+ */
+export function useReorderTasks() {
+  const queryClient = useQueryClient();
+  const key = qk.today.tasks();
+  return useMutation({
+    mutationFn: reorderTasks,
+    onMutate: async (ids: string[]) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<Task[]>(key);
+      queryClient.setQueryData<Task[]>(key, (curr) => (curr ? withOrder(curr, ids) : curr));
+      return { previous };
+    },
+    onError: (_err, _ids, context) => {
+      if (context?.previous) queryClient.setQueryData(key, context.previous);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: key });
     },
   });
 }

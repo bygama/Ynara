@@ -73,10 +73,12 @@ async def test_recordatorios_desempatan_por_id() -> None:
 
 @pytest.mark.asyncio
 async def test_tareas_desempatan_por_id() -> None:
-    """Todas las tareas sin horario empatan: el ``id`` cierra el orden."""
+    """Primero el orden a mano. Las que no tienen horario empatan: el ``id`` cierra el orden."""
     session = _fake_session()
     await TaskStore(session, uuid.uuid4()).list_tasks(limit=2, offset=2)
-    assert _order_by(session).endswith("tasks.scheduled_at ASC NULLS LAST, tasks.id ASC")
+    assert _order_by(session).endswith(
+        "tasks.position ASC NULLS LAST, tasks.scheduled_at ASC NULLS LAST, tasks.id ASC"
+    )
 
 
 @pytest.mark.asyncio

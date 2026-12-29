@@ -10,8 +10,8 @@ import { ModeSchema } from "./modes";
  *  - `/v1/tasks` → **operativo** (backend real, Tanda 1).
  *  - `/v1/suggestions` → **operativo** (v1 DERIVADA de las tareas del usuario, sin
  *    LLM; la generación con voz propia por LLM es roadmap F).
- *  - `/v1/recap` → **operativo** (v1 DERIVADA de las tareas del usuario, sin LLM; voz
- *    propia por LLM roadmap F).
+ *  - `/v1/recap` → **operativo** (v1 DERIVADA de lo que se completó hoy y los eventos de
+ *    hoy, sin LLM; voz propia por LLM roadmap F).
  *
  * Snake_case y `datetime({ offset: true })` para espejar la convención Pydantic
  * del resto del backend (FastAPI), de modo que al cablear el endpoint real el
@@ -51,6 +51,8 @@ export const TaskSchema = z.object({
   mode: ModeSchema.nullable().optional(),
   /** `alta` = «lo importante» del día; ausente = `normal`. */
   priority: TaskPrioritySchema.optional(),
+  /** Cuándo se completó. `null` (o ausente) si está pendiente o si no se sabe (una vieja). */
+  completed_at: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 
@@ -124,6 +126,19 @@ export const TaskUpdateSchema = z
     message: "El cambio no trae ningún campo",
   });
 export type TaskUpdate = z.infer<typeof TaskUpdateSchema>;
+
+/**
+ * Body de `POST /v1/tasks/reorder` (el orden a mano de los pendientes; responde 204). Mirror
+ * de `TaskReorder`: ids propios, sin repetir y hasta 200. Puede ser una parte de la lista: se
+ * reparten los lugares que ya ocupaban y el resto no se mueve.
+ */
+export const TaskReorderSchema = z
+  .object({ ids: z.array(z.string().uuid()).min(1).max(200) })
+  .strict()
+  .refine(({ ids }) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, {
+    message: "No puede haber tareas repetidas",
+  });
+export type TaskReorder = z.infer<typeof TaskReorderSchema>;
 
 // ---------- Sugerencias (`GET /v1/suggestions`) ----------
 

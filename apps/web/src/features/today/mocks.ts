@@ -1,3 +1,4 @@
+import { withOrder } from "@ynara/core/features/today";
 import {
   type ApiErrorBody,
   type Recap,
@@ -8,6 +9,7 @@ import {
   type SuggestionsResponse,
   type Task,
   TaskCreateSchema,
+  TaskReorderSchema,
   type TasksResponse,
   TaskUpdateSchema,
 } from "@ynara/shared-schemas";
@@ -58,6 +60,7 @@ export function buildTasks(now: Date): Task[] {
       status: "done",
       scheduled_at: atToday(now, 9, 15),
       duration_min: null,
+      completed_at: atToday(now, 9, 40),
     },
     {
       id: TASK_IDS.llamada,
@@ -131,18 +134,19 @@ function getSuggestions(): Suggestion[] {
 /**
  * Recap del día (wireframe 15). `pending: true` = el día no se cerró todavía
  * (por eso aparece el CTA en Hoy), pero Ynara ya tiene un borrador: el
- * `headline` y los `highlights` de lo que pasó. Cerrarlo de verdad (y
+ * `headline` y los `highlights` de hoy, con las frases del backend (`build_recap`). Cerrarlo de verdad (y
  * regenerarlo con el LLM) es la Fase H2 / backend.
  */
 function buildRecap(now: Date): Recap {
   return {
     pending: true,
     date: now.toISOString(),
-    headline: "Un día de foco, con un pendiente que quedó para mañana.",
+    headline: "Buen avance, con algo que queda para después.",
     highlights: [
-      "Cerraste el mail de Takeshi temprano",
-      "90 min de foco sin cortes en la propuesta Õmi",
-      "Quedó pendiente revisar los briefs de la semana",
+      "Cerraste: Responder mail de Takeshi",
+      "Tuviste: Clase de Sistemas",
+      "Más tarde: Gimnasio, 21:00",
+      "Te quedan 2 prioridades por hacer",
     ],
   };
 }
@@ -233,6 +237,18 @@ export const todayHandlers = [
     return HttpResponse.json(body);
   }),
 
+  // POST /v1/tasks/reorder — el orden a mano. Una que no está es un 404 y no cambia nada.
+  http.post(apiUrl("/v1/tasks/reorder"), async ({ request }) => {
+    const parsed = TaskReorderSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return validation(parsed.error.issues);
+    const tasks = getStore();
+    if (!parsed.data.ids.every((id) => tasks.some((t) => t.id === id))) {
+      return errorResponse({ error: "not_found", detail: "tarea inexistente" }, 404);
+    }
+    store = withOrder(tasks, parsed.data.ids);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   // PATCH /v1/tasks/:id — cambio parcial (el toggle de estado es el caso `{ status }`).
   // Solo se aplica lo que viene; `null` limpia `scheduled_at` y `mode`.
   http.patch(apiUrl("/v1/tasks/:id"), async ({ params, request }) => {
@@ -242,6 +258,12 @@ export const todayHandlers = [
     const task = getStore().find((t) => t.id === params.id);
     if (!task) {
       return errorResponse({ error: "not_found", detail: "tarea inexistente" }, 404);
+    }
+    // Como el backend: se fecha al completarla, se limpia al destildarla y repetir `done` no
+    // mueve la fecha.
+    if (parsed.data.status === "pending") task.completed_at = null;
+    else if (parsed.data.status === "done" && task.status !== "done") {
+      task.completed_at = new Date().toISOString();
     }
     for (const [key, value] of Object.entries(parsed.data)) {
       if (value !== undefined) Object.assign(task, { [key]: value });

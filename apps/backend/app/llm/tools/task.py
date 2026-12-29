@@ -63,6 +63,11 @@ _NAMESPACE = "task"
 _DETAIL = "task backend pendiente"
 
 
+def _for_model(task: dict[str, object]) -> dict[str, object]:
+    """La tarea como la ve el modelo: cuándo se completó es de la pantalla, no del chat."""
+    return {key: value for key, value in task.items() if key != "completed_at"}
+
+
 class _CreateTaskArgs(BaseModel):
     """Argumentos de ``task.create_task`` (Pydantic v2 strict).
 
@@ -245,7 +250,7 @@ class AgentCreateTaskTool:
             scheduled_at=validated.scheduled_at,
             duration_min=validated.duration_min,
         )
-        return await self._store.create_task(payload)
+        return _for_model(await self._store.create_task(payload))
 
 
 class AgentListTasksTool:
@@ -276,7 +281,7 @@ class AgentListTasksTool:
         # Cap acotado (``AGENT_LIST_RESULT_LIMIT``): el resultado se inyecta en el context
         # del LLM, así que no se vuelcan miles de tareas en un solo turno.
         tasks = await self._store.list_tasks(limit=AGENT_LIST_RESULT_LIMIT)
-        return {"tasks": tasks}
+        return {"tasks": [_for_model(task) for task in tasks]}
 
 
 class _AgentCompleteTaskArgs(BaseModel):
@@ -330,7 +335,7 @@ class AgentCompleteTaskTool:
         if current is None or updated is None:
             # Ajena o inexistente: el mismo error, sin oráculo de existencia ajena.
             return tool_error("not_found", "tarea no encontrada")
-        return {**updated, "changed": current["status"] != updated["status"]}
+        return {**_for_model(updated), "changed": current["status"] != updated["status"]}
 
 
 class _AgentDeleteTaskArgs(BaseModel):
@@ -376,10 +381,10 @@ class AgentDeleteTaskTool:
         if current is None:
             return tool_error("not_found", "tarea no encontrada")
         if not validated.confirmed:
-            return confirmation_required(self.name, current)
+            return confirmation_required(self.name, _for_model(current))
         if not await self._store.delete_task(validated.task_id):
             return tool_error("not_found", "tarea no encontrada")
-        return {"deleted": current}
+        return {"deleted": _for_model(current)}
 
 
 def task_registry(store: TaskStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:

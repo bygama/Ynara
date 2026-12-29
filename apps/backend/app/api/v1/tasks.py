@@ -8,24 +8,25 @@ caminos: el **agente** desde la conversación (``task.create_task``, ver
 ``app/llm/tools/task.py``; idempotente ante reintentos) y la persona a mano desde Hoy
 («Sumar un pendiente», ``POST /v1/tasks``; inserta siempre, como ``POST /v1/reminders``).
 
-Las 4 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
+Las 5 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del JWT
 (``CurrentUser``) y todo query filtra por él. ``POST``, ``PATCH`` y ``DELETE`` commitean.
 
 Decisiones de diseño (mismas que ``events.py`` / ``sessions.py``, NO re-litigar):
 
 (1) Aislamiento sin oráculo. Una tarea inexistente y una tarea de otro usuario dan
-    el MISMO 404 (mismo status + mismo ``detail``) en ``PATCH`` y ``DELETE``; nunca se
+    el MISMO 404 (mismo status + mismo ``detail``) al editar, borrar o reordenar; nunca se
     revela la existencia de una tarea ajena. El ``GET /tasks`` lista SOLO las del user
     (``WHERE user_id == current``) y su ``total`` es el conteo del user.
 
-(2) Orden sensato: pending primero (lo que falta hacer), luego por ``scheduled_at``
-    ASC (la próxima primero; las sin horario al final). Lo resuelve el store.
+(2) Orden sensato: pending primero (lo que falta hacer), luego el que la persona les dio a
+    mano (``POST /tasks/reorder``) y después por ``scheduled_at`` ASC (la próxima primero;
+    las sin horario al final). Lo resuelve el store.
 
 (3) ``status`` arranca ``pending`` en el alta (no se acepta del body). El ``PATCH`` es
     parcial (``status``, ``title``, ``scheduled_at``, ``mode``, ``priority``); con
     ``{"status": ...}`` solo sigue siendo el toggle del check (el front manda el opuesto).
 
-(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 4 rutas comparten
+(4) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 5 rutas comparten
     UN bucket por ``user_id`` (mismo patrón que ``/v1/events``): el guard 429 corre
     ANTES de cualquier query, así un usuario throttleado no consume conexiones del
     pool. fail-OPEN si Redis cae (``incr_with_ttl`` => 0 => permite). 429 con
@@ -52,7 +53,7 @@ from app.core.config import get_settings
 from app.core.deps import CurrentUser, DbSession, TokenStoreDep
 from app.core.ratelimit import check_tasks_rate_limit
 from app.models.task import Task
-from app.schemas.task import TaskCreate, TaskOut, TaskPatch
+from app.schemas.task import TaskCreate, TaskOut, TaskPatch, TaskReorder
 from app.schemas.task_api import TasksResponse
 from app.services.tasks import TaskStore
 
@@ -66,7 +67,7 @@ router = APIRouter()
 _LIMIT_DEFAULT = 100
 _LIMIT_MAX = 200
 
-# Detail ÚNICO del 404 del ``PATCH`` y el ``DELETE``: ajena e inexistente comparten este
+# Detail ÚNICO del 404 de una tarea por id: ajena e inexistente comparten este
 # mensaje (sin oráculo de existencia ajena).
 _NOT_FOUND_DETAIL = "tarea no encontrada"
 
@@ -79,18 +80,18 @@ async def list_tasks(
     limit: Annotated[int, Query(ge=1, le=_LIMIT_MAX)] = _LIMIT_DEFAULT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> TasksResponse:
-    """Lista las tareas del usuario, pending primero y luego por ``scheduled_at`` ASC.
+    """Lista las tareas del usuario: pending primero, el orden a mano y ``scheduled_at`` ASC.
 
     - AISLAMIENTO: ``WHERE user_id == current`` en el SELECT (vía ``TaskStore``) y en
       el COUNT; solo las tareas del user, y ``total`` es el conteo COMPLETO del user
       (no el largo de la página) para que el cliente pueda paginar.
-    - Orden (decisión #2): pending arriba, luego por horario ASC (lo resuelve el store).
+    - Orden (decisión #2): pending arriba, el orden a mano y luego el horario (en el store).
     - Paginación (API-002): ``limit`` ∈ ``[1, 200]`` (default 100), ``offset`` ≥ 0;
       acota la query del camino caliente del dashboard (antes traía TODAS las filas
       sin tope). FastAPI devuelve 422 fuera de rango. El front no manda estos params
       y recibe el default (backward-compatible: el shape ``items``/``total`` no cambia).
     - Solo lectura: un SELECT (vía store) + un COUNT, sin mutar nada.
-    - Rate-limit (decisión #4): bucket por ``user_id`` compartido con las 4 rutas,
+    - Rate-limit (decisión #4): bucket por ``user_id`` compartido con las 5 rutas,
       ANTES de tocar la DB. fail-open si Redis cae. 429 + ``Retry-After`` al cruzar.
 
     Returns:
@@ -146,6 +147,33 @@ async def create_task(
     await session.commit()
 
     return TaskOut.model_validate(created, strict=False)
+
+
+@router.post("/tasks/reorder", status_code=204)
+async def reorder_tasks(
+    payload: TaskReorder,
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+) -> None:
+    """Guarda el orden a mano de los pendientes (204, sin body).
+
+    - ``ids`` son pendientes del usuario, en el orden que tienen que quedar. Puede ser una
+      parte de la lista: se reparten los lugares que ya ocupaban y el resto no se mueve.
+    - Si una sola tarea no existe O es de otro usuario -> el MISMO 404 (decisión #1) y no
+      cambia nada. Una ya hecha se ignora.
+    - Rate-limit (decisión #4): ANTES de tocar la DB. fail-open si Redis cae.
+    """
+    if not await check_tasks_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(get_settings().tasks_window_seconds)
+
+    if not await TaskStore(session, user_id).reorder(payload.ids):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_NOT_FOUND_DETAIL,
+        )
+
+    await session.commit()
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskOut, status_code=200)

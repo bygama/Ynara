@@ -65,7 +65,9 @@ class TaskOut(YnaraBaseModel):
     viajan: el contrato del front no los declara). ``scheduled_at`` /
     ``duration_min`` son nullable (una prioridad puede no tener horario). ``mode`` y
     ``priority`` tienen default (``None`` / ``normal``) para que un dict anterior a esas
-    columnas siga validando.
+    columnas siga validando. ``completed_at`` es cuándo se completó (``None`` si está
+    pendiente, o si se hizo antes de que se guardara). El orden a mano no viaja como campo:
+    es el orden de la lista.
     """
 
     id: UUID
@@ -75,6 +77,7 @@ class TaskOut(YnaraBaseModel):
     duration_min: _DurationMin | None
     mode: Mode | None = None
     priority: TaskPriority = TaskPriority.NORMAL
+    completed_at: datetime | None = None
 
 
 class TaskCreate(YnaraBaseModel):
@@ -134,4 +137,26 @@ class TaskPatch(YnaraBaseModel):
                 raise PydanticCustomError(
                     "task_patch_null", "status, title y priority no aceptan null."
                 )
+        return self
+
+
+# Las tareas que se pueden mandar juntas: una página entera de ``GET /v1/tasks``.
+_REORDER_MAX = 200
+
+
+class TaskReorder(YnaraBaseModel):
+    """Body de ``POST /v1/tasks/reorder``: los ids en el orden que tienen que quedar.
+
+    Puede ser una parte de la lista (la que está a la vista): se reparten los lugares que ya
+    ocupaban y el resto no se mueve.
+    """
+
+    model_config = _WIRE_REQUEST_CONFIG
+
+    ids: list[UUID] = Field(min_length=1, max_length=_REORDER_MAX)
+
+    @model_validator(mode="after")
+    def _check_unique(self) -> TaskReorder:
+        if len(set(self.ids)) != len(self.ids):
+            raise PydanticCustomError("task_reorder_repeated", "ids no admite repetidos.")
         return self
