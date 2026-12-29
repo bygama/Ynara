@@ -8,6 +8,8 @@ import { useA11yStore } from "@/stores/a11y";
 type Props = {
   /** Se llama una vez transcurrida la animación (o inmediatamente si motion=reduce). */
   onComplete: () => void;
+  /** Lo que se anotó recién, para confirmarlo en vez de la frase de siempre. */
+  noted?: string | null;
 };
 
 const HOLD_MS = 1500;
@@ -22,7 +24,7 @@ const HOLD_MS = 1500;
  * - El parent maneja el unmount via `onComplete` (típicamente navegando
  *   a `/hoy?welcome=true`, la tab Hoy del app shell).
  */
-export function CelebrationOutro({ onComplete }: Props) {
+export function CelebrationOutro({ onComplete, noted }: Props) {
   const motion = useA11yStore((s) => s.motion);
 
   const prefersReducedMotion =
@@ -42,7 +44,9 @@ export function CelebrationOutro({ onComplete }: Props) {
       <div className="y-poster-card y-onb-card y-onb-outro y-rise">
         <YnaraMarkThemed size={72} className={reduceMotion ? undefined : "anim-pulse-soft"} />
         <p className="y-title">Listo, te estoy esperando.</p>
-        <p className="y-muted">Tu perfil queda guardado. Volvé cuando quieras.</p>
+        <p className="y-muted">
+          {noted ? `«${noted}» ya está en Hoy.` : "Tu perfil queda guardado. Volvé cuando quieras."}
+        </p>
       </div>
     );
   }

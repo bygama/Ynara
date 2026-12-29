@@ -7,14 +7,14 @@ import { LivingField } from "@/components/ui/LivingField";
 import { useCelebrationStore } from "@/features/onboarding/celebration";
 import { OnboardingHeader } from "@/features/onboarding/components/OnboardingHeader";
 import { PosterFrame } from "@/features/onboarding/components/PosterFrame";
-import { CALENDAR_PATH, ONBOARDING_STEPS, STEP_INDEX } from "@/features/onboarding/constants";
+import { CALENDAR_PATH, WEB_STEPS, webStep } from "@/features/onboarding/constants";
 import { useCalendarOffered } from "@/features/onboarding/hooks/useCalendarOffered";
 import { useOnboardingStore } from "@/features/onboarding/store";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
-/** Ruta del paso que muestra el outro (`A11yStep`, el último). */
-const OUTRO_PATH = "/onboarding/a11y";
+/** Ruta del último paso: el que guarda y muestra el cierre. */
+const OUTRO_PATH = `/onboarding/${WEB_STEPS.at(-1)}`;
 
 /**
  * Layout del flujo de onboarding.
@@ -106,11 +106,11 @@ function useStepProgress(pathname: string): { index: number; total: number } {
   const current = useOnboardingStore((s) => s.currentStep);
   const celebrating = useCelebrationStore((s) => s.celebrating);
   const { offered } = useCalendarOffered();
-  const total = ONBOARDING_STEPS.length + (offered ? 1 : 0);
+  const total = WEB_STEPS.length + (offered ? 1 : 0);
   // El cierre resetea el draft (vuelve a `auth`) antes del outro: durante la
   // celebración el progreso queda en el último paso.
   if (celebrating) return { index: total - 1, total };
-  const base = STEP_INDEX[current] ?? 0;
+  const base = WEB_STEPS.indexOf(webStep(current));
   if (pathname === CALENDAR_PATH) return { index: 1, total };
   return { index: offered && base >= 1 ? base + 1 : base, total };
 }

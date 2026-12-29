@@ -7,16 +7,9 @@ import { TextField } from "@/components/ui/TextField";
 import { cn } from "@/lib/cn";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
-import { STEP_COPY, stepTitle } from "../constants";
+import { DEDICATION_OPTIONS, STEP_COPY, stepTitle } from "../constants";
 import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { useOnboardingStore } from "../store";
-
-const DEDICATION_OPTIONS: readonly { value: Dedication; label: string }[] = [
-  { value: "estudio", label: "Estudio" },
-  { value: "trabajo", label: "Trabajo" },
-  { value: "ambos", label: "Ambos" },
-  { value: "otro", label: "Otro" },
-];
 
 /**
  * Step "Sobre vos" del onboarding (paso 5): contexto para que Ynara te conozca

@@ -16,9 +16,10 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import type { z } from "zod";
 import { Button } from "@/components/ui/Button";
-import { TextField } from "@/components/ui/TextField";
 // Importar desde `@/lib/api` corre el side-effect que configura el cliente HTTP de core.
 import "@/lib/api";
+import { PASSWORD_REQUIREMENTS } from "@/components/kit/PasswordField";
+import { StepField } from "../components/StepField";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
 import { PasswordForgotRequestSchema, PasswordResetRequestSchema } from "../schemas";
@@ -173,7 +174,7 @@ function ForgotForm({
         noValidate
         className="flex flex-col gap-5"
       >
-        <TextField
+        <StepField
           label="Email"
           type="email"
           autoComplete="username"
@@ -337,7 +338,7 @@ function ResetForm({
           className="sr-only"
           {...form.register("email")}
         />
-        <TextField
+        <StepField
           label="Código"
           autoComplete="one-time-code"
           autoCapitalize="characters"
@@ -351,11 +352,12 @@ function ResetForm({
           error={form.formState.errors.code?.message}
           {...form.register("code")}
         />
-        <TextField
+        <StepField
           label="Contraseña nueva"
           type="password"
           autoComplete="new-password"
           placeholder="Mínimo 10, con letras y números"
+          requirements={PASSWORD_REQUIREMENTS}
           error={form.formState.errors.newPassword?.message}
           {...form.register("newPassword")}
         />

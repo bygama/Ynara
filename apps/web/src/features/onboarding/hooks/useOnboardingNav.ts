@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 import { env } from "@/lib/env";
-import { CALENDAR_PATH, ONBOARDING_STEPS, type OnboardingStep, STEP_INDEX } from "../constants";
+import { FEATURES } from "@/lib/features";
+import { CALENDAR_PATH, type OnboardingStep, WEB_STEPS } from "../constants";
 import { useOnboardingStore } from "../store";
 
 /**
@@ -20,18 +21,18 @@ export function useOnboardingNav(currentFromUrl: OnboardingStep) {
   const storeStep = useOnboardingStore((s) => s.currentStep);
   const setStep = useOnboardingStore((s) => s.setStep);
 
-  const index = STEP_INDEX[currentFromUrl];
+  const index = WEB_STEPS.indexOf(currentFromUrl);
   const isFirst = index === 0;
-  const isLast = index === ONBOARDING_STEPS.length - 1;
+  const isLast = index === WEB_STEPS.length - 1;
 
   const next = useCallback(() => {
     if (isLast) return;
-    const nextSlug = ONBOARDING_STEPS[index + 1];
+    const nextSlug = WEB_STEPS[index + 1];
     if (!nextSlug) return;
     setStep(nextSlug);
     // Después de crear la cuenta, «Traé tu calendario» (ADR-041): el paso mismo se salta si
-    // la integración no está disponible.
-    if (currentFromUrl === "auth" && env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) {
+    // la integración no está disponible. Con el diseño nuevo se conecta desde Hoy o Vos.
+    if (currentFromUrl === "auth" && env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && !FEATURES.newDesign) {
       router.push(CALENDAR_PATH);
       return;
     }
@@ -40,7 +41,7 @@ export function useOnboardingNav(currentFromUrl: OnboardingStep) {
 
   const back = useCallback(() => {
     if (isFirst) return;
-    const prevSlug = ONBOARDING_STEPS[index - 1];
+    const prevSlug = WEB_STEPS[index - 1];
     if (!prevSlug) return;
     setStep(prevSlug);
     router.push(`/onboarding/${prevSlug}`);
@@ -58,7 +59,7 @@ export function useOnboardingNav(currentFromUrl: OnboardingStep) {
     currentStep: currentFromUrl,
     storeStep,
     index,
-    total: ONBOARDING_STEPS.length,
+    total: WEB_STEPS.length,
     isFirst,
     isLast,
     next,

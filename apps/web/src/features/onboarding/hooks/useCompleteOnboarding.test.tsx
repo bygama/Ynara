@@ -15,6 +15,14 @@ vi.mock("@ynara/core/features/onboarding", async () => {
   return { ...actual, submitOnboarding: (...args: unknown[]) => submitOnboarding(...args) };
 });
 
+const flags = vi.hoisted(() => ({
+  newDesign: false,
+  avisos: false,
+  checkin: false,
+  paidPlan: false,
+}));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
+
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
@@ -23,6 +31,7 @@ const { useUserStore } = await import("@/stores/user");
 const { useActiveModeStore } = await import("@/stores/mode");
 const { useOnboardingStore } = await import("../store");
 const { useCelebrationStore } = await import("../celebration");
+const { useAboutLaterStore } = await import("../aboutLater");
 const { useCompleteOnboarding } = await import("./useCompleteOnboarding");
 
 function wrapper({ children }: { children: React.ReactNode }) {
@@ -51,12 +60,14 @@ const parsedData = {
 };
 
 beforeEach(() => {
+  flags.newDesign = false;
   submitOnboarding.mockReset();
   replace.mockClear();
   useUserStore.getState().reset();
   useActiveModeStore.getState().reset();
   useOnboardingStore.getState().reset();
   useCelebrationStore.getState().end();
+  useAboutLaterStore.setState({ pending: [] });
 });
 
 describe("useCompleteOnboarding", () => {
@@ -88,29 +99,58 @@ describe("useCompleteOnboarding", () => {
     expect(useActiveModeStore.getState().mode).toBe("estudio");
   });
 
-  it("ApiError: mapea body.detail al mensaje de error y no completa", async () => {
+  it.each([
+    [
+      "el servidor falla",
+      new ApiError(500, { detail: "duplicate key mateo@example.com" }),
+      "No pude guardar tus datos. Probá de nuevo en un rato.",
+    ],
+    [
+      "no hay red",
+      new TypeError("Failed to fetch"),
+      "No pude guardar tus datos. Fijate si tenés conexión y probá de nuevo.",
+    ],
+    [
+      "la sesión venció",
+      new ApiError(401, { detail: "Token inválido" }),
+      "Tu sesión venció. Entrá de nuevo para terminar.",
+    ],
+  ])("si %s, dice qué hacer sin mostrar el error, y no completa", async (_, failure, message) => {
     seedDraftAuth();
-    submitOnboarding.mockRejectedValue(new ApiError(500, { detail: "Backend caído" }));
+    submitOnboarding.mockRejectedValue(failure);
 
     const { result } = renderHook(() => useCompleteOnboarding(), { wrapper });
     act(() => result.current.complete());
 
-    await waitFor(() => expect(result.current.error).toBe("Backend caído"));
+    await waitFor(() => expect(result.current.error).toBe(message));
     expect(useUserStore.getState().onboardingCompleted).toBe(false);
     expect(result.current.isCelebrating).toBe(false);
   });
 
-  it("Error normal: mapea el message y no completa", async () => {
+  it("en el diseño de siempre no queda nada pendiente: ya se le preguntó", async () => {
+    submitOnboarding.mockResolvedValue(parsedData);
     seedDraftAuth();
-    submitOnboarding.mockRejectedValue(
-      new Error("Sesión inválida. Volvé a empezar el onboarding."),
-    );
-
     const { result } = renderHook(() => useCompleteOnboarding(), { wrapper });
     act(() => result.current.complete());
+    await waitFor(() => expect(useUserStore.getState().onboardingCompleted).toBe(true));
+    expect(useAboutLaterStore.getState().pending).toEqual([]);
+  });
 
-    await waitFor(() => expect(result.current.error).toMatch(/sesión inválida/i));
-    expect(useUserStore.getState().onboardingCompleted).toBe(false);
-    expect(result.current.isCelebrating).toBe(false);
+  it("sin contar nada de sí, queda pendiente para después; si lo contó, no", async () => {
+    flags.newDesign = true;
+    submitOnboarding.mockResolvedValue(parsedData);
+    seedDraftAuth();
+    const short = renderHook(() => useCompleteOnboarding(), { wrapper });
+    act(() => short.result.current.complete());
+    await waitFor(() => expect(useAboutLaterStore.getState().pending).toEqual(["u1"]));
+
+    useAboutLaterStore.setState({ pending: [] });
+    useUserStore.getState().reset();
+    seedDraftAuth();
+    useOnboardingStore.getState().setMood(["cansado"], "");
+    const full = renderHook(() => useCompleteOnboarding(), { wrapper });
+    act(() => full.result.current.complete());
+    await waitFor(() => expect(useUserStore.getState().onboardingCompleted).toBe(true));
+    expect(useAboutLaterStore.getState().pending).toEqual([]);
   });
 });

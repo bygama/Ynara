@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/Button";
-import { TextField } from "@/components/ui/TextField";
+import { StepField } from "../components/StepField";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
 import { STEP_COPY } from "../constants";
@@ -48,7 +48,7 @@ export function NameStep() {
         noValidate
         className="flex flex-col gap-4"
       >
-        <TextField
+        <StepField
           label="Tu nombre"
           placeholder="Ej. Mateo"
           autoFocus
