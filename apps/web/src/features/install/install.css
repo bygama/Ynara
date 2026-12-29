@@ -50,4 +50,30 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
+
+  /* La propuesta de instalarla (`InstallOffer`), adentro de una pantalla de la app. */
+  .y-dl-offer {
+    display: grid;
+    gap: var(--s2, 8px);
+    padding: var(--s3, 16px);
+    border-radius: var(--r, 14px);
+    background: var(--soft, var(--color-bg-soft));
+  }
+
+  .y-dl-offer-title {
+    font-weight: 600;
+    color: var(--ink-deep, var(--color-ink));
+  }
+
+  .y-dl-offer-text {
+    color: var(--ink-soft, var(--color-ink-soft));
+    font-size: var(--fs-small, 0.875rem);
+    text-wrap: pretty;
+  }
+
+  .y-dl-offer-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2, 8px);
+  }
 }
