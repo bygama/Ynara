@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   AccountExportSchema,
+  ReminderCreateSchema,
   ReminderPatchSchema,
   ReminderPostponeSchema,
   RemindersResponseSchema,
@@ -125,6 +126,27 @@ describe("recordatorios cerrados (done)", () => {
     });
     expect(parsed.reminders[0]?.status).toBe("done");
     expect(parsed.tasks[0]?.priority).toBe("alta");
+  });
+
+  it("ReminderCreateSchema: texto y hora con huso, y la regla si se repite", () => {
+    const body = { text: "Llamar", remind_at: ISO };
+    expect(ReminderCreateSchema.parse(body)).toEqual(body);
+    for (const recurrence of ["RRULE:FREQ=DAILY", null]) {
+      expect(ReminderCreateSchema.parse({ ...body, recurrence })).toEqual({ ...body, recurrence });
+    }
+    expect(ReminderCreateSchema.safeParse({ ...body, text: "😀".repeat(1000) }).success).toBe(true);
+    for (const bad of [
+      { remind_at: ISO },
+      { text: "Llamar" },
+      { ...body, text: "" },
+      { ...body, text: "😀".repeat(1001) },
+      { ...body, remind_at: "2026-12-14T11:00:00" },
+      { ...body, recurrence: "" },
+      { ...body, recurrence: "R".repeat(201) },
+      { ...body, status: "done" },
+    ]) {
+      expect(ReminderCreateSchema.safeParse(bad).success).toBe(false);
+    }
   });
 
   it("ReminderPatchSchema acepta cerrar y deshacer, no sent", () => {

@@ -8,6 +8,7 @@ vi.mock("../../api", () => ({ api: { get, patch, post, delete: del } }));
 
 const {
   REMINDERS_PAGE_LIMIT,
+  createReminder,
   deleteReminder,
   fetchReminders,
   patchReminder,
@@ -73,6 +74,29 @@ describe("fetchReminders", () => {
   it("un contrato roto no pasa", async () => {
     get.mockResolvedValue({ items: [{ ...OUT, status: "otro" }], total: 1 });
     await expect(fetchReminders()).rejects.toThrow();
+  });
+});
+
+describe("createReminder", () => {
+  const body = { text: OUT.text, remind_at: OUT.remind_at };
+
+  it("POST /v1/reminders con el body y devuelve el ReminderOut", async () => {
+    post.mockResolvedValue({ ...OUT, status: "pending", recurrence: "RRULE:FREQ=DAILY" });
+    const reminder = await createReminder({ ...body, recurrence: "RRULE:FREQ=DAILY" });
+    expect(post).toHaveBeenCalledWith("/v1/reminders", {
+      ...body,
+      recurrence: "RRULE:FREQ=DAILY",
+    });
+    expect(reminder.id).toBe(ID);
+  });
+
+  it("no sale vacío, sin huso ni con claves de más", async () => {
+    await expect(createReminder({ ...body, text: "" })).rejects.toThrow();
+    await expect(createReminder({ ...body, remind_at: "2026-12-14T10:00:00" })).rejects.toThrow();
+    await expect(
+      createReminder({ ...body, status: "done" } as Parameters<typeof createReminder>[0]),
+    ).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
   });
 });
 
