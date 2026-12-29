@@ -51,6 +51,7 @@ from app.integrations.google_calendar import GoogleCalendarClient
 from app.integrations.mercadopago import REQUEST_TIMEOUT as MERCADOPAGO_TIMEOUT
 from app.integrations.mercadopago import MercadoPagoClient
 from app.llm.clients.factory import build_llm_clients, build_voice_clients
+from app.llm.clients.provider_calls import RedisProviderCallRecorder
 from app.llm.config import load_llm_config
 
 # Logs en JSON de una línea con request_id, nivel por LOG_LEVEL. Import-time y antes
@@ -164,6 +165,12 @@ async def lifespan(app: FastAPI):
         database_url=settings.database_url,
     )
 
+    # Redis singleton + token store (blocklist + rate-limit, issue #63). UN solo
+    # cliente para toda la app: lo reusan las deps de auth, health.check_redis y el
+    # registro del último resultado de cada proveedor de IA (panel admin).
+    app.state.redis = aioredis.from_url(settings.redis_url)
+    app.state.token_store = RedisTokenStore(app.state.redis)
+
     # startup — clientes como singletons. La factory gatea Fakes (dev/test) vs. el
     # ResilientClient sobre los proveedores de IA (api); el resto del stack no cambia.
     cfg = load_llm_config()
@@ -171,17 +178,12 @@ async def lifespan(app: FastAPI):
         app.state.llm_client,
         app.state.embedder,
         app.state.reranker,
-    ) = build_llm_clients(settings, cfg)
+    ) = build_llm_clients(settings, cfg, recorder=RedisProviderCallRecorder(app.state.redis))
     # Voz (ADR-029): STT y TTS por separado, ``None`` si su backend es ``off``. Con un
     # proveedor real comparten un httpx.AsyncClient, que se cierra en el shutdown.
     app.state.voice = build_voice_clients(settings)
     app.state.speech_to_text = app.state.voice.speech_to_text
     app.state.text_to_speech = app.state.voice.text_to_speech
-
-    # Redis singleton + token store (blocklist + rate-limit, issue #63). UN solo
-    # cliente para toda la app: lo reusan las deps de auth y health.check_redis.
-    app.state.redis = aioredis.from_url(settings.redis_url)
-    app.state.token_store = RedisTokenStore(app.state.redis)
 
     # Ingreso con Google (ADR-032 D1): solo con ``GOOGLE_CLIENT_ID``; sin él queda en
     # ``None`` y ``/v1/auth/google`` responde 404. Su httpx.AsyncClient baja las claves

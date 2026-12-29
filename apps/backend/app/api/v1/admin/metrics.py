@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal, Protocol, runtime_checkable
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AfterValidator
 from pydantic_core import PydanticCustomError
+from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +36,7 @@ from app.core.db_guard import _host_of, is_prod_db_host
 from app.core.deps import CurrentAdmin, DbSession, get_embedder, get_llm_client
 from app.core.llm_protocol import EmbeddingClientProtocol, LLMClientProtocol
 from app.enums import AuditOperation, MemoryLayer, Mode, enum_values
+from app.llm.clients.provider_calls import LastCall, read_last_calls
 from app.llm.config import load_llm_config
 from app.llm.prompts.datetime_context import APP_TIMEZONE
 from app.llm.schemas import ModelHealth
@@ -52,6 +54,7 @@ from app.schemas.admin import (
     SystemAi,
     SystemEmbeddings,
     SystemGuard,
+    SystemLastCall,
     SystemLlm,
     SystemLlmProvider,
     SystemModelRoute,
@@ -335,13 +338,15 @@ def _ai_status(backend: AiBackend, healthy: bool | None) -> AiStatus:
     return "ok" if healthy else "down"
 
 
-async def _probe_llm(settings: Settings, llm_client: LLMClientProtocol) -> SystemLlm:
+async def _probe_llm(
+    settings: Settings, llm_client: LLMClientProtocol, last_calls: Mapping[str, LastCall]
+) -> SystemLlm:
     """Los proveedores de ``LLM_PROVIDERS`` con su host, sus modelos y su estado.
 
     Con ``api`` sondea a todos a la vez (``provider_health``); si el sondeo levanta,
     todos quedan caídos. El health lo hace cada cliente del proveedor (regla #4b): acá no
     hay HTTP. La credencial no sale: solo el host de la URL base, como el ``db_target``
-    del guard.
+    del guard. ``last_calls`` es lo anotado de las llamadas reales de cada uno.
     """
     healthy: dict[str, bool] = {}
     if settings.llm_backend == "api" and isinstance(llm_client, _ProviderHealthReporter):
@@ -358,10 +363,15 @@ async def _probe_llm(settings: Settings, llm_client: LLMClientProtocol) -> Syste
                 for alias, model_id in sorted(provider.models.items())
             ],
             status=_ai_status(settings.llm_backend, healthy.get(provider.name)),
+            last_call=_last_call_out(last_calls.get(provider.name)),
         )
         for provider in settings.llm_providers
     ]
     return SystemLlm(backend=settings.llm_backend, providers=providers)
+
+
+def _last_call_out(call: LastCall | None) -> SystemLastCall | None:
+    return None if call is None else SystemLastCall.model_validate(call)
 
 
 async def _probe_embeddings(
@@ -387,11 +397,18 @@ async def _probe_embeddings(
 
 
 async def _probe_ai(
-    settings: Settings, llm_client: LLMClientProtocol, embedder: EmbeddingClientProtocol
+    settings: Settings,
+    llm_client: LLMClientProtocol,
+    embedder: EmbeddingClientProtocol,
+    redis: Redis | None = None,
 ) -> SystemAi:
-    """Proveedores de IA (ADR-028): el LLM y los embeddings, sondeados a la vez."""
+    """Proveedores de IA (ADR-028): el LLM y los embeddings, sondeados a la vez.
+
+    De ``redis`` sale lo anotado de las últimas llamadas reales de cada proveedor.
+    """
+    last_calls = await read_last_calls(redis, [p.name for p in settings.llm_providers])
     llm, embeddings = await asyncio.gather(
-        _probe_llm(settings, llm_client), _probe_embeddings(settings, embedder)
+        _probe_llm(settings, llm_client, last_calls), _probe_embeddings(settings, embedder)
     )
     return SystemAi(llm=llm, embeddings=embeddings)
 
@@ -433,5 +450,7 @@ async def admin_system(
         guard=guard,
         services=SystemServices(postgres=postgres, redis=redis),
         runtime=runtime,
-        ai=await _probe_ai(settings, llm_client, embedder),
+        ai=await _probe_ai(
+            settings, llm_client, embedder, getattr(request.app.state, "redis", None)
+        ),
     )
