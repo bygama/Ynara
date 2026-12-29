@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
 import { AutoModeFlag, useAutoModeStore, useNewChatMode } from "./autoMode";
+import { useChatStore } from "./store";
 
 const getModes = vi.hoisted(() => vi.fn());
 vi.mock("@ynara/core/features/modes", async (importOriginal) => ({
@@ -38,6 +39,25 @@ describe("AutoModeFlag", () => {
     renderFlag();
     await waitFor(() => expect(getModes).toHaveBeenCalled());
     expect(useAutoModeStore.getState().enabled).toBe(false);
+  });
+
+  it("montado, el historial sigue lo que escribe otra pestaña; desmontado, no", () => {
+    getModes.mockResolvedValue({ modes: [], auto_mode_enabled: false });
+    const mine = useChatStore.getState().createSession("vida");
+    const fromOtherTab = (id: string) => {
+      const saved = JSON.parse(localStorage.getItem("ynara.chat") ?? "");
+      saved.state.sessions[id] = { ...saved.state.sessions[mine], id };
+      localStorage.setItem("ynara.chat", JSON.stringify(saved));
+      window.dispatchEvent(new StorageEvent("storage", { key: "ynara.chat" }));
+    };
+    const { unmount } = renderFlag();
+    fromOtherTab("otra");
+    expect(useChatStore.getState().sessions.otra).toBeDefined();
+
+    unmount();
+    fromOtherTab("tercera");
+    expect(useChatStore.getState().sessions.tercera).toBeUndefined();
+    useChatStore.getState().reset();
   });
 });
 

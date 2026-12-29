@@ -140,8 +140,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const newChatMode = useNewChatMode();
   const activeMode = useActiveMode();
 
-  // Un solo stream en vuelo a la vez: el composer queda `busy` mientras
-  // `isStreaming`, y el propio hook ignora un segundo `send()` concurrente.
+  // Un turno a la vez por conversación: el composer queda `busy` mientras
+  // `isStreaming`, y un segundo `send()` no arranca. El turno vive aparte de la
+  // pantalla: si la persona se va y vuelve, sigue acá.
   const stream = useChatStream(sessionId);
 
   // `sessionId` es el id LOCAL (crypto.randomUUID del store de core), que el
@@ -262,9 +263,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   }
 
   // Un arranque tocado en la tab Chat vacía (`useStartChat` con `send`) se
-  // manda al abrir. Un tick después: el montaje doble de StrictMode desmonta
-  // (y el unmount aborta el stream) antes del segundo montaje, que es el que
-  // manda; el primero se cancela con su timer. Solo se toma de la cola cuando
+  // manda al abrir. Un tick después: con el montaje doble de StrictMode
+  // manda solo el segundo; el primero se cancela con su timer. Solo se toma de la cola cuando
   // hay con qué mandarlo (`sendFirstRef`, que existe con sesión): si no, queda
   // y vence solo (`FIRST_MESSAGE_TTL_MS`), no se pierde en silencio. Va antes
   // del `return` temprano (regla de hooks) y llama a `handleSend` por ref.
@@ -552,8 +552,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     //
     // Límites aceptados: una pregunta detenida que nunca se manda de nuevo
     // queda guardada en el backend; reemplazar no deshace lo que hicieron sus
-    // tools (agenda, tareas); irse de la pantalla antes del primer evento la
-    // deja «Detenida» igual. El backend compara solo `text`: dos preguntas
+    // tools (agenda, tareas). El backend compara solo `text`: dos preguntas
     // iguales seguidas («Sí», o dos «Seguí», que citan otras palabras en la
     // instrucción pero dicen lo mismo) se confunden, y mandar de nuevo la
     // segunda, si no se guardó, reemplaza la primera.

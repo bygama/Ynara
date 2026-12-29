@@ -12,6 +12,7 @@ import { type DiamondState, setDiamondLevel, YnaraDiamond } from "@/components/k
 import { PREMIUM_UPSELL, PremiumLimitLink } from "@/features/billing/PremiumLimitLink";
 import { useAutoModeEnabled, useNewChatMode } from "@/features/chat/autoMode";
 import { useBackendSessionStore } from "@/features/chat/backendSessions";
+import { hasLiveTurn } from "@/features/chat/liveTurns";
 import { spokenReply } from "@/features/chat/spokenReply";
 import { useChatStore } from "@/features/chat/store";
 import { useChatStream } from "@/features/chat/useChatStream";
@@ -109,17 +110,8 @@ export function voiceOffCopy(
 /** El aviso al cerrar la voz si la charla quedó guardada en otra pantalla. */
 export const SAVED_TOAST = "La charla quedó en el chat.";
 
-/**
- * El aviso si se cerró con la respuesta en camino: al salir se corta (el backend
- * la termina y la guarda igual, pero acá queda a medias), y se dice.
- */
-export const CUT_TOAST = "La charla quedó en el chat, con la última respuesta a medias.";
-
-/** La última respuesta de la charla terminó (o la IA no estaba): nada quedó cortado. */
-function settled(messages: readonly { role: string; status: string }[]): boolean {
-  const last = messages.at(-1);
-  return last?.role === "assistant" && (last.status === "done" || last.status === "degraded");
-}
+/** El aviso si se cerró con la respuesta en camino: sigue llegando al chat, sin leerse. */
+export const ANSWERING_TOAST = "Ynara sigue respondiendo en el chat.";
 
 const NOT_SENT = "No pude mandar lo que dijiste. Probá de nuevo.";
 
@@ -219,7 +211,7 @@ export function VoiceScreen({ active, onClose, onReady, onListeningChange }: Pro
       }
       const here = `/chat/${id}`;
       if (window.location.pathname === here || exitTo.current === here) return;
-      latest.current.toast(settled(state.messages[id] ?? []) ? SAVED_TOAST : CUT_TOAST, {
+      latest.current.toast(hasLiveTurn(id) ? ANSWERING_TOAST : SAVED_TOAST, {
         action: { label: "Ver", run: () => latest.current.router.push(`/chat/${id}`) },
       });
     };
@@ -331,6 +323,8 @@ function VoiceTurns({ sessionId, active, onWrite, onPremium, onListeningChange }
         setMessageStatus(sessionId, userMessageId, "error");
         throw new VoiceError("voice_not_sent", NOT_SENT);
       }
+      // Se cerró con la respuesta en camino: queda en el chat, no se lee.
+      if (!activeRef.current) return null;
       return spokenReply(
         useChatStore.getState().messages[sessionId] ?? [],
         userMessageId,

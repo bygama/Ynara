@@ -724,55 +724,6 @@ describe("useChatStream", () => {
     expect(outcome).toEqual({ started: true, finishReason: null });
     expect(useChatStore.getState().streamStatus).toBe("idle");
   });
-
-  it("unmount aborta el stream en vuelo y marca el assistant canceled", async () => {
-    // Stream que emite un token y queda colgado hasta el abort. Al desmontar,
-    // el cleanup cancela: aborta el signal y marca el assistant "canceled"
-    // (status verídico), en vez de dejarlo colgado en "streaming".
-    let captured: AbortSignal | undefined;
-    const fetchMock = vi.fn().mockImplementation((_url: string, init: RequestInit) => {
-      captured = init.signal ?? undefined;
-      let emitted = false;
-      const body = new ReadableStream<Uint8Array>({
-        pull(controller) {
-          if (!emitted) {
-            emitted = true;
-            controller.enqueue(encoder.encode('event: token\ndata: {"delta":"hola"}\n\n'));
-            return;
-          }
-          return new Promise<void>((_resolve, reject) => {
-            init.signal?.addEventListener("abort", () => {
-              reject(new DOMException("Aborted", "AbortError"));
-            });
-          });
-        },
-      });
-      return Promise.resolve({ ok: true, body, headers: new Headers() } as unknown as Response);
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const { sessionId, userMessageId } = setupSession();
-    const { result, unmount } = renderHook(() => useChatStream(sessionId));
-
-    let sendPromise: Promise<unknown> = Promise.resolve();
-    await act(async () => {
-      sendPromise = result.current.send(
-        { text: "hola", mode: "vida", session_id: sessionId },
-        userMessageId,
-      );
-      await new Promise((r) => setTimeout(r, 0));
-    });
-
-    await act(async () => {
-      unmount();
-      await sendPromise;
-    });
-
-    expect(captured?.aborted).toBe(true);
-    const assistant = assistantOf(sessionId);
-    expect(assistant?.status).toBe("canceled");
-    expect(assistant?.text).toBe("hola");
-  });
 });
 
 describe("useChatStream — modo automático (ADR-035)", () => {
