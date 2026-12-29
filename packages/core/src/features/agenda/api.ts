@@ -103,12 +103,6 @@ export function useEvents(range?: EventsRange, options?: UseEventsOptions) {
 }
 
 /**
- * La clave de un evento suelto. No cuelga de `qk.agenda.all()` a propósito: debajo de esa hay
- * listas, y `useDeleteEventById` las filtra como tales. Editar y borrar la invalidan aparte.
- */
-const eventKey = (id: string) => ["agenda", "event", id] as const;
-
-/**
  * Un evento por id (`GET /v1/events/{id}`), o `null` si no está: lo borraron o es de otra
  * cuenta (el backend da el mismo 404). Cualquier otro error se propaga.
  */
@@ -128,7 +122,7 @@ export async function fetchEventById(id: string): Promise<AgendaEvent | null> {
  */
 export function useEvent(id: string | null) {
   return useQuery({
-    queryKey: eventKey(id ?? ""),
+    queryKey: qk.agenda.event(id ?? ""),
     queryFn: () => fetchEventById(id ?? ""),
     enabled: id !== null,
   });
@@ -158,7 +152,7 @@ export function usePatchEvent(id: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
-      queryClient.invalidateQueries({ queryKey: eventKey(id) });
+      queryClient.invalidateQueries({ queryKey: qk.agenda.event(id) });
     },
   });
 }
@@ -177,7 +171,7 @@ export function usePatchEventById() {
     },
     onSuccess: (_event, { id }) => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
-      queryClient.invalidateQueries({ queryKey: eventKey(id) });
+      queryClient.invalidateQueries({ queryKey: qk.agenda.event(id) });
     },
   });
 }
@@ -189,7 +183,7 @@ export function useDeleteEvent(id: string) {
     mutationFn: () => api.delete<void>(`/v1/events/${encodeURIComponent(id)}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
-      queryClient.invalidateQueries({ queryKey: eventKey(id) });
+      queryClient.invalidateQueries({ queryKey: qk.agenda.event(id) });
     },
   });
 }
@@ -237,7 +231,7 @@ export function useDeleteEventById() {
     },
     onSettled: (_void, _error, id) => {
       queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
-      queryClient.invalidateQueries({ queryKey: eventKey(id) });
+      queryClient.invalidateQueries({ queryKey: qk.agenda.event(id) });
     },
   });
 }

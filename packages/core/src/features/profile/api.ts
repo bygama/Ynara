@@ -237,7 +237,7 @@ export function useSetPassword({ saveTokens }: SessionTokensOptions) {
  */
 export function usePasswordChallenge(options: { enabled: boolean }) {
   return useQuery({
-    queryKey: ["profile", "password-challenge"] as const,
+    queryKey: qk.profile.passwordChallenge(),
     queryFn: (): Promise<PasswordChallengeOut> => requestPasswordChallenge(),
     enabled: options.enabled,
     staleTime: 0,

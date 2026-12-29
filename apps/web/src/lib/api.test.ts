@@ -121,6 +121,45 @@ describe("api — inyección de auth (Bearer)", () => {
     expect(useUserStore.getState().refreshToken).toBe("rt-2");
   });
 
+  it.each([
+    ["sale bien", () => jsonRes(200, { access_token: "tok-tarde", refresh_token: "rt-tarde" })],
+    ["falla", () => jsonRes(401, { detail: "no" })],
+  ])("si la sesión cambió mientras renovaba y la renovación %s, manda la nueva", async (_, reply) => {
+    useUserStore.getState().setAuth({ userId: "u1", token: "tok-viejo", refreshToken: "rt-1" });
+    const seen: (string | null)[] = [];
+    const fetchSpy = vi.fn(async (input: unknown, init?: RequestInit) => {
+      if (String(input).endsWith("/v1/auth/refresh")) {
+        // Lo que hace el cambio de contraseña, en el medio.
+        useUserStore.getState().setTokens({ token: "tok-nuevo", refreshToken: "rt-nuevo" });
+        return reply();
+      }
+      seen.push(new Headers(init?.headers).get("Authorization"));
+      return seen.length === 1 ? jsonRes(401, {}) : jsonRes(200, { ok: true });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await api.get("/v1/sessions");
+
+    expect(seen).toEqual(["Bearer tok-viejo", "Bearer tok-nuevo"]);
+    expect(useUserStore.getState()).toMatchObject({ token: "tok-nuevo", refreshToken: "rt-nuevo" });
+  });
+
+  it("si cerró sesión mientras renovaba, no la revive", async () => {
+    useUserStore.getState().setAuth({ userId: "u1", token: "tok-viejo", refreshToken: "rt-1" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        if (!String(input).endsWith("/v1/auth/refresh")) return jsonRes(401, {});
+        useUserStore.getState().reset();
+        return jsonRes(200, { access_token: "tok-tarde", refresh_token: "rt-tarde" });
+      }),
+    );
+
+    await expect(api.get("/v1/sessions")).rejects.toBeTruthy();
+
+    expect(useUserStore.getState().token).toBeNull();
+  });
+
   it("limpia la sesión local ante 401 sin refresh token", async () => {
     useUserStore.getState().setAuth({ userId: "u1", token: "tok-muerto" });
     vi.stubGlobal(

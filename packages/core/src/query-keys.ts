@@ -20,6 +20,8 @@ export const qk = {
     me: () => ["profile", "me"] as const,
     /** Desafío del borrado con Google (`POST /v1/users/me/delete-challenge`). */
     deleteChallenge: () => ["profile", "delete-challenge"] as const,
+    /** Desafío para crear la contraseña con Google (`POST /v1/auth/password/set/challenge`). */
+    passwordChallenge: () => ["profile", "password-challenge"] as const,
   },
   modes: {
     /** Catálogo de modos (`GET /v1/modes`), con `auto_mode_enabled`. */
@@ -54,6 +56,11 @@ export const qk = {
     all: () => ["agenda", "events"] as const,
     /** Los eventos de un rango `[from, to)`. Cuelga de `all()`: invalidarlo lo alcanza. */
     range: (from: string, to: string) => ["agenda", "events", { from, to }] as const,
+    /**
+     * Un evento suelto. No cuelga de `all()` a propósito: debajo de esa hay listas, y
+     * `useDeleteEventById` las filtra como tales. Editar y borrar lo invalidan aparte.
+     */
+    event: (id: string) => ["agenda", "event", id] as const,
   },
   reminders: {
     all: () => ["reminders"] as const,
