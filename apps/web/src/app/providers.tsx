@@ -2,6 +2,7 @@
 
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { applyThemeColor } from "@/config/themeColor";
 import { AutoModeFlag } from "@/features/chat/autoMode";
 import { watchInstall } from "@/features/install/installStore";
 // Side-effect import: corre `configureApi` (instala baseUrl + getToken del cliente
@@ -15,6 +16,8 @@ import { shouldEnableMocks } from "@/lib/env";
 import { handleWebUnauthorized, registerWebQueryClient } from "@/lib/session";
 import { applyA11yClasses, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, useThemeStore } from "@/stores/theme";
+import { AppBadge } from "./AppBadge";
+import { refetchOnReturn } from "./focusRefetch";
 
 // Al cargar el archivo y no desde un efecto: el navegador avisa una sola vez, y
 // temprano, que la web se puede instalar. Un efecto puede llegar tarde y perderlo.
@@ -33,7 +36,7 @@ function makeQueryClient() {
     defaultOptions: {
       queries: {
         staleTime: 30 * 1000,
-        refetchOnWindowFocus: false,
+        refetchOnWindowFocus: (query) => refetchOnReturn(client, query),
         retry: (failureCount, error) =>
           !(error instanceof ApiError && error.status === 401) && failureCount < 1,
       },
@@ -69,8 +72,8 @@ function A11yApplier(): null {
 }
 
 /**
- * Mantiene la clase `theme-dark` y el `data-theme` del <html> en sync
- * con el store de tema. Aplica desde `getState()` + `subscribe`, NO desde
+ * Mantiene la clase `theme-dark` y el `data-theme` del <html>, y el color de la
+ * barra del navegador, en sync con el store de tema. Aplica desde `getState()` + `subscribe`, NO desde
  * el valor renderizado: en el render de hidratación useSyncExternalStore
  * sirve `getInitialState()` (el default "light") aunque persist ya haya
  * rehidratado "dark", y un efecto colgado de ese valor pisaría la clase
@@ -80,17 +83,19 @@ function A11yApplier(): null {
  */
 function ThemeApplier(): null {
   useEffect(() => {
-    applyThemeClass(useThemeStore.getState());
-    const unsubscribe = useThemeStore.subscribe((state) => applyThemeClass({ theme: state.theme }));
+    const apply = () => {
+      applyThemeClass(useThemeStore.getState());
+      applyThemeColor();
+    };
+    apply();
+    const unsubscribe = useThemeStore.subscribe(apply);
 
     // Tema `system`: re-aplicar cuando el SO cambia de claro↔oscuro con la app
     // abierta (solo si la preferencia sigue siendo `system`; con light/dark
     // explícito el cambio del SO no afecta).
     const mql = window.matchMedia?.("(prefers-color-scheme: dark)");
     const onSystemChange = () => {
-      if (useThemeStore.getState().theme === "system") {
-        applyThemeClass(useThemeStore.getState());
-      }
+      if (useThemeStore.getState().theme === "system") apply();
     };
     mql?.addEventListener("change", onSystemChange);
 
@@ -139,6 +144,7 @@ export function Providers({ children }: { children: ReactNode }) {
       {mocksReady ? (
         <>
           <AutoModeFlag />
+          <AppBadge />
           {children}
         </>
       ) : null}
