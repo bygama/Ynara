@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Banner } from "@/components/kit/Banner";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { ToastProvider } from "@/components/kit/ToastStack";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
@@ -20,6 +21,7 @@ import { YnaraMark } from "@/components/ui/YnaraMark";
 import { YnaraWordmarkThemed } from "@/components/ui/YnaraWordmarkThemed";
 import { VoiceHost } from "@/features/voice/VoiceHost";
 import { useActiveMode } from "@/hooks/useActiveMode";
+import { useOnline } from "@/hooks/useOnline";
 import { useSmoothScroll } from "@/hooks/useSmoothScroll";
 import { cn } from "@/lib/cn";
 import { useUserStore } from "@/stores/user";
@@ -35,6 +37,7 @@ import {
 } from "./FrameContext";
 import { GlobalField, type GlobalFieldHandle } from "./GlobalField";
 import { FRAME_NAV, frameSection, TAB_COLUMN, VOS } from "./nav";
+import "./frame.css";
 import { RailTip } from "./RailActions";
 import { usePaletteShortcut } from "./usePaletteShortcut";
 
@@ -79,6 +82,8 @@ export function FrameShell({ children }: { children: ReactNode }) {
   const displayName = useUserStore((s) => s.displayName);
   const initial = displayName.trim().charAt(0).toUpperCase();
   const apple = useIsApple();
+  // En el chat ya lo dice el compositor, al lado de lo que se escribe.
+  const offline = !useOnline() && !isChat;
 
   const mainRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -337,9 +342,20 @@ export function FrameShell({ children }: { children: ReactNode }) {
                 className={cn("y-panel", corner !== "none" && "has-corner")}
                 data-route={section?.id ?? (isVos ? "vos" : "otra")}
               >
-                <main ref={mainRef} id="contenido" tabIndex={-1} className="y-main">
+                <main
+                  ref={mainRef}
+                  id="contenido"
+                  tabIndex={-1}
+                  className={cn("y-main", offline && "has-offline-note")}
+                >
                   {children}
                 </main>
+                <Banner
+                  className="y-offline"
+                  items={[
+                    offline && { id: "offline", text: "Sin conexión. Ves lo último que traje." },
+                  ]}
+                />
                 <i className="y-fade-floor y-panel-floor" aria-hidden />
                 {isChat ? null : <GlobalField ref={fieldRef} />}
                 <div className="y-corner">

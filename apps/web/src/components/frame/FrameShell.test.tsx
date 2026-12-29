@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useChatStore } from "@/features/chat/store";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
 
@@ -21,6 +22,8 @@ vi.mock("next/link", () => ({
 }));
 // Lenis tiene sus propios tests (useSmoothScroll.test) y en jsdom no hay ResizeObserver.
 vi.mock("@/hooks/useSmoothScroll", () => ({ useSmoothScroll: () => {} }));
+const net = vi.hoisted(() => ({ online: true }));
+vi.mock("@/hooks/useOnline", () => ({ useOnline: () => net.online }));
 // La red no se toca.
 vi.mock("@ynara/core/api", () => ({
   api: { get: () => new Promise(() => {}) },
@@ -41,6 +44,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockPathname = "/hoy";
+  net.online = true;
   push.mockReset();
   useUserStore.setState({ displayName: "Mateo" });
   useActiveModeStore.setState({ mode: "estudio", auto: false });
@@ -138,6 +142,41 @@ describe("FrameShell — modo", () => {
     expect(push).toHaveBeenCalledWith(expect.stringMatching(/^\/chat\//));
   });
 
+  it("«Recordame…» abre Productividad aunque se esté en otro modo; lo demás, el modo elegido", () => {
+    renderShell();
+    const input = screen.getByRole("textbox", { name: "Decile algo a Ynara" });
+    const send = (value: string) => {
+      push.mockClear();
+      fireEvent.change(input, { target: { value } });
+      fireEvent.submit(input.closest("form") as HTMLFormElement);
+      const id = String(push.mock.calls[0]?.[0]).replace("/chat/", "");
+      return useChatStore.getState().sessions[id]?.mode;
+    };
+    expect(send("Recordame llamar a Sofi")).toBe("productividad");
+    expect(send("Explicame las derivadas")).toBe("estudio");
+  });
+
+  it("el campo global es una zona de la página, con nombre", () => {
+    renderShell();
+    const zone = screen.getByRole("form", { name: "Pedirle algo a Ynara" });
+    expect(within(zone).getByRole("textbox", { name: "Decile algo a Ynara" })).toBeInTheDocument();
+  });
+
+  it("sin conexión lo dice arriba de cualquier sección, menos en Chat, que ya lo dice", () => {
+    const { container, unmount } = renderShell();
+    expect(container.querySelector(".y-offline")).toBeNull();
+    unmount();
+
+    net.online = false;
+    const { unmount: leave } = renderShell();
+    expect(screen.getByText("Sin conexión. Ves lo último que traje.")).toBeInTheDocument();
+    leave();
+
+    mockPathname = "/chat/abc";
+    renderShell();
+    expect(screen.queryByText(/^Sin conexión/)).toBeNull();
+  });
+
   it("en Chat no hay campo global ni rincón (el compositor es del chat)", () => {
     mockPathname = "/chat/abc";
     const { container } = renderShell();
@@ -200,10 +239,10 @@ describe("FrameShell — accesos de la sección en el riel", () => {
     renderShell(
       <RailActions
         actions={[
-          { id: "nueva", label: "Nueva conversación", icon: "nuevo", href: "/chat", current: true },
+          { id: "nueva", label: "Nueva charla", icon: "nuevo", href: "/chat", current: true },
           {
             id: "historial",
-            label: "Conversaciones",
+            label: "Charlas",
             icon: "historial",
             dialog: true,
             onClick: open,
@@ -214,15 +253,15 @@ describe("FrameShell — accesos de la sección en el riel", () => {
     const group = screen.getByRole("group", { name: "Acciones de Chat" });
     expect(group).not.toHaveAttribute("data-empty");
     expect(group.closest("aside")).toHaveClass("y-rail");
-    const nueva = within(group).getByRole("link", { name: "Nueva conversación" });
+    const nueva = within(group).getByRole("link", { name: "Nueva charla" });
     expect(nueva).toHaveAttribute("href", "/chat");
     expect(nueva).toHaveAttribute("aria-current", "page");
     // El nombre se ve en la etiqueta del riel (oculta al lector) y no en un `title`.
     expect(nueva).not.toHaveAttribute("title");
     const tip = nueva.querySelector(".y-rail-tip");
-    expect(tip).toHaveTextContent("Nueva conversación");
+    expect(tip).toHaveTextContent("Nueva charla");
     expect(tip).toHaveAttribute("aria-hidden", "true");
-    const historial = within(group).getByRole("button", { name: "Conversaciones" });
+    const historial = within(group).getByRole("button", { name: "Charlas" });
     expect(historial).toHaveAttribute("aria-haspopup", "dialog");
     fireEvent.click(historial);
     expect(open).toHaveBeenCalledTimes(1);

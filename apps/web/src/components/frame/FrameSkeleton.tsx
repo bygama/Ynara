@@ -1,3 +1,16 @@
+/** El cuerpo de una pantalla mientras llega: lo usan el marco vacío y `(app)/loading.tsx`. */
+export function SkeletonBody() {
+  return (
+    <div className="y-skel-body" aria-hidden="true">
+      <i className="y-skel y-skel-line y-skel-kicker" />
+      <i className="y-skel y-skel-line y-skel-title" />
+      <i className="y-skel y-skel-card" />
+      <i className="y-skel y-skel-card" />
+      <i className="y-skel y-skel-card y-skel-card-short" />
+    </div>
+  );
+}
+
 /**
  * El marco del diseño nuevo vacío, solo HTML y CSS: lo que se ve mientras el layout
  * de `(app)` valida la sesión. Sale ya en el HTML del servidor (sin hooks ni datos),
@@ -35,13 +48,7 @@ export function FrameSkeleton() {
 
         <div className="y-panel">
           <div className="y-main">
-            <div className="y-skel-body">
-              <i className="y-skel y-skel-line y-skel-kicker" />
-              <i className="y-skel y-skel-line y-skel-title" />
-              <i className="y-skel y-skel-card" />
-              <i className="y-skel y-skel-card" />
-              <i className="y-skel y-skel-card y-skel-card-short" />
-            </div>
+            <SkeletonBody />
           </div>
         </div>
 

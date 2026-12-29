@@ -1,6 +1,10 @@
 import { Icon } from "@ynara/ui";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { KitRoot } from "@/components/frame/KitRoot";
+import { StatusScreen } from "@/components/frame/StatusScreen";
+import { ButtonLink } from "@/components/kit/Button";
+import { FEATURES } from "@/lib/features";
 
 export const metadata: Metadata = {
   title: "No encontrado",
@@ -14,6 +18,23 @@ export const metadata: Metadata = {
  * editorial + salida a `/hoy`.
  */
 export default function NotFound() {
+  if (FEATURES.newDesign) {
+    return (
+      <KitRoot>
+        <StatusScreen
+          page
+          title="No encontré esta página"
+          actions={
+            <ButtonLink href="/hoy" variant="primary">
+              Volver a Hoy
+            </ButtonLink>
+          }
+        >
+          El enlace puede estar mal escrito o la página ya no está.
+        </StatusScreen>
+      </KitRoot>
+    );
+  }
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--color-bg-canvas)] px-6 py-16 text-center">
       <span className="flex h-14 w-14 items-center justify-center rounded-[var(--radius-lg)] bg-[var(--color-bg-soft)] text-[var(--color-ink-soft)]">
