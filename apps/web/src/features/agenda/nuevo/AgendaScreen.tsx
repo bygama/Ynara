@@ -49,6 +49,7 @@ import {
   timed,
 } from "./day";
 import { EventSheet } from "./EventSheet";
+import { eventsNear } from "./eventView";
 import { Hilo } from "./Hilo";
 import { MonthGrid } from "./MonthGrid";
 import { type EventDraft, NewEventSheet } from "./NewEventSheet";
@@ -255,6 +256,14 @@ export function AgendaScreen() {
     pathname,
     view,
   ]);
+  // Lo demás de ese día, si está en lo que se trajo (un enlace puede abrir otro).
+  const openDayEvents = useMemo(
+    () =>
+      open && rangeData && !isPlaceholderData
+        ? eventsNear(events, open, from, addDays(from, range.days))
+        : null,
+    [open, rangeData, isPlaceholderData, events, from, range.days],
+  );
   const closeSheet = () => {
     setOpen(null);
     // Se va solo `?evento=`: la vista queda en la dirección.
@@ -777,6 +786,7 @@ export function AgendaScreen() {
       <EventSheet
         event={open}
         now={now}
+        day={openDayEvents}
         onClose={closeSheet}
         onDelete={(e) => {
           closeSheet();

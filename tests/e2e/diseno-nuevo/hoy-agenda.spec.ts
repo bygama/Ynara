@@ -100,13 +100,18 @@ test.describe("Hoy — diseño nuevo", () => {
   });
 
   // El botón de cerrar mide 40 px (44 en táctil) y el título 24: sin centrarlo, el
-  // título queda arriba y la cruz unos 9 px más abajo, en todas las hojas.
+  // título queda arriba y la cruz unos 9 px más abajo, en todas las hojas sin portada
+  // (en lectura, la del evento la lleva: ahí la cruz va con el cuándo, no con el título).
   test("en la hoja, el título y «Cerrar» quedan a la misma altura", async ({ page }) => {
     for (const width of [375, 1024]) {
       await page.setViewportSize({ width, height: 900 });
       await open(page, "/hoy");
       await page.getByRole("button", { name: /Lo próximo/ }).click();
-      const sheet = page.getByRole("dialog", { name: "Reunión con cátedra" });
+      await page
+        .getByRole("dialog", { name: "Reunión con cátedra" })
+        .getByRole("button", { name: "Editar" })
+        .click();
+      const sheet = page.getByRole("dialog", { name: "Editar evento" });
       await expect(sheet).toBeVisible();
       const delta = await sheet.evaluate((el) => {
         const title = el.querySelector("h2");
@@ -186,7 +191,7 @@ test.describe("Agenda — diseño nuevo", () => {
     await open(page, `/agenda?evento=${SISTEMAS}`);
     const sheet = page.getByRole("dialog", { name: "Clase de Sistemas" });
     await expect(sheet).toContainText("Aula Magna");
-    await sheet.getByRole("button", { name: "Listo" }).click();
+    await sheet.getByRole("button", { name: "Cerrar" }).click();
     await expect(page).toHaveURL(/\/agenda$/);
   });
 });

@@ -25,6 +25,8 @@ export type FakeDb = {
   closeSeries?: string;
   /** `POST /v1/events` responde 500. */
   createDown?: boolean;
+  /** `PATCH /v1/events/:id` espera a que se resuelva (un guardado lento). */
+  patchGate?: Promise<void>;
 };
 
 export function emptyDb(): FakeDb {
@@ -107,6 +109,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
     },
     patch: async (p: string, body: unknown) => {
       calls.push({ method: "PATCH", path: p, body });
+      if (db.patchGate) await db.patchGate;
       const id = decodeURIComponent(path(p).split("/").pop() ?? "");
       const list: { id: string }[] = p.startsWith("/v1/reminders")
         ? db.reminders

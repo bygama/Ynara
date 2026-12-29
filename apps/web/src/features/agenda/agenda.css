@@ -1287,39 +1287,109 @@
   }
 
   /* ───────── Hojas: el evento en lectura y la vista previa ───────── */
-  .y-agenda-ev-rows {
+  .y-agenda-ev-when {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--s3);
+    font-variant-numeric: tabular-nums;
+  }
+  /* «Ese día»: el hilo en chico, con las mismas tres columnas (hora, nodo, qué). */
+  .y-agenda-around {
+    display: grid;
+    gap: var(--s2);
+  }
+  .y-agenda-around > h3 {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
+  .y-agenda-around > ol {
     display: grid;
     margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  .y-agenda-ev-row {
+  .y-agenda-around li {
+    position: relative;
     display: grid;
-    grid-template-columns: 84px minmax(0, 1fr);
-    align-items: baseline;
-    gap: var(--s2);
-    min-height: 48px;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--rule);
+    grid-template-columns: 48px 20px minmax(0, 1fr);
+    column-gap: var(--s2);
+    align-items: start;
+    padding: var(--s1) 0;
+    line-height: 1.5rem;
+    overflow-wrap: anywhere;
   }
-  .y-agenda-ev-row:last-child {
-    border-bottom: 0;
+  .y-agenda-around time {
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
   }
-  .y-agenda-ev-row dt {
+  .y-agenda-around li > i {
+    z-index: 1;
+    justify-self: center;
+    width: 10px;
+    height: 10px;
+    margin-top: 7px;
+    border: 1.5px solid var(--c, var(--ink-soft));
+    border-radius: 50%;
+    background: var(--bg);
+  }
+  .y-agenda-around li.is-here {
+    color: var(--ink-deep);
+    font-weight: 600;
+  }
+  .y-agenda-around li.is-here > time {
+    font-weight: 400;
+  }
+  /* El de la hoja, con el diamante lleno (como el recuerdo elegido en la red). */
+  .y-agenda-around li.is-here > i {
+    border-radius: 2px;
+    background: var(--c, var(--ink-soft));
+    rotate: 45deg;
+  }
+  .y-agenda-around li.is-free > span {
+    grid-column: 3;
     color: var(--ink-soft);
     font-size: var(--fs-small);
   }
-  .y-agenda-ev-row dd {
+  .y-agenda-around li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: calc(48px + var(--s2) + 10px - 0.5px);
+    top: 1rem;
+    bottom: -1rem;
+    width: 1px;
+    background: var(--rule-strong);
+  }
+  .y-agenda-clash {
     margin: 0;
     color: var(--ink-deep);
-    overflow-wrap: anywhere;
+    font-weight: 600;
   }
-  .y-agenda-ev-row:first-child dt::before {
-    content: "";
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 8px;
-    border-radius: 50%;
-    background: var(--c, var(--accent-text));
+  .y-agenda-notes,
+  .y-agenda-dates {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .y-agenda-notes > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 var(--s3);
+    padding: 12px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .y-agenda-dates {
+    flex-basis: 100%;
+    gap: var(--s1);
+    padding-top: var(--s2);
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
   }
   .y-agenda-postpone-title {
     margin: 0;
