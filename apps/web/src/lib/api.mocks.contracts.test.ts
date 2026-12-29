@@ -8,7 +8,7 @@ import {
 } from "@ynara/core/features/auth";
 import { fetchMemoryRef } from "@ynara/core/features/memory";
 import { updatePreferences } from "@ynara/core/features/profile";
-import { fetchReminders, patchReminder } from "@ynara/core/features/reminders";
+import { createReminder, fetchReminders, patchReminder } from "@ynara/core/features/reminders";
 import { createTask, patchTask, reorderTasks } from "@ynara/core/features/today";
 import { AgendaEventSchema, StreamDoneSchema, TasksResponseSchema } from "@ynara/shared-schemas";
 import { getResponse } from "msw";
@@ -84,6 +84,16 @@ describe("recordatorios", () => {
     expect((await fetchReminders()).map((r) => r.id)).toEqual(
       all.items.map((r: { id: string }) => r.id),
     );
+  });
+
+  it("crear uno a mano lo deja pendiente y en la lista", async () => {
+    const body = { text: "Llamar a Sofi", remind_at: "2027-01-04T10:00:00-03:00" };
+    const once = await createReminder(body);
+    expect(once).toMatchObject({ ...body, status: "pending", recurrence: null });
+    const daily = await createReminder({ ...body, recurrence: "RRULE:FREQ=DAILY" });
+    expect(daily.recurrence).toBe("RRULE:FREQ=DAILY");
+    const ids = (await fetchReminders()).map((r) => r.id);
+    expect(ids).toEqual(expect.arrayContaining([once.id, daily.id]));
   });
 
   it("cerrar y deshacer; sent da 422 como el backend", async () => {

@@ -2,6 +2,8 @@
 
 import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type ReminderCreate,
+  ReminderCreateSchema,
   type ReminderOut,
   ReminderOutSchema,
   type ReminderPatch,
@@ -60,6 +62,24 @@ export async function fetchReminders(): Promise<ReminderOut[]> {
  */
 export function useReminders(): UseQueryResult<ReminderOut[]> {
   return useQuery({ queryKey: qk.reminders.all(), queryFn: fetchReminders });
+}
+
+/**
+ * Crea un recordatorio a mano (`POST /v1/reminders`), siempre uno nuevo aunque sea igual a
+ * otro. Uno que se repite puede volver con otro `remind_at`: la primera fecha de la regla.
+ */
+export async function createReminder(body: ReminderCreate): Promise<ReminderOut> {
+  const raw = await api.post<unknown>("/v1/reminders", ReminderCreateSchema.parse(body));
+  return ReminderOutSchema.parse(raw);
+}
+
+export function useCreateReminder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createReminder,
+    // Espera la lista nueva: el aviso sale con la fila ya en su lugar.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: qk.reminders.all() }),
+  });
 }
 
 /**
@@ -138,4 +158,4 @@ export function useDeleteReminder() {
   });
 }
 
-export type { ReminderOut, ReminderPatch, RemindersResponse };
+export type { ReminderCreate, ReminderOut, ReminderPatch, RemindersResponse };

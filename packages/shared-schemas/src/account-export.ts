@@ -72,6 +72,24 @@ export const RemindersResponseSchema = z.object({
 export type RemindersResponse = z.infer<typeof RemindersResponseSchema>;
 
 /**
+ * Body de `POST /v1/reminders` — mirror de `ReminderCreate` (`extra=forbid`): arranca
+ * `pending`. Con `recurrence`, `remind_at` da la hora y la primera fecha; si ya pasó o no cae
+ * en la regla, el servidor la corre a la próxima. Responde el `ReminderOut` (201).
+ */
+export const ReminderCreateSchema = z
+  .object({
+    text: z
+      .string()
+      .min(1)
+      .refine((text) => [...text].length <= 1000, { message: "Máximo 1000 caracteres" }),
+    remind_at: z.string().datetime({ offset: true }),
+    /** Una RRULE diaria, semanal, mensual o anual; `null` o ausente, una sola vez. */
+    recurrence: z.string().min(1).max(200).nullable().optional(),
+  })
+  .strict();
+export type ReminderCreate = z.infer<typeof ReminderCreateSchema>;
+
+/**
  * Body de `PATCH /v1/reminders/{id}` — mirror de `ReminderPatch` (`extra=forbid`).
  * Parcial. `status` acepta `pending` (re-activar o deshacer), `cancelled` o `done`
  * (cerrarlo desde la pantalla); `sent` es solo del scheduler (422). Responde el
