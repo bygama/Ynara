@@ -27,7 +27,10 @@ from app.models.audit import AuditLog
 from app.models.memory import EpisodicMemory, ProceduralMemory, SemanticMemory
 from app.models.session import ChatSession
 from app.models.user import User
+from app.services import admin_metrics
 from app.services.admin_metrics import AdminMetricsService
+from app.services.admin_range import range_window
+from app.services.usage import usage_day
 
 pytestmark = pytest.mark.integration
 
@@ -186,8 +189,8 @@ async def _procedural_conf(
 async def test_moat_exact_counts_and_deltas(db_session: AsyncSession) -> None:
     """``moat()`` con tablas limpias: counts totales y deltas cur/prev EXACTOS."""
     now = datetime.now(UTC)
-    cur = now - timedelta(days=1)  # ventana actual [now-7d, now)
-    prev = now - timedelta(days=10)  # ventana anterior [now-14d, now-7d)
+    cur = now - timedelta(days=1)  # ventana actual: los últimos 7 días
+    prev = now - timedelta(days=10)  # ventana anterior [start-7d, now-7d)
 
     await _clear_all(db_session)
     user = await _user(db_session)
@@ -213,6 +216,7 @@ async def test_moat_exact_counts_and_deltas(db_session: AsyncSession) -> None:
 
     # Deltas cur vs prev (el corazón de lo que colapsa SCAL-04).
     assert (moat.deltas.semantic.direction, moat.deltas.semantic.pct) == ("up", 200.0)
+    assert moat.deltas.semantic.previous == 1
     assert (moat.deltas.episodic.direction, moat.deltas.episodic.pct) == ("flat", 0.0)
     assert (moat.deltas.procedural.direction, moat.deltas.procedural.pct) == ("up", 100.0)
 
@@ -259,6 +263,7 @@ async def test_overview_exact_kpis(db_session: AsyncSession) -> None:
     # actuales = 3 (overview) + 1 (episodic) = 4. El KPI cuenta started_at >= start.
     assert ov.kpis.sessions.value == 4  # 3 sembradas + 1 de la episodic actual
     assert ov.kpis.sessions.delta.direction == "up"  # 4 vs 1 anterior
+    assert ov.kpis.sessions.delta.previous == 1
 
     # memorias_total = 3 (1 por capa).
     assert ov.kpis.memories.value == 3
@@ -271,8 +276,7 @@ async def test_overview_exact_kpis(db_session: AsyncSession) -> None:
 async def test_overview_sessions_spark_exact_series(db_session: AsyncSession) -> None:
     """``overview().sessions_series`` (``_daily_series``): conteo EXACTO por día + ceros."""
     now = datetime.now(UTC)
-    # Dos días bien dentro de la ventana [now-7d, now), lejos de los bordes (mediodía) para
-    # que el date_trunc('day') no se corra por la zona horaria.
+    # Dos días bien dentro de la ventana; la serie los pone en su día local.
     day_a = now - timedelta(days=3, hours=12)
     day_b = now - timedelta(days=1, hours=12)
 
@@ -288,18 +292,14 @@ async def test_overview_sessions_spark_exact_series(db_session: AsyncSession) ->
     ov = await AdminMetricsService(db_session).overview("7d")
     series = {p.date: p.value for p in ov.sessions_series}
 
-    # La serie cubre 8 días (start.date()..now.date() inclusive) y suma exactamente 5.
-    assert len(ov.sessions_series) == 8
+    # La serie cubre los últimos 7 días contando hoy y suma exactamente 5.
+    assert len(ov.sessions_series) == 7
     assert sum(p.value for p in ov.sessions_series) == 5
     # Los dos días sembrados tienen su conteo exacto; el resto son ceros rellenados.
-    assert series[day_a.date().isoformat()] == 3
-    assert series[day_b.date().isoformat()] == 2
-    zero_days = [
-        p.value
-        for p in ov.sessions_series
-        if p.date not in {day_a.date().isoformat(), day_b.date().isoformat()}
-    ]
-    assert zero_days == [0] * 6
+    seeded = {usage_day(day_a).isoformat(), usage_day(day_b).isoformat()}
+    assert series[usage_day(day_a).isoformat()] == 3
+    assert series[usage_day(day_b).isoformat()] == 2
+    assert [p.value for p in ov.sessions_series if p.date not in seeded] == [0] * 5
 
 
 async def test_overview_mode_mix_exact_group_by(db_session: AsyncSession) -> None:
@@ -453,3 +453,65 @@ async def test_users_active_window_start_vs_prev(db_session: AsyncSession) -> No
     # DAU current = 2 (a, b, distinct); previous = 1 (c) -> _delta(2, 1) = up 100%.
     assert users.activity.dau.value == 2
     assert (users.activity.dau.delta.direction, users.activity.dau.delta.pct) == ("up", 100.0)
+    assert users.activity.dau.delta.previous == 1
+
+
+# 21:47 del 29/12 en Buenos Aires: en UTC ya es 30/12.
+_LATE = datetime(2026, 12, 30, 0, 47, tzinfo=UTC)
+
+
+@pytest.fixture
+def _late_evening(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El service corre a las 21:47 de Buenos Aires."""
+    monkeypatch.setattr(
+        admin_metrics, "range_window", lambda range_id, now=None: range_window(range_id, _LATE)
+    )
+
+
+@pytest.mark.usefixtures("_late_evening")
+async def test_a_late_session_counts_on_its_local_day(db_session: AsyncSession) -> None:
+    await _clear_all(db_session)
+    user = await _user(db_session)
+    await _session_row(db_session, user_id=user.id, started_at=_LATE - timedelta(minutes=5))
+    # 23/12 a las 00:00 locales entra en los últimos 7 días; un minuto antes, no.
+    midnight = datetime(2026, 12, 23, 3, 0, tzinfo=UTC)
+    await _session_row(db_session, user_id=user.id, started_at=midnight)
+    await _session_row(db_session, user_id=user.id, started_at=midnight - timedelta(minutes=1))
+
+    ov = await AdminMetricsService(db_session).overview("7d")
+
+    assert [(p.date, p.value) for p in ov.sessions_series if p.value] == [
+        ("2026-12-23", 1),
+        ("2026-12-29", 1),
+    ]
+    assert ov.sessions_series[-1].date == "2026-12-29"
+    assert ov.kpis.sessions.value == 2
+
+
+@pytest.mark.usefixtures("_late_evening")
+async def test_users_people_and_trends_count_distinct_people(db_session: AsyncSession) -> None:
+    """``people`` y las tendencias cuentan personas: 3 sesiones de una en un día son 1."""
+    await _clear_all(db_session)
+    user_a, user_b, user_c = [await _user(db_session) for _ in range(3)]
+    user_a.created_at = _LATE - timedelta(days=1)
+    user_b.created_at = _LATE - timedelta(days=8)
+    user_c.created_at = _LATE - timedelta(days=100)
+    await db_session.flush()
+
+    today = _LATE - timedelta(hours=1)
+    for _ in range(3):
+        await _session_row(db_session, user_id=user_a.id, started_at=today)
+    await _session_row(db_session, user_id=user_b.id, started_at=today)
+    await _session_row(db_session, user_id=user_c.id, started_at=_LATE - timedelta(days=8))
+    # Entre el fin del período anterior (ahora - 7 días) y el inicio del actual: en ninguno.
+    await _session_row(
+        db_session, user_id=user_c.id, started_at=_LATE - timedelta(days=6, hours=22)
+    )
+
+    out = await AdminMetricsService(db_session).users("7d")
+
+    assert (out.people.total, out.people.new, out.people.previous_new) == (3, 1, 1)
+    assert (out.people.active, out.people.previous_active) == (2, 1)
+    assert [p.value for p in out.people.active_series] == [0, 0, 0, 0, 0, 0, 2]
+    assert out.activity.wau.spark == [0, 0, 0, 0, 0, 0, 2]
+    assert out.activity.dau.spark[-1] == 2

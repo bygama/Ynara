@@ -6,7 +6,8 @@ front matchea por nombre, no por alias). NO reutilizan ``schemas/memory.py`` ni
 ``schemas/audit.py`` (sagrados).
 
 Privacidad (regla #4): estos DTOs son **agregados** (COUNT/GROUP BY) + metadata opaca.
-NUNCA exponen contenido de memoria descifrado, ``record_hash`` ni PII. El ``AdminAuditRow``
+NUNCA exponen contenido de memoria descifrado, ``record_hash`` ni PII (el nombre y el mail
+tapado van solo en ``app/schemas/admin_people.py``). El ``AdminAuditRow``
 omite ``record_hash`` y ``target_id`` **del schema** (no solo del render): ver
 ``app/schemas/admin_api.py``.
 """
@@ -27,10 +28,15 @@ DeltaDirection = Literal["up", "down", "flat"]
 
 
 class Delta(YnaraBaseModel):
-    """Variación porcentual + dirección entre el período actual y el anterior."""
+    """Variación porcentual + dirección entre el período actual y el anterior.
+
+    ``previous`` es el valor crudo del período anterior: con pocos usuarios dice más que
+    el porcentaje.
+    """
 
     pct: float
     direction: DeltaDirection
+    previous: int
 
 
 class TimePoint(YnaraBaseModel):
@@ -102,7 +108,7 @@ class AdminOverviewOut(YnaraBaseModel):
 
 
 class ActivityMetric(YnaraBaseModel):
-    """DAU/WAU/MAU: valor + delta + sparkline."""
+    """DAU/WAU/MAU: valor + delta + sparkline (personas distintas por día)."""
 
     value: int
     delta: Delta
@@ -142,6 +148,21 @@ class SignupPoint(YnaraBaseModel):
     count: int
 
 
+class UsersPeople(YnaraBaseModel):
+    """Las personas en el rango pedido y en el período anterior.
+
+    ``total`` son todas las cuentas; ``new``, las creadas en el rango; ``active``, las
+    personas distintas que iniciaron una sesión, y ``active_series``, cuántas por día.
+    """
+
+    total: int
+    new: int
+    previous_new: int
+    active: int
+    previous_active: int
+    active_series: list[TimePoint]
+
+
 class AdminUsersOut(YnaraBaseModel):
     """Respuesta de ``GET /v1/admin/users``."""
 
@@ -149,6 +170,7 @@ class AdminUsersOut(YnaraBaseModel):
     heatmap: list[HeatmapCell]
     conversion: Conversion
     signups: list[SignupPoint]
+    people: UsersPeople
 
 
 # ---------------------------------------------------------------------------
