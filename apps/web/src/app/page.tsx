@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { FrameSkeleton } from "@/components/frame/FrameSkeleton";
+import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
 /**
@@ -27,6 +29,8 @@ export default function RootPage() {
     // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
     router.replace(hasActiveSession ? "/hoy" : "/onboarding");
   }, [hasActiveSession, router]);
+
+  if (FEATURES.newDesign) return <FrameSkeleton />;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--color-bg-canvas)]">

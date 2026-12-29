@@ -1,0 +1,55 @@
+/*
+ * Lo propio del marco que no es del kit: las pantallas de estado (error, página que no
+ * existe) y el aviso de «sin conexión». Todo en `@layer components`, como kit.css.
+ */
+@layer components {
+  .y-status {
+    flex: 1;
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: var(--s3, 16px);
+    width: min(480px, 100% - 2 * var(--s3, 16px));
+    margin-inline: auto;
+    padding-block: var(--s5, 40px);
+  }
+  .y-status.is-page {
+    min-height: 100dvh;
+  }
+  .y-status-text {
+    max-width: 40ch;
+    color: var(--ink-soft, var(--color-ink-soft));
+    text-wrap: pretty;
+  }
+  .y-status-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2, 8px);
+    margin-top: var(--s2, 8px);
+  }
+  @media (max-width: 40rem) {
+    .y-status-acts > .y-btn {
+      min-height: 44px;
+    }
+  }
+
+  /* Sin conexión: una línea arriba del panel. El `<main>` le hace lugar, así no tapa el
+     título de la pantalla. */
+  .y-banner.y-offline {
+    border-radius: 0;
+    font-size: var(--fs-small);
+  }
+  .y-panel > .y-banner.y-offline {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+  }
+  .y-main.has-offline-note {
+    top: 48px;
+  }
+  .y-kit-root > .y-banner.y-offline {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+}

@@ -1,9 +1,14 @@
 /*
- * Service worker de los avisos de Ynara (Web Push con VAPID). Alcance: `/`.
+ * Service worker de Ynara: los avisos (Web Push con VAPID) y la página de «sin conexión».
+ * Alcance: `/`.
  *
  * Muestra avisos, abre la app al tocarlos y resuelve los botones de un recordatorio
- * («Hecho», «En 10 minutos») sin abrirla. No intercepta pedidos ni guarda nada en
- * caché. No se registra con mocks (MSW usa `mockServiceWorker.js` en el mismo alcance).
+ * («Hecho», «En 10 minutos») sin abrirla. No se registra con mocks (MSW usa
+ * `mockServiceWorker.js` en el mismo alcance).
+ *
+ * En caché va UNA sola cosa: `offline.html`. Nunca una página de la app, su código ni una
+ * respuesta de la API: así no quedan datos de la persona ni una versión vieja de la app.
+ * Cambiaste `offline.html`: subí `OFFLINE_CACHE`, y al activarse se borra la anterior.
  *
  * Se registra como `/sw.js?api=<URL de la API>`: de ahí sale a dónde mandar los botones.
  * Contrato con el backend: el payload es `{ title, body, url, tag, actions?,
@@ -21,6 +26,10 @@ const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 // El navegador deja abrir una ventana solo unos segundos después del toque: si la API
 // no contesta en este plazo, se corta y se abre la app mientras todavía se puede.
 const ACTION_TIMEOUT_MS = 5000;
+
+const OFFLINE_CACHE_PREFIX = "ynara-offline-";
+const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}v1`;
+const OFFLINE_URL = "/offline.html";
 
 /**
  * La URL de la API que vino al registrar (`?api=`), o `null` si falta o no es segura:
@@ -153,12 +162,55 @@ async function runAction(notification, action) {
   await openApp(target);
 }
 
-self.addEventListener("install", () => {
+/** Guarda la página de respaldo. Si no puede, sigue: los avisos no dependen de ella. */
+async function saveOfflinePage() {
+  try {
+    const cache = await self.caches.open(OFFLINE_CACHE);
+    // `reload`: del servidor, no de la caché del navegador.
+    await cache.add(new Request(new URL(OFFLINE_URL, self.location.origin), { cache: "reload" }));
+  } catch {
+    // Sin red o sin lugar: sin conexión se verá la página del navegador, como siempre.
+  }
+}
+
+/** Borra las versiones anteriores de la página de respaldo, y ninguna otra caché. */
+async function dropOldOfflinePages() {
+  const names = await self.caches.keys();
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(OFFLINE_CACHE_PREFIX) && name !== OFFLINE_CACHE)
+      .map((name) => self.caches.delete(name)),
+  );
+}
+
+/** La página pedida, siempre de la red; si no hay red, la de respaldo. */
+async function pageOrOffline(request) {
+  try {
+    return await self.fetch(request);
+  } catch (error) {
+    const cache = await self.caches.open(OFFLINE_CACHE);
+    const offline = await cache.match(OFFLINE_URL);
+    if (offline) return offline;
+    throw error;
+  }
+}
+
+self.addEventListener("install", (event) => {
   self.skipWaiting();
+  event.waitUntil(saveOfflinePage());
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(Promise.all([self.clients.claim(), dropOldOfflinePages()]));
+});
+
+self.addEventListener("fetch", (event) => {
+  // Solo abrir una página de la app. El resto (la API, el código, las imágenes) sigue de
+  // largo, sin pasar por acá.
+  const { request } = event;
+  if (request.mode !== "navigate" || request.method !== "GET") return;
+  if (new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(pageOrOffline(request));
 });
 
 self.addEventListener("push", (event) => {

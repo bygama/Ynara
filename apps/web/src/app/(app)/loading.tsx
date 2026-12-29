@@ -1,3 +1,6 @@
+import { SkeletonBody } from "@/components/frame/FrameSkeleton";
+import { FEATURES } from "@/lib/features";
+
 /**
  * Fallback de carga del grupo `(app)` (build-plan / DESIGN.md §16 #8).
  *
@@ -12,9 +15,19 @@
  * con el mismo fade del `template` que lo envuelve.
  *
  * `role="status"` para que el lector de pantalla anuncie la carga sin robar el
- * foco.
+ * foco. Con el diseño nuevo, el mismo esqueleto que `FrameSkeleton`: sin salto.
  */
 export default function AppLoading() {
+  if (FEATURES.newDesign) {
+    return (
+      <div aria-busy="true">
+        <p role="status" className="sr-only">
+          Cargando…
+        </p>
+        <SkeletonBody />
+      </div>
+    );
+  }
   return (
     <div aria-busy="true" className="flex flex-1 items-center justify-center py-20">
       <p role="status" className="text-body text-[var(--color-ink-soft)]">
