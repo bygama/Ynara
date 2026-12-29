@@ -1,6 +1,11 @@
-import { formatEntryDate } from "@ynara/core/features/memory";
+import { formatEntryDate, isFromOnboarding } from "@ynara/core/features/memory";
 import { MODE_BY_ID } from "@ynara/core/features/modes";
-import type { MemoryLayer, Mode } from "@ynara/shared-schemas";
+import type {
+  EpisodicMemoryOut,
+  MemoryLayer,
+  Mode,
+  ProceduralMemoryOut,
+} from "@ynara/shared-schemas";
 import type { MemNode } from "./net";
 
 /** Cómo se llama un recuerdo de cada capa, en singular (rótulos de la tarjeta y la lista). */
@@ -28,6 +33,52 @@ export function sensitiveLabel(node: Pick<MemNode, "sensitive" | "retentionDays"
     : "Sensible · se borra solo";
 }
 
+/** «27 de diciembre», con el año si no es el de `now`. */
+function dayLabel(date: Date, now: Date): string {
+  const day = date.toLocaleDateString("es-AR", { day: "numeric", month: "long" });
+  return date.getFullYear() === now.getFullYear() ? day : `${day} de ${date.getFullYear()}`;
+}
+
+/** El día de un momento, que es su título: «Domingo 27 de diciembre». */
+export function momentDay(node: Pick<MemNode, "date">, now: Date): string {
+  const date = new Date(node.date);
+  const weekday = date.toLocaleDateString("es-AR", { weekday: "long" });
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${dayLabel(date, now)}`;
+}
+
+/**
+ * Cuándo se borra solo un momento. El plazo corre desde que se guardó (`created_at`), no
+ * desde cuándo pasó, y lo pasa a buscar una tarea diaria: por eso «después del».
+ */
+export function deletesAfter(
+  item: Pick<EpisodicMemoryOut, "created_at" | "retention_days">,
+  now: Date,
+): string {
+  const date = new Date(item.created_at);
+  date.setDate(date.getDate() + item.retention_days);
+  return `Se borra solo después del ${dayLabel(date, now)}.`;
+}
+
+/**
+ * Qué tan presente tiene Ynara una costumbre, en cinco pasos y en palabras. Baja con el
+ * tiempo si no la vuelve a notar; no mide si es cierta, así que nunca va el porcentaje.
+ */
+export function habitPresence(item: Pick<ProceduralMemoryOut, "confidence" | "stale">): {
+  level: number;
+  text: string;
+} {
+  const level = Math.min(5, Math.max(1, Math.round(item.confidence * 5)));
+  if (item.stale) {
+    return {
+      level: Math.min(level, 2),
+      text: "Casi no la tengo presente. Si no la vuelvo a notar, la olvido sola.",
+    };
+  }
+  return item.confidence >= 0.7
+    ? { level, text: "La tengo bien presente." }
+    : { level, text: "La tengo menos presente: hace un tiempo que no la noto." };
+}
+
 /** El rótulo chico de un recuerdo: tipo y cuándo (`Hecho · hace 3 días`). */
 export function nodeMeta(node: MemNode, now: Date): string {
   return `${LAYER_SINGULAR[node.layer]} · ${formatEntryDate(node.date, now)}`;
@@ -43,8 +94,13 @@ export function nodeWhen(node: Pick<MemNode, "date">, now: Date): string {
  * De dónde salió, en una línea. Un momento dice en qué modo fue la charla si el
  * resumen lo dejó (`presentDetail(...).mode`).
  */
-export function sourceOf(node: Pick<MemNode, "layer" | "sessionId">, mode?: Mode): string {
-  if (node.layer === "procedural") return "Lo fui notando con el tiempo.";
+export function sourceOf(node: Pick<MemNode, "layer" | "ref" | "sessionId">, mode?: Mode): string {
+  if (node.layer === "procedural") {
+    // En una costumbre, `ref` es su `key`.
+    return isFromOnboarding({ key: node.ref })
+      ? "Me lo contaste al empezar."
+      : "Lo fui notando con el tiempo.";
+  }
   if (node.layer === "episodic") {
     return mode
       ? `Un momento de una charla en ${MODE_BY_ID[mode].label}.`

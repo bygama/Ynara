@@ -1,3 +1,4 @@
+import { habitPhrase, habitText } from "@ynara/core/features/memory";
 import type {
   EpisodicMemoryOut,
   MemoryList,
@@ -115,5 +116,29 @@ describe("relatedEntries", () => {
         excludeRef: "foco_horario",
       }),
     ).toEqual([]);
+  });
+});
+
+describe("habitPhrase y habitText", () => {
+  const habit = (value: Record<string, unknown>) => ({ key: "foco_horario", value });
+
+  it("un solo dato va sin su rótulo interno; varios, cada uno con el suyo", () => {
+    expect(habitPhrase(habit({ franja: "mañana" }))).toBe("Foco horario: mañana");
+    expect(habitPhrase(habit({ desde: "9 hs", hasta: "11 hs" }))).toBe(
+      "Foco horario: desde 9 hs, hasta 11 hs",
+    );
+    expect(habitPhrase(habit({}))).toBe("Foco horario");
+  });
+
+  it("solo se corrige la que tiene un único dato de texto", () => {
+    expect(habitText(habit({ franja: "mañana" }))).toEqual({ field: "franja", text: "mañana" });
+    expect(habitText(habit({ desde: "9 hs", hasta: "11 hs" }))).toBeNull();
+    expect(habitText(habit({ dias: 3 }))).toBeNull();
+  });
+
+  it("la dedicación de la bienvenida se lee en palabras y no se corrige como texto libre", () => {
+    const dedication = { key: "onboarding.dedication", value: { dedication: "ambos" } };
+    expect(habitPhrase(dedication)).toBe("A qué te dedicás: estudio y trabajo");
+    expect(habitText(dedication)).toBeNull();
   });
 });

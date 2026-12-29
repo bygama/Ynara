@@ -730,16 +730,16 @@
     animation: none;
     view-transition-name: y-mem-sheet;
   }
-  .y-sheet:not(.is-leaving) .y-mem-via-node .y-mem-kind .y-mem-mark {
+  .y-sheet:not(.is-leaving) .y-mem-via-node .y-sheet-cover .y-mem-mark {
     view-transition-name: y-mem-node;
   }
 
   /* ── La hoja del recuerdo ──
-     Debajo del título, el diamante de la capa (el que llega volando desde la red)
-     junto a qué es y cuándo. La cita va a todo el ancho: una frase, como título
-     (`--fs-sub`, el tamaño que suman las hojas); un resumen largo, en la letra de
-     lectura. Después los temas y, al final y en chico, de dónde salió y lo
-     sensible. Tres tamaños (sub, texto, chico) y dos pesos. */
+     La portada, sobre Noche profunda: arriba qué es y cuándo, con el diamante de su
+     capa (el que llega volando desde la red; en un hecho con vecinos es el centro de
+     su dibujo), y en grande la frase, o el día si es un momento. Abajo, el texto si
+     no entró ahí, los temas, lo cercano y, en chico, de dónde salió. Tres tamaños
+     (sub, texto, chico) y dos pesos. */
   .y-mem-kind {
     display: inline-flex;
     align-items: center;
@@ -761,6 +761,88 @@
     font-size: var(--fs-body);
     line-height: 1.6;
     text-wrap: pretty;
+  }
+  /* La red de un hecho con sus vecinos: decorativa (la lista de abajo los nombra). */
+  .y-mem-mini {
+    position: relative;
+    width: 100%;
+    max-width: 280px;
+    height: 88px;
+    margin-inline: auto;
+  }
+  .y-mem-mini > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .y-mem-mini line {
+    stroke: var(--ink-muted);
+    vector-effect: non-scaling-stroke;
+  }
+  .y-mem-mini circle {
+    fill: var(--accent-text);
+  }
+  .y-mem-mini circle.is-moment {
+    fill: var(--ink);
+  }
+  .y-mem-mini circle.is-habit {
+    fill: none;
+    stroke: var(--accent-text);
+    stroke-width: 1.5;
+  }
+  .y-mem-mini > .y-mem-mark {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 18px;
+    height: 18px;
+    margin: -9px;
+  }
+  /* Qué tan presente está una costumbre: cinco diamantes, con su frase abajo. */
+  .y-mem-presence {
+    display: flex;
+    gap: var(--s2);
+    padding: var(--s1) 2px;
+  }
+  .y-mem-presence > i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1.5px var(--ink-muted);
+    rotate: 45deg;
+  }
+  .y-mem-presence > i.is-on {
+    background: var(--accent-text);
+    box-shadow: none;
+  }
+  .y-mem-near {
+    display: grid;
+    gap: var(--s1);
+  }
+  .y-mem-near > h3 {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
+  /* En la hoja, el porqué arriba y el texto abajo a cualquier ancho (como la tarjeta
+     en el marco): en el celular no entran los dos en un renglón. */
+  .y-mem-near .y-mem-rel-row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    row-gap: 2px;
+    align-items: start;
+    padding-block: 6px;
+  }
+  .y-mem-near .y-mem-branch {
+    grid-row: span 2;
+  }
+  .y-mem-near .y-mem-rel-text {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .y-mem-source {
     display: grid;
