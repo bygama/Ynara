@@ -44,15 +44,20 @@ configureApi({
     }
     const rt = useUserStore.getState().refreshToken ?? stored;
     if (!rt) return null;
+    // Si mientras tanto la sesión cambió (contraseña nueva, salir, otra pestaña), manda la del
+    // store: lo que traiga este pedido ya es viejo.
+    const before = useUserStore.getState().refreshToken;
+    const replaced = () => useUserStore.getState().refreshToken !== before;
     try {
       const next = await refreshAuthToken(rt);
+      if (replaced()) return useUserStore.getState().token;
       useUserStore.getState().setTokens({
         token: next.access_token,
         refreshToken: next.refresh_token,
       });
       return next.access_token;
     } catch {
-      return null;
+      return replaced() ? useUserStore.getState().token : null;
     }
   },
   onUnauthorized: () => {
