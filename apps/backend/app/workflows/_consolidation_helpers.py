@@ -27,7 +27,7 @@ from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.crisis import is_crisis_reply
-from app.llm.errors import LlmTransientError
+from app.llm.errors import LlmNoCreditError, LlmTransientError
 from app.llm.memory_engine import AgentMemoryEngine
 from app.llm.usage import MeteredClient, UsageTally
 from app.memory.audit import AuditStore
@@ -109,7 +109,7 @@ def _parse_enqueued_at(raw: str | None) -> datetime | None:
 
 def _retry_or_give_up(
     task: Task,
-    exc: LlmTransientError | SoftTimeLimitExceeded,
+    exc: LlmTransientError | LlmNoCreditError | SoftTimeLimitExceeded,
     *,
     label: str,
     user_id: str,

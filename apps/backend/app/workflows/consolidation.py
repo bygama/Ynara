@@ -32,8 +32,8 @@ Reglas no negociables (ADR-010 + critica adversarial M8):
    MISMA transaccion (``_turn_marker.claim_turn``). Una re-entrega del mismo turno
    encuentra la marca y no vuelve a escribir.
 8. Reintentos ante fallas transitorias del proveedor (``LlmTransientError``: 429,
-   5xx, timeout, breaker abierto, respuesta degradada) y ante un intento que vence
-   el soft limit (``SoftTimeLimitExceeded``): Celery reprograma la task con backoff
+   5xx, timeout, breaker abierto, sin credito, respuesta degradada) y ante un intento
+   que vence el soft limit (``SoftTimeLimitExceeded``): Celery reprograma la task con backoff
    exponencial y jitter, y la ackea tarde (ver ``_CONSOLIDATION_TASK_OPTIONS``). El
    soft limit puede vencer adentro del motor de memoria (extraccion, op o resumen):
    el motor lo recibe en ``reraise`` (``_WORKER_CONTROL_ERRORS``) para no tragarlo
@@ -49,6 +49,7 @@ from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from uuid import UUID
 
+import redis.asyncio as aioredis
 from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,9 +59,10 @@ from app.enums import Mode
 from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.factory import build_embedder, build_llm_client, build_reranker
+from app.llm.clients.provider_calls import ProviderCallRecorder, RedisProviderCallRecorder
 from app.llm.clients.reranker import Reranker
 from app.llm.config import load_llm_config
-from app.llm.errors import LlmTransientError
+from app.llm.errors import LlmNoCreditError, LlmTransientError
 from app.llm.memory_engine import AgentMemoryEngine, apply_ops
 from app.llm.usage import MeteredClient, UsageTally
 from app.memory.audit import AuditStore
@@ -101,9 +103,22 @@ def _build_embedder(settings: Settings) -> EmbeddingClient:
     return build_embedder(settings)
 
 
+def _build_call_recorder(settings: Settings) -> ProviderCallRecorder | None:
+    """Registro del ultimo resultado de cada proveedor, o ``None`` con el LLM fake.
+
+    Con su propia conexion a Redis: cada intento corre en un event loop nuevo. La cierra el
+    ``aclose`` del cliente LLM.
+    """
+    if settings.llm_backend != "api":
+        return None
+    return RedisProviderCallRecorder(aioredis.from_url(settings.redis_url), owns_redis=True)
+
+
 def _build_consolidation_llm(settings: Settings) -> LLMClient:
     """Construye el cliente LLM para consolidacion (alias ``agente``, ``degrade=False``)."""
-    return build_llm_client(settings, load_llm_config(), degrade=False)
+    return build_llm_client(
+        settings, load_llm_config(), degrade=False, recorder=_build_call_recorder(settings)
+    )
 
 
 def _build_reranker() -> Reranker:
@@ -482,7 +497,8 @@ def consolidate_session(
             session_id,
             created,
         )
-    except (LlmTransientError, SoftTimeLimitExceeded) as exc:
+    except (LlmTransientError, LlmNoCreditError, SoftTimeLimitExceeded) as exc:
+        # ``LlmNoCreditError``: el embedding del resumen, que no pasa por ``apply_ops``.
         _retry_or_give_up(
             self, exc, label="consolidate_session", user_id=user_id, session_id=session_id
         )

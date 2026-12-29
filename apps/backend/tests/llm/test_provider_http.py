@@ -28,6 +28,7 @@ from app.llm.errors import (
     LlmBadRequestError,
     LlmContextOverflowError,
     LlmError,
+    LlmNoCreditError,
     LlmOverloadedError,
     LlmProviderRejectedError,
     LlmRateLimitError,
@@ -124,13 +125,52 @@ def test_rate_limit_is_overloaded() -> None:
         raise_for_provider_status(httpx.Response(429))
 
 
-@pytest.mark.parametrize("status", [402, 404, 405, 409, 410, 413, 415])
+@pytest.mark.parametrize("status", [404, 405, 409, 410, 413, 415])
 def test_provider_specific_4xx_is_rejected_by_that_provider(status: int) -> None:
-    """Un 4xx propio del proveedor (modelo inexistente, límite, crédito): otro puede aceptarlo."""
+    """Un 4xx propio del proveedor (modelo inexistente, límite): otro puede aceptarlo."""
     with pytest.raises(LlmProviderRejectedError) as excinfo:
         raise_for_provider_status(httpx.Response(status, json=_error_body("x")))
     assert not isinstance(excinfo.value, LlmBadRequestError)
     assert str(excinfo.value) == f"request rechazado por el proveedor LLM: HTTP {status}"
+
+
+_NO_CREDIT_MESSAGE = (
+    "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing."
+)
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [(402, "x"), (400, _NO_CREDIT_MESSAGE), (400, _NO_CREDIT_MESSAGE.upper())],
+)
+def test_no_credit_is_rejected_by_that_provider(status: int, message: str) -> None:
+    """Sin crédito es un rechazo del proveedor (va al respaldo), no un request inválido."""
+    with pytest.raises(LlmProviderRejectedError) as excinfo:
+        raise_for_provider_status(httpx.Response(status, json=_error_body(message)))
+    assert type(excinfo.value) is LlmNoCreditError
+    # Regla #4a: del body no sale nada.
+    assert str(excinfo.value) == f"proveedor LLM sin credito: HTTP {status}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # El proveedor repite texto del usuario: no es la cuenta.
+        _error_body("invalid content: 'your credit balance is too low'"),
+        {"error": {"message": "x"}, "input": _NO_CREDIT_MESSAGE},
+        {"error": _NO_CREDIT_MESSAGE},
+        {"error": {"message": None}},
+    ],
+)
+def test_the_no_credit_text_elsewhere_is_a_plain_bad_request(body: dict[str, object]) -> None:
+    with pytest.raises(LlmBadRequestError):
+        raise_for_provider_status(httpx.Response(400, json=body))
+
+
+def test_429_insufficient_quota_is_the_account_and_not_the_rate() -> None:
+    body = _error_body("You exceeded your current quota", code="insufficient_quota")
+    with pytest.raises(LlmSpendLimitError):
+        raise_for_provider_status(httpx.Response(429, json=body))
 
 
 @pytest.mark.parametrize("status", [408, 425])

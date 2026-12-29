@@ -23,6 +23,8 @@ from app.llm.clients.resilient import ResilientClient
 from app.llm.errors import (
     LlmAuthError,
     LlmBadRequestError,
+    LlmError,
+    LlmNoCreditError,
     LlmProviderRejectedError,
     LlmRateLimitError,
     LlmTimeoutError,
@@ -110,6 +112,41 @@ async def _complete(resilient: ResilientClient) -> CompletionResult:
     return await resilient.complete(
         model=_MODEL, messages=[ChatMessage(role="user", content="dato privado")]
     )
+
+
+# ---------- sin crédito ----------
+
+
+async def test_no_credit_goes_to_the_backup_without_retrying() -> None:
+    primary, backup = _fake(), _fake()
+    primary.queue_error(LlmNoCreditError("HTTP 400"))
+    backup.queue_result(_result("respaldo"))
+
+    result = await _complete(_resilient([primary, backup]))
+
+    assert result.text == "respaldo"
+    assert len(primary.complete_calls) == 1
+
+
+async def test_no_credit_degrades_without_a_backup() -> None:
+    client = _fake()
+    client.queue_error(LlmNoCreditError("HTTP 400"))
+
+    result = await _complete(_resilient([client], degrade=True))
+
+    assert result.finish_reason == "degraded"
+    assert len(client.complete_calls) == 1
+
+
+@pytest.mark.parametrize("other", [LlmNoCreditError("HTTP 402"), LlmAuthError("HTTP 401")])
+async def test_no_credit_is_transient_for_who_can_retry_later(other: LlmError) -> None:
+    """Se arregla cargando crédito: la consolidación reintenta por unos minutos."""
+    primary, backup = _fake(), _fake()
+    primary.queue_error(LlmNoCreditError("HTTP 400"))
+    backup.queue_error(other)
+
+    with pytest.raises(LlmTransientError):
+        await _complete(_resilient([primary, backup]))
 
 
 # ---------- el default no cambia: el chat sigue degradando ----------

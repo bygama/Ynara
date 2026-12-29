@@ -41,6 +41,7 @@ from app.llm.clients.embedding import EmbeddingClient, FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.parsers import OpenAIToolCallParser
 from app.llm.clients.pool import build_provider_pool
+from app.llm.clients.provider_calls import ProviderCallRecorder
 from app.llm.clients.providers.anthropic import AnthropicClient
 from app.llm.clients.providers.embeddings import ApiEmbeddingClient
 from app.llm.clients.providers.openai_compat import OpenAICompatClient
@@ -216,7 +217,11 @@ def _build_provider_client(
 
 
 def build_llm_client(
-    settings: Settings, config: LlmRuntimeConfig, *, degrade: bool = True
+    settings: Settings,
+    config: LlmRuntimeConfig,
+    *,
+    degrade: bool = True,
+    recorder: ProviderCallRecorder | None = None,
 ) -> LLMClient:
     """Construye el cliente LLM segun ``LLM_BACKEND``: el de los proveedores o el fake.
 
@@ -229,6 +234,9 @@ def build_llm_client(
     playground) devuelve una respuesta degradada si se agota la cadena; ``False`` (los
     workers de consolidacion, que pueden reintentar mas tarde) levanta el error para
     distinguir una falla transitoria de un rechazo permanente.
+
+    ``recorder`` tambien pasa al ``ResilientClient``: anota el ultimo resultado de cada
+    proveedor para el panel admin. Con el fake no se usa.
 
     ``fake`` (default dev/test): ``FakeLlmClient`` que sirve los alias de la config.
     Va con ``record_calls=False`` (es un singleton de la app y no acumula mensajes en
@@ -257,6 +265,7 @@ def build_llm_client(
         max_backoff_s=PROVIDER_MAX_BACKOFF_S,
         total_budget_s=PROVIDER_TOTAL_BUDGET_S,
         degrade=degrade,
+        recorder=recorder,
     )
 
 
@@ -298,7 +307,10 @@ def build_reranker() -> Reranker:
 
 
 def build_llm_clients(
-    settings: Settings, config: LlmRuntimeConfig
+    settings: Settings,
+    config: LlmRuntimeConfig,
+    *,
+    recorder: ProviderCallRecorder | None = None,
 ) -> tuple[LLMClient, EmbeddingClient, Reranker]:
     """Construye los tres clientes de una (``llm_client``, ``embedder``, ``reranker``).
 
@@ -307,7 +319,7 @@ def build_llm_clients(
     ``build_embedder`` / ``build_reranker``).
     """
     return (
-        build_llm_client(settings, config),
+        build_llm_client(settings, config, recorder=recorder),
         build_embedder(settings),
         build_reranker(),
     )
