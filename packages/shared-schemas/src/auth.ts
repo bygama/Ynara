@@ -81,9 +81,40 @@ export const PasswordResetRequestSchema = z.object({
 });
 export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>;
 
+/**
+ * Cambio de contraseña con la sesión iniciada (`POST /v1/auth/password/change`). Mirror de
+ * `PasswordChangeRequest`: viajan como `current_password` y `new_password`. La actual no tiene
+ * topes, como en el login. Que la nueva no incluya el mail lo dice el backend (422).
+ */
+export const PasswordChangeRequestSchema = z.object({
+  currentPassword: z.string().min(1, "Ingresá tu contraseña actual"),
+  newPassword: PasswordSchema,
+});
+export type PasswordChangeRequest = z.infer<typeof PasswordChangeRequestSchema>;
+
+/**
+ * Crear una contraseña en una cuenta que entra con Google (`POST /v1/auth/password/set`).
+ * Mirror de `PasswordSetRequest`: `googleCredential` (viaja como `google_credential`) es un ID
+ * token nuevo, pedido con el `nonce` de `POST /v1/auth/password/set/challenge`.
+ */
+export const PasswordSetRequestSchema = z.object({
+  googleCredential: z.string().min(1).max(8192),
+  newPassword: PasswordSchema,
+});
+export type PasswordSetRequest = z.infer<typeof PasswordSetRequestSchema>;
+
 // ============================================================
 // Response shapes
 // ============================================================
+
+/**
+ * Respuesta de `POST /v1/auth/password/set/challenge`. Mirror de `PasswordChallengeOut`: el
+ * `nonce` que la web le pasa a Google. Vale 5 minutos y sirve una sola vez.
+ */
+export const PasswordChallengeOutSchema = z.object({
+  nonce: z.string().min(1),
+});
+export type PasswordChallengeOut = z.infer<typeof PasswordChallengeOutSchema>;
 
 export const AuthResponseSchema = z.object({
   token: z.string().min(1),

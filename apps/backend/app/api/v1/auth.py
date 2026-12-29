@@ -1,4 +1,4 @@
-"""Endpoints HTTP del módulo de auth: register, token, google, refresh, logout y me.
+"""Endpoints HTTP del módulo de auth: register, token, google, contraseña, sesiones y me.
 
 JSON-only (sin OAuth2PasswordRequestForm / python-multipart): el front manda
 ``{email, password}`` como JSON. El trabajo de dominio (hashing, normalización,
@@ -66,10 +66,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 
+from app.api.v1._google_confirm import (
+    confirm_with_google,
+    confirms_with_google,
+    google_forbidden,
+)
 from app.api.v1._http import service_unavailable, too_many_requests
 from app.api.v1._invites import admit_with_invite
 from app.core.client_ip import parse_ip_networks as _trusted_networks
@@ -89,12 +96,16 @@ from app.core.google_id_token import (
     single_use_ttl,
 )
 from app.core.ratelimit import (
+    PASSWORD_CHANGE_WINDOW_SECONDS,
+    REVOKE_SESSIONS_WINDOW_SECONDS,
     check_google_rate_limit,
     check_login_rate_limit,
+    check_password_change_rate_limit,
     check_password_forgot_rate_limit,
     check_password_reset_rate_limit,
     check_refresh_rate_limit,
     check_register_rate_limit,
+    check_revoke_sessions_rate_limit,
     register_login_failure,
     reset_login_rate_limit,
 )
@@ -113,17 +124,30 @@ from app.core.security import (
 from app.core.token_store import TokenStoreUnavailableError
 from app.models.user import User
 from app.schemas.auth import (
+    PASSWORD_INCLUDES_EMAIL_MESSAGE,
     GoogleSignInRequest,
     GoogleTokenOut,
     LoginRequest,
     LogoutRequest,
+    PasswordChallengeOut,
+    PasswordChangeRequest,
     PasswordForgotRequest,
     PasswordResetRequest,
+    PasswordSetRequest,
     RefreshRequest,
     RegisterRequest,
     TokenOut,
+    password_includes_email,
 )
 from app.schemas.user import UserOut
+from app.services.account_security import (
+    PasswordIncludesEmailError,
+    PasswordNotConfirmedError,
+    StaleSessionError,
+    change_password,
+    revoke_other_sessions,
+    set_first_password,
+)
 from app.services.auth import (
     EmailAlreadyRegisteredError,
     GoogleSignInConflictError,
@@ -141,6 +165,13 @@ logger = logging.getLogger(__name__)
 
 # El mismo 400 para mail desconocido, código incorrecto, vencido o gastado (ADR-034 D4).
 _RESET_INVALID_DETAIL = "codigo invalido o vencido"
+# La contraseña actual mal, o una cuenta que no tiene. 403 y no 401: el front trata el 401
+# como sesión vencida y cerraría la sesión.
+_CURRENT_PASSWORD_DETAIL = "contrasena incorrecta"  # noqa: S105 (texto, no una credencial)
+
+# Vida del desafío para crear la contraseña: lo que tarda la persona en elegir su cuenta en
+# la ventana de Google (la misma que el del borrado).
+PASSWORD_CHALLENGE_TTL_SECONDS = 300
 
 
 def _client_ip(request: Request) -> str:
@@ -441,6 +472,197 @@ async def password_reset(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_RESET_INVALID_DETAIL)
     await reset_login_rate_limit(store, ip=ip, email=body.email)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _password_includes_email() -> RequestValidationError:
+    """El 422 de siempre (con ``loc``) para lo que Pydantic no puede mirar sin la cuenta."""
+    return RequestValidationError(
+        [
+            {
+                "type": "value_error",
+                "loc": ("body", "new_password"),
+                "msg": f"Value error, {PASSWORD_INCLUDES_EMAIL_MESSAGE}",
+            }
+        ]
+    )
+
+
+@router.post("/auth/password/change", response_model=TokenOut, status_code=status.HTTP_200_OK)
+async def password_change(
+    body: PasswordChangeRequest,
+    session: DbSession,
+    user_id: CurrentUser,
+    claims: CurrentClaims,
+    store: TokenStoreDep,
+) -> TokenOut:
+    """Cambia la contraseña con la sesión iniciada. 200 con tokens nuevos.
+
+    Cierra **todas** las sesiones y da de baja los dispositivos con avisos. La que lo pide
+    sigue con los tokens de la respuesta: los que tenía dejan de valer.
+
+    En este orden:
+
+    1. Pydantic valida la contraseña nueva con las reglas del register: 422, que no cuenta
+       en el rate-limit.
+    2. Rate-limit por usuario, compartido con ``/auth/password/set``: 429. Cuenta cada
+       intento, acertado o no. fail-open.
+    3. ``change_password``: 401 si otra sesión ya cortó a esta; el mismo 403 si la actual no
+       coincide o la cuenta no tiene contraseña; 422 si la nueva incluye el mail; 503 si no
+       se pudieron cortar las sesiones (Redis), y ahí la contraseña no cambia.
+
+    Regla #4: ninguna de las dos contraseñas va a logs ni a respuestas.
+    """
+    if not await check_password_change_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(PASSWORD_CHANGE_WINDOW_SECONDS)
+    try:
+        user = await change_password(
+            session,
+            store,
+            user_id=user_id,
+            epoch=token_epoch(claims),
+            current_password=body.current_password,
+            new_password=body.new_password,
+            epoch_ttl_seconds=session_epoch_ttl_seconds(get_settings()),
+        )
+    except StaleSessionError as exc:
+        raise _unauthorized() from exc
+    except PasswordNotConfirmedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=_CURRENT_PASSWORD_DETAIL
+        ) from exc
+    except PasswordIncludesEmailError as exc:
+        raise _password_includes_email() from exc
+    except TokenStoreUnavailableError as exc:
+        await session.rollback()
+        raise service_unavailable() from exc
+    access_token, refresh_token = _session_tokens(user)
+    return TokenOut(access_token=access_token, refresh_token=refresh_token)
+
+
+@router.post(
+    "/auth/password/set/challenge",
+    response_model=PasswordChallengeOut,
+    status_code=status.HTTP_200_OK,
+)
+async def password_set_challenge(
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+    verifier: GoogleVerifierDep,
+) -> PasswordChallengeOut:
+    """Pide el desafío para crear la contraseña de una cuenta de Google. 200 ``{nonce}``.
+
+    Como ``POST /v1/users/me/delete-challenge``, con su propia key: un token pedido para
+    crear la contraseña no sirve para borrar la cuenta, ni al revés. 403 si la cuenta ya
+    tiene contraseña o no está unida a Google; 503 sin ``GOOGLE_CLIENT_ID`` o sin Redis.
+    """
+    user = await session.get(User, user_id)
+    if user is None:
+        raise _unauthorized()
+    if not confirms_with_google(user):
+        raise google_forbidden()
+    if verifier is None:
+        raise service_unavailable()
+    nonce = secrets.token_urlsafe(32)
+    try:
+        await store.put_password_challenge(
+            str(user_id), nonce, ttl_seconds=PASSWORD_CHALLENGE_TTL_SECONDS
+        )
+    except TokenStoreUnavailableError as exc:
+        raise service_unavailable() from exc
+    return PasswordChallengeOut(nonce=nonce)
+
+
+@router.post("/auth/password/set", response_model=TokenOut, status_code=status.HTTP_200_OK)
+async def password_set(
+    body: PasswordSetRequest,
+    session: DbSession,
+    user_id: CurrentUser,
+    claims: CurrentClaims,
+    store: TokenStoreDep,
+    verifier: GoogleVerifierDep,
+) -> TokenOut:
+    """Crea la contraseña de una cuenta que entra con Google. 200 con tokens nuevos.
+
+    ADR-032 D4 pide la sesión iniciada; acá además se confirma con un ID token nuevo de
+    Google (la prueba de identidad de D6). Sin eso, un access robado alcanzaría para ponerle
+    una contraseña a la cuenta y quedarse con ella.
+
+    Mismo rate-limit, mismos errores y mismo corte de sesiones que ``/auth/password/change``,
+    más el 403 si la confirmación no sirve o la cuenta ya tiene contraseña, y el 503 sin
+    verificador o sin las claves de Google. La cuenta sigue unida a Google.
+    """
+    if not await check_password_change_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(PASSWORD_CHANGE_WINDOW_SECONDS)
+    user = await session.get(User, user_id)
+    if user is None:
+        raise _unauthorized()
+    # Antes de la confirmación: el token de Google es de un solo uso, y una contraseña que
+    # no sirve no tiene que gastarlo.
+    if user.email and password_includes_email(body.new_password, user.email):
+        raise _password_includes_email()
+    await confirm_with_google(
+        user,
+        body.google_credential,
+        verifier,
+        store,
+        consume_challenge=store.consume_password_challenge,
+    )
+    try:
+        user = await set_first_password(
+            session,
+            store,
+            user_id=user_id,
+            epoch=token_epoch(claims),
+            google_sub=user.google_sub or "",
+            new_password=body.new_password,
+            epoch_ttl_seconds=session_epoch_ttl_seconds(get_settings()),
+        )
+    except StaleSessionError as exc:
+        raise _unauthorized() from exc
+    except PasswordNotConfirmedError as exc:
+        raise google_forbidden() from exc
+    except PasswordIncludesEmailError as exc:
+        raise _password_includes_email() from exc
+    except TokenStoreUnavailableError as exc:
+        await session.rollback()
+        raise service_unavailable() from exc
+    access_token, refresh_token = _session_tokens(user)
+    return TokenOut(access_token=access_token, refresh_token=refresh_token)
+
+
+@router.post(
+    "/auth/sessions/revoke-others", response_model=TokenOut, status_code=status.HTTP_200_OK
+)
+async def sessions_revoke_others(
+    session: DbSession,
+    user_id: CurrentUser,
+    claims: CurrentClaims,
+    store: TokenStoreDep,
+) -> TokenOut:
+    """Cierra la sesión en los otros dispositivos. 200 con tokens nuevos para esta.
+
+    Sube la época de sesión, que corta todas: esta sigue con los tokens de la respuesta.
+    También da de baja los dispositivos con avisos. Rate-limit por usuario, en su propio
+    bucket: 429. 401 si otra sesión ya cortó a esta; 503 sin Redis, y ahí no se cerró nada.
+    """
+    if not await check_revoke_sessions_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(REVOKE_SESSIONS_WINDOW_SECONDS)
+    try:
+        user = await revoke_other_sessions(
+            session,
+            store,
+            user_id=user_id,
+            epoch=token_epoch(claims),
+            epoch_ttl_seconds=session_epoch_ttl_seconds(get_settings()),
+        )
+    except StaleSessionError as exc:
+        raise _unauthorized() from exc
+    except TokenStoreUnavailableError as exc:
+        await session.rollback()
+        raise service_unavailable() from exc
+    access_token, refresh_token = _session_tokens(user)
+    return TokenOut(access_token=access_token, refresh_token=refresh_token)
 
 
 @router.post("/auth/refresh", response_model=TokenOut, status_code=status.HTTP_200_OK)

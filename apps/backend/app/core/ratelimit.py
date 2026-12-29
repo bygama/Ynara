@@ -466,6 +466,37 @@ async def check_account_delete_rate_limit(store: TokenStore, *, user_id: str) ->
 
 
 # ---------------------------------------------------------------------------
+# Contraseña y sesiones de la cuenta propia (por user_id)
+# ---------------------------------------------------------------------------
+# Cambiar y crear la contraseña comparten el bucket y cuentan CADA intento, acertado o no:
+# con un access robado, el techo frena el brute force de la contraseña actual. Cerrar las
+# otras sesiones va aparte: quedarse sin intentos de contraseña no puede impedir cortar una
+# sesión ajena. fail-open si Redis cae.
+_PASSWORD_CHANGE_COUNTER_PREFIX = "auth:ratelimit:password_change:"  # noqa: S105
+PASSWORD_CHANGE_MAX_REQUESTS = 5
+PASSWORD_CHANGE_WINDOW_SECONDS = 900
+_REVOKE_SESSIONS_COUNTER_PREFIX = "auth:ratelimit:revoke_sessions:"
+REVOKE_SESSIONS_MAX_REQUESTS = 10
+REVOKE_SESSIONS_WINDOW_SECONDS = 3600
+
+
+async def check_password_change_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si puede probar otro cambio de contraseña; ``False`` si excede."""
+    count = await store.incr_with_ttl(
+        f"{_PASSWORD_CHANGE_COUNTER_PREFIX}{user_id}", ttl_seconds=PASSWORD_CHANGE_WINDOW_SECONDS
+    )
+    return count <= PASSWORD_CHANGE_MAX_REQUESTS
+
+
+async def check_revoke_sessions_rate_limit(store: TokenStore, *, user_id: str) -> bool:
+    """``True`` si puede cerrar las otras sesiones; ``False`` si excede."""
+    count = await store.incr_with_ttl(
+        f"{_REVOKE_SESSIONS_COUNTER_PREFIX}{user_id}", ttl_seconds=REVOKE_SESSIONS_WINDOW_SECONDS
+    )
+    return count <= REVOKE_SESSIONS_MAX_REQUESTS
+
+
+# ---------------------------------------------------------------------------
 # Memory search (por user_id — del CurrentUser autenticado)
 # ---------------------------------------------------------------------------
 

@@ -24,6 +24,8 @@ implementaciones:
     no se puede marcar como usado no se acepta.
   - ``put_delete_challenge`` / ``consume_delete_challenge`` (el desafío del borrado de
     cuenta con Google, ADR-032 D6): sin Redis no se puede confirmar, y el borrado da 503.
+    ``put_password_challenge`` / ``consume_password_challenge`` son lo mismo para crear la
+    contraseña de una cuenta que entra con Google, con otra key.
 
 - ``InMemoryTokenStore`` (tests): un ``dict`` con expiries simulados, sin red y
   sin ``fakeredis``. Determinista; expone ``advance(seconds)`` para simular TTL
@@ -82,6 +84,9 @@ _GOOGLE_JTI_PREFIX = "auth:google_jti:"
 # opaco en la key, como ``auth:revoked_user:``). El valor es el SHA-256 del ``nonce``, que
 # vuelve dentro del ID token; pedir uno nuevo reemplaza al anterior.
 _DELETE_CHALLENGE_PREFIX = "users:delete_challenge:"
+# Lo mismo, para crear una contraseña en una cuenta de Google. Key propia: un token pedido
+# para una cosa no puede confirmar la otra.
+_PASSWORD_CHALLENGE_PREFIX = "auth:password_challenge:"  # noqa: S105 (prefijo de key)
 # Código de recuperación de la contraseña (ADR-034 D3): uno por usuario (``user_id`` opaco
 # en la key). Es un hash con el SHA-256 del código (``h``) y los intentos fallidos (``n``);
 # pedir uno nuevo reemplaza al anterior y reinicia los intentos.
@@ -104,8 +109,9 @@ _RAISE_EPOCH_LUA = (
 # Borra la key solo si todavía tiene ese valor; devuelve 1 si la borró. Lo usan:
 # - ``drop_user_epoch``: deshace la copia de una época que no llegó a la base (el commit
 #   del corte falló), sin pisar un corte posterior;
-# - ``consume_delete_challenge``: consume el desafío del borrado una sola vez, comparando
-#   y borrando en un solo paso (dos pedidos con el mismo nonce: uno solo recibe 1).
+# - ``consume_delete_challenge`` y ``consume_password_challenge``: consumen el desafío una
+#   sola vez, comparando y borrando en un solo paso (dos pedidos con el mismo nonce: uno
+#   solo recibe 1).
 _DEL_IF_EQUALS_LUA = (
     'if redis.call("GET", KEYS[1]) == ARGV[1] then\n'
     '  return redis.call("DEL", KEYS[1])\n'
@@ -320,6 +326,14 @@ class TokenStore(Protocol):
         """
         ...
 
+    async def put_password_challenge(self, user_id: str, nonce: str, *, ttl_seconds: int) -> None:
+        """Como ``put_delete_challenge``, para crear la contraseña de una cuenta de Google."""
+        ...
+
+    async def consume_password_challenge(self, user_id: str, nonce: str) -> bool:
+        """Como ``consume_delete_challenge``, sobre el desafío de crear la contraseña."""
+        ...
+
     # --- Recuperación de la contraseña (ADR-034) ---
     async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
         """Guarda el código de recuperación del usuario: reemplaza al anterior y sus intentos.
@@ -409,6 +423,10 @@ def _delete_challenge_key(user_id: str) -> str:
     return f"{_DELETE_CHALLENGE_PREFIX}{user_id}"
 
 
+def _password_challenge_key(user_id: str) -> str:
+    return f"{_PASSWORD_CHALLENGE_PREFIX}{user_id}"
+
+
 def _challenge_digest(nonce: str) -> str:
     return hashlib.sha256(nonce.encode("utf-8")).hexdigest()
 
@@ -439,8 +457,8 @@ def _report_degraded(op: str, exc: Exception, *, fail_closed: bool = False) -> N
 
     ``fail_closed`` marca las ops que, en vez de degradar, cortan el pedido
     (``raise_user_epoch``, ``claim_google_token``, ``put_delete_challenge``,
-    ``consume_delete_challenge``): el aviso lo dice, para no leerlo como un fail-open
-    inofensivo.
+    ``consume_delete_challenge``, los de la contraseña): el aviso lo dice, para no
+    leerlo como un fail-open inofensivo.
 
     Centraliza lo que cada ``except`` del ``RedisTokenStore`` hace al degradar
     (item 2 de #142): el ``logger.warning`` de siempre MÁS un
@@ -633,6 +651,26 @@ class RedisTokenStore:
             raise TokenStoreUnavailableError("token store no disponible") from exc
         return int(res) == 1
 
+    async def put_password_challenge(self, user_id: str, nonce: str, *, ttl_seconds: int) -> None:
+        _require_positive_ttl(ttl_seconds)
+        try:
+            await self._redis.set(
+                _password_challenge_key(user_id), _challenge_digest(nonce), ex=ttl_seconds
+            )
+        except Exception as exc:  # fail-CLOSED: sin desafío no se puede confirmar.
+            _report_degraded("put_password_challenge", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+
+    async def consume_password_challenge(self, user_id: str, nonce: str) -> bool:
+        try:
+            res = await self._redis.eval(
+                _DEL_IF_EQUALS_LUA, 1, _password_challenge_key(user_id), _challenge_digest(nonce)
+            )
+        except Exception as exc:  # fail-CLOSED: sin poder consumirlo, no se crea.
+            _report_degraded("consume_password_challenge", exc, fail_closed=True)
+            raise TokenStoreUnavailableError("token store no disponible") from exc
+        return int(res) == 1
+
     async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
         _require_positive_ttl(ttl_seconds)
         try:
@@ -735,7 +773,8 @@ class InMemoryTokenStore:
         self._grace: dict[str, tuple[str, float]] = {}
         # Copia de la época de sesión (ADR-032 D5): epoch_key -> (época, expiry epoch).
         self._epochs: dict[str, tuple[int, float]] = {}
-        # Desafío del borrado (ADR-032 D6): key -> (sha256 del nonce, expiry epoch).
+        # Desafíos del borrado (ADR-032 D6) y de crear la contraseña:
+        # key -> (sha256 del nonce, expiry epoch).
         self._challenges: dict[str, tuple[str, float]] = {}
         # Código de recuperación (ADR-034): key -> [sha256 del código, intentos, expiry].
         self._reset_codes: dict[str, list[str | int | float]] = {}
@@ -849,15 +888,23 @@ class InMemoryTokenStore:
         return True
 
     async def put_delete_challenge(self, user_id: str, nonce: str, *, ttl_seconds: int) -> None:
-        _require_positive_ttl(ttl_seconds)
-        self._challenges[_delete_challenge_key(user_id)] = (
-            _challenge_digest(nonce),
-            self._now() + ttl_seconds,
-        )
+        self._put_challenge(_delete_challenge_key(user_id), nonce, ttl_seconds)
 
     async def consume_delete_challenge(self, user_id: str, nonce: str) -> bool:
+        return self._consume_challenge(_delete_challenge_key(user_id), nonce)
+
+    async def put_password_challenge(self, user_id: str, nonce: str, *, ttl_seconds: int) -> None:
+        self._put_challenge(_password_challenge_key(user_id), nonce, ttl_seconds)
+
+    async def consume_password_challenge(self, user_id: str, nonce: str) -> bool:
+        return self._consume_challenge(_password_challenge_key(user_id), nonce)
+
+    def _put_challenge(self, key: str, nonce: str, ttl_seconds: int) -> None:
+        _require_positive_ttl(ttl_seconds)
+        self._challenges[key] = (_challenge_digest(nonce), self._now() + ttl_seconds)
+
+    def _consume_challenge(self, key: str, nonce: str) -> bool:
         self._purge_expired()
-        key = _delete_challenge_key(user_id)
         current = self._challenges.get(key)
         if current is None or current[0] != _challenge_digest(nonce):
             return False
