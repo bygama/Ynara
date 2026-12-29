@@ -23,7 +23,7 @@ export const FIRST_CHAT_WAIT_MS = 1500;
 export type FirstChat = "first" | "returning" | "unknown";
 
 export function useFirstChat(): FirstChat {
-  // Una conversación que se abrió y no se usó no cuenta (como en «Seguir una conversación»).
+  // Una conversación que se abrió y no se usó no cuenta (como en «Seguir una charla»).
   const chatted = useChatStore((s) =>
     Object.values(s.sessions).some((x) => (s.messages[x.id]?.length ?? 0) > 0),
   );

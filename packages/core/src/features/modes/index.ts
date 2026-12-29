@@ -23,7 +23,7 @@ export const MODE_DESCRIPTORS: readonly ModeDescriptor[] = [
   { id: "estudio", label: "Estudio", blurb: "Tutoría, explicar, procesar textos." },
   { id: "bienestar", label: "Bienestar", blurb: "Descarga, acompañar." },
   { id: "vida", label: "Vida", blurb: "Charla casual, recomendaciones." },
-  { id: "memoria", label: "Memoria", blurb: "Recordar conversaciones." },
+  { id: "memoria", label: "Memoria", blurb: "Recordar charlas." },
 ] as const;
 
 export const MODE_BY_ID: Record<Mode, ModeDescriptor> = MODE_DESCRIPTORS.reduce(

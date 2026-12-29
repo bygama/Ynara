@@ -184,6 +184,34 @@ describe("useVoice", () => {
     expect(synthesizeMock).not.toHaveBeenCalled();
   });
 
+  it("escuchar otra vez la misma respuesta no vuelve a pedir el audio", async () => {
+    synthesizeMock.mockResolvedValue(new Blob(["mp3"], { type: "audio/mpeg" }));
+    const { result } = renderHook(() => useVoice({ onTranscript: async () => null }));
+    await act(async () => result.current.speakReply("Listo.", { asked: true }));
+    act(() => result.current.dismiss());
+    await act(async () => result.current.speakReply("Listo.", { asked: true }));
+    expect(result.current.state.kind).toBe("speaking");
+    expect(synthesizeMock).toHaveBeenCalledOnce();
+    act(() => result.current.dismiss());
+    await act(async () => result.current.speakReply("Otra.", { asked: true }));
+    expect(synthesizeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("con la lectura apagada en el backend: callado si nadie la pidió; si la pidió, lo dice", async () => {
+    synthesizeMock.mockRejectedValue(
+      new VoiceError("voice_disabled", "La voz no está disponible.", 503),
+    );
+    const { result } = renderHook(() => useVoice({ onTranscript: async () => null }));
+    await act(async () => result.current.speakReply("Listo."));
+    expect(result.current.state.kind).toBe("idle");
+    await act(async () => result.current.speakReply("Listo.", { asked: true }));
+    expect(result.current.state).toEqual({
+      kind: "error",
+      message: "La lectura en voz alta no está disponible ahora.",
+    });
+    expect(synthesizeMock).toHaveBeenCalledOnce();
+  });
+
   it("speakReply no hace nada si la voz está ocupada", async () => {
     pendingSynthesis();
     const { result } = renderHook(() => useVoice({ onTranscript: vi.fn() }));

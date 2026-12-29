@@ -52,7 +52,7 @@ export function ConversationTitleField({ value, placeholder, onSave, onExit, cla
       type="text"
       autoComplete="off"
       enterKeyHint="done"
-      aria-label="Título de la conversación"
+      aria-label="Título de la charla"
       maxLength={SESSION_TITLE_MAX_LENGTH}
       placeholder={placeholder}
       value={text}

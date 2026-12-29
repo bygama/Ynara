@@ -18,12 +18,16 @@ import { AI_NOTICE } from "../components/ChatComposer";
 import { readDraft } from "../drafts";
 import { quoteSummary, withQuote } from "../quote";
 import { useComposerDraft } from "../useComposerDraft";
+import { useTouch } from "../useTouch";
 
 /** El aria-label del campo: `ChatScreen` lo usa para llevar el foco («/», «Citar»). */
 export const COMPOSER_LABEL = "Escribí tu mensaje";
 
 /** Lo que dice la línea de abajo sin conexión. */
 export const OFFLINE_NOTE = "Sin conexión. Lo que escribas queda acá.";
+
+/** Un texto para dejar en el campo, sin mandarlo; cada pedido es un objeto nuevo. */
+export type ComposerFill = { text: string };
 
 /** Alto máximo del campo antes de scrollear adentro (demo: 180 px). */
 const MAX_HEIGHT = 180;
@@ -41,6 +45,11 @@ type Props = {
   modeControl?: ReactNode;
   /** Texto con el que arranca (un `?q=` desde Hoy). */
   initialText?: string;
+  /**
+   * Deja un texto en el campo (una sugerencia que escribe, una pregunta que se vuelve a
+   * usar), con el foco al final. Si ya había algo escrito, va en un renglón aparte.
+   */
+  fill?: ComposerFill | null;
   /** La conversación del borrador: lo escrito y no mandado vuelve al recargar. */
   draftKey?: string;
   /** ↑ con el campo vacío: editar la última pregunta. */
@@ -57,9 +66,10 @@ type Props = {
 /**
  * El compositor del Chat en el diseño nuevo (demo `chat.js`): una pastilla con el
  * modo, el campo que crece hasta 180 px, el micrófono (abre la voz, solo por
- * `/v1/voice/*`) y enviar en el tinte del modo. Enter envía, Shift+Enter baja de
- * renglón, ↑ con el campo vacío edita la última pregunta y Escape detiene la
- * respuesta en curso. Lo escrito queda como borrador de la charla.
+ * `/v1/voice/*`) y enviar en el tinte del modo. Enter envía y Shift+Enter baja de
+ * renglón; en táctil, Enter baja de renglón y se manda con el botón. Además, ↑ con el
+ * campo vacío edita la última pregunta y Escape detiene la respuesta en curso. Lo escrito
+ * queda como borrador de la charla.
  */
 export function Composer({
   onSend,
@@ -68,6 +78,7 @@ export function Composer({
   placeholder = "Escribile a Ynara…",
   modeControl,
   initialText = "",
+  fill = null,
   draftKey,
   onEditLast,
   quote = null,
@@ -79,6 +90,7 @@ export function Composer({
   const draft = useComposerDraft(draftKey);
   const ref = useRef<HTMLTextAreaElement>(null);
   const online = useOnline();
+  const touch = useTouch();
   const { openVoice } = useFrameActions();
 
   const resize = useCallback((el: HTMLTextAreaElement) => {
@@ -99,6 +111,22 @@ export function Composer({
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, [initialText]);
+
+  // Lo que se pide dejar en el campo: el texto en el render, el foco después.
+  const [filled, setFilled] = useState(fill);
+  if (fill !== filled) {
+    setFilled(fill);
+    if (fill) setText((now) => (now.trim() ? `${now.trimEnd()}\n${fill.text}` : fill.text));
+  }
+  const { remember } = draft;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !filled) return;
+    remember(el.value);
+    resize(el);
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [filled, remember, resize]);
 
   const trimmed = text.trim();
   const length = withQuote(quote, text).length;
@@ -132,7 +160,7 @@ export function Composer({
       onStop();
       return;
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.key === "Enter" && !touch && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send();
       return;
@@ -174,7 +202,7 @@ export function Composer({
           onChange={onChange}
           onKeyDown={onKeyDown}
           rows={1}
-          enterKeyHint="send"
+          enterKeyHint={touch ? "enter" : "send"}
           aria-label={COMPOSER_LABEL}
           aria-keyshortcuts="/"
           placeholder={placeholder}

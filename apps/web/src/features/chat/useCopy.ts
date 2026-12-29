@@ -16,9 +16,12 @@ export const COPY_LABEL: Record<CopyState, string> = {
 /**
  * Copiar un texto y decir cómo salió: «Copiado» o «No se pudo copiar» durante
  * dos segundos, después vuelve a «Copiar». Lo usan el pie de la respuesta y
- * las acciones de la pregunta.
+ * las acciones de la pregunta. `text` puede ser una función: se arma al copiar.
  */
-export function useCopy(text: string): { copy: CopyState; onCopy: () => Promise<void> } {
+export function useCopy(text: string | (() => string)): {
+  copy: CopyState;
+  onCopy: () => Promise<void>;
+} {
   const [copy, setCopy] = useState<CopyState>("idle");
 
   useEffect(() => {
@@ -29,7 +32,7 @@ export function useCopy(text: string): { copy: CopyState; onCopy: () => Promise<
 
   const onCopy = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(typeof text === "string" ? text : text());
       setCopy("copied");
     } catch {
       setCopy("failed");

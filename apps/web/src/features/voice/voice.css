@@ -351,7 +351,21 @@
     font: 400 var(--fs-sub) / 1.4 var(--font-body), "DM Sans", system-ui, sans-serif;
     color: var(--ink);
   }
+  /* Con tarjetas de lo que hizo, la respuesta les deja lugar: la esfera casi no se corre. */
+  .y-voz-reply.is-short {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .y-voz-captions .y-chat-acts {
+    margin-top: var(--s1);
+  }
 
+  .y-voz-acts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s2);
+  }
   .y-voz-bottom {
     display: grid;
     justify-items: center;

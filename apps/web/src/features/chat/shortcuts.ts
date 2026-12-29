@@ -1,8 +1,11 @@
+import { FEATURES } from "@/lib/features";
+
 /**
  * Los atajos de teclado del chat, en una sola lista: lo que dibuja la hoja de
  * atajos y lo que contesta `useChatShortcuts`. Toda tecla de acá es real: la
  * atienden ese hook (las del chat), el campo de escritura (Enter, Shift+Enter,
- * ↑) o la barra lateral (`useSidebarShortcuts`: buscar y colapsar).
+ * ↑), la barra lateral de siempre (`useSidebarShortcuts`: buscar y colapsar) o la
+ * paleta del diseño nuevo (buscar), que no tiene barra que ocultar.
  *
  * Las combinaciones nuevas van con Shift para no pisar las del navegador ni las
  * de la barra lateral (⌘K, ⌘\): Ctrl+Shift+X y Ctrl+Shift+F quedan libres en
@@ -23,9 +26,9 @@ export type ShortcutGroup = { title: string; shortcuts: readonly ShortcutEntry[]
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
-    title: "Conversación",
+    title: "Charla",
     shortcuts: [
-      { action: "Conversación nueva", combos: [["mod", "shift", "X"]] },
+      { action: "Charla nueva", combos: [["mod", "shift", "X"]] },
       { action: "Ir al campo de escritura", combos: [["/"]] },
       { action: "Nueva línea", combos: [["shift", "Enter"]] },
       { action: "Editar la última pregunta", combos: [["↑"]] },
@@ -37,7 +40,9 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "General",
     shortcuts: [
       { action: "Buscar", combos: [["mod", "K"]] },
-      { action: "Mostrar u ocultar la barra lateral", combos: [["mod", "\\"]] },
+      ...(FEATURES.newDesign
+        ? []
+        : [{ action: "Mostrar u ocultar la barra lateral", combos: [["mod", "\\"]] }]),
       { action: "Ver los atajos", combos: [["mod", "/"], ["?"]] },
     ],
   },

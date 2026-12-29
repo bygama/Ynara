@@ -34,12 +34,20 @@ export function actionWrote(action: Action): boolean {
 }
 
 /**
- * Si la respuesta escribió algo: lo dicen sus acciones y, sin ellas, sus pasos
- * terminados bien de una tool que escribe.
+ * Las tools con las que la respuesta escribió algo: lo dicen sus acciones y, sin
+ * ellas, sus pasos terminados bien de una tool que escribe.
  */
+export function writtenTools(message: { actions?: Action[]; steps?: TurnStep[] }): string[] {
+  if (message.actions && message.actions.length > 0)
+    return message.actions.filter(actionWrote).map((a) => a.name);
+  return (message.steps ?? [])
+    .filter((s) => s.status === "done" && !isReadOnlyTool(s.tool))
+    .map((s) => s.tool);
+}
+
+/** Si la respuesta escribió algo. */
 export function turnWrote(message: { actions?: Action[]; steps?: TurnStep[] }): boolean {
-  if (message.actions && message.actions.length > 0) return message.actions.some(actionWrote);
-  return (message.steps ?? []).some((s) => s.status === "done" && !isReadOnlyTool(s.tool));
+  return writtenTools(message).length > 0;
 }
 
 function idOf(value: unknown): string | null {

@@ -39,7 +39,7 @@ export function relativeDay(then: number, now: number): string {
 }
 
 /**
- * Las conversaciones con algo adentro, la más reciente primero. Las vacías (una
+ * Las charlas con algo adentro, la más reciente primero. Las vacías (una
  * que se abrió y no se usó) no cuentan: el historial no acumula «Nueva
  * conversación».
  */
@@ -53,7 +53,7 @@ export function recentConversations(
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((s) => ({
       id: s.id,
-      title: conversationTitle(s, messages[s.id]) ?? "Conversación",
+      title: conversationTitle(s, messages[s.id]) ?? "Charla",
       sub: `${MODE_BY_ID[s.mode]?.label ?? s.mode} · ${relativeDay(s.updatedAt, now)}`,
       when: relativeDay(s.updatedAt, now),
       count: messages[s.id]?.length ?? 0,
