@@ -1,10 +1,14 @@
 "use client";
 
 import { useMemo } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { closeOpenMarkdown } from "../closeOpenMarkdown";
+import { COPY_LABEL, useCopy } from "../useCopy";
+import { TEXT_ACTION } from "./textAction";
 
 /** La clase de una palabra que está entrando (`motion.css`). */
 const WORD_CLASS = "ynara-word";
@@ -113,6 +117,33 @@ function withWords(from: number) {
   return () => walk;
 }
 
+/** Un bloque de código con su «Copiar» (diseño nuevo): lo que se copia es el código y nada más. */
+function CodeBlock({ node }: ExtraProps) {
+  const inner = node?.children[0];
+  const text = inner?.type === "element" ? inner.children[0] : undefined;
+  const code = text?.type === "text" ? text.value.replace(/\n$/, "") : "";
+  const { copy, onCopy } = useCopy(code);
+  return (
+    <div className="y-chat-code">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: una región que scrollea tiene que poder recibir foco (WCAG 2.1.1). */}
+      <pre tabIndex={0} className="text-body-sm">
+        <code>{code}</code>
+      </pre>
+      <button
+        type="button"
+        onClick={onCopy}
+        aria-label={copy === "idle" ? "Copiar el código" : COPY_LABEL[copy]}
+        className={cn(TEXT_ACTION, copy === "failed" && "text-[var(--color-error)]")}
+      >
+        {COPY_LABEL[copy]}
+      </button>
+      <span aria-live="polite" className="sr-only">
+        {copy === "idle" ? "" : COPY_LABEL[copy]}
+      </span>
+    </div>
+  );
+}
+
 type Props = {
   children: string;
   /** Hasta dónde se muestra el texto mientras se revela; todo si no viene. */
@@ -205,6 +236,7 @@ export function Markdown({ children, shown, settled }: Props) {
               {cell}
             </td>
           ),
+          ...(FEATURES.newDesign ? { pre: CodeBlock } : {}),
           code: ({ children: codeChildren, className }) => (
             <code
               className={

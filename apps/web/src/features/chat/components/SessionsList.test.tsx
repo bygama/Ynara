@@ -105,7 +105,7 @@ describe("SessionsList — renombrar, fijar, borrar y días", () => {
 
     const sheet = await openOptions(user, "¿qué cocino hoy?");
     await user.click(within(sheet).getByRole("button", { name: "Renombrar" }));
-    const field = await screen.findByRole("textbox", { name: "Título de la conversación" });
+    const field = await screen.findByRole("textbox", { name: "Título de la charla" });
     await waitFor(() => expect(field).toHaveFocus());
     await user.clear(field);
     await user.type(field, "Menú de la semana{Enter}");
@@ -121,12 +121,12 @@ describe("SessionsList — renombrar, fijar, borrar y días", () => {
 
     const sheet = await openOptions(user, "¿qué cocino hoy?");
     await user.click(within(sheet).getByRole("button", { name: "Renombrar" }));
-    const field = await screen.findByRole("textbox", { name: "Título de la conversación" });
+    const field = await screen.findByRole("textbox", { name: "Título de la charla" });
     await waitFor(() => expect(field).toHaveFocus());
     await user.type(field, "otra cosa{Escape}");
 
     expect(useChatStore.getState().sessions[id]?.title).toBeUndefined();
-    expect(screen.queryByRole("textbox", { name: "Título de la conversación" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Título de la charla" })).toBeNull();
   });
 
   it("«Fijar» la lleva a «Fijadas», arriba de todo", async () => {
@@ -219,7 +219,7 @@ describe("SessionsList — foco y teclado", () => {
 
     await user.click(screen.getByRole("button", { name: "Opciones de «Conversación vacía»" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Renombrar" }));
-    const field = await screen.findByRole("textbox", { name: "Título de la conversación" });
+    const field = await screen.findByRole("textbox", { name: "Título de la charla" });
     expect(field).toHaveValue("");
     expect(field).toHaveAttribute("placeholder", "Conversación vacía");
   });
@@ -239,7 +239,7 @@ describe("SessionsList — renombrar en blanco", () => {
 
     await user.click(screen.getByRole("button", { name: "Opciones de «Mi título»" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Renombrar" }));
-    const field = await screen.findByRole("textbox", { name: "Título de la conversación" });
+    const field = await screen.findByRole("textbox", { name: "Título de la charla" });
     await waitFor(() => expect(field).toHaveFocus());
     await user.clear(field);
     await user.keyboard("{Enter}");

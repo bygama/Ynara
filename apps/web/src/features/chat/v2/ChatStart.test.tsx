@@ -3,6 +3,7 @@ import { render, renderHook, screen, waitFor, within } from "@testing-library/re
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useUserStore } from "@/stores/user";
+import { clearAllDrafts, saveDraft } from "../drafts";
 import { useChatStore } from "../store";
 import { ChatStart } from "./ChatStart";
 import { greetingText } from "./greeting";
@@ -44,6 +45,18 @@ describe("greetingText", () => {
     expect(greetingText(["productividad", "estudio", "vida"])).toBe(
       "Arrancá por acá o escribime lo que quieras.",
     );
+  });
+});
+
+describe("ChatStart: seguir una charla", () => {
+  it("marca la que tiene algo escrito y sin mandar", () => {
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    chat.appendUserMessage(id, "Recomendame una serie");
+    saveDraft(id, "y una película");
+    render(<ChatStart mode="vida" onSuggestion={vi.fn()} firstChat="returning" />);
+    expect(screen.getByText(/^Borrador · /)).toBeInTheDocument();
+    clearAllDrafts();
   });
 });
 

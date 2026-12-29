@@ -1231,7 +1231,7 @@ describe("ChatScreen — modo automático (ADR-035)", () => {
       ]),
     );
     expect(
-      screen.getByText("Esta conversación ya cerró. Mandalo como mensaje nuevo."),
+      screen.getByText("Esta charla ya cerró. Mandalo como mensaje nuevo."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 

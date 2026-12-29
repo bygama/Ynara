@@ -246,7 +246,7 @@ describe("VoiceScreen", () => {
     voiceState = { kind: "denied" };
     renderScreen();
     expect(screen.getByRole("status")).toHaveTextContent("Necesito permiso para el micrófono.");
-    expect(screen.getByText("Podés habilitarlo en el navegador.")).toBeInTheDocument();
+    expect(screen.getByText(/permití el micrófono/)).toBeInTheDocument();
   });
 
   it("apagada, el estado y la pista nunca dicen lo mismo ni repiten el botón", () => {

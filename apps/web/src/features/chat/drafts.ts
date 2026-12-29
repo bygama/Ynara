@@ -17,6 +17,14 @@ export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Cuántos borradores se guardan como mucho; pasado el tope se van los más viejos. */
 export const DRAFT_LIMIT = 50;
 
+/**
+ * El borrador del inicio del chat, donde todavía no hay conversación. Uno por cuenta: el id
+ * de una charla no se repite, pero este sí, y no puede aparecerle a quien entre después.
+ */
+export function homeDraftKey(userId: string | null): string {
+  return `inicio:${userId}`;
+}
+
 type Draft = { text: string; savedAt: number };
 type Drafts = Record<string, Draft>;
 

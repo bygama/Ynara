@@ -17,7 +17,7 @@ const DRIFT_PX = 10;
 const STAY_MS = 4000;
 
 /**
- * Un toque largo en pantallas táctiles. Las acciones de la pregunta aparecen
+ * Un toque largo en pantallas táctiles. Las acciones de una pregunta del chat aparecen
  * al pasar o al enfocar; un dedo no tiene ninguna de las dos, así que sostener
  * 450 ms (o, con `revealOnTap`, un toque corto) las muestra por 4 s, o hasta
  * tocar fuera de `box`. Tocar adentro (una

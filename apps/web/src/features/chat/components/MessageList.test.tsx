@@ -36,7 +36,7 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     const messages = [user, msg({ id: "a", role: "assistant", status: "done", text: "lista" })];
     render(<MessageList messages={messages} mode="vida" onRetry={noop} />);
 
-    const thread = screen.getByRole("region", { name: "Conversación" });
+    const thread = screen.getByRole("region", { name: "Charla" });
     expect(thread).toHaveAttribute("tabindex", "0");
     expect(thread).not.toHaveAttribute("aria-live");
     await userKeys.tab();
@@ -47,7 +47,7 @@ describe("MessageList — a11y del streaming (PR #9)", () => {
     const messages = [user, msg({ id: "a", role: "assistant", status: "done", text: "lista" })];
     render(<MessageList messages={messages} mode="vida" onRetry={noop} />);
 
-    expect(screen.getByRole("region", { name: "Conversación" })).toHaveClass("relative");
+    expect(screen.getByRole("region", { name: "Charla" })).toHaveClass("relative");
   });
 
   it("el scroller NO tiene aria-live; la región dedicada sí, con aria-atomic", () => {

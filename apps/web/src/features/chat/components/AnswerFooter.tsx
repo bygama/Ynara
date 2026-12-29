@@ -1,14 +1,19 @@
 "use client";
 
+import { useMemo } from "react";
+import { KitIcon } from "@/components/kit/KitIcon";
 import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
+import { speakableText } from "@/lib/voice";
+import { plainText } from "../plainText";
 import type { RepeatVariant } from "../repeatVariants";
 import { COPY_LABEL, useCopy } from "../useCopy";
+import { clockTime } from "../useRetryCountdown";
 import { RepeatMenu } from "./RepeatMenu";
 import { HIDDEN_ON_TOUCH, QUIET_UNTIL_TURN, SHOWN_ON_TOUCH, TEXT_ACTION } from "./textAction";
 
 type Props = {
-  /** Texto de la respuesta (lo que se copia). */
+  /** El markdown de la respuesta; se copia sin la sintaxis. */
   text: string;
   /** El turno sigue llegando: la fila guarda su lugar pero no se ve. */
   streaming: boolean;
@@ -45,6 +50,10 @@ type Props = {
    * última: no se dibuja en reposo, como «Copiar» (aparece al pasar o enfocar).
    */
   modeQuiet?: boolean;
+  /** Diseño nuevo: escuchar esta respuesta. `on`: es la que está sonando. */
+  listen?: { on: boolean; toggle: () => void } | undefined;
+  /** Diseño nuevo: cuándo se dio. En el celular la dice solo el lector (la pregunta ya la muestra). */
+  at?: number | undefined;
 };
 
 /**
@@ -52,8 +61,9 @@ type Props = {
  * 320 px). «Copiar» en todas; en la última, «Repetir» (la misma pregunta otra
  * vez, en el mismo modo; su chevron ofrece «Más corta» y «Más detallada») o,
  * si el modelo la cortó por largo, «Respuesta cortada» con «Seguir»; si la
- * detuvo la persona, «Respuesta detenida» con «Seguir». Leer en voz alta llega
- * cuando la voz pueda leer cualquier respuesta, no solo la del turno hablado.
+ * detuvo la persona, «Respuesta detenida» con «Seguir». En el diseño nuevo,
+ * «Escuchar» lee esa respuesta y nada más (gasta la cuota de voz del día: solo si
+ * la persona lo toca).
  * Mientras el turno llega, la fila ya ocupa su alto, invisible e inerte: al
  * cerrar el stream no empuja nada. En las respuestas viejas los botones no se
  * dibujan en reposo y aparecen al pasar o enfocar el turno; sin hover, siempre.
@@ -80,8 +90,13 @@ export function AnswerFooter({
   answeredIn,
   onModeClick,
   modeQuiet = false,
+  listen,
+  at,
 }: Props) {
-  const { copy, onCopy } = useCopy(text);
+  const { copy, onCopy } = useCopy(() => plainText(text));
+  // Una respuesta que es solo código o un enlace no tiene nada que leer.
+  const offersListen = listen !== undefined;
+  const canListen = useMemo(() => offersListen && speakableText(text) !== "", [offersListen, text]);
   const mode = answeredIn ? MODE_BY_ID[answeredIn] : undefined;
 
   return (
@@ -99,14 +114,18 @@ export function AnswerFooter({
           onClick={onModeClick}
           aria-haspopup="dialog"
           aria-label={`Respondí en ${mode.label}. Elegir el modo de lo que sigue`}
-          className={cn(TEXT_ACTION, "gap-2", modeQuiet && cn(QUIET_UNTIL_TURN, HIDDEN_ON_TOUCH))}
+          className={cn(
+            TEXT_ACTION,
+            "min-w-0 shrink gap-2",
+            modeQuiet && cn(QUIET_UNTIL_TURN, HIDDEN_ON_TOUCH),
+          )}
         >
           <span
             aria-hidden
             className="h-2 w-2 shrink-0 rounded-[var(--radius-pill)] border"
             style={{ borderColor: mode.markVar }}
           />
-          {canceled || cut ? null : mode.label}
+          {canceled || cut ? null : <span className="truncate">{mode.label}</span>}
         </button>
       ) : null}
       <span className={cn("inline-flex", !latest && cn(QUIET_UNTIL_TURN, SHOWN_ON_TOUCH))}>
@@ -118,6 +137,17 @@ export function AnswerFooter({
         >
           {COPY_LABEL[copy]}
         </button>
+        {listen && canListen ? (
+          <button
+            type="button"
+            onClick={listen.toggle}
+            aria-label={listen.on ? "Parar la lectura" : "Escuchar la respuesta"}
+            title={listen.on ? "Parar" : "Escuchar"}
+            className={cn(TEXT_ACTION, "min-w-11 justify-center [@media(pointer:fine)]:min-w-8")}
+          >
+            <KitIcon name={listen.on ? "detener" : "parlante"} size={16} />
+          </button>
+        ) : null}
       </span>
       {onRegenerate ? (
         <>
@@ -155,6 +185,14 @@ export function AnswerFooter({
             </button>
           ) : null}
         </>
+      ) : null}
+      {at !== undefined ? (
+        <time
+          dateTime={new Date(at).toISOString()}
+          className="ml-auto shrink-0 pl-2 text-body-sm tabular-nums text-[var(--color-ink-soft)] max-[40rem]:sr-only"
+        >
+          {clockTime(at)}
+        </time>
       ) : null}
       {/* El nuevo nombre del botón no se anuncia solo: lo dice esta región
           (sin `role="status"`: el único status del hilo es el anuncio de la

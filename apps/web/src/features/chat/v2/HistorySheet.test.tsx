@@ -1,7 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TOAST_ACTION_LIFE_MS, ToastProvider } from "@/components/kit/ToastStack";
+import { saveDraft } from "../drafts";
+import { useMessageJump } from "../messageJump";
 import { useChatStore } from "../store";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
@@ -43,6 +45,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   made.length = 0;
   useChatStore.getState().reset();
+  localStorage.clear();
 });
 
 afterEach(() => {
@@ -82,5 +85,142 @@ describe("HistorySheet: borrar con deshacer", () => {
     fireEvent.click(undo);
     made[0]?.undo();
     expect(useChatStore.getState().sessions[id]).toBeUndefined();
+  });
+});
+
+/** Una charla guardada con esa pregunta. */
+function savedChat(text: string): string {
+  const chat = useChatStore.getState();
+  const id = chat.createSession("vida");
+  chat.appendUserMessage(id, text);
+  return id;
+}
+
+function openHistory(currentId?: string) {
+  const onClose = vi.fn();
+  render(
+    <ToastProvider>
+      <HistorySheet open onClose={onClose} currentId={currentId} />
+    </ToastProvider>,
+  );
+  return { onClose };
+}
+
+describe("HistorySheet: buscar", () => {
+  const search = (text: string) =>
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar en tus charlas" }), {
+      target: { value: text },
+    });
+
+  it("tocar un resultado abre la charla en ese mensaje, sin texto en la dirección", () => {
+    savedChat("Recomendame una serie");
+    const id = savedChat("¿Qué película veo?");
+    const messageId = useChatStore.getState().messages[id]?.[0]?.id;
+    const { onClose } = openHistory();
+    search("pelicula");
+    expect(screen.getByText("1 charla encontrada")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Borrar/ })).not.toBeInTheDocument();
+    const hit = screen.getByRole("link", { name: /película/ });
+    expect(hit).toHaveAttribute("href", `/chat/${id}`);
+    expect(within(hit).getByText("película").tagName).toBe("MARK");
+    hit.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(hit);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(renderHook(() => useMessageJump(id)).result.current).toEqual({
+      sessionId: id,
+      messageId,
+    });
+  });
+
+  it("sin resultados lo dice; Escape borra lo buscado y vuelve la lista", () => {
+    savedChat("Recomendame una serie");
+    savedChat("Hoy no doy más");
+    const { onClose } = openHistory();
+    search("dentista");
+    expect(screen.getByText("No encontré «dentista»")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Borrar la búsqueda" }));
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(screen.getByRole("link", { name: /Recomendame una serie/ })).toBeInTheDocument();
+    search("dentista");
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(screen.getByRole("link", { name: /Recomendame una serie/ })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("con una sola charla no hay nada que buscar", () => {
+    savedChat("Recomendame una serie");
+    openHistory();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("HistorySheet: opciones de una charla", () => {
+  const options = (title: string) =>
+    fireEvent.click(screen.getByRole("button", { name: `Opciones de «${title}»` }));
+
+  it("cambiarle el nombre", () => {
+    const id = savedChat("Recomendame una serie");
+    openHistory();
+    options("Recomendame una serie");
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar el nombre" }));
+    const field = screen.getByRole("textbox", { name: "Título de la charla" });
+    fireEvent.change(field, { target: { value: "Series" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(useChatStore.getState().sessions[id]?.title).toBe("Series");
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(screen.getByRole("link", { name: /^Series/ })).toHaveFocus();
+  });
+
+  it("fijarla la sube a «Fijadas» y se puede soltar", () => {
+    const id = savedChat("Recomendame una serie");
+    openHistory();
+    options("Recomendame una serie");
+    fireEvent.click(screen.getByRole("button", { name: "Fijar arriba" }));
+    expect(useChatStore.getState().sessions[id]?.pinned).toBe(true);
+    options("Recomendame una serie");
+    fireEvent.click(screen.getByRole("button", { name: "Dejar de fijar" }));
+    expect(useChatStore.getState().sessions[id]?.pinned).toBeFalsy();
+  });
+
+  it("con cinco fijadas dice por qué no se puede otra", () => {
+    for (let i = 0; i < 5; i += 1) {
+      useChatStore.getState().setSessionPinned(savedChat(`Fijada ${i}`), true);
+    }
+    savedChat("Una más");
+    openHistory();
+    options("Una más");
+    expect(screen.queryByRole("button", { name: "Fijar arriba" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Ya tenés 5 fijadas/)).toBeInTheDocument();
+  });
+});
+
+describe("HistorySheet: lo que avisa", () => {
+  it("marca la charla con algo escrito y sin mandar", () => {
+    const id = savedChat("Recomendame una serie");
+    saveDraft(id, "y otra cosa");
+    openHistory();
+    expect(screen.getByRole("link", { name: /Borrador/ })).toHaveAttribute("href", `/chat/${id}`);
+  });
+
+  it("cerca del tope dice cuántas charlas y mensajes se guardan; lejos, no", () => {
+    for (let i = 0; i < 24; i += 1) savedChat(`Charla ${i}`);
+    const { unmount } = render(<HistorySheet open onClose={() => {}} />, {
+      wrapper: ToastProvider,
+    });
+    expect(screen.queryByText(/30 charlas más recientes/)).not.toBeInTheDocument();
+    unmount();
+    savedChat("La 25");
+    openHistory();
+    expect(screen.getByText(/30 charlas más recientes/)).toHaveTextContent("100 mensajes");
+  });
+
+  it("sin charlas, se puede empezar una", () => {
+    openHistory();
+    expect(screen.getByRole("link", { name: "Empezar una charla" })).toHaveAttribute(
+      "href",
+      "/chat",
+    );
   });
 });

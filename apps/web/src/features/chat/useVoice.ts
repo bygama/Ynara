@@ -106,8 +106,9 @@ export type UseVoice = {
    * Lee en voz alta la respuesta a un mensaje escrito («Leer las respuestas»).
    * Solo con la voz en reposo: si hay una toma, otra lectura o un aviso en
    * curso, no hace nada. Va por el mismo `/v1/voice/speech` que la voz.
+   * `asked`: la persona pidió esta («Escuchar»), así que si no se puede, se dice.
    */
-  speakReply: (reply: string) => void;
+  speakReply: (reply: string, options?: { asked?: boolean }) => void;
   /**
    * Destraba el `<audio>` dentro de un gesto (el envío de un mensaje), para que
    * Safari de iOS deje sonar la respuesta que llega después.
@@ -146,6 +147,13 @@ const NO_MIC = "No encontré un micrófono.";
 const MIC_FAILED = "No pude abrir el micrófono.";
 const PLAYBACK_FAILED = "No pude reproducir la respuesta.";
 const GENERIC = "No pude usar la voz. Probá de nuevo o escribime.";
+const READING_OFF = "La lectura en voz alta no está disponible ahora.";
+
+/**
+ * Cuántos audios ya pedidos se guardan, en memoria y mientras dure la pantalla:
+ * escuchar otra vez una respuesta no vuelve a gastar la cuota del día.
+ */
+const MAX_KEPT_SPEECH = 8;
 
 const IDLE: VoiceState = { kind: "idle" };
 
@@ -280,6 +288,8 @@ export function useVoice({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const unlockedRef = useRef(false);
   const speechUrlRef = useRef<string | null>(null);
+  /** El audio ya pedido, por lo que dice. */
+  const keptSpeechRef = useRef(new Map<string, Blob>());
   // El nivel (solo con `meter`): el medidor de la toma, la envolvente de la
   // respuesta que suena y si ya arrancó.
   const meterOnRef = useRef(meter);
@@ -340,17 +350,25 @@ export function useVoice({
   }, []);
 
   const speak = useCallback(
-    async (reply: string, quietBlocked = false) => {
+    async (reply: string, { quietBlocked = false, asked = false } = {}) => {
       const text = speakableText(reply);
       if (!text || backendOff.tts) {
-        setState(IDLE);
+        setState(asked ? { kind: "error", message: READING_OFF } : IDLE);
         return;
       }
       setState({ kind: "speaking" });
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        const audioBlob = await synthesize(text, controller.signal);
+        const kept = keptSpeechRef.current;
+        const audioBlob = kept.get(text) ?? (await synthesize(text, controller.signal));
+        kept.set(text, audioBlob);
+        if (kept.size > MAX_KEPT_SPEECH) {
+          for (const oldest of kept.keys()) {
+            kept.delete(oldest);
+            break;
+          }
+        }
         if (controller.signal.aborted || kindOf(stateRef) !== "speaking") return;
         const audio = audioRef.current ?? new Audio();
         audioRef.current = audio;
@@ -394,7 +412,7 @@ export function useVoice({
         if (isVoiceDisabled(error)) {
           // Lectura apagada en el backend: se sigue en texto, sin aviso.
           backendOff.tts = true;
-          setState(IDLE);
+          setState(asked ? { kind: "error", message: READING_OFF } : IDLE);
           return;
         }
         setState(failedState(error, PLAYBACK_FAILED));
@@ -575,9 +593,9 @@ export function useVoice({
   }, [cancel, setState, startRecording, stopSpeaking, supported, unlockPlayback]);
 
   const speakReply = useCallback(
-    (reply: string) => {
+    (reply: string, { asked = false }: { asked?: boolean } = {}) => {
       if (!mountedRef.current || kindOf(stateRef) !== "idle") return;
-      void speak(reply, true);
+      void speak(reply, { quietBlocked: !asked, asked });
     },
     [speak],
   );
