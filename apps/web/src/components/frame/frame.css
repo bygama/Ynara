@@ -33,19 +33,27 @@
     }
   }
 
-  /* Sin conexión: una línea arriba del panel. El `<main>` le hace lugar, así no tapa el
-     título de la pantalla. */
+  /* Sin conexión: una franja arriba del panel. Con ella el panel es una columna y el
+     `<main>` toma el alto que queda: con letra grande la franja ocupa dos renglones y
+     empuja la pantalla en vez de taparla. */
   .y-banner.y-offline {
     border-radius: 0;
     font-size: var(--fs-small);
   }
+  .y-panel:has(> .has-offline-note) {
+    display: flex;
+    flex-direction: column;
+  }
   .y-panel > .y-banner.y-offline {
-    position: absolute;
-    inset: 0 0 auto;
+    position: relative;
     z-index: 2;
+    order: -1;
+    flex: none;
   }
   .y-main.has-offline-note {
-    top: 48px;
+    position: relative;
+    flex: 1;
+    min-height: 0;
   }
   .y-kit-root > .y-banner.y-offline {
     position: sticky;
