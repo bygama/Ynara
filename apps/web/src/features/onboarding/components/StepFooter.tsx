@@ -1,3 +1,4 @@
+import { Button as KitButton } from "@/components/kit/Button";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { FEATURES } from "@/lib/features";
@@ -52,9 +53,9 @@ export function StepFooter({
     return (
       <div className={cn("y-onb-actions", className)}>
         {onBack ? (
-          <button type="button" className="y-btn y-btn-quiet" onClick={onBack} disabled={loading}>
+          <KitButton variant="quiet" onClick={onBack} disabled={loading}>
             {backLabel}
-          </button>
+          </KitButton>
         ) : null}
         {nextButton}
       </div>

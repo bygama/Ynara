@@ -144,7 +144,7 @@ export const DEDICATION_OPTIONS: readonly { value: Dedication; label: string }[]
 /** El primer logro: algo anotado antes de entrar. */
 export const FIRST_THING_COPY = {
   title: "¿Qué no te podés olvidar esta semana?",
-  subtitle: "Escribilo como te sale y lo dejo anotado en Hoy.",
+  subtitle: "Escribilo como te sale. Con un día o una hora te armo un recordatorio.",
 } as const;
 
 /** Lo que se tocó de ejemplo queda escrito en el campo, para cambiarlo. */

@@ -31,6 +31,14 @@ const TASK = {
   scheduled_at: null,
   duration_min: null,
 };
+const REMINDER = {
+  id: "00000000-0000-4000-8000-000000000002",
+  text: "Pagar la luz",
+  remind_at: "2027-01-01T18:00:00-03:00",
+  status: "pending",
+  recurrence: null,
+  series_id: null,
+};
 const bodiesOf = (path: string) =>
   http.post.mock.calls.filter(([url]) => url === path).map(([, body]) => body);
 
@@ -39,7 +47,9 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 11, 30, 10, 0) });
   for (const fn of [nav.push, nav.replace, http.get, http.post, http.patch]) fn.mockReset();
   http.patch.mockResolvedValue({});
-  http.post.mockImplementation(async (url: string) => (url === "/v1/tasks" ? TASK : {}));
+  http.post.mockImplementation(async (url: string) =>
+    url === "/v1/tasks" ? TASK : url === "/v1/reminders" ? REMINDER : {},
+  );
   useUserStore.getState().reset();
   useCelebrationStore.getState().end();
   const draft = useOnboardingStore.getState();
@@ -105,22 +115,27 @@ describe("ModesStep, diseño nuevo", () => {
 });
 
 describe("el primer logro", () => {
-  it("con día y hora: muestra lo que entendió y lo anota con esa fecha", async () => {
+  it("con día y hora: muestra lo que entendió y crea un recordatorio", async () => {
     const { user, field } = await reachFirstThing();
     await user.click(field);
     await user.paste("pagar la luz el viernes a las 18");
     expect(screen.getByText("«Pagar la luz»").parentElement).toHaveTextContent(
-      "Anoto «Pagar la luz», el viernes 18 hs.",
+      "Te armo un recordatorio: «Pagar la luz», el viernes 18 hs.",
     );
     const submit = screen.getByRole("button", { name: "Anotarlo" });
-    expect(submit).toHaveAccessibleDescription("Anoto «Pagar la luz», el viernes 18 hs.");
+    expect(submit).toHaveAccessibleDescription(
+      "Te armo un recordatorio: «Pagar la luz», el viernes 18 hs.",
+    );
     await user.click(submit);
 
     expect(await screen.findByText("Listo, te estoy esperando.")).toBeInTheDocument();
-    expect(screen.getByText("«Pagar la luz» ya está en Hoy.")).toBeInTheDocument();
-    const [body] = bodiesOf("/v1/tasks") as { title: string; scheduled_at: string }[];
-    expect(body?.title).toBe("Pagar la luz");
-    expect(new Date(body?.scheduled_at ?? 0)).toEqual(new Date(2027, 0, 1, 18, 0));
+    expect(
+      screen.getByText("Recordatorio para el viernes 18 hs: «Pagar la luz»."),
+    ).toBeInTheDocument();
+    const [body] = bodiesOf("/v1/reminders") as { text: string; remind_at: string }[];
+    expect(body?.text).toBe("Pagar la luz");
+    expect(new Date(body?.remind_at ?? 0)).toEqual(new Date(2027, 0, 1, 18, 0));
+    expect(bodiesOf("/v1/tasks")).toEqual([]);
 
     vi.advanceTimersByTime(1500);
     expect(nav.replace).toHaveBeenCalledWith("/hoy?welcome=true");
@@ -131,31 +146,77 @@ describe("el primer logro", () => {
     await user.click(field);
     await user.paste("pagar la luz mañana");
     expect(screen.getByRole("button", { name: "Anotarlo" })).toHaveAccessibleDescription(
-      "Anoto «Pagar la luz», mañana a las 9, porque no me dijiste la hora.",
+      "Te armo un recordatorio: «Pagar la luz», mañana a las 9, porque no me dijiste la hora.",
     );
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    expect(
+      await screen.findByText("Recordatorio para mañana 9 hs: «Pagar la luz»."),
+    ).toBeInTheDocument();
   });
 
-  it("para hoy y sin hora queda sin hora: las 9 ya pasaron", async () => {
+  it("para hoy y sin hora es un pendiente: las 9 ya pasaron", async () => {
     const { user, field } = await reachFirstThing();
     await user.click(field);
     await user.paste("pagar la luz hoy");
     const submit = screen.getByRole("button", { name: "Anotarlo" });
-    expect(submit).toHaveAccessibleDescription("Anoto «Pagar la luz», para hoy.");
+    expect(submit).toHaveAccessibleDescription(
+      "Queda en tus pendientes: «Pagar la luz», para hoy. Con una hora, es un recordatorio.",
+    );
     await user.click(submit);
     await waitFor(() => expect(bodiesOf("/v1/tasks")).toEqual([{ title: "Pagar la luz" }]));
+    expect(await screen.findByText("«Pagar la luz» ya está en tus pendientes.")).toBeVisible();
+    expect(bodiesOf("/v1/reminders")).toEqual([]);
   });
 
-  it("sin día no inventa una fecha ni pierde la hora escrita", async () => {
+  it("si ese momento ya pasó es un pendiente, con el texto entero", async () => {
+    const { user, field } = await reachFirstThing();
+    await user.click(field);
+    await user.paste("pagar la luz hoy a las 8:00 de la mañana");
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    await waitFor(() =>
+      expect(bodiesOf("/v1/tasks")).toEqual([
+        { title: "Pagar la luz hoy a las 8:00 de la mañana" },
+      ]),
+    );
+    expect(bodiesOf("/v1/reminders")).toEqual([]);
+  });
+
+  it("si el momento pasa antes de mandarlo, queda como pendiente", async () => {
+    const { user, field } = await reachFirstThing();
+    await user.click(field);
+    await user.paste("pagar la luz hoy a las 10:05 de la mañana");
+    vi.setSystemTime(new Date(2026, 11, 30, 10, 6));
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    await waitFor(() => expect(bodiesOf("/v1/tasks")).toHaveLength(1));
+    expect(bodiesOf("/v1/reminders")).toEqual([]);
+  });
+
+  it("con hora y sin día, es para la próxima vez que llega esa hora, y se ve cuándo", async () => {
     const { user, field } = await reachFirstThing();
     await user.click(field);
     await user.paste("llamar a mamá a las 19");
     expect(screen.getByRole("button", { name: "Anotarlo" })).toHaveAccessibleDescription(
-      "Anoto «Llamar a mamá a las 19», sin fecha.",
+      "Te armo un recordatorio: «Llamar a mamá», hoy 19 hs.",
     );
     await user.click(screen.getByRole("button", { name: "Anotarlo" }));
-    await waitFor(() =>
-      expect(bodiesOf("/v1/tasks")).toEqual([{ title: "Llamar a mamá a las 19" }]),
+    await waitFor(() => expect(bodiesOf("/v1/reminders")).toHaveLength(1));
+    const [body] = bodiesOf("/v1/reminders") as { text: string; remind_at: string }[];
+    expect(body?.text).toBe("Llamar a mamá");
+    expect(new Date(body?.remind_at ?? 0)).toEqual(new Date(2026, 11, 30, 19, 0));
+  });
+
+  it("sin día ni hora es un pendiente, y lo dice", async () => {
+    const { user, field } = await reachFirstThing();
+    await user.click(field);
+    await user.paste("comprar pan");
+    const submit = screen.getByRole("button", { name: "Anotarlo" });
+    expect(submit).toHaveAccessibleDescription(
+      "Queda en tus pendientes: «Comprar pan», sin fecha.",
     );
+    await user.click(submit);
+    expect(await screen.findByText("«Comprar pan» ya está en tus pendientes.")).toBeVisible();
+    expect(bodiesOf("/v1/tasks")).toEqual([{ title: "Comprar pan" }]);
+    expect(bodiesOf("/v1/reminders")).toEqual([]);
   });
 
   it("un ejemplo queda escrito en el campo, con el foco ahí", async () => {
@@ -173,13 +234,16 @@ describe("el primer logro", () => {
     expect(bodiesOf("/v1/tasks")).toEqual([]);
   });
 
-  it("si no se pudo anotar, lo escrito sigue ahí", async () => {
+  it.each([
+    "pagar la luz",
+    "pagar la luz mañana",
+  ])("si no se pudo anotar «%s», sigue ahí", async (text) => {
     const { user, field } = await reachFirstThing();
     http.post.mockRejectedValue(new Error("boom"));
     await user.click(field);
-    await user.paste("pagar la luz");
+    await user.paste(text);
     await user.click(screen.getByRole("button", { name: "Anotarlo" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No pude anotarlo.");
-    expect(field).toHaveValue("pagar la luz");
+    expect(field).toHaveValue(text);
   });
 });
