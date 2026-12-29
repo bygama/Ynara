@@ -1,7 +1,7 @@
 """Orden total de los listados paginados, sin DB (UNIT).
 
 ``GET /v1/events``, ``/v1/tasks``, ``/v1/reminders``, ``/v1/sessions``,
-``/v1/memory`` y ``/v1/admin/audit`` paginan con ``limit``/``offset``. Si el
+``/v1/memory``, ``/v1/admin/audit`` y ``/v1/admin/people`` paginan con ``limit``/``offset``. Si el
 ``ORDER BY`` no es total (dos filas empatan en la hora), la DB puede devolver las
 empatadas en cualquier orden en cada request, y una página siguiente saltea o repite
 una fila. Los tests de integración lo prueban con filas empatadas en Postgres; estos
@@ -32,6 +32,7 @@ from app.main import app
 from app.memory.episodic import EpisodicMemoryStore
 from app.memory.semantic import SemanticMemoryStore
 from app.services.admin_metrics import AdminMetricsService
+from app.services.admin_people import AdminPeopleService
 from app.services.calendar import CalendarEventStore
 from app.services.reminders import ReminderStore
 from app.services.tasks import TaskStore
@@ -117,6 +118,16 @@ async def test_audit_de_admin_desempata_por_id() -> None:
         offset=2,
     )
     assert _order_by(session) == "audit_log.created_at DESC, audit_log.id ASC"
+
+
+@pytest.mark.asyncio
+async def test_personas_de_admin_desempatan_por_id() -> None:
+    """``GET /v1/admin/people``: quien habló último, los que nunca al final, y por ``id``."""
+    session = _fake_session()
+    await AdminPeopleService(session).page(
+        admin_id=uuid.uuid4(), range_id="7d", limit=2, offset=2, team_ids=[]
+    )
+    assert _order_by(session).endswith(" DESC NULLS LAST, users.id ASC")
 
 
 @pytest.mark.asyncio

@@ -8,8 +8,8 @@
 - ``tokens_on``: los tokens (entrada + salida) de un usuario en un día, para el tope.
 - ``spend_on``: lo mismo partido en plata (modelos con precio) y tokens (sin precio), para
   el tope en plata.
-- ``daily``: las filas de un rango de días, para ``GET /v1/admin/usage``, con el
-  ``premium_until`` de cada usuario en la misma consulta.
+- ``daily``: las filas de un rango de días, para ``GET /v1/admin/usage`` y
+  ``/v1/admin/people``, con el ``premium_until`` de cada usuario en la misma consulta.
 
 El día es la fecha en ``APP_TIMEZONE`` (``usage_day``), fija para todos los usuarios.
 
@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
@@ -315,16 +316,22 @@ class LlmUsageStore:
                 cost += row.cost_micros + unknown_cost
         return DaySpend(cost_micros=cost, unpriced_tokens=unpriced)
 
-    async def daily(self, *, since: date) -> list[DailyUsageRow]:
+    async def daily(
+        self, *, since: date, user_ids: Sequence[UUID] | None = None
+    ) -> list[DailyUsageRow]:
         """Las filas desde ``since`` (inclusive), del día más nuevo al más viejo.
 
         El ``premium_until`` sale del mismo ``SELECT`` (join por la FK): una sola consulta
-        sin importar cuántos usuarios haya. De ``users`` no se lee nada más.
+        sin importar cuántos usuarios haya. De ``users`` no se lee nada más. ``user_ids``
+        limita a esas cuentas; ``None`` trae todas.
         """
+        filters = [LlmUsageDaily.day >= since]
+        if user_ids is not None:
+            filters.append(LlmUsageDaily.user_id.in_(user_ids))
         rows = await self._session.execute(
             select(LlmUsageDaily, User.premium_until)
             .join(User, User.id == LlmUsageDaily.user_id)
-            .where(LlmUsageDaily.day >= since)
+            .where(*filters)
             .order_by(
                 LlmUsageDaily.day.desc(),
                 (LlmUsageDaily.prompt_tokens + LlmUsageDaily.completion_tokens).desc(),

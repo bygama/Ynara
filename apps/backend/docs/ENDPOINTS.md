@@ -1265,7 +1265,7 @@ de chat y voz, las mismas funciones para todos. Lógica en
 ## /v1/admin
 
 Panel admin interno (subpaquete [`../app/api/v1/admin/`](../app/api/v1/admin/)): 7 GET de
-**métricas read-only** del dashboard. Contrato + decisiones en
+**métricas read-only** del dashboard más la lista de personas. Contrato + decisiones en
 [`metrics.py`](../app/api/v1/admin/metrics.py) + el service
 [`admin_metrics.py`](../app/services/admin_metrics.py).
 
@@ -1276,13 +1276,21 @@ Invariantes transversales:
   ADMIN_BOOTSTRAP_IDS`). Sin admin → **401 estático** (mismo `detail` que credenciales
   inválidas; sin oráculo de "existe pero no es admin", regla #4).
 - **Solo lectura** (salvo los códigos de invitación y el plan de una cuenta, abajo): las métricas no mutan ni
-  encolan; todo es COUNT/GROUP BY on-the-fly (sin agregados precalculados). No hay rate-limit aplicativo (acceso de operador).
+  encolan. Un solo GET escribe: `/admin/people` anota cada lectura en `admin_audit`. Todo es COUNT/GROUP BY on-the-fly (sin agregados precalculados). No hay rate-limit aplicativo (acceso de operador).
 - **Privacidad (regla #4)**: NUNCA se descifra contenido de memoria; el audit del panel
   NUNCA expone `record_hash` ni `target_id` (ausentes del SELECT y del schema). Los UUID
-  que viajan (id de audit / episodic) son opacos, sin email ni PII.
+  que viajan (id de audit / episodic) son opacos, sin email ni PII. La única excepción es
+  `/admin/people`, que muestra el nombre y el mail **tapado** (enmienda de
+  [ADR-017](../../../docs/architecture/adrs/ADR-017-admin-app-observabilidad-control-plane.md)).
 - **Query `range`** ∈ `{24h, 7d, 30d, 90d}` (default `7d`) en los 5 endpoints de
-  métricas; `/admin/system` **no** toma rango (runtime/config) y `/admin/usage` toma
-  `days`. Fuera de rango → 422.
+  métricas y en `/admin/people`; `/admin/system` **no** toma rango (runtime/config) y
+  `/admin/usage` toma `days`. Fuera de rango → 422.
+- **Días y ventanas** en `America/Argentina/Buenos_Aires`, como `/admin/usage`: `7d`, `30d`
+  y `90d` son los últimos N días de calendario contando hoy (desde la medianoche local) y
+  `24h` es rodante. Cada `delta` compara contra los mismos N días corridos para atrás,
+  `[start − N días, ahora − N días)`, y trae `{ pct, direction, previous }`, con `previous`
+  = el valor crudo de ese período (en los KPIs acumulativos `users_total` y `memories`, lo
+  que había antes de `start`).
 - **Honestidad de dato** (gaps del schema): DAU/WAU/MAU son **aproximados** por sesiones
   (`is_approximate=true`; no hay `last_seen`); la conversión efímero→registrado es
   **estimada** (`is_estimate=true`; no hay timestamp de conversión); la duración por modo
@@ -1291,7 +1299,14 @@ Invariantes transversales:
 - **GET** `/v1/admin/overview?range=7d` — KPIs + serie de sesiones + mix de modos + preview de audit.
   - Response 200: `AdminOverviewOut = { kpis{users_total, sessions, memories, audit_events}, sessions_series: TimePoint[], mode_mix: {mode, value}[], audit_preview: {id, created_at, operation, target_layer, origin_mode, sensitive}[] }`. `memories` = suma de las 3 capas. El `audit_preview` **no** incluye `record_hash`/`target_id`.
 - **GET** `/v1/admin/users?range=7d` — actividad aproximada, heatmap, conversión, signups.
-  - Response 200: `AdminUsersOut = { activity{dau, wau, mau, is_approximate}, heatmap: {date, count, level}[], conversion{ephemeral, registered, conversion_pct, is_estimate}, signups: {date, count}[] }`. DAU/WAU/MAU = COUNT(DISTINCT user_id) sobre `sessions.started_at` por ventana (proxy).
+  - Response 200: `AdminUsersOut = { activity{dau, wau, mau, is_approximate}, heatmap: {date, count, level}[], conversion{ephemeral, registered, conversion_pct, is_estimate}, signups: {date, count}[], people: { total, new, previous_new, active, previous_active, active_series: TimePoint[] } }`. DAU/WAU/MAU = COUNT(DISTINCT user_id) sobre `sessions.started_at` en las ventanas `24h`/`7d`/`30d` (proxy); su `spark` son personas distintas por día.
+  - `people` es del rango pedido: `total` = todas las cuentas; `new` = creadas en el rango; `active` = personas distintas con una sesión iniciada en el rango; `active_series` = personas distintas por día. Los `previous_*` son del período anterior.
+- **GET** `/v1/admin/people?range=7d&limit=50&offset=0` — las cuentas, con su actividad y su costo en el rango. `limit` 1..100 (default 50), `offset` 0..1.000.000; fuera de rango → 422.
+  - Response 200: `AdminPeoplePage = { total, items: AdminPersonRow[] }` donde `AdminPersonRow = { user_id, display_name, email_masked, joined_at, last_chat_at, sign_in: ("password" | "google")[], onboarding_completed, is_team, plan, premium_until, chats, active_days, cost_micros, cost_incomplete }`. `total` son todas las cuentas. Orden: `last_chat_at` DESC con los `null` al final y, si empatan, `user_id` ASC.
+  - `last_chat_at` (de siempre, no del rango) = lo más nuevo entre `started_at` y `ended_at` de sus sesiones y su último turno guardado. `is_team` = `is_admin` o en `ADMIN_BOOTSTRAP_IDS`. `plan` es el de hoy.
+  - Del rango: `chats` (sesiones iniciadas), `active_days` (días locales con una) y `cost_micros` (micro-USD guardados en `llm_usage_daily`; con `24h`, los días enteros de ayer y hoy, porque el uso se guarda por día). `cost_incomplete` = hubo llamadas estimadas o sin costo, con el criterio de `/admin/usage`.
+  - **Privacidad**: `email_masked` lleva las 2 primeras letras (1 si la parte local tiene 3, ninguna si tiene menos) y el dominio a la vista: `so•••@gmail.com`. El mail entero no sale de `mask_email`. `display_name` es texto libre: un mail adentro sale tapado igual, y el nombre entero va en `null` si le queda otra arroba, si tiene un mail escrito con palabras (`arroba`, `(at)`) o si contiene la parte local del mail de la cuenta (salvo que sea solo letras). Nada de contenido.
+  - **Auditoría**: cada lectura deja una fila en `admin_audit` (`action` = `people.list`, `target_type` = `user`, sin `target_id`, `meta` = `{ range, limit, offset }`, sin datos de las personas). Si no se puede anotar, la lista no sale.
 - **GET** `/v1/admin/modes?range=7d` — mix de sesiones por modo + duración media por modo.
   - Response 200: `AdminModesOut = { total, mix: {mode, sessions, pct}[], duration: {mode, avg_minutes, closed_sessions, open_sessions}[] }`. Duración = AVG(`ended_at - started_at`) solo sobre cerradas; abiertas contadas aparte.
 - **GET** `/v1/admin/moat?range=7d` — conteos por capa + crecimiento + salud procedural + consolidación. **Cero descifrado**.
@@ -1319,8 +1334,8 @@ Invariantes transversales:
 Alta, listado con su uso y baja de los códigos que exige `POST /v1/auth/register` con
 `AUTH_INVITE_REQUIRED` prendido. Contrato en
 [`invites.py`](../app/api/v1/admin/invites.py) + el service
-[`invites.py`](../app/services/invites.py). Son las únicas escrituras del panel sobre la
-base: tocan solo la tabla operativa `invite_codes` y dejan el alta y la baja en
+[`invites.py`](../app/services/invites.py). Tocan solo la tabla operativa
+`invite_codes` y dejan el alta y la baja en
 `admin_audit` (`action` = `invite_code.create` / `invite_code.deactivate`, `target_id` =
 id del código, `meta` sin el código). Mismo gate de admin (401 estático).
 
