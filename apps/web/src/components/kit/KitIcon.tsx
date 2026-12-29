@@ -65,6 +65,16 @@ const EXTRA_SHAPES = {
   descargar: [{ type: "path", d: "M22 7v20M13 19l9 9 9-9M8 36h28" }],
   pausa: [{ type: "path", d: "M15 10v24M29 10v24" }],
   flecha: [{ type: "path", d: "M10 22h24M25 12l10 10-10 10" }],
+  // Ver lo escrito (la contraseña): el ojo, y tachado para volver a ocultarlo.
+  ojo: [
+    { type: "path", d: "M5 22c4-8 10-12 17-12s13 4 17 12c-4 8-10 12-17 12S9 30 5 22Z" },
+    { type: "circle", cx: 22, cy: 22, r: 5 },
+  ],
+  ojono: [
+    { type: "path", d: "M5 22c4-8 10-12 17-12s13 4 17 12c-4 8-10 12-17 12S9 30 5 22Z" },
+    { type: "circle", cx: 22, cy: 22, r: 5 },
+    { type: "path", d: "M8 8l28 28" },
+  ],
   // Leer las respuestas en voz alta: el parlante con sus ondas, y tachado si no lee.
   parlante: [
     { type: "path", d: "M7 17h7l10-8v26l-10-8H7Z" },

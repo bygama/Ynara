@@ -100,7 +100,7 @@ export function useHasToastProvider(): boolean {
  * con el hover); el que deja un clic en «Deshacer», no. Si el navegador no conoce
  * `:focus-visible`, pausa: mejor de más que de menos.
  */
-function isKeyboardFocus(target: Element): boolean {
+export function isKeyboardFocus(target: Element): boolean {
   try {
     return target.matches(":focus-visible");
   } catch {
@@ -109,7 +109,7 @@ function isKeyboardFocus(target: Element): boolean {
 }
 
 /** El `<dialog>` abierto de más arriba (la capa superior), o `null`. */
-function topDialog(): HTMLDialogElement | null {
+export function topDialog(): HTMLDialogElement | null {
   const open = document.querySelectorAll<HTMLDialogElement>("dialog[open]:not(.is-leaving)");
   return open.length ? (open[open.length - 1] ?? null) : null;
 }
