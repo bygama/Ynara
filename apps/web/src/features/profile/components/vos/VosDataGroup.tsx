@@ -1,10 +1,11 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useRef, useState } from "react";
+import { Button, ButtonLink } from "@/components/kit/Button";
 import { Segmented } from "@/components/kit/Segmented";
 import { useToast } from "@/components/kit/ToastStack";
+import { Switch } from "@/components/kit/Toggle";
 import { useMemoryExport } from "@/features/memory/api";
 import { useAccountExport, useUpdateMe } from "@/features/profile/api";
 import {
@@ -14,10 +15,8 @@ import {
   MEMORY_EXPORT_FILENAME,
 } from "@/features/profile/download";
 import { qk } from "@/lib/queryKeys";
-import { DeleteAccountDialog } from "../DeleteAccountDialog";
 import { RETENTION_OPTIONS, type RetentionValue, SENSITIVE_RETENTION_LABEL } from "../tu-options";
-import { WipeMemoryDialog } from "../WipeMemoryDialog";
-import { VosGroup, VosRow, VosSwitch } from "./parts";
+import { VosGroup, VosRow } from "./parts";
 import { VosCalendarRow } from "./VosCalendarRow";
 
 type Props = {
@@ -36,11 +35,9 @@ function retentionValue(days: number | undefined): RetentionValue {
 }
 
 /**
- * «Tus datos»: pausar la memoria, cuánto se guarda lo sensible, exportar la
- * memoria y toda la cuenta, borrar la memoria y borrar la cuenta. Los dos
- * borrados piden confirmación explícita en sus diálogos de siempre (el de la
- * memoria con la vista previa y la palabra; el de la cuenta con la contraseña o
- * Google).
+ * «Datos y privacidad»: pausar la memoria, cuánto se guarda lo sensible, Google
+ * Calendar, exportar la memoria y toda la cuenta, y la política. Todo a la vista: nada
+ * de privacidad va plegado. Lo que borra está aparte (`VosDangerGroup`).
  */
 export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, ready }: Props) {
   const toast = useToast();
@@ -51,8 +48,6 @@ export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, re
   // Guard del doble clic: `isPending` recién cambia en el próximo render y los
   // dos exports comparten la cuota del backend.
   const exporting = useRef(false);
-  const [wipeOpen, setWipeOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   // Lo elegido acá mientras el servidor no lo confirma.
   const [retentionDraft, setRetentionDraft] = useState<RetentionValue | null>(null);
   const retention = retentionDraft ?? retentionValue(serverRetention);
@@ -70,7 +65,7 @@ export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, re
       },
       () => {
         setRetentionDraft(null);
-        toast("No se pudo guardar el cambio.", { variant: "error" });
+        toast("No pude guardar el cambio. Probá de nuevo.", { variant: "error" });
       },
     );
   }
@@ -82,7 +77,7 @@ export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, re
       downloadJson(await memoryExport.mutateAsync(), MEMORY_EXPORT_FILENAME);
       toast("Tu memoria se descargó.");
     } catch {
-      toast("No se pudo exportar la memoria.", { variant: "error" });
+      toast("No pude exportar tu memoria. Probá de nuevo.", { variant: "error" });
     } finally {
       exporting.current = false;
     }
@@ -104,16 +99,16 @@ export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, re
   }
 
   return (
-    <VosGroup title="Tus datos">
+    <VosGroup title="Datos y privacidad">
       <VosRow
         title="Pausar la memoria"
         sub="Mientras esté en pausa, no guardo nada nuevo de lo que charlemos."
         control={({ label, hint }) => (
-          <VosSwitch
+          <Switch
             checked={memoryPaused}
             onChange={onMemoryPaused}
-            labelledBy={label}
-            describedBy={hint}
+            aria-labelledby={label}
+            aria-describedby={hint}
             disabled={!ready}
           />
         )}
@@ -141,73 +136,39 @@ export function VosDataGroup({ memoryPaused, onMemoryPaused, serverRetention, re
         title="Exportar tu memoria"
         sub="Todo lo que recuerdo de vos, en un archivo."
         control={() => (
-          <button
-            type="button"
-            className="y-btn y-btn-ghost y-btn-sm"
+          <Button
+            size="sm"
+            state={memoryExport.isPending ? "loading" : "idle"}
+            loadingText="Exportando…"
             onClick={exportMemory}
-            disabled={memoryExport.isPending}
           >
-            {memoryExport.isPending ? "Exportando…" : "Exportar"}
-          </button>
+            Exportar
+          </Button>
         )}
       />
       <VosRow
         title="Descargar todos tus datos"
         sub="Perfil, memoria, agenda y más, en un archivo."
         control={() => (
-          <button
-            type="button"
-            className="y-btn y-btn-ghost y-btn-sm"
+          <Button
+            size="sm"
+            state={accountExport.isPending ? "loading" : "idle"}
+            loadingText="Descargando…"
             onClick={exportAccount}
-            disabled={accountExport.isPending}
           >
-            {accountExport.isPending ? "Descargando…" : "Descargar"}
-          </button>
+            Descargar
+          </Button>
         )}
       />
       <VosRow
         title="Política de privacidad"
         sub="Qué guardo, con quién lo comparto y cómo lo borrás."
         control={() => (
-          <Link href="/privacidad" className="y-btn y-btn-ghost y-btn-sm">
+          <ButtonLink href="/privacidad" size="sm">
             Leer
-          </Link>
+          </ButtonLink>
         )}
       />
-      <VosRow
-        title="Borrar tu memoria"
-        sub="Se borra todo lo que recuerdo. No se puede deshacer."
-        control={() => (
-          <button
-            type="button"
-            className="y-btn y-btn-danger y-btn-sm"
-            aria-haspopup="dialog"
-            onClick={() => setWipeOpen(true)}
-          >
-            Borrar
-          </button>
-        )}
-      />
-      <VosRow
-        title="Borrar tu cuenta"
-        sub="Se borra todo: cuenta, memoria, charlas y agenda. No se puede deshacer."
-        control={() => (
-          <button
-            type="button"
-            className="y-btn y-btn-danger y-btn-sm"
-            aria-haspopup="dialog"
-            onClick={() => setDeleteOpen(true)}
-          >
-            Borrar cuenta
-          </button>
-        )}
-      />
-      <WipeMemoryDialog
-        open={wipeOpen}
-        onClose={() => setWipeOpen(false)}
-        onSuccess={() => toast("Memoria borrada.")}
-      />
-      <DeleteAccountDialog open={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </VosGroup>
   );
 }

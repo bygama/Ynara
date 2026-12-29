@@ -1,28 +1,23 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
-import { DisplayNameSchema } from "@ynara/shared-schemas";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { BrandSurface } from "@/components/kit/BrandSurface";
-import { ConfirmModal } from "@/components/kit/ConfirmModal";
 import { Segmented } from "@/components/kit/Segmented";
 import { StackCards } from "@/components/kit/StackCards";
-import { useToast } from "@/components/kit/ToastStack";
+import { LoadError } from "@/components/kit/States";
+import { Disclosure } from "@/components/kit/Tabs";
+import { Switch } from "@/components/kit/Toggle";
 import { YnaraMark } from "@/components/ui/YnaraMark";
-import { GuideSheet } from "@/features/guide/GuideSheet";
-import { IosInstallSheet } from "@/features/install/components/IosInstallSheet";
-import { useInstall } from "@/features/install/useInstall";
-import { useMe, useUpdateMe } from "@/features/profile/api";
+import { useMe } from "@/features/profile/api";
 import {
   clampVoiceSpeed,
   useAccountPreferences,
   VOICE_SPEED_MAX,
   VOICE_SPEED_MIN,
 } from "@/features/profile/useAccountPreferences";
-import { clearWebSession } from "@/lib/session";
 import {
   applyA11yClasses,
   type MotionPreference,
@@ -33,8 +28,11 @@ import { useShowReasoningStore } from "@/stores/showReasoning";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
 import { TEXT_SIZE_OPTIONS } from "../tu-options";
-import { VosGroup, VosRow, VosSwitch } from "./parts";
+import { VosGroup, VosRow } from "./parts";
+import { VosAccountGroup } from "./VosAccountGroup";
+import { VosDangerGroup } from "./VosDangerGroup";
 import { VosDataGroup } from "./VosDataGroup";
+import { VosHelpGroup } from "./VosHelpGroup";
 import { VosPlanGroup } from "./VosPlanGroup";
 import { VosPushGroup } from "./VosPushGroup";
 import "../../profile.css";
@@ -68,29 +66,22 @@ const SPEED_COMMIT_MS = 500;
 
 /**
  * «Vos» del diseño nuevo (demo `views.js → tuView`): la cabecera de marca con la
- * insignia y tu nombre, y los grupos en dos columnas desde 1006 px. Lleva todo lo
- * que tenía la pantalla de siempre (nombre, tema, letra, contraste, movimiento,
- * razonamiento, retención, exportar, borrar memoria y cuenta, instalar, cerrar
- * sesión) más lo que viaja con la cuenta: voz y su velocidad, manos libres, leer
- * las respuestas, pausar la memoria y los avisos (con el interruptor del
- * dispositivo), y el plan con el uso de hoy (ADR-043). El tema y la accesibilidad se
- * aplican en el acto (store local) y además se guardan en la cuenta.
+ * insignia y tu nombre, y las secciones en dos columnas desde 1006 px: cuenta y
+ * seguridad, preferencias, avisos, datos y privacidad, plan y ayuda. Lo que borra va
+ * aparte y al final, también en el celular. El tema y la accesibilidad se aplican en el
+ * acto (store local) y además se guardan en la cuenta.
  */
 // react-doctor-disable-next-line react-doctor/no-giant-component
 export function VosView() {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const toast = useToast();
   const { openVoice } = useFrameActions();
   const token = useUserStore((s) => s.token);
   const displayName = useUserStore((s) => s.displayName);
-  const setDisplayName = useUserStore((s) => s.setDisplayName);
   const me = useMe({ enabled: Boolean(token) });
   const prefs = useAccountPreferences(me.data?.preferences);
   // Lo que vive solo en la cuenta (voz, pausa de la memoria, retención) no se
   // toca hasta saber qué tiene guardado: nunca se manda un cambio sobre un default.
   const accountReady = me.data !== undefined;
-  const updateMe = useUpdateMe();
 
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
@@ -102,10 +93,6 @@ export function VosView() {
   const setMotion = useA11yStore((s) => s.setMotion);
   const showReasoning = useShowReasoningStore((s) => s.enabled);
   const setShowReasoning = useShowReasoningStore((s) => s.setEnabled);
-  const install = useInstall();
-
-  const [logoutOpen, setLogoutOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
 
   // ── Apariencia: en el acto, y a la cuenta ─────────────────────────────────
   function pickTheme(next: ThemePreference) {
@@ -174,11 +161,6 @@ export function VosView() {
     }, SPEED_COMMIT_MS);
   }
 
-  function logout() {
-    clearWebSession(queryClient);
-    router.push("/onboarding");
-  }
-
   const name = (displayName ?? "").trim();
 
   return (
@@ -230,42 +212,19 @@ export function VosView() {
         </BrandSurface>
       </div>
 
+      {me.isError && !accountReady ? (
+        <div className="y-duo-full">
+          <LoadError title="No pude traer tus ajustes de la cuenta" onRetry={() => me.refetch()}>
+            Tu mail, la contraseña, la voz y los ajustes de privacidad quedan quietos hasta que
+            lleguen.
+          </LoadError>
+        </div>
+      ) : null}
+
       <div className="y-duo-main">
-        <VosGroup title="Cuenta">
-          <NameField
-            current={name}
-            pending={updateMe.isPending}
-            onSave={async (value) => {
-              try {
-                const updated = await updateMe.mutateAsync({ display_name: value });
-                setDisplayName(updated.display_name ?? "");
-                toast("Nombre guardado.");
-                return true;
-              } catch {
-                toast("No se pudo guardar el nombre. Probá de nuevo.", { variant: "error" });
-                return false;
-              }
-            }}
-          />
-          <VosRow
-            title="Cerrar sesión"
-            sub="Para seguir, vas a tener que entrar de nuevo."
-            control={() => (
-              <button
-                type="button"
-                className="y-btn y-btn-ghost y-btn-sm"
-                aria-haspopup="dialog"
-                onClick={() => setLogoutOpen(true)}
-              >
-                Cerrar sesión
-              </button>
-            )}
-          />
-        </VosGroup>
+        <VosAccountGroup me={me.data} />
 
-        <VosPlanGroup accountEmail={me.data?.email} />
-
-        <VosGroup title="Apariencia">
+        <VosGroup title="Preferencias">
           <VosRow
             title="Tema"
             control={() => (
@@ -284,89 +243,14 @@ export function VosView() {
             )}
           />
           <VosRow
-            title="Movimiento"
-            control={() => (
-              <Segmented
-                label="Movimiento"
-                options={MOTIONS}
-                value={motion}
-                onChange={(value) => changeA11y("motion", value)}
-              />
-            )}
-          />
-          <VosRow
-            title="Alto contraste"
-            sub="Bordes y textos más definidos."
-            control={({ label, hint }) => (
-              <VosSwitch
-                checked={highContrast}
-                onChange={(on) => changeA11y("highContrast", on)}
-                labelledBy={label}
-                describedBy={hint}
-              />
-            )}
-          />
-          <VosRow
-            title="Ver razonamiento"
-            sub="Cómo pensé cada respuesta del chat, plegado arriba de ella."
-            control={({ label, hint }) => (
-              <VosSwitch
-                checked={showReasoning}
-                onChange={setShowReasoning}
-                labelledBy={label}
-                describedBy={hint}
-              />
-            )}
-          />
-        </VosGroup>
-
-        <VosPushGroup prefs={prefs} ready={accountReady} />
-      </div>
-
-      <div className="y-duo-side">
-        {me.isError && !accountReady ? (
-          <div className="y-empty" role="alert">
-            <b>No pude traer tus ajustes de la cuenta</b>
-            <span>
-              La voz, la pausa de la memoria y la retención quedan quietas hasta que lleguen.
-            </span>
-            <button
-              type="button"
-              className="y-btn y-btn-ghost y-btn-sm y-vos-retry"
-              onClick={() => me.refetch()}
-            >
-              Reintentar
-            </button>
-          </div>
-        ) : null}
-        <VosGroup title="Voz">
-          <VosRow
-            title="Velocidad"
-            sub={<span className="y-tnum">{formatSpeed(speed)}</span>}
-            control={({ label }) => (
-              <input
-                type="range"
-                className="y-vos-range"
-                min={VOICE_SPEED_MIN}
-                max={VOICE_SPEED_MAX}
-                step={0.05}
-                value={speed}
-                aria-labelledby={label}
-                aria-valuetext={formatSpeed(speed)}
-                disabled={!accountReady}
-                onChange={(event) => moveSpeed(Number(event.target.value))}
-              />
-            )}
-          />
-          <VosRow
             title="Leer las respuestas"
             sub="Leo en voz alta lo que te respondo en el chat."
             control={({ label, hint }) => (
-              <VosSwitch
+              <Switch
                 checked={prefs.value.speak_replies}
                 onChange={(on) => prefs.set("speak_replies", on)}
-                labelledBy={label}
-                describedBy={hint}
+                aria-labelledby={label}
+                aria-describedby={hint}
                 disabled={!accountReady}
               />
             )}
@@ -375,62 +259,88 @@ export function VosView() {
             title="Manos libres"
             sub="Después de responder, vuelvo a escuchar."
             control={({ label, hint }) => (
-              <VosSwitch
+              <Switch
                 checked={prefs.value.hands_free}
                 onChange={(on) => prefs.set("hands_free", on)}
-                labelledBy={label}
-                describedBy={hint}
+                aria-labelledby={label}
+                aria-describedby={hint}
                 disabled={!accountReady}
               />
             )}
           />
+          {/* Lo que se toca una vez: plegado, y el rótulo dice qué hay adentro. */}
+          <Disclosure
+            className="y-vos-more"
+            summary="Contraste, movimiento, velocidad de la voz y razonamiento"
+          >
+            <VosRow
+              title="Alto contraste"
+              sub="Bordes y textos más definidos."
+              control={({ label, hint }) => (
+                <Switch
+                  checked={highContrast}
+                  onChange={(on) => changeA11y("highContrast", on)}
+                  aria-labelledby={label}
+                  aria-describedby={hint}
+                />
+              )}
+            />
+            <VosRow
+              title="Movimiento"
+              control={() => (
+                <Segmented
+                  label="Movimiento"
+                  options={MOTIONS}
+                  value={motion}
+                  onChange={(value) => changeA11y("motion", value)}
+                />
+              )}
+            />
+            <VosRow
+              title="Velocidad de la voz"
+              sub={<span className="y-tnum">{formatSpeed(speed)}</span>}
+              control={({ label }) => (
+                <input
+                  type="range"
+                  className="y-vos-range"
+                  min={VOICE_SPEED_MIN}
+                  max={VOICE_SPEED_MAX}
+                  step={0.05}
+                  value={speed}
+                  aria-labelledby={label}
+                  aria-valuetext={formatSpeed(speed)}
+                  disabled={!accountReady}
+                  onChange={(event) => moveSpeed(Number(event.target.value))}
+                />
+              )}
+            />
+            <VosRow
+              title="Ver razonamiento"
+              sub="Cómo pensé cada respuesta del chat, plegado arriba de ella."
+              control={({ label, hint }) => (
+                <Switch
+                  checked={showReasoning}
+                  onChange={setShowReasoning}
+                  aria-labelledby={label}
+                  aria-describedby={hint}
+                />
+              )}
+            />
+          </Disclosure>
         </VosGroup>
 
-        <VosGroup title="Ayuda">
-          <VosRow
-            title="Cómo usar Ynara"
-            sub="Lo que podés pedirme, con ejemplos."
-            control={() => (
-              <button
-                type="button"
-                className="y-btn y-btn-ghost y-btn-sm"
-                aria-haspopup="dialog"
-                aria-label="Ver cómo usar Ynara"
-                onClick={() => setGuideOpen(true)}
-              >
-                Ver
-              </button>
-            )}
-          />
-          <GuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
-        </VosGroup>
+        <VosPushGroup prefs={prefs} ready={accountReady} />
+      </div>
 
+      <div className="y-duo-side">
         <VosDataGroup
           memoryPaused={prefs.value.memory_paused}
           onMemoryPaused={(paused) => prefs.set("memory_paused", paused)}
           serverRetention={me.data?.retention_sensitive_days}
           ready={accountReady}
         />
-
-        {install.mode !== "none" ? (
-          <VosGroup title="Este dispositivo">
-            <VosRow
-              title="Instalar Ynara"
-              sub="Con su propio ícono, sin la barra del navegador."
-              control={() => (
-                <button
-                  type="button"
-                  className="y-btn y-btn-ghost y-btn-sm"
-                  onClick={install.start}
-                >
-                  Instalar
-                </button>
-              )}
-            />
-            <IosInstallSheet open={install.iosHelpOpen} onClose={install.closeIosHelp} />
-          </VosGroup>
-        ) : null}
-
+        <VosPlanGroup accountEmail={me.data?.email} />
+        <VosHelpGroup />
         <p className="y-note">
           Ynara es una inteligencia artificial: no es una persona ni reemplaza a un profesional. Tus
           charlas, sus resúmenes y lo que aprendo de vos se guardan cifrados. Para responderte uso
@@ -439,77 +349,9 @@ export function VosView() {
         </p>
       </div>
 
-      <ConfirmModal
-        open={logoutOpen}
-        onClose={() => setLogoutOpen(false)}
-        title="¿Cerrar sesión?"
-        text="Vas a salir de tu cuenta. Para seguir, vas a tener que entrar de nuevo."
-        confirm="Cerrar sesión"
-        onConfirm={logout}
-      />
-    </div>
-  );
-}
-
-/** El nombre con el que te llama Ynara: se edita en el lugar y se guarda con un botón. */
-function NameField({
-  current,
-  pending,
-  onSave,
-}: {
-  current: string;
-  pending: boolean;
-  onSave: (value: string) => Promise<boolean>;
-}) {
-  const id = useId();
-  const [value, setValue] = useState(current);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const parsed = DisplayNameSchema.safeParse(value.trim());
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Revisá el nombre.");
-      return;
-    }
-    setError(null);
-    await onSave(parsed.data);
-  }
-
-  return (
-    <form className="y-row y-vos-stack" onSubmit={submit} noValidate>
-      <div className="y-field y-vos-name">
-        <label htmlFor={`${id}-n`}>Cómo te llamo</label>
-        <div className="y-vos-name-row">
-          <input
-            id={`${id}-n`}
-            className="y-input"
-            value={value}
-            placeholder="Tu nombre"
-            maxLength={40}
-            autoComplete="given-name"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${id}-e` : undefined}
-            disabled={pending}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError(null);
-            }}
-          />
-          <button
-            type="submit"
-            className="y-btn y-btn-ghost"
-            disabled={pending || value.trim() === current}
-          >
-            {pending ? "Guardando…" : "Guardar"}
-          </button>
-        </div>
-        {error ? (
-          <p id={`${id}-e`} className="y-field-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+      <div className="y-duo-full">
+        <VosDangerGroup />
       </div>
-    </form>
+    </div>
   );
 }

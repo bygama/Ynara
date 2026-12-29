@@ -90,7 +90,7 @@ describe("textos del plan", () => {
       "Ya tenés una suscripción activa.",
     );
     expect(checkoutErrorText(coded(409, "checkout_in_progress"))).toBe(
-      "Ya estamos preparando el pago. Probá en un momento.",
+      "Ya estoy preparando el pago. Probá en un momento.",
     );
     expect(checkoutErrorText(coded(502, "billing_provider_error"))).toBe(
       "Mercado Pago no respondió. Probá de nuevo en un rato.",

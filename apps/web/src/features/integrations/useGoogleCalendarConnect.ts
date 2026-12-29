@@ -107,15 +107,14 @@ export function useGoogleCalendarConnect({ clientId, token, loginHint, onConnect
               return;
             }
             setPhase("idle");
-            setMessage("No pudimos abrir Google. Probá de nuevo.");
+            setMessage("No pude abrir Google. Probá de nuevo.");
           },
         };
         client.current = oauth2.initCodeClient(config);
         setReady(true);
       },
       () => {
-        if (!cancelled)
-          setMessage("No pudimos cargar Google. Revisá tu conexión y probá de nuevo.");
+        if (!cancelled) setMessage("No pude cargar Google. Revisá tu conexión y probá de nuevo.");
       },
     );
     return () => {

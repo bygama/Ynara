@@ -97,7 +97,7 @@ export function premiumChatText(multiplier: number): string {
 export function checkoutErrorText(error: unknown): string {
   const code = billingErrorCode(error);
   if (code === "subscription_active") return "Ya tenés una suscripción activa.";
-  if (code === "checkout_in_progress") return "Ya estamos preparando el pago. Probá en un momento.";
+  if (code === "checkout_in_progress") return "Ya estoy preparando el pago. Probá en un momento.";
   if (code === "billing_disabled") return BILLING_OFF_TEXT;
   if (code === "payer_email_required") return "Escribí el mail de tu cuenta de Mercado Pago.";
   if (code === "billing_provider_error")

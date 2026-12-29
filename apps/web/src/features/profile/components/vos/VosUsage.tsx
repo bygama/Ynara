@@ -2,6 +2,8 @@
 
 import type { BillingMe } from "@ynara/core/features/billing";
 import { useId } from "react";
+import { AnimatedNumber } from "@/components/kit/AnimatedList";
+import { Meter } from "@/components/kit/States";
 import { USAGE_RENEWAL_TEXT, usageNotice, usageText } from "@/features/billing/copy";
 
 /**
@@ -23,38 +25,23 @@ export function VosUsage({ me }: { me: BillingMe }) {
       <span id={id} className="y-row-title">
         Uso de hoy
       </span>
-      <Meter label="Chat" percent={me.usage.chat_percent} />
-      <Meter label="Voz" percent={me.usage.voice_percent} />
+      <DayMeter label="Chat" percent={me.usage.chat_percent} />
+      <DayMeter label="Voz" percent={me.usage.voice_percent} />
       <p className="y-note">{USAGE_RENEWAL_TEXT}</p>
     </div>
   );
 }
 
-/** Rótulo, valor y una barra fina; debajo, el aviso si queda poco o se llegó al tope. */
-function Meter({ label, percent }: { label: string; percent: number }) {
-  const id = useId();
-  const value = usageText(percent);
-  const notice = usageNotice(percent);
+/** Lo usado de uno de los topes, con el aviso si queda poco o se llegó. */
+function DayMeter({ label, percent }: { label: string; percent: number }) {
   return (
-    <div className="y-vos-meter">
-      <div className="y-vos-meter-head">
-        <span id={id}>{label}</span>
-        <span className="y-tnum">{value}</span>
-      </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: la barra de <meter> no toma los mismos estilos en todos los navegadores. */}
-      <div
-        // react-doctor-disable-next-line react-doctor/prefer-tag-over-role
-        role="meter"
-        aria-labelledby={id}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        aria-valuetext={notice ? `${value}. ${notice}` : value}
-        className="y-vos-meter-bar"
-      >
-        <span style={{ width: `${percent}%` }} />
-      </div>
-      {notice ? <p className="y-vos-meter-notice">{notice}</p> : null}
-    </div>
+    <Meter
+      label={label}
+      value={percent}
+      max={100}
+      valueText={usageText(percent)}
+      valueNode={<AnimatedNumber value={percent} format={usageText} />}
+      notice={usageNotice(percent)}
+    />
   );
 }

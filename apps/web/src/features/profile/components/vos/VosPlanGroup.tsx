@@ -9,7 +9,9 @@ import {
 } from "@ynara/core/features/billing";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/kit/Button";
 import { ConfirmModal } from "@/components/kit/ConfirmModal";
+import { LoadError } from "@/components/kit/States";
 import { useToast } from "@/components/kit/ToastStack";
 import {
   cancelErrorText,
@@ -156,44 +158,26 @@ export function VosPlanGroup({ accountEmail }: { accountEmail: string | undefine
               sub={sync.isPending ? "Revisando el pago…" : planSubText(data)}
               control={() =>
                 sync.isPending ? null : canCancel(data) ? (
-                  <button
-                    type="button"
-                    className="y-btn y-btn-ghost y-btn-sm"
+                  <Button
+                    size="sm"
                     aria-haspopup="dialog"
-                    aria-disabled={cancel.isPending || undefined}
-                    onClick={() => {
-                      if (!cancel.isPending) setConfirming(true);
-                    }}
+                    state={cancel.isPending ? "loading" : "idle"}
+                    loadingText="Dando de baja…"
+                    onClick={() => setConfirming(true)}
                   >
-                    {cancel.isPending ? "Dando de baja…" : "Darme de baja"}
-                  </button>
+                    Darme de baja
+                  </Button>
                 ) : FEATURES.paidPlan && data.plan === "free" ? (
-                  <button
-                    type="button"
-                    className="y-btn y-btn-ghost y-btn-sm"
-                    aria-haspopup="dialog"
-                    onClick={() => setWantsPaywall(true)}
-                  >
+                  <Button size="sm" aria-haspopup="dialog" onClick={() => setWantsPaywall(true)}>
                     {data.billing_enabled ? "Pasar a Premium" : "Ver Premium"}
-                  </button>
+                  </Button>
                 ) : null
               }
             />
             <VosUsage me={data} />
           </>
         ) : me.isError ? (
-          <VosRow
-            title="No pude traer tu plan."
-            control={() => (
-              <button
-                type="button"
-                className="y-btn y-btn-ghost y-btn-sm"
-                onClick={() => void me.refetch()}
-              >
-                Reintentar
-              </button>
-            )}
-          />
+          <LoadError title="No pude traer tu plan." onRetry={() => me.refetch()} />
         ) : (
           <VosRow title="Revisando tu plan…" />
         )}

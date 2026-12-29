@@ -4,15 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, parseRetryAfter } from "@ynara/core/api";
 import { billingErrorCode } from "@ynara/core/features/billing";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { GoogleSignInButton } from "@/components/GoogleSignInButton";
-import { Button } from "@/components/ui/Button";
-import { Sheet } from "@/components/ui/Sheet";
+import { useRef, useState } from "react";
+import { PasswordField } from "@/components/kit/PasswordField";
 import { TextField } from "@/components/ui/TextField";
 import {
   type AccountDeleteRequest,
-  DELETE_CHALLENGE_REFRESH_MS,
-  DELETE_CHALLENGE_TTL_MS,
   type UserOut,
   useDeleteAccount,
   useDeleteChallenge,
@@ -20,8 +16,11 @@ import {
 } from "@/features/profile/api";
 import { formatWait } from "@/features/profile/download";
 import { env } from "@/lib/env";
+import { FEATURES } from "@/lib/features";
 import { forgetKnownAccount } from "@/lib/knownAccount";
 import { clearWebSession } from "@/lib/session";
+import { AccountAction, AccountActions, AccountSheet, AccountText } from "./accountDialog";
+import { GoogleConfirm, type GoogleConfirmProps } from "./GoogleConfirm";
 import { ChevronRight, SettingsRow } from "./settings-rows";
 
 type Props = {
@@ -55,7 +54,7 @@ export function deleteAccountErrorMessage(
 ): string {
   if (error instanceof ApiError && error.status === 403) {
     return method === "google"
-      ? "No pudimos confirmar con Google. Probá de nuevo con la cuenta de Google con la que entrás."
+      ? "No pude confirmar con Google. Probá de nuevo con la cuenta de Google con la que entrás."
       : "La contraseña no es correcta.";
   }
   if (
@@ -63,10 +62,10 @@ export function deleteAccountErrorMessage(
     error.status === 503 &&
     billingErrorCode(error) === "billing_cancel_failed"
   ) {
-    return "No pudimos borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.";
+    return "No pude borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.";
   }
   if (error instanceof ApiError && error.status === 503 && method === "google") {
-    return "No pudimos confirmar con Google ahora. Probá de nuevo en un rato.";
+    return "No pude confirmar con Google ahora. Probá de nuevo en un rato.";
   }
   if (error instanceof ApiError && error.status === 429) {
     const seconds = parseRetryAfter(error.headers?.get("Retry-After"));
@@ -74,7 +73,7 @@ export function deleteAccountErrorMessage(
       ? "Hubo varios intentos hace poco. Probá de nuevo en un rato."
       : `Hubo varios intentos hace poco. Probá de nuevo en ${formatWait(seconds)}, como mucho.`;
   }
-  return "No se pudo borrar tu cuenta. Intentá de nuevo.";
+  return "No pude borrar tu cuenta. Fijate si tenés conexión y probá de nuevo.";
 }
 
 /**
@@ -150,63 +149,60 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
   }
 
   return (
-    <Sheet
+    <AccountSheet
       open={open}
       onClose={handleClose}
-      title="Borrar mi cuenta"
+      title="Borrar tu cuenta"
       description="Esta acción es permanente y no se puede deshacer."
     >
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <p className="text-body text-[var(--color-ink)]">
-            Se borra todo: tu cuenta, tu memoria, tus conversaciones, tu agenda, tus tareas y tus
-            recordatorios. No hay forma de recuperarlo.
-          </p>
-          <p className="text-body-sm text-[var(--color-ink-soft)]">
-            Si querés guardar una copia, antes bajala con «Descargar todos mis datos».
-          </p>
-        </div>
-
-        {/* El contenido se monta solo con el dialog abierto: el `Sheet` queda montado
-            siempre, y el desafío de Google no tiene que sobrevivir a un cierre. */}
-        {!open ? null : method === "password" ? (
-          <PasswordConfirm
-            password={password}
-            onPasswordChange={(value) => {
-              setPassword(value);
-              setError(null);
-            }}
-            pending={pending}
-            error={error}
-            onConfirm={() => void confirm({ password }, "password")}
-            onCancel={handleClose}
-          />
-        ) : method === "google" ? (
-          <GoogleConfirm
-            done={done}
-            pending={pending}
-            error={error}
-            onConfirm={(credential) => confirm({ google_credential: credential }, "google")}
-            onCancel={handleClose}
-          />
-        ) : meQuery.isError ? (
-          // Sin el perfil no se sabe cómo confirma la cuenta: pedir una contraseña dejaría
-          // trabada a una cuenta de Google, que no tiene.
-          <div className="flex flex-col gap-3">
-            <p role="alert" className="text-body-sm text-[var(--color-error)]">
-              No pudimos cargar tu cuenta. Probá de nuevo.
-            </p>
-            <Button variant="ghost" onClick={() => void meQuery.refetch()}>
-              Reintentar
-            </Button>
-          </div>
-        ) : (
-          <p role="status" className="text-body-sm text-[var(--color-ink-soft)]">
-            Cargando…
-          </p>
-        )}
+      <div className={FEATURES.newDesign ? "y-head" : "flex flex-col gap-2"}>
+        <AccountText>
+          Se borra todo: tu cuenta, tu memoria, tus charlas, tu agenda, tus tareas y tus
+          recordatorios. No hay forma de recuperarlo.
+        </AccountText>
+        <AccountText tone="soft">
+          Si querés guardar una copia, antes descargá todos tus datos.
+        </AccountText>
       </div>
-    </Sheet>
+
+      {/* El contenido se monta solo con el dialog abierto: el `Sheet` de siempre queda
+            montado, y el desafío de Google no tiene que sobrevivir a un cierre. La hoja del
+            kit ya lo desmonta, después de salir. */}
+      {!open && !FEATURES.newDesign ? null : method === "password" ? (
+        <PasswordConfirm
+          password={password}
+          onPasswordChange={(value) => {
+            setPassword(value);
+            setError(null);
+          }}
+          pending={pending}
+          error={error}
+          onConfirm={() => void confirm({ password }, "password")}
+          onCancel={handleClose}
+        />
+      ) : method === "google" ? (
+        <DeleteWithGoogle
+          done={done}
+          pending={pending}
+          error={error}
+          onConfirm={(credential) => confirm({ google_credential: credential }, "google")}
+          onCancel={handleClose}
+        />
+      ) : meQuery.isError ? (
+        // Sin el perfil no se sabe cómo confirma la cuenta: pedir una contraseña dejaría
+        // trabada a una cuenta de Google, que no tiene.
+        <>
+          <AccountText tone="error" role="alert">
+            No pude cargar tu cuenta. Fijate si tenés conexión y probá de nuevo.
+          </AccountText>
+          <AccountAction onClick={() => void meQuery.refetch()}>Reintentar</AccountAction>
+        </>
+      ) : (
+        <AccountText tone="soft" role="status">
+          Cargando…
+        </AccountText>
+      )}
+    </AccountSheet>
   );
 }
 
@@ -230,245 +226,75 @@ function PasswordConfirm({
     /* Form: Enter en el campo confirma por submit implícito. Con el botón
        deshabilitado el browser no lo dispara y `onSubmit` vuelve a chequear. */
     <form
-      className="flex flex-col gap-5"
+      className={FEATURES.newDesign ? "y-vos-form" : "flex flex-col gap-5"}
       onSubmit={(event) => {
         event.preventDefault();
         if (canConfirm) onConfirm();
       }}
     >
-      {/* `error` en el TextField: `role="alert"` + `aria-invalid` y `aria-describedby`
-          del input apuntando al mensaje. */}
-      <TextField
-        label="Tu contraseña"
-        type="password"
-        value={password}
-        onChange={(e) => onPasswordChange(e.target.value)}
-        autoComplete="current-password"
-        disabled={pending}
-        error={error ?? undefined}
-      />
+      {/* `error` en el campo: `role="alert"` + `aria-invalid` y `aria-describedby` del
+          input apuntando al mensaje. En los dos, el gestor de contraseñas la completa. */}
+      {FEATURES.newDesign ? (
+        <PasswordField
+          label="Tu contraseña"
+          value={password}
+          onChange={(e) => onPasswordChange(e.target.value)}
+          autoComplete="current-password"
+          // Sin `disabled`: el foco se iría del campo y un error no encontraría a nadie.
+          readOnly={pending}
+          error={error}
+        />
+      ) : (
+        <TextField
+          label="Tu contraseña"
+          type="password"
+          value={password}
+          onChange={(e) => onPasswordChange(e.target.value)}
+          autoComplete="current-password"
+          disabled={pending}
+          error={error ?? undefined}
+        />
+      )}
 
-      <div className="flex flex-col gap-3 sm:flex-row-reverse">
+      <AccountActions>
         {/* Sin `aria-label`: el nombre accesible es el texto visible. */}
-        <Button
+        <AccountAction
           type="submit"
-          variant="primary"
-          fullWidth
-          disabled={!canConfirm}
-          className="bg-[var(--color-error)] text-[var(--color-on-error)] hover:bg-[var(--color-error)] hover:opacity-90 active:bg-[var(--color-error)] disabled:hover:opacity-50"
+          tone="danger"
+          disabled={password === ""}
+          pending={pending}
+          pendingText="Borrando…"
         >
-          {pending ? "Borrando…" : "Borrar mi cuenta"}
-        </Button>
-        <Button variant="ghost" fullWidth onClick={onCancel} disabled={pending}>
+          Borrar tu cuenta
+        </AccountAction>
+        <AccountAction onClick={onCancel} disabled={pending}>
           Cancelar
-        </Button>
-      </div>
+        </AccountAction>
+      </AccountActions>
     </form>
   );
 }
 
-/** Cada cuánto se mira la edad del desafío. */
-const CHALLENGE_CHECK_MS = 15_000;
-/** Margen antes del vencimiento: un `nonce` así de viejo ya no se ofrece. */
-const CHALLENGE_EXPIRY_MARGIN_MS = 30_000;
-/** Espera tras volver a la ventana, para que antes llegue la credencial del popup. */
-const FOCUS_CHECK_DELAY_MS = 1_000;
-
-/** Si la persona está mirando esta pestaña (con el popup de Google abierto, no). */
-function pageHasAttention(): boolean {
-  return document.visibilityState === "visible" && document.hasFocus();
-}
-
-/**
- * Confirmación con Google (ADR-032 D6): el botón le pide a Google un ID token nuevo con
- * el `nonce` del desafío, y ese token es la confirmación. No hay un segundo botón: elegir
- * la cuenta en Google ya es confirmar.
- *
- * Se monta solo mientras el dialog está abierto, así que cada apertura pide un desafío
- * nuevo. El desafío vale 5 minutos y cada pedido invalida el anterior: se renueva cuando
- * pasa los 4, solo si la pestaña está a la vista y con foco (con el popup de Google
- * abierto la página pierde el foco, y renovarlo ahí haría fallar el token que está por
- * llegar), y nunca durante el borrado. Uno a punto de vencer no se ofrece, y una
- * credencial que llega con el desafío ya vencido no se manda: el backend la rechazaría y
- * gastaría un intento.
- *
- * Si algún día el botón pasa a FedCM (`use_fedcm_for_button`), el selector de cuentas es
- * del navegador y la página no pierde el foco: revisar esta renovación antes.
- */
-function GoogleConfirm({
+/** La confirmación con Google del borrado: el desafío es el suyo. */
+function DeleteWithGoogle({
   done,
-  pending,
-  error,
-  onConfirm,
-  onCancel,
-}: {
-  done: boolean;
-  pending: boolean;
-  error: string | null;
-  onConfirm: (credential: string) => Promise<boolean>;
-  onCancel: () => void;
-}) {
-  const clientId = env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-  const challenge = useDeleteChallenge({ enabled: Boolean(clientId) && !done });
-  const { refetch } = challenge;
-  // Desde la credencial hasta el fin del borrado; después de un éxito queda en `true`.
-  const busy = useRef(false);
-  const [now, setNow] = useState(() => Date.now());
-  const [expiredNotice, setExpiredNotice] = useState(false);
-  const errorRef = useRef<HTMLParagraphElement>(null);
-  const statusRef = useRef<HTMLParagraphElement>(null);
-
-  // Lo último del desafío, para el intervalo sin rearmarlo en cada render.
-  const latest = useRef(challenge);
-  latest.current = challenge;
-
-  useEffect(() => {
-    if (!clientId) return;
-    function check() {
-      if (busy.current || !pageHasAttention()) return;
-      const current = Date.now();
-      setNow(current);
-      const { dataUpdatedAt, isFetching } = latest.current;
-      if (
-        !isFetching &&
-        dataUpdatedAt > 0 &&
-        current - dataUpdatedAt >= DELETE_CHALLENGE_REFRESH_MS
-      ) {
-        void refetch();
-      }
-    }
-    const id = window.setInterval(check, CHALLENGE_CHECK_MS);
-    // Volver a la pestaña no pasa por el popup de Google: ahí se puede renovar enseguida.
-    function onVisibility() {
-      if (document.visibilityState === "visible") check();
-    }
-    // Volver a la ventana sí puede ser el cierre del popup, con la credencial en camino:
-    // se espera un momento para que llegue primero (y marque `busy`).
-    let focusTimer: number | undefined;
-    function onFocus() {
-      window.clearTimeout(focusTimer);
-      focusTimer = window.setTimeout(check, FOCUS_CHECK_DELAY_MS);
-    }
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.clearInterval(id);
-      window.clearTimeout(focusTimer);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [refetch]);
-
-  // Al empezar el borrado el botón queda inerte y el foco se iría al `<body>`: va al aviso
-  // de estado. Si falla, va al error.
-  useEffect(() => {
-    if (pending) statusRef.current?.focus();
-  }, [pending]);
-  useEffect(() => {
-    if (error || expiredNotice) errorRef.current?.focus();
-  }, [error, expiredNotice]);
-
-  async function handleCredential(credential: string) {
-    if (busy.current) return;
-    const { dataUpdatedAt } = latest.current;
-    if (dataUpdatedAt > 0 && Date.now() - dataUpdatedAt >= DELETE_CHALLENGE_TTL_MS) {
-      // El popup quedó abierto más de lo que dura el desafío: ni se intenta.
-      setExpiredNotice(true);
-      setNow(Date.now());
-      void refetch();
-      return;
-    }
-    setExpiredNotice(false);
-    busy.current = true;
-    if (await onConfirm(credential)) return;
-    busy.current = false;
-    // El desafío pudo haberse gastado o vencido: el próximo intento sale con uno nuevo.
-    void refetch();
-  }
-
-  const nonce = challenge.data?.nonce;
-  const expired =
-    challenge.dataUpdatedAt > 0 &&
-    now - challenge.dataUpdatedAt >= DELETE_CHALLENGE_TTL_MS - CHALLENGE_EXPIRY_MARGIN_MS;
-
-  let body: ReactNode;
-  if (!clientId) {
-    body = (
-      <p role="alert" className="text-body-sm text-[var(--color-error)]">
-        Tu cuenta entra con Google, y la confirmación con Google no está disponible ahora. Probá de
-        nuevo más tarde.
-      </p>
-    );
-  } else if (challenge.isError && !challenge.isFetching) {
-    // Aunque quede un `nonce` de antes: si el último pedido falló, ese ya no sirve.
-    body = (
-      <div className="flex flex-col gap-3">
-        <p role="alert" className="text-body-sm text-[var(--color-error)]">
-          No pudimos preparar la confirmación con Google. Probá de nuevo en un rato.
-        </p>
-        <Button variant="ghost" onClick={() => void refetch()}>
-          Reintentar
-        </Button>
-      </div>
-    );
-  } else if (!nonce || challenge.isFetching || expired) {
-    body = (
-      <p className="text-body-sm text-[var(--color-ink-soft)]">
-        Preparando la confirmación con Google…
-      </p>
-    );
-  } else {
-    body = (
-      <div className="flex flex-col gap-3">
-        <p className="text-body text-[var(--color-ink)]">
-          Para confirmar, elegí la cuenta de Google con la que entrás. Apenas la elijas, se borra
-          todo.
-        </p>
-        {/* Mientras corre el borrado el botón queda inerte: sin clics ni foco. */}
-        <div inert={pending} className={pending ? "opacity-50" : undefined}>
-          <GoogleSignInButton
-            clientId={clientId}
-            nonce={nonce}
-            context="use"
-            onCredential={(credential) => void handleCredential(credential)}
-            unavailableMessage="No pudimos cargar la confirmación con Google. Revisá tu conexión y volvé a abrir este paso."
-          />
-        </div>
-      </div>
-    );
-  }
-
+  ...rest
+}: Pick<GoogleConfirmProps, "pending" | "error" | "onConfirm" | "onCancel"> & { done: boolean }) {
+  const challenge = useDeleteChallenge({
+    enabled: Boolean(env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) && !done,
+  });
   return (
-    <div className="flex flex-col gap-5">
-      {body}
-      {error || expiredNotice ? (
-        <p
-          ref={errorRef}
-          tabIndex={-1}
-          role="alert"
-          className="text-body-sm text-[var(--color-error)]"
-        >
-          {expiredNotice ? "La confirmación con Google venció. Elegí tu cuenta de nuevo." : error}
-        </p>
-      ) : null}
-      {/* Región viva montada desde el principio: los lectores anuncian el cambio de texto. */}
-      <p
-        ref={statusRef}
-        tabIndex={-1}
-        role="status"
-        className="text-body-sm text-[var(--color-ink-soft)]"
-      >
-        {pending ? "Borrando…" : ""}
-      </p>
-      <Button variant="ghost" fullWidth onClick={onCancel} disabled={pending}>
-        Cancelar
-      </Button>
-    </div>
+    <GoogleConfirm
+      {...rest}
+      challenge={challenge}
+      prompt="Para confirmar, elegí la cuenta de Google con la que entrás. Apenas la elijas, se borra todo."
+      pendingText="Borrando…"
+    />
   );
 }
 
 /**
- * Fila «Borrar mi cuenta» de la pestaña Vos, con su dialog. Lleva su propio estado de
+ * Fila «Borrar tu cuenta» de la pestaña Vos, con su dialog. Lleva su propio estado de
  * apertura para que `TuView` no pase las 500 líneas (AI-GUIDELINES #3). El `<dialog>`
  * del `Sheet` es modal (top layer): montarlo dentro del grupo de filas no lo encierra.
  */
@@ -477,7 +303,7 @@ export function DeleteAccountRow() {
   return (
     <>
       <SettingsRow
-        title="Borrar mi cuenta"
+        title="Borrar tu cuenta"
         sub="Se borra todo y no se puede deshacer"
         as="button"
         onClick={() => setOpen(true)}
