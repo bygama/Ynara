@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
+import { siteConfig } from "@/config/site";
 import { useMe } from "@/features/profile/api";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { FEATURES } from "@/lib/features";
@@ -18,6 +19,8 @@ import { VoiceError } from "@/lib/voice";
 import { useUserStore } from "@/stores/user";
 import { useAutoModeEnabled, useNewChatMode } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
+import { useMessageJump } from "../messageJump";
+import { plainText } from "../plainText";
 import { withQuote } from "../quote";
 import type { RepeatVariant } from "../repeatVariants";
 import { conversationTitle } from "../sessionTitle";
@@ -32,7 +35,7 @@ import { ChatHead } from "../v2/ChatHead";
 import { ChatLayout } from "../v2/ChatLayout";
 import { ChatSlots } from "../v2/ChatSlots";
 import { ChatStart } from "../v2/ChatStart";
-import { Composer } from "../v2/Composer";
+import { Composer, type ComposerFill } from "../v2/Composer";
 import { ModeControl } from "../v2/ModeControl";
 import type { ChatSuggestion } from "../v2/suggestions";
 import { ChatComposer } from "./ChatComposer";
@@ -133,6 +136,11 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [editRequest, setEditRequest] = useState<EditRequest | null>(null);
+  // Diseño nuevo: lo que se deja en el campo sin mandar, la respuesta que se está
+  // escuchando («Escuchar») y el mensaje al que lleva un resultado de la búsqueda.
+  const [fill, setFill] = useState<ComposerFill | null>(null);
+  const [listeningId, setListeningId] = useState<string | null>(null);
+  const jump = useMessageJump(sessionId);
   // La última respuesta sigue entrando (stream abierto o palabras que todavía
   // aparecen): el orbe de la cabecera no late hasta que termina.
   const [turnRunning, setTurnRunning] = useState(false);
@@ -204,6 +212,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
 
   // Escape corta la lectura de una respuesta mientras suena.
   const speaking = voice.state.kind === "speaking";
+  // Dejó de sonar: la próxima lectura puede ser otra (la de un turno nuevo).
+  if (!speaking && listeningId !== null) setListeningId(null);
   const dismissVoice = voice.dismiss;
   useEffect(() => {
     if (!speaking) return;
@@ -213,6 +223,19 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [speaking, dismissVoice]);
+
+  // El título de la pestaña dice qué charla es: vive en este dispositivo, así que lo
+  // pone el cliente (la página trae uno genérico).
+  const tabTitle = session ? conversationTitle(session, messages) : null;
+  useEffect(() => {
+    if (!tabTitle) return;
+    const generic = document.title;
+    const title = `${tabTitle} — ${siteConfig.name}`;
+    document.title = title;
+    return () => {
+      if (document.title === title) document.title = generic;
+    };
+  }, [tabTitle]);
 
   // El aviso de copiar se va solo (como «Copiado» en el pie de la respuesta).
   useEffect(() => {
@@ -239,7 +262,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
       );
       if (!answer?.text) setNotice(COPY_NOTICE.empty);
       else
-        void navigator.clipboard.writeText(answer.text).then(
+        void navigator.clipboard.writeText(plainText(answer.text)).then(
           () => setNotice(COPY_NOTICE.copied),
           () => setNotice(COPY_NOTICE.failed),
         );
@@ -348,7 +371,10 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
           messageId,
           outcome.finishReason,
         );
-        if (reply) voice.speakReply(reply);
+        if (reply) {
+          setListeningId(null);
+          voice.speakReply(reply);
+        }
       }
       const sentMessage = useChatStore
         .getState()
@@ -514,14 +540,32 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
    */
   const handleSuggestion = (suggestion: ChatSuggestion) => {
     if (stream.isStreaming || voiceBusy) return;
-    voice.dismiss();
-    if (speakRepliesRef.current) voice.unlock();
     const mode = inAuto ? undefined : suggestion.mode;
     if (mode !== undefined && mode !== (session.requestMode ?? session.mode)) {
       setSessionMode(sessionId, mode);
     }
+    // La que agenda no se manda sola: completa el campo.
+    if (suggestion.writes) {
+      setFill({ text: suggestion.text });
+      return;
+    }
+    voice.dismiss();
+    if (speakRepliesRef.current) voice.unlock();
     const id = appendUserMessage(sessionId, suggestion.text);
     sendTurn(suggestion.text, id, mode === undefined ? {} : { mode });
+  };
+
+  /**
+   * «Escuchar» una respuesta, sin prender la lectura de todas; tocarlo otra vez la corta.
+   * El audio gasta la cuota del día: se pide solo acá, y una vez por respuesta.
+   */
+  const listeningTo = speaking ? listeningId : null;
+  const toggleListen = (message: ChatUiMessage) => {
+    voice.dismiss();
+    if (listeningTo === message.id) return;
+    voice.unlock();
+    setListeningId(message.id);
+    voice.speakReply(message.text, { asked: true });
   };
 
   const handleRetry = (messageId: string) => {
@@ -583,6 +627,7 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
             <ChatHead
               title={list.length > 0 ? conversationTitle(session, list) : null}
               sessionId={sessionId}
+              onShortcuts={() => setShortcutsOpen(true)}
             />
           }
           dock={
@@ -621,6 +666,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
                 busy={stream.isStreaming}
                 onStop={handleStop}
                 initialText={initialText}
+                fill={fill}
+                // Corto: al lado del modo, en un celular, el largo se cortaba.
+                placeholder="Escribí…"
                 onEditLast={handleEditLast}
                 quote={quote}
                 onRemoveQuote={() => setQuote(null)}
@@ -641,6 +689,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
             onRegenerate={handleRegenerate}
             onContinue={handleContinue}
             onEdit={(messageId, text) => resendFrom(messageId, text)}
+            onReuse={(text) => setFill({ text })}
+            listen={{ id: listeningTo, toggle: toggleListen }}
+            jump={jump}
             editRequest={editRequest}
             onModeClick={autoEnabled ? () => setModesOpen(true) : undefined}
             onTurnRunningChange={setTurnRunning}

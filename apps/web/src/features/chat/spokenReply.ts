@@ -1,4 +1,7 @@
+import { CHAT_STOPPED_CODE, chatPausedCopy } from "@ynara/shared-schemas";
+import { failureText } from "./components/TurnFailure";
 import type { ChatUiMessage } from "./store";
+import { LONG_WAIT_SECONDS } from "./useRetryCountdown";
 
 /** Los `finish_reason` de una respuesta completa, que se puede leer entera. */
 const READABLE: ReadonlySet<string> = new Set(["stop"]);
@@ -27,4 +30,36 @@ export function spokenReply(
   const reply = messages.slice(index + 1).find((m) => m.role === "assistant");
   if (reply?.status !== "done" || !reply.text.trim()) return null;
   return reply.text;
+}
+
+/** Una respuesta que llegó a medias: se lee en el chat. */
+export const PARTIAL_REPLY = "La respuesta quedó cortada.";
+
+/**
+ * Por qué un turno hablado no se lee en voz alta, para decirlo en la pantalla de
+ * voz (en el chat ya se ve en el hilo): la IA no está disponible, el tope del día,
+ * un fallo o una respuesta a medias. `null` si no hay nada que explicar: se lee
+ * entera, o la detuvo la persona.
+ */
+export function unspokenReason(
+  messages: ChatUiMessage[],
+  userMessageId: string,
+  finishReason: string | null,
+): { code: string; message: string } | null {
+  if (spokenReply(messages, userMessageId, finishReason) !== null) return null;
+  const index = messages.findIndex((m) => m.id === userMessageId);
+  const question = messages[index];
+  if (!question) return null;
+  const answer = messages.slice(index + 1).find((m) => m.role === "assistant");
+  if (finishReason === "degraded" || answer?.status === "degraded") {
+    return { code: "chat_paused", message: chatPausedCopy() };
+  }
+  if (question.status === "error" || answer?.status === "error") {
+    const code = question.errorCode ?? answer?.errorCode;
+    if (code === CHAT_STOPPED_CODE) return null;
+    const { retryAt } = question;
+    const long = retryAt !== undefined && retryAt - Date.now() > LONG_WAIT_SECONDS * 1000;
+    return { code: code ?? "chat_error", message: failureText(code, retryAt, long) };
+  }
+  return answer?.status === "done" ? { code: "chat_partial", message: PARTIAL_REPLY } : null;
 }

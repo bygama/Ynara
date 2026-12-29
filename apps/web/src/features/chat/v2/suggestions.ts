@@ -5,12 +5,20 @@ import type { ModeId } from "@/components/ui/modes";
  * cada una lleva su modo, que se ve en la fila y es con el que sale (un pedido de
  * agenda va a Productividad aunque la persona venga de Estudio). Solo piden lo que
  * Ynara hace hoy: los modos de charla (estudio, bienestar, vida) no agendan.
+ *
+ * `writes`: hace algo de verdad (agenda). Tocarla completa el campo en vez de mandarla:
+ * un ejemplo no crea un evento sin que la persona lo lea y lo mande.
  */
-export type ChatSuggestion = { mode: ModeId; label: string; text: string };
+export type ChatSuggestion = { mode: ModeId; label: string; text: string; writes?: true };
 
 export const CHAT_SUGGESTIONS: readonly ChatSuggestion[] = [
   { mode: "productividad", label: "Organizar", text: "¿Cómo viene mi día?" },
-  { mode: "productividad", label: "Agendar", text: "Agendame el dentista mañana a las 19" },
+  {
+    mode: "productividad",
+    label: "Agendar",
+    text: "Agendame el dentista mañana a las 19",
+    writes: true,
+  },
   { mode: "estudio", label: "Estudiar", text: "Armame un plan de estudio para el parcial" },
   { mode: "memoria", label: "Recordar", text: "¿Qué sabés de mí?" },
   { mode: "bienestar", label: "Bajar un cambio", text: "Hoy no doy más" },

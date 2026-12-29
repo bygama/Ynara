@@ -2,12 +2,14 @@
 
 import { CHAT_TEXT_MAX_LENGTH } from "@ynara/shared-schemas";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useLongPress } from "@/hooks/useLongPress";
 import { cn } from "@/lib/cn";
 import { FEATURES } from "@/lib/features";
 import { splitQuote, withQuote } from "../quote";
 import type { ChatUiMessage } from "../store";
 import { COPY_LABEL, useCopy } from "../useCopy";
-import { useLongPress } from "../useLongPress";
+import { clockTime } from "../useRetryCountdown";
+import { useTouch } from "../useTouch";
 import { QUIET_UNTIL_TURN, TEXT_ACTION, TEXT_ACTION_COMPACT } from "./textAction";
 
 type Props = {
@@ -19,6 +21,12 @@ type Props = {
    */
   onEdit?: ((text: string) => void) | undefined;
   /**
+   * En lugar de `onEdit`, cuando Ynara ya hizo algo con esta pregunta: «Editar» sigue
+   * ahí y al tocarlo se dice por qué no se puede, con la salida de usarla como
+   * mensaje nuevo (que la lleva al campo de escritura, sin mandarla).
+   */
+  onReuse?: ((text: string) => void) | undefined;
+  /**
    * Por qué no se puede editar ahora (otro envío o una toma de voz en curso),
    * o nada si se puede. Se dice en el botón, que sigue alcanzable con el Tab.
    */
@@ -29,6 +37,9 @@ type Props = {
    */
   editNonce?: number | undefined;
 };
+
+/** Lo que dice «Editar» en una pregunta con la que Ynara ya hizo algo. */
+export const EDIT_LOCKED = "No se puede editar: Ynara ya hizo algo con este mensaje.";
 
 /** El ancho más chico del campo al editar: una burbuja corta crece hasta acá. */
 const FIELD_MIN_WIDTH = 240;
@@ -88,11 +99,12 @@ const COMPOSER_FIELD = 'textarea[aria-label="Escribí tu mensaje"]';
  * la pregunta nueva y Escape (o «Cancelar») la deja como estaba, con el foco
  * de vuelta en «Editar» (o en el campo de escritura, si se abrió con ↑).
  */
-export function QuestionBubble({ message, onEdit, editBlockedReason, editNonce }: Props) {
+export function QuestionBubble({ message, onEdit, onReuse, editBlockedReason, editNonce }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
+  const lockedId = useId();
   const { held, quiet, props } = useLongPress(box, { revealOnTap: true });
   // El ancho de la burbuja al abrir el campo: el campo nace donde estaba ella.
   const [fieldWidth, setFieldWidth] = useState(0);
@@ -104,6 +116,9 @@ export function QuestionBubble({ message, onEdit, editBlockedReason, editNonce }
   const { copy, onCopy } = useCopy(body);
   const [draft, setDraft] = useState<string | null>(null);
   const editing = draft !== null;
+  const [explaining, setExplaining] = useState(false);
+  const explained = explaining && onReuse !== undefined;
+  const reuseButton = useRef<HTMLButtonElement>(null);
   // Abierta desde el campo de escritura: al cancelar, el foco vuelve allá.
   const fromComposer = useRef(false);
   // El pedido que ya se atendió: el que llega al montar no abre nada.
@@ -130,8 +145,18 @@ export function QuestionBubble({ message, onEdit, editBlockedReason, editNonce }
     );
   };
 
+  const explain = () => {
+    setExplaining(true);
+    // El foco va a la salida: el lector oye la explicación, que la describe.
+    requestAnimationFrame(() => reuseButton.current?.focus());
+  };
+
   const startEditing = () => {
     if (editBlockedReason) return;
+    if (onReuse) {
+      explain();
+      return;
+    }
     setFieldWidth(bubble.current?.offsetWidth ?? 0);
     setDraft(body);
   };
@@ -141,11 +166,16 @@ export function QuestionBubble({ message, onEdit, editBlockedReason, editNonce }
   useEffect(() => {
     if (editNonce === seenNonce.current) return;
     seenNonce.current = editNonce;
+    if (editNonce !== undefined && onReuse) {
+      setExplaining(true);
+      requestAnimationFrame(() => reuseButton.current?.focus());
+      return;
+    }
     if (editNonce === undefined || !onEdit || editBlockedReason || draft !== null) return;
     fromComposer.current = true;
     setFieldWidth(bubble.current?.offsetWidth ?? 0);
     setDraft(body);
-  }, [editNonce, onEdit, editBlockedReason, draft, body]);
+  }, [editNonce, onEdit, onReuse, editBlockedReason, draft, body]);
 
   return (
     <div
@@ -207,51 +237,84 @@ export function QuestionBubble({ message, onEdit, editBlockedReason, editNonce }
               </button>
             ) : null}
           </div>
-          <div
-            className={cn(
-              "absolute right-0 bottom-0 -mr-2 flex h-6 items-center",
-              QUIET_UNTIL_TURN,
-              "group-data-[held=true]/turn:pointer-events-auto group-data-[held=true]/turn:opacity-100",
-            )}
-          >
-            <button
-              type="button"
-              onClick={onCopy}
-              aria-label={copy === "idle" ? "Copiar la pregunta" : COPY_LABEL[copy]}
+          {explained ? (
+            <div className="mt-1 flex max-w-[85%] flex-wrap items-center justify-end">
+              <p id={lockedId} className="px-2 text-body-sm text-[var(--color-ink-soft)]">
+                {EDIT_LOCKED}
+              </p>
+              <button
+                ref={reuseButton}
+                type="button"
+                aria-describedby={lockedId}
+                onClick={() => {
+                  setExplaining(false);
+                  onReuse?.(body);
+                }}
+                className={cn(
+                  TEXT_ACTION,
+                  "-mr-2 text-[var(--color-accent-text)] hover:text-[var(--color-accent-text)]",
+                )}
+              >
+                Usar como mensaje nuevo
+              </button>
+            </div>
+          ) : null}
+          <div className="absolute right-0 bottom-0 flex h-6 items-center">
+            <div
               className={cn(
-                TEXT_ACTION,
-                TEXT_ACTION_COMPACT,
-                copy === "failed" && "text-[var(--color-error)]",
+                "flex h-6 items-center",
+                FEATURES.newDesign ? "mr-1" : "-mr-2",
+                QUIET_UNTIL_TURN,
+                "group-data-[held=true]/turn:pointer-events-auto group-data-[held=true]/turn:opacity-100",
               )}
             >
-              {COPY_LABEL[copy]}
-            </button>
-            {onEdit ? (
               <button
-                ref={editButton}
                 type="button"
-                onClick={startEditing}
-                aria-disabled={editBlockedReason ? true : undefined}
-                aria-describedby={editBlockedReason ? reasonId : undefined}
-                title={editBlockedReason}
+                onClick={onCopy}
+                aria-label={copy === "idle" ? "Copiar la pregunta" : COPY_LABEL[copy]}
                 className={cn(
                   TEXT_ACTION,
                   TEXT_ACTION_COMPACT,
-                  editBlockedReason &&
-                    "cursor-not-allowed text-[var(--color-ink-faint)] hover:text-[var(--color-ink-faint)]",
+                  copy === "failed" && "text-[var(--color-error)]",
                 )}
               >
-                Editar
+                {COPY_LABEL[copy]}
               </button>
-            ) : null}
-            {editBlockedReason ? (
-              <span id={reasonId} className="sr-only">
-                {editBlockedReason}
+              {onEdit || onReuse ? (
+                <button
+                  ref={editButton}
+                  type="button"
+                  onClick={startEditing}
+                  aria-disabled={editBlockedReason ? true : undefined}
+                  aria-describedby={editBlockedReason ? reasonId : undefined}
+                  title={editBlockedReason}
+                  className={cn(
+                    TEXT_ACTION,
+                    TEXT_ACTION_COMPACT,
+                    editBlockedReason &&
+                      "cursor-not-allowed text-[var(--color-ink-faint)] hover:text-[var(--color-ink-faint)]",
+                  )}
+                >
+                  Editar
+                </button>
+              ) : null}
+              {editBlockedReason ? (
+                <span id={reasonId} className="sr-only">
+                  {editBlockedReason}
+                </span>
+              ) : null}
+              <span aria-live="polite" className="sr-only">
+                {copy === "idle" ? "" : COPY_LABEL[copy]}
               </span>
+            </div>
+            {FEATURES.newDesign && message.at !== undefined ? (
+              <time
+                dateTime={new Date(message.at).toISOString()}
+                className="text-body-sm tabular-nums text-[var(--color-ink-soft)]"
+              >
+                {clockTime(message.at)}
+              </time>
             ) : null}
-            <span aria-live="polite" className="sr-only">
-              {copy === "idle" ? "" : COPY_LABEL[copy]}
-            </span>
           </div>
         </>
       )}
@@ -293,6 +356,8 @@ function EditField({
   onSend,
 }: EditFieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  // En táctil, Enter baja de renglón y se manda con «Enviar» (diseño nuevo).
+  const touch = useTouch() && FEATURES.newDesign;
   const trimmed = value.trim();
   const tooLong = value.length > maxLength;
   const canSend = trimmed.length > 0 && !tooLong && !disabled;
@@ -312,7 +377,7 @@ function EditField({
       onCancel();
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !touch && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       if (canSend) onSend(trimmed);
     }
@@ -333,7 +398,7 @@ function EditField({
           }}
           onKeyDown={handleKeyDown}
           rows={1}
-          enterKeyHint="send"
+          enterKeyHint={touch ? "enter" : "send"}
           aria-label="Editá tu pregunta"
           aria-invalid={tooLong || undefined}
           style={{ boxShadow: "none" }}

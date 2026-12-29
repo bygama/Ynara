@@ -1,11 +1,15 @@
 "use client";
 
+import { MAX_PERSISTED_MESSAGES_PER_SESSION } from "@ynara/core/features/chat";
 import { CHAT_STOPPED_CODE, chatPausedCopy, chatResendRejected } from "@ynara/shared-schemas";
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { afterDialogs } from "@/components/kit/afterDialogs";
 import type { ModeId } from "@/components/ui/modes";
 import { useLocalDay } from "@/hooks/useLocalDay";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { dayBreaks, dayLabel } from "../dayDivider";
+import { finishJump, type MessageJump } from "../messageJump";
 import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage } from "../store";
 import { touchedLaterById, turnWrote } from "../turnEffects";
@@ -58,6 +62,12 @@ type Props = {
   onContinue?: () => void;
   /** Mandar de nuevo una pregunta editada, descartando lo que vino después. */
   onEdit?: (messageId: string, text: string) => void;
+  /** Llevar al campo, como mensaje nuevo, una pregunta que ya no se puede editar. */
+  onReuse?: (text: string) => void;
+  /** Escuchar una respuesta puntual (diseño nuevo) y cuál está sonando. */
+  listen?: { id: string | null; toggle: (message: ChatUiMessage) => void };
+  /** El mensaje al que hay que ir (un resultado de la búsqueda). */
+  jump?: MessageJump | null;
   /** Abrir la edición de una pregunta desde el teclado (↑ en el campo vacío). */
   editRequest?: EditRequest | null;
   /**
@@ -79,6 +89,9 @@ type Props = {
   threadClassName?: string;
   jumpClassName?: string;
 };
+
+/** Cuánto queda marcado el mensaje al que se llegó desde la búsqueda. */
+const FOUND_MS = 2400;
 
 /** Un pedido de editar una pregunta; `nonce` cambia en cada pedido. */
 export type EditRequest = { messageId: string; nonce: number };
@@ -143,6 +156,9 @@ export function MessageList({
   onRegenerate,
   onContinue,
   onEdit,
+  onReuse,
+  listen,
+  jump = null,
   editRequest = null,
   onModeClick,
   onTurnRunningChange,
@@ -179,6 +195,29 @@ export function MessageList({
     inflight,
   );
 
+  // Un resultado de la búsqueda: cuando se cerró la hoja (que devuelve el foco a su
+  // botón), el hilo va a ese mensaje, lo marca un momento y le deja el foco. Corre
+  // después del hook de arriba, que al montar baja al último mensaje.
+  const [foundId, setFoundId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jump) return undefined;
+    return afterDialogs(() => {
+      finishJump(jump);
+      const target = scrollerRef.current?.querySelector<HTMLElement>(
+        `[data-message="${CSS.escape(jump.messageId)}"]`,
+      );
+      if (!target) return;
+      target.scrollIntoView({ block: "center" });
+      target.focus({ preventScroll: true });
+      setFoundId(jump.messageId);
+    });
+  }, [jump]);
+  useEffect(() => {
+    if (foundId === null) return undefined;
+    const timer = setTimeout(() => setFoundId(null), FOUND_MS);
+    return () => clearTimeout(timer);
+  }, [foundId]);
+
   // La última respuesta de Ynara: su pie se ve siempre; el de las viejas, callado.
   const latestAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
   // Separadores de día: donde cambia el día entre dos mensajes.
@@ -213,6 +252,8 @@ export function MessageList({
   // nuevo lo vuelve a hacer (#632, https://github.com/bygama/Ynara/issues/632).
   // Para otra cosa, la persona manda un mensaje nuevo.
   const tailRepeats = tailDone && !tailCut && !turnWrote(tail);
+  // Sin respuesta porque la IA no estaba: la misma pregunta, otra vez.
+  const tailDegraded = tail?.role === "assistant" && tail.status === "degraded" && !turnWrote(tail);
   // Por lo mismo, no se edita una pregunta si su respuesta o una posterior
   // escribió algo: editar descarta desde ahí y el turno nuevo lo rehace.
   const editLocked = new Set<string>();
@@ -331,7 +372,7 @@ export function MessageList({
           (useChatAutoScroll) escribe `scrollTop` nativo sobre este elemento. */}
       <section
         ref={scrollerRef}
-        // `<section>` con nombre: es la región «Conversación».
+        // `<section>` con nombre: es la región «Charla».
         // tabIndex=0: con el teclado se llega al hilo y se lo scrollea con las
         // flechas (WCAG 2.1.1). `jumpToBottom` también deja el foco acá, en
         // vez de dejarlo caer a <body>. El anillo de foco va por dentro
@@ -339,7 +380,7 @@ export function MessageList({
         // cortaría el shell.
         // biome-ignore lint/a11y/noNoninteractiveTabindex: una región scrolleable tiene que poder recibir foco para scrollearse con el teclado (WCAG 2.1.1)
         tabIndex={0}
-        aria-label="Conversación"
+        aria-label="Charla"
         //
         // A todo el ancho (la rueda y el arrastre andan también sobre los
         // márgenes, en escritorio); la columna de 560 px va adentro. `pt-10`:
@@ -360,6 +401,12 @@ export function MessageList({
         data-thread=""
       >
         <div className="mx-auto flex w-full max-w-[var(--col-chat)] flex-col gap-4">
+          {FEATURES.newDesign && messages.length >= MAX_PERSISTED_MESSAGES_PER_SESSION ? (
+            <p className="py-2 text-center text-body-sm text-[var(--color-ink-soft)]">
+              De una charla larga se guardan los últimos {MAX_PERSISTED_MESSAGES_PER_SESSION}{" "}
+              mensajes. Los de antes se van de este dispositivo.
+            </p>
+          ) : null}
           {messages.map((message) => {
             const failedQuestion = failures.get(message.id);
             // El reintento va donde termina el turno; el de «Mandar» (sesión
@@ -370,7 +417,14 @@ export function MessageList({
                 ? message.id
                 : undefined);
             return (
-              <Fragment key={message.id}>
+              // `tabIndex={-1}`: recibe el foco al llegar desde la búsqueda.
+              <div
+                key={message.id}
+                data-message={message.id}
+                data-found={foundId === message.id || undefined}
+                tabIndex={-1}
+                className="y-chat-msg flex flex-col gap-4"
+              >
                 {breaks.has(message.id) ? (
                   <p className="py-2 text-center text-body-sm text-[var(--color-ink-soft)]">
                     {dayLabel(breaks.get(message.id) ?? 0, today)}
@@ -383,7 +437,11 @@ export function MessageList({
                   onRetry={retryId === undefined ? undefined : () => onRetry(retryId)}
                   retryDisabled={sendDisabled}
                   latest={message.id === latestAssistantId}
-                  onRegenerate={tailRepeats && message.id === tail.id ? onRegenerate : undefined}
+                  onRegenerate={
+                    (tailRepeats || tailDegraded) && message.id === tail?.id
+                      ? onRegenerate
+                      : undefined
+                  }
                   onContinue={
                     (tailCut || tailStopped) && message.id === tail.id ? onContinue : undefined
                   }
@@ -395,6 +453,12 @@ export function MessageList({
                       ? (text) => onEdit(message.id, text)
                       : undefined
                   }
+                  onReuse={editLocked.has(message.id) ? onReuse : undefined}
+                  listen={
+                    listen && message.role === "assistant" && message.status === "done"
+                      ? { on: listen.id === message.id, toggle: () => listen.toggle(message) }
+                      : undefined
+                  }
                   blockedReason={blockedReason}
                   touchedLater={touchedLater.get(message.id)}
                   editNonce={editRequest?.messageId === message.id ? editRequest.nonce : undefined}
@@ -404,7 +468,7 @@ export function MessageList({
                     message.id === latestAssistantId ? onTurnRunningChange : undefined
                   }
                 />
-              </Fragment>
+              </div>
             );
           })}
         </div>

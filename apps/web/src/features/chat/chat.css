@@ -532,9 +532,27 @@
   .y-chat-act.is-failed .y-chat-act-text {
     color: var(--error);
   }
+  /* No se hizo pero no falló (la memoria en pausa): sin color ni error. */
+  .y-chat-act.is-still .y-chat-act-ico {
+    background: var(--soft);
+    color: var(--ink-soft);
+  }
   .y-chat-act-btns {
     display: inline-flex;
     flex: none;
+  }
+  /* Este dispositivo no va a avisar el recordatorio de arriba: por qué y cómo prenderlo. */
+  .y-chat-push {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s3);
+    padding-inline: 14px;
+  }
+  .y-chat-push > p {
+    flex: 1 1 16rem;
+    min-width: 0;
+    text-wrap: pretty;
   }
   @media (max-width: 40rem) {
     .y-chat-act {
@@ -545,6 +563,30 @@
       justify-content: flex-end;
       margin-top: calc(-1 * var(--s1));
     }
+  }
+
+  /* ───────── Bloques de código ───────── */
+  /* Con lenguaje o sin él, el mismo bloque; «Copiar» va en su renglón, sin tapar nada. */
+  .y-chat-code {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: end;
+    background: var(--soft);
+    border-radius: var(--r);
+  }
+  .y-chat-code > pre {
+    width: 100%;
+    overflow-x: auto;
+    padding: 12px 14px 0;
+  }
+
+  /* El mensaje al que se llegó desde la búsqueda: marcado un momento. */
+  .y-chat-msg {
+    border-radius: var(--r);
+    transition: background-color var(--d-smooth) var(--ease-out);
+  }
+  .y-chat-msg[data-found] {
+    background: color-mix(in srgb, var(--tint) 10%, transparent);
   }
 
   /* ───────── Historial ───────── */
@@ -573,6 +615,81 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--ink-deep);
+  }
+
+  .y-chat-history-row > .y-input {
+    margin-block: 6px;
+  }
+  /* «⋯»: las opciones bajan al renglón de abajo de la fila, no la tapan. */
+  .y-chat-history-row {
+    flex-wrap: wrap;
+  }
+  .y-chat-history-opts {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+    padding-bottom: 12px;
+  }
+  .y-input.y-chat-search {
+    margin-bottom: var(--s3);
+  }
+  .y-row.y-chat-hit {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+  }
+  .y-chat-hit mark {
+    background: color-mix(in srgb, var(--tint) 18%, transparent);
+    color: var(--ink-deep);
+  }
+  .y-chat-history-limit {
+    margin-top: var(--s4);
+    text-wrap: pretty;
+  }
+
+  /* ───────── Compartir ───────── */
+  .y-chat-share-text {
+    max-height: 50dvh;
+    overflow-y: auto;
+    padding: 12px 14px;
+    background: var(--soft);
+    border-radius: var(--r);
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .y-chat-share-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin-top: var(--s3);
+  }
+
+  /* Los atajos son para quien tiene un teclado: con el dedo, el botón no está. */
+  .y-icon-btn.y-chat-keys {
+    display: none;
+  }
+  @media (hover: hover) and (pointer: fine) and (min-width: 56.25rem) {
+    .y-icon-btn.y-chat-keys {
+      display: grid;
+    }
+  }
+
+  /* ───────── La charla que no está acá ───────── */
+  .y-chat-missing {
+    width: min(var(--col-chat), 100% - 2 * var(--s3));
+    margin: auto;
+    display: grid;
+    justify-items: start;
+    gap: var(--s3);
+    padding-block: var(--s4);
+  }
+  .y-chat-missing > p {
+    max-width: var(--measure-prose);
+    text-wrap: pretty;
   }
 
   /* ───────── Accesos en el riel ───────── */

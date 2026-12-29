@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ChatRoute } from "./ChatRoute";
 
 export const metadata: Metadata = {
-  title: "Conversación",
+  title: "Charla",
 };
 
 // El estado de sesión vive en el cliente (localStorage); la página solo

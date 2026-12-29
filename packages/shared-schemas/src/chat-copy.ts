@@ -67,7 +67,7 @@ export const CHAT_ERROR_COPY: Record<string, string> = {
   LlmContextOverflowError: "Esta charla se hizo muy larga. Arrancá una nueva.",
   // 409 de repetir o editar en una sesión que ya cerró (`{ detail: { code } }`,
   // este sí llega del backend real): la pregunta queda para mandarla de nuevo.
-  [CHAT_SESSION_ENDED_CODE]: "Esta conversación ya cerró. Mandalo como mensaje nuevo.",
+  [CHAT_SESSION_ENDED_CODE]: "Esta charla ya cerró. Mandalo como mensaje nuevo.",
   [CHAT_RATE_LIMITED_CODE]: "Necesito un momento antes de seguir.",
   [CHAT_DAILY_LIMIT_CODE]: "Llegaste al límite de hoy. Podés seguir mañana.",
   [CHAT_STOPPED_CODE]: "Detenida",

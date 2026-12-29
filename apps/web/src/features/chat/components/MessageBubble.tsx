@@ -69,6 +69,10 @@ type Props = {
   onContinue?: (() => void) | undefined;
   /** Editar y volver a mandar esta pregunta. */
   onEdit?: ((text: string) => void) | undefined;
+  /** No se puede editar porque Ynara ya hizo algo: llevarla al campo como mensaje nuevo. */
+  onReuse?: ((text: string) => void) | undefined;
+  /** Escuchar esta respuesta en voz alta (diseño nuevo). */
+  listen?: { on: boolean; toggle: () => void } | undefined;
   /**
    * Por qué las acciones que mandan algo esperan (un envío o una toma de voz
    * en curso), o nada si no esperan.
@@ -128,6 +132,8 @@ export function MessageBubble({
   onRegenerate,
   onContinue,
   onEdit,
+  onReuse,
+  listen,
   blockedReason,
   touchedLater,
   editNonce,
@@ -221,13 +227,26 @@ export function MessageBubble({
     // lo hace la región viva PERSISTENTE de MessageList (un `role="status"`
     // recién montado acá no dispara el anuncio de forma confiable), por eso el
     // bubble es un div plano. El texto enlatado del backend ya se descartó en el
-    // store; mostramos el copy honesto. El composer queda habilitado, así que el
-    // usuario puede reintentar escribiendo de nuevo cuando la IA vuelva.
+    // store; mostramos el copy honesto y «Reintentar», que vuelve a mandar la misma
+    // pregunta cuando la IA vuelva.
     return (
       <div className="flex flex-col items-start gap-2">
         <div className="max-w-[85%] rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-bg-soft)] px-4 py-2">
           <p className="text-body-sm text-[var(--color-ink-soft)]">{chatPausedCopy()}</p>
         </div>
+        {onRegenerate ? (
+          <button
+            type="button"
+            onClick={() => onRegenerate()}
+            disabled={Boolean(blockedReason)}
+            className={cn(
+              TEXT_ACTION,
+              "-ml-2 text-[var(--color-accent-text)] hover:text-[var(--color-accent-text)]",
+            )}
+          >
+            Reintentar
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -237,6 +256,7 @@ export function MessageBubble({
       <QuestionBubble
         message={message}
         onEdit={onEdit}
+        onReuse={onReuse}
         editBlockedReason={blockedReason}
         editNonce={editNonce}
       />
@@ -275,6 +295,7 @@ export function MessageBubble({
             touchedLater={touchedLater}
             pending={running}
             answer={message.text}
+            latest={latest}
           />
         ) : null}
         {/* Diseño nuevo: «Tenía a mano N recuerdos», plegado, cuando la respuesta
@@ -303,6 +324,8 @@ export function MessageBubble({
             answeredIn={onModeClick ? message.mode : undefined}
             onModeClick={onModeClick}
             modeQuiet={modeQuiet}
+            listen={listen}
+            at={FEATURES.newDesign ? message.at : undefined}
           />
         )}
       </div>

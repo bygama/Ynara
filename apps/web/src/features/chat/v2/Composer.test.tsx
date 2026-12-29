@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type FrameActions, FrameActionsContext } from "@/components/frame/FrameContext";
+import { readDraft } from "../drafts";
+import { TOUCH } from "../useTouch";
 import { COMPOSER_LABEL, Composer } from "./Composer";
 
 function renderComposer(props: Partial<Parameters<typeof Composer>[0]> = {}) {
@@ -18,6 +20,11 @@ function renderComposer(props: Partial<Parameters<typeof Composer>[0]> = {}) {
   );
   return { onSend, actions, field: screen.getByRole("textbox", { name: COMPOSER_LABEL }) };
 }
+
+const realMatchMedia = window.matchMedia;
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
 
 describe("Composer (diseño nuevo)", () => {
   it("Enter manda el texto sin espacios de más y vacía el campo", () => {
@@ -87,5 +94,40 @@ describe("Composer (diseño nuevo)", () => {
     expect(screen.getByText(/un pasaje de la respuesta/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Quitar la cita" }));
     expect(onRemoveQuote).toHaveBeenCalledOnce();
+  });
+
+  it("en táctil, Enter baja de renglón y se manda con el botón", () => {
+    window.matchMedia = ((query: string) => ({
+      ...realMatchMedia(query),
+      matches: query === TOUCH,
+    })) as typeof window.matchMedia;
+    const { onSend, field } = renderComposer();
+    expect(field).toHaveAttribute("enterkeyhint", "enter");
+    fireEvent.change(field, { target: { value: "Hola" } });
+    // Sin `preventDefault`: el navegador pone el renglón.
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true);
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(onSend).toHaveBeenCalledWith("Hola");
+  });
+
+  it("lo que se deja en el campo no se manda, no pisa lo escrito y queda de borrador", () => {
+    const onSend = vi.fn();
+    const { rerender, unmount } = render(<Composer onSend={onSend} draftKey="s1" />);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: COMPOSER_LABEL });
+    const fill = { text: "Agendame el dentista" };
+    rerender(<Composer onSend={onSend} draftKey="s1" fill={fill} />);
+    expect(field).toHaveValue("Agendame el dentista");
+    expect(field).toHaveFocus();
+    expect(field.selectionStart).toBe(field.value.length);
+
+    fireEvent.change(field, { target: { value: "Primero esto" } });
+    rerender(<Composer onSend={onSend} draftKey="s1" fill={fill} />);
+    expect(field).toHaveValue("Primero esto");
+    rerender(<Composer onSend={onSend} draftKey="s1" fill={{ ...fill }} />);
+    expect(field).toHaveValue("Primero esto\nAgendame el dentista");
+    expect(onSend).not.toHaveBeenCalled();
+    unmount();
+    expect(readDraft("s1")).toBe("Primero esto\nAgendame el dentista");
   });
 });

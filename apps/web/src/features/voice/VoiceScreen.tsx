@@ -1,8 +1,9 @@
 "use client";
 
+import "@/features/chat/chat.css";
 import { chatTurnTarget } from "@ynara/core/features/chat";
 import { useMe } from "@ynara/core/features/profile";
-import { AUTO_MODE } from "@ynara/shared-schemas";
+import { AUTO_MODE, CHAT_DAILY_LIMIT_CODE } from "@ynara/shared-schemas";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KitIcon } from "@/components/kit/KitIcon";
@@ -12,8 +13,9 @@ import { type DiamondState, setDiamondLevel, YnaraDiamond } from "@/components/k
 import { PREMIUM_UPSELL, PremiumLimitLink } from "@/features/billing/PremiumLimitLink";
 import { useAutoModeEnabled, useNewChatMode } from "@/features/chat/autoMode";
 import { useBackendSessionStore } from "@/features/chat/backendSessions";
+import { MessageActions } from "@/features/chat/components/MessageActions";
 import { hasLiveTurn } from "@/features/chat/liveTurns";
-import { spokenReply } from "@/features/chat/spokenReply";
+import { PARTIAL_REPLY, spokenReply, unspokenReason } from "@/features/chat/spokenReply";
 import { useChatStore } from "@/features/chat/store";
 import { useChatStream } from "@/features/chat/useChatStream";
 import { isVoiceSupported, useVoice, type VoiceState } from "@/features/chat/useVoice";
@@ -23,6 +25,7 @@ import { fallbackPulse, smoothLevel } from "@/lib/audioLevel";
 import { cn } from "@/lib/cn";
 import { speakableText, VoiceError } from "@/lib/voice";
 import { useActiveModeStore } from "@/stores/mode";
+import { micHelp } from "./micHelp";
 
 /**
  * Lo que dice la pantalla en cada estado de la voz (DESIGN.md §12: cinco estados).
@@ -52,7 +55,6 @@ export const VOICE_OFF_TEXT = {
  */
 export const VOICE_HINT = {
   start: "Hablá natural y, cuando termines, tocá de nuevo.",
-  denied: "Podés habilitarlo en el navegador.",
   retry: "Tocá para probar de nuevo.",
   noMic: "Conectá uno y probá de nuevo.",
   playback: "Quedó escrita en el chat.",
@@ -67,6 +69,7 @@ const ERROR_EXIT: Readonly<Record<string, string>> = {
   "No encontré un micrófono.": VOICE_HINT.noMic,
   "No pude reproducir la respuesta.": VOICE_HINT.playback,
   "El texto es demasiado largo para leerlo en voz alta.": VOICE_HINT.playback,
+  [PARTIAL_REPLY]: VOICE_HINT.playback,
 };
 
 /**
@@ -80,7 +83,16 @@ export const VOICE_QUOTA_COPY = {
 } as const;
 
 /** El mensaje ya dice qué hacer («Probá de nuevo o escribime», «Esperá un momento»). */
-const HAS_EXIT = /\b(prob[aá]|escrib|esper[aá]|toc[aá]|pod[eé]s|conect[aá])/i;
+const HAS_EXIT = /\b(prob[aá]|escrib|esper[aá]|toc[aá]|pod[eé]s|conect[aá]|arranc[aá])/i;
+
+/** Cómo habilitar el micrófono en este navegador. */
+function micHelpHere(): string {
+  return micHelp(
+    navigator.userAgent,
+    navigator.maxTouchPoints,
+    window.matchMedia("(display-mode: standalone)").matches,
+  );
+}
 
 /**
  * La voz apagada dice una sola vez qué pasa (el estado) y una salida concreta:
@@ -94,7 +106,7 @@ export function voiceOffCopy(
   browserSupported: boolean,
 ): { state: string; hint: string } | null {
   if (!browserSupported) return { state: VOICE_OFF_TEXT.unsupported, hint: "" };
-  if (state.kind === "denied") return { state: VOICE_STATE_TEXT.denied, hint: VOICE_HINT.denied };
+  if (state.kind === "denied") return { state: VOICE_STATE_TEXT.denied, hint: micHelpHere() };
   if (state.kind === "error") {
     if (state.code === "voice_quota_exceeded") return { ...VOICE_QUOTA_COPY };
     const message = state.message.trim() || VOICE_STATE_TEXT.error;
@@ -252,7 +264,7 @@ export function VoiceScreen({ active, onClose, onReady, onListeningChange }: Pro
           sessionId={sessionId}
           active={active}
           onWrite={goWrite}
-          onPremium={onClose}
+          onNavigate={onClose}
           onListeningChange={onListeningChange}
         />
       ) : null}
@@ -264,8 +276,8 @@ type TurnsProps = {
   sessionId: string;
   active: boolean;
   onWrite: () => void;
-  /** «Pasar a Premium» en el tope de hoy: la voz se cierra y el enlace lleva a Vos. */
-  onPremium: () => void;
+  /** Un enlace de la pantalla («Ver» en una tarjeta, «Pasar a Premium») cierra la voz. */
+  onNavigate: () => void;
   onListeningChange: (listening: boolean) => void;
 };
 
@@ -276,7 +288,7 @@ type TurnsProps = {
  * lo que se escucha y de lo que suena. El audio, el texto y los niveles nunca
  * se loguean ni salen del navegador.
  */
-function VoiceTurns({ sessionId, active, onWrite, onPremium, onListeningChange }: TurnsProps) {
+function VoiceTurns({ sessionId, active, onWrite, onNavigate, onListeningChange }: TurnsProps) {
   const reduced = useReducedMotion();
   const autoEnabled = useAutoModeEnabled();
   // El navegador puede grabar (aparte de que el backend tenga la transcripción prendida).
@@ -294,13 +306,11 @@ function VoiceTurns({ sessionId, active, onWrite, onPremium, onListeningChange }
   const [heard, setHeard] = useState<string | null>(null);
   const [questionId, setQuestionId] = useState<string | null>(null);
 
-  const reply = useChatStore((s) => {
-    if (!questionId) return null;
+  const answer = useChatStore((s) => {
+    if (!questionId) return undefined;
     const list = s.messages[sessionId] ?? [];
     const at = list.findIndex((m) => m.id === questionId);
-    return at === -1
-      ? null
-      : (list.slice(at + 1).find((m) => m.role === "assistant")?.text ?? null);
+    return at === -1 ? undefined : list.slice(at + 1).find((m) => m.role === "assistant");
   });
 
   const voice = useVoice({
@@ -325,11 +335,11 @@ function VoiceTurns({ sessionId, active, onWrite, onPremium, onListeningChange }
       }
       // Se cerró con la respuesta en camino: queda en el chat, no se lee.
       if (!activeRef.current) return null;
-      return spokenReply(
-        useChatStore.getState().messages[sessionId] ?? [],
-        userMessageId,
-        outcome.finishReason,
-      );
+      const list = useChatStore.getState().messages[sessionId] ?? [];
+      // Acá no se ve el hilo: si no hay nada que leer, se dice por qué.
+      const why = unspokenReason(list, userMessageId, outcome.finishReason);
+      if (why) throw new VoiceError(why.code, why.message);
+      return spokenReply(list, userMessageId, outcome.finishReason);
     },
   });
   const kind = voice.state.kind;
@@ -452,7 +462,9 @@ function VoiceTurns({ sessionId, active, onWrite, onPremium, onListeningChange }
           : thinking
             ? "Pensando"
             : "Hablar";
-  const shownReply = reply ? speakableText(reply) : "";
+  const shownReply = answer ? speakableText(answer.text) : "";
+  // Lo que hizo, con «Ver» y «Deshacer», cuando la respuesta cerró.
+  const actions = answer?.status === "done" ? (answer.actions ?? []) : [];
 
   return (
     <>
@@ -482,20 +494,33 @@ function VoiceTurns({ sessionId, active, onWrite, onPremium, onListeningChange }
           </p>
           <div className="y-voz-captions">
             {heard ? <p className="y-voz-said">«{heard}»</p> : null}
-            {shownReply ? <p className="y-voz-reply">{shownReply}</p> : null}
+            {shownReply ? (
+              <p className={cn("y-voz-reply", actions.length > 0 && "is-short")}>{shownReply}</p>
+            ) : null}
+            {actions.length > 0 ? (
+              <MessageActions actions={actions} latest onNavigate={onNavigate} />
+            ) : null}
           </div>
         </div>
       </div>
       <div className="y-voz-bottom">
-        <button type="button" className="y-btn y-btn-ghost y-voz-type" onClick={onWrite}>
-          <KitIcon name="teclado" size={18} />
-          Escribir en el chat
-        </button>
+        <div className="y-voz-acts">
+          {kind === "denied" ? (
+            <button type="button" className="y-btn y-btn-ghost y-voz-type" onClick={voice.press}>
+              Reintentar
+            </button>
+          ) : null}
+          <button type="button" className="y-btn y-btn-ghost y-voz-type" onClick={onWrite}>
+            <KitIcon name="teclado" size={18} />
+            Escribir en el chat
+          </button>
+        </div>
         <p className="y-voz-hint">{hint}</p>
         {PREMIUM_UPSELL &&
         voice.state.kind === "error" &&
-        voice.state.code === "voice_quota_exceeded" ? (
-          <PremiumLimitLink className="y-link-btn y-voz-premium" onNavigate={onPremium} />
+        (voice.state.code === "voice_quota_exceeded" ||
+          voice.state.code === CHAT_DAILY_LIMIT_CODE) ? (
+          <PremiumLimitLink className="y-link-btn y-voz-premium" onNavigate={onNavigate} />
         ) : null}
       </div>
     </>

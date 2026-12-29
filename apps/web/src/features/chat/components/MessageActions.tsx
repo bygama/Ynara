@@ -3,13 +3,16 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { ApiError, api } from "@ynara/core/api";
 import { repeatLabel, repeatUntil } from "@ynara/core/features/reminders";
-import { qk } from "@ynara/core/query-keys";
 import type { Action } from "@ynara/shared-schemas";
+import Link from "next/link";
 import { useContext, useId, useState } from "react";
+import { eventHref, memoryHref, taskHref } from "@/components/frame/links";
 import { KitIcon, type KitIconName } from "@/components/kit/KitIcon";
 import { cn } from "@/lib/cn";
 import { FEATURES } from "@/lib/features";
-import { isReadOnlyTool } from "../turnEffects";
+import { actionWrote, isReadOnlyTool } from "../turnEffects";
+import { refreshAfter } from "../turnRefresh";
+import { ReminderPushNote } from "./ReminderPushNote";
 import { TEXT_ACTION } from "./textAction";
 
 /**
@@ -123,7 +126,23 @@ type Said = {
   subject?: string | null;
   /** La frase entera cuando `text` es la corta: la oye quien llega a «Deshacer». */
   full?: string;
+  /** No se hizo, pero tampoco falló (la memoria en pausa): calmo, sin el rojo del error. */
+  still?: boolean;
 };
+
+/** Con la memoria en pausa no se guarda nada nuevo (`PausedMemoryTool` del backend). */
+const MEMORY_PAUSED: Said = {
+  text: "No se guardó: tu memoria está en pausa.",
+  failed: false,
+  still: true,
+};
+
+function isMemoryPaused(result: Action["result"]): boolean {
+  const error = result.error;
+  return (
+    typeof error === "object" && error !== null && "code" in error && error.code === "memory_paused"
+  );
+}
 
 /** Lo hecho sobre algo con nombre: la frase entera y la corta (sin el título, con el día) para cuando la respuesta ya lo nombra. */
 function done(head: string, subject: unknown, ...rest: (string | null)[]): Said {
@@ -225,10 +244,12 @@ export function describeAction(action: Action): Said | null {
     }
     case "memory.add":
     case "memory.write": {
+      if (isMemoryPaused(result)) return MEMORY_PAUSED;
       if (failed) return { text: "No se pudo guardar en tu memoria.", failed };
       return done("Guardado en tu memoria", args.content);
     }
     case "memory.update":
+      if (isMemoryPaused(result)) return MEMORY_PAUSED;
       return failed
         ? { text: "No se pudo actualizar el recuerdo.", failed }
         : { text: "Recuerdo actualizado.", failed };
@@ -259,6 +280,32 @@ export function undoPathOf(action: Action): string | null {
   if (action.name === "task.create_task") return `/v1/tasks/${encodeURIComponent(id)}`;
   if (action.name === "reminder.set") return `/v1/reminders/${encodeURIComponent(id)}`;
   return null;
+}
+
+/**
+ * Adónde lleva lo que dejó una acción: el evento, el pendiente o el recuerdo.
+ * `null` si no cambió nada, si lo borró o si no tiene pantalla propia (un
+ * recordatorio). Un recuerdo recién agregado se guarda después del turno, sin
+ * `id` todavía: va a Memoria.
+ */
+export function actionHref(action: Action): string | null {
+  if (!actionWrote(action)) return null;
+  const id = str(action.result.id);
+  switch (action.name) {
+    case "calendar.create_event":
+    case "calendar.update_event":
+      return id && eventHref(id);
+    case "task.create_task":
+    case "task.complete_task":
+      return id && taskHref(id);
+    case "memory.update":
+      return id && memoryHref(id, "semantic");
+    case "memory.add":
+    case "memory.write":
+      return "/memoria";
+    default:
+      return null;
+  }
 }
 
 /**
@@ -295,10 +342,18 @@ function ActionRow({
   said,
   undoPath,
   name,
+  href = null,
+  pushNote = false,
+  onNavigate,
 }: {
   said: Said;
   undoPath: string | null;
   name: string;
+  /** Adónde lleva «Ver» (diseño nuevo), o `null` si no hay adónde. */
+  href?: string | null;
+  /** Un recordatorio recién guardado: decir si este dispositivo no va a avisar. */
+  pushNote?: boolean;
+  onNavigate?: (() => void) | undefined;
 }) {
   const fullId = useId();
   const [undo, setUndo] = useState<UndoState>("idle");
@@ -327,48 +382,78 @@ function ActionRow({
     setUndo(settled);
     setHeard(UNDO_HEARD[settled]);
     if (settled === "failed") return;
-    if (undoPath.startsWith("/v1/events/"))
-      void queryClient?.invalidateQueries({ queryKey: qk.agenda.all() });
-    if (undoPath.startsWith("/v1/tasks/")) {
-      // Las sugerencias y el recap de Hoy salen de las tareas.
-      for (const queryKey of [qk.today.tasks(), qk.today.suggestions(), qk.today.recap()])
-        void queryClient?.invalidateQueries({ queryKey });
-    }
+    // Lo mismo que refresca la tool al hacerlo: el evento, el pendiente o el recordatorio se fue.
+    if (queryClient) refreshAfter(queryClient, [name]);
   };
 
   // Diseño nuevo: una tarjeta por acción (DESIGN.md §12), con el ícono en el
   // relleno de marca, lo que hizo y «Deshacer»; deshecha, el texto se tacha.
   if (FEATURES.newDesign) {
+    const goTo = undone ? null : said.still ? "/tu" : href;
     return (
-      <li className={cn("y-chat-act", undone && "is-undone", said.failed && "is-failed")}>
-        <span className={cn("y-chat-act-ico", !said.failed && "y-brand-fill")} aria-hidden>
-          <KitIcon name={actionIcon(name)} size={16} />
-        </span>
-        <span className="y-chat-act-text">{said.text}</span>
-        {undoPath !== null ? (
-          <span className="y-chat-act-btns">
-            <output aria-live="polite" className="sr-only">
-              {heard}
-            </output>
-            {said.full !== undefined ? (
-              <span id={fullId} hidden>
-                {said.full}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="y-btn y-btn-quiet y-btn-sm"
-              onClick={undone ? undefined : onUndo}
-              aria-disabled={undone || undefined}
-              aria-label={undo === "failed" ? "No se pudo deshacer. Reintentar" : undefined}
-              aria-describedby={said.full !== undefined ? fullId : undefined}
-            >
-              {undo === "idle" ? <KitIcon name="deshacer" size={15} /> : null}
-              {UNDO_LABEL[undo]}
-            </button>
+      <>
+        <li
+          className={cn(
+            "y-chat-act",
+            undone && "is-undone",
+            said.failed && "is-failed",
+            said.still && "is-still",
+          )}
+        >
+          <span
+            className={cn("y-chat-act-ico", !said.failed && !said.still && "y-brand-fill")}
+            aria-hidden
+          >
+            <KitIcon name={actionIcon(name)} size={16} />
           </span>
-        ) : null}
-      </li>
+          <span className="y-chat-act-text">{said.text}</span>
+          {undoPath !== null || goTo !== null ? (
+            <span className="y-chat-act-btns">
+              {said.full !== undefined ? (
+                <span id={fullId} hidden>
+                  {said.full}
+                </span>
+              ) : null}
+              {goTo !== null ? (
+                <Link
+                  href={goTo}
+                  className="y-btn y-btn-quiet y-btn-sm"
+                  aria-label={
+                    said.still
+                      ? "Reactivar la memoria en Vos"
+                      : said.subject
+                        ? `Ver ${quote(said.subject)}`
+                        : undefined
+                  }
+                  onClick={onNavigate}
+                >
+                  {said.still ? "Reactivar" : "Ver"}
+                </Link>
+              ) : null}
+              {undoPath !== null ? (
+                <>
+                  <output aria-live="polite" className="sr-only">
+                    {heard}
+                  </output>
+                  <button
+                    type="button"
+                    className="y-btn y-btn-quiet y-btn-sm"
+                    onClick={undone ? undefined : onUndo}
+                    aria-disabled={undone || undefined}
+                    aria-label={undo === "failed" ? "No se pudo deshacer. Reintentar" : undefined}
+                    aria-describedby={said.full !== undefined ? fullId : undefined}
+                  >
+                    {undo === "idle" ? <KitIcon name="deshacer" size={15} /> : null}
+                    {UNDO_LABEL[undo]}
+                  </button>
+                </>
+              ) : null}
+            </span>
+          ) : null}
+        </li>
+        {/* Sin caché (un test de la fila) no hay cómo leer los avisos del dispositivo. */}
+        {pushNote && !undone && queryClient ? <ReminderPushNote onNavigate={onNavigate} /> : null}
+      </>
     );
   }
 
@@ -442,6 +527,10 @@ type MessageActionsProps = {
   pending?: boolean;
   /** El texto de la respuesta: lo que ya nombra no se repite en la fila. */
   answer?: string;
+  /** Es la última respuesta: solo ahí se dice si este dispositivo no va a avisar. */
+  latest?: boolean;
+  /** Corre al seguir un enlace de una fila (la voz se cierra). */
+  onNavigate?: () => void;
 };
 
 export function MessageActions({
@@ -449,6 +538,8 @@ export function MessageActions({
   touchedLater,
   pending = false,
   answer = "",
+  latest = false,
+  onNavigate,
 }: MessageActionsProps) {
   // Dos stubs sin efecto en el mismo turno dirían dos veces lo mismo: una frase
   // repetida se dice una sola vez.
@@ -487,18 +578,27 @@ export function MessageActions({
         pending && "invisible",
       )}
     >
-      {said.map(({ action, said: line }, i) => (
-        <ActionRow
-          key={action.id}
-          name={action.name}
-          said={lineOf(line, i)}
-          undoPath={
-            typeof action.result.id === "string" && touchedLater?.has(action.result.id)
-              ? null
-              : undoPathOf(action)
-          }
-        />
-      ))}
+      {said.map(({ action, said: line }, i) => {
+        const id = action.result.id;
+        const touched = typeof id === "string" && Boolean(touchedLater?.has(id));
+        return (
+          <ActionRow
+            key={action.id}
+            name={action.name}
+            said={lineOf(line, i)}
+            undoPath={touched ? null : undoPathOf(action)}
+            href={touched ? null : actionHref(action)}
+            pushNote={
+              latest &&
+              !pending &&
+              !touched &&
+              action.name === "reminder.set" &&
+              actionWrote(action)
+            }
+            onNavigate={onNavigate}
+          />
+        );
+      })}
     </ul>
   );
 }

@@ -69,6 +69,7 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
       staleTime: 60_000,
     })),
   });
+  const loading = found.some((query) => query.isLoading);
   const cards: FanCard[] = [];
   wanted.forEach((r, i) => {
     if (r.layer === "procedural") {
@@ -93,20 +94,22 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
   return (
     <>
       <FrameSlot name="corner">{null}</FrameSlot>
-      <FrameSlot name="stack">
-        {list.length > 0 ? (
-          // `key`: la pila guarda su orden al montarse y suma al final lo nuevo;
-          // con otra charla activa se rearma, con ella adelante («Estás acá»).
+      {/* Sin charlas o sin recuerdos, el hueco queda con el ejemplo del marco («Para
+          empezar», «Atajos»): la columna nunca está vacía. */}
+      {list.length > 0 ? (
+        <FrameSlot name="stack">
+          {/* `key`: la pila guarda su orden al montarse y suma al final lo nuevo;
+              con otra charla activa se rearma, con ella adelante («Estás acá»). */}
           <StackCards
             key={stackKey}
             memoryKey={stackKey}
-            label="Conversaciones recientes"
+            label="Charlas recientes"
             cards={list.map((c) => ({
               id: c.id,
               meta: c.sub,
               tabMeta: c.when,
               title: c.title,
-              sub: c === active ? "Estás acá" : `${c.count} mensajes`,
+              sub: c === active ? "Estás acá" : c.count === 1 ? "1 mensaje" : `${c.count} mensajes`,
               onClick: () =>
                 c === active
                   ? document
@@ -115,10 +118,10 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
                   : router.push(`/chat/${c.id}`),
             }))}
           />
-        ) : null}
-      </FrameSlot>
-      <FrameSlot name="fan">
-        {cards.length > 0 ? (
+        </FrameSlot>
+      ) : null}
+      {cards.length > 0 ? (
+        <FrameSlot name="fan">
           <FanCards
             title="Recuerdos de esta charla"
             action={{
@@ -128,8 +131,11 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
             }}
             cards={cards}
           />
-        ) : null}
-      </FrameSlot>
+        </FrameSlot>
+      ) : loading ? (
+        // Con recuerdos en camino, el hueco espera: el ejemplo no aparece para irse enseguida.
+        <FrameSlot name="fan">{null}</FrameSlot>
+      ) : null}
     </>
   );
 }

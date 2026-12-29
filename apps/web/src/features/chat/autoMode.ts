@@ -10,6 +10,7 @@ import { useActiveMode } from "@/hooks/useActiveMode";
 import { qk } from "@/lib/queryKeys";
 import { useActiveModeStore } from "@/stores/mode";
 import { syncHistory } from "./historySync";
+import { useRefreshAfterTurns } from "./turnRefresh";
 
 /**
  * Si el backend ofrece «Automático» (`auto_mode_enabled` de `GET /v1/modes`,
@@ -29,8 +30,13 @@ export function useAutoModeEnabled(): boolean {
   return useAutoModeStore((s) => s.enabled);
 }
 
-/** Lee el catálogo una vez por carga y deja el flag en `useAutoModeStore`. */
+/**
+ * Lee el catálogo una vez por carga y deja el flag en `useAutoModeStore`. Es lo
+ * único del chat que vive en toda la app (`Providers`): también refresca lo que
+ * cambió cada turno, termine donde termine, y sigue lo que hacen las otras pestañas.
+ */
 export function AutoModeFlag(): null {
+  useRefreshAfterTurns();
   useEffect(syncHistory, []);
   const { data } = useQuery({
     queryKey: qk.modes.catalog(),

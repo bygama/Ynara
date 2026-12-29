@@ -57,3 +57,18 @@ describe("ChatHead — leer las respuestas", () => {
     expect(screen.getByRole("button", { name: "Leer las respuestas en voz alta" })).toBeDisabled();
   });
 });
+
+describe("ChatHead — atajos", () => {
+  it("ofrece los atajos donde la pantalla los tiene", async () => {
+    const onShortcuts = vi.fn();
+    render(
+      <ToastProvider>
+        <ChatHead onShortcuts={onShortcuts} />
+      </ToastProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Atajos de teclado" }));
+    expect(onShortcuts).toHaveBeenCalledOnce();
+    // Sin charla no hay nada que compartir.
+    expect(screen.queryByRole("button", { name: /Compartir/ })).not.toBeInTheDocument();
+  });
+});
