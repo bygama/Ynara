@@ -2,7 +2,8 @@
 
 Capa de dominio entre los endpoints (``app/api/v1/admin/metrics.py``) y la DB para las
 5 métricas de negocio del dashboard: overview / users / modes / moat / audit. Todo es
-COUNT/GROUP BY/date_trunc on-the-fly (sin agregados precalculados), filtrado por rango.
+COUNT/GROUP BY on-the-fly (sin agregados precalculados), filtrado por rango. Los días y
+las ventanas son los de ``APP_TIMEZONE`` (``app/services/admin_range.py``).
 NO importa FastAPI. La salud de infra (``/admin/system``: probes de Postgres/Redis +
 runtime) NO vive acá: es operacional (lee ``app.state``), no una métrica de negocio.
 
@@ -16,7 +17,8 @@ Privacidad (regla #4) — invariantes NO re-litigables:
     (estructura interna del moat): el SELECT no los trae y el schema (``AdminAuditRow``)
     tampoco los declara.
 (3) Las métricas son agregados globales (cross-user) para el operador; los UUID que sí
-    viajan (id de audit / episodic) son opacos, sin email ni PII.
+    viajan (id de audit / episodic) son opacos, sin email ni PII. El nombre y el mail
+    tapado van solo en ``GET /v1/admin/people`` (``app/services/admin_people.py``).
 
 Honestidad de dato (gaps del schema): DAU/WAU/MAU son **aproximados** por sesiones (no
 hay ``last_seen``); la conversión efímero->registrado es **estimada** (no hay timestamp
@@ -25,11 +27,12 @@ de conversión); la duración por modo solo cuenta sesiones cerradas.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import Float, Select, cast, func, select
+from sqlalchemy import ColumnElement, Float, Select, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.enums import AuditOperation, MemoryLayer, Mode
 from app.models.audit import AuditLog
@@ -62,17 +65,17 @@ from app.schemas.admin import (
     SignupPoint,
     TimePoint,
     UsersActivity,
+    UsersPeople,
 )
 from app.schemas.admin_api import AdminAuditPage, AdminAuditRow
+from app.services.admin_range import (
+    RangeWindow,
+    local_dates,
+    local_day,
+    range_window,
+    start_of_last_days,
+)
 from app.services.session_idle import CONSOLIDATION_MAX_AGE, has_turns_expr
-
-# Rango temporal soportado por el dashboard (default 7d). /system NO toma rango.
-_RANGE_DELTAS: dict[str, timedelta] = {
-    "24h": timedelta(hours=24),
-    "7d": timedelta(days=7),
-    "30d": timedelta(days=30),
-    "90d": timedelta(days=90),
-}
 
 # Ventana del heatmap de actividad (estilo GitHub: 53 semanas).
 _HEATMAP_DAYS = 53 * 7
@@ -83,19 +86,6 @@ _HEATMAP_DAYS = 53 * 7
 # ---------------------------------------------------------------------------
 
 
-def _window(range_id: str) -> tuple[datetime, datetime, datetime]:
-    """Devuelve ``(prev_start, start, now)`` para el rango pedido.
-
-    ``[start, now)`` es el período actual; ``[prev_start, start)`` es el período anterior
-    de igual longitud, usado para calcular deltas.
-    """
-    now = datetime.now(UTC)
-    delta = _RANGE_DELTAS[range_id]
-    start = now - delta
-    prev_start = start - delta
-    return prev_start, start, now
-
-
 def _delta(current: int, previous: int) -> Delta:
     """Delta porcentual + dirección entre el período actual y el anterior.
 
@@ -104,11 +94,11 @@ def _delta(current: int, previous: int) -> Delta:
     """
     if previous == 0:
         if current == 0:
-            return Delta(pct=0.0, direction="flat")
-        return Delta(pct=100.0, direction="up")
+            return Delta(pct=0.0, direction="flat", previous=0)
+        return Delta(pct=100.0, direction="up", previous=0)
     pct = round((current - previous) / previous * 100, 1)
     direction: Literal["up", "down", "flat"] = "up" if pct > 0 else "down" if pct < 0 else "flat"
-    return Delta(pct=pct, direction=direction)
+    return Delta(pct=pct, direction=direction, previous=previous)
 
 
 def _heat_level(count: int, peak: int) -> int:
@@ -126,7 +116,7 @@ class AdminMetricsService:
     """Calcula las 5 métricas de negocio del panel admin (read-only, cross-user).
 
     Una instancia por request, ligada a la sesión async. Todos los métodos son
-    SELECT puros (COUNT/GROUP BY/date_trunc): no mutan, no commitean, no descifran.
+    SELECT puros (COUNT/GROUP BY): no mutan, no commitean, no descifran.
     """
 
     def __init__(self, session: AsyncSession) -> None:
@@ -141,26 +131,34 @@ class AdminMetricsService:
     async def _daily_series(
         self,
         *,
-        date_column: object,
+        date_column: InstrumentedAttribute[datetime],
         start: datetime,
         now: datetime,
-        where: object | None = None,
+        value: ColumnElement[int] | None = None,
     ) -> list[TimePoint]:
-        """Serie diaria (COUNT por ``date_trunc('day', ...)``) rellenando días sin datos con 0."""
-        bucket = func.date_trunc("day", date_column)
-        stmt = select(bucket.label("day"), func.count().label("n"))
-        if where is not None:
-            stmt = stmt.where(where)
-        stmt = stmt.where(date_column >= start).group_by(bucket).order_by(bucket)
+        """Serie por día local, con los días sin datos en 0. ``value`` (default, filas)."""
+        bucket = local_day(date_column)
+        stmt = (
+            select(bucket.label("day"), (func.count() if value is None else value).label("n"))
+            .where(date_column >= start)
+            .group_by(bucket)
+            .order_by(bucket)
+        )
         rows = (await self._session.execute(stmt)).all()
-        counts: dict[date, int] = {row.day.date(): int(row.n) for row in rows}
-        points: list[TimePoint] = []
-        cursor = start.date()
-        end = now.date()
-        while cursor <= end:
-            points.append(TimePoint(date=cursor.isoformat(), value=counts.get(cursor, 0)))
-            cursor += timedelta(days=1)
-        return points
+        counts: dict[date, int] = {row.day: int(row.n) for row in rows}
+        return [
+            TimePoint(date=day.isoformat(), value=counts.get(day, 0))
+            for day in local_dates(start, now)
+        ]
+
+    async def _active_series(self, window: RangeWindow) -> list[TimePoint]:
+        """Personas distintas con una sesión iniciada cada día (no sesiones)."""
+        return await self._daily_series(
+            date_column=ChatSession.started_at,
+            start=window.start,
+            now=window.now,
+            value=func.count(func.distinct(ChatSession.user_id)),
+        )
 
     async def _active_users(self, *, start: datetime, end: datetime | None = None) -> int:
         """DISTINCT user_id con una sesión iniciada en ``[start, end)`` (proxy de actividad)."""
@@ -173,16 +171,11 @@ class AdminMetricsService:
             stmt = stmt.where(ChatSession.started_at < end)
         return await self._count(stmt)
 
-    async def _activity_metric(self, *, window: timedelta, now: datetime) -> ActivityMetric:
+    async def _activity_metric(self, window: RangeWindow) -> ActivityMetric:
         """Construye un ActivityMetric (DAU/WAU/MAU) con delta vs período anterior + sparkline."""
-        start = now - window
-        prev_start = start - window
-        current = await self._active_users(start=start)
-        previous = await self._active_users(start=prev_start, end=start)
-        # Sparkline: usuarios activos por día dentro de la ventana.
-        spark_points = await self._daily_series(
-            date_column=ChatSession.started_at, start=start, now=now
-        )
+        current = await self._active_users(start=window.start)
+        previous = await self._active_users(start=window.prev_start, end=window.prev_end)
+        spark_points = await self._active_series(window)
         return ActivityMetric(
             value=current,
             delta=_delta(current, previous),
@@ -190,21 +183,23 @@ class AdminMetricsService:
         )
 
     async def _window_counts(
-        self, model: object, col: object, *, start: datetime, prev_start: datetime
+        self, model: object, col: object, window: RangeWindow
     ) -> tuple[int, int, int]:
         """``(total, cur, prev)`` en UNA query con ``COUNT(*) FILTER`` (SCAL-04).
 
         ``total`` = todas las filas; ``cur`` = ``col >= start`` (período actual); ``prev``
-        = ``prev_start <= col < start`` (la ventana anterior de igual longitud, para el
-        delta). Reemplaza los 3 ``COUNT`` seriales (total + cur + prev) por un solo
-        round-trip — el panel admin no suma latencia de N queries por métrica.
+        = ``prev_start <= col < prev_end`` (el período anterior, para el delta).
+        Reemplaza los 3 ``COUNT`` seriales (total + cur + prev) por un solo round-trip — el
+        panel admin no suma latencia de N queries por métrica.
         """
         row = (
             await self._session.execute(
                 select(
                     func.count().label("total"),
-                    func.count().filter(col >= start).label("cur"),
-                    func.count().filter(col >= prev_start, col < start).label("prev"),
+                    func.count().filter(col >= window.start).label("cur"),
+                    func.count()
+                    .filter(col >= window.prev_start, col < window.prev_end)
+                    .label("prev"),
                 ).select_from(model)
             )
         ).one()
@@ -233,7 +228,8 @@ class AdminMetricsService:
 
     async def overview(self, range_id: str) -> AdminOverviewOut:
         """KPIs + serie de sesiones + mix de modos + preview de audit, para el rango pedido."""
-        prev_start, start, now = _window(range_id)
+        window = range_window(range_id)
+        start, now = window.start, window.now
 
         # KPIs (SCAL-04: cada KPI colapsa sus COUNT total/cur/prev en UNA query con
         # COUNT(*) FILTER, en vez de 2-3 queries seriales por KPI) ----------
@@ -243,7 +239,7 @@ class AdminMetricsService:
         users_total_kpi = KpiValueDelta(value=users_total, delta=_delta(users_total, users_before))
 
         _, sessions_cur, sessions_prev = await self._window_counts(
-            ChatSession, ChatSession.started_at, start=start, prev_start=prev_start
+            ChatSession, ChatSession.started_at, window
         )
         sessions_series = await self._daily_series(
             date_column=ChatSession.started_at, start=start, now=now
@@ -268,9 +264,7 @@ class AdminMetricsService:
         mem_prev = sem_before + epi_before + proc_before
         memories_kpi = KpiValueDelta(value=memories_total, delta=_delta(memories_total, mem_prev))
 
-        _, audit_cur, audit_prev = await self._window_counts(
-            AuditLog, AuditLog.created_at, start=start, prev_start=prev_start
-        )
+        _, audit_cur, audit_prev = await self._window_counts(AuditLog, AuditLog.created_at, window)
         audit_kpi = KpiValueDelta(value=audit_cur, delta=_delta(audit_cur, audit_prev))
 
         # Mix de modos (sesiones por modo en la ventana) -------------------
@@ -324,17 +318,18 @@ class AdminMetricsService:
 
     async def users(self, range_id: str) -> AdminUsersOut:
         """Actividad aprox. (DAU/WAU/MAU por sesiones), heatmap, conversión estimada, signups."""
-        now = datetime.now(UTC)
-        _, start, _ = _window(range_id)
+        window = range_window(range_id)
+        start, now = window.start, window.now
 
-        dau = await self._activity_metric(window=timedelta(days=1), now=now)
-        wau = await self._activity_metric(window=timedelta(days=7), now=now)
-        mau = await self._activity_metric(window=timedelta(days=30), now=now)
+        dau = await self._activity_metric(range_window("24h", now))
+        wau = await self._activity_metric(range_window("7d", now))
+        mau = await self._activity_metric(range_window("30d", now))
 
         # Heatmap de actividad (sesiones/día, últimas 53 semanas) ----------
-        heat_start = now - timedelta(days=_HEATMAP_DAYS)
         heat_points = await self._daily_series(
-            date_column=ChatSession.started_at, start=heat_start, now=now
+            date_column=ChatSession.started_at,
+            start=start_of_last_days(_HEATMAP_DAYS, now),
+            now=now,
         )
         peak = max((p.value for p in heat_points), default=0)
         heatmap = [
@@ -356,6 +351,17 @@ class AdminMetricsService:
         signup_points = await self._daily_series(date_column=User.created_at, start=start, now=now)
         signups = [SignupPoint(date=p.date, count=p.value) for p in signup_points]
 
+        # Personas en el rango: cuentas nuevas y personas activas -----------
+        total, new, previous_new = await self._window_counts(User, User.created_at, window)
+        people = UsersPeople(
+            total=total,
+            new=new,
+            previous_new=previous_new,
+            active=await self._active_users(start=start),
+            previous_active=await self._active_users(start=window.prev_start, end=window.prev_end),
+            active_series=await self._active_series(window),
+        )
+
         return AdminUsersOut(
             activity=UsersActivity(dau=dau, wau=wau, mau=mau, is_approximate=True),
             heatmap=heatmap,
@@ -366,11 +372,12 @@ class AdminMetricsService:
                 is_estimate=True,
             ),
             signups=signups,
+            people=people,
         )
 
     async def modes(self, range_id: str) -> AdminModesOut:
         """Mix de sesiones por modo + duración media (solo cerradas) por modo, en la ventana."""
-        _, start, _ = _window(range_id)
+        start = range_window(range_id).start
 
         mix_rows = (
             await self._session.execute(
@@ -419,19 +426,20 @@ class AdminMetricsService:
 
     async def moat(self, range_id: str) -> AdminMoatOut:
         """Conteos por capa + crecimiento + salud procedural + consolidación. CERO descifrado."""
-        prev_start, start, now = _window(range_id)
+        window = range_window(range_id)
+        start, now = window.start, window.now
 
         # Conteo (total) + delta (cur vs prev) por capa, cada uno en UNA query con
         # COUNT(*) FILTER (SCAL-04): antes eran 3 counts + 3x2 de los deltas = 9 queries
         # seriales; ahora 3.
         semantic, sem_cur, sem_prev = await self._window_counts(
-            SemanticMemory, SemanticMemory.created_at, start=start, prev_start=prev_start
+            SemanticMemory, SemanticMemory.created_at, window
         )
         episodic, epi_cur, epi_prev = await self._window_counts(
-            EpisodicMemory, EpisodicMemory.created_at, start=start, prev_start=prev_start
+            EpisodicMemory, EpisodicMemory.created_at, window
         )
         procedural, proc_cur, proc_prev = await self._window_counts(
-            ProceduralMemory, ProceduralMemory.created_at, start=start, prev_start=prev_start
+            ProceduralMemory, ProceduralMemory.created_at, window
         )
         deltas = MoatDeltas(
             semantic=_delta(sem_cur, sem_prev),
@@ -550,7 +558,7 @@ class AdminMetricsService:
         ``origin_model_id`` matchea el id exacto del modelo (ADR-028); las filas de antes,
         que solo tienen el enum ``origin_model``, no entran en ese filtro.
         """
-        _, start, _ = _window(range_id)
+        start = range_window(range_id).start
 
         filters = [AuditLog.created_at >= start]
         if operation is not None:

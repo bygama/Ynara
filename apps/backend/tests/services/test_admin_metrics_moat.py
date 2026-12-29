@@ -47,6 +47,7 @@ def test_delta_growth_from_zero_is_up_100() -> None:
 def test_delta_zero_to_zero_is_flat() -> None:
     """0 actual y 0 anterior -> ``flat`` 0% (dato honesto, sin inventar crecimiento)."""
     d = _delta(current=0, previous=0)
+    assert d.previous == 0
     assert d.direction == "flat"
     assert d.pct == 0.0
 
@@ -57,6 +58,7 @@ def test_delta_increase_and_decrease() -> None:
     assert _delta(current=15, previous=10).pct == 50.0
     assert _delta(current=8, previous=10).direction == "down"
     assert _delta(current=8, previous=10).pct == -20.0
+    assert _delta(current=8, previous=10).previous == 10
     assert _delta(current=10, previous=10).direction == "flat"
 
 
