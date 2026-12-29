@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { KitRoot } from "@/components/frame/KitRoot";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { LivingField } from "@/components/ui/LivingField";
@@ -7,7 +8,9 @@ import { MODES } from "@/components/ui/modes";
 import { YnaraMark } from "@/components/ui/YnaraMark";
 import { YnaraOrb } from "@/components/ui/YnaraOrb";
 import { YnaraWordmark } from "@/components/ui/YnaraWordmark";
+import { FEATURES } from "@/lib/features";
 import { InteractiveShowcase } from "./InteractiveShowcase";
+import { KitCatalog } from "./KitCatalog";
 import { ThemeToggle } from "./ThemeToggle";
 
 export const metadata: Metadata = {
@@ -62,6 +65,14 @@ export default function TestDsPage() {
   if (process.env.NODE_ENV === "production") {
     notFound();
   }
+  // Los tokens del kit existen solo con el diseño nuevo; apagado, el sandbox de siempre.
+  if (FEATURES.newDesign) {
+    return (
+      <KitRoot>
+        <KitCatalog logos={<LogoGallery />} />
+      </KitRoot>
+    );
+  }
   return (
     <main className="mx-auto max-w-[1120px] px-6 py-16">
       {/* Switch claro/Noche (§3.1) — el sandbox se revisa en ambos temas. */}
@@ -84,36 +95,7 @@ export default function TestDsPage() {
         {/* Variantes del símbolo y el lockup (§11.1). `data-logo-gallery` es el
             anclaje del snapshot visual (scripts/snap-logo.mjs). El símbolo a
             color jamás va sobre Noche; ahí van las variantes mono-light. */}
-        <div data-logo-gallery className="mt-10 flex flex-col gap-6">
-          <div className="flex flex-wrap items-end gap-8">
-            <LogoSwatch label="color">
-              <YnaraMark size={56} variant="color" />
-            </LogoSwatch>
-            <LogoSwatch label="mono-dark">
-              <YnaraMark size={56} variant="mono-dark" />
-            </LogoSwatch>
-            <LogoSwatch label="mono-light" dark>
-              <YnaraMark size={56} variant="mono-light" />
-            </LogoSwatch>
-            <LogoSwatch label="avatar">
-              <YnaraMark size={56} variant="avatar" />
-            </LogoSwatch>
-          </div>
-
-          <div className="flex flex-wrap items-end gap-8">
-            <LogoSwatch label="wordmark · color">
-              <YnaraWordmark height={29} variant="color" />
-            </LogoSwatch>
-            <LogoSwatch label="wordmark · mono-light" dark>
-              <YnaraWordmark height={29} variant="mono-light" />
-            </LogoSwatch>
-            {/* Tamaño grande para inspección de geometría (relieve, diamante)
-                — lo que antes daba el "ladder" de snap-logo. */}
-            <LogoSwatch label="símbolo · 112">
-              <YnaraMark size={112} variant="color" />
-            </LogoSwatch>
-          </div>
-        </div>
+        <LogoGallery />
       </Section>
 
       <Section title="Tipografía">
@@ -318,6 +300,41 @@ function LogoSwatch({
         {children}
       </div>
       <span className="text-caption text-[var(--color-ink-soft)]">{label}</span>
+    </div>
+  );
+}
+
+function LogoGallery() {
+  return (
+    <div data-logo-gallery className="mt-10 flex flex-col gap-6">
+      <div className="flex flex-wrap items-end gap-8">
+        <LogoSwatch label="color">
+          <YnaraMark size={56} variant="color" />
+        </LogoSwatch>
+        <LogoSwatch label="mono-dark">
+          <YnaraMark size={56} variant="mono-dark" />
+        </LogoSwatch>
+        <LogoSwatch label="mono-light" dark>
+          <YnaraMark size={56} variant="mono-light" />
+        </LogoSwatch>
+        <LogoSwatch label="avatar">
+          <YnaraMark size={56} variant="avatar" />
+        </LogoSwatch>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-8">
+        <LogoSwatch label="wordmark · color">
+          <YnaraWordmark height={29} variant="color" />
+        </LogoSwatch>
+        <LogoSwatch label="wordmark · mono-light" dark>
+          <YnaraWordmark height={29} variant="mono-light" />
+        </LogoSwatch>
+        {/* Tamaño grande para inspección de geometría (relieve, diamante)
+            — lo que antes daba el "ladder" de snap-logo. */}
+        <LogoSwatch label="símbolo · 112">
+          <YnaraMark size={112} variant="color" />
+        </LogoSwatch>
+      </div>
     </div>
   );
 }
