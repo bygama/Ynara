@@ -8,6 +8,9 @@ import {
   AccountExportSchema,
   type DeleteChallengeOut,
   DeleteChallengeOutSchema,
+  type PasswordChallengeOut,
+  type PasswordChangeRequest,
+  type PasswordSetRequest,
   type PreferencesPatch,
   PreferencesPatchSchema,
   type UserOut,
@@ -17,6 +20,13 @@ import {
 } from "@ynara/shared-schemas";
 import { api } from "../../api";
 import { qk } from "../../query-keys";
+import {
+  changePassword,
+  requestPasswordChallenge,
+  revokeOtherSessions,
+  setPassword,
+} from "../auth/api";
+import type { TokenResponse } from "../auth/schemas";
 
 /**
  * Hooks de **perfil** (tab Tú), compartidos web + mobile (ADR-012). El perfil
@@ -180,6 +190,71 @@ export function useDeleteChallenge(options: { enabled: boolean }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: 1,
+  });
+}
+
+/**
+ * Guarda en el store de la app los tokens nuevos de esta sesión. Es obligatorio: los de antes
+ * dejaron de valer, y sin guardarlos el próximo pedido cierra la sesión.
+ */
+export type SessionTokensOptions = { saveTokens: (tokens: TokenResponse) => void };
+
+/**
+ * Cambia la contraseña (`changePassword`) y guarda los tokens nuevos antes de nada más. Las
+ * otras sesiones se cierran. `gcTime: 0` como en `useDeleteAccount`: las `variables` llevan las
+ * contraseñas. El resultado es `void` a propósito: los tokens no quedan en el estado de React.
+ */
+export function useChangePassword({ saveTokens }: SessionTokensOptions) {
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async (input: PasswordChangeRequest): Promise<void> => {
+      saveTokens(await changePassword(input));
+    },
+  });
+}
+
+/**
+ * Crea la contraseña de una cuenta que entra con Google (`setPassword`). Como
+ * `useChangePassword`, y además refresca `me`: `has_password` pasa a `true`.
+ */
+export function useSetPassword({ saveTokens }: SessionTokensOptions) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async (input: PasswordSetRequest): Promise<void> => {
+      saveTokens(await setPassword(input));
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.profile.me() });
+    },
+  });
+}
+
+/**
+ * El desafío para confirmar `useSetPassword` con Google. Mismo trato que `useDeleteChallenge`
+ * (mismas edades del `nonce`, sin cache entre usos y sin renovarse solo): montarlo solo mientras
+ * el paso está a la vista.
+ */
+export function usePasswordChallenge(options: { enabled: boolean }) {
+  return useQuery({
+    queryKey: ["profile", "password-challenge"] as const,
+    queryFn: (): Promise<PasswordChallengeOut> => requestPasswordChallenge(),
+    enabled: options.enabled,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: 1,
+  });
+}
+
+/** Cierra la sesión en los otros dispositivos y guarda los tokens nuevos de esta. */
+export function useRevokeOtherSessions({ saveTokens }: SessionTokensOptions) {
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async (): Promise<void> => {
+      saveTokens(await revokeOtherSessions());
+    },
   });
 }
 

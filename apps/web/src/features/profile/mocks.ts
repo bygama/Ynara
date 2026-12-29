@@ -55,6 +55,11 @@ export function getCurrentUser(): UserOut {
   return currentUser;
 }
 
+/** Cómo entra la cuenta de demo (contraseña, Google o los dos). */
+export function setMockSignInMethods(methods: { password: boolean; google: boolean }): void {
+  currentUser = { ...currentUser, has_password: methods.password, has_google: methods.google };
+}
+
 /** Vuelve el perfil al estado inicial (tests que no dependen del orden). */
 export function resetProfileMocks(): void {
   currentUser = initialUser();

@@ -8,6 +8,8 @@ import {
   type ChatResponse,
   LoginRequestSchema,
   type Mode,
+  PasswordChangeRequestSchema,
+  PasswordSetRequestSchema,
   SignupRequestSchema,
 } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
@@ -17,7 +19,7 @@ import { cannedActions, cannedReply, isAgentMode } from "@/features/chat/constan
 import { voiceHandlers } from "@/features/chat/voiceMocks";
 import { integrationsHandlers } from "@/features/integrations/mocks";
 import { memoryHandlers, sampleMemoryRefs } from "@/features/memory/mocks";
-import { getCurrentUser, profileHandlers } from "@/features/profile/mocks";
+import { getCurrentUser, profileHandlers, setMockSignInMethods } from "@/features/profile/mocks";
 import { pushHandlers } from "@/features/push/mocks";
 import { todayHandlers } from "@/features/today/mocks";
 import { env } from "./env";
@@ -57,6 +59,30 @@ function errorResponse(body: ApiErrorBody, status: number) {
 export const NEW_ACCOUNT_EMAIL_PREFIX = "nuevo";
 const NEW_ACCOUNT_TOKEN_PREFIX = "mock-token-nuevo-";
 const NEW_ACCOUNT_ID = "0193f010-0000-7000-8000-0000000000aa";
+
+/** La contraseña actual que el cambio de contraseña de mentira da por mala (403). */
+export const WRONG_CURRENT_PASSWORD = "incorrecta";
+
+/** Tokens nuevos de esta sesión, como los del cambio de contraseña y del cierre de las otras. */
+function newSessionTokens() {
+  return HttpResponse.json({
+    access_token: `mock-token-${Date.now()}`,
+    token_type: "bearer",
+    refresh_token: `mock-refresh-${Date.now()}`,
+  });
+}
+
+function googleForbidden() {
+  return HttpResponse.json({ detail: "confirmacion con google invalida" }, { status: 403 });
+}
+
+/** El 422 de FastAPI con el campo en `loc`, sin el valor. */
+function fieldError(field: string) {
+  return HttpResponse.json(
+    { detail: [{ type: "value_error", loc: ["body", field], msg: "valor inválido" }] },
+    { status: 422 },
+  );
+}
 
 export const handlers = [
   http.get(apiUrl("/v1/health"), () => HttpResponse.json({ ok: true, ts: Date.now() })),
@@ -206,6 +232,50 @@ export const handlers = [
     }
     return new HttpResponse(null, { status: 204 });
   }),
+
+  // POST /v1/auth/password/change -> TokenOut. El mock no guarda contraseñas: toma cualquiera
+  // como la actual menos `incorrecta`, que da el 403 del backend.
+  http.post(apiUrl("/v1/auth/password/change"), async ({ request }) => {
+    const json = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = PasswordChangeRequestSchema.safeParse({
+      currentPassword: json?.current_password,
+      newPassword: json?.new_password,
+    });
+    if (!parsed.success) {
+      const current = parsed.error.issues[0]?.path[0] === "currentPassword";
+      return fieldError(current ? "current_password" : "new_password");
+    }
+    if (!getCurrentUser().has_password || parsed.data.currentPassword === WRONG_CURRENT_PASSWORD) {
+      return HttpResponse.json({ detail: "contrasena incorrecta" }, { status: 403 });
+    }
+    return newSessionTokens();
+  }),
+
+  // Crear la contraseña de una cuenta de Google: el desafío y la creación. El mock no verifica
+  // el token de Google; una cuenta que ya tiene contraseña da el 403 del backend.
+  http.post(apiUrl("/v1/auth/password/set/challenge"), () => {
+    const user = getCurrentUser();
+    if (user.has_password || !user.has_google) return googleForbidden();
+    return HttpResponse.json({ nonce: `mock-nonce-${Date.now()}` });
+  }),
+  http.post(apiUrl("/v1/auth/password/set"), async ({ request }) => {
+    const json = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = PasswordSetRequestSchema.safeParse({
+      googleCredential: json?.google_credential,
+      newPassword: json?.new_password,
+    });
+    if (!parsed.success) {
+      const google = parsed.error.issues[0]?.path[0] === "googleCredential";
+      return fieldError(google ? "google_credential" : "new_password");
+    }
+    const user = getCurrentUser();
+    if (user.has_password || !user.has_google) return googleForbidden();
+    setMockSignInMethods({ password: true, google: true });
+    return newSessionTokens();
+  }),
+
+  // POST /v1/auth/sessions/revoke-others -> TokenOut para esta sesión.
+  http.post(apiUrl("/v1/auth/sessions/revoke-others"), () => newSessionTokens()),
 
   // GET /v1/auth/me -> UserOut. logIn de core lo llama (con el Bearer del
   // token recién emitido) para resolver el userId. Sin este handler el login

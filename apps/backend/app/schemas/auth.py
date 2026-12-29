@@ -96,13 +96,20 @@ def _check_password_strength(value: str, email: object) -> str:
         raise ValueError("la contraseña debe incluir al menos una letra y un número")
     if value.strip().lower() in _COMMON_PASSWORDS:
         raise ValueError("la contraseña elegida es demasiado común")
-    if email:
-        lowered = value.lower()
-        email_lower = str(email).lower()
-        local_part = email_lower.split("@", 1)[0]
-        if email_lower in lowered or (len(local_part) >= 4 and local_part in lowered):
-            raise ValueError("la contraseña no puede incluir tu dirección de correo")
+    if email and password_includes_email(value, str(email)):
+        raise ValueError(PASSWORD_INCLUDES_EMAIL_MESSAGE)
     return value
+
+
+PASSWORD_INCLUDES_EMAIL_MESSAGE = "la contraseña no puede incluir tu dirección de correo"  # noqa: S105
+
+
+def password_includes_email(password: str, email: str) -> bool:
+    """Si la contraseña lleva el mail, o la parte de antes de la arroba (desde 4 letras)."""
+    lowered = password.lower()
+    email_lower = email.lower()
+    local_part = email_lower.split("@", 1)[0]
+    return email_lower in lowered or (len(local_part) >= 4 and local_part in lowered)
 
 
 class PasswordForgotRequest(YnaraBaseModel):
@@ -144,6 +151,58 @@ class PasswordResetRequest(YnaraBaseModel):
     def _validate_password_strength(cls, value: str, info: ValidationInfo) -> str:
         """Mismas reglas que el register (sin ecoar la contraseña)."""
         return _check_password_strength(value, info.data.get("email"))
+
+
+class _NewPasswordRequest(YnaraBaseModel):
+    """Una contraseña nueva para la cuenta con sesión iniciada: reglas del register.
+
+    Que no incluya el mail lo mira el endpoint: el mail no viaja en el body.
+    """
+
+    model_config = ConfigDict(
+        strict=False,
+        from_attributes=True,
+        populate_by_name=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    new_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+
+    @field_validator("new_password")
+    @classmethod
+    def _validate_password_strength(cls, value: str) -> str:
+        return _check_password_strength(value, None)
+
+
+class PasswordChangeRequest(_NewPasswordRequest):
+    """Payload de ``POST /v1/auth/password/change``.
+
+    ``current_password`` va sin ``min_length`` / ``max_length``, como en ``LoginRequest``:
+    si coincide o no lo decide bcrypt en el endpoint.
+    """
+
+    current_password: str
+
+
+class PasswordSetRequest(_NewPasswordRequest):
+    """Payload de ``POST /v1/auth/password/set``: crea la contraseña de una cuenta de Google.
+
+    ``google_credential`` es un ID token nuevo, pedido con el ``nonce`` de
+    ``POST /v1/auth/password/set/challenge``. Mismo tope que ``GoogleSignInRequest``.
+    """
+
+    google_credential: str = Field(min_length=1, max_length=8192)
+
+
+class PasswordChallengeOut(YnaraBaseModel):
+    """Respuesta de ``POST /v1/auth/password/set/challenge``.
+
+    ``nonce`` es el que la web le pasa a Google para pedir el ID token. Vale 5 minutos y
+    sirve una sola vez, solo para crear la contraseña.
+    """
+
+    nonce: str
 
 
 class LoginRequest(YnaraBaseModel):

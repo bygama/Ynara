@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  PasswordChangeRequestSchema,
   PasswordForgotRequestSchema,
   PasswordResetRequestSchema,
+  PasswordSetRequestSchema,
   SignupRequestSchema,
 } from "./auth";
 
@@ -31,6 +33,25 @@ describe("contraseña del alta y del cambio", () => {
       PasswordResetRequestSchema.safeParse({ email: EMAIL, code: "ABCD2345", newPassword }).success;
     expect(parse("abcdefg12")).toBe(false);
     expect(parse("nueva-clave-77")).toBe(true);
+  });
+});
+
+describe("contraseña con la sesión iniciada", () => {
+  it("la nueva sigue la regla del alta; la actual, solo que no venga vacía", () => {
+    const parse = (currentPassword: string, newPassword: string) =>
+      PasswordChangeRequestSchema.safeParse({ currentPassword, newPassword }).success;
+    expect(parse("x", "nueva-clave-77")).toBe(true);
+    expect(parse("", "nueva-clave-77")).toBe(false);
+    expect(parse("vieja-clave-11", "corta-1")).toBe(false);
+  });
+
+  it("crearla pide el token de Google, con el tope del backend", () => {
+    const parse = (googleCredential: string, newPassword = "nueva-clave-77") =>
+      PasswordSetRequestSchema.safeParse({ googleCredential, newPassword }).success;
+    expect(parse("id-token")).toBe(true);
+    expect(parse("")).toBe(false);
+    expect(parse("x".repeat(8193))).toBe(false);
+    expect(parse("id-token", "sinnumeros-largos")).toBe(false);
   });
 });
 

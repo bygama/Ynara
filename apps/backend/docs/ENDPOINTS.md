@@ -158,6 +158,52 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     cuenta: con un código con forma, Redis se consulta siempre. La contraseña no cambia,
     pero si lo que falló fue el corte de las sesiones el código ya se gastó y hay que
     pedir otro.
+- **POST** `/v1/auth/password/change` — cambia la contraseña con la sesión iniciada.
+  - Request: `PasswordChangeRequest = { current_password: string, new_password }`,
+    `extra: forbid`. `current_password` va sin topes de largo, como en `/token`;
+    `new_password` sigue las reglas del register.
+  - Response 200: `TokenOut` con `sid` y `sep` nuevos. Sube la época de sesión (ADR-032 D5):
+    se cortan **todas** las sesiones, también los tokens de la que lo pide, que sigue con los
+    de la respuesta. El cliente tiene que guardarlos antes de hacer otro pedido.
+  - También da de baja los dispositivos con avisos (`device_tokens`) y borra el código de
+    recuperación pendiente. Este navegador se vuelve a suscribir solo, porque la web re-manda
+    su suscripción.
+  - Response 401: sin token, token inválido o vencido, o una sesión que otra ya cortó. Se
+    compara contra la fila bajo lock: de dos cambios a la vez, el segundo no pasa, aunque
+    Redis no haya avisado.
+  - Response 403: `{ "detail": "contrasena incorrecta" }`, el **mismo** si la actual no
+    coincide o si la cuenta no tiene contraseña. No es 401: el front lo trataría como sesión
+    vencida.
+  - Response 422: la nueva no cumple las reglas o incluye el mail (`loc` =
+    `["body", "new_password"]`), sin devolver el valor.
+  - Response 503: no se pudieron cortar las sesiones (Redis); la contraseña no cambia.
+  - Permisos: **usuario autenticado** (su propia identidad).
+- **POST** `/v1/auth/password/set/challenge` — desafío para crear una contraseña en una
+  cuenta que entra con Google.
+  - Request: sin body. Response 200: `PasswordChallengeOut = { nonce: string }`, que la web le
+    pasa a Google al pedir el ID token. Vale 5 minutos, sirve una vez y tiene su propia key
+    (`auth:password_challenge:<user_id>`): no confirma el borrado de la cuenta, ni al revés.
+  - Response 403: la cuenta ya tiene contraseña o no está unida a Google. 503: sin
+    `GOOGLE_CLIENT_ID` o sin Redis. 401 como en `/me`. Sin rate-limit (pisa una sola key).
+- **POST** `/v1/auth/password/set` — crea la contraseña (ADR-032 D4), confirmada con Google.
+  - Request: `PasswordSetRequest = { google_credential: string (1..8192), new_password }`,
+    `extra: forbid`. `google_credential` es un ID token **nuevo** de la misma cuenta de
+    Google, pedido con el `nonce` del desafío: con la sesión sola, un access robado
+    alcanzaría para ponerle una contraseña a la cuenta y quedarse con ella.
+  - Response 200: `TokenOut`; mismo corte de sesiones que `/password/change`. La cuenta sigue
+    unida a Google: después se entra de las dos formas.
+  - Response 403: `{ "detail": "confirmacion con google invalida" }` si el token no es válido,
+    es de otra cuenta, ya se usó o no trae el desafío vigente, o si la cuenta ya tiene
+    contraseña.
+  - Response 401 / 422 como en `/password/change` (un 422 no gasta el desafío). Response 503:
+    sin verificador, sin las claves de Google o sin Redis.
+  - Permisos: **usuario autenticado** (su propia identidad).
+- **POST** `/v1/auth/sessions/revoke-others` — cierra la sesión en los otros dispositivos.
+  - Request: sin body. Response 200: `TokenOut` para esta sesión, con el mismo corte (y la
+    misma obligación de guardar los tokens) que `/password/change`.
+  - Response 401: sin token, inválido, o una sesión ya cortada. Response 503: sin Redis; no se
+    cerró ninguna.
+  - Permisos: **usuario autenticado** (su propia identidad).
 - **GET** `/v1/auth/me` — devuelve la identidad autenticada.
   - Request: ninguno (el `user_id` sale del JWT, `CurrentUser`).
   - Response 200: `UserOut` (incluye `id` / `email` / `display_name` /
@@ -226,7 +272,8 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     baseline JWT-stateless); el token vale hasta su `exp`.
   - Permisos: **usuario autenticado**.
 - Permisos: `register` / `token` / `google` / `password/forgot` / `password/reset` / `refresh` son **público** (punto de entrada de
-  auth); `me` y `logout` requieren token.
+  auth); `me`, `logout`, `password/change`, `password/set` (y su desafío) y
+  `sessions/revoke-others` requieren token.
 - **Rate limit** — implementado en `app/core/ratelimit.py`, estado en Redis:
   - `POST /auth/token`: lockout por `(ip, sha256(email)[:32])` tras
     `AUTH_LOGIN_MAX_ATTEMPTS` (5) intentos en `AUTH_LOGIN_WINDOW_SECONDS` (900s),
@@ -248,6 +295,10 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     (`AUTH_PASSWORD_RESET_MAX_ATTEMPTS` 10), y por IP
     (`AUTH_PASSWORD_RESET_IP_MAX_ATTEMPTS` 30), en `AUTH_PASSWORD_RESET_WINDOW_SECONDS`
     (3600s). Cada POST suma en los dos, exista o no la cuenta.
+  - `POST /auth/password/change` y `POST /auth/password/set`: un bucket compartido por
+    `user_id`, 5 cada 900s, que cuenta cada intento, acertado o no (los 422 de Pydantic no
+    llegan). `POST /auth/sessions/revoke-others`: bucket propio por `user_id`, 10 cada 3600s.
+    Son constantes de `app/core/ratelimit.py`, no variables de entorno.
   - `POST /auth/refresh`: por `(ip, sub)` (`AUTH_REFRESH_MAX_ATTEMPTS` 30,
     `AUTH_REFRESH_WINDOW_SECONDS` 900s) — más permisivo que el login (rotación
     legítima frecuente). El 429 va DESPUÉS de validar firma + `sub`, así no

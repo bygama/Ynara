@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -958,3 +958,35 @@ async def test_claim_flag_falla_cerrado_sin_redis() -> None:
     store = RedisTokenStore(_BoomRedisClient())
     with pytest.raises(TokenStoreUnavailableError):
         await store.claim_flag("push:event:x", ttl_seconds=60)
+
+
+# ---------- Desafío para crear la contraseña de una cuenta de Google ----------
+
+
+async def test_password_challenge_no_se_mezcla_con_el_del_borrado() -> None:
+    store = InMemoryTokenStore()
+    await store.put_password_challenge("user-A", "nonce-1", ttl_seconds=300)
+    assert await store.consume_delete_challenge("user-A", "nonce-1") is False
+    assert await store.consume_password_challenge("user-A", "nonce-1") is True
+    assert await store.consume_password_challenge("user-A", "nonce-1") is False
+
+
+async def test_password_challenge_redis_usa_su_key_y_falla_cerrado() -> None:
+    redis = MagicMock()
+    redis.set = AsyncMock(return_value=True)
+    redis.eval = AsyncMock(return_value=1)
+    store = RedisTokenStore(redis)
+    await store.put_password_challenge("user-A", "nonce-1", ttl_seconds=300)
+    assert await store.consume_password_challenge("user-A", "nonce-1") is True
+
+    digest = hashlib.sha256(b"nonce-1").hexdigest()
+    redis.set.assert_awaited_once_with("auth:password_challenge:user-A", digest, ex=300)
+    redis.eval.assert_awaited_once_with(
+        token_store_module._DEL_IF_EQUALS_LUA, 1, "auth:password_challenge:user-A", digest
+    )
+
+    down = RedisTokenStore(_BoomRedisClient())
+    with pytest.raises(TokenStoreUnavailableError):
+        await down.put_password_challenge("user-A", "nonce", ttl_seconds=300)
+    with pytest.raises(TokenStoreUnavailableError):
+        await down.consume_password_challenge("user-A", "nonce")
