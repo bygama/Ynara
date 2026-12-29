@@ -119,12 +119,12 @@ describe("A11yStep", () => {
     mockState = {
       isPending: false,
       isCelebrating: false,
-      error: "No pudimos guardar tus datos. Reintentá.",
+      error: "No pude guardar tus datos. Probá de nuevo en un rato.",
     };
     render(<A11yStep />);
 
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain("No pudimos guardar");
+    expect(alert.textContent).toContain("No pude guardar");
   });
 
   it("monta el CelebrationOutro en lugar del shell cuando isCelebrating", () => {
@@ -137,28 +137,10 @@ describe("A11yStep", () => {
 });
 
 describe("A11yStep — nombres del tema", () => {
-  afterEach(() => {
-    vi.resetModules();
-    vi.doUnmock("@/lib/features");
-  });
-
-  it("en el diseño de siempre: Claro, Oscuro y Sistema", () => {
+  it("Claro, Oscuro y Sistema", () => {
     render(<A11yStep />);
     for (const name of ["Claro", "Oscuro", "Sistema"]) {
       expect(screen.getByRole("radio", { name })).toBeInTheDocument();
     }
-  });
-
-  it("en el diseño nuevo, los de Vos: Marfil, Noche y Sistema", async () => {
-    vi.resetModules();
-    vi.doMock("@/lib/features", () => ({
-      FEATURES: { avisos: false, checkin: false, paidPlan: false, newDesign: true },
-    }));
-    const { A11yStep: A11yStepNuevo } = await import("./A11yStep");
-    render(<A11yStepNuevo />);
-    for (const name of ["Marfil", "Noche", "Sistema"]) {
-      expect(screen.getByRole("radio", { name })).toBeInTheDocument();
-    }
-    expect(screen.queryByRole("radio", { name: "Oscuro" })).toBeNull();
   });
 });

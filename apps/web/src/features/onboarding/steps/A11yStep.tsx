@@ -1,11 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Button } from "@/components/ui/Button";
 import { ChipGroup } from "@/components/ui/ChipGroup";
 import { Toggle } from "@/components/ui/Toggle";
-import { GuideSlides } from "@/features/guide/GuideSlides";
-import { FEATURES } from "@/lib/features";
 import { applyA11yClasses, type TextSize, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, type ThemePreference, useThemeStore } from "@/stores/theme";
 import { CelebrationOutro } from "../components/CelebrationOutro";
@@ -21,22 +19,15 @@ const TEXT_SIZE_OPTIONS = [
   { value: "lg" as const, label: "Grande" },
 ];
 
-// Los nombres del tema son los de cada diseño: en el nuevo, los mismos que en Vos
-// («Marfil» y «Noche»), así lo que se elige acá se encuentra igual después.
-const THEME_OPTIONS = FEATURES.newDesign
-  ? [
-      { value: "light" as const, label: "Marfil" },
-      { value: "dark" as const, label: "Noche" },
-      { value: "system" as const, label: "Sistema" },
-    ]
-  : [
-      { value: "light" as const, label: "Claro" },
-      { value: "dark" as const, label: "Oscuro" },
-      { value: "system" as const, label: "Sistema" },
-    ];
+const THEME_OPTIONS = [
+  { value: "light" as const, label: "Claro" },
+  { value: "dark" as const, label: "Oscuro" },
+  { value: "system" as const, label: "Sistema" },
+];
 
 /**
- * Step final del onboarding — preferencias de a11y.
+ * Step final del onboarding — preferencias de a11y. Solo del diseño de siempre: con el
+ * nuevo se ajustan en Vos y el último paso es `ModesStep`.
  *
  * **D3**: cada control escribe directo a `useA11yStore` y dispara
  * `applyA11yClasses` inmediatamente para preview vivo. NO usa el draft
@@ -71,10 +62,6 @@ export function A11yStep() {
 
   const { complete, isPending, isCelebrating, error, triggerOutroComplete } =
     useCompleteOnboarding();
-  // Diseño nuevo: con el perfil ya guardado, la guía de uso va antes del cierre de
-  // siempre. Terminarla o saltarla lleva al cierre. Vive en el paso (no es una ruta):
-  // la ventana de celebración del layout es la de `/onboarding/a11y`.
-  const [guideDone, setGuideDone] = useState(false);
 
   // Mapeo motion (tri-estado en store) ⇆ toggle binario.
   // OS-pref se chequea sólo para mostrar el toggle ON cuando motion=auto
@@ -130,17 +117,7 @@ export function A11yStep() {
     [isPending, complete],
   );
 
-  if (isCelebrating) {
-    if (FEATURES.newDesign && !guideDone) {
-      const toOutro = () => setGuideDone(true);
-      return (
-        <div className="y-poster-card y-onb-card y-rise">
-          <GuideSlides variant="page" finishLabel="Empezar" onFinish={toOutro} onSkip={toOutro} />
-        </div>
-      );
-    }
-    return <CelebrationOutro onComplete={triggerOutroComplete} />;
-  }
+  if (isCelebrating) return <CelebrationOutro onComplete={triggerOutroComplete} />;
 
   return (
     <StepShell

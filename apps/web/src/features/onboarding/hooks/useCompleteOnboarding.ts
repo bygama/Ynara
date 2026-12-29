@@ -6,16 +6,42 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import type { ModeId } from "@/components/ui/modes";
 import { ApiError } from "@/lib/api";
+import { FEATURES } from "@/lib/features";
 import { qk } from "@/lib/queryKeys";
 import { useA11yStore } from "@/stores/a11y";
 import { useActiveModeStore } from "@/stores/mode";
 import { useUserStore } from "@/stores/user";
+import { useAboutLaterStore } from "../aboutLater";
 import { useCelebrationStore } from "../celebration";
-import type { ApiErrorBody } from "../schemas";
-import { useOnboardingStore } from "../store";
+import { type OnboardingDraft, useOnboardingStore } from "../store";
+
+const SESSION_ENDED = "Tu sesión venció. Entrá de nuevo para terminar.";
+
+/** Qué pasó y qué hacer. Nunca el texto del error: puede traer datos o detalles del servidor. */
+export function saveErrorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 401) return SESSION_ENDED;
+  // Sin red, `fetch` falla con un TypeError.
+  if (err instanceof TypeError) {
+    return "No pude guardar tus datos. Fijate si tenés conexión y probá de nuevo.";
+  }
+  return "No pude guardar tus datos. Probá de nuevo en un rato.";
+}
+
+/** ¿Contó algo de cómo viene o de sí? Eso es lo que la bienvenida corta deja para después. */
+function toldAbout(d: OnboardingDraft): boolean {
+  return Boolean(
+    d.mood.length ||
+      d.moodFreeText ||
+      d.dedication ||
+      d.studyWhat ||
+      d.workWhat ||
+      d.purpose ||
+      d.interests,
+  );
+}
 
 type Returns = {
-  /** Llamar desde A11yStep al submit. Dispara el flujo entero. */
+  /** Llamar desde el último paso al submit. Dispara el flujo entero. */
   complete: () => void;
   /** True mientras el POST corre. UI puede deshabilitar el botón. */
   isPending: boolean;
@@ -70,7 +96,7 @@ export function useCompleteOnboarding(): Returns & {
     onSuccess: (data) => {
       const d = draft();
       if (!d.authedUserId || !d.authedToken) {
-        setError("Sesión inválida. Volvé a empezar el onboarding.");
+        setError(SESSION_ENDED);
         return;
       }
       // El onboarding solo crea cuentas reales (signup/login). El backend
@@ -99,6 +125,8 @@ export function useCompleteOnboarding(): Returns & {
         purpose: d.purpose,
         interests: d.interests,
       });
+      // En el diseño de siempre ya se le preguntó, y no quiso.
+      if (FEATURES.newDesign && !toldAbout(d)) useAboutLaterStore.getState().add(d.authedUserId);
       // La celebración se abre ANTES de marcar el onboarding completo: el layout
       // de `/onboarding` redirige a `/hoy` a todo user completo, salvo durante el
       // outro. En otro orden, el layout desmonta el outro y pierde el toast (#180).
@@ -117,14 +145,7 @@ export function useCompleteOnboarding(): Returns & {
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
       queryClient.invalidateQueries({ queryKey: qk.sessions.all() });
     },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        const body = err.body as Partial<ApiErrorBody> | null;
-        setError(body?.detail ?? "No pudimos guardar tus datos. Reintentá.");
-        return;
-      }
-      setError(err instanceof Error ? err.message : "Algo no anduvo. Probá de nuevo.");
-    },
+    onError: (err) => setError(draft().authedToken ? saveErrorMessage(err) : SESSION_ENDED),
   });
 
   const complete = useCallback(() => {

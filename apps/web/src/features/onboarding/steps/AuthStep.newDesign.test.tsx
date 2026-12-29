@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -33,6 +34,7 @@ vi.mock("@/components/GoogleSignInButton", () => ({
 }));
 
 const { AuthStep } = await import("./AuthStep");
+const { PasswordRecovery } = await import("./PasswordRecovery");
 const { forgetKnownAccount, markKnownAccount } = await import("@/lib/knownAccount");
 const { useOnboardingStore } = await import("../store");
 
@@ -112,5 +114,40 @@ describe("AuthStep — diseño nuevo", () => {
 
     expect(screen.queryByText("o", { exact: true })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continuar con Google" })).not.toBeInTheDocument();
+  });
+
+  it("los requisitos de la contraseña quedan a la vista y se marcan al escribir", async () => {
+    renderStep();
+    const field = screen.getByLabelText("Contraseña");
+    expect(field).toHaveAccessibleDescription(/Al menos 10 caracteres, falta/);
+
+    await userEvent.click(field);
+    await userEvent.paste("abcdefghij");
+    expect(field).toHaveAccessibleDescription(/Al menos 10 caracteres, listo/);
+    expect(field).toHaveAccessibleDescription(/Un número, falta/);
+    // Repetirla no los vuelve a pedir.
+    expect(screen.getByLabelText("Repetir contraseña")).not.toHaveAccessibleDescription();
+  });
+
+  it("al recuperarla también: la contraseña nueva muestra lo que se le pide", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PasswordRecovery
+          state={{ email: "vos@ejemplo.com", stage: "code", sentAt: null }}
+          onChange={vi.fn()}
+          onDone={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByLabelText("Contraseña nueva")).toHaveAccessibleDescription(
+      /Al menos 10 caracteres, falta/,
+    );
+  });
+
+  it("al entrar no se piden requisitos", () => {
+    markKnownAccount();
+    renderStep();
+    expect(screen.getByLabelText("Contraseña")).not.toHaveAccessibleDescription();
   });
 });

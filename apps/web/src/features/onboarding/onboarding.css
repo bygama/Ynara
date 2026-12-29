@@ -279,6 +279,58 @@
     }
   }
 
+  /* Elegir varias: casillas con su filete, y dicho antes de empezar. Tocar el renglón
+     entero marca. */
+  .y-onb-picks {
+    display: grid;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .y-onb-picks > legend {
+    padding: 0 0 var(--s2);
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+  .y-onb-picks > label {
+    min-height: 56px;
+    border-bottom: 1px solid var(--rule);
+    cursor: pointer;
+  }
+  .y-onb-picks > label:last-of-type {
+    border-bottom: 0;
+  }
+
+  /* Lo que se entendió, debajo del campo. Reserva su alto: escribir no corre la acción. */
+  .y-onb-understood {
+    min-height: 3em;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .y-onb-understood b {
+    color: var(--ink-deep);
+    font-weight: 600;
+  }
+
+  /* «Contame de vos», adentro de la app. */
+  .y-onb-later form {
+    display: grid;
+    gap: var(--s4);
+  }
+  .y-onb-later-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+  @media (max-width: 40rem) {
+    .y-onb-later-acts > .y-btn {
+      min-height: 44px;
+    }
+  }
+
   /* El cierre: el isotipo arriba y la frase grande. */
   .y-onb-outro {
     gap: var(--s3);
