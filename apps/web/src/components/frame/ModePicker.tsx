@@ -4,7 +4,6 @@ import { AUTO_MODE, type ChatRequestMode } from "@ynara/shared-schemas";
 import {
   type CSSProperties,
   forwardRef,
-  type KeyboardEvent,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -13,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { DragSheet } from "@/components/kit/DragSheet";
 import { KitIcon } from "@/components/kit/KitIcon";
+import { Menu, type MenuTriggerProps } from "@/components/kit/Menu";
 import { MODE_BY_ID, MODES, type ModeId } from "@/components/ui/modes";
 import { useAutoModeEnabled, useNewChatMode } from "@/features/chat/autoMode";
 import { useActiveMode } from "@/hooks/useActiveMode";
@@ -65,14 +65,23 @@ export const ModePicker = forwardRef<ModePickerHandle, Props>(function ModePicke
   const framed = useMediaQuery(BREAKPOINTS.framed);
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const dotRef = useRef<HTMLSpanElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   // El <body> recién existe en el navegador: la hoja se monta después de hidratar.
   const [sheetHost, setSheetHost] = useState<HTMLElement | null>(null);
   useEffect(() => setSheetHost(document.body), []);
 
-  useImperativeHandle(ref, () => ({ open: () => setOpen(true) }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      open: () => {
+        // El menú del kit se abre desde su botón.
+        if (framed) wrapRef.current?.querySelector<HTMLElement>('[aria-expanded="false"]')?.click();
+        else setOpen(true);
+      },
+    }),
+    [framed],
+  );
 
   const current: ChatRequestMode = value ?? newChatMode;
   const isAuto = current === AUTO_MODE;
@@ -100,8 +109,6 @@ export const ModePicker = forwardRef<ModePickerHandle, Props>(function ModePicke
 
   const pick = (mode: ChatRequestMode) => {
     setOpen(false);
-    // En escritorio el menú desaparece con el foco adentro: vuelve al botón.
-    if (framed) buttonRef.current?.focus();
     if (mode !== current) ripple();
     if (onPick) {
       onPick(mode);
@@ -111,91 +118,58 @@ export const ModePicker = forwardRef<ModePickerHandle, Props>(function ModePicke
     else setMode(mode as ModeId);
   };
 
-  // Menú de escritorio: se cierra con Escape o tocando afuera, y devuelve el foco.
-  useEffect(() => {
-    if (!open || !framed) return;
-    const menu = menuRef.current;
-    const items = menu ? Array.from(menu.querySelectorAll<HTMLButtonElement>("button")) : [];
-    (items.find((b) => b.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (menu?.contains(target) || buttonRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointer, true);
-    return () => window.removeEventListener("pointerdown", onPointer, true);
-  }, [open, framed]);
-
-  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
-    const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setOpen(false);
-      buttonRef.current?.focus();
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault();
-      items[(i + 1) % items.length]?.focus();
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      items[(i - 1 + items.length) % items.length]?.focus();
-    } else if (event.key === "Tab") {
-      setOpen(false);
-    }
-  };
-
   const dotStyle = { "--c": MODE_BY_ID[shownMode] ? `var(--m-${shownMode})` : undefined };
 
-  return (
-    <div className={cn("y-mode-pick-wrap", className)}>
-      <button
-        ref={buttonRef}
-        type="button"
-        className={cn("y-mode-pick", compact && "is-compact")}
-        aria-haspopup={framed ? "menu" : "dialog"}
-        aria-expanded={open}
-        aria-label={
-          isAuto
-            ? `Modo automático, ahora ${shownLabel}. Cambiar`
-            : `Modo ${shownLabel}, elegido por vos. Cambiar`
-        }
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span
-          ref={dotRef}
-          className={cn("y-dot", isAuto && "is-hollow")}
-          style={dotStyle as CSSProperties}
-        />
-        {compact ? null : (
-          <>
-            <span>{name}</span>
-            <KitIcon name="chevron" size={14} />
-          </>
-        )}
-      </button>
+  const button = (props: Partial<MenuTriggerProps> | { "aria-haspopup": "dialog" }) => (
+    <button
+      type="button"
+      className={cn("y-mode-pick", compact && "is-compact")}
+      aria-label={
+        isAuto
+          ? `Modo automático, ahora ${shownLabel}. Cambiar`
+          : `Modo ${shownLabel}, elegido por vos. Cambiar`
+      }
+      aria-expanded={open}
+      onClick={() => setOpen((o) => !o)}
+      {...props}
+    >
+      <span
+        ref={dotRef}
+        className={cn("y-dot", isAuto && "is-hollow")}
+        style={dotStyle as CSSProperties}
+      />
+      {compact ? null : (
+        <>
+          <span>{name}</span>
+          <KitIcon name="chevron" size={14} />
+        </>
+      )}
+    </button>
+  );
 
-      {open && framed ? (
-        <div ref={menuRef} role="menu" aria-label="Modo" className="y-menu" onKeyDown={onMenuKey}>
-          {options.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={o.id === current}
-              onClick={() => pick(o.id)}
-            >
+  return (
+    <div ref={wrapRef} className={cn("y-mode-pick-wrap", className)}>
+      {framed ? (
+        <Menu
+          label="Modo"
+          side="top"
+          trigger={button}
+          items={options.map((o) => ({
+            label: o.label,
+            hint: o.desc,
+            checked: o.id === current,
+            leading: (
               <span
                 className={cn("y-dot", o.id === AUTO_MODE && "is-hollow")}
                 style={(o.id === AUTO_MODE ? {} : { "--c": `var(--m-${o.id})` }) as CSSProperties}
               />
-              <span>
-                <b>{o.label}</b>
-                <span>{o.desc}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+            ),
+            onSelect: () => pick(o.id),
+          }))}
+        />
+      ) : (
+        button({ "aria-haspopup": "dialog" })
+      )}
 
       {/* La hoja va al <body>: abajo de 900 px el campo global está oculto y una
           hoja adentro de él no se vería. */}
