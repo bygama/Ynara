@@ -20,7 +20,8 @@ del backend FastAPI y valida la respuesta con un Zod schema antes de renderizar.
 > ⚠️ **Nota de privacidad (reglas #2/#4 + #3).** Estos contratos exponen
 > **agregados** (`COUNT`/`GROUP BY`) y **metadata exponible**. **Nunca**:
 > contenido descifrado de memoria (`content`/`summary`), `record_hash`,
-> `target_id`, mensajes, emails ni otra PII. Las omisiones se hacen en el **Zod
+> `target_id`, mensajes ni PII. La única excepción es `GET /v1/admin/people`: el nombre
+> y el mail **ya tapado** (enmienda de ADR-017). Las omisiones se hacen en el **Zod
 > schema** (no solo en el render) — si el backend devolviera un campo sensible,
 > el schema no lo parsea y por lo tanto no llega a la UI. El backend, a su vez,
 > hace `SELECT` solo de las columnas exponibles y **nunca descifra** memoria.
@@ -33,7 +34,8 @@ del backend FastAPI y valida la respuesta con un Zod schema antes de renderizar.
 import { z } from "zod";
 export const ModeId = z.enum(["productividad","estudio","bienestar","vida","memoria"]);
 export const RangeId = z.enum(["24h","7d","30d","90d"]);
-export const Delta = z.object({ pct: z.number(), direction: z.enum(["up","down","flat"]) });
+export const Delta = z.object({ pct: z.number(), direction: z.enum(["up","down","flat"]),
+  previous: z.number().int().nonnegative().optional() }); // la cantidad del período anterior
 export const TimePoint = z.object({ date: z.string(), value: z.number().int().nonnegative() });
 ```
 
@@ -82,12 +84,39 @@ export const AdminUsersOut = z.object({
     conversionPct: z.number(), isEstimate: z.literal(true),
   }),
   signups: z.array(z.object({ date: z.string(), count: z.number().int() })),
+  people: z.object({            // opcional: un backend viejo no lo manda
+    total: count, new: count, previous_new: count,
+    active: count, previous_active: count, active_series: z.array(TimePoint),
+  }).optional(),
 });
 ```
+
+El panel usa `people`, `signups` y `heatmap`. `activity` y `conversion` siguen en el
+contrato, pero ya no se muestran.
 
 Backend: DAU/WAU/MAU = `COUNT(DISTINCT user_id)` sobre `sessions.started_at`
 (rotulado approximate); heatmap = sesiones/día últimas 53 sem; conversion =
 COUNT `is_ephemeral`; signups = COUNT `users.created_at`/día.
+
+## `GET /v1/admin/people?range=7d&limit=50&offset=0`
+
+```ts
+export const Person = z.object({
+  user_id: z.string().uuid(), display_name: z.string().nullable(),
+  email_masked: z.string().includes("•••").nullable(), // sin tapar, el parse falla
+  joined_at: z.string(), last_chat_at: z.string().nullable(),
+  sign_in: z.array(z.enum(["password","google"])),
+  onboarding_completed: z.boolean(), is_team: z.boolean(),
+  plan: z.enum(["free","premium"]), premium_until: z.string().nullable(),
+  chats: count, active_days: count,                 // del período
+  cost_micros: count, cost_incomplete: z.boolean(), // del período
+});
+export const AdminPeopleOut = z.object({ total: count, items: z.array(Person) });
+```
+
+Primero, quien charló más recién. El mail se tapa en el **backend** (`so•••@gmail.com`): el
+entero nunca viaja al panel, y un nombre que lo revelaría llega en `null`. Cada pedido deja
+una fila en `admin_audit` con quién la pidió, sin datos de las personas.
 
 ## `GET /v1/admin/modes?range=7d`
 
@@ -185,6 +214,10 @@ export const SystemLlmProvider = z.object({
   host: z.string(),
   models: z.array(z.object({ alias: z.string(), model_id: z.string() })),
   status: AiStatus,
+  last_call: z.object({          // null sin registro; ausente con un backend viejo
+    last_ok_at: z.string().nullable(), last_error_at: z.string().nullable(),
+    last_error_kind: z.enum(["no_credit","auth","rate_limit","unavailable","other"]).nullable(),
+  }).nullish(),
 });
 export const SystemEmbeddings = z.object({
   backend: AiBackend, host: z.string().nullable(), model: z.string(),
@@ -215,6 +248,9 @@ y el resto, el respaldo. Con backend `fake` no se sondea a nadie y el estado es
 `unconfigured`; con `api`, cada proveedor queda `ok` o `down` según responda su
 health. De cada URL base llega solo el host (`null` en embeddings si no hay URL):
 nunca la URL entera, el path ni la credencial.
+
+`status` dice si el proveedor responde, no si queda saldo: eso sale de `last_call`, el
+resultado de las últimas llamadas reales.
 
 ---
 
@@ -290,7 +326,8 @@ el vencimiento sobre el cupo).
 ## Dev sin backend (MSW)
 
 En dev (`NEXT_PUBLIC_ENABLE_MOCKS=true`), `fixtures/handlers.ts` sirve estos
-endpoints con datos deterministas (`fixtures/seed.ts` + un fixture por pantalla).
+endpoints con datos deterministas (`fixtures/seed.ts` + un fixture por pantalla), con la
+escala de producción y terminando hoy.
 Cada handler devuelve el fixture **parseado por su propio Zod**, así el fixture
 queda garantizado contra el contrato (y contra la nota de privacidad). El test
 `admin-schemas.test.ts` parsea todos los fixtures con sus schemas en CI.

@@ -41,7 +41,7 @@ devolviendo `401` en `/v1/admin/*`, no un campo del payload de `/me`.
 Mensajes mapeados (`loginErrorMessage`): `401 → "Credenciales inválidas"`,
 `429 → "Demasiados intentos, probá más tarde"`, resto → genérico. Si el paso 2
 falla tras guardar el token, `onError` resetea la sesión (nada de tokens a
-medias). En éxito, la página redirige a `/`.
+medias). En éxito, la página vuelve a la ruta de `?next=` o, si no hay, a `/`.
 
 ### Logout (`features/auth/hooks/useLogout.ts`)
 
@@ -56,15 +56,16 @@ Envuelve el route group `(panel)`: si no hay token o la sesión local venció
 `sessionStorage`), resetea el store y hace `router.replace("/login")`. Además
 programa el cierre automático si la pestaña queda inactiva al cumplirse el
 vencimiento y no pinta el panel hasta verificar (sin flash de contenido
-protegido).
+protegido). La ruta que se quería abrir viaja en `?next=` (`lib/loginReturn.ts`), que solo
+acepta rutas de este panel.
 
 ### 401 global (`app/providers.tsx`)
 
 `QueryCache.onError`: si una query devuelve `401` (token vencido **o** user
 logueado que no es admin), `useAdminStore.reset()`. El `AuthGuard` reacciona al
 `token === null` y rebota; el handler además redirige a
-`/login?reason=forbidden` para que el login muestre **"Necesitás permisos de
-admin"** (distingue "logueado sin permisos" de "no logueado").
+`/login?reason=forbidden` para que el login muestre **"Esa cuenta no tiene
+permiso para ver el panel."** (distingue "logueado sin permisos" de "no logueado").
 
 ---
 
@@ -74,7 +75,7 @@ Pública, **fuera** del grupo `(panel)` (no monta `AdminShell`, no tiene guard).
 Editorial y de marca: `YnaraWordmark`, `LivingField` sutil de atmósfera, `Card`
 central con el form (email + password) sobre **react-hook-form + Zod**
 (`LoginRequest`). Botón con loading state (`Entrando…`), error inline, tokens
-del design system (cero hex), tema Noche por default. El input vive inline
+del design system (cero hex), tema Marfil por default. El input vive inline
 (`Field` con `forwardRef`): el panel no tiene `TextField` propio todavía.
 
 ---

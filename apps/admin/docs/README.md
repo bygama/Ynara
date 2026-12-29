@@ -5,7 +5,7 @@ correspondiente (misma regla que `apps/backend/docs/`).
 
 ## Archivos
 
-- [`SCREENS.md`](./SCREENS.md) — las 6 pantallas + qué datos muestra cada una.
+- [`SCREENS.md`](./SCREENS.md) — las pantallas y qué datos muestra cada una.
 - [`COMPONENTS.md`](./COMPONENTS.md) — inventario de componentes (shell, ui,
   charts, features).
 - [`DATA-CONTRACTS.md`](./DATA-CONTRACTS.md) — endpoints `/v1/admin/*` + Zod +
@@ -30,5 +30,6 @@ review humana sí.
 
 Todo lo documentado acá respeta el perímetro (reglas #2/#4): el panel muestra
 **agregados** y **metadata exponible**, nunca contenido descifrado de memoria,
-`record_hash`, `target_id` ni PII. Las omisiones se hacen en el **Zod schema**,
+`record_hash`, `target_id` ni PII, salvo el nombre y el mail tapado de la lista de
+Personas (enmienda de ADR-017). Las omisiones se hacen en el **Zod schema**,
 no solo en el render.

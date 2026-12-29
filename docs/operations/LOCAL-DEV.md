@@ -132,7 +132,7 @@ EMBEDDING_MODEL=BAAI/bge-m3
   `EMBEDDING_BACKEND=vllm` no arranca: esos valores ya no son válidos.
   `LLM_SERVING` y las `RERANKER_*` que hayan quedado se ignoran.
 - Para probar un modelo sin pasar por un modo, el playground del panel
-  admin (`/playground`) llama al proveedor sin sesión ni memoria; con
+  admin (`/sistema/probar`) llama al proveedor sin sesión ni memoria; con
   `LLM_BACKEND=fake` responde 409.
 
 ### Prueba de humo del cliente de Anthropic
