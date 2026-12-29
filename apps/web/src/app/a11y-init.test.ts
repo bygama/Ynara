@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildThemeInitScript, modeInitScript, themeInitScript } from "./a11y-init";
+import {
+  buildThemeColorScript,
+  buildThemeInitScript,
+  modeInitScript,
+  themeInitScript,
+} from "./a11y-init";
 
 /** Corre el pre-paint como lo corre el navegador (sin React). */
 function runScript(script: string) {
@@ -31,6 +36,26 @@ describe("pre-paint del tema", () => {
 
   it("el script de siempre sigue con Noche por defecto", () => {
     expect(themeInitScript).toBe(buildThemeInitScript("dark"));
+  });
+});
+
+describe("pre-paint del color de la barra del navegador", () => {
+  const colors = { light: "#faf9f5", dark: "#242c3f" };
+  const metas = () => document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  afterEach(() => {
+    for (const meta of metas()) meta.remove();
+  });
+
+  it("sigue el tema elegido por la persona, no el de fábrica", () => {
+    localStorage.setItem("ynara.theme", JSON.stringify({ state: { theme: "dark" }, version: 0 }));
+    runScript(buildThemeInitScript("light") + buildThemeColorScript(colors));
+    expect(metas()).toHaveLength(1);
+    expect(metas()[0]?.content).toBe(colors.dark);
+  });
+
+  it("sin elección guardada, el del tema por defecto", () => {
+    runScript(buildThemeInitScript("light") + buildThemeColorScript(colors));
+    expect(metas()[0]?.content).toBe(colors.light);
   });
 });
 

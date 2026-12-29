@@ -1,11 +1,9 @@
 export const siteConfig = {
   name: "Ynara",
   description: "Asistente personal adaptativo con memoria propia.",
-  url: "https://ynara.app",
-  // El lienzo de Noche, el tema con el que abre la web (`--color-bg-canvas` del bloque
-  // oscuro de globals.css). El manifest y la etiqueta `theme-color` no leen variables
-  // de CSS, por eso el valor va escrito acá; `manifest.test.ts` avisa si se desfasan.
-  themeColor: "#242c3f",
+  // Donde vive la web hoy (docs/operations/DEPLOY.md). La vista previa de los enlaces
+  // arma con esto la dirección de su imagen: si cambia el dominio, cambia acá.
+  url: "https://yanarapp.mateogs.tech",
   // TODO: confirmar dominio definitivo y completar canales/social.
   links: {
     docs: "/docs",

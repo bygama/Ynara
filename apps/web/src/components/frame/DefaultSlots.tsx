@@ -8,6 +8,7 @@ import { StackCards } from "@/components/kit/StackCards";
 import { useNewChatMode } from "@/features/chat/autoMode";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { useFrameActions } from "./FrameContext";
+import { reminderMode } from "./reminderMode";
 
 /**
  * Los ejemplos neutros de los huecos (demo `main.js → DEFAULT_SLOTS`): lo que se
@@ -34,7 +35,7 @@ export function DefaultCorner() {
         {
           id: "recordame",
           label: "Recordame algo",
-          onClick: () => startChat(mode, "Recordame algo"),
+          onClick: () => startChat(reminderMode(mode), "Recordame "),
         },
         { id: "hablar", label: "Hablar", primary: true, onClick: () => openVoice() },
         { id: "buscar", label: "Buscar", onClick: () => openPalette() },
@@ -99,7 +100,7 @@ export function DefaultFan({ section }: { section: string | null }) {
   return (
     <FanCards
       title="Atajos"
-      action={{ label: "Nueva conversación", icon: "nuevo", onClick: () => startChat(mode) }}
+      action={{ label: "Nueva charla", icon: "nuevo", onClick: () => startChat(mode) }}
       cards={[
         { id: "hoy", title: "Hoy", onClick: () => router.push("/hoy") },
         { id: "agenda", title: "Agenda", onClick: () => router.push("/agenda") },

@@ -63,6 +63,20 @@ if(effective==='light'){
 }
 
 /**
+ * El color de la barra del navegador, según el tema que dejó puesto el script de arriba
+ * (va después). Crea la etiqueta en vez de editar una del servidor: React no la conoce y
+ * no la duplica al hidratar. `applyThemeColor` la mantiene al día.
+ */
+export function buildThemeColorScript(colors: { light: string; dark: string }): string {
+  return `(function(){try{
+var m = document.createElement('meta');
+m.name = 'theme-color';
+m.content = document.documentElement.getAttribute('data-theme')==='dark' ? '${colors.dark}' : '${colors.light}';
+document.head.appendChild(m);
+}catch(e){}})();`;
+}
+
+/**
  * Pre-paint del modo (solo con el diseño nuevo): pone `<html data-mode>` antes
  * del primer paint, así el tinte (`--tint`) ya nace en el color del modo y no se
  * funde desde productividad en cada carga. Misma cuenta que `useActiveMode`: el

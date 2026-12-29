@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { siteConfig } from "@/config/site";
+import { THEME_COLORS } from "@/config/themeColor";
 import manifest from "./manifest";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,14 +42,22 @@ describe("manifest de la web instalable", () => {
     }
   });
 
-  it("abre con el color del lienzo de Noche", () => {
+  it("abre con el lienzo del tema de fábrica (Noche, en el diseño de siempre)", () => {
     const css = readFileSync(join(here, "globals.css"), "utf8");
     const dark = css.slice(css.search(/html\.theme-dark\s*\{/));
     const canvas = /--color-bg-canvas\s*:\s*(#[0-9a-f]{6})/i.exec(dark)?.[1];
 
     expect(canvas).toBeDefined();
-    expect(siteConfig.themeColor).toBe(canvas);
+    expect(THEME_COLORS.dark).toBe(canvas);
     expect(data.background_color).toBe(canvas);
     expect(data.theme_color).toBe(canvas);
+  });
+
+  it("los accesos del ícono llevan a páginas que existen", () => {
+    const urls = (data.shortcuts ?? []).map((s) => s.url);
+    expect(urls).toEqual(["/hoy", "/recordar"]);
+    for (const url of [...urls, "/hablar"]) {
+      expect(existsSync(join(here, "(app)", url, "page.tsx")), url).toBe(true);
+    }
   });
 });

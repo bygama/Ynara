@@ -1,10 +1,16 @@
-import type { Metadata, Viewport } from "next";
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { siteConfig } from "@/config/site";
+import { THEME_COLORS } from "@/config/themeColor";
 import { DEFAULT_THEME } from "@/lib/defaultTheme";
 import { env } from "@/lib/env";
 import { FEATURES } from "@/lib/features";
-import { a11yInitScript, buildThemeInitScript, modeInitScript } from "./a11y-init";
+import {
+  a11yInitScript,
+  buildThemeColorScript,
+  buildThemeInitScript,
+  modeInitScript,
+} from "./a11y-init";
 import { fontBody, fontDisplay } from "./fonts";
 import "./globals.css";
 import { Providers } from "./providers";
@@ -15,6 +21,16 @@ export const metadata: Metadata = {
     template: `%s — ${siteConfig.name}`,
   },
   description: siteConfig.description,
+  // La vista previa al compartir un enlace. La imagen es `opengraph-image.png`, acá al lado.
+  metadataBase: new URL(siteConfig.url),
+  openGraph: {
+    type: "website",
+    siteName: siteConfig.name,
+    title: siteConfig.name,
+    description: siteConfig.description,
+    locale: "es_AR",
+  },
+  twitter: { card: "summary_large_image" },
   applicationName: siteConfig.name,
   // El ícono de la pestaña y el que usa iPhone al agregar la web al inicio. Los de
   // la web instalada en Android y en la compu van en `manifest.ts`.
@@ -22,19 +38,24 @@ export const metadata: Metadata = {
     icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
-  // iPhone: el nombre debajo del ícono y la barra de la hora en oscuro. Con `black`
-  // la web queda debajo de esa barra, no por detrás.
-  appleWebApp: { title: siteConfig.name, statusBarStyle: "black" },
+  // iPhone: el nombre debajo del ícono y la barra de la hora, con el tema de fábrica (es
+  // fija: no puede seguir el que elige cada persona). La web queda debajo, no por detrás.
+  appleWebApp: {
+    title: siteConfig.name,
+    statusBarStyle: DEFAULT_THEME === "dark" ? "black" : "default",
+  },
 };
 
-// El color de la barra del navegador en el celular y de la ventana de la web instalada.
-export const viewport: Viewport = {
-  themeColor: siteConfig.themeColor,
-};
-
-/** El pre-paint de a11y y tema, con el tema por defecto del interruptor. */
+/**
+ * El pre-paint de a11y y tema, con el tema por defecto del interruptor. El color de la
+ * barra del navegador va acá y no en `viewport`: depende del tema que eligió la persona,
+ * y el servidor no lo conoce.
+ */
 const prePaintScript =
-  a11yInitScript + buildThemeInitScript(DEFAULT_THEME) + (FEATURES.newDesign ? modeInitScript : "");
+  a11yInitScript +
+  buildThemeInitScript(DEFAULT_THEME) +
+  buildThemeColorScript(THEME_COLORS) +
+  (FEATURES.newDesign ? modeInitScript : "");
 
 /**
  * El origen de la API, para abrir la conexión (DNS, TCP y TLS) mientras baja el JS:

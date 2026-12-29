@@ -20,6 +20,7 @@ import { useAutoModeEnabled, useNewChatMode } from "@/features/chat/autoMode";
 import { conversationTitle } from "@/features/chat/sessionTitle";
 import { useChatStore } from "@/features/chat/store";
 import { useStartChat } from "@/features/chat/useStartChat";
+import { ABOUT_PATH, useAboutPending } from "@/features/onboarding/aboutLater";
 import { useActiveModeStore } from "@/stores/mode";
 import { resolveEffectiveTheme, useThemeStore } from "@/stores/theme";
 import {
@@ -72,7 +73,7 @@ function matches(text: string | null | undefined, q: string): boolean {
 
 /**
  * La paleta ⌘K (demo `palette.js`), en lugar de `/buscar` con el diseño nuevo:
- * ir a una sección, acciones (voz, conversación nueva, tema, modo) y buscar en
+ * ir a una sección, acciones (voz, charla nueva, tema, modo) y buscar en
  * los eventos, los pendientes y las charlas que ya están en el dispositivo, más
  * la memoria (`/v1/memory/search`, con debounce: cada búsqueda cuesta un
  * embedding). Al final, «Preguntarle a Ynara». Patrón combobox: el foco queda
@@ -111,6 +112,8 @@ export function CommandPalette({
         if (event.target === event.currentTarget) onClose();
       }}
       onCancel={(event) => {
+        // El de algo que se abrió adentro no cierra la búsqueda.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}
@@ -162,6 +165,7 @@ function PaletteBody({
   );
   const events = useEvents(eventsRange);
   const tasks = useTasks();
+  const aboutPending = useAboutPending();
 
   // Al abrir (y al rearmarse con otra búsqueda) el foco va al campo.
   useEffect(() => {
@@ -199,7 +203,7 @@ function PaletteBody({
       {
         id: "new-chat",
         group: "Acciones",
-        label: "Nueva conversación",
+        label: "Nueva charla",
         icon: "nuevo",
         run: () => startChat(newChatMode),
       },
@@ -210,6 +214,18 @@ function PaletteBody({
         icon: dark ? "sol" : "luna",
         run: () => setTheme(dark ? "light" : "dark"),
       },
+      ...(aboutPending
+        ? [
+            {
+              id: "about",
+              group: "Acciones",
+              label: "Contame de vos",
+              icon: "persona" as const,
+              hint: "Para conocerte mejor",
+              run: go(ABOUT_PATH),
+            },
+          ]
+        : []),
       ...(autoEnabled
         ? [
             {
@@ -308,6 +324,7 @@ function PaletteBody({
     sessions,
     messages,
     dark,
+    aboutPending,
     autoEnabled,
     newChatMode,
     onVoice,

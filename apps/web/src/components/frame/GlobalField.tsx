@@ -6,13 +6,14 @@ import { useNewChatMode } from "@/features/chat/autoMode";
 import { useStartChat } from "@/features/chat/useStartChat";
 import { cn } from "@/lib/cn";
 import { ModePicker, type ModePickerHandle } from "./ModePicker";
+import { asksForReminder, reminderMode } from "./reminderMode";
 
 /**
  * El campo global «Decile algo a Ynara…» (demo `main.js → dock`): flota abajo a
  * la izquierda del panel, desde 900 px, en todas las secciones menos Chat (que
  * trae su compositor). Lleva el selector de modo; al enviar abre una
- * conversación nueva con ese texto (en Auto o en el modo elegido). La voz vive
- * en la muesca, no acá.
+ * charla nueva con ese texto (en Auto o en el modo elegido; lo que pide un
+ * recordatorio, en uno que los crea). La voz vive en la muesca, no acá.
  *
  * Su manija abre el selector de modo (`open`) y deja un comienzo escrito, con el
  * foco y el cursor al final (`fill`), para los accesos que arrancan una frase
@@ -49,11 +50,16 @@ export const GlobalField = forwardRef<GlobalFieldHandle, { className?: string }>
       const value = text.trim();
       if (!value) return;
       setText("");
-      startChat(mode, value, { send: true });
+      startChat(asksForReminder(value) ? reminderMode(mode) : mode, value, { send: true });
     };
 
     return (
-      <form className={cn("y-dock", hasText && "has-text", className)} onSubmit={onSubmit}>
+      // El nombre lo vuelve una zona de la página: está fuera del `<main>`.
+      <form
+        aria-label="Pedirle algo a Ynara"
+        className={cn("y-dock", hasText && "has-text", className)}
+        onSubmit={onSubmit}
+      >
         <ModePicker ref={pickerRef} />
         <input
           ref={inputRef}
