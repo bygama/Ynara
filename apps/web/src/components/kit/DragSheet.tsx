@@ -158,6 +158,16 @@ export function DragSheet({
         event.preventDefault();
         onClose();
       }}
+      onClose={(event) => {
+        // El navegador puede cerrarla sin un `cancel` que se pueda frenar (un segundo Escape
+        // seguido). Se avisa y se vuelve a mostrar: si el padre acepta, sale con su animación;
+        // si no (algo en curso), queda abierta. Si ya está abierta, el evento es de un cierre
+        // anterior a esta apertura.
+        const dialog = event.currentTarget;
+        if (event.target !== dialog || !open || dialog.open) return;
+        onClose();
+        dialog.showModal();
+      }}
     >
       {rendered ? (
         <div
