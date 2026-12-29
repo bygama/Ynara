@@ -27,6 +27,7 @@ from app.llm.errors import (
     LlmAuthError,
     LlmBadRequestError,
     LlmContextOverflowError,
+    LlmNoCreditError,
     LlmProviderRejectedError,
     LlmRateLimitError,
     LlmSpendLimitError,
@@ -616,7 +617,12 @@ def _error_body(error_type: str, message: str, error_code: str | None = None) ->
     ("status", "body", "expected"),
     [
         (401, _error_body("authentication_error", "invalid x-api-key"), LlmAuthError),
-        (402, _error_body("billing_error", "sin saldo"), LlmProviderRejectedError),
+        (402, _error_body("billing_error", "sin saldo"), LlmNoCreditError),
+        (
+            400,
+            _error_body("invalid_request_error", "Your credit balance is too low to access"),
+            LlmNoCreditError,
+        ),
         (413, _error_body("request_too_large", "muy grande"), LlmProviderRejectedError),
         (
             400,

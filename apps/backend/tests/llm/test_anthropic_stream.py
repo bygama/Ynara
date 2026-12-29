@@ -24,6 +24,7 @@ from app.llm.clients.providers.anthropic import AnthropicClient
 from app.llm.errors import (
     LlmBadRequestError,
     LlmError,
+    LlmNoCreditError,
     LlmRateLimitError,
     LlmSpendLimitError,
     LlmTimeoutError,
@@ -223,6 +224,11 @@ def test_decoder_ignores_what_is_not_json() -> None:
             LlmSpendLimitError,
         ),
         ({"type": "invalid_request_error", "message": "x"}, LlmBadRequestError),
+        (
+            {"type": "invalid_request_error", "message": "Your credit balance is too low to x"},
+            LlmNoCreditError,
+        ),
+        ({"type": "billing_error", "message": "x"}, LlmNoCreditError),
         ({"type": "otro_error", "message": "x"}, LlmError),
     ],
 )
@@ -254,6 +260,20 @@ async def test_stream_error_status_reads_the_body_to_label_the_spend_limit() -> 
     ).encode()
     with pytest.raises(LlmSpendLimitError):
         await _collect(body, status=429)
+
+
+async def test_stream_error_status_reads_the_body_to_label_no_credit() -> None:
+    body = json.dumps(
+        {
+            "type": "error",
+            "error": {
+                "type": "invalid_request_error",
+                "message": "Your credit balance is too low to access the Anthropic API.",
+            },
+        }
+    ).encode()
+    with pytest.raises(LlmNoCreditError):
+        await _collect(body, status=400)
 
 
 async def test_stream_stops_at_message_stop() -> None:

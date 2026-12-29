@@ -29,6 +29,7 @@ from app.llm.clients.resilient import ResilientClient
 from app.llm.errors import (
     LlmAuthError,
     LlmBadRequestError,
+    LlmNoCreditError,
     LlmRateLimitError,
     LlmTimeoutError,
     LlmTransientError,
@@ -229,6 +230,22 @@ async def test_apply_ops_propagates_a_4xx_that_asks_to_repeat(status: int) -> No
     assert str(excinfo.value) == f"falla transitoria del proveedor LLM: HTTP {status}"
     assert len(requests) == 1
     # El turno se corta: la op siguiente no se aplica en este intento.
+    procedural.upsert.assert_not_awaited()
+
+
+async def test_apply_ops_without_embedding_credit_is_transient() -> None:
+    """Saltear la op dejaba el turno como consolidado y el hecho perdido."""
+    semantic = AsyncMock()
+    semantic.add = AsyncMock(side_effect=LlmNoCreditError("HTTP 402"))
+    procedural = AsyncMock()
+    ops = [
+        _semantic_add(_SECRET),
+        MemoryOp(op="ADD", layer="procedural", key="idioma", value={"lang": "es-AR"}),
+    ]
+
+    with pytest.raises(LlmTransientError):
+        await apply_ops(ops, semantic_store=semantic, procedural_store=procedural)
+
     procedural.upsert.assert_not_awaited()
 
 

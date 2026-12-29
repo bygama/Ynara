@@ -15,6 +15,7 @@ from app.llm.errors import (
     LlmBadRequestError,
     LlmContextOverflowError,
     LlmError,
+    LlmNoCreditError,
     LlmOverloadedError,
     LlmProviderRejectedError,
     LlmRateLimitError,
@@ -37,6 +38,7 @@ _ALL_ERRORS = [
     ModelNotServedError,
     LlmAuthError,
     LlmProviderRejectedError,
+    LlmNoCreditError,
     EmbeddingDimensionError,
     ToolParsingError,
 ]
@@ -90,6 +92,7 @@ _NON_TRANSIENT_ERRORS = [
     ModelNotServedError,
     LlmAuthError,
     LlmProviderRejectedError,
+    LlmNoCreditError,
     EmbeddingDimensionError,
     ToolParsingError,
 ]

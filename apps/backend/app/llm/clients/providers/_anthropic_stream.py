@@ -23,11 +23,12 @@ import json
 from typing import Any
 
 from app.llm.clients.providers._anthropic_wire import finish_reason, tool_call_from_block
-from app.llm.clients.providers._http import SPEND_LIMIT_CODE
+from app.llm.clients.providers._http import SPEND_LIMIT_CODE, is_no_credit
 from app.llm.clients.providers._wire import token_count
 from app.llm.errors import (
     LlmBadRequestError,
     LlmError,
+    LlmNoCreditError,
     LlmRateLimitError,
     LlmSpendLimitError,
     LlmTimeoutError,
@@ -44,6 +45,7 @@ _STREAM_ERRORS: dict[str, type[LlmError]] = {
     "rate_limit_error": LlmRateLimitError,
     # El request no sirve: el respaldo fallaría igual (el resiliente no lo reintenta).
     "invalid_request_error": LlmBadRequestError,
+    "billing_error": LlmNoCreditError,
 }
 
 
@@ -212,6 +214,8 @@ def _stream_error(error: object) -> LlmError:
     details = error.get("details")
     if isinstance(details, dict) and details.get("error_code") == SPEND_LIMIT_CODE:
         return LlmSpendLimitError("error del proveedor en el stream")
+    if is_no_credit(error.get("message")):
+        return LlmNoCreditError("error del proveedor en el stream")
     kind = error.get("type")
     exc_type = _STREAM_ERRORS.get(kind) if isinstance(kind, str) else None
     if exc_type is None:

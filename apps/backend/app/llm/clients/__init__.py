@@ -13,6 +13,8 @@
   ``RoutingStrategy``).
 - ``resilient`` envuelve el pool con retry + breaker + respaldo entre
   proveedores (``ResilientClient``).
+- ``provider_calls`` anota en Redis como termino la ultima llamada real a cada
+  proveedor (colaborador opcional del ``ResilientClient``), para el panel admin.
 - ``embedding`` define el Protocol ``EmbeddingClient`` y el
   ``FakeEmbeddingClient`` determinista que consumen los wrappers de memoria (M7).
 - ``reranker`` define el Protocol ``Reranker`` (reordena el top-K ANN) con el

@@ -110,6 +110,7 @@ class LlmRateLimitError(LlmOverloadedError):
 class LlmSpendLimitError(LlmRateLimitError):
     """El 429 es por el tope de gasto de la cuenta, no por la tasa (ADR-031 D7).
 
+    Tambien el ``insufficient_quota`` de OpenAI, que es la cuenta sin credito.
     Se trata igual que cualquier 429: es un ``LlmRateLimitError`` y lo maneja el mismo
     código. Existe para que el nombre de la clase, que es lo único que se loguea de un
     error del proveedor, diga qué pasó y alimente las alertas de gasto.
@@ -156,7 +157,7 @@ class LlmProviderRejectedError(LlmError):
     """El proveedor rechazo el request por algo propio de el (un 4xx sin mapeo propio).
 
     Por ejemplo un 404 (el id del modelo o la ruta no existen en ese proveedor), un
-    402 (sin credito), un 405 o un 413 (el body supera su limite). Permanente para
+    405 o un 413 (el body supera su limite). Permanente para
     ESE proveedor, como ``LlmAuthError``: reintentar contra el mismo da lo mismo,
     pero otro proveedor de la lista puede aceptar el mismo request. No hereda de
     ``LlmBadRequestError``: si heredara, el ``ResilientClient`` lo re-lanzaria sin
@@ -164,6 +165,19 @@ class LlmProviderRejectedError(LlmError):
     """
 
     message = "request rechazado por el proveedor LLM"
+
+
+class LlmNoCreditError(LlmProviderRejectedError):
+    """La cuenta del proveedor se quedo sin credito (402, o el 400 de Anthropic que lo dice).
+
+    Reintentar ya contra el mismo da lo mismo, pero otro proveedor tiene su propia cuenta:
+    pasa al respaldo sin reintentos, como cualquier rechazo del proveedor. A diferencia de
+    los otros, se arregla cargando credito: la consolidacion lo toma como transitorio (ver
+    ``ChainOutcome`` y ``apply_ops``) y reintenta 5 veces, hasta unos 15 minutos. Si el corte
+    dura mas, la memoria de ese turno se pierde: nada lo vuelve a encolar.
+    """
+
+    message = "proveedor LLM sin credito"
 
 
 class EmbeddingDimensionError(LlmError):

@@ -27,8 +27,10 @@ from app.llm.clients._resilience import (
 from app.llm.clients.base import LLMClient
 from app.llm.clients.circuit import CircuitBreaker
 from app.llm.clients.pool import ClientPool
+from app.llm.clients.provider_calls import NullProviderCallRecorder, ProviderCallRecorder
 from app.llm.errors import (
     LlmError,
+    LlmTimeoutError,
     LlmTransientError,
     ModelNotServedError,
     degraded_response,
@@ -80,6 +82,7 @@ class ResilientClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         breaker_factory: Callable[[], CircuitBreaker] = CircuitBreaker,
+        recorder: ProviderCallRecorder | None = None,
     ) -> None:
         """Configura la politica de resiliencia.
 
@@ -103,6 +106,10 @@ class ResilientClient:
         ``False`` levanta el error, para quien puede reintentar mas tarde (la
         consolidacion de memoria en el worker): una respuesta degradada no distingue un
         429 de una credencial rechazada, y solo el primero vale la pena reintentar.
+
+        ``recorder`` recibe como termino cada llamada a un proveedor, para el panel admin
+        (ver ``provider_calls``). Los errores del request no se le avisan: no dicen nada
+        del proveedor.
         """
         self._policy = RetryPolicy(
             max_attempts=max_attempts,
@@ -117,6 +124,7 @@ class ResilientClient:
         self._degrade = degrade
         self._clock = clock
         self._sleep = sleep
+        self._recorder = recorder or NullProviderCallRecorder()
         self._breakers: dict[int, CircuitBreaker] = {
             id(client): breaker_factory() for client in pool.clients
         }
@@ -129,9 +137,13 @@ class ResilientClient:
         """Libera los recursos de los clientes del pool (``httpx.AsyncClient``).
 
         Delega en ``ClientPool.aclose``; lo llama el shutdown del lifespan para
-        no filtrar conexiones de los clientes HTTP en produccion.
+        no filtrar conexiones de los clientes HTTP en produccion. Tambien cierra el
+        ``recorder``, que espera sus escrituras en curso.
         """
-        await self._pool.aclose()
+        try:
+            await self._pool.aclose()
+        finally:
+            await self._recorder.aclose()
 
     async def health(self) -> ModelHealth:
         """Salud agregada: sano si al menos un cliente del pool responde."""
@@ -171,7 +183,8 @@ class ResilientClient:
         TODOS los candidatos del modelo lo rechazaron (``LlmAuthError`` o
         ``LlmProviderRejectedError``: reintentar da lo mismo), ``ModelNotServedError``
         si ninguno sirve el modelo, y ``LlmTransientError`` en cualquier otro caso
-        (caidas, 429, breaker abierto, presupuesto vencido: mas tarde puede andar).
+        (caidas, 429, sin credito, breaker abierto, presupuesto vencido: mas tarde puede
+        andar).
         """
         tally = BreakerTally()
         outcome = ChainOutcome()
@@ -195,6 +208,8 @@ class ResilientClient:
                 )
         except TimeoutError:
             # Budget global agotado: misma ruta que agotar la cadena.
+            if tally.in_flight is not None:
+                self._recorder.error(tally.in_flight, LlmTimeoutError("presupuesto agotado"))
             tally.resolve(cut=True)
             if not self._degrade:
                 logger.warning("llm: presupuesto agotado, sin respuesta")
@@ -295,9 +310,10 @@ class ResilientClient:
         intento suma en ``call`` (la traza del turno) y cada reintento deja un log.
         """
         tally.start(breaker)
+        label = client_label(client)
         last_error: LlmError | None = None
         for attempt in range(self._policy.max_attempts):
-            tally.sending()
+            tally.sending(label)
             if call is not None:
                 call.attempts += 1
             try:
@@ -318,6 +334,7 @@ class ResilientClient:
                 # Transitorio, rechazo del proveedor (credencial o 4xx propio) o
                 # LlmError no clasificado (respuesta sin choices, tool parse error).
                 tally.note(exc)
+                self._recorder.error(label, exc)
                 last_error = exc
                 delay = self._policy.delay(
                     exc,
@@ -331,6 +348,7 @@ class ResilientClient:
                 await self._sleep(delay)
             else:
                 tally.succeed()
+                self._recorder.ok(label)
                 return result
         tally.resolve()
         if last_error is not None:
@@ -448,7 +466,10 @@ class ResilientClient:
                             yield chunk
                     except LlmError as exc:
                         crashed = crashed or isinstance(exc, BREAKER_ERRORS)
-                        if emitted or isinstance(exc, REQUEST_ERRORS):
+                        if isinstance(exc, REQUEST_ERRORS):
+                            raise
+                        self._recorder.error(client_label(client), exc)
+                        if emitted:
                             raise
                         last_error = exc
                         delay = self._policy.delay(
@@ -463,6 +484,7 @@ class ResilientClient:
                         await self._sleep(delay)
                     else:
                         breaker.record_success()
+                        self._recorder.ok(client_label(client))
                         return
             except LlmError:
                 _resolve_stream_breaker(breaker, crashed=crashed)

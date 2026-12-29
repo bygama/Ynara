@@ -24,6 +24,7 @@ from app.llm.errors import (
     LlmAuthError,
     LlmBadRequestError,
     LlmError,
+    LlmNoCreditError,
     LlmOverloadedError,
     LlmProviderRejectedError,
     LlmRateLimitError,
@@ -163,20 +164,21 @@ class BreakerTally:
     def __init__(self) -> None:
         self._breaker: CircuitBreaker | None = None
         self._failed = False
-        self._in_flight = False
+        # Etiqueta del proveedor con un request en curso, o ``None`` si no hay ninguno.
+        self.in_flight: str | None = None
 
     def start(self, breaker: CircuitBreaker) -> None:
         self._breaker = breaker
         self._failed = False
-        self._in_flight = False
+        self.in_flight = None
 
-    def sending(self) -> None:
+    def sending(self, provider: str) -> None:
         """Hay un request en curso: si el presupuesto lo corta, cuenta como caida."""
-        self._in_flight = True
+        self.in_flight = provider
 
     def note(self, exc: LlmError) -> None:
         """El request en curso termino con ``exc``: el proveedor contesto o se cayo."""
-        self._in_flight = False
+        self.in_flight = None
         if isinstance(exc, BREAKER_ERRORS):
             self._failed = True
 
@@ -189,7 +191,7 @@ class BreakerTally:
         breaker, self._breaker = self._breaker, None
         if breaker is None:
             return
-        if self._failed or (cut and self._in_flight):
+        if self._failed or (cut and self.in_flight is not None):
             breaker.record_failure()
         else:
             breaker.record_success()
@@ -208,7 +210,9 @@ class ChainOutcome:
     se probaron y cada uno termino en un rechazo del proveedor (``PROVIDER_ERRORS``: la
     credencial o un 4xx propio), reintentar mas tarde da lo mismo: el error es
     permanente. Si alguno se salteo por su breaker o termino en otra cosa (timeout,
-    caida, 429, respuesta invalida), mas tarde puede andar: es transitorio. Vive por
+    caida, 429, respuesta invalida), mas tarde puede andar: es transitorio. Tambien la
+    falta de credito (``LlmNoCreditError``), que se arregla cargando: tomarla como
+    permanente haria que la consolidacion marque el turno sin haberlo leido. Vive por
     llamada, como el ``BreakerTally``.
     """
 
@@ -221,7 +225,10 @@ class ChainOutcome:
         if not self.errors and not self.skipped:
             # Ningun cliente del pool sirve el modelo: es de configuracion, no transitorio.
             return ModelNotServedError(model)
-        if not self.skipped and all(isinstance(exc, PROVIDER_ERRORS) for exc in self.errors):
+        if not self.skipped and all(
+            isinstance(exc, PROVIDER_ERRORS) and not isinstance(exc, LlmNoCreditError)
+            for exc in self.errors
+        ):
             return self.errors[-1]
         return LlmTransientError("candidatos agotados")
 

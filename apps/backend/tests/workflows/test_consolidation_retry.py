@@ -38,8 +38,14 @@ from app.core.config import Settings
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.factory import build_llm_clients
 from app.llm.clients.fakes import FakeLlmClient
+from app.llm.clients.provider_calls import RedisProviderCallRecorder
 from app.llm.config import load_llm_config
-from app.llm.errors import LlmRateLimitError, LlmTransientError, degraded_response
+from app.llm.errors import (
+    LlmNoCreditError,
+    LlmRateLimitError,
+    LlmTransientError,
+    degraded_response,
+)
 from app.llm.schemas import ChatMessage, CompletionResult
 from app.workflows import _consolidation_helpers, consolidation
 from app.workflows._turn_marker import TurnClaim
@@ -170,6 +176,8 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _ScriptedProvider
 
         monkeypatch.setattr("app.llm.clients.factory.httpx.AsyncClient", _client)
         monkeypatch.setattr(consolidation, "get_settings", _api_settings)
+        # Sin Redis: el registro de las llamadas tiene sus propios tests.
+        monkeypatch.setattr(consolidation, "_build_call_recorder", lambda _settings: None)
         return scripted
 
     return _program
@@ -178,6 +186,28 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _ScriptedProvider
 # ---------------------------------------------------------------------------
 # consolidate_turn
 # ---------------------------------------------------------------------------
+
+
+def test_the_turn_is_saved_if_the_credit_comes_back_before_the_last_retry(
+    semantic_add: AsyncMock, provider: Callable[..., _ScriptedProvider]
+) -> None:
+    """Sin crédito se pide una vez por intento, hasta unos 15 minutos.
+
+    Si el corte dura más, se agotan los reintentos y la memoria de ese turno se pierde.
+    """
+    no_credit = {"error": {"message": "Your credit balance is too low to access the API"}}
+    scripted = provider(
+        httpx.Response(400, json=no_credit),
+        httpx.Response(402, json={}),
+        _completion(_OPS),
+        _completion(control_ok(_OPS)),
+    )
+
+    result = consolidate_turn.apply(kwargs=_TURN)
+
+    assert result.state == "SUCCESS"
+    assert len(scripted.requests) == 4
+    semantic_add.assert_awaited_once()
 
 
 def test_a_429_is_retried_and_the_memory_is_saved_once(
@@ -431,10 +461,21 @@ def test_gives_up_after_the_last_retry_without_propagating(
 
 
 def test_the_worker_builds_the_llm_client_without_degrading() -> None:
-    with patch.object(consolidation, "build_llm_client") as build:
+    with (
+        patch.object(consolidation, "build_llm_client") as build,
+        patch.object(consolidation, "_build_call_recorder") as recorder,
+    ):
         consolidation._build_consolidation_llm(_api_settings())
 
-    assert build.call_args.kwargs == {"degrade": False}
+    assert build.call_args.kwargs == {"degrade": False, "recorder": recorder.return_value}
+
+
+def test_the_worker_records_the_calls_only_with_a_real_provider() -> None:
+    settings = _api_settings()
+    assert isinstance(consolidation._build_call_recorder(settings), RedisProviderCallRecorder)
+
+    settings.llm_backend = "fake"
+    assert consolidation._build_call_recorder(settings) is None
 
 
 # ---------------------------------------------------------------------------
@@ -444,8 +485,8 @@ def test_the_worker_builds_the_llm_client_without_degrading() -> None:
 
 @pytest.mark.parametrize(
     "failure",
-    [LlmTransientError("HTTP 503"), SoftTimeLimitExceeded()],
-    ids=["transient-error", "soft-time-limit"],
+    [LlmTransientError("HTTP 503"), LlmNoCreditError("HTTP 402"), SoftTimeLimitExceeded()],
+    ids=["transient-error", "no-credit", "soft-time-limit"],
 )
 def test_consolidate_session_is_retried(failure: Exception) -> None:
     """El cierre de sesion se reintenta como el turno: falla transitoria o soft limit."""

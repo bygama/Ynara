@@ -59,7 +59,7 @@ from app.core.constants import MODEL_ALIAS_AGENT
 from app.enums import AuditOperation, MemoryLayer, Mode
 from app.llm.clients.base import LLMClient
 from app.llm.config import load_llm_config
-from app.llm.errors import LlmTransientError
+from app.llm.errors import LlmNoCreditError, LlmTransientError
 from app.llm.schemas import ChatMessage, CompletionResult
 from app.llm.text_utils import THINK_BLOCK_RE
 from app.memory.hashing import compute_record_hash, procedural_hash_payload
@@ -1065,12 +1065,13 @@ async def apply_ops(
     Robustez: si target_id/key faltan para una op que los requiere, la op
     se skippea silenciosamente. No propaga los errores individuales de ops
     (regla: el worker no muere por una op mala), salvo una falla TRANSITORIA
-    del embedder (``LlmTransientError``: 429, 5xx, timeout): esa se propaga
-    para que el worker reintente el turno entero, porque saltear la op perdia
-    el hecho en silencio. Lo mismo con las excepciones de control de ``reraise``
-    (el soft limit que pasa el worker). El savepoint ya revirtio esa op, pero las
-    anteriores quedan en la transaccion: quien llama tiene que descartar el intento
-    completo (el worker revierte la transaccion entera antes de reintentar).
+    del embedder (``LlmTransientError``: 429, 5xx, timeout, o la cuenta sin
+    credito, que sale como tal): esa se propaga para que el worker reintente el
+    turno entero, porque saltear la op perdia el hecho en silencio. Lo mismo con
+    las excepciones de control de ``reraise`` (el soft limit que pasa el worker). El
+    savepoint ya revirtio esa op, pero las anteriores quedan en la transaccion: quien
+    llama tiene que descartar el intento completo (el worker revierte la transaccion
+    entera antes de reintentar).
 
     NOTA: sin dedup search-based en Ola 2. El search-before-add para evitar
     duplicados semanticos queda gateado por el embedder/reranker real
@@ -1155,6 +1156,10 @@ async def apply_ops(
             # (``reraise``): el savepoint revirtio ESTA op y se propaga para reintentar el
             # turno entero (ver el docstring).
             raise
+        except LlmNoCreditError:
+            # El cliente de embeddings no pasa por el ``ResilientClient``: su falta de
+            # credito llega tal cual. Se arregla cargando, asi que tambien se reintenta.
+            raise LlmTransientError("embeddings sin credito") from None
         except Exception:
             # La op (o su audit) fallo: el savepoint ya revirtio ESTA op. Se loguea
             # SIN contenido (regla #4) a WARNING para que un fallo de auditoria NO

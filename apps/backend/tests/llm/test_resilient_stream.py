@@ -29,6 +29,7 @@ from app.llm.errors import (
     LlmAuthError,
     LlmBadRequestError,
     LlmError,
+    LlmNoCreditError,
     LlmProviderRejectedError,
     LlmRateLimitError,
     LlmTimeoutError,
@@ -133,6 +134,7 @@ async def _stream_text(resilient: ResilientClient) -> str:
         # Un rechazo del proveedor no cambia entre intentos: directo al respaldo.
         (LlmAuthError("HTTP 401"), 1, CircuitState.CLOSED),
         (LlmProviderRejectedError("HTTP 404"), 1, CircuitState.CLOSED),
+        (LlmNoCreditError("HTTP 400"), 1, CircuitState.CLOSED),
         # Con respaldo, un 429 sin Retry-After o con uno largo no se espera.
         (LlmRateLimitError("HTTP 429"), 1, CircuitState.CLOSED),
         (LlmRateLimitError("HTTP 429", retry_after_s=30.0), 1, CircuitState.CLOSED),
