@@ -204,8 +204,8 @@ Ninguno de estos puntos cambia las tablas de memoria, salvo donde lo dice.
 - [ ] **KIT-33 · Tres fichas, una por tipo.** **DISEÑO:** KITD-03. Medio.
       - **Hecho:** la frase, grande.
       - **Momento:** la fecha primero, como una entrada de diario.
-      - **Costumbre:** qué hace y qué tan presente la tiene Ynara, en palabras: nunca un porcentaje,
-        ni diamantes como puntaje (§9). El dato baja con el tiempo si no la vuelve a notar; ya llega
+      - **Costumbre:** qué hace y qué tan presente la tiene Ynara, con cinco
+        diamantes y una frase, nunca con un porcentaje. El dato baja con el tiempo si no la vuelve a notar; ya llega
         a la web y no se muestra.
 - [ ] **KIT-34 · La hoja de un recuerdo.** `features/memory/components/MemorySheet.tsx`. Medio.
       **DISEÑO:** KITD-02.
