@@ -817,7 +817,7 @@ en el docstring de [`../app/api/v1/events.py`](../app/api/v1/events.py).
 Invariantes transversales:
 
 - **Aislamiento por `user_id` del JWT**: el listado trae solo los eventos del user;
-  un `PATCH`/`DELETE` de un evento inexistente **o** de otro usuario da el **mismo**
+  pedir, editar o borrar un evento inexistente **o** de otro usuario da el **mismo**
   404 (sin oráculo de existencia ajena).
 - **Invariante ADR-023** (`recurrenceNeedsTimeZone`): un evento con `recurrence` no
   vacía DEBE traer `time_zone` → 422 si no. Se enforcea en el `POST` (schema) y en el
@@ -843,24 +843,32 @@ Invariantes transversales:
     pantalla: el cliente arma `from`/`to` en el huso de la persona (la medianoche local
     del lunes, no la de UTC).
   - Response 200: `EventsResponse = { "items": CalendarEventOut[], "total": N }` donde
-    `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence, source }`, con `source: "ynara" | "google"` siempre presente (ADR-041: `google` = importado de Google Calendar, de solo lectura).
+    `CalendarEventOut = { id, title, start_at, duration_min, mode, status, location, time_zone, all_day, recurrence, source, notes, meeting_url }`, con `source: "ynara" | "google"` siempre presente (ADR-041: `google` = importado de Google Calendar, de solo lectura). `notes` y `meeting_url` son `string|null`,
+    y siempre `null` en un evento de Google: la importación no los trae.
     `total` es el conteo **completo**: de todos los eventos del user sin rango, o de todo
     el rango (no de la página) con `from`/`to`. `EventsResponse` vive en
     `app/schemas/calendar_event_api.py` (no sagrado, espeja `EventsResponseSchema` del front).
   - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`; `from` sin `to` (o al
     revés), alguno sin huso, que no sea una fecha, o `from >= to` (`detail` neutro, sin
     los valores).
+- **GET** `/v1/events/{event_id}` — un evento del usuario por id (el de un enlace o un aviso;
+  con la agenda paginada, puede no venir en el listado).
+  - Response 200: `CalendarEventOut`, también si es de Google (`source = "google"`).
+  - Response 404: inexistente **o** de otro usuario — **mismo** 404 (`detail: "evento no encontrado"`). Un `event_id` que no es UUID da 422.
 - **POST** `/v1/events` — crea un evento del usuario.
-  - Request: `EventCreate = { title: string (min 1), start_at: datetime (ISO+offset), duration_min: int (>0), mode?: Mode|null, location?: string|null, time_zone?: string|null, all_day?: bool (default false), recurrence?: string[]|null }`. `status` **no** se acepta del body (`extra: forbid`): arranca `confirmed` server-side.
+  - Request: `EventCreate = { title: string (min 1), start_at: datetime (ISO+offset), duration_min: int (>0), mode?: Mode|null, location?: string|null, time_zone?: string|null, all_day?: bool (default false), recurrence?: string[]|null, notes?: string|null (máx. 4000), meeting_url?: string|null (enlace `http`/`https`, máx. 2048) }`. `status` **no** se acepta del body (`extra: forbid`): arranca `confirmed` server-side.
   - Response **201**: `CalendarEventOut` del evento creado (`status: "confirmed"`).
-  - Response 422: validación (title vacío, `duration_min` ≤ 0, `start_at` no-ISO) o invariante ADR-023 (`recurrence` sin `time_zone`).
+  - Response 422: validación (title vacío, `duration_min` ≤ 0, `start_at` no-ISO, `meeting_url` que no es un enlace `http`/`https`: `meeting_url_invalid`) o invariante ADR-023 (`recurrence` sin `time_zone`).
 - **PATCH** `/v1/events/{event_id}` — update **parcial** de un evento del usuario.
   - Path param: `event_id: UUID`.
-  - Body: `EventPatch` — todos los campos opcionales (`title`, `start_at`, `duration_min`, `mode`, `status`, `location`, `time_zone`, `all_day`, `recurrence`). Solo se aplican los campos **enviados** (`exclude_unset`); los demás quedan intactos. A diferencia del create, el patch **sí** acepta `status`.
+  - Body: `EventPatch` — todos los campos opcionales (`title`, `start_at`, `duration_min`, `mode`, `status`, `location`, `time_zone`, `all_day`, `recurrence`, `notes`, `meeting_url`; `null` limpia las notas o el enlace). Solo se aplican los campos **enviados** (`exclude_unset`); los demás quedan intactos. A diferencia del create, el patch **sí** acepta `status`.
   - Response 200: `CalendarEventOut` del evento actualizado.
   - Response 404: evento inexistente **o** de otro usuario — **mismo** 404 (status + `detail: "evento no encontrado"`), sin oráculo de existencia ajena.
   - Response **409** `{ "detail": { "code": "event_read_only", "message": … } }`: el evento viene de Google Calendar (`source = "google"`), de solo lectura en Ynara (ADR-041 D4); no se toca nada.
   - Response 422: invariante ADR-023 sobre el **estado mergeado** (si tras el patch el evento queda con `recurrence` no vacía y sin `time_zone`) — y **no** se commitea; o validación de campos (title vacío, `duration_min` ≤ 0).
+  - **Borrar una sola fecha de una serie** es este mismo `PATCH`: `recurrence` con las líneas
+    que ya tenía más `EXDATE;TZID=<time_zone>:<YYYYMMDDTHHMMSS>`, la hora local de esa fecha
+    (`T000000` si es de día completo). El evento, su `start_at` y su regla no cambian.
 - **DELETE** `/v1/events/{event_id}` — borra un evento del usuario.
   - Path param: `event_id: UUID`.
   - Response **204** No Content (sin body).
@@ -871,8 +879,8 @@ Invariantes transversales:
   `detail: "demasiados intentos, intente mas tarde"` (neutro) + header
   `Retry-After` == `EVENTS_WINDOW_SECONDS`.
 - Permisos: **usuario autenticado** (solo sobre sus propios eventos).
-- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 4 rutas
-  (`list`/`create`/`patch`/`delete`), `EVENTS_MAX_REQUESTS` (120) por
+- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 5 rutas
+  (`list`/`get`/`create`/`patch`/`delete`), `EVENTS_MAX_REQUESTS` (120) por
   `EVENTS_WINDOW_SECONDS` (60s); 429 con `Retry-After` al cruzar el techo. fail-open si
   Redis cae. El check corre **antes** de tocar la DB.
 - Modos: todos.
@@ -925,20 +933,22 @@ idempotente ante reintentos) y la persona a mano desde Hoy («Sumar un pendiente
 Invariantes transversales:
 
 - **Aislamiento por `user_id` del JWT**: el listado trae solo las tareas del user;
-  un `PATCH` o un `DELETE` de una tarea inexistente **o** de otro usuario da el
+  editar, borrar o reordenar una tarea inexistente **o** de otro usuario da el
   **mismo** 404 (sin oráculo de existencia ajena).
 - `TaskOut` **no** expone `user_id` / `created_at` / `updated_at` (el contrato del
   front no los declara); el fin del bloque (cuando hay horario) es derivado
   (`scheduled_at + duration_min`). `scheduled_at` / `duration_min` son nullable.
 - `mode` (nullable, el tinte por modo de Hoy) y `priority` (`normal` | `alta`, «lo
   importante»; `normal` por default).
+- `completed_at`: cuándo se completó. Lo pone el servidor al pasar a `done` y lo limpia al
+  volver a `pending`; repetir `done` no lo mueve. `null` en una hecha de antes de que se guardara.
 
-- **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero** y luego por
-  `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
+- **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero**, luego en el orden
+  que les dio a mano (`POST /v1/tasks/reorder`) y después por `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
     `user_id` sale del JWT.
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde
-    `TaskOut = { id, title, status, scheduled_at, duration_min, mode, priority }`. `total` es el conteo
+    `TaskOut = { id, title, status, scheduled_at, duration_min, mode, priority, completed_at }`. `total` es el conteo
     **completo** de tareas del user. `TasksResponse` vive en
     `app/schemas/task_api.py` (no sagrado, espeja `TasksResponseSchema` del front).
   - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`.
@@ -947,6 +957,14 @@ Invariantes transversales:
   - Response **201**: `TaskOut` de la tarea creada (el objeto solo, **sin** la clave `created` de la tool del agente).
   - **Sin dedupe** (`TaskStore.add_task`, como `POST /v1/reminders`): dos altas iguales son dos tareas.
   - Response 422: validación (title vacío, `duration_min` ≤ 0, enum inválido, campo extra).
+- **POST** `/v1/tasks/reorder` — guarda el orden a mano de los pendientes.
+  - Request: `TaskReorder = { ids: UUID[] }` (1 a 200, sin repetir): los pendientes en el
+    orden que tienen que quedar. Puede ser una **parte** de la lista: esos se reparten los
+    lugares que ya ocupaban y el resto no se mueve. Una tarea ya hecha se ignora.
+  - Response **204** No Content. El orden se lee en `GET /v1/tasks` (no viaja como campo); un
+    pendiente nuevo va después de los ordenados.
+  - Response 404: alguna tarea inexistente **o** de otro usuario — el **mismo** 404 (`detail: "tarea no encontrada"`) y no cambia nada.
+  - Response 422: `ids` vacío, con repetidos, de más de 200 o que no son UUID.
 - **PATCH** `/v1/tasks/{task_id}` — update **parcial** de una tarea del usuario.
   - Path param: `task_id: UUID`.
   - Body: `TaskPatch = { status?: "pending"|"done", title?: string (min 1), scheduled_at?: datetime|null, mode?: Mode|null, priority?: "normal"|"alta" }` (`extra: forbid`, al menos un campo). Solo se aplican los **enviados** (`exclude_unset`): `{ status }` solo sigue siendo el toggle del check (el front manda el estado **opuesto**); `scheduled_at: null` deja la tarea sin horario y `mode: null` la vuelve transversal.
@@ -962,8 +980,8 @@ Invariantes transversales:
   `detail: "demasiados intentos, intente mas tarde"` (neutro) + header
   `Retry-After` == `TASKS_WINDOW_SECONDS`.
 - Permisos: **usuario autenticado** (solo sobre sus propias tareas).
-- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 4 rutas
-  (`list`/`create`/`patch`/`delete`), `TASKS_MAX_REQUESTS` (120) por `TASKS_WINDOW_SECONDS` (60s); 429 con
+- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 5 rutas
+  (`list`/`create`/`reorder`/`patch`/`delete`), `TASKS_MAX_REQUESTS` (120) por `TASKS_WINDOW_SECONDS` (60s); 429 con
   `Retry-After` al cruzar el techo. fail-open si Redis cae. El check corre **antes** de
   tocar la DB.
 - Modos: todos.
@@ -1135,11 +1153,15 @@ pedidos, y sin esa lista sería un SSRF.
 | Resumen | «Tu día» | eventos, tareas y recordatorios del día | `/hoy` | — |
 | Prueba | «Ynara» | «Así te van a llegar los avisos.» | `/tu` | — |
 
+Cuándo salen el del evento y el resumen lo elige cada persona en `users.preferences`
+(`notify_events_lead_min`, `notify_daily_time`): sin tocarlas, 10 minutos antes y desde las
+08:30 de su hora local. El resumen sale hasta una hora y media después de la hora elegida.
+
 ## /v1/suggestions y /v1/recap (dashboard "Hoy" derivado)
 
 Las DOS superficies restantes del dashboard **Hoy** que la web consumía contra mocks
 (las prioridades `/v1/tasks` ya eran reales). **No** hay tabla ni persistencia: ambas
-se **derivan** de las tareas reales del usuario (`app/services/today.py`); la
+se **derivan** de las tareas y los eventos reales del usuario (`app/services/today.py`); la
 generación con voz propia por **LLM** es la próxima fase (roadmap F, ver
 `packages/shared-schemas/src/today.ts`). Contrato + decisiones en
 [`../app/api/v1/today.py`](../app/api/v1/today.py). Mismo aislamiento + rate-limit que
@@ -1152,16 +1174,17 @@ generación con voz propia por **LLM** es la próxima fase (roadmap F, ver
   - Response 200: `SuggestionsResponse = { "items": SuggestionOut[] }` donde
     `SuggestionOut = { id, title, why, mode }` (`mode` ∈ Mode o `null`). `items` vacío
     es válido (la web oculta la sección): no se inventa contenido sin señal real.
-- **GET** `/v1/recap` — recap del día (borrador derivado de las tareas reales).
-Cuándo salen el del evento y el resumen lo elige cada persona en `users.preferences`
-(`notify_events_lead_min`, `notify_daily_time`): sin tocarlas, 10 minutos antes y desde las
-08:30 de su hora local. El resumen sale hasta una hora y media después de la hora elegida.
-
+- **GET** `/v1/recap` — recap del día (borrador derivado de lo que se completó hoy y los eventos de hoy).
   - Request: ninguno.
   - Response 200: `RecapOut = { pending, date, headline, highlights }`. `pending` es
     `true` solo si hay contenido (la web muestra el CTA "Recap pendiente" solo si
     `pending`); `false` si no hubo actividad. `headline` derivado (`null` si no hay
-    nada); `highlights` son bullets de las tareas reales.
+    nada). «Hoy» es el día en el huso de la persona (`users.time_zone`).
+  - `highlights`, en orden: lo que se completó hoy (`Cerraste: X`, por `completed_at`; una
+    tarea hecha de antes de que se guardara no aparece), los eventos de hoy, con cada fecha de
+    una serie y sin los cancelados (`Tuviste: X` si ya terminó, `Hoy: X` si está pasando o es de
+    día completo, `Más tarde: X, 21:00` si falta) y cuántos pendientes quedan. Hasta 5 líneas de tareas y 5 de eventos; si hay más, una línea
+    dice cuántas.
 - Response 401 (ambas rutas): sin token / token inválido.
 - Response 429 (ambas rutas): rate-limit por `user_id` (bucket compartido del
   dashboard Hoy, `TASKS_*`).

@@ -72,6 +72,15 @@ if TYPE_CHECKING:
 _NAMESPACE = "calendar"
 _DETAIL = "calendar backend pendiente"
 
+
+def _for_model(event: dict[str, object]) -> dict[str, object]:
+    """El evento como lo ve el modelo: sin las notas ni el enlace de la reunión.
+
+    Son de la persona y de la pantalla: no salen al proveedor del modelo.
+    """
+    return {key: value for key, value in event.items() if key not in ("notes", "meeting_url")}
+
+
 # Duración de un evento que el usuario agenda sin decir cuánto dura. Con la duración
 # obligatoria, el modelo frenaba el turno para preguntarla o la inventaba. Un evento de
 # día completo cuenta su duración en días (ADR-023), así que sin duración dura uno.
@@ -350,7 +359,7 @@ class AgentCreateEventTool:
             time_zone=validated.time_zone,
             recurrence=validated.recurrence,
         )
-        return await self._store.create_event(payload)
+        return _for_model(await self._store.create_event(payload))
 
 
 class AgentListEventsTool:
@@ -386,7 +395,7 @@ class AgentListEventsTool:
         events = await self._store.list_events(
             validated.from_dt, validated.to_dt, limit=AGENT_LIST_RESULT_LIMIT
         )
-        return {"events": events}
+        return {"events": [_for_model(event) for event in events]}
 
 
 _EVENT_ID_DESCRIPTION = "El id del evento, tal como lo devolvió calendar.list_events."
@@ -504,7 +513,7 @@ class AgentUpdateEventTool:
         if updated is None:
             return _event_not_found()
         # ``changed``: ``False`` si lo pedido ya era así (no se movió nada).
-        return {**updated, "changed": updated != current}
+        return {**_for_model(updated), "changed": updated != current}
 
 
 class AgentDeleteEventTool:
@@ -542,14 +551,14 @@ class AgentDeleteEventTool:
         if _is_google(current):
             return _event_read_only()
         if not validated.confirmed:
-            return confirmation_required(self.name, current)
+            return confirmation_required(self.name, _for_model(current))
         try:
             deleted = await self._store.delete_event(validated.event_id)
         except EventReadOnlyError:
             return _event_read_only()
         if not deleted:
             return _event_not_found()
-        return {"deleted": current}
+        return {"deleted": _for_model(current)}
 
 
 def calendar_registry(store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:

@@ -103,6 +103,8 @@ export function buildEvents(now: Date): AgendaEvent[] {
       mode: "productividad",
       status: "confirmed",
       location: "Aula 3",
+      notes: "Llevar el avance impreso y las dudas del capítulo 2.",
+      meeting_url: "https://meet.example.com/catedra",
     },
     {
       id: EVENT_IDS.tesis,
@@ -310,6 +312,14 @@ export const agendaHandlers = [
     return HttpResponse.json(body);
   }),
 
+  // GET /v1/events/:id — uno solo (el de un enlace o un aviso).
+  http.get(apiUrl("/v1/events/:id"), ({ params }) => {
+    const event = getStore().find((e) => e.id === params.id);
+    return event
+      ? HttpResponse.json(event)
+      : HttpResponse.json({ detail: "evento no encontrado" }, { status: 404 });
+  }),
+
   // POST /v1/events — crear. `status` arranca "confirmed"; mode/location → null por default.
   http.post(apiUrl("/v1/events"), async ({ request }) => {
     const json = await request.json().catch(() => null);
@@ -327,6 +337,8 @@ export const agendaHandlers = [
       ...(parsed.data.all_day ? { all_day: true } : {}),
       ...(parsed.data.time_zone ? { time_zone: parsed.data.time_zone } : {}),
       ...(parsed.data.recurrence?.length ? { recurrence: parsed.data.recurrence } : {}),
+      notes: parsed.data.notes ?? null,
+      meeting_url: parsed.data.meeting_url ?? null,
     };
     getStore().push(created);
     return HttpResponse.json(created, { status: 201 });

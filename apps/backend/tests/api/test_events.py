@@ -564,6 +564,27 @@ async def test_patch_other_users_event_404_no_oracle(db_session: AsyncSession) -
         app.dependency_overrides.clear()
 
 
+async def test_get_event_own_or_same_404(db_session: AsyncSession) -> None:
+    """GET por id: el propio da el ``CalendarEventOut``; ajeno e inexistente, el MISMO 404."""
+    user_a = await _seed_user(db_session)
+    user_b = await _seed_user(db_session)
+    event = await _seed_event(db_session, user_id=user_a.id, title="Dentista", location="Centro")
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            own = await client.get(f"/v1/events/{event.id}", headers=_bearer(user_a.id))
+            foreign = await client.get(f"/v1/events/{event.id}", headers=_bearer(user_b.id))
+            missing = await client.get(f"/v1/events/{uuid.uuid4()}", headers=_bearer(user_a.id))
+
+        assert own.status_code == 200
+        assert (own.json()["id"], own.json()["title"]) == (str(event.id), "Dentista")
+        assert foreign.status_code == missing.status_code == 404
+        assert foreign.json() == missing.json() == {"detail": "evento no encontrado"}
+    finally:
+        app.dependency_overrides.clear()
+
+
 async def test_delete_other_users_event_404_no_oracle(db_session: AsyncSession) -> None:
     """DELETE de un evento de otro user → 404, sin borrar la fila del owner."""
     owner = await _seed_user(db_session)
@@ -883,5 +904,32 @@ async def test_list_events_bad_range_422(db_session: AsyncSession, query: str) -
         assert resp.status_code == 422
         # Sin ecoar lo mandado (regla #4).
         assert "ayer" not in resp.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_notes_and_meeting_url_are_saved_and_cleared(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    extras = {"notes": "Llevar el TP", "meeting_url": "https://meet.example.com/abc"}
+
+    client = await _client(db_session)
+    try:
+        async with client:
+            created = await client.post(
+                "/v1/events",
+                json={
+                    "title": "Consulta",
+                    "start_at": "2026-12-30T15:00:00+00:00",
+                    "duration_min": 30,
+                    **extras,
+                },
+                headers=_bearer(user.id),
+            )
+            assert created.status_code == 201
+            path = f"/v1/events/{created.json()['id']}"
+            read = await client.get(path, headers=_bearer(user.id))
+            cleared = await client.patch(path, json={"meeting_url": None}, headers=_bearer(user.id))
+        assert {k: read.json()[k] for k in extras} == extras
+        assert (cleared.json()["notes"], cleared.json()["meeting_url"]) == (extras["notes"], None)
     finally:
         app.dependency_overrides.clear()

@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -93,6 +93,10 @@ class CalendarEvent(UUIDPKMixin, TimestampMixin, Base):
         nullable=False,
     )
     location: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Notas y enlace de la reunión, solo de los eventos creados en Ynara: la importación de
+    # Google no los trae (ADR-041). El esquema acepta solo enlaces http(s).
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    meeting_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     time_zone: Mapped[str | None] = mapped_column(String, nullable=True)
     all_day: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     recurrence: Mapped[list[str] | None] = mapped_column(ARRAY(String), nullable=True)

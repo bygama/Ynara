@@ -382,6 +382,8 @@ API no la expande (lo hace el cliente), y los avisos sí (`app/core/recurrence.p
 | `recurrence` | TEXT[] | Líneas RFC 5545 (`RRULE`/`RDATE`/`EXDATE`), nullable. `null`/`[]` = evento único |
 | `source` | `event_source_enum` NOT NULL DEFAULT 'ynara' | Origen (ADR-041): `ynara` = propio y editable; `google` = importado de Google Calendar, **de solo lectura** (`PATCH`/`DELETE` → 409 `event_read_only`). Agregada en `20261213_1200_google_calendar_links_event_source` |
 | `external_id` | VARCHAR | Id del evento en Google, nullable (solo con `source = 'google'`) |
+| `notes` | TEXT | Notas de la persona, nullable (máx. 4000 en el schema). Agregada en `20261229_1400_calendar_events_notes_meeting_url` |
+| `meeting_url` | VARCHAR(2048) | Enlace de la reunión, nullable. El schema solo acepta `http`/`https`. Misma migración. `notes` y `meeting_url` quedan en `null` en los eventos de Google y no van al modelo: las tools `calendar.*` no los reciben ni los devuelven |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 **Índices**:
@@ -438,6 +440,8 @@ de Agenda).
 | `duration_min` | INTEGER | Duración estimada en minutos (> 0 en el schema), **nullable** |
 | `mode` | `mode_enum` | Modo que tinta la tarea en Hoy, **nullable** (`null` = transversal). Reusa `mode_enum` (`create_type=False`) |
 | `priority` | `task_priority_enum` NOT NULL, `server_default 'normal'` | normal / alta («lo importante» de Hoy). El default del server cubre las filas viejas y una API anterior que no la manda |
+| `completed_at` | TIMESTAMPTZ | Cuándo se completó, **nullable**. La mantiene `TaskStore` (se pone al pasar a `done`, se limpia al volver a `pending`); `null` en las hechas de antes de `20261229_1200_tasks_completed_at`. La usa `GET /v1/recap`; las tools `task.*` no la devuelven |
+| `position` | INTEGER | Lugar que le dio la persona a mano (`POST /v1/tasks/reorder`), desde 0, **nullable** (`null` = sin mover, va después de las ordenadas). No es única ni se expone. Agregada en `20261229_1300_tasks_position` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 `mode` y `priority` llegan con la migración `20261212_1200_tasks_mode_priority_reminder_done`
