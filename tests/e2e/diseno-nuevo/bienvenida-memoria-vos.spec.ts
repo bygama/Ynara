@@ -194,6 +194,66 @@ test.describe("memoria — la red y la hoja del recuerdo", () => {
     await expect(page.getByRole("dialog", { name: "Recuerdo" })).toBeVisible();
   });
 
+  test("al pasar a un recuerdo cercano y cerrar, el foco vuelve a quien abrió", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/memoria");
+    const row = page.getByRole("list").getByRole("button", { name: /tesis por el capítulo 3/ });
+    await row.focus();
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Recuerdo" });
+    await sheet.getByRole("button", { name: /marco teórico/ }).press("Enter");
+    await expect(page).not.toHaveURL(new RegExp(TESIS));
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(row).toBeFocused();
+  });
+
+  test("abierta por un enlace: al pasar a otro y cerrar, el foco va al buscador", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/memoria?recuerdo=${TESIS}&capa=semantic`);
+    const sheet = page.getByRole("dialog", { name: "Recuerdo" });
+    await sheet.getByRole("button", { name: /marco teórico/ }).press("Enter");
+    await expect(page).not.toHaveURL(new RegExp(TESIS));
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole("searchbox", { name: "Buscar un recuerdo" })).toBeFocused();
+  });
+
+  // Mientras entra, el foco cae en un botón que todavía está afuera de la pantalla: el
+  // navegador no puede correr la hoja para mostrarlo.
+  test("al entrar, la hoja no se corre de costado", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/memoria");
+    const row = page.getByRole("list").getByRole("button", { name: /tesis por el capítulo 3/ });
+    // Se empieza a mirar antes del clic y se cuenta desde que la hoja existe.
+    const watching = page.evaluate(async () => {
+      const seen: number[] = [];
+      while (seen.length < 40) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const sheet = document.querySelector("dialog[open]");
+        if (sheet) seen.push(sheet.scrollLeft);
+      }
+      return Math.max(...seen);
+    });
+    await row.click();
+    const max = await watching;
+    await expect(page.getByRole("dialog", { name: "Recuerdo" })).toBeVisible();
+    expect(max).toBe(0);
+  });
+
+  test("con letra muy grande y poca altura, los botones quedan a la vista", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 500 });
+    await page.goto(`/memoria?recuerdo=${TESIS}&capa=semantic`);
+    const sheet = page.getByRole("dialog", { name: "Recuerdo" });
+    await expect(sheet.getByRole("button", { name: "Corregir" })).toBeVisible();
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    await expect(sheet.getByRole("button", { name: "Corregir" })).toBeInViewport({ ratio: 1 });
+  });
+
   test("el detalle viejo `/memoria/<id>` abre la misma hoja", async ({ page }) => {
     await page.goto(`/memoria/${TESIS}?capa=semantic`);
     await expect(page).toHaveURL(new RegExp(`/memoria\\?recuerdo=${TESIS}&capa=semantic`), {

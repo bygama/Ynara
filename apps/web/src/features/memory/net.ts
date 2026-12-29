@@ -1,4 +1,4 @@
-import { humanizeKey } from "@ynara/core/features/memory";
+import { habitPhrase } from "@ynara/core/features/memory";
 import type {
   EpisodicMemoryOut,
   MemoryItemOut,
@@ -79,7 +79,7 @@ const fromProcedural = (m: ProceduralMemoryOut): MemNode => ({
   layer: "procedural",
   id: m.id,
   ref: m.key,
-  text: humanizeKey(m.key),
+  text: habitPhrase(m),
   date: m.last_reinforced_at,
   sessionId: null,
   sensitive: false,
@@ -181,6 +181,22 @@ export function neighbors(key: string, links: readonly MemLink[]): { key: string
   return links
     .filter((l) => l.a === key || l.b === key)
     .map((l) => ({ key: l.a === key ? l.b : l.a, why: l.why }));
+}
+
+/**
+ * Los vecinos que se pueden mostrar con su texto. Lo sensible no se cruza con nada: ni
+ * muestra vecinos ni aparece como vecino de otro (DESIGN.md §12).
+ */
+export function neighborNodes(
+  node: MemNode | undefined,
+  links: readonly MemLink[],
+  byKey: ReadonlyMap<string, MemNode>,
+): { node: MemNode; why: string }[] {
+  if (!node || node.sensitive) return [];
+  return neighbors(node.key, links).flatMap(({ key, why }) => {
+    const other = byKey.get(key);
+    return other && !other.sensitive ? [{ node: other, why }] : [];
+  });
 }
 
 export type LayoutBox = { width: number; height: number; rest: number; push: number };

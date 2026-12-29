@@ -34,13 +34,13 @@ const lookup = vi.hoisted(() => ({
   calls: [] as { target: unknown; enabled: boolean }[],
 }));
 const patch = vi.hoisted(() => ({
-  mutate: vi.fn(),
+  mutateAsync: vi.fn(async () => ({})),
   reset: vi.fn(),
   isPending: false,
   isError: false,
 }));
 const remove = vi.hoisted(() => ({
-  mutate: vi.fn(),
+  mutateAsync: vi.fn(async () => {}),
   isPending: false,
   isSuccess: false,
   refs: [] as string[],
@@ -109,7 +109,7 @@ const HABIT: MemNode = {
   layer: "procedural",
   id: HABIT_ID,
   ref: HABIT_KEY,
-  text: "Foco horario",
+  text: "Foco horario: mañana",
   date: EARLIEST,
   sessionId: null,
   sensitive: false,
@@ -165,13 +165,12 @@ function listOf(nodes: MemNode[]): MemoryList {
 
 let replaceState: ReturnType<typeof vi.spyOn>;
 
-function renderView() {
-  return render(
-    <ToastProvider>
-      <MemoriaView />
-    </ToastProvider>,
-  );
-}
+const tree = () => (
+  <ToastProvider>
+    <MemoriaView />
+  </ToastProvider>
+);
+const renderView = () => render(tree());
 
 /** Con la columna derecha del marco: un hueco donde `FrameSlot` dibuja el abanico. */
 function renderWithFan() {
@@ -201,6 +200,9 @@ beforeEach(() => {
   lookup.isError = false;
   lookup.calls = [];
   patch.isError = false;
+  patch.mutateAsync.mockClear();
+  remove.mutateAsync.mockReset();
+  remove.mutateAsync.mockResolvedValue(undefined);
   remove.isPending = false;
   remove.isSuccess = false;
   remove.refs = [];
@@ -239,6 +241,9 @@ describe("MemoriaView — diseño nuevo", () => {
     const titles = () =>
       [...stack.querySelectorAll(".y-scard-title")].map((t) => t.textContent ?? "");
     expect(titles().length).toBeGreaterThan(0);
+    // El momento sensible no va entre los vinculados: está en la pila, rotulado.
+    expect(titles()).toContain(MOMENT.text);
+    expect(stack).toHaveTextContent("Sensible");
     for (const title of titles()) expect(inCard).not.toContain(title);
     // Abrir una carta muestra su hoja sin cambiar el elegido: la carta sigue en la pila.
     const before = titles();
@@ -461,7 +466,7 @@ describe("MemoriaView — diseño nuevo", () => {
     expect(second).toHaveAttribute("aria-current", "true");
     expect(second).toHaveAttribute("tabindex", "0");
     await userEvent.keyboard("{End}");
-    expect(within(net).getByRole("button", { name: "Foco horario" })).toHaveFocus();
+    expect(within(net).getByRole("button", { name: HABIT.text })).toHaveFocus();
     await userEvent.keyboard("{Home}");
     expect(first).toHaveFocus();
   });
@@ -491,20 +496,51 @@ describe("MemoriaView — diseño nuevo", () => {
     lookup.data = { status: "found", item: FACT_OUT };
     renderView();
     const sheet = screen.getByRole("dialog", { name: "Recuerdo" });
-    expect(within(sheet).getByText(`«${FACT.text}»`)).toBeInTheDocument();
+    expect(within(sheet).getByText(FACT.text)).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "Corregir" }));
     const area = within(sheet).getByRole("textbox", { name: "Texto del recuerdo" });
     fireEvent.change(area, { target: { value: "   " } });
     await userEvent.click(within(sheet).getByRole("button", { name: "Guardar" }));
     expect(within(sheet).getByText(/Escribí algo para guardarlo/)).toHaveAttribute("role", "alert");
     expect(area).toHaveAttribute("aria-invalid", "true");
-    expect(patch.mutate).not.toHaveBeenCalled();
+    expect(patch.mutateAsync).not.toHaveBeenCalled();
     fireEvent.change(area, { target: { value: "Arrancás por el capítulo 2." } });
     await userEvent.click(within(sheet).getByRole("button", { name: "Guardar" }));
-    expect(patch.mutate).toHaveBeenCalledWith(
-      { content: "Arrancás por el capítulo 2." },
-      expect.anything(),
+    expect(patch.mutateAsync).toHaveBeenCalledWith({ content: "Arrancás por el capítulo 2." });
+  });
+
+  it("hoja de un hecho: sus vecinos, menos los sensibles, y se pasa de uno a otro", async () => {
+    nodesQuery.data = listOf([FACT, MOMENT]);
+    const other = { ...FACT_OUT, id: HABIT_ID, content: "Rendís el parcial el jueves." };
+    nodesQuery.data.semantic.items.push(other);
+    nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
+    lookup.data = { status: "found", item: FACT_OUT };
+    renderView();
+    const sheet = screen.getByRole("dialog", { name: "Recuerdo" });
+    // El momento salió de la misma charla, pero es sensible: no aparece.
+    expect(within(sheet).queryByText(MOMENT.text)).not.toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: /Rendís el parcial/ }));
+    expect(replaceState).toHaveBeenLastCalledWith(
+      null,
+      "",
+      `/memoria?recuerdo=${HABIT_ID}&capa=semantic`,
     );
+  });
+
+  it("hoja de una costumbre: qué tan presente está, sin porcentaje, y se corrige su dato", async () => {
+    nav.search = `recuerdo=${HABIT_ID}&capa=procedural`;
+    lookup.data = { status: "found", item: HABIT_OUT };
+    renderView();
+    const sheet = screen.getByRole("dialog", { name: "Recuerdo" });
+    expect(within(sheet).getByText(HABIT.text)).toBeInTheDocument();
+    expect(within(sheet).getByText("La tengo bien presente.")).toBeInTheDocument();
+    expect(sheet).not.toHaveTextContent("%");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Corregir" }));
+    const area = within(sheet).getByRole("textbox", { name: "Foco horario" });
+    expect(area).toHaveValue("mañana");
+    fireEvent.change(area, { target: { value: "tarde" } });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    expect(patch.mutateAsync).toHaveBeenCalledWith({ value: { franja: "tarde" } });
   });
 
   it("hoja de un momento sensible: rotulado, sin «Corregir»", () => {
@@ -512,7 +548,11 @@ describe("MemoriaView — diseño nuevo", () => {
     lookup.data = { status: "found", item: MOMENT_OUT };
     renderView();
     const sheet = screen.getByRole("dialog", { name: "Recuerdo" });
-    expect(within(sheet).getByText("Sensible · se borra a los 30 días")).toBeInTheDocument();
+    expect(within(sheet).getByText("Momento · Sensible")).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Se borra solo después del \d+ de /)).toBeInTheDocument();
+    // Solo: ni vecinos ni una charla sobre eso.
+    expect(within(sheet).queryByText("Recuerdos cercanos")).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Charlar" })).not.toBeInTheDocument();
     expect(within(sheet).queryByRole("button", { name: "Corregir" })).not.toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Olvidar" })).toBeInTheDocument();
   });
@@ -520,16 +560,15 @@ describe("MemoriaView — diseño nuevo", () => {
   it("«Olvidar» pide confirmación; al confirmar cierra, avisa y lleva el foco al buscador", async () => {
     nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
     lookup.data = { status: "found", item: FACT_OUT };
-    remove.mutate.mockImplementation((_v: unknown, opts: { onSuccess: () => void }) =>
-      opts.onSuccess(),
-    );
     renderView();
     await userEvent.click(screen.getByRole("button", { name: "Olvidar" }));
-    expect(remove.mutate).not.toHaveBeenCalled();
+    expect(remove.mutateAsync).not.toHaveBeenCalled();
     const confirm = screen.getByRole("alertdialog", { name: "¿Olvidar este recuerdo?" });
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    fireEvent.click(within(confirm).getByRole("button", { name: "Olvidar" }));
-    expect(remove.mutate).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fireEvent.click(within(confirm).getByRole("button", { name: "Olvidar" }));
+    });
+    expect(remove.mutateAsync).toHaveBeenCalledTimes(1);
     expect(replaceState).toHaveBeenLastCalledWith(null, "", "/memoria");
     expect(screen.getAllByText("Olvidado.").length).toBeGreaterThan(0);
     // Las hojas no se cierran solas en jsdom: se espera el tope y el foco va igual.
@@ -537,6 +576,49 @@ describe("MemoriaView — diseño nuevo", () => {
       vi.advanceTimersByTime(1600);
     });
     expect(screen.getByRole("searchbox")).toHaveFocus();
+  });
+
+  it("si no se pudo olvidar, lo avisa aunque la hoja ya no esté", async () => {
+    nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
+    lookup.data = { status: "found", item: FACT_OUT };
+    let fail = (_e: Error) => {};
+    remove.mutateAsync.mockImplementation(
+      () =>
+        new Promise<void>((_ok, no) => {
+          fail = no;
+        }),
+    );
+    const { rerender } = renderView();
+    await userEvent.click(screen.getByRole("button", { name: "Olvidar" }));
+    const confirm = screen.getByRole("alertdialog", { name: "¿Olvidar este recuerdo?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Olvidar" }));
+    // Se pasa a otro recuerdo mientras tanto: la hoja que lo pidió ya no existe.
+    nav.search = `recuerdo=${HABIT_ID}&capa=procedural`;
+    lookup.data = { status: "found", item: HABIT_OUT };
+    rerender(tree());
+    await act(async () => fail(new Error("sin red")));
+    expect(screen.getAllByText(/No pude olvidarlo/).length).toBeGreaterThan(0);
+  });
+
+  it("al reabrir el mismo recuerdo, vuelve a la lectura", async () => {
+    nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
+    lookup.data = { status: "found", item: FACT_OUT };
+    const { rerender } = renderView();
+    await userEvent.click(screen.getByRole("button", { name: "Corregir" }));
+    expect(screen.getByRole("textbox", { name: "Texto del recuerdo" })).toBeInTheDocument();
+    nav.search = "";
+    rerender(tree());
+    nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
+    rerender(tree());
+    expect(screen.queryByRole("textbox", { name: "Texto del recuerdo" })).not.toBeInTheDocument();
+  });
+
+  it("la tarjeta tampoco muestra un recuerdo sensible entre los vinculados", () => {
+    // El hecho y el momento sensible salieron de la misma charla.
+    nodesQuery.data = listOf([FACT, MOMENT]);
+    renderView();
+    const card = screen.getByRole("article");
+    expect(within(card).queryByText(MOMENT.text)).not.toBeInTheDocument();
   });
 
   it("mientras se olvida, o ya olvidado, no se vuelve a pedir el recuerdo", () => {

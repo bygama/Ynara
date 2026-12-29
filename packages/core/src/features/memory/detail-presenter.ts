@@ -161,6 +161,56 @@ function presentProcedural(item: ProceduralMemoryOut): DetailPresentation {
   };
 }
 
+/**
+ * La dedicación que la persona eligió en la bienvenida (`DEDICATION_KEY` del backend). No es
+ * texto libre: Hoy la lee como opción fija para ordenar las sugerencias.
+ */
+const DEDICATION_KEY = "onboarding.dedication";
+const DEDICATIONS: Record<string, string> = {
+  estudio: "estudio",
+  trabajo: "trabajo",
+  ambos: "estudio y trabajo",
+  otro: "otra cosa",
+};
+
+/** ¿La contó la persona en la bienvenida, en vez de notarla Ynara? */
+export function isFromOnboarding(item: Pick<ProceduralMemoryOut, "key">): boolean {
+  return item.key === DEDICATION_KEY;
+}
+
+/** El nombre de una costumbre: «Foco horario», «A qué te dedicás». */
+export function habitName(item: Pick<ProceduralMemoryOut, "key">): string {
+  return isFromOnboarding(item) ? "A qué te dedicás" : humanizeKey(item.key);
+}
+
+/**
+ * Una costumbre en una frase: su nombre con lo que Ynara notó. Un solo dato va sin su
+ * rótulo interno («Foco horario: mañana»); varios, cada uno con el suyo («Descanso:
+ * desde 22 hs, hasta 7 hs»). Sin datos, el nombre solo.
+ */
+export function habitPhrase(item: Pick<ProceduralMemoryOut, "key" | "value">): string {
+  const values = Object.values(item.value);
+  const raw = describeValue(values.length === 1 ? values[0] : item.value);
+  const said = isFromOnboarding(item) ? (DEDICATIONS[raw] ?? raw) : raw;
+  return said ? `${habitName(item)}: ${said}` : habitName(item);
+}
+
+/**
+ * El único dato de texto de una costumbre, para poder corregirlo. `null` si tiene varios o
+ * no es texto: ahí no hay un campo solo que mostrar. Tampoco la dedicación de la bienvenida,
+ * que es una opción fija.
+ */
+export function habitText(
+  item: Pick<ProceduralMemoryOut, "key" | "value">,
+): { field: string; text: string } | null {
+  if (isFromOnboarding(item)) return null;
+  const entries = Object.entries(item.value);
+  const [field, text] = entries[0] ?? [];
+  return entries.length === 1 && field !== undefined && typeof text === "string"
+    ? { field, text }
+    : null;
+}
+
 /** Resuelve la presentación del detalle según la capa. */
 export function presentDetail(layer: MemoryLayer, item: MemoryItemOut): DetailPresentation {
   if (layer === "semantic") return presentSemantic(item as SemanticMemoryOut);

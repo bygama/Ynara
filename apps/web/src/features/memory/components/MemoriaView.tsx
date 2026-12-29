@@ -9,6 +9,7 @@ import { useFrameActions } from "@/components/frame/FrameContext";
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS, memoryHref } from "@/components/frame/links";
 import { RailActions } from "@/components/frame/RailActions";
+import { afterDialogs } from "@/components/kit/afterDialogs";
 import { CornerChips } from "@/components/kit/CornerChips";
 import { FanCards } from "@/components/kit/FanCards";
 import { KitIcon } from "@/components/kit/KitIcon";
@@ -28,7 +29,7 @@ import {
   matchKeys,
   memoryLinks,
   NET_MAX_NODES,
-  neighbors,
+  neighborNodes,
   nodeKey,
   norm,
   toNodes,
@@ -44,7 +45,7 @@ import {
 import { canFly, type Flight, flyToSheet } from "./flyToSheet";
 import { MemoryNet, type NetFrame } from "./MemoryNet";
 import { MemoryQuote } from "./MemoryQuote";
-import { MemorySheet, type SheetTarget } from "./MemorySheet";
+import { MAX_NEAR, MemorySheet, type SheetTarget } from "./MemorySheet";
 import { isFewMemories, MemoryStarters } from "./MemoryStarters";
 import "../memory.css";
 
@@ -77,9 +78,6 @@ function replaceUrl(url: string) {
 
 /** Cuánto después de cerrar se suelta la marca de «abierta desde la red» (la salida ya terminó). */
 const VIA_RELEASE_MS = 1000;
-
-/** Cuánto espera, como mucho, a que se cierren las hojas para mover el foco. */
-const FOCUS_WAIT_MS = 1500;
 
 /**
  * Memoria del diseño nuevo (demo `views.js → memoriaView`): la red al frente,
@@ -119,6 +117,10 @@ export function MemoriaView() {
   const [via, setVia] = useState<{ key: string } | null>(null);
   // La hoja que se abrió desde la red mientras la URL todavía no la trae.
   const [opening, setOpening] = useState<UrlTarget | null>(null);
+
+  // Quién abrió la hoja, y si desde ella se pasó a otro recuerdo.
+  const opener = useRef<HTMLElement | null>(null);
+  const hopped = useRef(false);
 
   const all = useMemo(() => (nodesQuery.data ? toNodes(nodesQuery.data) : []), [nodesQuery.data]);
   const netNodes = useMemo(() => all.slice(0, NET_MAX_NODES), [all]);
@@ -177,6 +179,10 @@ export function MemoriaView() {
   function open(key: string, from: Flight | null = null, pick = true) {
     const node = byKey.get(key);
     if (!node) return;
+    // Lo que tenía el foco antes de la primera hoja: es adonde vuelve si se pasó de un
+    // recuerdo a otro (la hoja nueva solo sabe devolverlo a la anterior, que ya no está).
+    if (target) hopped.current = true;
+    else opener.current = document.activeElement as HTMLElement | null;
     if (from === null || !canFly(reduced)) {
       setVia(null);
       if (pick) setPicked(key);
@@ -197,6 +203,13 @@ export function MemoriaView() {
   }
   const close = () => {
     setOpening(null);
+    if (hopped.current) {
+      // Si quien abrió ya no está (o se llegó por un enlace), el buscador.
+      const from = opener.current;
+      focusAfterDialogs(() => (from?.isConnected ? from : searchRef.current));
+    }
+    hopped.current = false;
+    opener.current = null;
     replaceUrl("/memoria");
     // Ya fuera la hoja, la marca se suelta (salvo que otra la haya reemplazado).
     const flown = via;
@@ -206,23 +219,11 @@ export function MemoriaView() {
   // Después de olvidar, el foco va al buscador (lo que lo abrió ya no está). Se
   // espera a que se cierren la confirmación y la hoja, que devuelven el foco al salir.
   const searchRef = useRef<HTMLInputElement>(null);
-  const focusTimer = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (focusTimer.current !== null) window.clearInterval(focusTimer.current);
-    },
-    [],
-  );
-  function focusSearchAfterDialogs() {
-    const started = Date.now();
-    if (focusTimer.current !== null) window.clearInterval(focusTimer.current);
-    focusTimer.current = window.setInterval(() => {
-      const dialogOpen = document.querySelector("dialog[open]");
-      if (dialogOpen && Date.now() - started < FOCUS_WAIT_MS) return;
-      if (focusTimer.current !== null) window.clearInterval(focusTimer.current);
-      focusTimer.current = null;
-      searchRef.current?.focus();
-    }, 50);
+  const cancelFocus = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelFocus.current?.(), []);
+  function focusAfterDialogs(to: () => HTMLElement | null) {
+    cancelFocus.current?.();
+    cancelFocus.current = afterDialogs(() => to()?.focus());
   }
 
   const term = norm(search.trim());
@@ -242,15 +243,12 @@ export function MemoriaView() {
     setPicked(first.key);
     show([first.key], false);
   }
-  const related = current
-    ? neighbors(current.key, links)
-        .filter((r) => visible.has(r.key))
-        .slice(0, 5)
-        .map((r) => ({ ...r, node: byKey.get(r.key) }))
-    : [];
+  const related = neighborNodes(current, links, byKey)
+    .filter((r) => visible.has(r.node.key))
+    .slice(0, 5);
   // La pila: lo más reciente salvo lo que ya está en la tarjeta (el elegido y sus
   // vinculados): un mismo dato, una vez.
-  const inCard = new Set([selected, ...related.map((r) => r.key)]);
+  const inCard = new Set([selected, ...related.map((r) => r.node.key)]);
   const recent = all.filter((n) => !inCard.has(n.key)).slice(0, 3);
   const topics = useMemo(
     () =>
@@ -274,12 +272,14 @@ export function MemoriaView() {
   };
   const sheet = (
     <MemorySheet
+      near={neighborNodes(fallback, links, byKey).slice(0, MAX_NEAR)}
+      onOpen={(key) => open(key, null, false)}
       target={target}
       viaKey={via?.key ?? null}
       fallback={fallback}
       now={now}
       onClose={close}
-      onForgotten={focusSearchAfterDialogs}
+      onForgotten={() => focusAfterDialogs(() => searchRef.current)}
     />
   );
 
@@ -386,9 +386,9 @@ export function MemoriaView() {
               label="Lo más reciente"
               cards={recent.map((n) => ({
                 id: n.key,
-                meta: nodeMeta(n, now),
+                meta: n.sensitive ? `${nodeMeta(n, now)} · Sensible` : nodeMeta(n, now),
                 // En la franja de atrás, solo el cuándo: el título necesita el ancho.
-                tabMeta: nodeWhen(n, now),
+                tabMeta: n.sensitive ? `Sensible · ${nodeWhen(n, now)}` : nodeWhen(n, now),
                 // Sin bajada: «Un momento de una charla» repetía el «Momento» de arriba,
                 // y así el título tiene un renglón más. De dónde salió está en la hoja.
                 title: n.text,
@@ -479,20 +479,18 @@ export function MemoriaView() {
               </p>
               {related.length > 0 ? (
                 <div className="y-mem-rel">
-                  {related.map((r) =>
-                    r.node ? (
-                      <button
-                        key={r.key}
-                        type="button"
-                        className="y-mem-rel-row"
-                        onClick={() => setPicked(r.key)}
-                      >
-                        <i className="y-mem-branch" aria-hidden />
-                        <span className="y-mem-why">{r.why}</span>
-                        <span className="y-mem-rel-text">{r.node.text}</span>
-                      </button>
-                    ) : null,
-                  )}
+                  {related.map((r) => (
+                    <button
+                      key={r.node.key}
+                      type="button"
+                      className="y-mem-rel-row"
+                      onClick={() => setPicked(r.node.key)}
+                    >
+                      <i className="y-mem-branch" aria-hidden />
+                      <span className="y-mem-why">{r.why}</span>
+                      <span className="y-mem-rel-text">{r.node.text}</span>
+                    </button>
+                  ))}
                 </div>
               ) : null}
               <button

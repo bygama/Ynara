@@ -112,7 +112,7 @@ describe("toNodes", () => {
       key: `procedural:${id(3)}`,
       id: id(3),
       ref: "foco_horario",
-      text: "Foco horario",
+      text: "Foco horario: mañana",
       sessionId: null,
     });
   });
@@ -200,9 +200,14 @@ describe("rótulos", () => {
     const now = new Date(2026, 11, 13, 10);
     const fact = node({ key: "x", text: "x", date: new Date(2026, 11, 10, 9).toISOString() });
     expect(nodeMeta(fact, now)).toBe("Hecho · hace 3 días");
-    expect(sourceOf({ layer: "semantic", sessionId: S1 })).toBe("Me lo contaste en una charla.");
-    expect(sourceOf({ layer: "procedural", sessionId: null })).toBe(
+    expect(sourceOf({ layer: "semantic", ref: "x", sessionId: S1 })).toBe(
+      "Me lo contaste en una charla.",
+    );
+    expect(sourceOf({ layer: "procedural", ref: "foco_horario", sessionId: null })).toBe(
       "Lo fui notando con el tiempo.",
+    );
+    expect(sourceOf({ layer: "procedural", ref: "onboarding.dedication", sessionId: null })).toBe(
+      "Me lo contaste al empezar.",
     );
   });
 });
