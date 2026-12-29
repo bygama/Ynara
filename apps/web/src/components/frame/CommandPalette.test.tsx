@@ -3,8 +3,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { AgendaEvent, Task } from "@ynara/shared-schemas";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "@/features/chat/store";
+import { useAboutLaterStore } from "@/features/onboarding/aboutLater";
 import { qk } from "@/lib/queryKeys";
 import { useThemeStore } from "@/stores/theme";
+import { useUserStore } from "@/stores/user";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -204,5 +206,17 @@ describe("CommandPalette", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "dentista" } });
     fireEvent.click(screen.getByRole("option", { name: /Dentista/ }));
     expect(push).toHaveBeenCalledWith(`/agenda?evento=${event.id}`);
+  });
+
+  it("ofrece «Contame de vos» solo a la cuenta que lo tiene pendiente", () => {
+    useUserStore.setState({ userId: "u1" });
+    useAboutLaterStore.setState({ pending: ["u2"] });
+    renderPalette();
+    expect(screen.queryByRole("option", { name: /Contame de vos/ })).toBeNull();
+    act(() => useAboutLaterStore.setState({ pending: ["u1", "u2"] }));
+    fireEvent.click(screen.getByRole("option", { name: /Contame de vos/ }));
+    expect(push).toHaveBeenCalledWith("/tu/contame");
+    useAboutLaterStore.setState({ pending: [] });
+    useUserStore.getState().reset();
   });
 });

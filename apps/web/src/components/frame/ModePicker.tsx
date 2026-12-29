@@ -32,7 +32,7 @@ type Props = {
   value?: ChatRequestMode;
   /**
    * Qué hacer al elegir. Por defecto fija el modo global (`useActiveModeStore`).
-   * El chat lo usa para cambiar solo la conversación abierta.
+   * El chat lo usa para cambiar solo la charla abierta.
    */
   onPick?: (mode: ChatRequestMode) => void;
   /**

@@ -13,7 +13,7 @@ export type RailAction = {
   | {
       /** Un lugar: se dibuja como enlace. */
       href: string;
-      /** Ya estás ahí (`aria-current="page"`): por ejemplo, el chat vacío y «Nueva conversación». */
+      /** Ya estás ahí (`aria-current="page"`): por ejemplo, el chat vacío y «Nueva charla». */
       current?: boolean;
     }
   | {
@@ -39,8 +39,8 @@ export function RailTip({ children }: { children: string }) {
 
 /**
  * Los accesos de la sección en el riel (desde 900 px, con alto para la píldora):
- * uno o dos verbos propios de la pantalla, como «Nueva conversación» y
- * «Conversaciones» en el Chat. Dos como mucho: con tres, a 640 px de alto y con
+ * uno o dos verbos propios de la pantalla, como «Nueva charla» y
+ * «Charlas» en el Chat. Dos como mucho: con tres, a 640 px de alto y con
  * la lupa en el riel (900–1319 px), el grupo pisa el avatar. Es un `FrameSlot`:
  * cada acceso corre con el estado de la pantalla que lo declara (su hoja, su
  * campo), aunque se dibuje en el riel. El nombre se ve en su etiqueta (`RailTip`).
