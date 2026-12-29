@@ -8,6 +8,13 @@ Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (sober
 > identificada por su mail. El admin escribe ese mail y se entera de si tiene cuenta; el
 > código y el mail no van a `admin_audit`.
 
+> **Enmienda (2026-12-29)**: la lista de personas del panel (`GET /v1/admin/people`)
+> muestra el nombre y el mail tapado (`so•••@gmail.com`), aprobado por Mateo. Vale solo para
+> esa lista: el resto del panel sigue sin nombre ni mail, y el mail entero no sale del
+> backend. El dominio queda a la vista, y uno propio (`•••@apellido.com`) puede identificar a
+> la persona: se acepta. Cada lectura de la lista queda en `admin_audit` (`people.list`), sin
+> datos de las personas.
+
 > La frontera de soberanía pasa a la regla #4 partida de `AGENTS.md`: el dato del
 > usuario sale solo hacia los proveedores de IA aprobados (4b) y nunca a logs
 > (4a). Salen el badge de perímetro y la telemetría de GPU y VRAM. El control
@@ -162,7 +169,8 @@ igual que el resto del front.
 ### D5 — Frontera de privacidad (qué se puede mostrar)
 
 Read-only sobre tablas sagradas. **Nunca**: contenido descifrado, embeddings,
-`record_hash`, email crudo (se usa el UUID opaco; PII nunca). **Cero**
+`record_hash`, email crudo (se usa el UUID opaco; PII nunca, salvo el nombre y el
+mail tapado en la lista de personas: ver la enmienda del 2026-12-29 en Estado). **Cero**
 analytics de terceros cloud. Las únicas fuentes de "contenido" inspeccionables
 son las columnas JSONB en claro por diseño (`episodic_memory.topics`,
 `procedural_memory.value`).
@@ -254,7 +262,8 @@ cambien mientras el operador lee.
   rastro (después es tarde para agregarlo).
 - **Frontera de privacidad mecánica**: los schemas de respuesta admin (Zod/
   Pydantic) **no incluyen** campos sensibles (`record_hash`, contenido, email),
-  así un leak por descuido rompe el contrato, no pasa silencioso.
+  así un leak por descuido rompe el contrato, no pasa silencioso. La lista de
+  personas lleva el nombre y el mail tapado (enmienda del 2026-12-29 en Estado).
 - **F2 apoyada en estándares**: aunque la UI sea propia, las fuentes pueden ser
   exporters Prometheus / métricas de Celery, evitando reinventar la recolección.
 - **Control plane detrás de su propio ADR + gate regla #1**: no se toca serving
