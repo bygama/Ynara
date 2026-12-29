@@ -62,6 +62,24 @@ describe("DragSheet", () => {
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 
+  it("si el navegador la cierra solo, avisa y sigue abierta hasta que el padre la cierre", () => {
+    const onClose = vi.fn();
+    const { container } = render(
+      <DragSheet open onClose={onClose} title="Hoja">
+        <dialog data-testid="adentro" />
+      </DragSheet>,
+    );
+    const dialog = container.querySelector("dialog") as HTMLDialogElement;
+    // Un `close` atrasado, con la hoja ya abierta de nuevo, o el de un diálogo de adentro.
+    fireEvent(dialog, new Event("close"));
+    dialog.open = false;
+    fireEvent(screen.getByTestId("adentro"), new Event("close"));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent(dialog, new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(dialog.open).toBe(true);
+  });
+
   it("al cerrarse sale con su animación y recién después desmonta", () => {
     vi.useFakeTimers();
     const { container, rerender } = render(
