@@ -17,15 +17,14 @@ personal, solo métricas agregadas y estado de infra.
 
 ## Qué muestra
 
-Las pantallas principales, todas sobre datos **agregados** (nunca contenido del usuario):
+Las pantallas principales, con datos **agregados**, nunca contenido del usuario (la lista de
+personas muestra el nombre y el mail tapado):
 
-1. **Overview** (`/`) — KPIs, sesiones/día, mix de modos, preview de audit.
-2. **Usuarios** (`/usuarios`) — DAU/WAU/MAU (proxy por sesiones), heatmap, conversión, signups.
-3. **Modos** (`/modos`) — mix de los 5 modos, duración media por modo.
-4. **Salud del Moat** (`/moat`) — memoria por capa (semántica/episódica/procedural), procedural health, backlog de consolidación.
-5. **Audit Log** (`/audit`) — vista soberana del `audit_log`: filtrable, **sin** `record_hash` ni contenido descifrado.
-6. **System Health** (`/sistema`) — DB/Redis, guard anti-prod, proveedores de IA (LLM y embeddings), inventario de runtime.
-7. **Consumo** (`/consumo`) — gasto estimado en IA por día, persona, plan y modelo, contra el presupuesto del mes. No incluye la voz.
+1. **Inicio** (`/`): si hay algo para mirar, el gasto del mes y las charlas.
+2. **Personas** (`/personas`): quiénes la usan, para qué y los códigos de invitación.
+3. **Gasto** (`/gasto`): lo que cuesta la IA contra el presupuesto del mes. No incluye la voz.
+4. **Memoria** (`/memoria`): cuántos recuerdos hay y de qué tipo.
+5. **Sistema** (`/sistema`): cada pieza y su estado, el registro de la memoria y la prueba de modelos.
 
 ## Levantar en dev (con mocks)
 
@@ -58,11 +57,11 @@ pnpm test:watch     # vitest en watch
 
 ```
 src/
-├── app/          # App Router: layout, providers, globals.css, (panel)/ con las 6 pantallas
-├── components/   # shell/ (sidebar, topbar) · ui/ (primitivos portados de web) · charts/
-├── features/     # un dir por pantalla: components/ + hooks/ + schemas.ts (Zod)
+├── app/          # App Router: layout, providers, globals.css, (panel)/ con las pantallas
+├── components/   # shell/ (menú, encabezados) · ui/ (primitivos portados de web) · charts/
+├── features/     # un dir por tema: components/ + hooks/ + schemas.ts (Zod)
 ├── lib/          # api, queryKeys, env, cn, time, mocks-browser
-├── stores/       # admin (token), theme (dark-first), a11y, range (24h/7d/30d/90d)
+├── stores/       # admin (token), theme (Marfil por default), a11y, range (24h/7d/30d/90d)
 ├── config/       # site.ts
 ├── styles/       # motion.css (clon de web)
 ├── fixtures/     # datos deterministas + handlers MSW
@@ -71,9 +70,10 @@ src/
 
 ## Reglas de oro (resumen — detalle en AGENTS.md)
 
-- **Cero PII / cero contenido descifrado / cero `record_hash`.** Solo agregados.
-- **Cero color hardcodeado**: todo via tokens `var(--...)`. Gradiente solo en 3
-  portadores (LivingField, YnaraMark, YnaraOrb) — lo bloquea el gradient-guard.
+- **Cero contenido descifrado, cero `record_hash`.** Solo agregados; la única PII es el
+  nombre y el mail tapado de la lista de Personas.
+- **Cero color hardcodeado**: todo via tokens `var(--...)`. Gradiente solo en los
+  portadores que lista AGENTS.md — lo bloquea el gradient-guard.
 - **`tabular-nums` en todo número** — lo bloquea el tabular-nums-guard.
 - **Sin Supabase JS, sin llamadas directas a IA, TS strict.**
 - **Consistencia 1:1 con `apps/web`**: lo "clon de web" se copia del archivo

@@ -1,123 +1,70 @@
-# SCREENS.md — Las pantallas del panel
+# SCREENS.md: las pantallas del panel
 
-Catálogo de las pantallas de `apps/admin` y de los datos que muestra cada una.
-Todas viven bajo `app/(panel)/` y comparten el shell (sidebar + topbar con el
-rango temporal global). El rango (`24h`/`7d`/`30d`/`90d`) vive en el topbar y se
-inyecta como query param `range=` en todas las pantallas salvo System Health y
-Consumo (que tiene su propio selector de días).
+Todas viven en `app/(panel)/`, dentro de `AdminShell`: menú lateral en escritorio y barra
+abajo en el celular (menos de 900 px). Cada pantalla abre con `PageHeader`: título, una
+bajada y, si hace falta, pestañas y el selector de período (`24h`/`7d`/`30d`/`90d`), que
+vale para todo el panel.
 
-> Invariante: cada pantalla muestra **agregados** o **metadata exponible**.
-> Nunca contenido descifrado, `record_hash`, `target_id` ni PII (reglas #2/#4).
-> El contrato de cada endpoint está en [`DATA-CONTRACTS.md`](./DATA-CONTRACTS.md).
+> Cada pantalla muestra **agregados** o **metadata exponible**: nunca contenido
+> descifrado, `record_hash` ni `target_id`. La única excepción es la lista de Personas,
+> que muestra el nombre y el mail **tapado** (enmienda de ADR-017). El contrato de cada
+> endpoint está en [`DATA-CONTRACTS.md`](./DATA-CONTRACTS.md).
 
----
+| Ruta | Qué responde | Datos |
+|---|---|---|
+| `/` | Si hay algo para mirar y cómo va | `useSystem`, `useUsage(30)`, `useMoat`, `useOverview`, `useUsers` |
+| `/personas` | Quiénes la usan y cuánto | `useUsers`, `usePeople` |
+| `/personas/modos` | Para qué la usan | `useModes` |
+| `/personas/invitaciones` | Códigos de registro | `useInvites` |
+| `/gasto` | Cuánto cuesta la IA | `useUsage(days)` |
+| `/memoria` | Cuánto recuerda | `useMoat` |
+| `/sistema` | Si lo de atrás anda | `useSystem` |
+| `/sistema/registro` | Qué se leyó o cambió de la memoria | `useAudit` |
+| `/sistema/probar` | Probar un modelo a mano | `useServing` y el stream |
 
-## F1.1 — Overview · `/` (`(panel)/page.tsx`)
+Las rutas de antes (`/usuarios`, `/modos`, `/invitaciones`, `/consumo`, `/moat`, `/audit`,
+`/playground`) redirigen (`next.config.ts`).
 
-Vista de un vistazo del estado del sistema.
+## Inicio
 
-- **KpiStrip** (4 KPIs): usuarios totales (+delta), sesiones en rango
-  (+sparkline), memorias consolidadas (suma de las 3 capas), eventos de audit en
-  rango.
-- **AreaTimeSeries**: sesiones/día en el rango.
-- **ModeBarChart** compacto: mix de modos + link a `/modos`.
-- **AuditPreview**: 6 filas recientes de audit + link a `/audit`.
-- **Datos**: `useOverview(range)` → `GET /v1/admin/overview?range=`.
+El título dice cuántas cosas hay para mirar (`features/home/status.ts`). La tarjeta de
+marca muestra la más urgente con su salida y el **hilo**: un nodo por pieza, hueco y con
+la línea cortada donde algo falla. Al lado, el gasto del mes; abajo, las charlas por día y
+los modos.
 
-## F1.2 — Usuarios & Actividad · `/usuarios`
+**No afirma lo que no sabe.** Si el estado no llega, lo dice en el título. Si falta el
+gasto, la memoria o una respuesta buena registrada de la IA (`last_call`), el título dice
+que falta un dato y la tarjeta, cuál. «Sin saldo» y «clave rechazada» siguen a la vista hasta que haya una
+respuesta buena; los errores pasajeros, una hora.
 
-Actividad y crecimiento de la base de usuarios.
+## Personas
 
-- **ActivityKpis**: DAU/WAU/MAU, cada uno con sparkline + delta. Rotulado
-  **"aprox. por sesiones"** (no hay `last_active_at`; es un proxy honesto).
-- **UsageHeatmap**: grid 53×7 estilo GitHub, escala de opacidad de azul
-  (`--heat-*`). `note` aclara que es actividad estimada por sesiones.
-- **ConversionFunnel**: efímeros vs registrados + % conversión. Rotulado
-  **"estimado"** (sin timestamp de conversión).
-- **SignupsTable**: signups/día (de `users.created_at`).
-- **Datos**: `useUsers(range)` → `GET /v1/admin/users?range=`.
+- **Charlaron** y **Se sumaron**: personas distintas y cuentas nuevas del período, con la
+  cantidad del período anterior y la línea por día.
+- **Quiénes son**: nombre, mail tapado, última charla, charlas y gasto del período, plan y
+  desde cuándo está. De a 50; primero, quien charló más recién.
+- **Cuándo la usan**: un cuadrado por día, desde la primera semana con uso (entre 12 y 26).
+  Siempre se ven las últimas semanas: nunca lleva scroll.
+- **Dar Premium**: regala el plan hasta una fecha.
 
-## F1.3 — Modos · `/modos`
+## Gasto
 
-Cómo se reparte el uso entre los 5 modos.
+El mes contra el presupuesto: el diamante es hoy y el círculo hueco, a dónde llega a este
+ritmo (desde el día 5). Después, el período propio de la pantalla (7, 30 o 90 días): gasto
+por día, promedio por persona según el plan de **hoy** y modelos usados. Si falta el costo
+de alguna llamada se lee «al menos US$X». No incluye la voz, los embeddings, «Probar la
+IA» ni las cuentas borradas.
 
-- **ModeMix** (`ModeDonut`): mix de sesiones por modo, slices con los fills
-  oficiales de modo, centro con el total, leyenda con count/%.
-- **ModeDuration** (`ModeBarChart valueFormat="min"`): duración media por modo
-  (`ended_at - started_at`), **solo sesiones cerradas**; rotula n cerradas / n
-  abiertas.
-- **ModeCardStrip**: 5 cards, barra de acento superior con el tint del modo,
-  nombre + blurb (de `MODES`) + 2 métricas. Acá cantan los 5 tints oficiales.
-- **Datos**: `useModes(range)` → `GET /v1/admin/modes?range=`.
+## Memoria
 
-## F1.4 — Salud del Moat · `/moat` (pantalla insignia)
+Recuerdos nuevos por día y total por tipo: **Datos** (semántica), **Momentos** (episódica)
+y **Costumbres** (procedural); los nombres salen de `features/moat/layers.ts`. Además, las
+charlas terminadas que faltan guardar y las costumbres vencidas (`stale`).
 
-El "moat": lo que Ynara recuerda, en tres capas.
+## Sistema
 
-- **MoatHealthHero** ("latido de la memoria"): `LivingField variant="network"`
-  como anillos de nodos (externo=semántica, medio=episódica, interno=procedural;
-  densidad ∝ count). Centro: total consolidado. Backlog = nodos pulsantes.
-- **MoatTower** ×3: skyline de las 3 capas (count + delta + barra proporcional,
-  color de capa `--layer-*`).
-- **LayerGrowth** (`LineMultiSeries`): crecimiento de las 3 capas en el tiempo.
-- **ProceduralHealth** (`ConfidenceHistogram`): distribución de `confidence` +
-  % stale (sano=azul, stale=error).
-- **ConsolidationHeartbeat**: orbe con `--orb-beat` mapeado al backlog +
-  episodics recientes (solo `occurred_at` + flag sensitive, **sin** summary).
-- **Datos**: `useMoat(range)` → `GET /v1/admin/moat?range=`. **Nunca descifra
-  `content`/`summary` ni expone hash.**
-
-## F1.5 — Audit Log · `/audit` (vista soberana)
-
-El `audit_log` filtrable, respetando el perímetro.
-
-- **AuditFilters** (sticky bajo topbar): `operation`, `target_layer`,
-  `origin_mode`, `origin_model_id` (campo de texto con el id exacto del modelo;
-  se aplica con Enter o al salir del campo), toggle `sensitive`. El rango hereda
-  del topbar.
-- **AuditTable** + **AuditRow**: tabla editorial (hairlines, header sticky,
-  orden `created_at` desc, `tabular-nums` en tiempos). Chips por `operation`,
-  badge por `target_layer`, `ModeChip` por `origin_mode`, el modelo de origen
-  (`origin_model_id` tal cual, o el enum de antes en las filas viejas) + tool,
-  `Diamond` si `sensitive`. **La fila NO incluye `record_hash` ni `target_id`** (omitidos en
-  el Zod, no solo en render). Paginación `limit/offset`.
-- Banner soberano: *"Vista soberana — sin hash de integridad ni contenido
-  descifrado."*
-- **Datos**: `useAudit(filters, page, range)` → `GET /v1/admin/audit?...`.
-
-## F1.6 — System Health · `/sistema`
-
-Estado de runtime e infra (sin métricas de negocio, sin `range`).
-
-- **ProdGuardBanner**: lo primero que ve el operador. Guard activo → franja
-  calma; DB de prod en dev → franja roja (incidente 2026-05-31).
-- **StatusCard** ×2: Postgres (`SELECT 1`) + Redis (PING). Dot de estado
-  (**azul plano = OK**, error = down), latencia `tabular-nums`, último check.
-- **AiProviders** ("Proveedores de IA"): una tarjeta con dos grupos. LLM: un
-  bloque por proveedor de `LLM_PROVIDERS`, en su orden (principal y respaldo),
-  con host, modo (`fake`/`api`), alias → id de modelo y estado. Embeddings:
-  modelo, host, modo, dimensión y estado. Estados: OK (azul plano), caído
-  (error) y sin configurar (`ink-soft`, backend `fake`). Nunca muestra una URL
-  entera ni una credencial.
-- **RuntimeInventory**: config no sensible — los alias de modelo
-  (agente/conversacional), los 5 modos, head de Alembic y build version.
-- **Datos**: `useSystem()` → `GET /v1/admin/system` (sin `range`).
-
-## Consumo · `/consumo`
-
-Cuánta plata gasta Ynara en IA, en dólares estimados.
-
-- **MonthBudget**: gasto del mes calendario contra el presupuesto, con barra y
-  porcentaje. Avisa en texto desde 80% y al llegar a 100%. No depende del
-  selector de días.
-- Selector propio de 7 / 30 / 90 días (default 30).
-- **DailySpend**: gasto por día, con los días en cero.
-- **PlanAverages**: promedio por persona activa (con uso en el período), gratuito
-  y Premium por separado, con cuántas personas son. El plan es el de **hoy**.
-- **PeopleTable**: por persona, id corto, plan, gasto, llamadas y último día.
-- **ModelBreakdown**: por modelo; marca los que no tienen precio cargado.
-- Un gasto al que le falta una parte se lee «al menos US$X» (o «sin dato»), con el
-  motivo en texto: llamadas que no informaron su uso o sin costo guardado.
-- **No incluye** la voz (ElevenLabs), los embeddings, el Playground ni las cuentas
-  borradas.
-- **Datos**: `useUsage(days)` → `GET /v1/admin/usage?days=`.
+- **Estado**: cada pieza con su estado (lleno, anda; hueco rojo, falla; hueco gris, no se
+  usa), qué modelo hace cada trabajo y qué versión corre. Si un servidor de prueba apunta
+  a la base real, es lo primero que se ve.
+- **Registro**: el `audit_log` con filtros, de a 50.
+- **Probar la IA**: charla directa con un modelo; gasta saldo, no toca memoria.
