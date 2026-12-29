@@ -29,7 +29,7 @@ const GOOGLE_SIGN_IN_STATUS_COPY: Record<number, string> = {
   401: "No pudimos validar tu cuenta de Google. Probá de nuevo.",
   404: "El ingreso con Google no está disponible ahora. Entrá con tu mail.",
   429: "Hubo muchos intentos seguidos. Esperá unos minutos y probá de nuevo.",
-  503: "No pudimos completar el ingreso con Google. Probá de nuevo en un rato.",
+  503: "No pude completar el ingreso con Google. Probá de nuevo en un rato.",
 };
 
 const GOOGLE_SIGN_IN_FALLBACK_COPY = "Algo no anduvo con Google. Probá de nuevo en un momento.";

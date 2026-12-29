@@ -91,7 +91,7 @@ describe("GoogleSignInButton", () => {
     script?.dispatchEvent(new Event("error"));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "No pudimos cargar el botón de Google",
+      "No pude cargar el botón de Google",
     );
     // El script que falló no queda en la página.
     expect(script?.isConnected).toBe(false);

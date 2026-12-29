@@ -102,7 +102,7 @@ export function googleCalendarErrorMessage(error: unknown): string {
     return "Para traer tu calendario necesito que Google me deje ver tus eventos. Probá de nuevo y dejá el permiso tildado.";
   }
   if (code === "invalid_code" || code === "no_refresh_token") {
-    return "No pudimos completar la conexión con Google. Probá de nuevo.";
+    return "No pude completar la conexión con Google. Probá de nuevo.";
   }
   if (error instanceof ApiError && error.status === 409) {
     return "Todavía no conectaste tu calendario.";
