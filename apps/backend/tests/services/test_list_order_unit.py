@@ -24,8 +24,9 @@ import pytest
 from httpx import ASGITransport
 from sqlalchemy.dialects import postgresql
 
-from app.core.deps import get_db
+from app.core.deps import get_db, get_token_store
 from app.core.security import create_access_token
+from app.core.token_store import InMemoryTokenStore
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.reranker import FakeReranker
 from app.main import app
@@ -78,6 +79,34 @@ async def test_tareas_desempatan_por_id() -> None:
     await TaskStore(session, uuid.uuid4()).list_tasks(limit=2, offset=2)
     assert _order_by(session).endswith(
         "tasks.position ASC NULLS LAST, tasks.scheduled_at ASC NULLS LAST, tasks.id ASC"
+    )
+    # Es la lista que lee el chat.
+    assert "completed_at" not in _order_by(session)
+
+
+@pytest.mark.asyncio
+async def test_el_tablero_trae_primero_lo_ultimo_que_se_completo() -> None:
+    """``GET /v1/tasks``: las hechas de hoy entran aunque haya muchas viejas."""
+    session = _fake_session()
+
+    async def _override_db() -> AsyncIterator[Any]:
+        yield session
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_token_store] = lambda: InMemoryTokenStore()
+    try:
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get(
+                "/v1/tasks",
+                headers={"Authorization": f"Bearer {create_access_token(str(uuid.uuid4()))}"},
+            )
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 200
+    assert _order_by(session).endswith(
+        "tasks.completed_at DESC NULLS LAST, tasks.position ASC NULLS LAST, "
+        "tasks.scheduled_at ASC NULLS LAST, tasks.id ASC"
     )
 
 

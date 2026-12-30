@@ -202,6 +202,22 @@ async def test_list_tasks_pending_first_then_scheduled_asc(db_session: AsyncSess
     assert titles == ["Temprano", "Tarde", "Sin hora", "Hecha"]
 
 
+async def test_list_tasks_latest_done_first(db_session: AsyncSession) -> None:
+    """La última completada primero, las hechas sin fecha al final, las pendientes igual."""
+    user = await _seed_user(db_session)
+    done = {"Vieja": _dt("2026-06-01T10:00:00+00:00"), "De hoy": _dt("2026-06-22T10:00:00+00:00")}
+    for title, completed_at in {"Sin fecha": None, **done}.items():
+        db_session.add(
+            Task(user_id=user.id, title=title, status=TaskStatus.DONE, completed_at=completed_at)
+        )
+    store = TaskStore(db_session, user.id)
+    await store.create_task(TaskCreate(title="Sin hora"))
+    await store.create_task(TaskCreate(title="Con hora", scheduled_at=done["De hoy"]))
+
+    tasks = await store.list_tasks(latest_done_first=True)
+    assert [t["title"] for t in tasks] == ["Con hora", "Sin hora", "De hoy", "Vieja", "Sin fecha"]
+
+
 async def test_list_tasks_isolated_by_user(db_session: AsyncSession) -> None:
     """``list_tasks`` del user A no devuelve tareas de B."""
     user_a = await _seed_user(db_session)

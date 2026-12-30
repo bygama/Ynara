@@ -86,6 +86,7 @@ async def list_tasks(
       el COUNT; solo las tareas del user, y ``total`` es el conteo COMPLETO del user
       (no el largo de la página) para que el cliente pueda paginar.
     - Orden (decisión #2): pending arriba, el orden a mano y luego el horario (en el store).
+      Las hechas, la última completada primero: las de hoy entran en la primera página.
     - Paginación (API-002): ``limit`` ∈ ``[1, 200]`` (default 100), ``offset`` ≥ 0;
       acota la query del camino caliente del dashboard (antes traía TODAS las filas
       sin tope). FastAPI devuelve 422 fuera de rango. El front no manda estos params
@@ -100,7 +101,9 @@ async def list_tasks(
     if not await check_tasks_rate_limit(store, user_id=str(user_id)):
         raise too_many_requests(get_settings().tasks_window_seconds)
 
-    items = await TaskStore(session, user_id).list_tasks(limit=limit, offset=offset)
+    items = await TaskStore(session, user_id).list_tasks(
+        limit=limit, offset=offset, latest_done_first=True
+    )
 
     total = await session.scalar(
         select(func.count()).select_from(Task).where(Task.user_id == user_id)
