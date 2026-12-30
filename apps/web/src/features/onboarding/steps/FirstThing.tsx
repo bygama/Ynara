@@ -9,7 +9,7 @@ import { Chip } from "@/components/kit/Chip";
 import { Input } from "@/components/kit/Field";
 import { Button } from "@/components/ui/Button";
 import { firstOfRule } from "@/features/agenda/nuevo/eventView";
-import { parseWhen, titleFrom } from "@/features/agenda/nuevo/parseWhen";
+import { type ParsedWhen, parseWhen, titleFrom } from "@/features/agenda/nuevo/parseWhen";
 import {
   capitalize,
   dayDiff,
@@ -33,6 +33,8 @@ type Plan = {
   /** Con fecha es un recordatorio; sin fecha, un pendiente. */
   at: Date | null;
   when: string;
+  /** Se supuso si la hora es de mañana o de tarde: se puede cambiar. */
+  guessedPart?: boolean;
   /** Lo que se dice al terminar. */
   done: string;
 };
@@ -44,14 +46,25 @@ const toDo = (title: string, when: string): Plan => ({
   done: `«${title}» ya está en tus pendientes.`,
 });
 
-const momentText = (date: Date, hasTime: boolean, now: Date) =>
-  hasTime
+/** «mañana a las 7 de la tarde»: lo supuesto se dice con todas las letras. */
+function guessedText(date: Date, now: Date): string {
+  const hour = date.getHours() % 12 || 12;
+  const minutes = date.getMinutes() ? `:${String(date.getMinutes()).padStart(2, "0")}` : "";
+  const part = date.getHours() < 12 ? "mañana" : "tarde";
+  return `${relativeDay(date, now)} a la${hour === 1 ? "" : "s"} ${hour}${minutes} de la ${part}`;
+}
+
+function momentText(date: Date, { hasTime, guessedPart }: ParsedWhen, now: Date): string {
+  if (guessedPart) return guessedText(date, now);
+  return hasTime
     ? formatWhen(date, now)
     : `${relativeDay(date, now)} a las 9, porque no me dijiste la hora`;
+}
 
 /** `rest`: el texto sin la repetición, para leerle la hora y sacar el título. */
-function repeating(rule: string, text: string, rest: string, now: Date): Plan {
-  const { date, hasTime, used } = parseWhen(rest, now);
+function repeating(rule: string, text: string, rest: string, now: Date, morning: boolean): Plan {
+  const read = parseWhen(rest, now, { morning });
+  const { date, used } = read;
   const start = date ?? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9);
   const first = firstOfRule(rule, start, false, now) ?? start;
   const title = titleFrom(rest, used) || capitalize(text);
@@ -60,13 +73,14 @@ function repeating(rule: string, text: string, rest: string, now: Date): Plan {
     title,
     rule,
     at: first,
-    when: `${label}. El primero, ${momentText(first, hasTime, now)}`,
+    when: `${label}. El primero, ${momentText(first, read, now)}`,
+    guessedPart: read.guessedPart,
     done: `Recordatorio ${label}: «${title}». El primero, ${formatWhen(first, now)}.`,
   };
 }
 
-/** Lo que se mandó: si falla y se prueba de nuevo con el mismo texto, es lo mismo otra vez. */
-type Attempt = { text: string; plan: Plan; again: boolean };
+/** Lo que se mandó: si falla y se prueba de nuevo sin cambiar nada, es lo mismo otra vez. */
+type Attempt = { text: string; morning: boolean; plan: Plan; again: boolean };
 
 /** ¿Ya está en la cuenta? Un pedido que falló pudo haberse guardado sin que llegue la respuesta. */
 async function alreadySaved({
@@ -90,14 +104,18 @@ async function alreadySaved({
  * Qué se va a anotar. Con día u hora, un recordatorio; lo que falta se supone (las 9, o la
  * próxima vez que llega esa hora) y queda a la vista. Sin nada de eso, o si ese momento ya
  * pasó, un pendiente: un recordatorio para atrás no recuerda nada. Lo que se repite, se
- * repite; si no se entiende cómo, dice que avisa una vez.
+ * repite; si no se entiende cómo, dice que avisa una vez. `morning`: la hora que quedó sin
+ * aclarar es de la mañana.
  */
-function understand(text: string, now: Date): Plan {
+function understand(text: string, now: Date, morning: boolean): Plan {
   const { rule, unread, rest } = readRepeat(text);
-  if (rule) return repeating(rule, text, rest, now);
-  const { date, hasTime, used } = parseWhen(text, now);
+  if (rule) return repeating(rule, text, rest, now, morning);
+  const read = parseWhen(rest, now, { morning });
+  const { date, hasTime, used } = read;
   const whole = capitalize(text);
-  if (!date) return toDo(whole, "sin fecha");
+  if (!date) {
+    return toDo(whole, `sin fecha${unread ? ", porque no entendí cada cuánto se repite" : ""}`);
+  }
   // Sin entender la repetición no se sabe qué sacar: el título es lo que dijo, entero.
   const title = unread ? whole : titleFrom(text, used) || whole;
   if (date <= now) {
@@ -109,7 +127,8 @@ function understand(text: string, now: Date): Plan {
   return {
     title,
     at: date,
-    when: `${momentText(date, hasTime, now)}${once}`,
+    when: `${momentText(date, read, now)}${once}`,
+    guessedPart: read.guessedPart,
     done: `Recordatorio para ${formatWhen(date, now)}: «${title}».`,
   };
 }
@@ -123,10 +142,21 @@ export function FirstThing({ onDone }: { onDone: (noted: string | null) => void 
   const reminder = useCreateReminder();
   const task = useCreateTask();
   const [text, setText] = useState("");
+  const [morning, setMorning] = useState(false);
   const fieldRef = useRef<HTMLInputElement>(null);
   const planId = useId();
   const clean = text.trim();
-  const plan = useMemo(() => (clean ? understand(clean, new Date()) : null), [clean]);
+  const { plan, canSwitch } = useMemo(() => {
+    const now = new Date();
+    const plan = clean ? understand(clean, now, morning) : null;
+    // No se ofrece una hora que ya pasó.
+    const canSwitch = Boolean(plan?.guessedPart && understand(clean, now, !morning).at);
+    return { plan, canSwitch };
+  }, [clean, morning]);
+  const write = (next: string) => {
+    setText(next);
+    setMorning(false);
+  };
   const save = useMutation({
     mutationFn: async ({ plan: { title, at, rule }, again }: Attempt) => {
       if (again && (await alreadySaved({ title, at, rule }))) return;
@@ -147,9 +177,11 @@ export function FirstThing({ onDone }: { onDone: (noted: string | null) => void 
     if (!plan || saving) return;
     // De nuevo, con la hora de ahora: entre escribirlo y mandarlo pudo pasar el momento.
     const now = new Date();
-    const failed = save.isError && save.variables.text === clean ? save.variables.plan : null;
+    const same = save.variables?.text === clean && save.variables.morning === morning;
+    const failed = save.isError && same ? save.variables.plan : null;
     const again = failed !== null && (failed.at === null || failed.at > now);
-    const attempt = { text: clean, plan: again ? failed : understand(clean, now), again };
+    const next = again ? failed : understand(clean, now, morning);
+    const attempt = { text: clean, morning, plan: next, again };
     save.mutate(attempt, { onSuccess: () => onDone(attempt.plan.done) });
   };
 
@@ -185,7 +217,7 @@ export function FirstThing({ onDone }: { onDone: (noted: string | null) => void 
           autoComplete="off"
           maxLength={TITLE_MAX}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => write(event.target.value)}
           error={
             save.isError ? "No pude anotarlo. Probá de nuevo, o seguí y lo sumás desde Hoy." : null
           }
@@ -197,7 +229,7 @@ export function FirstThing({ onDone }: { onDone: (noted: string | null) => void 
             <Chip
               key={example}
               onClick={() => {
-                setText(example);
+                write(example);
                 fieldRef.current?.focus();
               }}
             >
@@ -214,6 +246,13 @@ export function FirstThing({ onDone }: { onDone: (noted: string | null) => void 
           </>
         ) : null}
       </p>
+      {canSwitch ? (
+        <div className="y-chips">
+          <Chip disabled={saving} onClick={() => setMorning(!morning)}>
+            {morning ? "Es a la tarde" : "Es a la mañana"}
+          </Chip>
+        </div>
+      ) : null}
     </StepShell>
   );
 }
