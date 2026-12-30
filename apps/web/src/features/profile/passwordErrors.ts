@@ -11,7 +11,11 @@ import { formatWait } from "./download";
 export type PasswordErrorField = "current" | "next" | "form";
 export type PasswordError = { field: PasswordErrorField; message: string };
 
-const OFFLINE = "No pude conectarme. Fijate si tenés internet y probá de nuevo.";
+// Sin respuesta, el pedido pudo haber llegado igual: no se dice que no cambió nada.
+const LOST_PASSWORD =
+  "Se cortó la conexión y no sé si llegó a guardarse. Si te pido entrar de nuevo, probá con la nueva.";
+const LOST_REVOKE =
+  "Se cortó la conexión y no sé si llegué a cerrarlas. Si te pido entrar de nuevo, entrá como siempre y fijate.";
 const UNAVAILABLE = "No pude hacerlo ahora y no cambió nada. Probá de nuevo en un rato.";
 const UNKNOWN = "Algo no anduvo. Probá de nuevo en un momento.";
 
@@ -23,10 +27,10 @@ function tooMany(error: ApiError): string {
     : `Hubo varios intentos hace poco. Probá de nuevo en ${formatWait(seconds)}, como mucho.`;
 }
 
-/** Lo que da igual en los tres pedidos: sin conexión, muchos intentos, no disponible. */
-function common(error: unknown): string {
+/** Lo que da igual en los tres pedidos: sin respuesta, muchos intentos, no disponible. */
+function common(error: unknown, lost: string): string {
   // `fetch` tira `TypeError` cuando no hubo respuesta.
-  if (error instanceof TypeError) return OFFLINE;
+  if (error instanceof TypeError) return lost;
   if (error instanceof ApiError && error.status === 429) return tooMany(error);
   if (error instanceof ApiError && error.status === 503) return UNAVAILABLE;
   return UNKNOWN;
@@ -39,7 +43,7 @@ export function changePasswordError(error: unknown): PasswordError {
   if (error instanceof ApiError && error.status === 422) {
     return { field: "next", message: PASSWORD_RESET_WEAK_PASSWORD_COPY };
   }
-  return { field: "form", message: common(error) };
+  return { field: "form", message: common(error, LOST_PASSWORD) };
 }
 
 export function setPasswordError(error: unknown): PasswordError {
@@ -53,7 +57,7 @@ export function setPasswordError(error: unknown): PasswordError {
   if (error instanceof ApiError && error.status === 422) {
     return { field: "next", message: PASSWORD_RESET_WEAK_PASSWORD_COPY };
   }
-  return { field: "form", message: common(error) };
+  return { field: "form", message: common(error, LOST_PASSWORD) };
 }
 
 export function revokeOthersErrorMessage(error: unknown): string {
@@ -61,5 +65,5 @@ export function revokeOthersErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) {
     return "No pude confirmar tu sesión y no cerré las otras. Cerrá sesión, volvé a entrar y probá de nuevo.";
   }
-  return common(error);
+  return common(error, LOST_REVOKE);
 }

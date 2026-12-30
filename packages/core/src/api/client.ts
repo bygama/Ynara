@@ -11,10 +11,18 @@ type ApiConfig = {
   getToken: () => string | null;
   /**
    * Renueva la sesión (p. ej. vía `POST /v1/auth/refresh`) y devuelve el nuevo
-   * access token, o `null` si no hay refresh token o falló la renovación. El
-   * cliente deduplica llamadas concurrentes (single-flight).
+   * access token, o `null` si la sesión ya no sirve (no hay refresh token o el
+   * servidor lo rechazó): ahí el cliente la da por perdida. Una falla pasajera (sin
+   * red, 429, 5xx) tiene que rechazar: el pedido falla con ese error y la sesión
+   * queda. El cliente deduplica llamadas concurrentes (single-flight).
    */
   refreshSession?: () => Promise<string | null>;
+  /**
+   * De quién es la sesión de ahora (un id opaco), si la app puede cambiar de cuenta con
+   * pedidos en vuelo. Con esto, el pedido de una cuenta no se repite con el token de
+   * otra: falla con `SessionChangedError`.
+   */
+  getSessionOwner?: () => string | null;
   /**
    * Callback disparado cuando una request autenticada contra nuestra API recibe
    * 401 y no se pudo recuperar la sesión. Cada app limpia sus stores y navega
@@ -38,7 +46,7 @@ let config: ApiConfig = {
   fetchImpl: (input, init) => fetch(input, init),
 };
 
-let inflightRefresh: Promise<string | null> | null = null;
+let inflightRefresh: { owner: string | null; result: Promise<string | null> } | null = null;
 
 /** Cablea base URL y token provider. Cada app lo llama una vez al cargar. */
 export function configureApi(next: Partial<ApiConfig>): void {
@@ -46,20 +54,45 @@ export function configureApi(next: Partial<ApiConfig>): void {
 }
 
 /**
- * Intenta renovar la sesión con deduplicación single-flight: varias requests
- * que caen en 401 al mismo tiempo comparten una única rotación de refresh token.
+ * La cuenta cambió con el pedido en vuelo: se canceló, sin repetirlo ni tocar la sesión
+ * nueva. No es una falla para mostrar: quien lo pidió ya no está.
+ */
+export class SessionChangedError extends Error {
+  constructor() {
+    super("la sesión cambió de cuenta");
+    this.name = "SessionChangedError";
+  }
+}
+
+const sessionOwner = (): string | null => config.getSessionOwner?.() ?? null;
+
+function assertOwner(owner: string | null): void {
+  if (sessionOwner() !== owner) throw new SessionChangedError();
+}
+
+/**
+ * Renueva la sesión con deduplicación single-flight: varias requests que caen en 401 al
+ * mismo tiempo comparten una única rotación de refresh token, y su resultado. `null` es
+ * una sesión rechazada; una falla pasajera rechaza con su error, y ahí no hay que cerrar
+ * nada. Si en el medio cambió la cuenta, `SessionChangedError`.
  */
 export function tryRefreshSession(): Promise<string | null> {
   if (!config.refreshSession) return Promise.resolve(null);
-  if (!inflightRefresh) {
-    inflightRefresh = Promise.resolve()
+  const owner = sessionOwner();
+  // La renovación en curso de otra cuenta no le sirve a esta.
+  if (inflightRefresh?.owner === owner) return inflightRefresh.result;
+  const mine = {
+    owner,
+    result: Promise.resolve()
       .then(() => config.refreshSession?.() ?? null)
-      .catch(() => null)
       .finally(() => {
-        inflightRefresh = null;
-      });
-  }
-  return inflightRefresh;
+        if (inflightRefresh === mine) inflightRefresh = null;
+        // También si falló: con otra cuenta adentro, ese error ya no es de nadie.
+        assertOwner(owner);
+      }),
+  };
+  inflightRefresh = mine;
+  return mine.result;
 }
 
 /** Notifica a la app que la sesión ya no es válida (p. ej. 401 en streaming). */
@@ -147,9 +180,10 @@ type FetchInit = Omit<RequestInit, "body"> & {
 async function request<T>(
   path: string,
   init: FetchInit = {},
-  retried = false,
-  overrideToken?: string,
+  retry?: { token: string; owner: string | null },
 ): Promise<T> {
+  // De quién es el pedido: se mira al armarlo, no al repetirlo.
+  const owner = retry ? retry.owner : sessionOwner();
   const url = path.startsWith("http") ? path : `${config.baseUrl}${path}`;
   const headers = new Headers(init.headers);
   const hadExplicitAuth = headers.has("Authorization");
@@ -164,8 +198,8 @@ async function request<T>(
   // Bearer SOLO viaja a nuestra API. `skipAuth` lo omite explícitamente en
   // endpoints públicos (login/register).
   if (!init.skipAuth) {
-    if (overrideToken && isApiOrigin(url)) {
-      headers.set("Authorization", `Bearer ${overrideToken}`);
+    if (retry && isApiOrigin(url)) {
+      headers.set("Authorization", `Bearer ${retry.token}`);
     } else {
       applyAuthHeader(headers, url);
     }
@@ -178,11 +212,10 @@ async function request<T>(
   });
 
   if (response.status === 401 && !init.skipAuth && !hadExplicitAuth && isApiOrigin(url)) {
-    if (!retried) {
-      const refreshedToken = await tryRefreshSession();
-      if (refreshedToken) {
-        return request<T>(path, init, true, refreshedToken);
-      }
+    assertOwner(owner);
+    if (!retry) {
+      const token = await tryRefreshSession();
+      if (token) return request<T>(path, init, { token, owner });
     }
     config.onUnauthorized?.();
   }

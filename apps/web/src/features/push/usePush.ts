@@ -5,12 +5,40 @@ import { qk } from "@ynara/core";
 import { usePushConfig } from "@ynara/core/features/push";
 import { useEffect, useState } from "react";
 import { shouldEnableMocks } from "@/lib/env";
+import { useUserStore } from "@/stores/user";
 import { browserPushDevice, type EnableResult, type PushDevice, swScriptUrl } from "./device";
 import { mockPushDevice } from "./mockDevice";
+import { hadPushOn, rememberPush } from "./remembered";
 import { type PushState, resolvePushState } from "./state";
 
 /** El dispositivo de los avisos: con mocks, el simulado (el SW real no corre con MSW). */
 export const pushDevice: PushDevice = shouldEnableMocks ? mockPushDevice : browserPushDevice;
+
+/**
+ * Deja la suscripción de este navegador a nombre de la cuenta que está adentro, y la rehace si
+ * los tenía prendidos y se perdió con la sesión. `false`: no pudo.
+ */
+export async function syncPush(): Promise<boolean> {
+  const userId = useUserStore.getState().userId;
+  const result = await pushDevice.sync({ resubscribe: hadPushOn(userId) });
+  if (result === "on") rememberPush(userId, true);
+  return result !== "error";
+}
+
+const RETRY_DELAYS_MS = [2_000, 10_000];
+
+/**
+ * Después de cortar todas las sesiones, el backend borró las suscripciones: hay que volver a
+ * mandar la de acá, y reintentar, porque Vos los muestra prendidos. `false`: no hubo caso.
+ */
+export async function restorePush(): Promise<boolean> {
+  if (await syncPush()) return true;
+  for (const delay of RETRY_DELAYS_MS) {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (await syncPush()) return true;
+  }
+  return false;
+}
 
 /**
  * Registra el service worker de los avisos. Solo en el navegador y nunca con mocks:
@@ -23,9 +51,11 @@ export function useRegisterPushWorker(signedIn: boolean): void {
   }, []);
   // Una vez por carga con sesión: si este navegador ya está suscripto, el servidor lo sabe
   // y a nombre de esta cuenta.
+  const queryClient = useQueryClient();
   useEffect(() => {
-    if (signedIn) void pushDevice.sync();
-  }, [signedIn]);
+    if (!signedIn) return;
+    void syncPush().then(() => queryClient.invalidateQueries({ queryKey: qk.push.device() }));
+  }, [signedIn, queryClient]);
 }
 
 /**
@@ -84,8 +114,14 @@ export function usePush({ enabled = true }: { enabled?: boolean } = {}) {
     const key = config.data?.public_key;
     if (next && !key) return "error";
     setPending(next);
+    const { userId } = useUserStore.getState();
     try {
-      if (next && key) return await pushDevice.enable(key);
+      if (next && key) {
+        const result = await pushDevice.enable(key);
+        if (result === "on") rememberPush(userId, true);
+        return result;
+      }
+      rememberPush(userId, false);
       await pushDevice.disable();
       return "off";
     } catch {

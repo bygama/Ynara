@@ -36,14 +36,16 @@ import { rememberGoogleLoginHint } from "@/features/integrations/useGoogleCalend
 // Importar desde `@/lib/api` corre el side-effect que configura el cliente HTTP
 // de core (base URL + token provider) antes de la primera llamada signUp/logIn.
 import { ApiError } from "@/lib/api";
+import { entryPath } from "@/lib/entryPath";
 import { env } from "@/lib/env";
 import { FEATURES } from "@/lib/features";
 import { hasKnownAccount, markKnownAccount } from "@/lib/knownAccount";
 import { qk } from "@/lib/queryKeys";
+import { hasSessionEnded, noteSessionEnded } from "@/lib/sessionEnded";
 import { StepField } from "../components/StepField";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
-import { AUTH_PRIVACY_COPY, AUTH_STEP_COPY } from "../constants";
+import { AUTH_PRIVACY_COPY, AUTH_STEP_COPY, SESSION_ENDED_COPY } from "../constants";
 import { useOnboardingNav } from "../hooks/useOnboardingNav";
 import { recoverProfileFromLogin } from "../recoverProfileFromLogin";
 import {
@@ -243,6 +245,7 @@ function SignupForm({
     gcTime: 0,
     onSuccess: (session) => {
       markKnownAccount();
+      noteSessionEnded(false);
       setAuth({
         userId: session.userId,
         token: session.token,
@@ -439,6 +442,7 @@ function LoginForm({
   onLinked: (session: GoogleLoginResult) => void;
 }) {
   const completeLogin = useCompleteLogin();
+  const [sessionEnded] = useState(() => FEATURES.newDesign && hasSessionEnded());
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(LoginRequestSchema),
@@ -494,6 +498,8 @@ function LoginForm({
         <DelayedStatus
           text={start.notice === "reset" ? PASSWORD_RESET_DONE_COPY : SIGNUP_LOGIN_FAILED_COPY}
         />
+      ) : sessionEnded ? (
+        <DelayedStatus text={SESSION_ENDED_COPY} />
       ) : null}
       <form
         id="login-form"
@@ -555,12 +561,13 @@ function useCompleteLogin(): (session: LoginResult) => void {
   return useCallback(
     (session: LoginResult) => {
       markKnownAccount();
+      noteSessionEnded(false);
       if (session.user.onboarding_completed) {
         recoverProfileFromLogin(session);
         // Invalidar DESPUÉS de que recoverProfileFromLogin setee el token: así un
         // refetch posterior usa el Bearer del usuario, no el vacío.
         invalidateUserScopedQueries(queryClient);
-        router.replace("/hoy");
+        router.replace(entryPath());
         return;
       }
       // A quien entró con Google, el popup del calendario le sugiere esa misma cuenta.

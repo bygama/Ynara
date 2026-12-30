@@ -14,6 +14,7 @@ vi.mock("@ynara/core/features/push", () => ({
   usePushConfig: () => ({ data: undefined, isError: false }),
   savePushSubscription: vi.fn(),
   deletePushSubscription: vi.fn(),
+  fetchPushConfig: vi.fn(),
 }));
 
 const register = vi.fn(async () => ({}));
@@ -66,5 +67,61 @@ describe("usePush", () => {
     });
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     focusManager.setFocused(undefined);
+  });
+});
+
+describe("los avisos después de perder la sesión", () => {
+  /** Lo que vive en el navegador y no en la página: sobrevive a volver a cargar. */
+  async function signedInAs(userId: string) {
+    const push = await load(true);
+    const { useUserStore } = await import("@/stores/user");
+    const { mockPushDevice } = await import("./mockDevice");
+    useUserStore.getState().setAuth({ userId, token: "t" });
+    return { ...push, mockPushDevice };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it("vuelven solos al entrar la misma cuenta, no otra", async () => {
+    const { syncPush, mockPushDevice } = await signedInAs("a");
+    await mockPushDevice.enable("k");
+    await syncPush();
+    // La cierra el servidor: se va la suscripción.
+    await mockPushDevice.forget(null);
+
+    const { useUserStore } = await import("@/stores/user");
+    useUserStore.getState().setAuth({ userId: "b", token: "t" });
+    await syncPush();
+    expect((await mockPushDevice.read()).endpoint).toBeNull();
+
+    useUserStore.getState().setAuth({ userId: "a", token: "t" });
+    await syncPush();
+    expect((await mockPushDevice.read()).endpoint).not.toBeNull();
+  });
+
+  it("si los apagó, no vuelven", async () => {
+    const { usePush, syncPush, mockPushDevice } = await signedInAs("a");
+    await mockPushDevice.enable("k");
+    await syncPush();
+    const { result } = renderHook(() => usePush(), { wrapper });
+    await act(async () => void (await result.current.toggle(false)));
+    await syncPush();
+    expect((await mockPushDevice.read()).endpoint).toBeNull();
+  });
+
+  it("si falla volver a mandarla, reintenta; si no hay caso, lo dice", async () => {
+    vi.useFakeTimers();
+    const { restorePush, mockPushDevice } = await signedInAs("a");
+    const sync = vi.spyOn(mockPushDevice, "sync").mockResolvedValue("error");
+    const failed = restorePush();
+    await vi.runAllTimersAsync();
+    expect(await failed).toBe(false);
+    expect(sync).toHaveBeenCalledTimes(3);
+
+    sync.mockResolvedValueOnce("error").mockResolvedValue("on");
+    const healed = restorePush();
+    await vi.runAllTimersAsync();
+    expect(await healed).toBe(true);
+    vi.useRealTimers();
   });
 });

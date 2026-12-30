@@ -12,17 +12,11 @@ import {
   type PasswordError,
   setPasswordError,
 } from "@/features/profile/passwordErrors";
-import { pushDevice } from "@/features/push/usePush";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { SessionChangedError } from "@/lib/api";
 import { env } from "@/lib/env";
-import { useUserStore } from "@/stores/user";
+import { useSessionChange } from "@/lib/sessionChange";
 import { GoogleConfirm } from "../GoogleConfirm";
-
-/** Guarda los tokens nuevos de esta sesión: los de antes dejan de valer. */
-export const saveSessionTokens = (tokens: { access_token: string; refresh_token: string }) =>
-  useUserStore
-    .getState()
-    .setTokens({ token: tokens.access_token, refreshToken: tokens.refresh_token });
 
 type Props = {
   open: boolean;
@@ -61,7 +55,8 @@ export function ChangePasswordSheet({ open, onClose, email, onDone }: Props) {
   const formId = useId();
   const form = useRef<HTMLFormElement>(null);
   const reduced = useReducedMotion();
-  const change = useChangePassword({ saveTokens: saveSessionTokens });
+  const session = useSessionChange();
+  const change = useChangePassword({ saveTokens: session.saveTokens });
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [error, setError] = useState<PasswordError | null>(null);
@@ -100,13 +95,16 @@ export function ChangePasswordSheet({ open, onClose, email, onDone }: Props) {
     inFlight.current = true;
     setError(null);
     try {
-      await change.mutateAsync(parsed.data);
-      // El backend borró las suscripciones de avisos de todos los dispositivos.
-      void pushDevice.sync();
+      await session.run(() => change.mutateAsync(parsed.data));
       inFlight.current = false;
       close();
       onDone();
     } catch (failure) {
+      if (failure instanceof SessionChangedError) {
+        inFlight.current = false;
+        close();
+        return;
+      }
       change.reset();
       fail(changePasswordError(failure));
     } finally {
@@ -184,7 +182,8 @@ export function CreatePasswordSheet({ open, onClose, email, onDone }: Props) {
   const field = useRef<HTMLInputElement>(null);
   const confirmStep = useRef<HTMLElement>(null);
   const reduced = useReducedMotion();
-  const create = useSetPassword({ saveTokens: saveSessionTokens });
+  const session = useSessionChange();
+  const create = useSetPassword({ saveTokens: session.saveTokens });
   const [next, setNext] = useState("");
   const [step, setStep] = useState<"write" | "confirm">("write");
   const [error, setError] = useState<PasswordError | null>(null);
@@ -230,13 +229,17 @@ export function CreatePasswordSheet({ open, onClose, email, onDone }: Props) {
     inFlight.current = true;
     setError(null);
     try {
-      await create.mutateAsync({ googleCredential, newPassword: next });
-      void pushDevice.sync();
+      await session.run(() => create.mutateAsync({ googleCredential, newPassword: next }));
       inFlight.current = false;
       close();
       onDone();
       return true;
     } catch (failure) {
+      if (failure instanceof SessionChangedError) {
+        inFlight.current = false;
+        close();
+        return false;
+      }
       create.reset();
       fail(setPasswordError(failure));
       return false;
