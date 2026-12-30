@@ -189,6 +189,7 @@ const ev = (title: string, h: number, m: number, mins: number, allDay = false): 
     title,
     start,
     end: new Date(start.getTime() + mins * 60_000),
+    at: start,
     allDay,
     mode: null,
     location: null,

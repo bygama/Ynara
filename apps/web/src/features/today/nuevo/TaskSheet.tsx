@@ -11,7 +11,7 @@ import { useToast } from "@/components/kit/ToastStack";
 import { Switch } from "@/components/kit/Toggle";
 import { MODES } from "@/components/ui/modes";
 import { dayDiff, isoLocal, relativeDay } from "@/features/agenda/nuevo/time";
-import { WhenField } from "@/features/agenda/nuevo/WhenField";
+import { UNCLEAR, WhenField } from "@/features/agenda/nuevo/WhenField";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { scheduledAt, whenOf } from "./tasks";
 
@@ -59,12 +59,14 @@ function TaskForm({ task, now, onClose, onDelete }: Omit<Props, "task"> & { task
   const [mode, setMode] = useState<Mode | null>(task.mode ?? null);
   const [important, setImportant] = useState(task.priority === "alta");
   const [error, setError] = useState<string | null>(null);
+  const [whenError, setWhenError] = useState<string | null>(null);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
     const v = title.trim();
-    if (!v) {
-      setError("Escribí qué tenés que hacer.");
+    if (!v || when.unclear) {
+      if (!v) setError("Escribí qué tenés que hacer.");
+      if (when.unclear) setWhenError(UNCLEAR);
       focusFirstError(formRef.current, { reduced });
       return;
     }
@@ -106,7 +108,7 @@ function TaskForm({ task, now, onClose, onDelete }: Omit<Props, "task"> & { task
           if (error) setError(null);
         }}
       />
-      <WhenField value={when} now={now} onChange={setWhen} />
+      <WhenField value={when} now={now} error={whenError} onChange={setWhen} />
       <Field group label="Modo">
         {(control) => (
           <ChipGroup
