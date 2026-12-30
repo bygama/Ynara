@@ -1,6 +1,12 @@
 "use client";
 
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type Query,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   type Recap,
   RecapSchema,
@@ -58,7 +64,7 @@ export function useTasks() {
     queryFn: async (): Promise<Task[]> => {
       // Con un cambio en camino traería lo de antes: queda lo que se ve, y al terminar se pide.
       const shown = queryClient.getQueryData<Task[]>(qk.today.tasks());
-      if (shown && isWritingTasks(queryClient)) return shown;
+      if (shown && writesOf(queryClient).count > 0) return shown;
       const raw = await api.get<unknown>(`/v1/tasks?limit=${TASKS_LIMIT}`);
       return TasksResponseSchema.parse(raw).items;
     },
@@ -91,14 +97,13 @@ export function useRecap() {
 
 /** Lo que se espera una respuesta: pasado esto, el cambio es una falla como cualquiera. */
 const WRITE_DEADLINE_MS = 15_000;
-
-/** La clave de todos los cambios de pendientes, para saber si hay alguno en camino. */
-const TASK_WRITES = [...qk.today.tasks(), "write"] as const;
+/** El último tramo del plazo, aparte. */
+const LAST_CALL_MS = 1_000;
 
 /** En `last`, el lugar del orden a mano (no es de un pendiente). */
 const ORDER = "order";
 
-/** Lo que está en camino, por cliente. */
+/** Lo que está en camino de una lista. */
 type TaskWrites = {
   count: number;
   /** El último pedido de cada pendiente: el que sigue del mismo lo espera. */
@@ -108,58 +113,64 @@ type TaskWrites = {
   /** Lo mismo, para el orden a mano. */
   order: { saved: Task[]; asked: string[][] } | null;
 };
-const writes = new WeakMap<QueryClient, TaskWrites>();
+/** Por lista y no por cliente: al cambiar de cuenta la caché se vacía y la que sigue es otra. */
+const writes = new WeakMap<Query, TaskWrites>();
 
+/** Lo que está en camino de la lista de ahora. Sin lista no se guarda: no hay qué cuidar. */
 function writesOf(queryClient: QueryClient): TaskWrites {
-  let mine = writes.get(queryClient);
-  if (!mine) {
-    mine = { count: 0, last: new Map(), drafts: new Map(), order: null };
-    writes.set(queryClient, mine);
-  }
+  const list = queryClient.getQueryCache().find({ queryKey: qk.today.tasks() });
+  const known = list && writes.get(list);
+  if (known) return known;
+  const mine: TaskWrites = { count: 0, last: new Map(), drafts: new Map(), order: null };
+  if (list) writes.set(list, mine);
   return mine;
 }
 
 const readTasks = (queryClient: QueryClient) => queryClient.getQueryData<Task[]>(qk.today.tasks());
-const writeTasks = (queryClient: QueryClient, change: (tasks: Task[]) => Task[]) =>
+
+/** Cambia la lista de `mine`. Si ya es otra (cambió la cuenta), no la toca. */
+function writeTasks(
+  queryClient: QueryClient,
+  mine: TaskWrites,
+  change: (tasks: Task[]) => Task[],
+): void {
+  if (writesOf(queryClient) !== mine) return;
   queryClient.setQueryData<Task[]>(qk.today.tasks(), (curr) => curr && change(curr));
-
-/** La lista de ahora. Al cambiar de cuenta la caché se vacía y la que sigue es otra. */
-const listOf = (queryClient: QueryClient) =>
-  queryClient.getQueryCache().find({ queryKey: qk.today.tasks() });
-
-/** Empieza un cambio: se cuenta antes que nada, y se corta la lista que venía en camino. */
-async function beginWrite(queryClient: QueryClient): Promise<void> {
-  writesOf(queryClient).count++;
-  await queryClient.cancelQueries({ queryKey: qk.today.tasks() });
 }
 
-// La cuenta es propia: si dos terminan a la vez, para `isMutating` siguen los dos en camino.
-// Y se mira igual: un cambio que se tiró con la sesión no termina nunca.
-const isWritingTasks = (queryClient: QueryClient) =>
-  writesOf(queryClient).count > 0 && queryClient.isMutating({ mutationKey: TASK_WRITES }) > 0;
+/** Empieza un cambio: se cuenta antes que nada, y se corta la lista que venía en camino. */
+async function beginWrite(queryClient: QueryClient): Promise<TaskWrites> {
+  const mine = writesOf(queryClient);
+  mine.count++;
+  await queryClient.cancelQueries({ queryKey: qk.today.tasks() });
+  return mine;
+}
 
 /** Termina un cambio. Con el último se pide la lista: antes, traería lo viejo encima. */
-function endWrite(queryClient: QueryClient): void {
-  const mine = writesOf(queryClient);
-  mine.count = Math.max(0, mine.count - 1);
-  if (mine.count > 0 && queryClient.isMutating({ mutationKey: TASK_WRITES }) > 1) return;
-  mine.count = 0;
+function endWrite(queryClient: QueryClient, mine: TaskWrites | undefined): void {
+  if (mine && --mine.count > 0) return;
   queryClient.invalidateQueries({ queryKey: qk.today.tasks() });
 }
 
-/** Con la página cerrándose no hay turno que esperar: lo que falta sale ya. */
+/** Con la página cerrándose u oculta no hay turno que esperar: lo que falta sale ya. */
 const page = { watched: false, leaving: false, waiting: new Set<() => void>() };
 function watchPage(): void {
   // React Native tiene `window`, sin estos eventos.
   if (page.watched || typeof window === "undefined" || !window.addEventListener) return;
   page.watched = true;
-  window.addEventListener("pagehide", () => {
+  const leave = () => {
     page.leaving = true;
     for (const go of page.waiting) go();
-  });
-  window.addEventListener("pageshow", () => {
+  };
+  const stay = () => {
     page.leaving = false;
-  });
+  };
+  window.addEventListener("pagehide", leave);
+  window.addEventListener("pageshow", stay);
+  // En el teléfono el sistema puede cerrarla oculta, sin `pagehide`.
+  document.addEventListener("visibilitychange", () =>
+    document.visibilityState === "hidden" ? leave() : stay(),
+  );
 }
 
 type WriteInit = { signal?: AbortSignal; keepalive?: boolean };
@@ -175,9 +186,9 @@ async function sendInTurn<T>(
   send: (init: WriteInit) => Promise<T>,
 ): Promise<T> {
   watchPage();
-  const { last } = writesOf(queryClient);
+  const mine = writesOf(queryClient);
+  const { last } = mine;
   const before = after.flatMap((key) => last.get(key) ?? []);
-  const list = listOf(queryClient);
   const sent = (async () => {
     if (before.length && !page.leaving) {
       await new Promise<void>((go) => {
@@ -188,7 +199,7 @@ async function sendInTurn<T>(
         });
       });
       // En la espera cambió la cuenta: saldría con la sesión de la otra.
-      if (list && listOf(queryClient) !== list) throw new SessionChangedError();
+      if (writesOf(queryClient) !== mine) throw new SessionChangedError();
     }
     return withDeadline(send);
   })();
@@ -203,14 +214,28 @@ async function sendInTurn<T>(
   return sent;
 }
 
-/** El plazo corre desde que sale, y vale aunque el pedido no haga caso a la señal. */
+/** Venció el plazo: no se sabe si el cambio llegó a guardarse. */
+export class NoAnswerError extends Error {
+  constructor() {
+    super("El servidor no contestó a tiempo.");
+    this.name = "NoAnswerError";
+  }
+}
+
+/**
+ * El plazo corre desde que sale, y vale aunque el pedido no haga caso a la señal. En dos
+ * tramos: al volver a una página dormida los relojes vencen juntos, y el último le da un
+ * momento a la respuesta que ya había llegado.
+ */
 function withDeadline<T>(send: (init: WriteInit) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error("El servidor no contestó a tiempo."));
-      controller.abort();
-    }, WRITE_DEADLINE_MS);
+    let timer = setTimeout(() => {
+      timer = setTimeout(() => {
+        reject(new NoAnswerError());
+        controller.abort();
+      }, LAST_CALL_MS);
+    }, WRITE_DEADLINE_MS - LAST_CALL_MS);
     send({ signal: controller.signal, keepalive: true })
       .then(resolve, reject)
       .finally(() => clearTimeout(timer));
@@ -228,15 +253,22 @@ type Settle = (answer?: Task) => Task | undefined;
  * Aplica `changes` a un pendiente. Si después falla, vuelve a lo último confirmado más lo
  * que siga en camino.
  */
-function applyToTask(queryClient: QueryClient, id: string, changes: Partial<Task>): Settle {
-  const { drafts } = writesOf(queryClient);
+function applyToTask(
+  queryClient: QueryClient,
+  mine: TaskWrites,
+  id: string,
+  changes: Partial<Task>,
+): Settle {
+  const { drafts } = mine;
   const row = readTasks(queryClient)?.find((t) => t.id === id);
   if (!row) return () => undefined;
   const draft = drafts.get(id) ?? { saved: row, changes: [] };
   drafts.set(id, draft);
   draft.changes.push(changes);
   const edit = (next: Partial<Task>) =>
-    writeTasks(queryClient, (tasks) => tasks.map((t) => (t.id === id ? { ...t, ...next } : t)));
+    writeTasks(queryClient, mine, (tasks) =>
+      tasks.map((t) => (t.id === id ? { ...t, ...next } : t)),
+    );
   edit(changes);
   return (answer) => {
     draft.changes = draft.changes.filter((c) => c !== changes);
@@ -255,10 +287,13 @@ function failTask(
   queryClient: QueryClient,
   id: string,
   error: unknown,
-  settle: Settle | undefined,
+  context: { mine: TaskWrites; settle: Settle } | undefined,
 ): void {
-  settle?.();
-  if (isTaskGone(error)) writeTasks(queryClient, (tasks) => tasks.filter((t) => t.id !== id));
+  if (!context) return;
+  context.settle();
+  if (isTaskGone(error)) {
+    writeTasks(queryClient, context.mine, (tasks) => tasks.filter((t) => t.id !== id));
+  }
 }
 
 /** El estado opuesto: el check togglea pending↔done. */
@@ -274,20 +309,22 @@ function flip(status: TaskStatus): TaskStatus {
 export function useToggleTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey: TASK_WRITES,
     mutationFn: (task: Task): Promise<Task> =>
       sendInTurn(queryClient, { after: [task.id], as: task.id }, (init) =>
         patchTask(task.id, { status: flip(task.status) }, init),
       ),
     onMutate: async (task: Task) => {
-      await beginWrite(queryClient);
+      const mine = await beginWrite(queryClient);
       // El mismo estado que se manda, no el opuesto al de la lista: pudo cambiar en el medio.
-      return { settle: applyToTask(queryClient, task.id, { status: flip(task.status) }) };
+      return {
+        mine,
+        settle: applyToTask(queryClient, mine, task.id, { status: flip(task.status) }),
+      };
     },
     onSuccess: (answer, _task, context) => context.settle(answer),
-    onError: (error, task, context) => failTask(queryClient, task.id, error, context?.settle),
-    onSettled: () => {
-      endWrite(queryClient);
+    onError: (error, task, context) => failTask(queryClient, task.id, error, context),
+    onSettled: (_data, _error, _vars, context) => {
+      endWrite(queryClient, context?.mine);
       // «Cómo te fue hoy» cuenta lo que se completó hoy.
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -302,9 +339,7 @@ export function useToggleTask() {
  */
 export function useDeleteTask() {
   const queryClient = useQueryClient();
-  const key = qk.today.tasks();
   return useMutation({
-    mutationKey: TASK_WRITES,
     mutationFn: async (task: Task): Promise<void> => {
       try {
         // También después del orden que salió con ella: sin ella, el backend lo rechaza.
@@ -316,12 +351,12 @@ export function useDeleteTask() {
       }
     },
     onMutate: async (task: Task) => {
-      await beginWrite(queryClient);
+      const mine = await beginWrite(queryClient);
       const at = readTasks(queryClient)?.findIndex((t) => t.id === task.id) ?? -1;
       // Sin cambios propios: es para saber cómo vuelve si otro cambio suyo también falla.
-      const settle = applyToTask(queryClient, task.id, {});
-      queryClient.setQueryData<Task[]>(key, (curr) => curr?.filter((t) => t.id !== task.id));
-      return { at, settle, list: listOf(queryClient) };
+      const settle = applyToTask(queryClient, mine, task.id, {});
+      writeTasks(queryClient, mine, (curr) => curr.filter((t) => t.id !== task.id));
+      return { mine, at, settle };
     },
     onSuccess: (_data, _task, context) => {
       context.settle();
@@ -329,17 +364,14 @@ export function useDeleteTask() {
     onError: (_err, _task, context) => {
       // Vuelve solo esa fila, a su lugar: el resto pudo cambiar en el medio.
       const row = context?.settle();
-      // Si cambió la cuenta, la lista es de otra persona.
-      if (!context || !row || listOf(queryClient) !== context.list) return;
-      const { at } = context;
-      queryClient.setQueryData<Task[]>(key, (curr) =>
-        !curr || curr.some((t) => t.id === row.id)
-          ? curr
-          : [...curr.slice(0, at), row, ...curr.slice(at)],
+      if (!context || !row) return;
+      const { mine, at } = context;
+      writeTasks(queryClient, mine, (curr) =>
+        curr.some((t) => t.id === row.id) ? curr : [...curr.slice(0, at), row, ...curr.slice(at)],
       );
     },
-    onSettled: () => {
-      endWrite(queryClient);
+    onSettled: (_data, _error, _vars, context) => {
+      endWrite(queryClient, context?.mine);
       queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -362,18 +394,16 @@ export async function createTask(body: TaskCreate, init?: WriteInit): Promise<Ta
  */
 export function useCreateTask() {
   const queryClient = useQueryClient();
-  const key = qk.today.tasks();
   return useMutation({
-    mutationKey: TASK_WRITES,
     mutationFn: (body: TaskCreate) => withDeadline((init) => createTask(body, init)),
     onMutate: () => {
-      writesOf(queryClient).count++;
+      const mine = writesOf(queryClient);
+      mine.count++;
+      return { mine };
     },
-    onSuccess: (task) => {
-      queryClient.setQueryData<Task[]>(key, (curr) => (curr ? [...curr, task] : curr));
-    },
-    onSettled: () => {
-      endWrite(queryClient);
+    onSuccess: (task, _body, { mine }) => writeTasks(queryClient, mine, (curr) => [...curr, task]),
+    onSettled: (_data, _error, _vars, context) => {
+      endWrite(queryClient, context?.mine);
       queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -406,17 +436,16 @@ export async function patchTask(id: string, patch: TaskUpdate, init?: WriteInit)
 export function usePatchTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey: TASK_WRITES,
     mutationFn: ({ id, patch }: { id: string; patch: TaskUpdate }) =>
       sendInTurn(queryClient, { after: [id], as: id }, (init) => patchTask(id, patch, init)),
     onMutate: async ({ id, patch }) => {
-      await beginWrite(queryClient);
-      return { settle: applyToTask(queryClient, id, definedOnly(patch)) };
+      const mine = await beginWrite(queryClient);
+      return { mine, settle: applyToTask(queryClient, mine, id, definedOnly(patch)) };
     },
     onSuccess: (answer, _vars, context) => context.settle(answer),
-    onError: (error, { id }, context) => failTask(queryClient, id, error, context?.settle),
-    onSettled: () => {
-      endWrite(queryClient);
+    onError: (error, { id }, context) => failTask(queryClient, id, error, context),
+    onSettled: (_data, _error, _vars, context) => {
+      endWrite(queryClient, context?.mine);
       queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -458,20 +487,23 @@ function inOrderOf(tasks: Task[], wanted: readonly Task[]): Task[] {
 }
 
 /** Aplica un orden y devuelve cómo cerrarlo, como `applyToTask`. */
-function applyOrder(queryClient: QueryClient, ids: string[]): (saved: boolean) => void {
-  const mine = writesOf(queryClient);
+function applyOrder(
+  queryClient: QueryClient,
+  mine: TaskWrites,
+  ids: string[],
+): (saved: boolean) => void {
   const tasks = readTasks(queryClient);
   if (!tasks) return () => {};
   const order = mine.order ?? { saved: tasks, asked: [] };
   mine.order = order;
   order.asked.push(ids);
-  writeTasks(queryClient, (curr) => withOrder(curr, ids));
+  writeTasks(queryClient, mine, (curr) => withOrder(curr, ids));
   return (saved) => {
     order.asked = order.asked.filter((asked) => asked !== ids);
     if (saved) order.saved = withOrder(order.saved, ids);
     else {
       const now = order.asked.reduce(withOrder, order.saved);
-      writeTasks(queryClient, (curr) => inOrderOf(curr, now));
+      writeTasks(queryClient, mine, (curr) => inOrderOf(curr, now));
     }
     if (!order.asked.length && mine.order === order) mine.order = null;
   };
@@ -484,19 +516,18 @@ function applyOrder(queryClient: QueryClient, ids: string[]): (saved: boolean) =
 export function useReorderTasks() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey: TASK_WRITES,
     // Espera a los cambios de los que mueve, pero ellos no lo esperan: el orden no los toca.
     mutationFn: (ids: string[]) =>
       sendInTurn(queryClient, { after: [...ids, ORDER], as: ORDER }, (init) =>
         reorderTasks(ids, init),
       ),
     onMutate: async (ids: string[]) => {
-      await beginWrite(queryClient);
-      return { settle: applyOrder(queryClient, ids) };
+      const mine = await beginWrite(queryClient);
+      return { mine, settle: applyOrder(queryClient, mine, ids) };
     },
     onSuccess: (_data, _ids, context) => context.settle(true),
     onError: (_err, _ids, context) => context?.settle(false),
-    onSettled: () => endWrite(queryClient),
+    onSettled: (_data, _error, _ids, context) => endWrite(queryClient, context?.mine),
   });
 }
 

@@ -3,6 +3,7 @@
 import { useCreateEvent, useDeleteEventById } from "@ynara/core/features/agenda";
 import {
   isTaskGone,
+  NoAnswerError,
   type Suggestion,
   type Task,
   useCreateTask,
@@ -219,6 +220,18 @@ function HoyContent() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState("");
+  /** Lo que hay en el campo ahora mismo; `null` si la pantalla ya no está. */
+  const field = useRef<string | null>("");
+  useEffect(() => {
+    field.current ??= "";
+    return () => {
+      field.current = null;
+    };
+  }, []);
+  const write = (text: string) => {
+    if (field.current !== null) field.current = text;
+    setDraft(text);
+  };
   const [closedHere, setClosedHere] = useState<ReadonlySet<string>>(() => new Set());
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -632,7 +645,7 @@ function HoyContent() {
     e.preventDefault();
     const v = draft.trim();
     if (!v) return;
-    setDraft("");
+    write("");
     const at = new Date();
     const asked = readReminder(v, at);
     if (asked) {
@@ -647,22 +660,36 @@ function HoyContent() {
     const when = day
       ? scheduledAt({ day: startOfDay(day), time: w.hasTime ? hhmm(day) : null }, at)
       : null;
-    createTask.mutate(
-      {
-        title: (day && titleFrom(v, w.used)) || capitalize(v),
-        ...(when ? { scheduled_at: isoLocal(when) } : {}),
-      },
-      {
-        // Se va a «Para después»: se dice adónde quedó.
-        onSuccess: () => {
+    const body = {
+      title: (day && titleFrom(v, w.used)) || capitalize(v),
+      ...(when ? { scheduled_at: isoLocal(when) } : {}),
+    };
+    // Con la promesa y no con los callbacks de `mutate`: otro alta los desengancharía.
+    const send = () =>
+      void createTask.mutateAsync(body).then(
+        () => {
+          // Se va a «Para después»: se dice adónde quedó.
           if (when && dayDiff(when, at) > 0) toast(`Lo sumé para ${relativeDay(when, at)}.`);
         },
-        onError: () => {
-          setDraft(v);
-          toast("No pude sumarlo. Probá de nuevo en un rato.", { variant: "error" });
+        (error: unknown) => {
+          // Lo que se esté escribiendo ahora no se pisa.
+          const back = field.current?.trim() === "";
+          if (back) write(v);
+          if (error instanceof NoAnswerError) {
+            toast("No sé si se sumó. Fijate en la lista antes de probar de nuevo.", {
+              variant: "error",
+            });
+          } else if (back) {
+            toast("No pude sumarlo. Probá de nuevo en un rato.", { variant: "error" });
+          } else {
+            toast(`No pude sumar «${body.title}».`, {
+              variant: "error",
+              action: { label: "Reintentar", run: send },
+            });
+          }
         },
-      },
-    );
+      );
+    send();
   };
 
   const first = next[0];
@@ -790,7 +817,7 @@ function HoyContent() {
               aria-label="Sumar un pendiente"
               autoComplete="off"
               maxLength={200}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => write(e.target.value)}
             />
           </form>
           {done.length ? (
