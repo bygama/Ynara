@@ -1,5 +1,5 @@
 import { AUTO_MODE, type ChatRequest, type Mode } from "@ynara/shared-schemas";
-import type { ChatSessionMeta } from "./store";
+import type { ChatSessionMeta, ChatUiMessage } from "./store";
 
 /**
  * Con qué `mode` y qué `session_id` sale un turno (ADR-035).
@@ -13,6 +13,9 @@ import type { ChatSessionMeta } from "./store";
  *   proveedor y dice otra cosa ante un pedido de agendar, ADR-038 D3). Un
  *   reemplazo (`drop_last_turns`) con `session_id` sigue en el modo de esa
  *   sesión sin clasificar; un turno nuevo se clasifica como cualquier otro.
+ *   Un reintento (`replace_stopped`) sigue en ese modo solo si el turno quedó
+ *   guardado: si no hay qué reemplazar es un mensaje nuevo, y puede volver con
+ *   otra sesión y otro modo, que se adoptan igual.
  *   La excepción es `pinned` («Seguir»): sale en `mode`, el de la respuesta
  *   que sigue, porque el clasificador vería solo «Seguí» y podría llevarlo a
  *   otro modo sin la respuesta (una de Bienestar, sin su contexto).
@@ -38,4 +41,36 @@ export function chatTurnTarget(
   const wanted = opts.mode ?? session.requestMode ?? session.mode;
   if (wanted === AUTO_MODE) return { mode: session.mode, session_id: backendSessionId };
   return { mode: wanted, session_id: wanted === session.mode ? backendSessionId : null };
+}
+
+/**
+ * Si mandar otra vez la pregunta `messageId` a la sesión `sessionId` del backend tiene que
+ * reemplazar el turno que quedó allá (`replace_stopped`). Solo si va a la sesión que dice su
+ * marca y nada vino después, fuera de lo que se llegó a leer de esa respuesta.
+ *
+ * El backend compara nada más que el texto del último intercambio. Si no se sabe si el pedido
+ * llegó (`resendUnsure`) y la pregunta de antes decía lo mismo («Sí», «Sí»), reemplazar podría
+ * borrar esa: sale como un mensaje cualquiera, y a lo sumo queda dos veces.
+ */
+export function replacesOnResend(
+  list: readonly ChatUiMessage[],
+  messageId: string,
+  sessionId: string | null | undefined,
+): boolean {
+  const at = list.findIndex((m) => m.id === messageId);
+  const question = list[at];
+  if (question?.replaceOnResend === undefined || question.replaceOnResend !== sessionId) {
+    return false;
+  }
+  if (!list.slice(at + 1).every((m) => m.role === "assistant" && m.status === "error")) {
+    return false;
+  }
+  if (!question.resendUnsure) return true;
+  // La última que se contestó y las que fallaron después: cualquiera pudo ser la de allá.
+  for (const m of list.slice(0, at).reverse()) {
+    if (m.role !== "user") continue;
+    if (m.text === question.text) return false;
+    if (m.status === "done") return true;
+  }
+  return true;
 }

@@ -511,7 +511,13 @@ describe("ChatScreen — acciones del turno", () => {
     act(() => useChatStore.getState().setMessageStatus(sessionId, q1, "error"));
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(streamMock.send).toHaveBeenLastCalledWith(
-      { text: "¿qué hago hoy?", mode: "vida", session_id: null, instruction: "shorter" },
+      {
+        text: "¿qué hago hoy?",
+        mode: "vida",
+        session_id: null,
+        replace_stopped: true,
+        instruction: "shorter",
+      },
       q1,
     );
   });
@@ -727,6 +733,73 @@ describe("ChatScreen — detener y reintentar", () => {
     expect(req).toMatchObject({ text: "¿qué tengo mañana?", session_id: "b-1" });
     expect(req).not.toHaveProperty("replace_stopped");
     expect(streamMock.send.mock.lastCall?.[1]).toBe(q);
+  });
+
+  it.each([
+    ["cortada antes de saber su sesión", true],
+    ["que quedó sin marca al cerrarse la pestaña", false],
+  ])("la primera de una charla, %s, también se reemplaza", async (_, marked) => {
+    const user = userEvent.setup();
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    const store = useChatStore.getState();
+    const { firstBackendId } = store.sessions[sessionId] ?? {};
+    const q = store.appendUserMessage(sessionId, "hola");
+    store.failAssistantStream(sessionId, store.startAssistantStream(sessionId, q), undefined, {
+      savedIn: marked ? (firstBackendId ?? null) : null,
+    });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "hola", session_id: null, replace_stopped: true }),
+      q,
+    );
+  });
+
+  it("con otra pregunta en la charla, una que quedó sin marca sale sin reemplazar nada", async () => {
+    const user = userEvent.setup();
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    const store = useChatStore.getState();
+    for (const text of ["una", "otra"]) {
+      const q = store.appendUserMessage(sessionId, text);
+      store.failAssistantStream(sessionId, store.startAssistantStream(sessionId, q));
+    }
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getAllByRole("button", { name: "Reintentar" }).at(-1) as HTMLElement);
+
+    expect(streamMock.send.mock.lastCall?.[0]).toMatchObject({ text: "otra", session_id: null });
+    expect(streamMock.send.mock.lastCall?.[0]).not.toHaveProperty("replace_stopped");
+  });
+
+  it("si no se sabe si llegó y la anterior decía lo mismo, no arriesga ese intercambio", async () => {
+    const user = userEvent.setup();
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    const store = useChatStore.getState();
+    useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-1");
+    const answered = store.appendUserMessage(sessionId, "Sí");
+    const answer = store.startAssistantStream(sessionId, answered);
+    store.appendStreamDelta(sessionId, answer, "dale");
+    store.finishAssistantStream(sessionId, answer, { finishReason: "stop" });
+    const q = store.appendUserMessage(sessionId, "Sí");
+    store.failAssistantStream(sessionId, store.startAssistantStream(sessionId, q), undefined, {
+      savedIn: "b-1",
+    });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    const [req, messageId] = streamMock.send.mock.lastCall ?? [];
+    expect(messageId).toBe(q);
+    expect(req).toMatchObject({ text: "Sí", session_id: "b-1" });
+    expect(req).not.toHaveProperty("replace_stopped");
   });
 
   it("si después se mandó otra pregunta, mandarla de nuevo no borra ese intercambio", async () => {

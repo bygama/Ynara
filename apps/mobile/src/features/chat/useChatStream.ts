@@ -4,8 +4,14 @@ import {
   notifyUnauthorized,
   tryRefreshSession,
 } from "@ynara/core/api";
-import { extractErrorCode } from "@ynara/core/features/chat";
-import { type ChatRequest, createSseParser, SseParseError } from "@ynara/shared-schemas";
+import { extractErrorCode, replacesOnResend } from "@ynara/core/features/chat";
+import {
+  CHAT_SESSION_HEADER,
+  CHAT_SESSION_NOT_FOUND_CODE,
+  type ChatRequest,
+  createSseParser,
+  SseParseError,
+} from "@ynara/shared-schemas";
 import { fetch as expoFetch } from "expo/fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { shouldEnableMocks } from "@/lib/env";
@@ -29,6 +35,9 @@ import { useChatStore } from "@/stores/chat";
  * `appendStreamDelta`; done → `finishAssistantStream({actions})`; error →
  * `failAssistantStream(code)`; cancel/unmount → `cancelAssistantStream` (conserva
  * el parcial). Un solo stream en vuelo (guard por ref).
+ *
+ * Si se corta, el backend termina el turno igual y lo guarda: la pregunta queda marcada con la
+ * sesión, y mandarla de nuevo lo reemplaza (`replacesOnResend`), como en web.
  */
 
 export type UseChatStream = {
@@ -39,8 +48,17 @@ export type UseChatStream = {
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** El turno en vuelo. `savedIn`: la sesión donde lo guarda el backend, o donde pudo guardarlo. */
+type Inflight = {
+  controller: AbortController;
+  assistantId: string;
+  accepted: boolean;
+  savedIn: string | null;
+};
+
 export function useChatStream(sessionId: string): UseChatStream {
   const startAssistantStream = useChatStore((s) => s.startAssistantStream);
+  const acceptAssistantStream = useChatStore((s) => s.acceptAssistantStream);
   const appendStreamDelta = useChatStore((s) => s.appendStreamDelta);
   const appendReasoningDelta = useChatStore((s) => s.appendReasoningDelta);
   const setStreamStep = useChatStore((s) => s.setStreamStep);
@@ -49,9 +67,10 @@ export function useChatStream(sessionId: string): UseChatStream {
   const failAssistantStream = useChatStore((s) => s.failAssistantStream);
   const cancelAssistantStream = useChatStore((s) => s.cancelAssistantStream);
   const setBackendSessionId = useBackendSessionStore((s) => s.setBackendSessionId);
+  const forgetBackendSessionId = useBackendSessionStore((s) => s.forgetBackendSessionId);
 
   const [isStreaming, setIsStreaming] = useState(false);
-  const inflightRef = useRef<{ controller: AbortController; assistantId: string } | null>(null);
+  const inflightRef = useRef<Inflight | null>(null);
 
   const send = useCallback(
     async (req: ChatRequest, userMessageId: string): Promise<void> => {
@@ -60,8 +79,11 @@ export function useChatStream(sessionId: string): UseChatStream {
       if (inflightRef.current) return;
 
       const controller = new AbortController();
+      const list = useChatStore.getState().messages[sessionId] ?? [];
+      const replace = replacesOnResend(list, userMessageId, req.session_id);
       const assistantId = startAssistantStream(sessionId, userMessageId);
-      inflightRef.current = { controller, assistantId };
+      const turn: Inflight = { controller, assistantId, accepted: false, savedIn: null };
+      inflightRef.current = turn;
       setIsStreaming(true);
 
       try {
@@ -90,30 +112,34 @@ export function useChatStream(sessionId: string): UseChatStream {
         applyAuthHeader(headers, url);
         const parser = createSseParser();
         let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-
-        try {
-          let response = await expoFetch(url, {
+        // Sin respuesta, o con la del proxy (502 y 504), el turno pudo correr igual.
+        const post = async (body: ChatRequest, auth: Headers) => {
+          turn.savedIn = body.session_id ?? null;
+          const res = await expoFetch(url, {
             method: "POST",
-            headers,
-            body: JSON.stringify(req),
+            headers: auth,
+            body: JSON.stringify(body),
             signal: controller.signal,
           });
+          if (res.status !== 502 && res.status !== 504) turn.savedIn = null;
+          return res;
+        };
+
+        try {
+          const sent: ChatRequest = replace ? { ...req, replace_stopped: true } : req;
+          let auth = headers;
+          let response = await post(sent, auth);
 
           if (response.status === 401) {
             const refreshedToken = await tryRefreshSession();
             if (controller.signal.aborted) return;
             if (refreshedToken) {
-              const retryHeaders = new Headers({
+              auth = new Headers({
                 "Content-Type": "application/json",
                 Accept: "text/event-stream",
                 Authorization: `Bearer ${refreshedToken}`,
               });
-              response = await expoFetch(url, {
-                method: "POST",
-                headers: retryHeaders,
-                body: JSON.stringify(req),
-                signal: controller.signal,
-              });
+              response = await post(sent, auth);
             }
             if (response.status === 401) {
               notifyUnauthorized();
@@ -121,11 +147,32 @@ export function useChatStream(sessionId: string): UseChatStream {
           }
 
           if (!response.ok || !response.body) {
-            const body = await response.json().catch(() => null);
-            failAssistantStream(sessionId, assistantId, extractErrorCode(body));
-            return;
+            let body = await response.json().catch(() => null);
+            if (controller.signal.aborted) return;
+            // La sesión del turno cortado se revirtió, o ya no se puede reemplazar ahí: sale
+            // una vez más como un mensaje cualquiera.
+            const lost =
+              response.status === 404 &&
+              req.session_id &&
+              extractErrorCode(body) === CHAT_SESSION_NOT_FOUND_CODE;
+            if (lost) forgetBackendSessionId(sessionId);
+            if (lost || (response.status === 409 && replace)) {
+              response = await post(lost ? { ...req, session_id: null } : req, auth);
+              body = response.ok ? null : await response.json().catch(() => null);
+              if (controller.signal.aborted) return;
+            }
+            if (!response.ok || !response.body) {
+              failAssistantStream(sessionId, assistantId, extractErrorCode(body), {
+                savedIn: turn.savedIn,
+              });
+              return;
+            }
           }
 
+          turn.accepted = true;
+          turn.savedIn = response.headers.get(CHAT_SESSION_HEADER) || null;
+          acceptAssistantStream(sessionId, userMessageId, assistantId, turn.savedIn);
+          if (turn.savedIn !== null) setBackendSessionId(sessionId, turn.savedIn);
           reader = response.body.getReader();
           const decoder = new TextDecoder();
 
@@ -166,7 +213,9 @@ export function useChatStream(sessionId: string): UseChatStream {
                 });
                 return true;
               } else {
-                failAssistantStream(sessionId, assistantId, event.data.code);
+                // El backend revierte el turno entero, también la sesión si era nueva.
+                failAssistantStream(sessionId, assistantId, event.data.code, { accepted: true });
+                if (!req.session_id) forgetBackendSessionId(sessionId);
                 return true;
               }
             }
@@ -190,7 +239,9 @@ export function useChatStream(sessionId: string): UseChatStream {
           const last = useChatStore
             .getState()
             .messages[sessionId]?.find((m) => m.id === assistantId);
-          if (last?.status === "streaming") failAssistantStream(sessionId, assistantId);
+          if (last?.status === "streaming") {
+            failAssistantStream(sessionId, assistantId, undefined, turn);
+          }
         } finally {
           try {
             await reader?.cancel();
@@ -202,7 +253,7 @@ export function useChatStream(sessionId: string): UseChatStream {
         // AbortError = path de cancel (ya lo marcó cancel()); lo tragamos.
         if (error instanceof Error && error.name === "AbortError") return;
         const code = error instanceof SseParseError ? "stream_parse_error" : undefined;
-        failAssistantStream(sessionId, assistantId, code);
+        failAssistantStream(sessionId, assistantId, code, turn);
       } finally {
         controller.abort();
         inflightRef.current = null;
@@ -212,6 +263,7 @@ export function useChatStream(sessionId: string): UseChatStream {
     [
       sessionId,
       startAssistantStream,
+      acceptAssistantStream,
       appendStreamDelta,
       appendReasoningDelta,
       setStreamStep,
@@ -219,6 +271,7 @@ export function useChatStream(sessionId: string): UseChatStream {
       finishAssistantStream,
       failAssistantStream,
       setBackendSessionId,
+      forgetBackendSessionId,
     ],
   );
 
@@ -227,7 +280,10 @@ export function useChatStream(sessionId: string): UseChatStream {
     if (!inflight) return;
     // Marcar "canceled" ANTES de abortar (el abort dispara el catch que lo traga),
     // targeteando el assistant exacto de este stream por id.
-    cancelAssistantStream(sessionId, inflight.assistantId);
+    cancelAssistantStream(sessionId, inflight.assistantId, {
+      savedIn: inflight.savedIn,
+      unsure: !inflight.accepted,
+    });
     inflight.controller.abort();
   }, [sessionId, cancelAssistantStream]);
 

@@ -1,5 +1,6 @@
 import { isInFlight, TURN_GRACE_MS } from "@ynara/core/features/chat";
 import { useUserStore } from "@/stores/user";
+import { useBackendSessionStore } from "./backendSessions";
 import { useChatStore } from "./store";
 
 /**
@@ -26,7 +27,9 @@ export function syncHistory(): () => void {
   };
   window.addEventListener("storage", onStorage);
   const unwatchUser = useUserStore.subscribe((state, previous) => {
-    if (state.userId !== previous.userId) reload();
+    if (state.userId === previous.userId) return;
+    reload();
+    void useBackendSessionStore.persist.rehydrate();
   });
   return () => {
     clearTimeout(timer);

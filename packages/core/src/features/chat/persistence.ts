@@ -330,7 +330,10 @@ export type ChatAccount = {
   saved: () => string | null;
 };
 
-type SavedChats = ChatHistory & { owner?: string | null; gone?: RemovalMarks };
+/** Lo guardado que esta versión no entiende (lo escribió una más nueva), tal cual. */
+type Unread = { sessions: Record<string, unknown>; messages: Record<string, unknown[]> };
+
+type SavedChats = ChatHistory & { owner?: string | null; gone?: RemovalMarks; unread?: Unread };
 
 export const isPromise = (value: unknown): value is Promise<string | null> =>
   typeof (value as PromiseLike<unknown> | null)?.then === "function";
@@ -360,27 +363,41 @@ function isMessage(value: unknown): value is ChatUiMessage {
   );
 }
 
+/** Un mensaje que no se puede mostrar pero tampoco es basura: otro estado, otra forma. */
+const isUnread = (value: unknown): value is Record<string, unknown> =>
+  isRecord(value) &&
+  !isMessage(value) &&
+  [value.id, value.role, value.status].every((field) => typeof field === "string");
+
 /**
  * Lo guardado, sin lo que el store no puede usar: una charla o un mensaje con otra forma
- * rompería la unión, y con ella el envío. Lo demás queda.
+ * rompería la unión, y con ella el envío. Lo que no se entiende va aparte (`unread`).
  */
 function usable(state: unknown): SavedChats {
   const { sessions, messages, gone, owner } = record(state);
-  const out: SavedChats = { sessions: {}, messages: {} };
+  const unread: Unread = { sessions: {}, messages: {} };
+  const out: SavedChats = { sessions: {}, messages: {}, unread };
   const lists = record(messages);
   for (const [id, value] of Object.entries(record(sessions))) {
-    if (!isRecord(value) || !ModeSchema.safeParse(value.mode).success) continue;
+    const list = Array.isArray(lists[id]) ? (lists[id] as unknown[]) : [];
+    if (!isRecord(value) || typeof value.mode !== "string") continue;
+    if (!ModeSchema.safeParse(value.mode).success) {
+      unread.sessions[id] = value;
+      unread.messages[id] = list;
+      continue;
+    }
+    if (list.some(isUnread)) unread.messages[id] = list;
     const time = (at: unknown) => (typeof at === "number" ? at : 0);
-    const { title, ...rest } = value;
+    const { title, firstBackendId, ...rest } = value;
     out.sessions[id] = {
       ...rest,
       ...(typeof title === "string" ? { title } : {}),
+      ...(typeof firstBackendId === "string" ? { firstBackendId } : {}),
       id,
       createdAt: time(value.createdAt),
       updatedAt: time(value.updatedAt),
     } as ChatSessionMeta;
-    const list = lists[id];
-    out.messages[id] = Array.isArray(list) ? list.filter(isMessage) : [];
+    out.messages[id] = list.filter(isMessage);
   }
   if (owner !== undefined) out.owner = owner as string | null;
   if (isRecord(gone)) {
@@ -389,6 +406,40 @@ function usable(state: unknown): SavedChats {
     );
   }
   return out;
+}
+
+/** La lista que se guarda, con los mensajes que no se entienden de `raw` en su lugar. */
+function keepUnread(list: readonly ChatUiMessage[], raw: readonly unknown[]): unknown[] {
+  const out: unknown[] = [...list];
+  const at = (id: unknown) => out.findIndex((m) => (m as ChatUiMessage).id === id);
+  // Va detrás del que tenía antes. Si ese ya no está, o es otro (se editó o se repitió la
+  // pregunta: cambia su hora), se descartó junto con lo que seguía.
+  let next = 0;
+  for (const value of raw) {
+    if (isMessage(value)) {
+      const i = at(value.id);
+      next = i !== -1 && list.find((m) => m.id === value.id)?.at === value.at ? i + 1 : -1;
+    } else if (isUnread(value) && next !== -1 && at(value.id) === -1) {
+      out.splice(next, 0, value);
+      next += 1;
+    }
+  }
+  return out;
+}
+
+/** Lo que se escribe: las charlas con su dueño, y lo que no se entendió, como estaba. */
+function serialize({ unread, ...saved }: SavedChats, version = 0): string {
+  const sessions: Record<string, unknown> = { ...saved.sessions };
+  const messages: Record<string, unknown[]> = { ...saved.messages };
+  for (const [id, list] of Object.entries(unread?.messages ?? {})) {
+    const mine = saved.messages[id];
+    if (mine) messages[id] = keepUnread(mine, list);
+    else if (unread?.sessions[id]) {
+      sessions[id] = unread.sessions[id];
+      messages[id] = list;
+    }
+  }
+  return JSON.stringify({ state: { ...saved, sessions, messages }, version });
 }
 
 function parseSaved(raw: string | null): StorageValue<SavedChats> | null {
@@ -422,11 +473,9 @@ export const OWNED_CHATS_KEY = "ynara.chats";
  * guardado y lo une con lo de acá (`mergeSavedChats`), así ninguna pisa a otra. Uno
  * asincrónico (mobile) lo escribe una sola app: se escribe lo que hay en memoria.
  *
- * Con `account`, lo guardado lleva su dueño: lo de otra cuenta ni se lee ni se queda en
- * memoria, y con la cuenta cambiada no se escribe. Lo guardado antes de que hubiera dueño
- * se adopta solo al abrir la app con una sesión abierta: cerrar la sesión siempre vació las
- * charlas, así que es de ella. Sin sesión no se sabe de quién es, y se borra. Eso está en
- * `CHATS_KEY`: se muda una vez a la clave nueva, y lo que aparezca ahí después no se lee.
+ * Con `account`, lo guardado lleva su dueño: lo de otra cuenta, o sin dueño, ni se lee ni se
+ * queda en memoria, y con la cuenta cambiada no se escribe. Lo de antes de que hubiera dueño
+ * está en `CHATS_KEY`: se muda al abrir la app (`adoptOldKey`), ya con dueño.
  */
 export function createChatPersistence(
   base: StateStorage,
@@ -434,13 +483,12 @@ export function createChatPersistence(
   account?: ChatAccount,
 ) {
   const storage = createChatStorage(base, isStreaming);
-  let name = "";
   let shared = true;
   let opened = false;
   let owner: string | null = null;
-  let adoptsUnowned = false;
   let known = NO_CHATS;
   let gone: RemovalMarks = {};
+  let unread: Unread | undefined;
   // Los mensajes de los turnos que se abrieron acá: nadie más los da por muertos.
   const own = new Set<string>();
   // Los lugares vacíos de turnos que se dieron por muertos acá y siguen en lo guardado (la
@@ -452,6 +500,7 @@ export function createChatPersistence(
   const wipe = () => {
     known = NO_CHATS;
     gone = {};
+    unread = undefined;
     own.clear();
     wiping = true;
     if (account) storage.removeItem(CHATS_KEY);
@@ -464,27 +513,36 @@ export function createChatPersistence(
     }
   };
 
-  /** Pasa lo que guardó la versión anterior a `key`, si ahí todavía no hay nada, y lo borra. */
-  const adoptOldKey = (key: string): string | null => {
-    const old = storage.getItem(CHATS_KEY);
-    if (typeof old !== "string") return null;
+  /**
+   * Pasa a `key` lo que guardó la versión anterior, y lo borra de su clave. Es de `me`: cerrar
+   * la sesión siempre vació las charlas. Sin sesión abierta no se sabe de quién es, y se
+   * descarta. Si `key` ya tiene charlas, se unen solo si son de la misma cuenta y comparten
+   * alguna; si no, lo pudo dejar otra persona, y también se descarta.
+   */
+  const adoptOldKey = (key: string, me: string | null): string | null => {
+    const raw = storage.getItem(CHATS_KEY);
+    if (typeof raw !== "string") return null;
     // Primero se borra: las dos copias podrían no entrar.
     storage.removeItem(CHATS_KEY);
-    if (storage.getItem(key) !== null) return null;
-    storage.setItem(key, old);
-    if (storage.getItem(key) !== old) storage.setItem(CHATS_KEY, old);
-    return old;
+    let next = parseSaved(raw)?.state;
+    if (!next || me === null || (next.owner !== undefined && next.owner !== me)) return null;
+    const saved = parseSaved(storage.getItem(key) as string | null)?.state;
+    if (saved) {
+      const shares = Object.keys(next.sessions).some((id) => saved.sessions[id]);
+      if (saved.owner !== me || !shares) return null;
+      next = { ...saved, ...mergeSavedChats(saved, next, next, saved.gone) };
+    }
+    const text = serialize({ ...next, owner: me });
+    storage.setItem(key, text);
+    if (storage.getItem(key) !== text) storage.setItem(CHATS_KEY, raw);
+    return text;
   };
 
-  const ours = (saved: SavedChats | undefined): SavedChats | undefined => {
-    if (!account || !saved) return saved;
-    if (saved.owner === undefined) return owner === null || adoptsUnowned ? saved : undefined;
-    return saved.owner === owner ? saved : undefined;
-  };
+  const ours = (saved: SavedChats | undefined): SavedChats | undefined =>
+    account && saved?.owner !== owner ? undefined : saved;
 
   /** Lo que queda en memoria al leer: al abrir la app o cuando otra pestaña escribió. */
   const read = (value: unknown, current: ChatHistory): ChatHistory => {
-    let saved = value as SavedChats | undefined;
     let mine: ChatHistory = { sessions: current.sessions, messages: current.messages };
     if (account) {
       const me = account.current();
@@ -493,18 +551,12 @@ export function createChatPersistence(
         known = NO_CHATS;
         gone = {};
         own.clear();
-        adoptsUnowned = false;
-      }
-      if (!opened && saved && saved.owner === undefined) {
-        if (me === null) {
-          storage.removeItem(name);
-          saved = undefined;
-        } else adoptsUnowned = true;
       }
       owner = me;
     }
     opened = true;
-    const theirs = ours(saved);
+    const theirs = ours(value as SavedChats | undefined);
+    unread = theirs?.unread;
     gone = joinMarks(gone, theirs?.gone);
     const merged = mergeSavedChats(theirs, mine, known, gone);
     const now = Date.now();
@@ -532,8 +584,7 @@ export function createChatPersistence(
 
   const persistStorage: PersistStorage<ChatHistory> = {
     getItem: (key) => {
-      name = key;
-      const adopted = account && !opened ? adoptOldKey(key) : null;
+      const adopted = account && !opened ? adoptOldKey(key, account.current()) : null;
       const raw = adopted ?? storage.getItem(key);
       shared = !isPromise(raw);
       return isPromise(raw) ? raw.then(parseSaved) : parseSaved(raw as string | null);
@@ -549,6 +600,7 @@ export function createChatPersistence(
       let next = state;
       if (shared && !empties) {
         const theirs = ours(parseSaved(storage.getItem(key) as string | null)?.state);
+        unread = theirs?.unread;
         gone = capMarks(markRemovals(joinMarks(gone, theirs?.gone), known, state));
         next = mergeSavedChats(theirs, state, known, gone);
       }
@@ -556,8 +608,9 @@ export function createChatPersistence(
         ...pruneChatHistory(next.sessions, next.messages),
         ...(account && !empties ? { owner } : {}),
         ...(Object.keys(gone).length > 0 ? { gone } : {}),
+        ...(unread ? { unread } : {}),
       };
-      const text = JSON.stringify({ state: saved, version });
+      const text = serialize(saved, version);
       storage.setItem(key, text);
       // Con la cuota llena no se escribió: lo de acá sigue sin guardar, y si se diera por
       // guardado la próxima lectura lo pisaría con lo viejo.
