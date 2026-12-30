@@ -969,9 +969,11 @@ Invariantes transversales:
 - `position` (nullable): el lugar que le dio la persona al reordenar, desde 0. `null` si nunca
   se movió. Cada reordenamiento se lo pone a **todos** los pendientes.
 
-- **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero**, luego en el orden
-  que les dio a mano (`POST /v1/tasks/reorder`) y después por `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
-  Las hechas, por `completed_at` **DESC** (las que no tienen fecha, al final): las de hoy entran en la primera página.
+- **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero**.
+  - Orden de las pendientes: el que les dio la persona a mano (`POST /v1/tasks/reorder`),
+    después `scheduled_at` **ASC** (las sin horario, al final) y, si empatan, `id` ASC.
+  - Orden de las hechas: `completed_at` **DESC** (las que no tienen fecha, al final), así las
+    de hoy entran en la primera página.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
     `user_id` sale del JWT.
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde

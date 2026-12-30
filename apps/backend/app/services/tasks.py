@@ -48,7 +48,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import TaskStatus
@@ -172,8 +172,9 @@ class TaskStore:
         Returns:
             Lista de dicts serializables (``TaskOut``), una por tarea.
         """
-        # Una pendiente nunca tiene ``completed_at``: entre ellas empatan.
-        done_order = (Task.completed_at.desc().nulls_last(),) if latest_done_first else ()
+        # Solo entre las hechas: una pendiente con una fecha vieja no salta al principio.
+        completed_at = case((Task.status == TaskStatus.DONE, Task.completed_at))
+        done_order = (completed_at.desc().nulls_last(),) if latest_done_first else ()
         stmt = (
             select(Task)
             .where(Task.user_id == self._user_id)
