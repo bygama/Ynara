@@ -43,6 +43,43 @@ Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (D2, D
 >   hay un dato de salud con permiso. Las dos marcas las pone un modelo, así que puede
 >   equivocarse: la suite de extracción lo mide.
 
+**Enmienda a D4, propuesta el 2026-12-30 (sin aprobar):** los datos sensibles que no son de salud
+
+> - Un recuerdo que toca otro dato sensible pide lo mismo que uno de salud: el permiso que ya
+>   marca el control, y la capa semántica. Son los de la Ley 25.326, art. 2 (origen étnico,
+>   política, religión y convicciones, sindicato, vida sexual), las deudas, las causas
+>   judiciales y la separación, la infidelidad o la violencia en la vida de otra persona.
+> - Los marca el control en la misma llamada, con un campo más, `reservado`. Se trata como la
+>   salud: segunda lectura, y lo que una de las dos marcó vale para las dos. Si la respuesta
+>   no trae los tres campos, no se guarda nada.
+> - Como segunda red, el código busca palabras en el texto del recuerdo
+>   (`app/llm/sensitive_topics.py`). Lo que solo ve esa lista no pide la segunda lectura.
+> - En una preferencia alcanza con que la clave nombre el tema (`religion`, `sindicato`).
+> - En una preferencia también frena la salud que el control no marcó, porque esa capa no se
+>   cifra. En un hecho no: frenaría «Trabajás como kinesióloga».
+> - Quién es cada persona y cómo se llama, la pareja incluida, se guarda igual, salvo que el
+>   nombre coincida con una palabra de la lista («Pablo Gay»).
+> - Cubre los hechos y las preferencias que propone la extracción. No cubre los resúmenes de
+>   sesión ni sus `topics` (que van sin cifrar), ni `memory.update`, ni lo que se escribe en
+>   el onboarding.
+> - La lista sola es parcial, porque lo que está dicho de otra forma pasa: con 80 frases que no
+>   se usaron para ajustarla reconoció 9 de 40 sensibles y no frenó ninguna de las 40 comunes.
+> - El control, con Haiku y una sola corrida sobre otras 80 frases, de 1 a 4 por llamada, marcó
+>   39 de 40 reservadas y 2 de 40 comunes (trabajar en una parroquia o en un colegio de curas).
+>   Sesgo: las frases las escribió quien ya conocía el prompt y ninguna está en el repo.
+> - En 109 casos de `memory_extraction` donde pesan la salud o el permiso (Haiku, una vez, con la
+>   misma extracción para los dos prompts) se perdieron dos recuerdos que antes se guardaban:
+>   «Trabajás como kinesióloga», que con Haiku ya se perdía a veces, y «No tomás alcohol», que
+>   se había pedido tener en cuenta.
+> - El control también marcó «Tenés novio» en un turno que nombraba la marcha del orgullo: ahí la
+>   pareja no se guardó.
+> - Con Sonnet, el modelo de producción, se midieron solo los casos dudosos de esas dos corridas
+>   (esos tres y los cinco permisos que Haiku no reconoció), dos veces y con los dos prompts: marcó
+>   bien los ocho y no se perdió ninguno. **Falta medir** con Sonnet las suites enteras.
+> - **Consecuencia:** un recuerdo que mezcla («Tu cuñado Fabricio tiene deudas») se descarta
+>   entero, y el nombre se pierde en ese turno. También se pierde un pedido explícito si el
+>   extractor lo propone como preferencia («acordate de que como kosher»).
+
 ## Fecha
 2026-05-30
 
