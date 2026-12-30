@@ -20,7 +20,14 @@ from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from app.core.recurrence import EVENT_RECURRENCE_MAX_CHARS
@@ -204,3 +211,17 @@ class EventPatch(YnaraBaseModel):
     recurrence: _RecurrenceIn | None = None
     notes: _NotesIn | None = None
     meeting_url: _MeetingUrlIn | None = None
+
+
+class OccurrenceMove(YnaraBaseModel):
+    """Body de ``POST /v1/events/{id}/occurrences/move``: una fecha de la serie y a dónde va.
+
+    ``occurrence_start`` es el inicio de esa fecha tal como se ve en la agenda. Las dos con
+    huso: sin él no se puede comparar con la serie. Sin ``duration_min`` queda la de la serie.
+    """
+
+    model_config = _WIRE_REQUEST_CONFIG
+
+    occurrence_start: AwareDatetime
+    start_at: AwareDatetime
+    duration_min: _DurationMin | None = None
