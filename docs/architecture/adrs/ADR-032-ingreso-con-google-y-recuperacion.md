@@ -14,6 +14,14 @@ Aceptado
 > corte (`bump_session_epoch`) commitea él mismo, al final del cambio, y si el commit
 > falla deshace la copia en Redis.
 
+> Actualización (2026-12-29): con la sesión abierta, desde Vos, se puede cambiar la
+> contraseña (con la actual), crear una si la cuenta entró con Google (volviendo a entrar con
+> Google, como en D6) y cerrar las otras sesiones. Las tres suben la época (D5) y devuelven
+> tokens nuevos para la sesión que lo pidió. Cerrar las otras pide además el refresh vigente
+> de esa sesión: con un access robado no alcanza. Los tokens llevan `auth_time`, cuándo se
+> entró de verdad; renovarlos no lo cambia, y contra él mide el panel de admin la antigüedad
+> de la sesión.
+
 Enmienda [ADR-017](./ADR-017-admin-app-observabilidad-control-plane.md) (D4: el panel genera
 códigos de recuperación para una cuenta identificada por su mail).
 
