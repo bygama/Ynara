@@ -1,3 +1,4 @@
+import { ModeSchema } from "@ynara/shared-schemas";
 import type { PersistStorage, StateStorage, StorageValue } from "zustand/middleware";
 import type { ChatSessionMeta, ChatUiMessage } from "./store";
 
@@ -69,10 +70,15 @@ export function isInFlight(message: ChatUiMessage): boolean {
 }
 
 /**
- * Cuánto puede llevar abierto un turno de otra pestaña antes de darlo por muerto. Una
+ * Cuánto puede pasar sin señales de un turno de otra pestaña antes de darlo por muerto. Una
  * que se cierra lo deja asentado al irse; esto cubre a la que no pudo (el sistema la mató).
+ * No es lo que puede durar un turno (el backend llega a 9 minutos): el que sigue avisa cada
+ * `TURN_BEAT_MS` (`keepStreamAlive`).
  */
 export const TURN_GRACE_MS = 3 * 60 * 1000;
+
+/** Cada cuánto avisa un turno que sigue. Una pestaña de fondo corre sus timers una vez por minuto. */
+export const TURN_BEAT_MS = 60 * 1000;
 
 /**
  * Baja a un estado terminal lo que se guardó con un turno abierto y ya no tiene
@@ -326,17 +332,87 @@ export type ChatAccount = {
 
 type SavedChats = ChatHistory & { owner?: string | null; gone?: RemovalMarks };
 
-const isPromise = (value: unknown): value is Promise<string | null> =>
+export const isPromise = (value: unknown): value is Promise<string | null> =>
   typeof (value as PromiseLike<unknown> | null)?.then === "function";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const record = (value: unknown) => (isRecord(value) ? value : {});
+
+const ROLES: readonly unknown[] = ["user", "assistant", "system"] satisfies ChatUiMessage["role"][];
+const STATUSES: readonly unknown[] = [
+  "sending",
+  "streaming",
+  "done",
+  "error",
+  "degraded",
+  "canceled",
+] satisfies ChatUiMessage["status"][];
+
+function isMessage(value: unknown): value is ChatUiMessage {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.text === "string" &&
+    ROLES.includes(value.role) &&
+    STATUSES.includes(value.status) &&
+    [value.actions, value.steps, value.memoryRefs].every((l) => l === undefined || Array.isArray(l))
+  );
+}
+
+/**
+ * Lo guardado, sin lo que el store no puede usar: una charla o un mensaje con otra forma
+ * rompería la unión, y con ella el envío. Lo demás queda.
+ */
+function usable(state: unknown): SavedChats {
+  const { sessions, messages, gone, owner } = record(state);
+  const out: SavedChats = { sessions: {}, messages: {} };
+  const lists = record(messages);
+  for (const [id, value] of Object.entries(record(sessions))) {
+    if (!isRecord(value) || !ModeSchema.safeParse(value.mode).success) continue;
+    const time = (at: unknown) => (typeof at === "number" ? at : 0);
+    const { title, ...rest } = value;
+    out.sessions[id] = {
+      ...rest,
+      ...(typeof title === "string" ? { title } : {}),
+      id,
+      createdAt: time(value.createdAt),
+      updatedAt: time(value.updatedAt),
+    } as ChatSessionMeta;
+    const list = lists[id];
+    out.messages[id] = Array.isArray(list) ? list.filter(isMessage) : [];
+  }
+  if (owner !== undefined) out.owner = owner as string | null;
+  if (isRecord(gone)) {
+    out.gone = Object.fromEntries(
+      Object.entries(gone).filter((mark): mark is [string, number] => typeof mark[1] === "number"),
+    );
+  }
+  return out;
+}
 
 function parseSaved(raw: string | null): StorageValue<SavedChats> | null {
   if (raw === null) return null;
   try {
-    return JSON.parse(raw) as StorageValue<SavedChats>;
+    const saved: unknown = JSON.parse(raw);
+    if (!isRecord(saved)) return null;
+    return {
+      state: usable(saved.state),
+      version: typeof saved.version === "number" ? saved.version : 0,
+    };
   } catch {
     return null;
   }
 }
+
+/** Dónde se guardan las charlas. */
+export const CHATS_KEY = "ynara.chat";
+
+/**
+ * Dónde se guardan las que llevan dueño (web). Es otra clave porque una pestaña abierta desde
+ * antes sigue escribiendo la de siempre, sin dueño ni unión, y pisaría lo de las demás.
+ */
+export const OWNED_CHATS_KEY = "ynara.chats";
 
 /**
  * Cómo se guarda y se lee el historial del store de chat. Mientras `isStreaming()` es
@@ -349,7 +425,8 @@ function parseSaved(raw: string | null): StorageValue<SavedChats> | null {
  * Con `account`, lo guardado lleva su dueño: lo de otra cuenta ni se lee ni se queda en
  * memoria, y con la cuenta cambiada no se escribe. Lo guardado antes de que hubiera dueño
  * se adopta solo al abrir la app con una sesión abierta: cerrar la sesión siempre vació las
- * charlas, así que es de ella. Sin sesión no se sabe de quién es, y se borra.
+ * charlas, así que es de ella. Sin sesión no se sabe de quién es, y se borra. Eso está en
+ * `CHATS_KEY`: se muda una vez a la clave nueva, y lo que aparezca ahí después no se lee.
  */
 export function createChatPersistence(
   base: StateStorage,
@@ -367,8 +444,8 @@ export function createChatPersistence(
   // Los mensajes de los turnos que se abrieron acá: nadie más los da por muertos.
   const own = new Set<string>();
   // Los lugares vacíos de turnos que se dieron por muertos acá y siguen en lo guardado (la
-  // otra pestaña todavía puede terminarlos): se sacan cuando su pregunta sale otra vez.
-  let abandoned: { sessionId: string; questionId: string; id: string }[] = [];
+  // otra pestaña todavía puede terminarlos): se sacan cuando otra respuesta los reemplaza.
+  let abandoned: { questionId: string; id: string }[] = [];
   let wiping = false;
 
   /** Olvida todo: la próxima escritura vacía lo guardado en vez de unirse a ello. */
@@ -377,6 +454,26 @@ export function createChatPersistence(
     gone = {};
     own.clear();
     wiping = true;
+    if (account) storage.removeItem(CHATS_KEY);
+  };
+
+  /** El backend aceptó otra vez esa pregunta: el turno que se dio por muerto no vuelve. */
+  const supersede = (questionId: string) => {
+    for (const lost of abandoned) {
+      if (lost.questionId === questionId) gone[lost.id] = Date.now();
+    }
+  };
+
+  /** Pasa lo que guardó la versión anterior a `key`, si ahí todavía no hay nada, y lo borra. */
+  const adoptOldKey = (key: string): string | null => {
+    const old = storage.getItem(CHATS_KEY);
+    if (typeof old !== "string") return null;
+    // Primero se borra: las dos copias podrían no entrar.
+    storage.removeItem(CHATS_KEY);
+    if (storage.getItem(key) !== null) return null;
+    storage.setItem(key, old);
+    if (storage.getItem(key) !== old) storage.setItem(CHATS_KEY, old);
+    return old;
   };
 
   const ours = (saved: SavedChats | undefined): SavedChats | undefined => {
@@ -417,7 +514,7 @@ export function createChatPersistence(
       const touched = merged.sessions[id]?.updatedAt ?? 0;
       const settled = settleInterrupted(list, (m) => {
         if (own.has(m.id)) return true;
-        const since = m.role === "user" ? Math.max(m.at ?? 0, touched) : (m.at ?? 0);
+        const since = Math.max(m.at ?? 0, (m.role === "user" ? touched : m.aliveAt) ?? 0);
         return shared && now - since < TURN_GRACE_MS;
       });
       merged.messages[id] = settled;
@@ -425,7 +522,7 @@ export function createChatPersistence(
       list.forEach((m, i) => {
         const question = list[i - 1];
         if (question && !kept.has(m.id)) {
-          abandoned.push({ sessionId: id, questionId: question.id, id: m.id });
+          abandoned.push({ questionId: question.id, id: m.id });
         }
       });
     }
@@ -436,7 +533,8 @@ export function createChatPersistence(
   const persistStorage: PersistStorage<ChatHistory> = {
     getItem: (key) => {
       name = key;
-      const raw = storage.getItem(key);
+      const adopted = account && !opened ? adoptOldKey(key) : null;
+      const raw = adopted ?? storage.getItem(key);
       shared = !isPromise(raw);
       return isPromise(raw) ? raw.then(parseSaved) : parseSaved(raw as string | null);
     },
@@ -452,22 +550,25 @@ export function createChatPersistence(
       if (shared && !empties) {
         const theirs = ours(parseSaved(storage.getItem(key) as string | null)?.state);
         gone = capMarks(markRemovals(joinMarks(gone, theirs?.gone), known, state));
-        for (const { sessionId, questionId, id } of abandoned) {
-          const find = (h: ChatHistory) => h.messages[sessionId]?.find((m) => m.id === questionId);
-          if (find(state) !== find(known)) gone[id] = Date.now();
-        }
         next = mergeSavedChats(theirs, state, known, gone);
       }
-      known = state;
       const saved: SavedChats = {
         ...pruneChatHistory(next.sessions, next.messages),
         ...(account && !empties ? { owner } : {}),
         ...(Object.keys(gone).length > 0 ? { gone } : {}),
       };
-      storage.setItem(key, JSON.stringify({ state: saved, version }));
+      const text = JSON.stringify({ state: saved, version });
+      storage.setItem(key, text);
+      // Con la cuota llena no se escribió: lo de acá sigue sin guardar, y si se diera por
+      // guardado la próxima lectura lo pisaría con lo viejo.
+      if (shared && storage.getItem(key) !== text) {
+        wiping = empties;
+        return;
+      }
+      known = state;
     },
     removeItem: (key) => storage.removeItem(key),
   };
 
-  return { storage: persistStorage, read, own, wipe };
+  return { storage: persistStorage, read, own, wipe, supersede };
 }

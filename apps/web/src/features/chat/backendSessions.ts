@@ -10,8 +10,8 @@ import { clientStorage } from "@/lib/clientStorage";
  */
 export const useBackendSessionStore = createBackendSessionStore(clientStorage);
 
-// Como las charlas (`store.ts`): la otra pestaña también anota acá la sesión de cada
-// una, y sin releerlo se pisarían.
+// Como las charlas (`historySync`): la otra pestaña también anota acá la sesión de cada
+// una. Al escribir se unen; esto las trae cuando la otra escribe.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key === useBackendSessionStore.persist.getOptions().name) {

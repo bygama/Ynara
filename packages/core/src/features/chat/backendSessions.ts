@@ -1,5 +1,11 @@
 import { create } from "zustand";
-import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import {
+  type PersistStorage,
+  persist,
+  type StateStorage,
+  type StorageValue,
+} from "zustand/middleware";
+import { isPromise } from "./persistence";
 
 /**
  * Mapeo `localSessionId → backendSessionId` (reconcile cliente→chat), compartido
@@ -39,12 +45,72 @@ type BackendSessionActions = {
 
 const initialState: BackendSessionState = { byLocalId: {} };
 
+type ByLocalId = BackendSessionState["byLocalId"];
+
+/** Lo guardado con lo que cambió acá desde `known`: otra pestaña también anota las suyas. */
+function unite(saved: ByLocalId, mine: ByLocalId, known: ByLocalId): ByLocalId {
+  const out = { ...saved };
+  for (const id of Object.keys(known)) if (!(id in mine)) delete out[id];
+  for (const [id, backendId] of Object.entries(mine)) {
+    if (backendId !== known[id]) out[id] = backendId;
+  }
+  return out;
+}
+
+type Saved = StorageValue<BackendSessionState> | null;
+
+function parse(raw: string | null): Saved {
+  try {
+    return raw === null ? null : (JSON.parse(raw) as Saved);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Como las charlas (`createChatPersistence`): con un storage sincrónico (web, varias
+ * pestañas) cada escritura se une a lo guardado; uno asincrónico lo escribe una sola app.
+ */
+function createSharedStorage(base: StateStorage) {
+  let known: ByLocalId = {};
+  let shared = true;
+  const storage: PersistStorage<BackendSessionState> = {
+    getItem: (name) => {
+      const raw = base.getItem(name);
+      shared = !isPromise(raw);
+      return isPromise(raw) ? raw.then(parse) : parse(raw as string | null);
+    },
+    setItem: (name, { state, version }) => {
+      const mine = state.byLocalId;
+      // Vaciarlo (`reset`) vacía también lo que esta pestaña no vio.
+      const alone = !shared || mine === initialState.byLocalId;
+      const saved = alone ? null : parse(base.getItem(name) as string | null);
+      const byLocalId = alone ? mine : unite(saved?.state?.byLocalId ?? {}, mine, known);
+      const text = JSON.stringify({ state: { byLocalId }, version });
+      const written = base.setItem(name, text);
+      // Con la cuota llena no se escribió: lo de acá sigue sin guardar.
+      if (shared && base.getItem(name) === text) known = mine;
+      return written;
+    },
+    removeItem: (name) => base.removeItem(name),
+  };
+  /** Lo que queda en memoria al leer. */
+  const read = (value: unknown, mine: ByLocalId): ByLocalId => {
+    const saved = (value as Partial<BackendSessionState> | undefined)?.byLocalId ?? {};
+    const byLocalId = unite(saved, mine, known);
+    known = saved;
+    return byLocalId;
+  };
+  return { storage, read };
+}
+
 /**
  * Crea el store de mapeo sobre el `storage` provisto. Cada app lo instancia una
  * vez con el storage de su plataforma (misma clave de persist; los namespaces
  * quedan separados por backend de storage).
  */
 export function createBackendSessionStore(storage: StateStorage) {
+  const shared = createSharedStorage(storage);
   return create<BackendSessionState & BackendSessionActions>()(
     persist(
       (set, get) => ({
@@ -68,7 +134,14 @@ export function createBackendSessionStore(storage: StateStorage) {
 
         reset: () => set(initialState),
       }),
-      { name: "ynara.chat.backendSessions", storage: createJSONStorage(() => storage) },
+      {
+        name: "ynara.chat.backendSessions",
+        storage: shared.storage,
+        merge: (saved, current) => ({
+          ...current,
+          byLocalId: shared.read(saved, current.byLocalId),
+        }),
+      },
     ),
   );
 }

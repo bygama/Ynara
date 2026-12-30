@@ -128,7 +128,6 @@ export function useChatStream(sessionId: string): UseChatStream {
 
           reader = response.body.getReader();
           const decoder = new TextDecoder();
-          let failed = false;
 
           // Devuelve true si hay que cortar (done o error).
           const handle = (events: ReturnType<typeof parser.push>): boolean => {
@@ -168,7 +167,6 @@ export function useChatStream(sessionId: string): UseChatStream {
                 return true;
               } else {
                 failAssistantStream(sessionId, assistantId, event.data.code);
-                failed = true;
                 return true;
               }
             }
@@ -187,13 +185,12 @@ export function useChatStream(sessionId: string): UseChatStream {
             if (tail) stopped = handle(parser.push(tail));
           }
           if (!stopped) handle(parser.flush());
-          // EOF sin done explícito: cerramos el placeholder colgado.
-          if (!failed) {
-            const last = useChatStore
-              .getState()
-              .messages[sessionId]?.find((m) => m.id === assistantId);
-            if (last?.status === "streaming") finishAssistantStream(sessionId, assistantId);
-          }
+          // EOF sin `done` ni `error`: la conexión se cerró a mitad. No es un final: queda lo
+          // que llegó y la pregunta se puede reintentar.
+          const last = useChatStore
+            .getState()
+            .messages[sessionId]?.find((m) => m.id === assistantId);
+          if (last?.status === "streaming") failAssistantStream(sessionId, assistantId);
         } finally {
           try {
             await reader?.cancel();
