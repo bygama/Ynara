@@ -370,6 +370,9 @@ async def test_undo_done_keeps_overdue_reminders_sent(
             {"remind_at": "2026-12-13T09:00:00+00:00", "status": ReminderStatus.CANCELLED},
             ReminderStatus.CANCELLED,
         ),
+        # Un done movido al futuro tampoco: para reabrirlo la web manda también ``pending``. Si
+        # se rearmara solo, deshacer el cambio lo dejaría pending con la hora vencida y sonaría.
+        (ReminderStatus.DONE, {"remind_at": "2026-12-13T09:00:00+00:00"}, ReminderStatus.DONE),
         # Un cancelled movido al futuro no se re-activa solo.
         (
             ReminderStatus.CANCELLED,

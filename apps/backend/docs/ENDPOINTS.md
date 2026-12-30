@@ -969,6 +969,7 @@ Invariantes transversales:
 - **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero**, luego en el orden
   que les dio a mano (`POST /v1/tasks/reorder`) y después por `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
+  Las hechas, por `completed_at` **DESC** (las que no tienen fecha, al final): las de hoy entran en la primera página.
     `user_id` sale del JWT.
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde
     `TaskOut = { id, title, status, scheduled_at, duration_min, mode, priority, completed_at, position }`. `total` es el conteo
@@ -1060,7 +1061,7 @@ Invariantes transversales (mismas que `/v1/events`):
 - **PATCH** `/v1/reminders/{reminder_id}` — update **parcial** de un recordatorio del usuario.
   - Path param: `reminder_id: UUID`. Body: `ReminderPatch` — `text?`, `remind_at?` (con huso, como en el alta), `status?: "pending"|"cancelled"|"done"`, `recurrence?: string | null` (`null` deja de repetirlo), `occurrence_at?` (ver abajo; todos opcionales). Solo se aplican los enviados (`exclude_unset`).
   - Sobre una serie, `status: "done"` cierra solo el día que toca (en el mismo body vale `text`; `remind_at` y `recurrence` se ignoran): la respuesta es la fila de ese día (**otro `id`**, el que hay que usar para deshacer) y la serie queda en la próxima fecha. `occurrence_at` (con huso, no se guarda) dice qué día cerrar, el que mostraba la pantalla; 404 si no está. Sin él, si el día de hoy ya está cerrado, responde esa misma fila, y `status: "pending"` solo sobre la serie la reabre. `remind_at` y `recurrence` cambian la serie de ahí en adelante; 422 si la regla no tiene ninguna fecha futura.
-  - Mover un recordatorio `sent` a una hora futura, sin mandar `status`, lo vuelve a `pending`: el despacho lo ve de nuevo y avisa a la hora nueva.
+  - Mover un recordatorio `sent` a una hora futura, sin mandar `status`, lo vuelve a `pending`: el despacho lo ve de nuevo y avisa a la hora nueva. Uno `done` sigue `done` y no avisa: para reabrirlo hay que mandar también `status: "pending"`.
   - Response 200: `ReminderOut` del recordatorio actualizado.
   - Response 404: inexistente **o** de otro usuario — **mismo** 404 (`detail: "recordatorio no encontrado"`), sin oráculo.
 - **POST** `/v1/reminders/{reminder_id}/postpone` — pasa un recordatorio a otra hora. De uno que se repite mueve **solo un día** y la serie sigue a su hora.

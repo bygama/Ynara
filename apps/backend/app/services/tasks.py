@@ -145,7 +145,7 @@ class TaskStore:
         return self._to_result(task)
 
     async def list_tasks(
-        self, *, limit: int | None = None, offset: int = 0
+        self, *, limit: int | None = None, offset: int = 0, latest_done_first: bool = False
     ) -> list[dict[str, object]]:
         """Lista las tareas del usuario, pending primero, orden a mano y horario ASC.
 
@@ -165,9 +165,15 @@ class TaskStore:
         del dashboard). ``offset`` (default 0) saltea filas para paginar; con el
         mismo orden estable de arriba, páginas sucesivas no se solapan.
 
+        ``latest_done_first`` (el dashboard) pone entre las hechas la última completada
+        primero y las que no tienen ``completed_at`` al final: si no, con muchas hechas
+        viejas las de hoy quedan fuera de la primera página. Las pendientes no cambian.
+
         Returns:
             Lista de dicts serializables (``TaskOut``), una por tarea.
         """
+        # Una pendiente nunca tiene ``completed_at``: entre ellas empatan.
+        done_order = (Task.completed_at.desc().nulls_last(),) if latest_done_first else ()
         stmt = (
             select(Task)
             .where(Task.user_id == self._user_id)
@@ -175,6 +181,7 @@ class TaskStore:
                 # pending (estado del enum) antes que done: comparamos contra el
                 # valor pending para que el bool ordene pending=False primero.
                 (Task.status != TaskStatus.PENDING),
+                *done_order,
                 Task.position.asc().nulls_last(),
                 Task.scheduled_at.asc().nulls_last(),
                 Task.id.asc(),
