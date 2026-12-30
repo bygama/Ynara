@@ -28,27 +28,31 @@ Idempotencia (ADR-026 §4): re-onboarding NO duplica memoria.
   del ``content``, pero el free-text editado (hash distinto) se colaba y agregaba un
   hecho nuevo dejando el viejo; el gate coarse lo evita. La memoria semántica queda
   congelada en la del 1er onboarding y NO se tocan filas sagradas existentes.
-  Best-effort preservado: si el 1er seed no sembró semántico (embedder caído -> sin
-  marca de audit), un re-onboarding posterior SÍ lo siembra.
+  Los hechos se guardan todos o ninguno: si uno falla (embedder caído) no queda marca de
+  audit, y un re-onboarding posterior los siembra enteros.
 - **procedural**: ``upsert`` por ``key`` (ON CONFLICT) -> una sola fila; el dedupe por
   hash evita re-registrar un audit idéntico. Re-onboardear refleja el último valor.
 
 Memoria en pausa: no se siembra nada, ni hechos ni dedicación. Como no queda marca de
 audit, un envío posterior, ya sin la pausa, siembra normalmente.
 
+Borrado total: las marcas anteriores al último wipe no cuentan. Lo que decían ya no está, así
+que un envío posterior vuelve a sembrar.
+
 Atomicidad: corre dentro de la transacción del endpoint (un solo ``commit`` al
-final). Cada op + su fila de audit van en un ``begin_nested()`` (SAVEPOINT), espejo
-de ``apply_ops``: un fallo del embedder NO envenena la transacción ni tumba el
-onboarding operativo (best-effort).
+final). Los hechos con sus filas de audit van en un ``begin_nested()`` (SAVEPOINT) y la
+dedicación con la suya en otro: un fallo del embedder NO envenena la transacción ni tumba
+el onboarding operativo (best-effort).
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import AuditOperation, MemoryLayer
@@ -136,11 +140,26 @@ def _semantic_facts(intake: OnboardingIntake) -> list[str]:
     return facts
 
 
+def _seed_marks(
+    user_id: UUID, layer: MemoryLayer, wiped_at: datetime | None
+) -> list[ColumnElement[bool]]:
+    """Las filas de audit del seed en ``layer`` que siguen valiendo: posteriores al último wipe."""
+    marks = [
+        AuditLog.user_id == user_id,
+        AuditLog.target_layer == layer,
+        AuditLog.origin_tool == ONBOARDING_AUDIT_ORIGIN,
+    ]
+    if wiped_at is not None:
+        marks.append(AuditLog.created_at > wiped_at)
+    return marks
+
+
 async def _already_seeded(
     session: AsyncSession,
     user_id: UUID,
     layer: MemoryLayer,
     record_hash: str,
+    wiped_at: datetime | None,
 ) -> bool:
     """¿Ya hay una fila de audit del seed con este ``record_hash``? (dedupe por hash).
 
@@ -151,36 +170,25 @@ async def _already_seeded(
     """
     stmt = (
         select(AuditLog.id)
-        .where(
-            AuditLog.user_id == user_id,
-            AuditLog.target_layer == layer,
-            AuditLog.origin_tool == ONBOARDING_AUDIT_ORIGIN,
-            AuditLog.record_hash == record_hash,
-        )
+        .where(*_seed_marks(user_id, layer, wiped_at), AuditLog.record_hash == record_hash)
         .limit(1)
     )
     return (await session.execute(stmt)).first() is not None
 
 
-async def _has_seeded_semantic(session: AsyncSession, user_id: UUID) -> bool:
+async def _has_seeded_semantic(
+    session: AsyncSession, user_id: UUID, wiped_at: datetime | None
+) -> bool:
     """¿El onboarding ya sembró ALGÚN hecho semántico para este usuario? (skip-if-seeded).
 
     Idempotencia semántica (ADR-026 §4): el seed semántico corre una sola vez. Mira si
     existe CUALQUIER fila de audit del seed (``origin_tool``) en la capa semántica; si la
     hay, re-onboardear NO re-siembra (evita duplicar cuando el free-text cambió, que el
     dedupe por hash no cazaba). REGLA #4: solo consulta metadata de ``audit_log``, no
-    descifra contenido. Best-effort: si el 1er seed no sembró semántico (embedder caído),
-    no hay marca y un re-onboarding posterior sí siembra.
+    descifra contenido. Si el 1er seed falló (embedder caído), no hay marca y un
+    re-onboarding posterior sí siembra.
     """
-    stmt = (
-        select(AuditLog.id)
-        .where(
-            AuditLog.user_id == user_id,
-            AuditLog.target_layer == MemoryLayer.SEMANTIC,
-            AuditLog.origin_tool == ONBOARDING_AUDIT_ORIGIN,
-        )
-        .limit(1)
-    )
+    stmt = select(AuditLog.id).where(*_seed_marks(user_id, MemoryLayer.SEMANTIC, wiped_at)).limit(1)
     return (await session.execute(stmt)).first() is not None
 
 
@@ -188,30 +196,31 @@ async def _seed_semantic(
     session: AsyncSession,
     semantic_store: SemanticMemoryStore,
     audit_store: AuditStore,
-    content: str,
-    record_hash: str,
+    facts: list[str],
 ) -> bool:
-    """Inserta UN hecho semántico + su fila de audit en un SAVEPOINT (atómico-o-nada).
+    """Inserta los hechos semánticos + sus filas de audit en un SAVEPOINT: todos o ninguno.
 
-    Best-effort: si embed/insert/audit falla, el savepoint revierte la op y se loguea
-    SIN contenido (regla #4); el onboarding no se cae. Devuelve ``True`` si sembró.
+    Guardar una parte dejaría la marca que saltea el próximo envío, y el resto se perdería.
+    Best-effort: si embed/insert/audit falla, el savepoint revierte y se loguea SIN
+    contenido (regla #4); el onboarding no se cae. Devuelve ``True`` si sembró.
     """
     try:
         async with session.begin_nested():
-            out = await semantic_store.add(
-                SemanticMemoryCreate(content=content, source_session_id=None)
-            )
-            await audit_store.record(
-                operation=AuditOperation.WRITE,
-                target_layer=MemoryLayer.SEMANTIC,
-                target_id=out.id,
-                record_hash=record_hash,
-                origin_tool=ONBOARDING_AUDIT_ORIGIN,
-                sensitive=False,
-            )
+            for content in facts:
+                out = await semantic_store.add(
+                    SemanticMemoryCreate(content=content, source_session_id=None)
+                )
+                await audit_store.record(
+                    operation=AuditOperation.WRITE,
+                    target_layer=MemoryLayer.SEMANTIC,
+                    target_id=out.id,
+                    record_hash=compute_record_hash(content),
+                    origin_tool=ONBOARDING_AUDIT_ORIGIN,
+                    sensitive=False,
+                )
         return True
     except Exception:
-        logger.warning("onboarding_seed: hecho semántico revertido (savepoint), skip")
+        logger.warning("onboarding_seed: hechos semánticos revertidos (savepoint), skip")
         return False
 
 
@@ -258,8 +267,8 @@ async def seed_onboarding_memory(
 
     Corre dentro de la transacción del endpoint (que commitea al final). Construye los
     stores ligados al ``user_id`` (aislamiento estructural), arma los hechos y la
-    preferencia de dedicación, deduplica por hash contra ``audit_log`` y aplica cada op
-    en su propio SAVEPOINT. NUNCA propaga: un fallo de una op se salta, el resto sigue.
+    preferencia de dedicación, deduplica contra ``audit_log`` y aplica los hechos en un
+    SAVEPOINT y la dedicación en otro. NUNCA propaga: si uno falla, el otro sigue.
 
     Con la memoria en pausa (``paused``) no escribe nada. Devuelve ``SeedResult``, para que
     la respuesta no dé por guardado lo que falló.
@@ -267,8 +276,11 @@ async def seed_onboarding_memory(
     if paused:
         return SeedResult(skipped="paused")
 
+    # Import acá: ``app.workflows`` importa a Hoy, que importa este módulo.
+    from app.workflows._wipe_guard import last_wipe_at
+
     # Flush de lo operativo (pendiente en la sesión) ANTES de abrir savepoints: un
-    # rollback de savepoint por-op no debe revertir el write operativo del endpoint.
+    # rollback de savepoint no debe revertir el write operativo del endpoint.
     await session.flush()
 
     semantic_store = SemanticMemoryStore(session, user_id, embedder, reranker)
@@ -278,25 +290,25 @@ async def seed_onboarding_memory(
     # Idempotencia semántica (skip-if-seeded): el seed semántico corre UNA vez por
     # usuario. Si ya hay hechos semánticos del onboarding, re-onboardear NO re-siembra
     # —evita duplicar cuando el free-text cambió (el dedupe por hash no lo cazaba)— y no
-    # toca las filas sagradas existentes. Best-effort: si el 1er seed no sembró semántico
-    # (embedder caído -> sin marca de audit), un re-onboarding posterior sí siembra.
+    # toca las filas sagradas existentes. Si el 1er seed falló (embedder caído -> sin marca
+    # de audit) o la persona borró toda su memoria, un re-onboarding posterior sí siembra.
+    wiped_at = await last_wipe_at(session, user_id)
     results: list[bool] = []
     skipped: FactsSkipped | None = None
     facts = _semantic_facts(intake)
-    if facts and await _has_seeded_semantic(session, user_id):
+    if facts and await _has_seeded_semantic(session, user_id, wiped_at):
         skipped = "already_saved"
-    else:
-        for content in facts:
-            record_hash = compute_record_hash(content)
-            results.append(
-                await _seed_semantic(session, semantic_store, audit_store, content, record_hash)
-            )
+    elif facts:
+        seeded = await _seed_semantic(session, semantic_store, audit_store, facts)
+        results += [seeded] * len(facts)
 
     dedication = intake.about.dedication if intake.about else None
     if dedication is not None:
         value: dict[str, str] = {"dedication": dedication}
         record_hash = compute_record_hash(procedural_hash_payload(DEDICATION_KEY, value))
-        if not await _already_seeded(session, user_id, MemoryLayer.PROCEDURAL, record_hash):
+        if not await _already_seeded(
+            session, user_id, MemoryLayer.PROCEDURAL, record_hash, wiped_at
+        ):
             results.append(
                 await _seed_dedication(session, procedural_store, audit_store, value, record_hash)
             )
