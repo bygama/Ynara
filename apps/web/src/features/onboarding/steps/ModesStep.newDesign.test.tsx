@@ -251,6 +251,14 @@ describe("el primer logro", () => {
       "pagar la tarjeta todos los 10",
       "Queda en tus pendientes: «Pagar la tarjeta todos los 10», sin fecha, porque no entendí cada cuánto se repite.",
     ],
+    ...["8 pm", "20", "20 hs"].map((hour) => [
+      `sacar la basura todos los días antes de las ${hour}`,
+      `Queda en tus pendientes: «Sacar la basura todos los días antes de las ${hour}», sin fecha, porque no me quedó clara la hora.`,
+    ]),
+    [
+      "regar todos los días a las 8 antes de las 9",
+      "Te armo un recordatorio: «Regar antes de las 9», todos los días. El primero, mañana 8 hs.",
+    ],
   ])("«%s»", async (text, plan) => {
     const { user, field } = await reachFirstThing();
     await user.click(field);

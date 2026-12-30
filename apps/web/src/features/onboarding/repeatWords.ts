@@ -46,7 +46,10 @@ const SOME_REPEAT = new RegExp(
     `|\\b${DAY}(?:\\s*,\\s*|\\s+(?:y|a)\\s+)(?:el\\s+)?${DAY}\\b|\\b(?:sabados|domingos)\\b`,
 );
 
-const AM_PM = "\\d\\s*[ap](?:m\\b|\\.\\s?m\\b\\.?)";
+const HALF = "[ap](?:m\\b|\\.\\s?m\\b\\.?)";
+const AM_PM = `\\d\\s*(?:hs?\\s+)?${HALF}`;
+/** Una excepción; «las 9 menos cuarto» y «las 9 menos veinte pm» son la hora. */
+const LESS = `menos(?!\\s+(?:cuarto\\b|(?:cinco|diez|quince|veinte|veinticinco|\\d{1,2})\\s*${HALF}))`;
 
 /** «mañana», «hoy»: un comienzo que se lee entero. */
 const SOON = "(?:hoy|manana|pasado)\\b";
@@ -54,7 +57,7 @@ const SOON = "(?:hoy|manana|pasado)\\b";
 /** Lo que, en el resto del texto, dice que la regla sola no alcanza. */
 const NOT_WHOLE = [
   // Un salto, una excepción o un final.
-  /\b(?:menos(?!\s+cuarto)|excepto|salvo|hasta|durante|veces)\b/,
+  new RegExp(`\\b(?:${LESS}|excepto|salvo|hasta|durante|veces)\\b`),
   // Un comienzo que no es de estos días: «empezando el 5». «A partir de las 9» es la hora.
   new RegExp(`\\b(?:empezando|a\\s+partir)\\b(?!\\s+(?:de\\s+)?(?:${SOON}|las\\b))`),
   new RegExp(`\\bpor\\s+(?:medio|${NUMBER}|${PERIOD})\\b`),
@@ -83,7 +86,7 @@ const OF_SOMETHING = new RegExp(`^\\s+del?\\b(?!\\s+(?:las?\\s+)?(?:\\d|${PART}\
 
 /** «menos el domingo», «hasta el 15 de marzo»: ese día no es cuándo. La hora que sigue, sí. */
 const EXCEPTION = new RegExp(
-  "\\b(?:menos(?!\\s+cuarto)|excepto|salvo|hasta)\\s+\\S+.*?" +
+  `\\b(?:${LESS}|excepto|salvo|hasta)\\s+\\S+.*?` +
     `(?=(?<!\\b(?:la|pasado))\\s+(?:hoy|manana|pasado)\\b|\\s+(?:todos|cada|a\\s+las?|al\\s+mediodia|tipo|\\d{1,2}(?::\\d{2}|\\s*(?:hs?|[ap]\\.?m)))\\b|$)`,
 );
 /** «los lunes de 19 a 20 yoga»: sin la coma, «19 a 20 yoga» se lee como una cantidad. */
@@ -95,6 +98,14 @@ const HOURS_FIRST = new RegExp(
 
 /** «empezando mañana»: el día queda para leerlo; la palabra no va en el título. */
 const STARTING = /\bempezando\s+(?=(?:hoy|mañana|pasado)\b)/i;
+
+/** «a partir de las 20» es «desde las 20». */
+const FROM_HOUR = new RegExp(`\\ba\\s+partir\\s+de(?=\\s+las\\s+${NUMBER}\\b)`, "i");
+/** «antes de las 8 pm»: un tope, no la hora. */
+export const BEFORE_HOUR = new RegExp(
+  `\\bantes\\s+de\\s+las?\\s+${NUMBER}\\b(?:[:.]\\d{2})?(?:\\s*hs?\\b)?`,
+  "i",
+);
 
 /** ¿Lo que rodea a la regla la deja como está? */
 function isWhole(rule: string, before: string, after: string): boolean {
@@ -167,6 +178,6 @@ export function readRepeat(input: string): RepeatRead {
   return {
     rule: read.rule,
     unread: false,
-    rest: `${text.slice(0, index)} ${after}`.replace(STARTING, ""),
+    rest: `${text.slice(0, index)} ${after}`.replace(STARTING, "").replace(FROM_HOUR, "desde"),
   };
 }

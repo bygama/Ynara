@@ -30,6 +30,7 @@ const NUM: Record<string, number> = {
   doce: 12,
   quince: 15,
   veinte: 20,
+  veinticinco: 25,
   treinta: 30,
   cuarenta: 40,
 };
@@ -117,7 +118,7 @@ const RANGE = new RegExp(
     `${RANGE_PART}(?![\\w/:]|[.,]\\d)`,
   "g",
 );
-/** «entre 8 y 9 pm», con los mismos grupos que `RANGE`. Sin «am» o «pm» no se lee. */
+/** «entre 8 y 9 pm», con los mismos grupos que `RANGE`. Sin «pm» o «de la noche» no se lee. */
 const BETWEEN = new RegExp(
   `${START}entre\\s+(?:las?\\s+)?${CLOCK}(?:\\s*hs?)?${RANGE_PART}\\s+y\\s+(?:las?\\s+)?${CLOCK}${RANGE_PART}`,
   "g",
@@ -127,18 +128,19 @@ const RANGE_SURE = new RegExp(
 );
 const RANGE_FREE = new RegExp(`^${FREE}`);
 
-/** «8 am», «7am», «a las 7:30 p.m.», «7 y media am», «a las 9 menos 10 pm». */
+const OF = "(?:(?:cerca|alrededor)\\s+)?de\\s+";
+/** «8 am», «8 hs pm», «a las 7:30 p.m.», «7 y media am», «a las nueve menos diez pm». */
 const HOUR_AM_PM = new RegExp(
-  `${START}(?:(?<at>${AT}|(?:de\\s+)?las?)\\s+|de\\s+)?(?<h>\\d{1,2})` +
-    `(?:[:.](?<mm>\\d{2})|\\s+(?<sign>y|menos)\\s+(?<extra>media|cuarto|\\d{1,2}))?\\s*${AM_PM}`,
+  `${START}(?:(?<at>${AT}|(?:${OF})?las?)\\s+|${OF})?(?<h>${HOUR})` +
+    `(?:[:.](?<mm>\\d{2})|\\s+(?<sign>y|menos)\\s+(?<extra>[a-z]+\\b(?:\\s+y\\s+[a-z]+\\b)?|\\d{1,2}))?(?:\\s*hs?\\b)?\\s*${AM_PM}`,
   "g",
 );
-/** El «pm» de «a las ocho pm» y de «8 hs pm». */
+/** El «pm» de «13:30 pm» y de «17 hs pm». */
 const THEN_AM_PM = new RegExp(`^\\s*${AM_PM}`);
 /** Lo que, justo antes de «9 pm», la hace dudosa: «8 o», «antes de las», «hasta», «canal». */
 const AM_PM_DOUBT = new RegExp(
   `(?:\\b(?:${HOUR})(?:\\s*hs?|[:.]\\d{2}|\\s+y\\s+(?:media|cuarto))?\\s+(?:y|o|menos)\\s+(?:a\\s+)?` +
-    "|\\b(?:antes|despues|cerca|alrededor|partir|pasadas|hasta|sobre|entre|cada)\\s+(?:de\\s+)?" +
+    "|\\b(?:antes|despues|partir|pasadas|hasta|sobre|entre|cada)\\s+(?:de\\s+)?" +
     "|\\b(?:sala|aula|piso|canal|radio)\\s+)" +
     "(?:las?\\s+)?$",
 );
@@ -202,7 +204,7 @@ function spanMin(m: RegExpMatchArray): number {
 function fractionMin(word: string | undefined): number {
   if (word === "media") return 30;
   if (word === "cuarto") return 15;
-  return Number(word ?? 0);
+  return toNum(word ?? "0");
 }
 
 /** ¿Hay que suponer si es de mañana o de tarde? */
@@ -369,7 +371,7 @@ export function parseWhen(
   // ── Rango y hora ──
   let range: [RangeEnd, RangeEnd] | null = null;
   for (const m of [...rest.matchAll(BETWEEN), ...rest.matchAll(RANGE)]) {
-    if (m[0].startsWith("entre") && !m[10]) continue;
+    if (m[0].startsWith("entre") && !m[9] && !m[10]) continue;
     const before = rest.slice(0, m.index);
     const after = rest.slice(m.index + m[0].length);
     // «el viernes 18 a las 21»: el 18 es el día, no el principio.
@@ -442,12 +444,16 @@ export function parseWhen(
   for (const m of range ? [] : rest.matchAll(HOUR_AM_PM)) {
     const { at: said, h = "", mm = "0", sign, extra = "" } = m.groups ?? {};
     // «17 pm» no se adivina.
-    if (Number(h) > 12 || Number(mm) > 59) continue;
+    if (toNum(h) > 12 || Number(mm) > 59) continue;
     const doubt = AM_PM_DOUBT.exec(rest.slice(0, m.index + m[0].indexOf(h)));
     // «a las 7 y 10 pm» son minutos; «7 y 10 pm» y «a las 8 y 9 pm», quizás dos horas.
-    const minutes = !/\d/.test(extra) || (said && /^(?:5|[1-5][05])$/.test(extra));
+    const count = fractionMin(extra || undefined);
+    const fraction = !extra || extra === "cuarto" || (extra === "media" && sign === "y");
+    const minutes = fraction || (said && count > 0 && count < 60 && count % 5 === 0);
+    // «ocho pm» sin «a las» puede ser una cantidad; «las doce menos diez pm» no cierra.
+    const odd = (!said && !/\d/.test(h)) || (sign === "menos" && toNum(h) === 12);
     const counted = !said && NOT_DATE_BEFORE.test(rest.slice(0, m.index));
-    if (doubt || counted || !minutes || (sign === "menos" && (h === "12" || extra === "media"))) {
+    if (doubt || counted || !minutes || odd) {
       cover(doubt?.index ?? m.index, m.index + m[0].length);
     } else clear.push(m);
   }
@@ -456,7 +462,7 @@ export function parseWhen(
   else if (amPm) {
     take(amPm);
     const { h, mm, sign, extra } = amPm.groups ?? {};
-    ({ hour, part: exact } = halfDay(Number(h), amPm.at(-1)));
+    ({ hour, part: exact } = halfDay(toNum(h), amPm.at(-1)));
     min = Number(mm ?? fractionMin(extra)) * (sign === "menos" ? -1 : 1);
   }
   const digital = range || hour !== null ? null : rest.match(DIGITAL);
