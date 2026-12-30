@@ -50,6 +50,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -60,6 +61,9 @@ def do_run_migrations(connection: Connection) -> None:
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
+        # Cada migración suelta sus locks al terminar: en una sola transacción, el de la primera
+        # tabla frenaba a la app hasta la última. Si una falla, las anteriores quedan aplicadas.
+        transaction_per_migration=True,
         # TODO: include_schemas=True cuando agreguemos múltiples schemas.
     )
     with context.begin_transaction():
