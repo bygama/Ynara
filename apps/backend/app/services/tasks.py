@@ -283,7 +283,8 @@ class TaskStore:
         ``ids`` puede ser una parte de la lista: esos pendientes se reparten los lugares que
         ya ocupaban y los demás no se mueven. Una hecha se ignora (se pudo completar en otro
         dispositivo). La fila del usuario se bloquea para que dos pedidos a la vez no mezclen
-        sus órdenes. Solo ``flush``.
+        sus órdenes, y las de las tareas, siempre por ``id``, para que un borrado simultáneo
+        espere o ya no aparezca. Solo ``flush``.
         """
         await self._session.execute(
             select(User.id).where(User.id == self._user_id).with_for_update(key_share=True)
@@ -294,18 +295,23 @@ class TaskStore:
                 Task.user_id == self._user_id,
                 or_(Task.status == TaskStatus.PENDING, Task.id.in_(ids)),
             )
-            .order_by(
-                Task.position.asc().nulls_last(),
-                Task.scheduled_at.asc().nulls_last(),
-                Task.id.asc(),
-            )
+            .order_by(Task.id)
+            .with_for_update(key_share=True)
         )
         tasks = {row.id: row for row in (await self._session.execute(stmt)).scalars().all()}
         if any(task_id not in tasks for task_id in ids):
             return False
         moved = set(ids)
         wanted = (tasks[i] for i in ids if tasks[i].status == TaskStatus.PENDING)
-        pending = [t for t in tasks.values() if t.status == TaskStatus.PENDING]
+        # El orden de ``list_tasks``: el lugar, el horario (sin uno, al final) y el ``id``.
+        pending = sorted(
+            (t for t in tasks.values() if t.status == TaskStatus.PENDING),
+            key=lambda t: (
+                (t.position is None, t.position or 0),
+                (t.scheduled_at is None, t.scheduled_at or datetime.min.replace(tzinfo=UTC)),
+                t.id,
+            ),
+        )
         for position, task in enumerate(pending):
             (next(wanted) if task.id in moved else task).position = position
         await self._session.flush()

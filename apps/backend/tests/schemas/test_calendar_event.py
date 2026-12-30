@@ -339,6 +339,7 @@ class TestNotesAndMeetingUrl:
             ("https://meet.example.com/abc?pwd=1#x", "https://meet.example.com/abc?pwd=1#x"),
             ("  http://meet.example.com  ", "http://meet.example.com"),
             ("HTTPS://meet.example.com", "HTTPS://meet.example.com"),
+            ("https://meet.example.com:8443/a@b", "https://meet.example.com:8443/a@b"),
             (None, None),
         ],
     )
@@ -363,6 +364,12 @@ class TestNotesAndMeetingUrl:
             "https:\\\\example.com",
             "",
             "https://example.com/" + "a" * 2048,
+            "https://ana:clave@example.com",
+            "https://banco.com@example.com/abc",
+            "https://@example.com",
+            "https://example.com:0",
+            "https://example.com:65536",
+            "https://example.com:abc",
         ],
     )
     def test_rejects_anything_else(self, url: str) -> None:
@@ -382,3 +389,60 @@ class TestNotesAndMeetingUrl:
         assert EventPatch.model_validate({"notes": "a" * 4000}).notes == "a" * 4000
         with pytest.raises(ValidationError):
             EventPatch.model_validate({"notes": "a" * 4001})
+
+    @pytest.mark.parametrize("field", ["title", "location", "time_zone", "notes", "recurrence"])
+    def test_a_null_character_is_a_422_and_not_a_db_error(self, field: str) -> None:
+        text = "privado\x00"
+        value = [text] if field == "recurrence" else text
+        for model, body in ((EventCreate, {**_CLASS, "time_zone": "UTC"}), (EventPatch, {})):
+            with pytest.raises(ValidationError) as exc:
+                model.model_validate({**body, field: value})
+            [error] = exc.value.errors()
+            assert error["loc"][0] == field
+            assert error["type"] == "text_nul"
+            assert "privado" not in f"{error['msg']}{error.get('ctx')}"
+
+
+class TestRecurrenceLimits:
+    _DATE = "EXDATE;TZID=America/Argentina/Buenos_Aires:20261230T120000"
+
+    def _errors(self, lines: list[str]) -> list[str]:
+        errors = []
+        for model, body in ((EventCreate, {**_CLASS, "time_zone": "UTC"}), (EventPatch, {})):
+            try:
+                model.model_validate({**body, "recurrence": lines})
+            except ValidationError as exc:
+                errors += [e["type"] for e in exc.errors()]
+        return errors
+
+    def test_years_of_skipped_dates_fit(self) -> None:
+        assert self._errors(["RRULE:FREQ=DAILY", *[self._DATE] * 399]) == []
+
+    def test_a_rule_from_another_calendar_is_kept(self) -> None:
+        assert self._errors(["RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=2"]) == []
+
+    @pytest.mark.parametrize(
+        ("lines", "error"),
+        [
+            (["RRULE:FREQ=DAILY"] * 401, "too_long"),
+            (["X" * 501], "string_too_long"),
+            (["X" * 500] * 51, "recurrence_too_long"),
+        ],
+    )
+    def test_too_much_is_a_422(self, lines: list[str], error: str) -> None:
+        assert self._errors(lines) == [error, error]
+
+    def test_a_saved_one_over_the_limit_is_still_read(self) -> None:
+        out = CalendarEventOut(
+            id=uuid4(),
+            title="Clase",
+            start_at=datetime(2026, 12, 30, 15, tzinfo=UTC),
+            duration_min=60,
+            mode=None,
+            status=EventStatus.CONFIRMED,
+            location=None,
+            time_zone="UTC",
+            all_day=False,
+            recurrence=["X" * 500] * 60,
+        )
+        assert len(out.recurrence or []) == 60

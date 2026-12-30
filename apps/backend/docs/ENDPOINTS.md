@@ -877,16 +877,16 @@ Invariantes transversales:
   - Response 200: `CalendarEventOut`, también si es de Google (`source = "google"`).
   - Response 404: inexistente **o** de otro usuario — **mismo** 404 (`detail: "evento no encontrado"`). Un `event_id` que no es UUID da 422.
 - **POST** `/v1/events` — crea un evento del usuario.
-  - Request: `EventCreate = { title: string (min 1), start_at: datetime (ISO+offset), duration_min: int (>0), mode?: Mode|null, location?: string|null, time_zone?: string|null, all_day?: bool (default false), recurrence?: string[]|null, notes?: string|null (máx. 4000), meeting_url?: string|null (enlace `http`/`https`, máx. 2048) }`. `status` **no** se acepta del body (`extra: forbid`): arranca `confirmed` server-side.
+  - Request: `EventCreate = { title: string (min 1), start_at: datetime (ISO+offset), duration_min: int (>0), mode?: Mode|null, location?: string|null, time_zone?: string|null, all_day?: bool (default false), recurrence?: string[]|null, notes?: string|null (máx. 4000), meeting_url?: string|null (enlace `http`/`https`, sin usuario ni contraseña, máx. 2048) }`. `recurrence` admite hasta 400 líneas de 500 caracteres, y 25.000 entre todas; la regla no se valida (una que Ynara no sabe evaluar cuenta su primera fecha). `status` **no** se acepta del body (`extra: forbid`): arranca `confirmed` server-side.
   - Response **201**: `CalendarEventOut` del evento creado (`status: "confirmed"`).
-  - Response 422: validación (title vacío, `duration_min` ≤ 0, `start_at` no-ISO, `meeting_url` que no es un enlace `http`/`https`: `meeting_url_invalid`) o invariante ADR-023 (`recurrence` sin `time_zone`).
+  - Response 422: validación (title vacío, `duration_min` ≤ 0, `start_at` no-ISO, `meeting_url` que no es un enlace `http`/`https`: `meeting_url_invalid`, `recurrence` fuera de los topes, un texto con el carácter nulo: `text_nul`) o invariante ADR-023 (`recurrence` sin `time_zone`).
 - **PATCH** `/v1/events/{event_id}` — update **parcial** de un evento del usuario.
   - Path param: `event_id: UUID`.
   - Body: `EventPatch` — todos los campos opcionales (`title`, `start_at`, `duration_min`, `mode`, `status`, `location`, `time_zone`, `all_day`, `recurrence`, `notes`, `meeting_url`; `null` limpia las notas o el enlace). Solo se aplican los campos **enviados** (`exclude_unset`); los demás quedan intactos. A diferencia del create, el patch **sí** acepta `status`.
   - Response 200: `CalendarEventOut` del evento actualizado.
   - Response 404: evento inexistente **o** de otro usuario — **mismo** 404 (status + `detail: "evento no encontrado"`), sin oráculo de existencia ajena.
   - Response **409** `{ "detail": { "code": "event_read_only", "message": … } }`: el evento viene de Google Calendar (`source = "google"`), de solo lectura en Ynara (ADR-041 D4); no se toca nada.
-  - Response 422: invariante ADR-023 sobre el **estado mergeado** (si tras el patch el evento queda con `recurrence` no vacía y sin `time_zone`) — y **no** se commitea; o validación de campos (title vacío, `duration_min` ≤ 0).
+  - Response 422: invariante ADR-023 sobre el **estado mergeado** (si tras el patch el evento queda con `recurrence` no vacía y sin `time_zone`) — y **no** se commitea; o validación de campos (las mismas del `POST`).
   - **Borrar una sola fecha de una serie** es este mismo `PATCH`: `recurrence` con las líneas
     que ya tenía más `EXDATE;TZID=<time_zone>:<YYYYMMDDTHHMMSS>`, la hora local de esa fecha
     (`T000000` si es de día completo). El evento, su `start_at` y su regla no cambian.
@@ -963,13 +963,15 @@ Invariantes transversales:
   importante»; `normal` por default).
 - `completed_at`: cuándo se completó. Lo pone el servidor al pasar a `done` y lo limpia al
   volver a `pending`; repetir `done` no lo mueve. `null` en una hecha de antes de que se guardara.
+- `position` (nullable): el lugar que le dio la persona al reordenar, desde 0. `null` si nunca
+  se movió. Cada reordenamiento se lo pone a **todos** los pendientes.
 
 - **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero**, luego en el orden
   que les dio a mano (`POST /v1/tasks/reorder`) y después por `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
   - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
     `user_id` sale del JWT.
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde
-    `TaskOut = { id, title, status, scheduled_at, duration_min, mode, priority, completed_at }`. `total` es el conteo
+    `TaskOut = { id, title, status, scheduled_at, duration_min, mode, priority, completed_at, position }`. `total` es el conteo
     **completo** de tareas del user. `TasksResponse` vive en
     `app/schemas/task_api.py` (no sagrado, espeja `TasksResponseSchema` del front).
   - Response 422: `limit` fuera de `[1, 200]` o `offset < 0`.
@@ -982,7 +984,7 @@ Invariantes transversales:
   - Request: `TaskReorder = { ids: UUID[] }` (1 a 200, sin repetir): los pendientes en el
     orden que tienen que quedar. Puede ser una **parte** de la lista: esos se reparten los
     lugares que ya ocupaban y el resto no se mueve. Una tarea ya hecha se ignora.
-  - Response **204** No Content. El orden se lee en `GET /v1/tasks` (no viaja como campo); un
+  - Response **204** No Content. El orden se lee en `GET /v1/tasks` (y en `position`); un
     pendiente nuevo va después de los ordenados.
   - Response 404: alguna tarea inexistente **o** de otro usuario — el **mismo** 404 (`detail: "tarea no encontrada"`) y no cambia nada.
   - Response 422: `ids` vacío, con repetidos, de más de 200 o que no son UUID.

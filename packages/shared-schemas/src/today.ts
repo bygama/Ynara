@@ -53,6 +53,8 @@ export const TaskSchema = z.object({
   priority: TaskPrioritySchema.optional(),
   /** Cuándo se completó. `null` (o ausente) si está pendiente o si no se sabe (una vieja). */
   completed_at: z.string().datetime({ offset: true }).nullable().optional(),
+  /** El lugar que le dio la persona al reordenar, desde 0. `null` si nunca se movió. */
+  position: z.number().int().nullable().optional(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 
@@ -64,7 +66,8 @@ export type Task = z.infer<typeof TaskSchema>;
 const TaskTitleInSchema = z
   .string()
   .min(1)
-  .refine((title) => [...title].length <= 200, { message: "Máximo 200 caracteres" });
+  .refine((title) => [...title].length <= 200, { message: "Máximo 200 caracteres" })
+  .refine((title) => !title.includes("\0"), { message: "Hay un carácter que no se puede guardar" });
 
 /** Duración de lo que se manda: entero positivo, hasta 30 días (43200 minutos). */
 const TaskDurationInSchema = z.number().int().positive().max(43200);

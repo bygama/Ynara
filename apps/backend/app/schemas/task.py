@@ -23,7 +23,7 @@ from pydantic import ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
 from app.enums import Mode, TaskPriority, TaskStatus
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 
 # Mirror de las validaciones de ``today.ts``: ``title`` no vacío
 # (``z.string().min(1)``) y ``duration_min`` entero positivo
@@ -36,7 +36,7 @@ _DurationMin = Annotated[int, Field(gt=0)]
 # duración. ``TaskOut`` no los repite: una fila vieja más larga se sigue pudiendo leer.
 _TITLE_MAX = 200
 _DURATION_MAX_MIN = 43200
-_TitleIn = Annotated[str, Field(min_length=1, max_length=_TITLE_MAX)]
+_TitleIn = Annotated[str, Field(min_length=1, max_length=_TITLE_MAX), NO_NUL]
 _DurationMinIn = Annotated[int, Field(gt=0, le=_DURATION_MAX_MIN)]
 
 # Los bodies de request reciben tipos del wire como strings JSON (``status``
@@ -66,8 +66,8 @@ class TaskOut(YnaraBaseModel):
     ``duration_min`` son nullable (una prioridad puede no tener horario). ``mode`` y
     ``priority`` tienen default (``None`` / ``normal``) para que un dict anterior a esas
     columnas siga validando. ``completed_at`` es cuándo se completó (``None`` si está
-    pendiente, o si se hizo antes de que se guardara). El orden a mano no viaja como campo:
-    es el orden de la lista.
+    pendiente, o si se hizo antes de que se guardara). ``position`` es el lugar que
+    le dio la persona al reordenar (``None`` si nunca se movió).
     """
 
     id: UUID
@@ -78,6 +78,7 @@ class TaskOut(YnaraBaseModel):
     mode: Mode | None = None
     priority: TaskPriority = TaskPriority.NORMAL
     completed_at: datetime | None = None
+    position: int | None = None
 
 
 class TaskCreate(YnaraBaseModel):

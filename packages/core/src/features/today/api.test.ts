@@ -89,6 +89,20 @@ describe("withOrder", () => {
     expect(order(["d", "b"])).toBe("adcb");
   });
 
+  it("numera todos los pendientes, también los que no se movieron", () => {
+    expect(withOrder(tasks, ["d", "b"]).map((t) => t.position)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("una hecha no se mueve ni se numera, aunque venga en la lista", () => {
+    const some = tasks.map((t) => (t.id === "b" ? { ...t, status: "done" as const } : t));
+    expect(withOrder(some, ["d", "b", "a"]).map((t) => [t.id, t.position])).toEqual([
+      ["d", 0],
+      ["b", undefined],
+      ["c", 1],
+      ["a", 2],
+    ]);
+  });
+
   it("un id que ya no está no pierde ni repite ninguna", () => {
     expect([...order(["z", "c", "a"])].sort().join("")).toBe("abcd");
   });

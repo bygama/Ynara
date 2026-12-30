@@ -17,13 +17,13 @@ from pydantic_core import PydanticCustomError
 
 from app.core.recurrence import RECURRENCE_MAX_LENGTH, clean_rrule
 from app.enums import ReminderStatus
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 
 # ``text`` no vacío + cota superior (1000): mismo criterio que ``Task.title`` en el REST
 # (``min_length``, "Pydantic gana") pero CON techo, porque el endpoint REST también es
 # user-fed (la tool del agente capa aparte en 200; ver ``_AgentSetReminderArgs``). La
 # columna ``reminders.text`` es ``String(1000)``: el schema y la DB comparten la cota.
-_Text = Annotated[str, Field(min_length=1, max_length=1000)]
+_Text = Annotated[str, Field(min_length=1, max_length=1000), NO_NUL]
 
 
 def _check_recurrence(value: str) -> str:

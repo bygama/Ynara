@@ -23,8 +23,9 @@ from uuid import UUID
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, model_validator
 from pydantic_core import PydanticCustomError
 
+from app.core.recurrence import EVENT_RECURRENCE_MAX_CHARS
 from app.enums import EventSource, EventStatus, Mode
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 
 # Mirror de las validaciones de ``agenda.ts``: ``title`` no vacío y ``duration_min``
 # entero positivo (``z.string().min(1)`` / ``z.number().int().positive()``).
@@ -33,16 +34,27 @@ _DurationMin = Annotated[int, Field(gt=0)]
 
 _NOTES_MAX = 4000
 _MEETING_URL_MAX = 2048
+# La web agrega una línea por cada fecha que se saltea: 400 alcanzan para años de una serie.
+_RECURRENCE_MAX_LINES = 400
+_RECURRENCE_MAX_LINE = 500
 
 
 def _check_meeting_url(value: str) -> str:
     """Un enlace ``http`` o ``https`` con servidor: la pantalla lo pone tal cual en un ``href``.
 
+    Sin usuario ni contraseña: quedarían guardados en claro, y ``https://banco.com@otro.com``
+    aparenta ir a otro lado.
+
     ``PydanticCustomError`` con ``type``/``msg`` estables y sin el valor (regla #4).
     """
     try:
         parts = urlsplit(value)
-        valid = parts.scheme in ("http", "https") and bool(parts.hostname)
+        valid = (
+            parts.scheme in ("http", "https")
+            and bool(parts.hostname)
+            and "@" not in parts.netloc
+            and parts.port != 0  # fuera de rango, ``port`` levanta ``ValueError``
+        )
     except ValueError:
         valid = False
     if not valid or not value.isprintable() or " " in value or "\\" in value:
@@ -50,7 +62,25 @@ def _check_meeting_url(value: str) -> str:
     return value
 
 
-_NotesIn = Annotated[str, Field(max_length=_NOTES_MAX)]
+def _check_recurrence_length(lines: list[str]) -> list[str]:
+    """Acota el texto entre todas las líneas: evaluarlas cuesta en proporción a él.
+
+    La regla en sí no se valida: una que no se sabe evaluar (de otro calendario, por ejemplo) se
+    guarda igual y cuenta su primera fecha.
+    """
+    if sum(map(len, lines)) > EVENT_RECURRENCE_MAX_CHARS:
+        raise PydanticCustomError("recurrence_too_long", "recurrence es demasiado larga.")
+    return lines
+
+
+_TitleIn = Annotated[str, Field(min_length=1), NO_NUL]
+_TextIn = Annotated[str, NO_NUL]
+_RecurrenceIn = Annotated[
+    list[Annotated[str, Field(max_length=_RECURRENCE_MAX_LINE), NO_NUL]],
+    Field(max_length=_RECURRENCE_MAX_LINES),
+    AfterValidator(_check_recurrence_length),
+]
+_NotesIn = Annotated[str, Field(max_length=_NOTES_MAX), NO_NUL]
 _MeetingUrlIn = Annotated[
     str,
     StringConstraints(strip_whitespace=True, max_length=_MEETING_URL_MAX),
@@ -136,14 +166,14 @@ class EventCreate(YnaraBaseModel):
 
     model_config = _WIRE_REQUEST_CONFIG
 
-    title: _Title
+    title: _TitleIn
     start_at: datetime
     duration_min: _DurationMin
     mode: Mode | None = None
-    location: str | None = None
-    time_zone: str | None = None
+    location: _TextIn | None = None
+    time_zone: _TextIn | None = None
     all_day: bool = False
-    recurrence: list[str] | None = None
+    recurrence: _RecurrenceIn | None = None
     notes: _NotesIn | None = None
     meeting_url: _MeetingUrlIn | None = None
 
@@ -163,14 +193,14 @@ class EventPatch(YnaraBaseModel):
 
     model_config = _WIRE_REQUEST_CONFIG
 
-    title: _Title | None = None
+    title: _TitleIn | None = None
     start_at: datetime | None = None
     duration_min: _DurationMin | None = None
     mode: Mode | None = None
     status: EventStatus | None = None
-    location: str | None = None
-    time_zone: str | None = None
+    location: _TextIn | None = None
+    time_zone: _TextIn | None = None
     all_day: bool | None = None
-    recurrence: list[str] | None = None
+    recurrence: _RecurrenceIn | None = None
     notes: _NotesIn | None = None
     meeting_url: _MeetingUrlIn | None = None

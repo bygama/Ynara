@@ -230,7 +230,12 @@ describe("useReorderTasks", () => {
     const { result } = renderHook(() => useReorderTasks(), { wrapper });
 
     act(() => result.current.mutate([second.id, task.id]));
-    await waitFor(() => expect(client.getQueryData(qk.today.tasks())).toEqual([second, task]));
+    await waitFor(() =>
+      expect(client.getQueryData(qk.today.tasks())).toEqual([
+        { ...second, position: 0 },
+        { ...task, position: 1 },
+      ]),
+    );
 
     fail(new ApiError(404, { detail: "tarea no encontrada" }));
     await waitFor(() => expect(result.current.isError).toBe(true));

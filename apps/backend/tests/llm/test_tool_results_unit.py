@@ -29,7 +29,7 @@ _EVENT = {
     "notes": "algo privado",
     "meeting_url": "https://meet.example.com/abc",
 }
-_TASK = {"id": _ID, "title": "Pan", "status": "done", "completed_at": _START}
+_TASK = {"id": _ID, "title": "Pan", "status": "done", "completed_at": _START, "position": 3}
 
 
 def _store(row: dict[str, object]) -> MagicMock:
@@ -58,7 +58,7 @@ async def test_events_go_without_notes_or_link() -> None:
         assert "notes" not in result and "meeting_url" not in result
 
 
-async def test_tasks_go_without_completed_at() -> None:
+async def test_tasks_go_without_completed_at_or_position() -> None:
     store = _store(_TASK)
     calls: list[tuple[Any, dict[str, object]]] = [
         (AgentCreateTaskTool(store), {"title": "Pan"}),
@@ -70,4 +70,4 @@ async def test_tasks_go_without_completed_at() -> None:
     for tool, args in calls:
         result = str(await tool.execute(args))
         assert _ID in result
-        assert "completed_at" not in result
+        assert "completed_at" not in result and "position" not in result
