@@ -557,7 +557,7 @@ describe("Hoy (diseño nuevo)", () => {
       const { user, fail, field } = await addTwo(new NoAnswerError());
       await user.type(field, "tres");
       fail();
-      expect(await screen.findAllByText(/^No sé si se sumó\./)).not.toHaveLength(0);
+      expect(await screen.findAllByText(/^No sé si se sumó «.+»\./)).not.toHaveLength(0);
       expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
     });
   });

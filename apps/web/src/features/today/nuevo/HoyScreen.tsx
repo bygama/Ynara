@@ -676,9 +676,12 @@ function HoyContent() {
           const back = field.current?.trim() === "";
           if (back) write(v);
           if (error instanceof NoAnswerError) {
-            toast("No sé si se sumó. Fijate en la lista antes de probar de nuevo.", {
-              variant: "error",
-            });
+            toast(
+              `No sé si se sumó «${body.title}». Fijate en la lista antes de probar de nuevo.`,
+              {
+                variant: "error",
+              },
+            );
           } else if (back) {
             toast("No pude sumarlo. Probá de nuevo en un rato.", { variant: "error" });
           } else {
