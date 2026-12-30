@@ -30,6 +30,8 @@ export type FakeDb = {
   eventsGate?: Promise<void>;
   /** `GET /v1/events/:id` responde 500 (el enlace no se pudo abrir). */
   eventDown?: boolean;
+  /** `GET /v1/events/:id` se corta por la red. */
+  eventLost?: boolean;
   /** `GET /v1/reminders` responde 500. */
   remindersDown?: boolean;
   /** Corre antes de guardar un pendiente nuevo: puede esperar o fallar. */
@@ -83,6 +85,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
       const eventId = path(p).match(/^\/v1\/events\/(.+)$/)?.[1];
       if (eventId) {
         if (db.eventDown) throw new ApiError(500, null);
+        if (db.eventLost) throw new TypeError("Failed to fetch");
         const event = db.events.find((e) => e.id === decodeURIComponent(eventId));
         if (!event) throw new ApiError(404, null);
         return event;
