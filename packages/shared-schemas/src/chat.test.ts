@@ -284,6 +284,8 @@ describe("StreamStepSchema", () => {
   it("acepta el nombre de la tool y su estado", () => {
     const step = StreamStepSchema.parse({ tool: "calendar.create_event", status: "running" });
     expect(step).toEqual({ tool: "calendar.create_event", status: "running" });
+    const stopped = { tool: "calendar.create_event", status: "no_effect" };
+    expect(StreamStepSchema.parse(stopped)).toEqual(stopped);
   });
 
   it("rechaza un estado desconocido", () => {

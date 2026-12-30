@@ -64,7 +64,7 @@ const STEP_VERBS: Readonly<Record<string, string>> = {
  * Un paso del turno: una tool que corrió (solo su nombre, regla #4a) y cómo
  * terminó. Se guarda en la respuesta para su registro («Agendó 1»).
  */
-export type TurnStep = { tool: string; status: "running" | "done" | "error" };
+export type TurnStep = { tool: string; status: "running" | "done" | "no_effect" | "error" };
 
 /**
  * Cómo se cuenta cada tool en el registro del turno, en pasado:
@@ -182,13 +182,14 @@ function recordOf(tool: string): StepRecord {
 export function stepRow(step: TurnStep): string {
   const record = recordOf(step.tool);
   if (step.status === "error") return record.failed;
+  if (step.status === "no_effect") return "No cambió nada";
   return step.status === "running" ? `${record.row}, sin confirmar` : record.row;
 }
 
 /**
  * Lo que cambió el turno, para la línea del registro: «Agendó 2», «1
  * falló». Solo suman los pasos que terminaron bien (`done`), por su `sum`, en
- * el orden en que corrieron; los que solo miran no suman, los que seguían
+ * el orden en que corrieron; los que solo miran o no cambiaron nada no suman, los que seguían
  * corriendo (el turno se cortó) tampoco, y los que fallaron se cuentan al
  * final.
  */
