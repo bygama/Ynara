@@ -10,6 +10,7 @@ import {
   Providers,
 } from "@/features/agenda/nuevo/testing";
 import { isoLocal } from "@/features/agenda/nuevo/time";
+import { ABOUT_PATH, useAboutLaterStore } from "@/features/onboarding/aboutLater";
 import { useUserStore } from "@/stores/user";
 
 // Domingo 13 de diciembre de 2026, 10:00. Solo se fija la fecha; los timers son reales.
@@ -37,7 +38,8 @@ vi.mock("next/navigation", () => ({
 }));
 const startChat = vi.fn();
 vi.mock("@/features/chat/useStartChat", () => ({ useStartChat: () => startChat }));
-vi.mock("@/features/chat/autoMode", () => ({ useNewChatMode: () => "productividad" }));
+const chatMode = vi.hoisted(() => ({ value: "productividad" }));
+vi.mock("@/features/chat/autoMode", () => ({ useNewChatMode: () => chatMode.value }));
 
 const { HoyScreen } = await import("./HoyScreen");
 
@@ -56,6 +58,7 @@ beforeEach(() => {
   db = emptyDb();
   calls.length = 0;
   search.value = "";
+  chatMode.value = "productividad";
   replace.mockReset();
   startChat.mockReset();
   useUserStore.setState({ displayName: "Mateo" });
@@ -63,6 +66,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+const taskId = (n: number) => `0193c001-0000-4000-8000-00000000000${n}`;
 
 const renderHoy = () =>
   render(
@@ -143,7 +148,7 @@ describe("Hoy (diseño nuevo)", () => {
     renderHoy();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Buen.día, Mateo\./);
     const next = await screen.findByRole("button", { name: /Lo próximo/ });
-    expect(next).toHaveTextContent("en 1 h 30 min");
+    expect(next).toHaveTextContent("En 1 h 30 min");
     expect(next).toHaveTextContent("Clase de Sistemas");
     // El tinte es el del modo del evento (estudio), no el del modo activo.
     expect(next.style.getPropertyValue("--tint")).toBe("var(--tint-estudio)");
@@ -157,8 +162,7 @@ describe("Hoy (diseño nuevo)", () => {
     seed();
     renderHoy();
     const busy = screen.getByText("Trayendo tus pendientes…").closest("[aria-busy]");
-    expect(busy).toHaveClass("y-hoy-skel");
-    expect(busy?.querySelectorAll("li")).toHaveLength(3);
+    expect(busy?.querySelectorAll(".y-skels-item")).toHaveLength(3);
     // Al llegar, el esqueleto se va y quedan los pendientes.
     expect(await screen.findByText("Entregar el informe")).toBeInTheDocument();
     expect(screen.queryByText("Trayendo tus pendientes…")).not.toBeInTheDocument();
@@ -185,7 +189,7 @@ describe("Hoy (diseño nuevo)", () => {
     ];
     renderHoy();
     const next = await screen.findByRole("button", { name: /Lo próximo/ });
-    expect(next).toHaveTextContent("mañana 16 hs");
+    expect(next).toHaveTextContent("Mañana 16 hs");
     expect(next.querySelector("small")).toHaveTextContent(/^Aula 3$/);
   });
 
@@ -459,13 +463,16 @@ describe("Hoy (diseño nuevo)", () => {
     renderHoy();
     const next = await screen.findByRole("button", { name: /Lo próximo/ });
     expect(next).toHaveTextContent("Daily con el equipo");
-    expect(next).toHaveTextContent("el 28 de diciembre 12 hs");
+    expect(next).toHaveTextContent("El 28 de diciembre 12 hs");
   });
 
   it("pendientes: lo importante primero, el tinte del modo y «Para después» aparte", async () => {
     seed();
     renderHoy();
-    const rows = await screen.findAllByRole("button", { pressed: false, name: /Entregar|Revisar/ });
+    const rows = await screen.findAllByRole("checkbox", {
+      checked: false,
+      name: /Entregar|Revisar/,
+    });
     expect(rows[0]).toHaveTextContent("Entregar el informe");
     expect(rows[0]).toHaveTextContent("Lo importante");
     expect(rows[1]).toHaveTextContent("16:00");
@@ -488,6 +495,199 @@ describe("Hoy (diseño nuevo)", () => {
       }),
     );
     expect(await screen.findByText("Llamar al banco")).toBeInTheDocument();
+  });
+
+  const add = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+    await user.click(screen.getByRole("textbox", { name: "Sumar un pendiente" }));
+    await user.paste(text);
+    await user.keyboard("{Enter}");
+  };
+  const posted = () => calls.find((c) => c.method === "POST" && c.path === "/v1/tasks")?.body;
+
+  it("un día dicho al sumar un pendiente pasa a ser su fecha y se avisa adónde fue", async () => {
+    const user = userEvent.setup();
+    renderHoy();
+    await add(user, "pagar la luz mañana a las 10");
+    await waitFor(() =>
+      expect(posted()).toEqual({
+        title: "Pagar la luz",
+        scheduled_at: expect.stringMatching(/^2026-12-14T10:00:00/),
+      }),
+    );
+    expect(await screen.findAllByText("Lo sumé para mañana.")).not.toHaveLength(0);
+  });
+
+  it("sin un día dicho no se inventa una fecha ni se toca el texto", async () => {
+    const user = userEvent.setup();
+    renderHoy();
+    await add(user, "llamar a las 5");
+    await waitFor(() => expect(posted()).toEqual({ title: "Llamar a las 5" }));
+  });
+
+  it("«recordame…» en el campo de pendientes abre un recordatorio, no un pendiente", async () => {
+    const user = userEvent.setup();
+    renderHoy();
+    await add(user, "recordame pagar la luz mañana a las 10");
+    const sheet = await screen.findByRole("dialog", { name: "Nuevo recordatorio" });
+    expect(within(sheet).getByLabelText("Qué")).toHaveValue("Pagar la luz");
+    expect(posted()).toBeUndefined();
+  });
+
+  it("tildar un pendiente se puede deshacer", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("checkbox", { name: /Revisar briefs/ }));
+    const patches = () => calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+    await waitFor(() => expect(patches()).toEqual([{ status: "done" }]));
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    await waitFor(() => expect(patches()).toEqual([{ status: "done" }, { status: "pending" }]));
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: /Revisar briefs/ })).not.toBeChecked(),
+    );
+  });
+
+  it("si el tilde no se guarda, vuelve y lo dice", async () => {
+    seed();
+    db.tasksDown = true;
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("checkbox", { name: /Revisar briefs/ }));
+    expect(await screen.findAllByText(/^No pude marcarlo como hecho/)).not.toHaveLength(0);
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: /Revisar briefs/ })).not.toBeChecked(),
+    );
+  });
+
+  it("lo que se cerró hoy antes de entrar está en «Hechos hoy» y se puede reabrir", async () => {
+    seed();
+    const [task] = db.tasks;
+    if (!task) throw new Error("seed");
+    db.tasks = [{ ...task, status: "done", completed_at: at(9) }, ...db.tasks.slice(1)];
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByText("Hechos hoy · 1"));
+    await user.click(screen.getByRole("checkbox", { name: /Revisar briefs/ }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "PATCH",
+        path: `/v1/tasks/${task.id}`,
+        body: { status: "pending" },
+      }),
+    );
+    expect(screen.queryByText("Hechos hoy · 1")).not.toBeInTheDocument();
+  });
+
+  it("con las flechas sobre el tirador se cambia el orden, el foco lo sigue y se guarda entero", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    const names = () => screen.getAllByRole("checkbox").map((c) => c.textContent);
+    const grip = await screen.findByRole("button", { name: /^Mover «Entregar el informe»/ });
+    expect(names()[0]).toMatch(/^Entregar/);
+    act(() => grip.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(names()[0]).toMatch(/^Revisar/);
+    expect(screen.getByRole("button", { name: /^Mover «Entregar el informe»/ })).toHaveFocus();
+    expect(screen.getByText("«Entregar el informe», lugar 2 de 2.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "POST",
+        path: "/v1/tasks/reorder",
+        // También los de otros días: el servidor los numera a todos.
+        body: { ids: [taskId(1), taskId(2), taskId(3)] },
+      }),
+    );
+    // Con la lista ya guardada, el orden queda.
+    await waitFor(() => expect(names()[0]).toMatch(/^Revisar/));
+  });
+
+  it("si el orden no se guarda, vuelve al de antes y lo dice", async () => {
+    seed();
+    db.reorderDown = true;
+    const user = userEvent.setup();
+    renderHoy();
+    const grip = await screen.findByRole("button", { name: /^Mover «Entregar el informe»/ });
+    act(() => grip.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(await screen.findAllByText(/^No pude guardar el orden/)).not.toHaveLength(0);
+    await waitFor(() =>
+      expect(screen.getAllByRole("checkbox")[0]?.textContent).toMatch(/^Entregar/),
+    );
+  });
+
+  it("«Recordame algo» va a un modo que puede anotarlo", async () => {
+    seed();
+    chatMode.value = "vida";
+    const corner = document.createElement("div");
+    document.body.append(corner);
+    const user = userEvent.setup();
+    render(
+      <FrameSlotsContext.Provider
+        value={{ targets: { corner, stack: null, fan: null }, claim: () => () => {} }}
+      >
+        <Providers>
+          <HoyScreen />
+        </Providers>
+      </FrameSlotsContext.Provider>,
+    );
+    await user.click(await within(corner).findByRole("button", { name: "Recordame algo" }));
+    expect(startChat).toHaveBeenCalledWith("productividad", "Recordame ");
+    corner.remove();
+  });
+
+  it("«Cómo te fue hoy» sin nada para resumir ofrece contarlo", async () => {
+    db.recap = { pending: true, date: NOW.toISOString(), headline: "", highlights: [] };
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("button", { name: "Cómo te fue hoy" }));
+    await user.click(await screen.findByRole("button", { name: "Contame cómo te fue" }));
+    expect(startChat).toHaveBeenCalledWith("productividad");
+  });
+
+  it("«Contame de vos» está solo para quien todavía no contó nada", async () => {
+    const userId = "0193a001-0000-4000-8000-000000000001";
+    useUserStore.setState({ userId });
+    const { unmount } = renderHoy();
+    await screen.findByRole("textbox", { name: "Sumar un pendiente" });
+    expect(screen.queryByText("Contame de vos")).not.toBeInTheDocument();
+    unmount();
+    useAboutLaterStore.getState().add(userId);
+    renderHoy();
+    expect(screen.getByRole("link", { name: /Contame de vos/ })).toHaveAttribute(
+      "href",
+      ABOUT_PATH,
+    );
+    useAboutLaterStore.getState().remove(userId);
+    useUserStore.setState({ userId: null });
+  });
+
+  it("«Para después» deja ver el resto", async () => {
+    db.tasks = Array.from({ length: 5 }, (_, i) => ({
+      id: taskId(i + 1),
+      title: `Tarea ${i + 1}`,
+      status: "pending" as const,
+      scheduled_at: at(9, 0, 15 + i),
+      duration_min: null,
+      mode: null,
+      priority: "normal" as const,
+    }));
+    const user = userEvent.setup();
+    renderHoy();
+    const later = await screen.findByRole("region", { name: "Para después" });
+    expect(within(later).queryByText("Tarea 4")).not.toBeInTheDocument();
+    await user.click(within(later).getByRole("button", { name: "Y 2 más" }));
+    const sheet = await screen.findByRole("dialog", { name: "Para después" });
+    await user.click(within(sheet).getByRole("button", { name: /Tarea 5/ }));
+    expect(await screen.findByRole("dialog", { name: "Pendiente" })).toBeInTheDocument();
+  });
+
+  it("si los recordatorios no llegan, lo dice y no afirma que no hay nada agendado", async () => {
+    db.remindersDown = true;
+    renderHoy();
+    expect(await screen.findByText("No pude traer tus recordatorios.")).toBeInTheDocument();
+    expect(await screen.findByText("Hoy no tenés eventos.")).toBeInTheDocument();
+    expect(screen.queryByText("Hoy no tenés nada agendado.")).not.toBeInTheDocument();
   });
 
   it("tocar un recordatorio lo cierra, con deshacer", async () => {
@@ -699,14 +899,14 @@ describe("Hoy (diseño nuevo)", () => {
     renderHoy();
     const sheet = await screen.findByRole("dialog", { name: "Pendiente" });
     expect(within(sheet).getByRole("textbox", { name: "Qué" })).toHaveValue("Revisar briefs");
-    await user.click(within(sheet).getByRole("button", { name: "Mañana" }));
+    await user.click(within(sheet).getByRole("radio", { name: "Mañana" }));
     await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
     await waitFor(() =>
       expect(calls).toContainEqual(
         expect.objectContaining({
           method: "PATCH",
           path: "/v1/tasks/0193c001-0000-4000-8000-000000000001",
-          body: { scheduled_at: expect.stringMatching(/^2026-12-14T09:00:00/) },
+          body: { scheduled_at: expect.stringMatching(/^2026-12-14T16:00:00/) },
         }),
       ),
     );
@@ -776,12 +976,12 @@ describe("Hoy — reloj", () => {
   it("la cuenta regresiva no se congela: usa la hora real", async () => {
     seed();
     renderHoy();
-    await screen.findByText("en 1 h 30 min");
+    await screen.findByText("En 1 h 30 min");
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     act(() => {
       vi.setSystemTime(new Date(2026, 11, 13, 11, 0));
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    expect(await screen.findByText("en 30 min")).toBeInTheDocument();
+    expect(await screen.findByText("En 30 min")).toBeInTheDocument();
   });
 });

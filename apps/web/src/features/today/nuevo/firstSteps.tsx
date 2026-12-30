@@ -8,6 +8,7 @@ import type { ChatRequestMode } from "@ynara/shared-schemas";
 import { type Ref, useEffect, useState } from "react";
 import { z } from "zod";
 import { useToast } from "@/components/kit/ToastStack";
+import { importedToast } from "@/features/agenda/nuevo/CalendarInvite";
 import { useChatStore } from "@/features/chat/store";
 import { useGoogleCalendarConnect } from "@/features/integrations/useGoogleCalendarConnect";
 import type { NudgeStatus } from "@/features/push/PushNudge";
@@ -272,7 +273,7 @@ export const STEP_COPY: Record<
   },
   calendario: {
     title: "Traé tu Google Calendar",
-    why: "Así ves tus eventos acá.",
+    why: "Leo tus eventos para mostrártelos en Hoy y en Agenda y tenerlos en cuenta cuando charlamos. No escribo nada en Google, y lo desconectás cuando quieras.",
   },
   avisos: {
     title: "¿Te aviso a la hora?",
@@ -343,11 +344,7 @@ export function CalendarStepNow({
     clientId,
     onConnected: (next) => {
       onConnected();
-      toast(
-        next.imported_count > 0
-          ? `Listo, entraron ${next.imported_count} eventos.`
-          : "Google Calendar conectado.",
-      );
+      toast(importedToast(next.imported_count));
     },
   });
   // Si Google no carga (bloqueador, sin red), el botón no andaría nunca: el paso se va.
@@ -364,6 +361,9 @@ export function CalendarStepNow({
       </p>
       <p className="y-row-sub">
         <span className="y-hoy-why">Por qué:</span> {copy.why}
+      </p>
+      <p className="y-row-sub">
+        Si Google te avisa que la app no está verificada, elegí seguir: es normal por ahora.
       </p>
       {/* Si Google no cargó, el paso se va enseguida: no se anuncia algo que no queda. */}
       {google.message && !failedToLoad ? (
