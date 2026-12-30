@@ -23,14 +23,14 @@ Reglas (M8 Ola 1 + Ola 2; enqueue movido en M10 Ola 0):
 
 Flujo de ``route()``:
 1. Carga la config del modo (``mode_cfg``), su alias de modelo (``model_cfg``) y
-   el ``context_tokens`` del alias desde ``ynara.config.json``. Elige una sola vez el
-   modelo del turno: la clave propia del modo o su alias (``resolve_model``, ADR-044).
+   el ``context_tokens`` del alias desde ``ynara.config.json``.
 2. Carga el system prompt estatico del modo (``load_prompt``, cacheado).
 3. Construye el ``MemoryContext`` con SOLO los stores de las layers del modo
    y renderiza el bloque de contexto de memoria respetando un presupuesto de
    tokens (``context_tokens`` - estimacion(prompt + preambulo) -
    ``COMPLETION_RESERVE``). Si fallan los embeddings de esa busqueda, el turno
-   degrada sin llamar al modelo (nota (c)).
+   degrada sin llamar al modelo (nota (c)). Con el bloque a la vista elige, una sola vez,
+   el modelo del turno: la clave propia del modo o su alias (ADR-044 D2).
 4. Arma el mensaje actual con el contexto del turno adelante (preambulo de fecha y
    hora y bloque de memoria, delimitados en ``<turn_context>``) y el texto de la
    persona despues (ADR-039 D1). El system es solo el prompt del modo,
@@ -38,7 +38,7 @@ Flujo de ``route()``:
 5. Arma ``messages = [system, *historial, user]`` con cortes de caché en el system y
    en el ultimo mensaje del historial (``build_turn_messages``): el prompt del modo,
    las tools y el historial forman un prefijo que el turno siguiente repite igual. Corre
-   ``run_tool_loop`` con el modelo elegido en 1; el cliente de cada proveedor lo
+   ``run_tool_loop`` con el modelo elegido en 3; el cliente de cada proveedor lo
    traduce a su id de modelo.
 6. Devuelve un ``ChatResponse`` con el texto final, las ``actions`` ejecutadas
    y el ``session_id``. ``route()`` NO encola consolidacion: eso lo hace el
@@ -118,7 +118,7 @@ from app.llm.context import (
     trim_history_to_budget,
 )
 from app.llm.errors import LlmError, ModelNotServedError
-from app.llm.model_routing import resolve_model, turn_texts
+from app.llm.model_routing import resolve_model
 from app.llm.prompts.datetime_context import APP_TIMEZONE, build_now_preamble, current_now
 from app.llm.prompts.loader import load_prompt
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -340,14 +340,6 @@ async def route(
     mode_cfg = cfg.modes[mode_key]
     model_cfg = cfg.model_for_mode(mode_key)
     context_tokens = model_cfg.context_tokens
-    # El modelo del turno (ADR-044): se elige acá y es el mismo en todas las vueltas del
-    # tool loop. No se loguea: delataría un mensaje de salud (regla #4a).
-    model = resolve_model(
-        llm_client,
-        key=mode_key,
-        alias=model_cfg.alias,
-        texts=turn_texts(request.text, history or []),
-    )
 
     # Intencion de razonamiento por rol (ADR-028 D3): conversacional no razona, agente
     # si (planifica tool calls). Se hila por el tool loop hasta el cliente, que la
@@ -402,6 +394,19 @@ async def route(
         logger.warning("route degrado al recuperar la memoria: %s", type(exc).__name__)
         return await _degrade(session_id, events)
 
+    # El modelo del turno (ADR-044 D2): se elige acá y es el mismo en todas las vueltas del
+    # tool loop. El propio del modo solo con la marca «común» del clasificador y sin salud en
+    # el mensaje, el pedido de un botón ni los recuerdos (un renglón cada uno). No se
+    # loguea: delataría un mensaje delicado (regla #4a).
+    model = model_cfg.alias
+    if not request.sensitive:
+        model = resolve_model(
+            llm_client,
+            key=mode_key,
+            alias=model_cfg.alias,
+            texts=[request.text, request.instruction or "", *context_block.splitlines()],
+        )
+
     specs = mem_ctx.tool_specs(mode_cfg.tools_enabled)
     turn_text = build_turn_text(
         now_preamble,
@@ -454,6 +459,9 @@ async def route(
             thinking=thinking,
             fallback_text=_FALLBACK_TEXT,
             events=events,
+            # Si el modelo propio falla antes de mostrar algo, contesta el base. El historial
+            # ya entra: la clave de un modo reserva al menos lo que su alias.
+            backup_model=model_cfg.alias if model != model_cfg.alias else None,
         )
     except ModelNotServedError:
         # Config/deploy roto: alertar, NO degradar en silencio.

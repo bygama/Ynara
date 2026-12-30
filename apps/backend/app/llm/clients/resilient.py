@@ -182,6 +182,7 @@ class ResilientClient:
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        budget_s: float | None = None,
     ) -> CompletionResult:
         """Completa con retry + respaldo; degrada si todo falla.
 
@@ -193,6 +194,13 @@ class ResilientClient:
         espera entre intentos, el proveedor ya habia contestado y cuenta como
         exito, salvo que un intento anterior haya sido una caida. En los dos
         casos una prueba HALF_OPEN no queda colgada.
+
+        ``budget_s`` acorta ese deadline para esta llamada (el clasificador espera 3 s).
+        El corte cuenta igual en el breaker de un modelo propio (ADR-044 D7), que si no
+        nunca se abriria con el modelo colgado. En el que comparten los alias base cuenta
+        solo si ``budget_s`` es lo que queda de un turno. Si es el tope de un solo
+        request (no pasa de ``timeout_s``), no: tardar mas que un tope corto no es estar
+        caido, y abrirlo cortaria el chat.
 
         ``thinking`` es passthrough puro hacia el cliente subyacente (ADR-012 D4):
         no hay logica nueva, solo se hila por toda la cadena de candidatos.
@@ -206,10 +214,11 @@ class ResilientClient:
         """
         tally = BreakerTally()
         outcome = ChainOutcome()
-        deadline = self._clock() + self._total_budget_s
+        total_s = self._total_budget_s if budget_s is None else min(budget_s, self._total_budget_s)
+        deadline = self._clock() + total_s
         call = start_llm_call()
         try:
-            async with asyncio.timeout(self._total_budget_s):
+            async with asyncio.timeout(total_s):
                 result = await self._run_candidates(
                     tally,
                     outcome,
@@ -226,9 +235,13 @@ class ResilientClient:
                 )
         except TimeoutError:
             # Budget global agotado: misma ruta que agotar la cadena.
-            if tally.in_flight is not None:
-                self._recorder.error(tally.in_flight, LlmTimeoutError("presupuesto agotado"))
-            tally.resolve(cut=True)
+            short = timeout_s is not None and budget_s is not None and budget_s <= timeout_s
+            if short and tally.shared:
+                tally.cancel()
+            else:
+                if tally.in_flight is not None:
+                    self._recorder.error(tally.in_flight, LlmTimeoutError("presupuesto agotado"))
+                tally.resolve(cut=True)
             if not self._degrade:
                 logger.warning("llm: presupuesto agotado, sin respuesta")
                 raise LlmTransientError("presupuesto agotado") from None
@@ -327,7 +340,7 @@ class ResilientClient:
         error del candidato (el modo sin degradar elige con eso que levantar). Cada
         intento suma en ``call`` (la traza del turno) y cada reintento deja un log.
         """
-        tally.start(breaker)
+        tally.start(breaker, shared=breaker is self._breakers[id(client)])
         label = client_label(client)
         last_error: LlmError | None = None
         for attempt in range(self._policy.max_attempts):

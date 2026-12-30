@@ -55,7 +55,8 @@ class TurnRequest(BaseModel):
     """Lo que se le manda al modelo en un turno: igual que arma ``route``.
 
     ``alias`` es el del modo; el modelo que se pide lo da ``model_for`` con el cliente,
-    porque depende de las claves que sirve su proveedor (ADR-044).
+    porque depende de las claves que sirve su proveedor (ADR-044). ``sensitive`` es la marca
+    del clasificador, que acá no corre.
     """
 
     mode: Mode
@@ -64,9 +65,12 @@ class TurnRequest(BaseModel):
     messages: list[ChatMessage]
     tools: list[ToolSpec] | None
     thinking: bool | None
+    sensitive: bool = False
 
     def model_for(self, client: LLMClient) -> str:
-        """El modelo que ``route`` pediría para este turno (sin historial)."""
+        """El modelo que ``route`` pediría para este turno (sin memoria guardada)."""
+        if self.sensitive:
+            return self.alias
         return resolve_model(client, key=self.mode.value, alias=self.alias, texts=[self.text])
 
 
@@ -145,6 +149,10 @@ def build_turn(
     de «Automático», que es la que ve la gente (el chat está siempre en Automático); con
     ``False``, la de un modo elegido a mano. Solo cambia el texto ante un pedido de agendar
     en Estudio, Vida y Memoria (ADR-038 D3).
+
+    En «Automático» el turno va como si el clasificador lo hubiera marcado común: así mide el
+    modelo propio del modo, también con lo que a esa marca se le escapa. A mano no hay marca y
+    contesta el alias base (ADR-044 D2).
     """
     cfg = config if config is not None else load_llm_config()
     mode_cfg = cfg.modes[mode.value]
@@ -172,6 +180,7 @@ def build_turn(
         ),
         tools=specs or None,
         thinking=_thinking_for_role(model_cfg.role),
+        sensitive=not auto_routed,
     )
 
 

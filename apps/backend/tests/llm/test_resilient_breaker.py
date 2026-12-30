@@ -189,3 +189,77 @@ async def test_cancelled_half_open_probe_in_stream_does_not_wedge_breaker() -> N
     ]
     assert "".join(c.delta_text for c in chunks) == "ok"
     assert _state(resilient, primary) is CircuitState.CLOSED
+
+
+# ---------- un tope corto del que llama (``budget_s``) ----------
+
+
+class _Hanging:
+    """Un proveedor colgado, con un modelo propio para ``vida`` (ADR-044 D7)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def serves_model(self, _model: str) -> bool:
+        return True
+
+    def model_id(self, model: str) -> str:
+        return "chico" if model == "vida" else "grande"
+
+    async def complete(self, **_kwargs: object) -> CompletionResult:
+        self.calls += 1
+        await asyncio.sleep(60)
+        return _result()
+
+
+async def _short(
+    resilient: ResilientClient, model: str, timeout_s: float | None
+) -> CompletionResult:
+    message = ChatMessage(role="user", content="x")
+    return await resilient.complete(
+        model=model, messages=[message], timeout_s=timeout_s, budget_s=0.02
+    )
+
+
+@pytest.mark.parametrize(
+    ("model", "timeout_s", "opens"),
+    [
+        ("vida", 0.02, True),
+        # El breaker que comparten los alias base: un tope corto no lo abre, cortaría el chat.
+        ("agente", 0.02, False),
+        # Lo que queda de un turno sí cuenta, como el presupuesto entero.
+        ("agente", None, True),
+    ],
+)
+async def test_which_cuts_open_the_breaker(
+    model: str, timeout_s: float | None, opens: bool
+) -> None:
+    hanging = _Hanging()
+    resilient = _resilient([hanging])  # type: ignore[list-item]
+
+    for _ in range(6):
+        assert (await _short(resilient, model, timeout_s)).finish_reason == "degraded"
+
+    assert hanging.calls == (5 if opens else 6)
+    state = resilient._breaker(hanging, model).state  # type: ignore[arg-type]
+    assert state is (CircuitState.OPEN if opens else CircuitState.CLOSED)
+
+
+async def test_a_real_cancellation_does_not_count() -> None:
+    hanging = _Hanging()
+    resilient = _resilient([hanging])  # type: ignore[list-item]
+    message = ChatMessage(role="user", content="x")
+
+    for _ in range(6):
+        task = asyncio.create_task(
+            resilient.complete(model="vida", messages=[message], budget_s=60)
+        )
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert hanging.calls == 6
+    breaker = resilient._breaker(hanging, "vida")  # type: ignore[arg-type]
+    assert breaker.state is CircuitState.CLOSED

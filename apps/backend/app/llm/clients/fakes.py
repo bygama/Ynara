@@ -166,6 +166,7 @@ class FakeLlmClient:
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        budget_s: float | None = None,
     ) -> CompletionResult:
         # ``thinking`` se registra para que los tests de routing por rol (ADR-012
         # D4) puedan afirmar que el router lo deriva correcto (False conversacional,
@@ -178,6 +179,8 @@ class FakeLlmClient:
                     "tools": tools,
                     "thinking": thinking,
                     "tool_choice": tool_choice,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
                 }
             )
         if not self._results:

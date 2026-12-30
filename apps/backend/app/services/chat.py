@@ -61,7 +61,7 @@ import re
 import time
 import unicodedata
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
@@ -80,8 +80,13 @@ from app.llm.config import load_llm_config
 from app.llm.context import history_window_start
 from app.llm.crisis import CRISIS_RESPONSE, detect_crisis, is_crisis_reply
 from app.llm.memory_engine import memory_offer
-from app.llm.mode_classifier import ModeChoice, classify_mode
-from app.llm.model_routing import has_own_model
+from app.llm.mode_classifier import (
+    HISTORY_MESSAGES,
+    SENSITIVITY_MAX_TOKENS,
+    ModeChoice,
+    classify_mode,
+)
+from app.llm.model_routing import has_own_model, serves_own_mode_model
 from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -332,28 +337,83 @@ class ChatService:
         self._classifier_usage: UsageTally | None = None
 
     async def choose_mode(
-        self, text: str, *, previous_mode: Mode | None, now: datetime | None = None
+        self,
+        text: str,
+        *,
+        previous: ChatSession | None,
+        previous_open: bool = False,
+        now: datetime | None = None,
     ) -> ModeChoice:
         """Elige el modo de un pedido ``mode: "auto"`` con el clasificador (ADR-035).
+
+        ``previous`` es la sesión que sigue el pedido y ``previous_open``, si sigue
+        abierta; el endpoint ya descartó una abierta con una crisis (``crisis_holds``). Si
+        algún modo tiene un modelo propio, el clasificador dice además si el mensaje es
+        delicado (``ModeChoice.sensitive``, ADR-044 D2), con los últimos mensajes de esa
+        sesión a la vista (``_classifier_history``).
 
         Nunca falla el turno: ``classify_mode`` cae al modo previo o al default si el
         modelo falla. Sus tokens se suman al uso del día del ``now`` (el del chequeo del
         tope diario), en un savepoint propio; el commit único de ``run_turn`` los persiste.
         """
-        usage = UsageTally()
+        own_models = serves_own_mode_model(self._llm_client)
+        # Los tokens de «delicado» y de «comun» no son los mismos: se anota al menos el tope.
+        usage = UsageTally(min_completion_tokens=SENSITIVITY_MAX_TOKENS if own_models else 0)
         phases = current_turn_phases()
+        history: list[ChatMessage] | None = []
+        if own_models and previous is not None:
+            # En un savepoint: si la lectura falla, el turno sigue, como delicado.
+            try:
+                async with self._session.begin_nested():
+                    history = await self._classifier_history(previous, is_open=previous_open)
+            except Exception as exc:
+                logger.warning("classifier history unavailable: %s", type(exc).__name__)
+                history = None
         started = time.monotonic()
         # Sus llamadas no son del turno: en la traza va solo su duración (``classifier_ms``).
         with paused_turn_phases():
             choice = await classify_mode(
-                text, llm_client=MeteredClient(self._llm_client, usage), previous_mode=previous_mode
+                text,
+                llm_client=MeteredClient(self._llm_client, usage),
+                previous_mode=previous.mode if previous is not None else None,
+                history=history or (),
             )
+        if history is None:
+            choice = replace(choice, sensitive=True)
         if phases is not None:
             phases.classifier_ms = elapsed_ms(started)
         if usage.by_model():
             await self._record_usage(usage, day=usage_day(now or datetime.now(UTC)))
         self._classifier_usage = usage
         return choice
+
+    async def _classifier_history(
+        self, previous: ChatSession, *, is_open: bool
+    ) -> list[ChatMessage] | None:
+        """Los últimos mensajes de ``previous`` para el clasificador (ADR-044 D2).
+
+        Una sesión terminada no lleva historial: el mensaje abre otra conversación.
+        ``None`` si ``previous`` es de Bienestar o tuvo una respuesta a una crisis: su
+        historial no sale de ahí y el turno es delicado diga lo que diga el clasificador.
+        Una sesión abierta con una crisis no llega hasta acá (``crisis_holds``); si igual
+        aparece una respuesta así entre lo leído, tampoco sale.
+        """
+        if previous.mode == Mode.BIENESTAR:
+            return None
+        if not is_open:
+            return None if await self._session_had_crisis(previous) else []
+        turns = await ConversationTurnStore(self._session, self._user_id).list_recent_for_session(
+            previous.id, HISTORY_MESSAGES
+        )
+        if any(is_crisis_reply(turn.content) for turn in turns):
+            return None
+        return [
+            ChatMessage(
+                role=_TURN_ROLE_TO_CHAT.get(turn.role, "assistant"),
+                content=turn.content,
+            )
+            for turn in turns
+        ]
 
     async def crisis_holds(self, chat_session: ChatSession, *, is_open: bool) -> bool:
         """``True`` si un pedido ``auto`` sobre ``chat_session`` sigue en su modo (ADR-038 D1).
@@ -418,6 +478,7 @@ class ChatService:
         events: TurnEvents | None = None,
         carry_from: ChatSession | None = None,
         auto_routed: bool = False,
+        sensitive: bool = True,
         memory_paused: bool = False,
     ) -> ChatResponse:
         """Ejecuta el trabajo transaccional de un turno y devuelve el ``ChatResponse`` crudo.
@@ -455,6 +516,10 @@ class ChatService:
         ``auto_routed`` llega al router (``ChatRequest.auto_routed``): el turno vino de
         «Automático» con el clasificador y sin retención por crisis, y elige qué dicen los
         modos sin agenda ante un pedido de agendar (ADR-038 D3).
+
+        ``sensitive`` también llega al router: ``False`` solo si el clasificador marcó el
+        mensaje como común (ADR-044 D2). No se loguea, no se guarda y no sale en la
+        respuesta.
 
         ``memory_paused`` (B9) lo resuelve el endpoint desde ``preferences.memory_paused``:
         con la memoria en pausa el turno se responde y se guarda igual, pero no se encola
@@ -512,6 +577,8 @@ class ChatService:
             mode=body.mode,
             session_id=str(chat_session.id),
             auto_routed=auto_routed,
+            # «Seguir» no cambia de modelo a mitad de una respuesta (ADR-044 D2).
+            sensitive=sensitive or body.instruction == "continue",
             replaced_actions=render_replaced_actions_line(replaced.actions if replaced else ()),
             instruction=instruction_text(body.instruction, body.continue_after),
         )

@@ -4,13 +4,15 @@ Corre ``route``, el clasificador, la consolidación y ``agent_pass`` con los cli
 arma la factory y un transporte falso: lo que se mira es el body que sale, sin red.
 
 - Sin claves opcionales, los pedidos usan el alias del modo, hable o no de salud.
-- Con claves, cada modo usa su modelo, y un texto de salud manda byte a byte lo mismo que
-  mandaría sin ellas.
+- Con claves, un modo usa su modelo solo si el clasificador marcó el mensaje como común y ni
+  el mensaje ni los recuerdos hablan de salud. Si no, manda byte a byte lo mismo que mandaría
+  sin ellas.
 - La clave se elige una vez por turno, y un proveedor que no la declara sigue de respaldo.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -27,16 +29,21 @@ from app.core.config import Settings
 from app.core.constants import MODE_MODEL_KEYS, MODEL_KEY_CLASSIFIER, MODEL_KEY_CONSOLIDATION
 from app.enums import Mode
 from app.llm import router as router_mod
+from app.llm import tool_loop
 from app.llm.clients import factory
 from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import FakeEmbeddingClient
+from app.llm.clients.fakes import FakeLlmClient
+from app.llm.clients.pool import ClientPool, FirstHealthy
 from app.llm.clients.reranker import FakeReranker
+from app.llm.clients.resilient import ResilientClient
 from app.llm.config import load_llm_config
+from app.llm.context import _build_block
+from app.llm.errors import LlmAuthError, LlmUnavailableError
 from app.llm.memory_engine import AgentMemoryEngine
 from app.llm.mode_classifier import classify_mode
-from app.llm.model_routing import turn_texts
 from app.llm.router import route
-from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
+from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse, CompletionChunk
 from app.llm.turn_events import TurnEvents
 from app.workflows import agent_pass
 from tests.memory_control import control_ok
@@ -103,11 +110,19 @@ class _Wire:
         self.answers: list[dict[str, Any]] = []
         self.claude_status = 200
         self.down: set[str] = set()
+        self.refuses: set[str] = set()
+        self.rejects: set[str] = set()
+        # Modelos que arrancan el stream y se cortan: con texto o antes de escribir.
+        self.cuts: dict[str, dict[str, Any]] = {}
+        self.backup_status = 200
+        self.retry_after: str | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         host, body = request.url.host, json.loads(request.content)
         self.sent.append((host, body))
         block = self.answers.pop(0) if self.answers else _text_block("vida")
+        if host != "claude.test" and self.backup_status != 200:
+            return httpx.Response(self.backup_status, json={"error": {"type": "x"}})
         if host != "claude.test":
             message = {"role": "assistant", "content": block["text"]}
             choice = {"index": 0, "message": message, "finish_reason": "stop"}
@@ -115,8 +130,19 @@ class _Wire:
         if body["model"] in self.down:
             raise httpx.ConnectError("caído", request=request)
         if self.claude_status != 200:
-            return httpx.Response(self.claude_status, json={"error": {"type": "x"}})
+            headers = {"retry-after": self.retry_after} if self.retry_after else {}
+            body_error = {"error": {"type": "x"}}
+            return httpx.Response(self.claude_status, json=body_error, headers=headers)
+        if body["model"] in self.rejects:
+            return httpx.Response(400, json={"error": {"type": "invalid_request_error"}})
+        if body["model"] in self.cuts:
+            sse = _sse(body["model"], self.cuts[body["model"]], "end_turn")
+            error = {"type": "error", "error": {"type": "api_error", "message": "x"}}
+            cut = f"event: error\ndata: {json.dumps(error)}\n\n"
+            return httpx.Response(200, text=sse.split("event: content_block_stop")[0] + cut)
         stop = "tool_use" if block["type"] == "tool_use" else "end_turn"
+        if body["model"] in self.refuses:
+            stop, block = "refusal", _text_block("")
         if body.get("stream"):
             return httpx.Response(200, text=_sse(body["model"], block, stop))
         return httpx.Response(
@@ -188,9 +214,10 @@ async def _route(
     *,
     history: list[ChatMessage] | None = None,
     live: bool = False,
+    sensitive: bool = False,
 ) -> ChatResponse:
     return await route(
-        ChatRequest(text=text, mode=mode, session_id="s-modelos"),
+        ChatRequest(text=text, mode=mode, session_id="s-modelos", sensitive=sensitive),
         session=MagicMock(),
         user_id=uuid.UUID(int=1),
         llm_client=client,
@@ -268,20 +295,84 @@ async def test_a_mode_without_its_key_uses_its_alias(wire: _Wire) -> None:
     assert wire.models == ["propio-estudio", "base-conversacional", "base-agente"]
 
 
-async def test_a_follow_up_is_health_by_the_last_two_exchanges(wire: _Wire) -> None:
-    client = _client(_claude("vida"))
-    health = _exchange("¿Cada cuánto va el ibuprofeno?", "Depende.")
-    chat = _exchange("¿Viste la peli?", "Sí, muy buena.")
-    for history in (health, health + chat, health + chat + chat):
-        await _route(client, Mode.VIDA, "¿y si ya tomé una?", history=history)
-    # Con dos intercambios en el medio ya es otro tema.
-    assert wire.models == ["base-conversacional", "base-conversacional", "propio-vida"]
+# El bloque como lo arma ``render_context_block``, con sus encabezados.
+_MEMORY = _build_block(
+    ["- Vive en Salta."], ["- [2026-12-01] Habló de un viaje."], ['- idioma: "es"']
+)
+_HEALTH_FACT = _build_block(["- Vive en Salta.", "- Toma losartán."], [], [])
+_HEALTH_PREFERENCE = _build_block([], [], ['- hora_medicacion: "22:00"'])
 
 
-def test_turn_texts_reads_the_message_and_two_exchanges() -> None:
-    history = _exchange("a", "b") + _exchange("c", "d") + _exchange("e", "f")
-    assert turn_texts("g", history) == ["g", "f", "e", "d", "c"]
-    assert turn_texts("g", []) == ["g"]
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize(
+    ("key", "sensitive", "text", "memory", "model"),
+    [
+        ("vida", False, _PLAIN, "", "propio-vida"),
+        ("vida", False, _PLAIN, _MEMORY, "propio-vida"),
+        ("estudio", False, _PLAIN, _MEMORY, "base-conversacional"),
+        ("vida", True, _PLAIN, _MEMORY, "base-conversacional"),
+        ("vida", False, _HEALTH, _MEMORY, "base-conversacional"),
+        ("vida", False, _PLAIN, _HEALTH_FACT, "base-conversacional"),
+        ("vida", False, _PLAIN, _HEALTH_PREFERENCE, "base-conversacional"),
+    ],
+    ids=["ok", "ok_con_memoria", "sin_clave", "delicado", "mensaje", "recuerdo", "preferencia"],
+)
+async def test_the_mode_model_needs_every_condition(
+    wire: _Wire,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    sensitive: bool,
+    text: str,
+    memory: str,
+    model: str,
+    live: bool,
+) -> None:
+    monkeypatch.setattr(router_mod, "render_context_block", AsyncMock(return_value=memory))
+    await _route(_client(_claude(key)), Mode.VIDA, text, sensitive=sensitive, live=live)
+    assert wire.models == [model]
+
+
+async def test_a_request_without_the_mark_is_sensitive(wire: _Wire) -> None:
+    request = ChatRequest(text=_PLAIN, mode=Mode.VIDA, session_id="s")
+    assert request.sensitive is True
+    common = request.model_copy(update={"sensitive": False})
+    for one in (request, common):
+        assert "sensitive" not in repr(one)
+        assert "sensitive" not in one.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("instruction", "model"),
+    [
+        ("Respondé más corto.", "propio-vida"),
+        ("Seguí desde «tomá ibuprofeno».", "base-conversacional"),
+    ],
+)
+async def test_the_word_list_reads_the_instruction(
+    wire: _Wire, instruction: str, model: str
+) -> None:
+    await route(
+        ChatRequest(
+            text=_PLAIN,
+            mode=Mode.VIDA,
+            session_id="s",
+            sensitive=False,
+            instruction=instruction,
+        ),
+        session=MagicMock(),
+        user_id=uuid.UUID(int=1),
+        llm_client=_client(_claude("vida")),
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+    )
+    assert wire.models == [model]
+
+
+async def test_the_word_list_does_not_read_the_history(wire: _Wire) -> None:
+    """El historial lo lee el clasificador: la lista solo sumaba falsas alarmas."""
+    history = _exchange("¿Cada cuánto va el ibuprofeno?", "Depende.")
+    await _route(_client(_claude("vida")), Mode.VIDA, _PLAIN, history=history)
+    assert wire.models == ["propio-vida"]
 
 
 @pytest.mark.parametrize("live", [False, True])
@@ -300,10 +391,16 @@ async def test_the_model_does_not_change_between_tool_rounds(
 
 
 async def test_the_choice_is_not_logged(wire: _Wire, caplog: pytest.LogCaptureFixture) -> None:
+    client = _client(_claude("vida"))
     with caplog.at_level(logging.DEBUG):
-        await _route(_client(_claude("vida")), Mode.VIDA, _HEALTH)
+        await _route(client, Mode.VIDA, _HEALTH)
+        await _route(client, Mode.VIDA, _PLAIN, sensitive=True)
+        wire.answers = [_text_block("vida delicado"), _text_block("vida comun")]
+        for text in (_HEALTH, _PLAIN):
+            await classify_mode(text, llm_client=client, previous_mode=None)
     logged = " ".join(record.getMessage() for record in caplog.records)
-    for trace in ("base-", "propio-", "conversacional", "salud", "ibuprofeno"):
+    assert "mode classified" in logged
+    for trace in ("base-", "propio-", "conversacional", "salud", "ibuprofeno", "delicad", "comun"):
         assert trace not in logged
 
 
@@ -314,7 +411,7 @@ async def test_the_choice_is_not_logged(wire: _Wire, caplog: pytest.LogCaptureFi
 
 async def _open_breaker(client: LLMClient, mode: Mode) -> None:
     for _ in range(5):
-        assert (await _route(client, mode, _PLAIN)).finish_reason == "degraded"
+        await _route(client, mode, _PLAIN)
 
 
 @pytest.fixture
@@ -329,8 +426,9 @@ async def test_a_model_down_does_not_cut_the_others(wire: _Wire, no_wait: None, 
     await _open_breaker(client, Mode.VIDA)
     wire.sent.clear()
 
-    assert (await _route(client, Mode.VIDA, _PLAIN, live=live)).finish_reason == "degraded"
-    assert wire.sent == []
+    # El de Vida ya no se prueba: contesta el base, sin esperar.
+    assert (await _route(client, Mode.VIDA, _PLAIN, live=live)).finish_reason == "stop"
+    assert wire.models == ["base-conversacional"]
     for mode, text, model in (
         (Mode.ESTUDIO, _PLAIN, "propio-estudio"),
         (Mode.BIENESTAR, _PLAIN, "base-conversacional"),
@@ -368,6 +466,217 @@ async def test_the_base_aliases_share_the_breaker(
 
 
 # ---------------------------------------------------------------------------
+# El modelo propio falla: contesta el base, una sola vez
+# ---------------------------------------------------------------------------
+
+
+def _shown(events: list[tuple[str, dict[str, str]]]) -> str:
+    return "".join(payload["delta"] for name, payload in events if name == "token")
+
+
+async def _live(client: LLMClient, mode: Mode, text: str) -> tuple[ChatResponse, str]:
+    events: list[tuple[str, dict[str, str]]] = []
+
+    async def _keep(name: str, payload: dict[str, str]) -> None:
+        events.append((name, payload))
+
+    response = await route(
+        ChatRequest(text=text, mode=mode, session_id="s", sensitive=False),
+        session=MagicMock(),
+        user_id=uuid.UUID(int=1),
+        llm_client=client,
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+        events=TurnEvents(_keep),
+    )
+    return response, _shown(events)
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize("failure", ["down", "refuses"])
+async def test_the_base_model_answers_if_the_own_one_fails(
+    wire: _Wire, no_wait: None, failure: str, live: bool
+) -> None:
+    getattr(wire, failure).add("propio-vida")
+    client = _client(_claude("vida"))
+
+    response = await _route(client, Mode.VIDA, _PLAIN, live=live)
+
+    assert (response.text, response.finish_reason) == ("vida", "stop")
+    assert wire.models == ["propio-vida", "base-conversacional"]
+
+
+@pytest.mark.parametrize("live", [False, True])
+async def test_the_base_model_is_asked_only_once(wire: _Wire, no_wait: None, live: bool) -> None:
+    wire.down = {"propio-vida", "base-conversacional"}
+    response = await _route(_client(_claude("vida")), Mode.VIDA, _PLAIN, live=live)
+    assert response.finish_reason == "degraded"
+    assert wire.models == ["propio-vida", "base-conversacional"]
+
+
+@pytest.mark.parametrize(
+    ("started", "models", "shown"),
+    [
+        ("", ["propio-vida", "base-conversacional"], "vida"),
+        # El comienzo retenido (podría ser la línea del registro) no se vio ni se arrastra.
+        ("[Regis", ["propio-vida", "base-conversacional"], "vida"),
+        ("Hola, ", ["propio-vida"], "Hola, "),
+    ],
+)
+async def test_a_cut_stream_changes_model_only_without_text_shown(
+    wire: _Wire, no_wait: None, started: str, models: list[str], shown: str
+) -> None:
+    wire.cuts = {"propio-vida": _text_block(started)}
+    response, seen = await _live(_client(_claude("vida")), Mode.VIDA, _PLAIN)
+    assert wire.models == models
+    assert seen.startswith(shown)
+    assert response.finish_reason == ("stop" if len(models) == 2 else "degraded")
+    if response.finish_reason == "stop":
+        assert seen == shown
+
+
+@pytest.mark.parametrize("live", [False, True])
+async def test_after_a_tool_the_model_does_not_change(
+    wire: _Wire, no_wait: None, monkeypatch: pytest.MonkeyPatch, live: bool
+) -> None:
+    client = _client(_claude("productividad"))
+    wire.answers = [_TOOL_USE]
+    seen = wire.__class__.__call__
+
+    def _down_after_the_first(self: _Wire, request: httpx.Request) -> httpx.Response:
+        response = seen(self, request)
+        self.down = {"propio-productividad"}
+        return response
+
+    monkeypatch.setattr(_Wire, "__call__", _down_after_the_first)
+    response = await _route(client, Mode.PRODUCTIVIDAD, "¿Qué tengo hoy?", live=live)
+    assert response.finish_reason == "degraded"
+    assert wire.models == ["propio-productividad"] * 2
+
+
+async def test_after_falling_back_the_base_model_keeps_the_turn(wire: _Wire, no_wait: None) -> None:
+    wire.refuses = {"propio-productividad"}
+    wire.answers = [_text_block(""), _TOOL_USE, _text_block("Nada para hoy.")]
+    response = await _route(
+        _client(_claude("productividad")), Mode.PRODUCTIVIDAD, "¿Qué tengo hoy?"
+    )
+    assert response.text == "Nada para hoy."
+    assert wire.models == ["propio-productividad", "base-agente", "base-agente"]
+
+
+@pytest.mark.parametrize("live", [False, True])
+async def test_the_base_model_gets_only_the_time_left(
+    monkeypatch: pytest.MonkeyPatch, live: bool
+) -> None:
+    """Entre los dos no pasan el presupuesto de un turno."""
+    monkeypatch.setattr(tool_loop, "PROVIDER_TOTAL_BUDGET_S", 0.05)
+    asked: list[str] = []
+
+    class _Hung(FakeLlmClient):
+        async def complete(self, *, model: str, **kwargs: Any) -> Any:
+            asked.append(model)
+            if model == "vida":
+                raise LlmUnavailableError("caído")
+            async with asyncio.timeout(kwargs["budget_s"]):
+                await asyncio.sleep(60)
+
+        async def stream(self, *, model: str, **_kwargs: Any) -> Any:
+            asked.append(model)
+            if model == "vida":
+                raise LlmUnavailableError("caído")
+            await asyncio.sleep(60)
+            yield CompletionChunk(delta_text="tarde")
+
+    client = _Hung(models=frozenset({"conversacional", "agente", "vida"}))
+    monkeypatch.setattr(router_mod, "render_context_block", AsyncMock(return_value=""))
+    async with asyncio.timeout(5):
+        if live:
+            response = await _route(client, Mode.VIDA, _PLAIN, live=True)
+            assert response.finish_reason == "degraded"
+        else:
+            with pytest.raises(TimeoutError):
+                await _route(client, Mode.VIDA, _PLAIN)
+    assert asked == ["vida", "conversacional"]
+
+
+async def test_a_hung_base_model_opens_its_breaker_through_the_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Con los dos caídos nadie sigue esperando: a la quinta se abre también el del base."""
+    monkeypatch.setattr(tool_loop, "PROVIDER_TOTAL_BUDGET_S", 0.05)
+    monkeypatch.setattr(router_mod, "render_context_block", AsyncMock(return_value=""))
+    asked: list[str] = []
+
+    class _Provider(FakeLlmClient):
+        def model_id(self, model: str) -> str:
+            return "chico" if model == "vida" else "grande"
+
+        async def complete(self, *, model: str, **_kwargs: Any) -> Any:
+            asked.append(model)
+            if model == "vida":
+                raise LlmAuthError("no")
+            await asyncio.sleep(60)
+
+    provider = _Provider(models=frozenset({"conversacional", "agente", "vida"}))
+    client = ResilientClient(ClientPool([provider], FirstHealthy()))
+    for _ in range(6):
+        assert (await _route(client, Mode.VIDA, _PLAIN)).finish_reason == "degraded"
+    assert asked.count("conversacional") == 5
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize(
+    ("failure", "reasons"),
+    [
+        ("rejects", ("LlmBadRequestError", "LlmBadRequestError")),
+        ("down", ("degraded", "LlmUnavailableError")),
+        # Un rechazo depende de lo que escribió la persona: no se loguea.
+        ("refuses", None),
+    ],
+)
+async def test_a_failure_of_the_own_model_leaves_a_warning(
+    wire: _Wire,
+    no_wait: None,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+    reasons: tuple[str, str] | None,
+    live: bool,
+) -> None:
+    """Con la clave y el tipo de error, y nada más."""
+    getattr(wire, failure).add("propio-vida")
+    with caplog.at_level(logging.INFO, logger="app.llm.tool_loop"):
+        await _route(_client(_claude("vida")), Mode.VIDA, _PLAIN, live=live)
+    logged = [r.getMessage() for r in caplog.records if r.name == "app.llm.tool_loop"]
+    assert logged == (
+        [f"tool_loop: falló el modelo de vida, sigue el base ({reasons[live]})"] if reasons else []
+    )
+
+
+async def test_a_request_the_own_model_rejects_goes_to_the_base_one(wire: _Wire) -> None:
+    """Un 400 (p.ej. un ``thinking`` que ese modelo no acepta) no abre ningún breaker."""
+    wire.rejects.add("propio-vida")
+    client = _client(_claude("vida"))
+    for _ in range(6):
+        assert (await _route(client, Mode.VIDA, _PLAIN)).finish_reason == "stop"
+    assert wire.models == ["propio-vida", "base-conversacional"] * 6
+
+
+async def test_the_history_is_trimmed_for_the_model_that_was_chosen(wire: _Wire) -> None:
+    """La reserva de la clave es mayor que la del alias: con la marca entra menos historial."""
+    # Bloques de intercambios más chicos que la diferencia entre las dos reservas.
+    history = _exchange("contame de la película " * 20, "Dale. " * 20) * 200
+    client = _client(_claude("vida"))
+    await _route(client, Mode.VIDA, _PLAIN, history=history)
+    await _route(client, Mode.VIDA, _PLAIN, history=history, sensitive=True)
+    await _route(_client(_claude()), Mode.VIDA, _PLAIN, history=history)
+
+    (_, own), (_, base), (_, without_keys) = wire.sent
+    assert (own["model"], base["model"]) == ("propio-vida", "base-conversacional")
+    assert 1 < len(own["messages"]) < len(base["messages"]) < len(history)
+    assert base == without_keys
+
+
+# ---------------------------------------------------------------------------
 # Dos proveedores
 # ---------------------------------------------------------------------------
 
@@ -387,6 +696,31 @@ async def test_a_provider_without_the_key_is_still_the_backup(
     assert wire.sent[-1][0] == "respaldo.test"
     assert wire.models[0] == f"propio-{mode.value}"
     assert wire.models[-1] == backup_model
+
+
+@pytest.mark.parametrize("backup_open", [False, True])
+async def test_a_429_waits_if_the_backup_has_that_model_down(
+    wire: _Wire, backup_open: bool
+) -> None:
+    """Cuenta el breaker de ese modelo en el segundo proveedor, no el del proveedor."""
+    backup = {**_BACKUP, "models": {**_BACKUP["models"], "vida": "respaldo-vida"}}
+    client = _client(_claude("vida"), backup)
+    if backup_open:
+        breaker = client._breaker(client._pool.clients[1], "vida")  # type: ignore[attr-defined]
+        for _ in range(5):
+            breaker.record_failure()
+    waits: list[float] = []
+
+    async def _sleep(delay: float) -> None:
+        waits.append(delay)
+        wire.claude_status = 200
+
+    client._sleep = _sleep  # type: ignore[attr-defined]
+    wire.claude_status, wire.retry_after = 429, "10"
+
+    assert (await _route(client, Mode.VIDA, _PLAIN)).finish_reason == "stop"
+    assert waits == ([10.0] if backup_open else [])
+    assert wire.models == ["propio-vida", "propio-vida" if backup_open else "respaldo-vida"]
 
 
 async def test_a_key_of_the_backup_does_not_change_the_priority(wire: _Wire) -> None:
@@ -417,8 +751,8 @@ async def test_classifier_model(wire: _Wire, keys: tuple[str, ...], text: str, m
     await classify_mode(text, llm_client=_client(_claude(*keys)), previous_mode=None)
     [(_, body)] = wire.sent
     assert body["model"] == model
-    # Sin razonar y sin piso: contesta en 16 tokens.
-    assert body["max_tokens"] == 16
+    # Sin razonar y sin piso: contesta en 16 tokens, o en 24 si marca además lo delicado.
+    assert body["max_tokens"] == (24 if keys == MODE_MODEL_KEYS else 16)
 
 
 _OPS = json.dumps([{"op": "ADD", "layer": "semantic", "content": "Vivís en Salta."}])
@@ -462,22 +796,17 @@ async def test_consolidation_reads_the_offer_it_answers(wire: _Wire) -> None:
     assert wire.models == ["base-agente"]
 
 
-@pytest.mark.parametrize(
-    ("user_msg", "model"),
-    [("Tengo reunión mañana", "propio-productividad"), ("Tengo turno médico", "base-agente")],
-)
-async def test_agent_pass_uses_the_model_of_the_mode(
-    wire: _Wire, monkeypatch: pytest.MonkeyPatch, user_msg: str, model: str
-) -> None:
+async def test_agent_pass_uses_the_base_alias(wire: _Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No pasa por el clasificador: sin la marca, contesta el modelo base."""
     monkeypatch.setattr(agent_pass, "record_usage_apart", AsyncMock())
     client = _client(_claude("productividad", MODEL_KEY_CONSOLIDATION))
     await agent_pass._async_agent_pass(
         user_id=str(uuid.UUID(int=1)),
         session_id="s",
-        user_msg=user_msg,
+        user_msg="Tengo reunión mañana",
         model_response="Dale.",
         mode="productividad",
         llm_client=client,
         session=MagicMock(spec=AsyncSession),
     )
-    assert wire.models == [model]
+    assert wire.models == ["base-agente"]

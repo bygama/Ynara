@@ -74,7 +74,6 @@ from app.core.config import Settings, get_settings
 from app.llm.clients.base import LLMClient
 from app.llm.clients.factory import build_llm_client
 from app.llm.config import load_llm_config
-from app.llm.model_routing import resolve_model
 from app.llm.prompts.datetime_context import build_now_preamble, current_now
 from app.llm.schemas import ChatMessage
 from app.llm.tool_loop import run_tool_loop
@@ -262,10 +261,8 @@ async def _async_agent_pass(
 
     uid = UUID(user_id)
     effective_llm = llm_client or _build_agent_llm(cfg)
-    # La clave del modo, no ``consolidacion``: acciona con las tools de ese modo (ADR-044).
-    model = resolve_model(
-        effective_llm, key=mode, alias=model_cfg.alias, texts=[user_msg, model_response]
-    )
+    # Sin la marca del clasificador, el modelo es siempre el alias base (ADR-044 D2).
+    model = model_cfg.alias
 
     if session is not None:
         # Modo test: usar la sesión inyectada, sin engine ni commit (lo controla el fixture).

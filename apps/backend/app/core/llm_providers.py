@@ -15,7 +15,13 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
-from app.core.constants import MODEL_ALIASES, MODEL_KEY_CLASSIFIER, OPTIONAL_MODEL_KEYS
+from app.core.constants import (
+    MODE_MODEL_KEYS,
+    MODEL_ALIAS_AGENT,
+    MODEL_ALIASES,
+    MODEL_KEY_CLASSIFIER,
+    OPTIONAL_MODEL_KEYS,
+)
 from app.core.urls import validated_base_url
 
 # Prefijo de la credencial de cada proveedor de IA: ``LLM_API_KEY_<NAME>`` (ADR-028 D2).
@@ -123,7 +129,7 @@ class LlmProvider(BaseModel):
       siempre). Sin él, el uso de un stream queda desconocido.
     - ``thinking``: ``{alias: AliasThinking}``. Obligatorio con ``anthropic``, para
       cada clave de ``models``; no va con ``openai``. El ``off`` de ``clasificador`` no
-      puede ser ``adaptive``: contesta en 16 tokens.
+      puede ser ``adaptive``: contesta en 16 o 24 tokens.
     - ``timeout_s``: timeout de cada request a esta entrada; sin valor, el default del
       cliente.
 
@@ -196,7 +202,7 @@ class LlmProvider(BaseModel):
         classifier = self.thinking.get(MODEL_KEY_CLASSIFIER)
         if classifier is not None and classifier.off.type == "adaptive":
             raise ValueError(
-                f"el off de {MODEL_KEY_CLASSIFIER} no puede ser adaptive: contesta en 16 "
+                f"el off de {MODEL_KEY_CLASSIFIER} no puede ser adaptive: contesta en 16 o 24 "
                 "tokens y el razonamiento se los gasta"
             )
         return self
@@ -214,6 +220,9 @@ def validate_provider_list(providers: list[LlmProvider]) -> list[LlmProvider]:
     - Más de una entrada ``anthropic`` usaría una segunda cuenta para pasar por encima
       de los límites de la primera, y eso espera a que se confirmen los términos
       comerciales (ADR-031 D10).
+    - Con un modelo propio para algún modo, el clasificador marca además lo delicado
+      (ADR-044 D3). Sin ``clasificador`` lo hace ``agente``: su ``off`` no puede ser
+      ``adaptive``, o la marca no llegaría nunca y el modelo propio no se usaría.
     """
     names = [provider.name for provider in providers]
     repeated = sorted({name for name in names if names.count(name) > 1})
@@ -225,6 +234,16 @@ def validate_provider_list(providers: list[LlmProvider]) -> list[LlmProvider]:
             "LLM_PROVIDERS admite una sola entrada anthropic hasta confirmar los "
             "términos para una segunda cuenta (ADR-031 D10)"
         )
+    if any(key in provider.models for provider in providers for key in MODE_MODEL_KEYS):
+        for provider in providers:
+            if provider.thinking is None or MODEL_KEY_CLASSIFIER in provider.models:
+                continue
+            if provider.thinking[MODEL_ALIAS_AGENT].off.type == "adaptive":
+                raise ValueError(
+                    f"con un modelo propio para algún modo, {provider.name} necesita "
+                    f"{MODEL_KEY_CLASSIFIER} o un off de {MODEL_ALIAS_AGENT} que no sea "
+                    "adaptive: el clasificador contesta en 24 tokens y razonar se los gasta"
+                )
     return providers
 
 

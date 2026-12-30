@@ -67,8 +67,14 @@ class ModelUsage:
 class UsageTally:
     """Acumula el uso de las llamadas de un turno, por modelo."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, min_completion_tokens: int = 0) -> None:
+        """``min_completion_tokens``: lo mínimo que se anota de salida por llamada.
+
+        Para una llamada cuyo largo de salida diría qué contestó (el clasificador, ADR-044
+        D6). Si la salida real es más larga (razonó), se anota la real.
+        """
         self._by_model: dict[str, ModelUsage] = {}
+        self._min_completion_tokens = min_completion_tokens
         self.history_sent: int | None = None
 
     def note_request(self, messages: list[ChatMessage]) -> None:
@@ -85,7 +91,7 @@ class UsageTally:
         entry.calls += 1
         if result.usage_reported:
             entry.prompt_tokens += result.prompt_tokens
-            entry.completion_tokens += result.completion_tokens
+            entry.completion_tokens += max(result.completion_tokens, self._min_completion_tokens)
             entry.cache_read_tokens += result.cache_read_tokens
             entry.cache_write_tokens += result.cache_creation_tokens
         else:
@@ -142,8 +148,11 @@ class MeteredClient:
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        budget_s: float | None = None,
     ) -> CompletionResult:
         self._tally.note_request(messages)
+        # Solo si viene: un cliente de proveedor no lo recibe.
+        extra = {} if budget_s is None else {"budget_s": budget_s}
         result = await self._inner.complete(
             model=model,
             messages=messages,
@@ -153,6 +162,7 @@ class MeteredClient:
             thinking=thinking,
             tool_choice=tool_choice,
             timeout_s=timeout_s,
+            **extra,
         )
         self._tally.add_result(result)
         return result

@@ -9,6 +9,9 @@ lugar que elige entre la clave y el alias:
 2. Si no, la clave, si algún proveedor la sirve.
 3. Si no, el alias.
 
+En el chat hace falta además que el clasificador haya marcado el mensaje como común
+(``ChatRequest.sensitive``): sin esa marca, ``route`` pide el alias base sin llamarla.
+
 El clasificador es la excepción a la primera: no contesta, así que no pasa textos y usa
 siempre su clave.
 
@@ -23,20 +26,21 @@ no son de salud.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 
+from app.core.constants import MODE_MODEL_KEYS
 from app.llm.clients.base import LLMClient
 from app.llm.health_topics import mentions_health
-from app.llm.schemas import ChatMessage
-
-# Intercambios del historial que se miran además del mensaje actual: «¿y si ya tomé una?»
-# solo se entiende con lo anterior.
-_HEALTH_EXCHANGES = 2
 
 
 def has_own_model(client: LLMClient, key: str) -> bool:
     """``True`` si algún proveedor sirve la clave opcional ``key``."""
     return client.serves_model(key)
+
+
+def serves_own_mode_model(client: LLMClient) -> bool:
+    """``True`` si algún modo tiene modelo propio: recién ahí importa si es delicado."""
+    return any(has_own_model(client, key) for key in MODE_MODEL_KEYS)
 
 
 def resolve_model(client: LLMClient, *, key: str, alias: str, texts: Iterable[str]) -> str:
@@ -47,15 +51,3 @@ def resolve_model(client: LLMClient, *, key: str, alias: str, texts: Iterable[st
     if not has_own_model(client, key) or any(mentions_health(text) for text in texts):
         return alias
     return key
-
-
-def turn_texts(text: str, history: Sequence[ChatMessage]) -> list[str]:
-    """El mensaje actual y los últimos dos intercambios (preguntas y respuestas)."""
-    texts = [text]
-    questions = 0
-    for message in reversed(history):
-        texts.append(message.content or "")
-        questions += message.role == "user"
-        if questions == _HEALTH_EXCHANGES:
-            break
-    return texts

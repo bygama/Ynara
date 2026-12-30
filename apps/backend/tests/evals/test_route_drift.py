@@ -58,7 +58,11 @@ class _SpyClient:
 @pytest.mark.parametrize("mode", list(Mode))
 @pytest.mark.parametrize(
     ("served", "text", "own_model"),
-    [(_BASES, _TEXT, False), (_BASES | set(Mode), _TEXT, False), (set(Mode), _PLAIN_TEXT, True)],
+    [
+        (_BASES, _TEXT, False),
+        (_BASES | set(Mode), _TEXT, False),
+        (_BASES | set(Mode), _PLAIN_TEXT, True),
+    ],
     ids=["sin_claves", "salud", "clave_del_modo"],
 )
 async def test_runner_sends_what_route_sends(
@@ -76,7 +80,14 @@ async def test_runner_sends_what_route_sends(
 
     from_route = _SpyClient(served)
     await route(
-        ChatRequest(text=text, mode=mode, session_id="s-drift", auto_routed=auto_routed),
+        ChatRequest(
+            text=text,
+            mode=mode,
+            session_id="s-drift",
+            auto_routed=auto_routed,
+            # A mano no hay marca del clasificador; en «Automático», el runner la da por común.
+            sensitive=not auto_routed,
+        ),
         session=MagicMock(),
         user_id=uuid.uuid4(),
         llm_client=from_route,  # type: ignore[arg-type]
@@ -94,8 +105,10 @@ async def test_runner_sends_what_route_sends(
     # que el chat no mande.
     assert from_runner.calls[0] == from_route.calls[0]
     assert set(from_route.calls[0]) == {"model", "messages", "tools", "thinking"}
-    # El modelo propio del modo, o el alias base si no lo hay o el texto es de salud.
-    assert from_route.calls[0]["model"] == (mode if own_model else config.modes[mode].model)
+    # El modelo propio del modo solo en «Automático»; el alias base si no lo hay o el texto
+    # es de salud.
+    expected = mode if own_model and auto_routed else config.modes[mode].model
+    assert from_route.calls[0]["model"] == expected
 
 
 def test_case_now_is_expressed_in_the_case_timezone() -> None:
