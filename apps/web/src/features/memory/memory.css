@@ -679,6 +679,15 @@
     color: var(--ink-soft);
     font-weight: 400;
   }
+  /* Fuera del marco el fondo es liso: una banda de lado a lado, para que las filas pasen
+     por abajo sin asomar al costado de la pastilla. */
+  .y-mem-view:not(.is-framed) .y-mem-group-t {
+    top: 0;
+    width: auto;
+    padding-inline: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
   .y-mem-view.is-framed .y-mem-group-t {
     /* El panel deja su relleno de arriba fuera de lo que pega. */
     top: calc(var(--s2) - var(--s6));

@@ -17,6 +17,7 @@
     min-height: 100dvh;
   }
   .y-status-text {
+    margin-top: var(--s2, 8px);
     max-width: 40ch;
     color: var(--ink-soft, var(--color-ink-soft));
     text-wrap: pretty;

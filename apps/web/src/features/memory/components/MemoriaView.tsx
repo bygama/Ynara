@@ -499,7 +499,7 @@ export function MemoriaView() {
                   <input
                     ref={searchRef}
                     type="search"
-                    placeholder="Buscar un recuerdo"
+                    placeholder="Buscar…"
                     aria-label="Buscar un recuerdo"
                     autoComplete="off"
                     value={search}
