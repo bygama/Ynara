@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -17,10 +18,12 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.token_store import EpochCopy, InMemoryTokenStore
-from app.enums import TaskStatus
+from app.enums import EventStatus, TaskStatus
+from app.models.calendar_event import CalendarEvent
 from app.models.task import Task
 from app.models.user import User
 from app.services.auth import bump_session_epoch, heal_epoch_copy
+from app.services.calendar import CalendarEventStore, OccurrenceNotFoundError
 from app.services.tasks import TaskStore
 
 pytestmark = pytest.mark.integration
@@ -142,3 +145,50 @@ async def test_reorder_while_a_task_is_deleted(db_engine: AsyncEngine, user_id: 
             await session.execute(select(Task.id, Task.position).where(Task.user_id == user_id))
         ).all()
     assert [tuple(row) for row in rows] == [(kept, None)]
+
+
+async def test_moving_the_same_date_at_once_leaves_one_loose_event(
+    db_engine: AsyncEngine, user_id: UUID
+) -> None:
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        series = CalendarEvent(
+            user_id=user_id,
+            title="Clase",
+            start_at=datetime(2026, 12, 16, 12, tzinfo=UTC),
+            duration_min=60,
+            status=EventStatus.CONFIRMED,
+            notes="Llevar el TP",
+            time_zone="America/Argentina/Buenos_Aires",
+            recurrence=["RRULE:FREQ=WEEKLY"],
+        )
+        session.add(series)
+        await session.commit()
+
+    date, new_start = (datetime(2026, 12, day, 12, tzinfo=UTC) for day in (23, 24))
+    async with AsyncSession(db_engine) as one, AsyncSession(db_engine) as two:
+        pid = await _pid(two)
+        first = await CalendarEventStore(one, user_id).move_occurrence(
+            series.id, date, start_at=new_start
+        )
+        second = asyncio.create_task(
+            CalendarEventStore(two, user_id).move_occurrence(series.id, date, start_at=new_start)
+        )
+        await _until_blocked(db_engine, pid)
+        await one.commit()
+        async with asyncio.timeout(20):
+            with pytest.raises(OccurrenceNotFoundError):
+                await second
+        await two.rollback()
+
+    assert first is not None
+    async with AsyncSession(db_engine) as session:
+        rows = await session.scalars(
+            select(CalendarEvent)
+            .where(CalendarEvent.user_id == user_id)
+            .order_by(CalendarEvent.start_at)
+        )
+        saved = [(row.start_at, row.recurrence, row.notes) for row in rows]
+    assert saved == [
+        (series.start_at, ["RRULE:FREQ=WEEKLY", "EXDATE:20261223T120000Z"], "Llevar el TP"),
+        (new_start, None, "Llevar el TP"),
+    ]
