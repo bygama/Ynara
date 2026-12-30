@@ -73,6 +73,11 @@ Lo que condiciona la elección del canal:
 | Resumen de la mañana | Entre las 08:30 y las 10:00 locales, uno por día | «Tu día»: cuántos eventos y recordatorios hay hoy y la primera sugerencia de Hoy | `/hoy` |
 | Prueba | Al pedirla desde «Vos» | «Así te van a llegar los avisos.» | `/tu` |
 
+Actualización (2026-12-29): la anticipación del aviso de un evento (5, 10, 15, 30 o 60
+minutos) y la hora del resumen las elige cada persona en Vos. La tabla describe los valores
+de quien no las tocó: 10 minutos y 08:30, con hora y media de margen. El aviso de un evento
+abre ese evento (`/agenda?evento=<id>`).
+
 - Todo es determinístico, sin LLM.
 - Cada tipo se apaga con una preferencia (`notify_reminders`, `notify_events`,
   `notify_daily`). Valen `true` mientras la persona no los apague.
