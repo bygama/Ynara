@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/cn";
 import { KitIcon, type KitIconName } from "./KitIcon";
+import { Tooltip } from "./Tooltip";
 
 export type FanCard = {
   id: string;
@@ -11,7 +12,7 @@ export type FanCard = {
 
 type Props = {
   title: string;
-  /** El botón circular del panel (por ejemplo, «Nueva conversación»). */
+  /** El botón circular del panel (por ejemplo, «Nueva charla»). */
   action?: { label: string; icon?: KitIconName; onClick: () => void };
   /** Hasta 4; la primera queda adelante. */
   cards: readonly FanCard[];
@@ -32,15 +33,16 @@ export function FanCards({ title, action, cards, className }: Props) {
         <div className="y-fan-head">
           <h2 className="y-fan-title">{title}</h2>
           {action ? (
-            <button
-              type="button"
-              className="y-fan-act"
-              aria-label={action.label}
-              title={action.label}
-              onClick={action.onClick}
-            >
-              <KitIcon name={action.icon ?? "nuevo"} size={18} />
-            </button>
+            <Tooltip text={action.label}>
+              <button
+                type="button"
+                className="y-fan-act"
+                aria-label={action.label}
+                onClick={action.onClick}
+              >
+                <KitIcon name={action.icon ?? "nuevo"} size={18} />
+              </button>
+            </Tooltip>
           ) : null}
         </div>
         <div className="y-fan-cards" style={{ "--n": list.length } as CSSProperties}>
