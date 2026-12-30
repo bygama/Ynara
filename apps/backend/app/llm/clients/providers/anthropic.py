@@ -159,6 +159,10 @@ class AnthropicClient:
     def serves_model(self, model: str) -> bool:
         return model in self._model_map
 
+    def model_id(self, model: str) -> str | None:
+        """El id del modelo que este proveedor usa para ``model``."""
+        return self._model_map.get(model)
+
     async def aclose(self) -> None:
         """Cierra el ``httpx.AsyncClient`` subyacente (lo llama el shutdown del pool)."""
         await self._http.aclose()

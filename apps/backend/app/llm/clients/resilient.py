@@ -22,6 +22,7 @@ from app.llm.clients._resilience import (
     RetryPolicy,
     aggregate_health,
     client_label,
+    own_model_id,
     probe_all_health,
 )
 from app.llm.clients.base import LLMClient
@@ -93,8 +94,9 @@ class ResilientClient:
         cuanto queda de ese presupuesto para decidir si se respeta el
         ``Retry-After`` de un 429. ``clock`` y ``sleep`` son inyectables para
         tests deterministas; el ``breaker_factory`` construye un
-        ``CircuitBreaker`` por cada cliente del pool (uno por cliente, keyed
-        por ``id(client)``).
+        ``CircuitBreaker`` por cada cliente del pool, que comparten los alias base,
+        y otro por cada modelo propio de una clave opcional (ADR-044; ver
+        ``_breaker``).
 
         Ante un 429, ``rate_limit_max_wait_with_fallback_s`` es el
         ``Retry-After`` mas largo que se espera si hay un respaldo disponible, y
@@ -128,6 +130,22 @@ class ResilientClient:
         self._breakers: dict[int, CircuitBreaker] = {
             id(client): breaker_factory() for client in pool.clients
         }
+        self._breaker_factory = breaker_factory
+        self._own_breakers: dict[tuple[int, str], CircuitBreaker] = {}
+
+    def _breaker(self, client: LLMClient, model: str) -> CircuitBreaker:
+        """El breaker de ``client`` para ``model``.
+
+        Un modelo que solo usan las claves opcionales (ADR-044) tiene el suyo: si se cae,
+        no corta a los demas del mismo proveedor. Los alias base comparten el del cliente.
+        """
+        own = own_model_id(client, model)
+        if own is None:
+            return self._breakers[id(client)]
+        key = (id(client), own)
+        if key not in self._own_breakers:
+            self._own_breakers[key] = self._breaker_factory()
+        return self._own_breakers[key]
 
     def serves_model(self, model: str) -> bool:
         """``True`` si algun cliente del pool sirve el modelo."""
@@ -253,7 +271,7 @@ class ResilientClient:
         """
         candidates = self._pool.candidates(model)
         for index, client in enumerate(candidates):
-            breaker = self._breakers[id(client)]
+            breaker = self._breaker(client, model)
             if not breaker.allow():
                 outcome.skipped = True
                 continue
@@ -340,7 +358,7 @@ class ResilientClient:
                     exc,
                     attempt,
                     deadline - self._clock(),
-                    has_fallback=self._any_available(fallbacks),
+                    has_fallback=self._any_available(fallbacks, model),
                 )
                 if delay is None:
                     break
@@ -360,13 +378,13 @@ class ResilientClient:
         )
         return None
 
-    def _any_available(self, clients: Sequence[LLMClient]) -> bool:
-        """``True`` si el breaker de alguno de ``clients`` lo dejaria atender.
+    def _any_available(self, clients: Sequence[LLMClient], model: str) -> bool:
+        """``True`` si el breaker de alguno de ``clients`` lo dejaria atender ``model``.
 
         Usa ``would_allow()``: preguntar no consume la prueba HALF_OPEN de un
         respaldo, que queda para cuando le toque.
         """
-        return any(self._breakers[id(client)].would_allow() for client in clients)
+        return any(self._breaker(client, model).would_allow() for client in clients)
 
     def stream(
         self,
@@ -435,7 +453,7 @@ class ResilientClient:
         last_error: LlmError | None = None
         call = start_llm_call()
         for index, client in enumerate(candidates):
-            breaker = self._breakers[id(client)]
+            breaker = self._breaker(client, model)
             if not breaker.allow():
                 continue
             # Una caida (``BREAKER_ERRORS``) en algun intento abre el breaker al
@@ -476,7 +494,7 @@ class ResilientClient:
                             exc,
                             attempt,
                             deadline - self._clock(),
-                            has_fallback=self._any_available(candidates[index + 1 :]),
+                            has_fallback=self._any_available(candidates[index + 1 :], model),
                         )
                         if delay is None:
                             break

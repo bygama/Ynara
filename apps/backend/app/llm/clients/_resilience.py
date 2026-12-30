@@ -18,6 +18,7 @@ import asyncio
 import random
 from collections.abc import Sequence
 
+from app.core.constants import MODEL_ALIASES
 from app.llm.clients.base import LLMClient
 from app.llm.clients.circuit import CircuitBreaker
 from app.llm.errors import (
@@ -237,6 +238,18 @@ def client_label(client: LLMClient) -> str:
     """Nombre para los logs: el del proveedor si lo tiene, si no la clase del cliente."""
     name = getattr(client, "name", None)
     return name if isinstance(name, str) and name else type(client).__name__
+
+
+def own_model_id(client: LLMClient, model: str) -> str | None:
+    """El id del modelo de ``model`` si no es el de un alias base; si lo es, ``None``.
+
+    Un cliente sin ``model_id`` (p.ej. un fake) no distingue modelos: ``None``.
+    """
+    resolve = getattr(client, "model_id", None)
+    if resolve is None:
+        return None
+    own: str | None = resolve(model)
+    return None if own in {resolve(alias) for alias in MODEL_ALIASES} else own
 
 
 async def probe_health(client: LLMClient) -> ModelHealth:
