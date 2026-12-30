@@ -1,7 +1,8 @@
 /**
  * La repetición dicha en palabras, para el primer recordatorio: «todos los días», «cada
- * lunes», «los martes y jueves», «de lunes a viernes», «los fines de semana». Lo que no
- * entiende con seguridad («cada 15 días», «todos los lunes menos feriados») no lo inventa.
+ * lunes», «los martes y jueves», «de lunes a viernes», «los fines de semana». O la entiende
+ * entera o no la entiende: un salto («cada lunes por medio»), un final («los lunes de marzo»),
+ * dos horas por día o días sueltos («lunes y jueves») no se anotan a medias.
  */
 const DAYS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"];
 const CODES = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
@@ -13,16 +14,63 @@ const DAY_RANGE = new RegExp(
 const WORKDAYS = /\b(?:todos\s+)?los\s+dias\s+(?:habiles|de\s+semana)\b/;
 const WEEKENDS = /\b(?:(?:todos\s+)?los\s+fines|cada\s+fin)\s+de\s+semana\b/;
 const DAY_LIST = new RegExp(
-  `\\b(?:(?:todos\\s+)?los|cada)\\s+(${DAY}(?:(?:\\s*,\\s*|\\s+y\\s+)(?:los\\s+)?${DAY})*)\\b`,
+  `\\b(?:(?:todos\\s+)?los|cada)\\s+(${DAY}(?:(?:\\s*,\\s*|\\s+y\\s+)(?:los\\s+|cada\\s+)?${DAY})*)\\b`,
 );
 const DAILY = /\b(?:todos\s+los\s+dias|cada\s+dia|diariamente|a\s+diario)\b/;
 
-/** Dice que se repite, de alguna forma. */
-const SOME_REPEAT =
-  /\b(?:cada|tod[oa]s\s+l[oa]s|dia\s+por\s+medio|semanalmente|mensualmente|diariamente|a\s+diario)\b/;
-/** Con un final o una excepción, la regla corta diría otra cosa. */
-const LIMITS = /\b(?:menos|excepto|salvo|hasta|durante|por\s+(?:un|una|dos|tres|\d+))\b/;
+const PART = "(?:manana|tarde|noche|madrugada|mediodia|medianoche)";
+const NUMBER =
+  "(?:\\d{1,2}|una?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte)";
+const MONTH =
+  "(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre)";
+const PERIOD = "(?:dias?|semanas?|quincenas?|mes(?:es)?|anos?)";
 
+/** Dice que se repite, de alguna forma. «Cada uno» y «todas las cosas» no. */
+const SOME_REPEAT = new RegExp(
+  `\\bcada\\s+(?:${NUMBER}(?!\\s+de\\b)\\s+\\w|${PERIOD}\\b|${DAY}\\b|${PART}\\b|fin\\b|horas?\\b|tanto\\b|rato\\b)` +
+    `|\\btod[oa]s\\s+l[oa]s\\s+(?:${PERIOD}|${DAY}|${PART}s?|fines|horas)\\b` +
+    `|\\bpor\\s+(?:medio|${PERIOD})\\b|\\bfines\\s+de\\s+semana\\b` +
+    "|\\b(?:seman|quincen|mensu|anu)almente\\b|\\bdiariamente\\b|\\ba\\s+diario\\b" +
+    // «lunes y jueves», «lunes a viernes», «domingos»: no dice si es siempre.
+    `|\\b${DAY}(?:\\s*,\\s*|\\s+(?:y|a)\\s+)(?:el\\s+)?${DAY}\\b|\\b(?:sabados|domingos)\\b`,
+);
+
+/** Lo que, en el resto del texto, dice que la regla sola no alcanza. */
+const NOT_WHOLE = [
+  // Un salto, una excepción o un final.
+  /\b(?:menos(?!\s+cuarto)|excepto|salvo|hasta|durante|veces)\b/,
+  new RegExp(`\\bpor\\s+(?:medio|${NUMBER}|${PERIOD})\\b`),
+  new RegExp(`\\b(?:est[ea]\\s+${PERIOD}|${PERIOD}\\s+que\\s+viene|${MONTH})\\b`),
+  // Otros días.
+  new RegExp(`\\b${DAY}\\b`),
+  // Otra hora: «a las 9 y a las 21», «a las 9, 15 y 21», «a la mañana y a la noche». «9 y 30»
+  // es una sola; «8 y 20» puede ser las dos cosas.
+  new RegExp(`\\ba\\s+las?\\s+${NUMBER}\\b.*\\ba\\s+las?\\s+${NUMBER}\\b`),
+  new RegExp(
+    `\\b${NUMBER}(?:[:.]\\d{2})?\\s*(?:hs?|horas)?\\s*(?:,|\\b[yo]\\b)\\s*(?:a\\s+)?(?:las?\\s+)?(?!(?:2[4-9]|[3-5]\\d)\\b)${NUMBER}\\b`,
+  ),
+  new RegExp(`(?:,|\\b[yo]\\b)\\s*(?:(?:al?|de|por|en)\\s+)?(?:la\\s+)?${PART}\\b`),
+];
+
+/** «la clase de los lunes», «para los lunes»: los días son parte de otra cosa. */
+const PART_OF_SOMETHING = /\b(?:del?|para|con|entre|sobre|a)\s+$/;
+/** Lo que puede venir después de los días sin cambiar qué días son: «los lunes con Ana». */
+const AFTER_DAYS = new RegExp(
+  `^\\s*(?:$|[^\\w\\s]|\\d|(?:al?|por|en|con|desde)\\b|de\\s+(?:las?\\s+)?(?:\\d|${PART}\\b))`,
+);
+/** «los lunes de cine», «todos los días de enero»; no «de 10 a 12» ni «de la noche». */
+const OF_SOMETHING = new RegExp(`^\\s+del?\\b(?!\\s+(?:las?\\s+)?(?:\\d|${PART}\\b))`);
+
+/** ¿Lo que rodea a la regla la deja como está? */
+function isWhole(rule: string, before: string, after: string): boolean {
+  if (PART_OF_SOMETHING.test(before) || OF_SOMETHING.test(after)) return false;
+  // «los sábados culturales» no son los sábados. Al principio («los lunes gimnasio») sí.
+  if (rule !== DAILY_RULE && before.trim() !== "" && !AFTER_DAYS.test(after)) return false;
+  const rest = `${before} ${after}`;
+  return !SOME_REPEAT.test(rest) && !NOT_WHOLE.some((pattern) => pattern.test(rest));
+}
+
+const DAILY_RULE = "RRULE:FREQ=DAILY";
 const weekly = (days: number[]) =>
   `RRULE:FREQ=WEEKLY;BYDAY=${CODES.filter((_, i) => days.includes(i)).join(",")}`;
 const dayIndex = (word: string) => DAYS.indexOf(word.replace(/^(sabado|domingo)s$/, "$1"));
@@ -47,7 +95,7 @@ function ruleOf(text: string): { rule: string; found: RegExpExecArray } | null {
     return { rule: weekly(days), found: list };
   }
   const daily = DAILY.exec(text);
-  return daily ? { rule: "RRULE:FREQ=DAILY", found: daily } : null;
+  return daily ? { rule: DAILY_RULE, found: daily } : null;
 }
 
 export type RepeatRead = {
@@ -66,9 +114,12 @@ export function readRepeat(input: string): RepeatRead {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
-  const read = LIMITS.test(plain) ? null : ruleOf(plain);
+  const read = ruleOf(plain);
   if (!read) return { rule: null, unread: SOME_REPEAT.test(plain), rest: text };
   const { index } = read.found;
   const end = index + read.found[0].length;
+  if (!isWhole(read.rule, plain.slice(0, index), plain.slice(end))) {
+    return { rule: null, unread: true, rest: text };
+  }
   return { rule: read.rule, unread: false, rest: `${text.slice(0, index)} ${text.slice(end)}` };
 }

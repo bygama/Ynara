@@ -178,13 +178,17 @@ describe("el primer logro", () => {
     expect(new Date(sent?.remind_at ?? 0)).toEqual(at);
   });
 
-  it("si dice que se repite y no lo entiendo, avisa que es una sola vez", async () => {
+  it.each([
+    "Pagar el alquiler cada 15 días a las 10",
+    "Gimnasio lunes y jueves a las 19",
+    "Pastilla todos los días a las 9 y a las 21",
+  ])("«%s»: avisa que es una sola vez y no recorta lo que dijiste", async (text) => {
     const { user, field } = await reachFirstThing();
     await user.click(field);
-    await user.paste("pagar el alquiler cada 15 días a las 10");
-    expect(screen.getByRole("button", { name: "Anotarlo" })).toHaveAccessibleDescription(
-      /Te aviso esta sola vez/,
-    );
+    await user.paste(text);
+    const description = screen.getByRole("button", { name: "Anotarlo" });
+    expect(description).toHaveAccessibleDescription(/Te aviso esta sola vez/);
+    expect(description).toHaveAccessibleDescription(new RegExp(`«${text}»`));
     await user.click(screen.getByRole("button", { name: "Anotarlo" }));
     await waitFor(() => expect(bodiesOf("/v1/reminders")).toHaveLength(1));
     expect(bodiesOf("/v1/reminders")[0]).not.toHaveProperty("recurrence");
