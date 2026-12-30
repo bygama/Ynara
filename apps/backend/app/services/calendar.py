@@ -51,10 +51,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.recurrence import (
     MAX_SERIES,
+    MAX_SERIES_COST,
     event_starts,
     events_starts,
     local_wall,
     occurrences_between,
+    series_cost,
 )
 from app.core.timezones import tz_or_app
 from app.enums import EventSource, EventStatus
@@ -277,14 +279,24 @@ class CalendarEventStore:
         )
 
     async def _series_before(self, at: datetime) -> list[CalendarEvent]:
-        """Las series del usuario que empezaron antes de ``at``, las más nuevas primero."""
+        """Las series del usuario que empezaron antes de ``at``, las más nuevas primero.
+
+        Hasta ``MAX_SERIES_COST`` entre todas: se expanden dentro de un turno de chat.
+        """
         stmt = (
             select(CalendarEvent)
             .where(CalendarEvent.user_id == self._user_id, CalendarEvent.start_at < at, _IS_SERIES)
             .order_by(CalendarEvent.start_at.desc())
             .limit(_MAX_SERIES)
         )
-        return list((await self._session.execute(stmt)).scalars())
+        rows = []
+        budget = MAX_SERIES_COST
+        for row in (await self._session.execute(stmt)).scalars():
+            budget -= series_cost(row.start_at, row.recurrence or [], at)
+            if budget < 0:
+                break
+            rows.append(row)
+        return rows
 
     # --- CRUD HTTP (GET/POST/PATCH/DELETE de /v1/events) ----------------------
     # A diferencia de create_event/list_events (superficie del AGENTE: dedup + ventana
