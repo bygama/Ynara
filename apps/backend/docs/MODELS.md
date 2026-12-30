@@ -441,7 +441,7 @@ de Agenda).
 | `mode` | `mode_enum` | Modo que tinta la tarea en Hoy, **nullable** (`null` = transversal). Reusa `mode_enum` (`create_type=False`) |
 | `priority` | `task_priority_enum` NOT NULL, `server_default 'normal'` | normal / alta («lo importante» de Hoy). El default del server cubre las filas viejas y una API anterior que no la manda |
 | `completed_at` | TIMESTAMPTZ | Cuándo se completó, **nullable**. La mantiene `TaskStore` (se pone al pasar a `done`, se limpia al volver a `pending`); `null` en las hechas de antes de `20261229_1200_tasks_completed_at`. La usa `GET /v1/recap`; las tools `task.*` no la devuelven |
-| `position` | INTEGER | Lugar que le dio la persona a mano (`POST /v1/tasks/reorder`), desde 0, **nullable** (`null` = sin mover, va después de las ordenadas). No es única ni se expone. Agregada en `20261229_1300_tasks_position` |
+| `position` | INTEGER | Lugar que le dio la persona a mano (`POST /v1/tasks/reorder`), desde 0, **nullable** (`null` = sin mover, va después de las ordenadas). No es única. Las tools `task.*` no la devuelven. Agregada en `20261229_1300_tasks_position` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | TimestampMixin |
 
 `mode` y `priority` llegan con la migración `20261212_1200_tasks_mode_priority_reminder_done`

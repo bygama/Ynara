@@ -168,6 +168,7 @@ describe("TaskCreateSchema", () => {
   it("topa el título en 200 caracteres (por code point) y la duración en 30 días", () => {
     expect(TaskCreateSchema.parse({ title: "🧉".repeat(200), duration_min: 43200 })).toBeTruthy();
     expect(() => TaskCreateSchema.parse({ title: "x".repeat(201) })).toThrow();
+    expect(() => TaskCreateSchema.parse({ title: "x\0" })).toThrow();
     expect(() => TaskCreateSchema.parse({ title: "x", duration_min: 43201 })).toThrow();
     expect(() => TaskUpdateSchema.parse({ title: "x".repeat(201) })).toThrow();
   });
@@ -196,6 +197,15 @@ describe("TaskSchema: completed_at", () => {
     expect(TaskSchema.parse(done).completed_at).toBe("2026-12-29T21:10:00Z");
     expect(TaskSchema.parse({ ...task, completed_at: null }).completed_at).toBeNull();
     expect(TaskSchema.parse(task).completed_at).toBeUndefined();
+  });
+});
+
+describe("TaskSchema: position", () => {
+  it("la lee, y la tolera nula o ausente; no una fracción", () => {
+    expect(TaskSchema.parse({ ...task, position: 0 }).position).toBe(0);
+    expect(TaskSchema.parse({ ...task, position: null }).position).toBeNull();
+    expect(TaskSchema.parse(task).position).toBeUndefined();
+    expect(TaskSchema.safeParse({ ...task, position: 1.5 }).success).toBe(false);
   });
 });
 

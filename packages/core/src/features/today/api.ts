@@ -239,15 +239,21 @@ export async function reorderTasks(ids: string[]): Promise<void> {
 }
 
 /**
- * `tasks` con las de `ids` en ese orden, en los lugares que ya ocupaban. Es la misma regla
- * que el backend (`TaskStore.reorder`), para que lo optimista coincida con lo guardado.
+ * `tasks` con los pendientes de `ids` en ese orden, en los lugares que ya ocupaban, y con su
+ * `position` nueva. Es la misma regla que el backend (`TaskStore.reorder`), para que lo
+ * optimista coincida con lo guardado: numera todos los pendientes y no toca las hechas.
  */
 export function withOrder(tasks: readonly Task[], ids: readonly string[]): Task[] {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const wanted = ids.flatMap((id) => byId.get(id) ?? []);
+  const pending = new Map(tasks.filter((t) => t.status === "pending").map((t) => [t.id, t]));
+  const wanted = ids.flatMap((id) => pending.get(id) ?? []);
   const moved = new Set(ids);
   let next = 0;
-  return tasks.map((t) => (moved.has(t.id) ? (wanted[next++] ?? t) : t));
+  let position = 0;
+  return tasks.map((t) => {
+    if (!pending.has(t.id)) return t;
+    const task = moved.has(t.id) ? (wanted[next++] ?? t) : t;
+    return { ...task, position: position++ };
+  });
 }
 
 /**

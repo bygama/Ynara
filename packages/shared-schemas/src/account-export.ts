@@ -81,7 +81,10 @@ export const ReminderCreateSchema = z
     text: z
       .string()
       .min(1)
-      .refine((text) => [...text].length <= 1000, { message: "Máximo 1000 caracteres" }),
+      .refine((text) => [...text].length <= 1000, { message: "Máximo 1000 caracteres" })
+      .refine((text) => !text.includes("\0"), {
+        message: "Hay un carácter que no se puede guardar",
+      }),
     remind_at: z.string().datetime({ offset: true }),
     /** Una RRULE diaria, semanal, mensual o anual; `null` o ausente, una sola vez. */
     recurrence: z.string().min(1).max(200).nullable().optional(),

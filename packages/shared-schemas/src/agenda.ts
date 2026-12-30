@@ -52,17 +52,43 @@ function recurrenceNeedsTimeZone(
   }
 }
 
-/** Notas de un evento: hasta 4000 caracteres, contados por code point como Pydantic. */
-const EventNotesInSchema = z
+/** Postgres no guarda el carácter nulo: el backend lo rechaza con un 422. */
+const TextInSchema = z
   .string()
-  .refine((notes) => [...notes].length <= 4000, { message: "Máximo 4000 caracteres" });
+  .refine((text) => !text.includes("\0"), { message: "Hay un carácter que no se puede guardar" });
+
+/** Notas de un evento: hasta 4000 caracteres, contados por code point como Pydantic. */
+const EventNotesInSchema = TextInSchema.refine((notes) => [...notes].length <= 4000, {
+  message: "Máximo 4000 caracteres",
+});
+
+/**
+ * Las líneas de una serie: la web suma un `EXDATE` por cada fecha que se saltea. Hasta 400, de
+ * 500 caracteres cada una y 25.000 entre todas. La regla en sí no se valida.
+ */
+const RecurrenceInSchema = z
+  .array(TextInSchema.refine((line) => [...line].length <= 500, { message: "Línea muy larga" }))
+  .max(400)
+  .refine((lines) => lines.reduce((sum, line) => sum + [...line].length, 0) <= 25_000, {
+    message: "Son demasiadas fechas para una sola serie",
+  });
+
+/** El puerto del enlace, si trae uno, está entre 1 y 65535. */
+function hasValidPort(url: string): boolean {
+  const port = /^[^/]*\/\/[^/?#]*:([^\]/?#]*)(?:[/?#]|$)/.exec(url)?.[1];
+  return !port || (/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65_535);
+}
 
 /** Enlace de la reunión: solo `http` o `https`, porque la pantalla lo pone en un `href`. */
 const MeetingUrlInSchema = z
   .string()
   .trim()
   .max(2048)
-  .regex(/^https?:\/\/[^\s/?#\\:@][^\s\\]*$/i, "Pegá un enlace que empiece con https://");
+  .regex(/^https?:\/\/[^\s/?#\\:@][^\s\\]*$/i, "Pegá un enlace que empiece con https://")
+  .refine((url) => !/^[^/]*\/\/[^/?#]*@/.test(url), {
+    message: "El enlace no puede tener usuario ni contraseña",
+  })
+  .refine(hasValidPort, { message: "El puerto del enlace no es válido" });
 
 /**
  * Un evento de la agenda. `start_at` + `duration_min` arman el bloque ("14:00 ·
@@ -128,14 +154,14 @@ export type EventsResponse = z.infer<typeof EventsResponseSchema>;
  */
 export const EventCreateSchema = z
   .object({
-    title: z.string().min(1),
+    title: TextInSchema.pipe(z.string().min(1)),
     start_at: z.string().datetime({ offset: true }),
     duration_min: z.number().int().positive(),
     mode: ModeSchema.nullable().optional(),
-    location: z.string().nullable().optional(),
-    time_zone: z.string().nullable().optional(),
+    location: TextInSchema.nullable().optional(),
+    time_zone: TextInSchema.nullable().optional(),
     all_day: z.boolean().optional(),
-    recurrence: z.array(z.string()).nullable().optional(),
+    recurrence: RecurrenceInSchema.nullable().optional(),
     notes: EventNotesInSchema.nullable().optional(),
     meeting_url: MeetingUrlInSchema.nullable().optional(),
   })
@@ -147,15 +173,15 @@ export type EventCreate = z.infer<typeof EventCreateSchema>;
  * editable puede mandarse; los no enviados quedan intactos.
  */
 export const EventPatchSchema = z.object({
-  title: z.string().min(1).optional(),
+  title: TextInSchema.pipe(z.string().min(1)).optional(),
   start_at: z.string().datetime({ offset: true }).optional(),
   duration_min: z.number().int().positive().optional(),
   mode: ModeSchema.nullable().optional(),
   status: EventStatusSchema.optional(),
-  location: z.string().nullable().optional(),
-  time_zone: z.string().nullable().optional(),
+  location: TextInSchema.nullable().optional(),
+  time_zone: TextInSchema.nullable().optional(),
   all_day: z.boolean().optional(),
-  recurrence: z.array(z.string()).nullable().optional(),
+  recurrence: RecurrenceInSchema.nullable().optional(),
   notes: EventNotesInSchema.nullable().optional(),
   meeting_url: MeetingUrlInSchema.nullable().optional(),
 });
