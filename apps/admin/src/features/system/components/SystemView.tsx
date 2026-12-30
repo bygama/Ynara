@@ -51,7 +51,7 @@ export function SystemStatus({ data }: { data: AdminSystemOutT }) {
               provider.models.map(({ alias, model_id }) => (
                 <Fact
                   key={`${provider.name}-${alias}`}
-                  label={`${ALIAS_LABEL[alias] ?? alias}${i === 0 ? "" : ", de respaldo"}`}
+                  label={`${aliasLabel(alias)}${i === 0 ? "" : ", de respaldo"}`}
                 >
                   {model_id}
                 </Fact>
@@ -69,7 +69,15 @@ export function SystemStatus({ data }: { data: AdminSystemOutT }) {
 const ALIAS_LABEL: Record<string, string> = {
   agente: "Usar herramientas",
   conversacional: "Charlar",
+  clasificador: "Elegir el modo",
+  consolidacion: "Guardar recuerdos",
 };
+
+/** Un modo con modelo propio llega con su id en `alias`. */
+function aliasLabel(alias: string): string {
+  const mode = MODE_BY_ID[alias as ModeId];
+  return mode ? `Responder en ${mode.label}` : (ALIAS_LABEL[alias] ?? alias);
+}
 
 type State = "ok" | "bad" | "off";
 
