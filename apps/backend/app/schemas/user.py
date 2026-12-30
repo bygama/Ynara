@@ -8,14 +8,14 @@ del contrato request/response es esta capa; el frontend (Zod en
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, EmailStr, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from app.core.timezones import validate_iana_tz
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 
 
 class UserBase(YnaraBaseModel):
@@ -116,7 +116,7 @@ class UserUpdate(YnaraBaseModel):
     ``preferences`` NO se asigna tal cual: el endpoint lo mergea sobre la columna.
     """
 
-    display_name: str | None = Field(default=None, max_length=40)
+    display_name: Annotated[str, Field(max_length=40), NO_NUL] | None = None
     onboarding_completed: bool | None = None
     time_zone: str | None = None
     retention_sensitive_days: int | None = Field(default=None, ge=30, le=365)

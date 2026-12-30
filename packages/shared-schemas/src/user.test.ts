@@ -37,6 +37,7 @@ describe("UserUpdateSchema", () => {
 
   it("rechaza display_name inválido (muy corto)", () => {
     expect(UserUpdateSchema.safeParse({ display_name: "M" }).success).toBe(false);
+    expect(UserUpdateSchema.safeParse({ display_name: "Mateo\0" }).success).toBe(false);
   });
 });
 

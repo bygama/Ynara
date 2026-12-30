@@ -16,6 +16,9 @@ export const PushConfigSchema = z.object({
 });
 export type PushConfig = z.infer<typeof PushConfigSchema>;
 
+/** Postgres no guarda el carácter nulo: el backend lo rechaza con un 422. */
+const hasNoNul = (text: string) => !text.includes("\0");
+
 /**
  * Body de `POST /v1/push/subscriptions`: lo que devuelve `PushSubscription.toJSON()`.
  * El backend hace upsert por `endpoint` (https, 2048 caracteres como mucho: los de WNS pasan de 512). `toJSON()`
@@ -26,17 +29,18 @@ export const PushSubscriptionInSchema = z.object({
     .string()
     .url()
     .max(2048)
-    .refine((url) => url.startsWith("https://"), "El endpoint tiene que ser https"),
+    .refine((url) => url.startsWith("https://"), "El endpoint tiene que ser https")
+    .refine(hasNoNul),
   keys: z.object({
-    p256dh: z.string().min(1).max(128),
-    auth: z.string().min(1).max(64),
+    p256dh: z.string().min(1).max(128).refine(hasNoNul),
+    auth: z.string().min(1).max(64).refine(hasNoNul),
   }),
 });
 export type PushSubscriptionIn = z.infer<typeof PushSubscriptionInSchema>;
 
 /** Body de `DELETE /v1/push/subscriptions`. Idempotente: `204` aunque no exista. */
 export const PushSubscriptionDeleteSchema = z.object({
-  endpoint: z.string().min(1).max(2048),
+  endpoint: z.string().min(1).max(2048).refine(hasNoNul),
 });
 export type PushSubscriptionDelete = z.infer<typeof PushSubscriptionDeleteSchema>;
 
