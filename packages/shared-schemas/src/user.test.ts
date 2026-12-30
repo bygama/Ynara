@@ -5,6 +5,7 @@ import {
   AccountDeleteRequestSchema,
   DeleteChallengeOutSchema,
   OnboardingIntakeSchema,
+  OnboardingOutSchema,
   PreferencesPatchSchema,
   UserOutSchema,
   UserPreferencesSchema,
@@ -86,6 +87,32 @@ describe("DeleteChallengeOutSchema", () => {
   it("valida el nonce", () => {
     expect(DeleteChallengeOutSchema.parse({ nonce: "abc" })).toEqual({ nonce: "abc" });
     expect(DeleteChallengeOutSchema.safeParse({ nonce: "" }).success).toBe(false);
+  });
+});
+
+describe("OnboardingOutSchema", () => {
+  const user = {
+    id: UUID,
+    email: "ana@example.com",
+    display_name: "Ana",
+    onboarding_completed: true,
+    retention_sensitive_days: 180,
+    created_at: ISO,
+    updated_at: ISO,
+  };
+
+  it("lleva cuánto se guardó; una API anterior no lo manda", () => {
+    const facts = { facts_saved: 1, facts_failed: 4, facts_skipped: null };
+    expect(OnboardingOutSchema.parse({ ...user, ...facts })).toMatchObject(facts);
+    expect(OnboardingOutSchema.parse({ ...user, ...facts, facts_skipped: "paused" })).toMatchObject(
+      { facts_skipped: "paused" },
+    );
+    expect(OnboardingOutSchema.parse(user).facts_saved).toBeUndefined();
+  });
+
+  it("rechaza una cuenta negativa o un motivo desconocido", () => {
+    expect(OnboardingOutSchema.safeParse({ ...user, facts_failed: -1 }).success).toBe(false);
+    expect(OnboardingOutSchema.safeParse({ ...user, facts_skipped: "otro" }).success).toBe(false);
   });
 });
 

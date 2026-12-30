@@ -336,8 +336,9 @@ Contrato + decisiones en [`../app/api/v1/onboarding.py`](../app/api/v1/onboardin
 mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py).
 
 - **POST** `/v1/onboarding` — completa el onboarding (intake operativo).
-  - Request: `OnboardingIntake = { display_name: string (<=40), interested_modes: Mode[] (>=1), a11y: { text_size: "sm"|"md"|"lg", high_contrast: bool, motion: "auto"|"reduce"|"normal" }, mood?: string[] (<=2), mood_free_text?: string|null (<=160), about?: { dedication: "estudio"|"trabajo"|"ambos"|"otro"|null, study_what: string (<=200), work_what: string (<=200), purpose: string (<=200), interests: string (<=200) }|null }`. `extra: forbid`. **Routing ADR-026 §2**: solo lo **operativo** (`display_name` + `interested_modes` + `a11y`) se persiste — en `users.display_name` + `users.preferences` (JSONB). `mood`/`mood_free_text`/`about` son **memory-bound** (SAGRADO, regla #3): se **aceptan y validan** pero NO se persisten todavía (seed de memoria = fase G4, PR aparte con aprobación humana).
-  - Response 200: `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed: true` / `preferences: { interested_modes, a11y }` / timestamps; **nunca** `password_hash`). `preferences` viaja como `dict` RAW (las filas pre-onboarding tienen `{}`; el FE le da forma con Zod).
+  - Request: `OnboardingIntake = { display_name: string (<=40), interested_modes: Mode[] (>=1), a11y: { text_size: "sm"|"md"|"lg", high_contrast: bool, motion: "auto"|"reduce"|"normal" }, mood?: string[] (<=2), mood_free_text?: string|null (<=160), about?: { dedication: "estudio"|"trabajo"|"ambos"|"otro"|null, study_what: string (<=200), work_what: string (<=200), purpose: string (<=200), interests: string (<=200) }|null }`. `extra: forbid`. **Routing ADR-026 §2**: solo lo **operativo** (`display_name` + `interested_modes` + `a11y`) se persiste — en `users.display_name` + `users.preferences` (JSONB). `mood`/`mood_free_text`/`about` son **memory-bound** (SAGRADO, regla #3): se siembran en memoria (hechos semánticos, y `dedication` como preferencia).
+  - Response 200: `OnboardingOut` = `UserOut` más `facts_saved: int`, `facts_failed: int` y `facts_skipped: "paused"|"already_saved"|null` (ver abajo). `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed: true` / `preferences: { interested_modes, a11y }` / timestamps; **nunca** `password_hash`). `preferences` viaja como `dict` RAW (las filas pre-onboarding tienen `{}`; el FE le da forma con Zod).
+  - **Qué se guardó en memoria.** El seed es best-effort: si falla el embedder, lo operativo se guarda y el 200 sale igual. `facts_saved` y `facts_failed` cuentan los hechos y la dedicación de **este** pedido, sin contenido. La dedicación no usa el embedder: se puede guardar aunque fallen todos los hechos, así que el fallo se mira en `facts_failed`, no en `facts_saved: 0`. `facts_skipped`: `"paused"` si la memoria está en pausa (`preferences.memory_paused`): no se guarda **nada** y se puede reenviar sin la pausa; `"already_saved"` si los hechos ya se sembraron en un envío anterior (corre una sola vez, también si aquel guardó solo una parte): reenviar no los cambia.
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
   - Response 422: `interested_modes` vacío (`>=1`) o con un modo fuera del enum `Mode`, `a11y` mal formado, `display_name` > 40, o campo extra.
   - **Idempotente** (upsert natural): re-llamar (re-onboarding) **pisa** `display_name`, `interested_modes` y `a11y`, y deja `onboarding_completed=true`. El resto de `preferences` (los ajustes de «Vos»: tema, voz, pausa de la memoria) se **conserva**: el onboarding mergea sobre lo guardado.
@@ -565,7 +566,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   nada. Si la pausa no se puede leer, no se consolida. Leer la memoria (el bloque del turno
   y `memory.search`) y olvidar (`memory.delete`) siguen andando. Borde conocido: si la
   persona pausa, charla, reactiva y recién después se cierra la sesión, esa charla sí se
-  resume. Rehacer el onboarding siembra memoria igual (lo escribe la persona a propósito).
+  resume. El onboarding tampoco guarda nada en pausa (`facts_skipped: "paused"`).
   El corte vive en `app/api/v1/chat.py`, `app/api/v1/sessions.py`,
   `app/workflows/session_idle_close.py`, `app/workflows/consolidation.py` y las tools, no
   en `app/memory/`.
@@ -968,8 +969,8 @@ Invariantes transversales:
 
 - **GET** `/v1/tasks` — lista las tareas del usuario, **pending primero**, luego en el orden
   que les dio a mano (`POST /v1/tasks/reorder`) y después por `scheduled_at` **ASC** (las sin horario al final del grupo pending); si empatan, por `id` ASC.
-  - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
   Las hechas, por `completed_at` **DESC** (las que no tienen fecha, al final): las de hoy entran en la primera página.
+  - Query: `limit?: int (1..200, default 100)`, `offset?: int (>=0, default 0)`. El
     `user_id` sale del JWT.
   - Response 200: `TasksResponse = { "items": TaskOut[], "total": N }` donde
     `TaskOut = { id, title, status, scheduled_at, duration_min, mode, priority, completed_at, position }`. `total` es el conteo

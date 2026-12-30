@@ -1,4 +1,4 @@
-import type { AccountExport, ApiErrorBody, UserOut } from "@ynara/shared-schemas";
+import type { AccountExport, ApiErrorBody, OnboardingOut, UserOut } from "@ynara/shared-schemas";
 import {
   AccountDeleteRequestSchema,
   UserPreferencesSchema,
@@ -46,6 +46,37 @@ function initialUser(): UserOut {
 
 let currentUser: UserOut = initialUser();
 
+/** Lo que ya sembró la bienvenida: los hechos van una sola vez y la dedicación se reemplaza. */
+let seeded: { facts: boolean; dedication: unknown } = { facts: false, dedication: null };
+
+/** Qué pasa con lo que contó la persona, como `seed_onboarding_memory` del backend. */
+function seedMemory(
+  intake: Record<string, unknown>,
+): Pick<OnboardingOut, "facts_saved" | "facts_failed" | "facts_skipped"> {
+  if (currentUser.preferences.memory_paused) {
+    return { facts_saved: 0, facts_failed: 0, facts_skipped: "paused" };
+  }
+  const filled = (value: unknown) => typeof value === "string" && value.trim() !== "";
+  const about = (intake.about ?? {}) as Record<string, unknown>;
+  const mood =
+    (Array.isArray(intake.mood) && intake.mood.some(filled)) || filled(intake.mood_free_text);
+  const facts = [
+    mood,
+    ...["study_what", "work_what", "purpose", "interests"].map((key) => filled(about[key])),
+  ].filter(Boolean).length;
+  const already = facts > 0 && seeded.facts;
+  const newDedication = about.dedication != null && about.dedication !== seeded.dedication;
+  seeded = {
+    facts: seeded.facts || facts > 0,
+    dedication: about.dedication ?? seeded.dedication,
+  };
+  return {
+    facts_saved: (already ? 0 : facts) + (newDedication ? 1 : 0),
+    facts_failed: 0,
+    facts_skipped: already ? "already_saved" : null,
+  };
+}
+
 /**
  * El usuario de demo tal como está ahora (con lo que guardó `PATCH /v1/users/me`).
  * Lo devuelve también `GET /v1/auth/me` (`lib/api.mocks.ts`): así los ajustes
@@ -63,6 +94,7 @@ export function setMockSignInMethods(methods: { password: boolean; google: boole
 /** Vuelve el perfil al estado inicial (tests que no dependen del orden). */
 export function resetProfileMocks(): void {
   currentUser = initialUser();
+  seeded = { facts: false, dedication: null };
 }
 
 function errorResponse(body: ApiErrorBody, status: number) {
@@ -184,8 +216,8 @@ export const profileHandlers = [
   }),
 
   // `POST /v1/onboarding` — cierra la bienvenida (ADR-026). Igual que el backend:
-  // guarda lo operativo (nombre, modos y a11y) en el usuario y lo marca como
-  // onboardeado; el resto del intake (mood, sobre-vos) lo acepta sin guardarlo.
+  // guarda lo operativo (nombre, modos y a11y) sobre las preferencias que había, lo marca
+  // como onboardeado y dice cuánto del resto (mood, sobre-vos) se guardó en memoria.
   http.post(apiUrl("/v1/onboarding"), async ({ request }) => {
     const json = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const invalid = () => errorResponse({ error: "validation", detail: "body inválido" }, 422);
@@ -194,7 +226,7 @@ export const profileHandlers = [
       interested_modes: json?.interested_modes,
       a11y: json?.a11y,
     });
-    if (typeof displayName !== "string" || displayName.length > 40) return invalid();
+    if (!json || typeof displayName !== "string" || displayName.length > 40) return invalid();
     if (!preferences.success) return invalid();
     if (!preferences.data.interested_modes?.length || !preferences.data.a11y) return invalid();
 
@@ -202,10 +234,10 @@ export const profileHandlers = [
       ...currentUser,
       display_name: displayName,
       onboarding_completed: true,
-      preferences: preferences.data,
+      preferences: { ...currentUser.preferences, ...preferences.data },
       updated_at: new Date().toISOString(),
     };
-    return HttpResponse.json(currentUser);
+    return HttpResponse.json({ ...currentUser, ...seedMemory(json) });
   }),
 
   // `GET /v1/users/me/export` — export completo de la cuenta, con los headers del
