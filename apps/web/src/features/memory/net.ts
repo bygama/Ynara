@@ -1,4 +1,4 @@
-import { habitPhrase } from "@ynara/core/features/memory";
+import { habitPhrase, habitText } from "@ynara/core/features/memory";
 import type {
   EpisodicMemoryOut,
   MemoryItemOut,
@@ -36,6 +36,11 @@ export type MemNode = {
   sensitive: boolean;
   /** Días hasta que se borra, si es un momento. */
   retentionDays: number | null;
+  /**
+   * Lo que se puede corregir: el texto de un hecho o el único dato de una costumbre. `null`
+   * si solo se puede olvidar (los momentos y las costumbres de varios datos).
+   */
+  editable: string | null;
 };
 
 export type MemLink = { a: string; b: string; why: string };
@@ -60,6 +65,7 @@ const fromSemantic = (m: SemanticMemoryOut): MemNode => ({
   sessionId: m.source_session_id,
   sensitive: false,
   retentionDays: null,
+  editable: m.content,
 });
 
 const fromEpisodic = (m: EpisodicMemoryOut): MemNode => ({
@@ -72,6 +78,7 @@ const fromEpisodic = (m: EpisodicMemoryOut): MemNode => ({
   sessionId: m.session_id,
   sensitive: m.is_sensitive,
   retentionDays: m.retention_days,
+  editable: null,
 });
 
 const fromProcedural = (m: ProceduralMemoryOut): MemNode => ({
@@ -84,6 +91,7 @@ const fromProcedural = (m: ProceduralMemoryOut): MemNode => ({
   sessionId: null,
   sensitive: false,
   retentionDays: null,
+  editable: habitText(m)?.text ?? null,
 });
 
 /** Un recuerdo del detalle (`GET /v1/memory/{layer}/{ref}`) como nodo. */

@@ -37,6 +37,7 @@ function node(partial: Partial<MemNode> & { key: string; text: string; date: str
     sessionId: null,
     sensitive: false,
     retentionDays: null,
+    editable: null,
     ...partial,
   };
 }

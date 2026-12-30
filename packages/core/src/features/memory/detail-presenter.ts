@@ -21,7 +21,7 @@ export type DetailMeta = { label: string; value: string };
 export type DetailPresentation = {
   quote: string;
   dateIso: string;
-  /** Si el ítem nació de una conversación (para mostrar lo relacionado de esa charla). */
+  /** Si el ítem nació de una charla (para mostrar lo relacionado con ella). */
   fromSession: boolean;
   meta: DetailMeta[];
   tags: string[];

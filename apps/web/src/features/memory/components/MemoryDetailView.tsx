@@ -98,7 +98,7 @@ export function MemoryDetailView({ layer, item, related, relatedPending, now, ac
               </p>
             ) : related.length === 0 ? (
               <p className="text-body-sm text-[var(--color-ink-soft)]">
-                Nada más de esta conversación, por ahora.
+                Nada más de esta charla, por ahora.
               </p>
             ) : (
               <ul className="flex flex-col divide-y divide-[var(--color-border)]">

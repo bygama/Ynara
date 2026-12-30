@@ -26,8 +26,9 @@ describe("searchMemoryList", () => {
     expect(hits[0]?.score ?? 0).toBeGreaterThanOrEqual(hits[1]?.score ?? 0);
   });
 
-  it("matchea también sobre la capa procedural (key + value)", () => {
+  it("como el backend, no mira las costumbres", () => {
     const hits = searchMemoryList(list, "jerga");
-    expect(hits.some((h) => h.layer === "procedural")).toBe(true);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.some((h) => h.layer === "procedural")).toBe(false);
   });
 });
