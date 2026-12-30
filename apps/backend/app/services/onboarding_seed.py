@@ -22,9 +22,10 @@ de persistir; ``audit_log`` solo guarda el ``record_hash`` (sha256), nunca el te
 Ningún contenido va a logs.
 
 Idempotencia (ADR-026 §4): re-onboarding NO duplica memoria.
-- **semantic** (skip-if-seeded): el seed semántico corre UNA sola vez por usuario. Si
-  ``audit_log`` ya tiene CUALQUIER fila del seed (``origin_tool``) en la capa semántica,
-  re-onboardear NO re-siembra (``_has_seeded_semantic``). Antes el dedupe era por hash
+- **semantic** (skip-if-seeded): mientras quede ALGÚN hecho sembrado (una fila del seed en
+  ``audit_log``, por ``origin_tool``, cuyo hecho sigue en ``semantic_memory``),
+  re-onboardear NO re-siembra (``_has_seeded_semantic``). Si la persona los borró todos,
+  sí. Antes el dedupe era por hash
   del ``content``, pero el free-text editado (hash distinto) se colaba y agregaba un
   hecho nuevo dejando el viejo; el gate coarse lo evita. La memoria semántica queda
   congelada en la del 1er onboarding y NO se tocan filas sagradas existentes.
@@ -63,6 +64,7 @@ from app.memory.hashing import compute_record_hash, procedural_hash_payload
 from app.memory.procedural import ProceduralMemoryStore
 from app.memory.semantic import SemanticMemoryStore
 from app.models.audit import AuditLog
+from app.models.memory import SemanticMemory
 from app.schemas.memory import ProceduralMemoryUpsert, SemanticMemoryCreate
 from app.schemas.onboarding import AboutYou, FactsSkipped, OnboardingIntake
 
@@ -179,16 +181,25 @@ async def _already_seeded(
 async def _has_seeded_semantic(
     session: AsyncSession, user_id: UUID, wiped_at: datetime | None
 ) -> bool:
-    """¿El onboarding ya sembró ALGÚN hecho semántico para este usuario? (skip-if-seeded).
+    """¿Queda ALGÚN hecho semántico sembrado por el onboarding? (skip-if-seeded).
 
-    Idempotencia semántica (ADR-026 §4): el seed semántico corre una sola vez. Mira si
-    existe CUALQUIER fila de audit del seed (``origin_tool``) en la capa semántica; si la
-    hay, re-onboardear NO re-siembra (evita duplicar cuando el free-text cambió, que el
-    dedupe por hash no cazaba). REGLA #4: solo consulta metadata de ``audit_log``, no
+    Idempotencia semántica (ADR-026 §4): mira si existe CUALQUIER fila de audit del seed
+    (``origin_tool``) cuyo hecho sigue guardado; si la hay, re-onboardear NO re-siembra
+    (evita duplicar cuando el free-text cambió, que el dedupe por hash no cazaba). La marca
+    de un hecho que la persona borró a mano no cuenta. REGLA #4: solo consulta ids, no
     descifra contenido. Si el 1er seed falló (embedder caído), no hay marca y un
     re-onboarding posterior sí siembra.
     """
-    stmt = select(AuditLog.id).where(*_seed_marks(user_id, MemoryLayer.SEMANTIC, wiped_at)).limit(1)
+    stmt = (
+        select(AuditLog.id)
+        .join(
+            SemanticMemory,
+            (SemanticMemory.id == AuditLog.target_id)
+            & (SemanticMemory.user_id == AuditLog.user_id),
+        )
+        .where(*_seed_marks(user_id, MemoryLayer.SEMANTIC, wiped_at))
+        .limit(1)
+    )
     return (await session.execute(stmt)).first() is not None
 
 
@@ -287,11 +298,11 @@ async def seed_onboarding_memory(
     procedural_store = ProceduralMemoryStore(session, user_id)
     audit_store = AuditStore(session, user_id)
 
-    # Idempotencia semántica (skip-if-seeded): el seed semántico corre UNA vez por
-    # usuario. Si ya hay hechos semánticos del onboarding, re-onboardear NO re-siembra
+    # Idempotencia semántica (skip-if-seeded): si queda algún hecho semántico del
+    # onboarding, re-onboardear NO re-siembra
     # —evita duplicar cuando el free-text cambió (el dedupe por hash no lo cazaba)— y no
     # toca las filas sagradas existentes. Si el 1er seed falló (embedder caído -> sin marca
-    # de audit) o la persona borró toda su memoria, un re-onboarding posterior sí siembra.
+    # de audit) o la persona borró todos esos hechos, un re-onboarding posterior sí siembra.
     wiped_at = await last_wipe_at(session, user_id)
     results: list[bool] = []
     skipped: FactsSkipped | None = None

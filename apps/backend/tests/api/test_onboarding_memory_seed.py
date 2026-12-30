@@ -24,6 +24,7 @@ Cobertura:
 7. Un hecho que falla no deja ninguno: el reintento los guarda enteros.
 8. Memoria en pausa: ni una fila en memoria ni en ``audit_log``.
 9. Después de borrar toda la memoria, reenviar la vuelve a sembrar.
+10. Lo mismo si la persona borró a mano todos los hechos; con uno que quede, no.
 """
 
 from __future__ import annotations
@@ -515,3 +516,35 @@ async def test_seed_again_after_a_full_wipe(db_engine: AsyncEngine) -> None:
         async with AsyncSession(db_engine) as session:
             await session.execute(delete(User).where(User.id == user.id))
             await session.commit()
+
+
+# ---------------------------------------------------------------------------
+# 10. Borrar a mano los hechos sembrados: se vuelven a sembrar cuando no queda ninguno
+# ---------------------------------------------------------------------------
+
+
+async def test_seed_again_after_deleting_every_fact(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    semantic, _procedural = _read_stores(db_session, user.id)
+    client = await _client(db_session)
+    try:
+        async with client:
+
+            async def send() -> dict[str, object]:
+                resp = await client.post("/v1/onboarding", headers=_bearer(user.id), json=_intake())
+                assert resp.status_code == 200
+                return resp.json()
+
+            await send()
+            *rest, last = await semantic.list_all()
+            for fact in rest:
+                assert await semantic.delete(fact.id)
+            assert (await send())["facts_skipped"] == "already_saved"
+            assert await semantic.count() == 1
+
+            assert await semantic.delete(last.id)
+            again = await send()
+        assert (again["facts_saved"], again["facts_skipped"]) == (5, None)
+        assert await semantic.count() == 5
+    finally:
+        app.dependency_overrides.clear()
