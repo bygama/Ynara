@@ -1,19 +1,25 @@
 "use client";
 
 import {
+  type InfiniteData,
   keepPreviousData,
   type UseQueryResult,
+  useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  EpisodicMemoryPageSchema,
   type MemoryExport,
   MemoryExportSchema,
   type MemoryItemOut,
   type MemoryLayer,
+  MemoryLayerSchema,
   type MemoryList,
   MemoryListSchema,
+  type MemorySearchHit,
   type MemorySearchResponse,
   MemorySearchResponseSchema,
   type MemoryWipeConfirm,
@@ -23,11 +29,14 @@ import {
   type MemoryWipeResult,
   MemoryWipeResultSchema,
   memoryOutSchemaFor,
+  ProceduralMemoryPageSchema,
   type ProceduralMemoryPatch,
   ProceduralMemoryPatchSchema,
+  SemanticMemoryPageSchema,
   type SemanticMemoryPatch,
   SemanticMemoryPatchSchema,
 } from "@ynara/shared-schemas";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api } from "../../api";
 import { qk } from "../../query-keys";
 import { entriesForLayer, relatedEntries, sessionRefOf, toTimelineEntries } from "./timeline";
@@ -50,6 +59,135 @@ function fetchMemoryList() {
  */
 export function useMemoryList(): UseQueryResult<MemoryList> {
   return useQuery({ queryKey: qk.memory.all(), queryFn: fetchMemoryList });
+}
+
+/** Cuántos trae `GET /v1/memory` por capa sin `limit`: donde empieza lo que sigue. */
+export const MEMORY_FIRST_PAGE = 50;
+/** De a cuántos se pide lo que sigue de cada capa. Las costumbres van con el tope del backend. */
+const NEXT_PAGE: Record<MemoryLayer, number> = { semantic: 50, episodic: 50, procedural: 100 };
+
+type MemoryPage = { items: MemoryItemOut[]; total: number };
+
+const PAGE_SCHEMAS = {
+  semantic: SemanticMemoryPageSchema,
+  episodic: EpisodicMemoryPageSchema,
+  procedural: ProceduralMemoryPageSchema,
+};
+
+/** Lo que sigue de una capa. Cuelga de `qk.memory.all()`: invalidar la lista lo alcanza. */
+const restKey = (layer: MemoryLayer) => [...qk.memory.all({ layer }), "rest"] as const;
+
+/**
+ * Lo que sigue de una capa después de la primera página de `useMemoryList`. No pide nada
+ * hasta `more`, salvo que ya se haya traído en esta sesión.
+ */
+function useMemoryRest(layer: MemoryLayer, first: MemoryPage | undefined) {
+  const queryClient = useQueryClient();
+  const pending = first !== undefined && first.total > first.items.length;
+  const [started, setStarted] = useState(
+    () => queryClient.getQueryData(restKey(layer)) !== undefined,
+  );
+  const query = useInfiniteQuery({
+    queryKey: restKey(layer),
+    queryFn: async ({ pageParam }): Promise<MemoryPage> => {
+      const raw = await api.get<unknown>(
+        `/v1/memory?layer=${layer}&limit=${NEXT_PAGE[layer]}&offset=${pageParam}`,
+      );
+      return PAGE_SCHEMAS[layer].parse(raw);
+    },
+    initialPageParam: MEMORY_FIRST_PAGE,
+    getNextPageParam: (last, _pages, offset) => {
+      const next = offset + NEXT_PAGE[layer];
+      return next < last.total ? next : undefined;
+    },
+    enabled: started && pending,
+  });
+  const { fetchNextPage, hasNextPage, data } = query;
+  // Con todo a la vista (o la memoria borrada) la primera página alcanza.
+  const pages = pending ? data?.pages : undefined;
+  const total = first?.total;
+
+  const more = useCallback(async () => {
+    if (!pending) return;
+    setStarted(true);
+    if (data && !hasNextPage) {
+      // No hay más páginas y falta alguno: se corrieron mientras se pedían.
+      await queryClient.invalidateQueries({ queryKey: qk.memory.all() });
+      return;
+    }
+    const result = await fetchNextPage({ cancelRefetch: false });
+    if (result.isError) return;
+    // La lista cambió entre una página y otra (se guardó o se olvidó algo): los `offset`
+    // ya no son los mismos, así que se vuelve a pedir.
+    if (result.data?.pages.at(-1)?.total !== total) {
+      await queryClient.invalidateQueries({ queryKey: qk.memory.all() });
+    }
+  }, [pending, data, hasNextPage, fetchNextPage, queryClient, total]);
+
+  return { pages, more, isFetching: query.isFetching, isError: pending && query.isError };
+}
+
+/** Una capa con lo que se trajo de más, sin repetidos (la primera página es la más nueva). */
+function joinPages<T extends MemoryItemOut>(
+  first: { items: T[]; total: number },
+  rest: readonly MemoryPage[] | undefined,
+): { items: T[]; total: number } {
+  if (!rest) return first;
+  const byId = new Map(first.items.map((item) => [item.id, item]));
+  for (const page of rest) {
+    for (const item of page.items as T[]) if (!byId.has(item.id)) byId.set(item.id, item);
+  }
+  return { items: [...byId.values()], total: Math.max(first.total, byId.size) };
+}
+
+/**
+ * La memoria entera, de a páginas. Arranca con la de `useMemoryList` (los 50 más nuevos de
+ * cada capa) y `loadMore` suma los que siguen de las capas que se pidan. Las costumbres se
+ * traen todas solas: vienen ordenadas por nombre y no por fecha, y la búsqueda del backend
+ * no las mira. `total` de cada capa es cuántas hay de verdad.
+ */
+export function useMemoryPages() {
+  const first = useMemoryList();
+  const semantic = useMemoryRest("semantic", first.data?.semantic);
+  const episodic = useMemoryRest("episodic", first.data?.episodic);
+  const procedural = useMemoryRest("procedural", first.data?.procedural);
+
+  const data = useMemo<MemoryList | undefined>(
+    () =>
+      first.data && {
+        semantic: joinPages(first.data.semantic, semantic.pages),
+        episodic: joinPages(first.data.episodic, episodic.pages),
+        procedural: joinPages(first.data.procedural, procedural.pages),
+      },
+    [first.data, semantic.pages, episodic.pages, procedural.pages],
+  );
+
+  const missingHabits = data !== undefined && data.procedural.items.length < data.procedural.total;
+  const { more: moreHabits, isFetching: fetchingHabits, isError: habitsFailed } = procedural;
+  // Un intento por cada tanda que llega: si a una capa le falta algo que el backend no
+  // manda, no queda pidiendo sin parar.
+  const loadedHabits = data?.procedural.items.length ?? 0;
+  const [askedAt, setAskedAt] = useState(-1);
+  useEffect(() => {
+    if (!missingHabits || fetchingHabits || habitsFailed || askedAt === loadedHabits) return;
+    setAskedAt(loadedHabits);
+    void moreHabits();
+  }, [missingHabits, fetchingHabits, habitsFailed, askedAt, loadedHabits, moreHabits]);
+
+  const rest = { semantic, episodic, procedural };
+  return {
+    data,
+    isPending: first.isPending,
+    isError: first.isError,
+    refetch: first.refetch,
+    /** Si ya están todas las costumbres (una que no aparece, no está). */
+    habitsReady: data !== undefined && !missingHabits,
+    habitsFailed,
+    loadMore: (layers: readonly MemoryLayer[]) =>
+      Promise.all(layers.map((layer) => rest[layer].more())),
+    /** Alguna de esas capas no pudo traer lo que sigue. */
+    restFailed: (layers: readonly MemoryLayer[]) => layers.some((layer) => rest[layer].isError),
+  };
 }
 
 /**
@@ -153,11 +291,14 @@ export function useMemoryRelated(layer: MemoryLayer, item: MemoryItemOut | undef
 /** Largo mínimo de query para disparar la búsqueda (evita pegar por una letra). */
 export const SEARCH_MIN_LENGTH = 2;
 
+/** El tope de `q` en el backend: más largo responde 422. */
+const SEARCH_MAX_LENGTH = 200;
+
 /**
- * Búsqueda de memoria (`GET /v1/memory/search?q=`). **PROVISIONAL**: el endpoint
- * todavía no existe en el backend, así que en dev corre contra el handler MSW;
- * al cablear el endpoint real, esta función no cambia. Sólo se dispara con una
- * query de al menos `SEARCH_MIN_LENGTH` caracteres (ya recortada por el caller).
+ * Búsqueda por parecido (`GET /v1/memory/search?q=`) en todos los hechos y momentos. El
+ * backend no mira las costumbres, no tiene piso de parecido (devuelve siempre los más
+ * cercanos, aunque no tengan que ver) y cada consulta pide un embedding. Sólo se dispara
+ * con una query de al menos `SEARCH_MIN_LENGTH` caracteres.
  *
  * `placeholderData: keepPreviousData`: cada query distinta es una entrada de
  * cache nueva (la queryKey incluye `q`); sin esto, `isLoading` volvía a true
@@ -165,7 +306,7 @@ export const SEARCH_MIN_LENGTH = 2;
  * mantienen los resultados previos mientras llega la nueva tanda (`isFetching`).
  */
 export function useMemorySearch(query: string) {
-  const q = query.trim();
+  const q = query.trim().slice(0, SEARCH_MAX_LENGTH);
   return useQuery({
     queryKey: qk.memory.search(q),
     queryFn: async (): Promise<MemorySearchResponse> => {
@@ -177,11 +318,36 @@ export function useMemorySearch(query: string) {
   });
 }
 
+/**
+ * Los recuerdos enteros de unos resultados de búsqueda, en el mismo orden. El resultado no
+ * dice si un momento es sensible, y sin eso no se puede mostrar. Los que ya no están (o no
+ * se pudieron traer) se saltean. Comparte el cache con `useMemoryRef`.
+ */
+export function useMemoryHits(hits: readonly MemorySearchHit[]) {
+  return useQueries({
+    queries: hits.map(({ layer, ref }) => ({
+      queryKey: qk.memory.ref(layer, ref),
+      queryFn: () => fetchMemoryRef(layer, ref),
+      staleTime: 60_000,
+    })),
+    combine: (results) => ({
+      isPending: results.some((r) => r.isPending),
+      isError: results.some((r) => r.isError),
+      refetch: () => Promise.all(results.filter((r) => r.isError).map((r) => r.refetch())),
+      found: results.flatMap((r, i) => {
+        const hit = hits[i];
+        return hit && r.data?.status === "found" ? [{ layer: hit.layer, item: r.data.item }] : [];
+      }),
+    }),
+  });
+}
+
 /** La lista sin el ítem `ref` de `layer` (y su `total` un número menos). */
 function withoutItem(list: MemoryList, layer: MemoryLayer, ref: string): MemoryList {
   const page = list[layer];
   const items = (page.items as MemoryItemOut[]).filter((item) => refOf(layer, item) !== ref);
-  if (items.length === page.items.length) return list;
+  // Con más de una página puede ser uno de los que siguen: la cuenta baja igual.
+  if (items.length === page.items.length && page.total === items.length) return list;
   // La capa y sus ítems se corresponden (salen de `list[layer]`): el cast solo
   // le devuelve a TS la relación que pierde al indexar con una unión.
   return { ...list, [layer]: { items, total: Math.max(0, page.total - 1) } } as MemoryList;
@@ -241,6 +407,17 @@ export function useDeleteMemory(layer: MemoryLayer, ref: string) {
       // Privacidad: lo olvidado no queda a la vista en los recuerdos de un turno.
       queryClient.removeQueries({ queryKey: qk.memory.ref(layer, ref) });
       // Ni en la lista mientras llega el refetch, ni en una búsqueda ya hecha.
+      const further = queryClient.getQueryData<InfiniteData<MemoryPage>>(restKey(layer));
+      const isIt = (item: MemoryItemOut) => refOf(layer, item) === ref;
+      if (further?.pages.some((page) => page.items.some(isIt))) {
+        queryClient.setQueryData<InfiniteData<MemoryPage>>(restKey(layer), {
+          ...further,
+          pages: further.pages.map((page) => ({
+            ...page,
+            items: page.items.filter((item) => !isIt(item)),
+          })),
+        });
+      }
       queryClient.setQueryData<MemoryList>(qk.memory.all(), (list) =>
         list ? withoutItem(list, layer, ref) : list,
       );
@@ -299,6 +476,9 @@ export function useMemoryWipeExecute() {
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
       // Privacidad: después de borrar todo, ningún recuerdo queda en el cache
       // (ni por referencia, ni en un detalle abierto, ni en una búsqueda).
+      for (const layer of MemoryLayerSchema.options) {
+        queryClient.removeQueries({ queryKey: restKey(layer) });
+      }
       queryClient.removeQueries({ queryKey: qk.memory.refs() });
       queryClient.removeQueries({ queryKey: qk.memory.details() });
       queryClient.removeQueries({ queryKey: qk.memory.searches() });

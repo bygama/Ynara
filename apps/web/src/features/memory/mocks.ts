@@ -17,9 +17,8 @@ import { accountMockSeed } from "@/lib/mockAccount";
  * Handlers MSW + fixtures de la memoria.
  *
  * SHAPES espejan el contrato REAL de `/v1/memory` (`apps/backend/docs/ENDPOINTS.md`,
- * `app/schemas/memory.py`) — a diferencia de la búsqueda (endpoint todavía
- * inexistente), list y detail SÍ existen en el backend; el mock solo permite
- * construir la UI sin levantar Postgres. Al apuntar al backend real (apagar el
+ * `app/schemas/memory.py`); el mock solo permite construir la UI sin levantar
+ * Postgres. Al apuntar al backend real (apagar el
  * toggle de mocks) la UI no cambia.
  *
  * Las fechas se generan relativas a `now` para que el timeline muestre buckets
@@ -322,6 +321,49 @@ export function buildOnboardingMemoryList(now: Date): MemoryList {
   };
 }
 
+/**
+ * Una memoria que no entra en la primera página: la de siempre más `facts` hechos y
+ * `habits` costumbres viejos, cada uno con un texto propio («Dato viejo número 7.»).
+ */
+export function buildFullMemoryList(
+  now: Date,
+  { facts = 120, habits = 0 }: { facts?: number; habits?: number } = {},
+): MemoryList {
+  const list = buildMemoryList(now);
+  const id = (layer: 1 | 3, n: number) =>
+    `0193f00${layer}-0000-7000-9000-${String(n).padStart(12, "0")}`;
+  for (let n = 1; n <= facts; n++) {
+    const at = ago(now, { days: 30 + n });
+    list.semantic.items.push({
+      id: id(1, n),
+      user_id: USER_ID,
+      content: `Dato viejo número ${n}.`,
+      importance: 50,
+      source_session_id: null,
+      created_at: at,
+      updated_at: at,
+    });
+  }
+  for (let n = 1; n <= habits; n++) {
+    const at = ago(now, { days: 30 + n });
+    list.procedural.items.push({
+      id: id(3, n),
+      user_id: USER_ID,
+      // El backend ordena las costumbres por `key`: estas van después de las de siempre.
+      key: `zz_costumbre_${String(n).padStart(3, "0")}`,
+      value: { valor: `vieja ${n}` },
+      confidence: 0.7,
+      last_reinforced_at: at,
+      stale: false,
+      created_at: at,
+      updated_at: at,
+    });
+  }
+  list.semantic.total = list.semantic.items.length;
+  list.procedural.total = list.procedural.items.length;
+  return list;
+}
+
 /** La memoria de la cuenta que simula el mock (`lib/mockAccount.ts`). */
 function seededMemoryList(now: Date): MemoryList {
   const account = accountMockSeed();
@@ -332,6 +374,7 @@ function seededMemoryList(now: Date): MemoryList {
       procedural: { items: [], total: 0 },
     };
   }
+  if (account === "llena") return buildFullMemoryList(now);
   return account === "casi-vacia" ? buildOnboardingMemoryList(now) : buildMemoryList(now);
 }
 
@@ -371,11 +414,10 @@ export function sampleMemoryRefs(): MemoryRef[] {
 }
 
 /**
- * Búsqueda PROVISIONAL (`GET /v1/memory/search`, endpoint todavía inexistente).
- * El store real hace embed + ANN + decrypt + rerank; el mock hace un match por
- * substring (case-insensitive) sobre el texto de cada ítem y asigna un score
- * decreciente, suficiente para construir la UI. Devuelve hasta cuantos matcheen,
- * ordenados por score.
+ * Búsqueda (`GET /v1/memory/search`). El backend hace embed + ANN en los hechos y los
+ * momentos y devuelve siempre los más cercanos; el mock hace un match por substring
+ * (case-insensitive) sobre el texto de cada ítem y asigna un score decreciente, suficiente
+ * para construir la UI.
  */
 export function searchMemoryList(list: MemoryList, query: string): MemorySearchHit[] {
   const q = query.trim().toLowerCase();
@@ -402,20 +444,6 @@ export function searchMemoryList(list: MemoryList, query: string): MemorySearchH
       });
     }
   }
-  for (const item of list.procedural.items) {
-    const values = Object.values(item.value).join(" ");
-    const haystack = `${item.key} ${values}`.toLowerCase();
-    if (haystack.includes(q)) {
-      const snippet = `${item.key.replace(/[_-]+/g, " ")}: ${Object.values(item.value).join(", ")}`;
-      hits.push({
-        layer: "procedural",
-        ref: item.key,
-        snippet,
-        occurred_at: item.last_reinforced_at,
-      });
-    }
-  }
-
   // Score decreciente por orden de aparición (mock determinista, 0..1).
   return hits.map((hit, i) => ({ ...hit, score: Math.max(0.5, 0.95 - i * 0.08) }));
 }
@@ -429,21 +457,48 @@ const invalidLayer = () =>
     { status: 422 },
   );
 
+/** Un parámetro de paginado: su valor, el de por defecto, o `null` si está fuera de rango. */
+function pageParam(raw: string | null, fallback: number, min: number, max: number): number | null {
+  if (raw === null) return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
 export const memoryHandlers = [
-  // `GET /v1/memory` — agrupado por capa, o una sola rama con `?layer=`.
+  // `GET /v1/memory` — agrupado por capa, o una sola rama con `?layer=`. `limit` (50, hasta
+  // 100) y `offset` valen para cada capa; `total` es siempre el de verdad.
   http.get(apiUrl("/v1/memory"), ({ request }) => {
     const url = new URL(request.url);
     const layer = url.searchParams.get("layer");
     const list = getStore();
 
-    if (layer === null) return HttpResponse.json(list);
-    if (layer === "semantic" || layer === "episodic" || layer === "procedural") {
-      return HttpResponse.json(list[layer]);
+    const limit = pageParam(url.searchParams.get("limit"), 50, 1, 100);
+    const offset = pageParam(url.searchParams.get("offset"), 0, 0, Number.MAX_SAFE_INTEGER);
+    if (limit === null || offset === null) {
+      return HttpResponse.json(
+        { error: "validation", detail: "paginado inválido", field: "limit" },
+        { status: 422 },
+      );
     }
+    const page = <T>({ items, total }: { items: T[]; total: number }) => ({
+      items: items.slice(offset, offset + limit),
+      total,
+    });
+
+    if (layer === null) {
+      return HttpResponse.json({
+        semantic: page(list.semantic),
+        episodic: page(list.episodic),
+        procedural: page(list.procedural),
+      });
+    }
+    if (layer === "semantic") return HttpResponse.json(page(list.semantic));
+    if (layer === "episodic") return HttpResponse.json(page(list.episodic));
+    if (layer === "procedural") return HttpResponse.json(page(list.procedural));
     return invalidLayer();
   }),
 
-  // `GET /v1/memory/search?q=` — PROVISIONAL (endpoint todavía inexistente).
+  // `GET /v1/memory/search?q=`.
   // Va antes de `:layer/:ref` por claridad (no colisiona: `search` es 1 segmento).
   http.get(apiUrl("/v1/memory/search"), ({ request }) => {
     const q = new URL(request.url).searchParams.get("q") ?? "";

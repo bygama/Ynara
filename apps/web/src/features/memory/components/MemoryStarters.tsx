@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { Button } from "@/components/kit/Button";
 import { useStartChat } from "@/features/chat/useStartChat";
 
 /**
@@ -41,15 +42,14 @@ export function MemoryStarters({ lead }: { lead: string }) {
       </span>
       <fieldset className="y-mem-starter-row" aria-labelledby={`${id}-lead`}>
         {MEMORY_STARTERS.map((text) => (
-          <button
+          <Button
             key={text}
-            type="button"
-            className="y-btn y-btn-ghost y-btn-sm"
+            size="sm"
             aria-describedby={`${id}-how`}
             onClick={() => startChat("productividad", text, { pinned: true })}
           >
             {text.trimEnd()}…
-          </button>
+          </Button>
         ))}
       </fieldset>
     </div>

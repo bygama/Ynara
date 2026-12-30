@@ -3,11 +3,14 @@
 import { habitName, habitText, presentDetail } from "@ynara/core/features/memory";
 import type { EpisodicMemoryOut, MemoryLayer, ProceduralMemoryOut } from "@ynara/shared-schemas";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { afterDialogs } from "@/components/kit/afterDialogs";
+import { Button } from "@/components/kit/Button";
 import { ConfirmModal } from "@/components/kit/ConfirmModal";
 import { DragSheet } from "@/components/kit/DragSheet";
+import { Textarea } from "@/components/kit/Field";
+import { LoadError, Skeleton } from "@/components/kit/States";
 import { useToast } from "@/components/kit/ToastStack";
 import { useReturnFocus } from "@/components/kit/useReturnFocus";
 import { useBackendSessionStore } from "@/features/chat/backendSessions";
@@ -24,6 +27,7 @@ import {
   momentDay,
   nodeMeta,
   sourceOf,
+  talkAbout,
 } from "../present";
 import { MiniNet } from "./MiniNet";
 
@@ -63,6 +67,10 @@ type Props = {
    * transición de vista, no con su animación. Otro recuerdo entra como siempre.
    */
   viaKey?: string | null;
+  /** Se pidió corregirlo (desde el menú de su fila): entra ya con el campo abierto. */
+  editing?: boolean;
+  /** No llegó la lista que dice cómo se pide este recuerdo: vuelve a traerla. */
+  onRetryRef?: (() => unknown) | null;
 };
 
 /**
@@ -84,6 +92,8 @@ export function MemorySheet({
   onClose,
   onForgotten,
   viaKey = null,
+  editing = false,
+  onRetryRef = null,
 }: Props) {
   // Mientras sale, la hoja sigue mostrando lo último que tuvo.
   const [last, setLast] = useState<SheetTarget | null>(target);
@@ -119,6 +129,8 @@ export function MemorySheet({
       onClose={onClose}
       onForgotten={onForgotten}
       viaNode={viaKey === nodeKey(shown.layer, shown.id)}
+      startEditing={editing}
+      onRetryRef={onRetryRef}
     />
   );
 }
@@ -136,10 +148,14 @@ function SheetFor({
   onClose,
   onForgotten,
   viaNode,
+  startEditing,
+  onRetryRef,
 }: {
   near: readonly Neighbor[];
   onOpen: (key: string) => void;
   viaNode: boolean;
+  startEditing: boolean;
+  onRetryRef: (() => unknown) | null;
   target: SheetTarget;
   open: boolean;
   fallback: MemNode | undefined;
@@ -150,7 +166,6 @@ function SheetFor({
   const { layer, ref } = target;
   const toast = useToast();
   const { fillField } = useFrameActions();
-  const errId = useId();
   // Las mutations necesitan el ref de la API; sin él no hay ítem y no se llaman.
   const patch = usePatchMemory(layer, ref ?? "");
   const remove = useDeleteMemory(layer, ref ?? "");
@@ -170,9 +185,8 @@ function SheetFor({
   const node = item ? nodeFromItem(layer, item) : fallback;
   const extra = item ? presentDetail(layer, item) : null;
   const habit = item && layer === "procedural" ? (item as ProceduralMemoryOut) : null;
-  // Lo que se puede corregir: el texto de un hecho o el único dato de una costumbre.
   const single = habit ? habitText(habit) : null;
-  const editable = item && layer === "semantic" ? (node?.text ?? null) : (single?.text ?? null);
+  const editable = item ? (node?.editable ?? null) : null;
   const [editRef, armBack] = useReturnFocus<HTMLButtonElement>();
   // Si esta hoja sigue a la vista: lo que tarda en guardarse o en olvidarse no puede cerrar
   // la de otro recuerdo, y si falla lo dice en un aviso.
@@ -196,6 +210,16 @@ function SheetFor({
     setSaved(false);
     patch.reset();
     setEditing(true);
+  }
+
+  // Recién con el recuerdo entero se sabe qué se corrige; una sola vez por hoja.
+  const [pendingEdit, setPendingEdit] = useState(startEditing);
+  if (pendingEdit && item) {
+    setPendingEdit(false);
+    if (editable !== null) {
+      setDraft(editable);
+      setEditing(true);
+    }
   }
 
   async function save() {
@@ -236,63 +260,53 @@ function SheetFor({
     if (!node) return;
     const { text } = node;
     onClose();
-    const quote = isLongQuote(text) ? `${text.slice(0, 100).trimEnd()}…` : text;
-    afterDialogs(() => fillField(`Sobre esto que recordás: «${quote}». `));
+    afterDialogs(() => fillField(talkAbout(text)));
   }
 
   const fieldError = empty
     ? "Escribí algo para guardarlo, o tocá Cancelar."
     : patch.isError
-      ? "No se pudo guardar. Probá de nuevo."
+      ? "No pude guardarlo. Probá de nuevo."
       : null;
 
   const footer = gone ? (
-    <button type="button" className="y-btn y-btn-primary" onClick={onClose}>
+    <Button variant="primary" onClick={onClose}>
       Listo
-    </button>
+    </Button>
   ) : editing ? (
     <>
-      <button
-        type="button"
-        className="y-btn y-btn-ghost"
-        disabled={patch.isPending}
-        onClick={stopEdit}
-      >
+      <Button disabled={patch.isPending} onClick={stopEdit}>
         Cancelar
-      </button>
-      <button
-        type="button"
-        className="y-btn y-btn-primary"
+      </Button>
+      <Button
+        variant="primary"
+        state={patch.isPending ? "loading" : "idle"}
+        loadingText="Guardando…"
         onClick={save}
-        disabled={patch.isPending}
       >
-        {patch.isPending ? "Guardando…" : "Guardar"}
-      </button>
+        Guardar
+      </Button>
     </>
   ) : (
     <>
-      <button
-        type="button"
-        className="y-btn y-btn-danger y-mem-forget"
+      <Button
+        variant="danger"
+        className="y-mem-forget"
         aria-haspopup="dialog"
         onClick={() => setConfirmOpen(true)}
         disabled={!item || remove.isPending}
       >
         Olvidar
-      </button>
-      {node && !node.sensitive ? (
-        <button type="button" className="y-btn y-btn-ghost" onClick={talk}>
-          Charlar
-        </button>
-      ) : null}
+      </Button>
+      {node && !node.sensitive ? <Button onClick={talk}>Charlar</Button> : null}
       {editable !== null ? (
-        <button ref={editRef} type="button" className="y-btn y-btn-primary" onClick={startEdit}>
+        <Button ref={editRef} variant="primary" onClick={startEdit}>
           Corregir
-        </button>
+        </Button>
       ) : (
-        <button type="button" className="y-btn y-btn-primary" onClick={onClose}>
+        <Button variant="primary" onClick={onClose}>
           Listo
-        </button>
+        </Button>
       )}
     </>
   );
@@ -364,48 +378,29 @@ function SheetFor({
             Lo olvidaste o se borró solo. No queda nada de él en tu memoria.
           </div>
         ) : !node ? (
-          lookup.isError ? (
-            <div className="y-empty" role="alert">
-              <b>No pude abrir este recuerdo</b>
-              <span>Puede ser la conexión.</span>
-              <button
-                type="button"
-                className="y-btn y-btn-ghost y-btn-sm"
-                onClick={() => lookup.refetch()}
-              >
-                Reintentar
-              </button>
-            </div>
+          lookup.isError || (ref === null && onRetryRef) ? (
+            <LoadError
+              title="No pude abrir este recuerdo."
+              onRetry={() => (lookup.isError ? lookup.refetch() : onRetryRef?.())}
+            />
           ) : (
-            <p className="y-muted" aria-busy="true">
-              Buscando el recuerdo…
-            </p>
+            <Skeleton kind="sheet" label="Buscando el recuerdo…" />
           )
         ) : (
           <div className="y-mem-sheet">
             {editing ? (
-              <div className="y-field">
-                <textarea
-                  className="y-textarea"
-                  rows={4}
-                  maxLength={4096}
-                  aria-label={habit ? habitName(habit) : "Texto del recuerdo"}
-                  aria-invalid={fieldError ? true : undefined}
-                  aria-describedby={fieldError ? errId : undefined}
-                  value={draft}
-                  // biome-ignore lint/a11y/noAutofocus: al tocar «Corregir» se escribe acá.
-                  autoFocus
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    if (event.target.value.trim()) setEmpty(false);
-                  }}
-                />
-                {fieldError ? (
-                  <p id={errId} className="y-field-error" role="alert">
-                    {fieldError}
-                  </p>
-                ) : null}
-              </div>
+              <Textarea
+                label={habit ? habitName(habit) : "Texto del recuerdo"}
+                rows={4}
+                maxLength={4096}
+                error={fieldError}
+                value={draft}
+                autoFocus
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  if (event.target.value.trim()) setEmpty(false);
+                }}
+              />
             ) : (
               <>
                 {body ? (

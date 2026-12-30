@@ -124,10 +124,10 @@ export function relatedEntries(
 
 // ---------- Agrupado por bucket temporal ----------
 
-export type TimelineGroup = {
+export type TimelineGroup<T = TimelineEntry> = {
   /** Etiqueta del bucket (`Hoy`, `Esta semana`, …). */
   bucket: string;
-  entries: TimelineEntry[];
+  entries: T[];
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -137,7 +137,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * para tests deterministas; en runtime el caller pasa `new Date()`. Conserva el
  * orden descendente dentro de cada bucket y descarta buckets vacíos.
  */
-export function groupByBucket(entries: TimelineEntry[], now: Date): TimelineGroup[] {
+export function groupByBucket<T extends { date: string }>(
+  entries: readonly T[],
+  now: Date,
+): TimelineGroup<T>[] {
   const nowMs = now.getTime();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
@@ -152,7 +155,7 @@ export function groupByBucket(entries: TimelineEntry[], now: Date): TimelineGrou
     fallback,
   ];
 
-  const grouped = new Map<string, TimelineEntry[]>();
+  const grouped = new Map<string, T[]>();
   for (const entry of entries) {
     const ms = new Date(entry.date).getTime();
     const bucket = buckets.find((b) => b.test(ms)) ?? fallback;

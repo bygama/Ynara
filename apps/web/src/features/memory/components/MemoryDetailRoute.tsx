@@ -57,14 +57,14 @@ export function MemoryDetailRoute({
     if (detail.error instanceof ApiError && detail.error.status === 404) {
       return (
         <NotFound
-          title="No encontramos este recuerdo"
+          title="No encontré este recuerdo"
           hint="Puede que se haya borrado. Volvé a la lista para ver lo que hay."
         />
       );
     }
     return (
       <NotFound
-        title="No pudimos abrir este recuerdo"
+        title="No pude abrir este recuerdo"
         hint="Puede ser un problema de conexión. Volvé e intentá de nuevo."
       />
     );

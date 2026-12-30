@@ -1,7 +1,20 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { LayoutBox, MemLink, MemNode } from "../net";
+import { buildMemoryList } from "../mocks";
+import {
+  degrees,
+  dotRect,
+  islandRect,
+  islands,
+  type LayoutBox,
+  type MemLink,
+  type MemNode,
+  memoryLinks,
+  nodeScale,
+  overlaps,
+  toNodes,
+} from "../net";
 import { MemoryNet, resetWeave } from "./MemoryNet";
 
 const BOX: LayoutBox = { width: 340, height: 340, rest: 64, push: 2400 };
@@ -18,6 +31,7 @@ function node(key: string, text: string): MemNode {
     sessionId: null,
     sensitive: false,
     retentionDays: null,
+    editable: null,
   };
 }
 
@@ -214,5 +228,135 @@ describe("MemoryNet — el vecindario, la búsqueda, el zoom y el arrastre", () 
     // «Encuadrar» lo devuelve a su lugar.
     fireEvent.click(container.querySelector('[aria-label="Encuadrar la red"]') as Element);
     expect(el("b").style.transform).toBe(from);
+  });
+});
+
+describe("MemoryNet — los nombres de los temas", () => {
+  const nodes = toNodes(buildMemoryList(new Date("2026-12-29T15:00:00Z")));
+  const links = memoryLinks(nodes);
+  const degree = degrees(links);
+  const everyone = new Set(nodes.map((n) => n.key));
+  const net = (selected: string) => (
+    <MemoryNet
+      nodes={nodes}
+      links={links}
+      visible={everyone}
+      selected={selected}
+      box={BOX}
+      onSelect={vi.fn()}
+      onOpen={vi.fn()}
+    />
+  );
+  /** Un lienzo de ese tamaño, con la barra abajo a la izquierda. */
+  function canvas(width: number, height: number) {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("y-mem-tools")
+        ? new DOMRect(8, height - 52, Math.min(width - 16, 352), 44)
+        : new DOMRect(0, 0, width, height);
+    });
+  }
+  const at = (el: Element) => {
+    const [, x, y] =
+      /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec((el as SVGElement).style.transform) ?? [];
+    return { x: Number(x), y: Number(y) };
+  };
+  const names = (root: ParentNode) =>
+    [...root.querySelectorAll(".y-mem-island:not(.is-mute)")].map((el) => ({
+      name: el.textContent ?? "",
+      rect: (width: number) => islandRect(at(el).x, at(el).y, width, 1),
+    }));
+
+  beforeEach(() => {
+    globalThis.DOMRect ??= class {
+      constructor(
+        public x = 0,
+        public y = 0,
+        public width = 0,
+        public height = 0,
+      ) {}
+      get left() {
+        return this.x;
+      }
+      get top() {
+        return this.y;
+      }
+      get right() {
+        return this.x + this.width;
+      }
+      get bottom() {
+        return this.y + this.height;
+      }
+    } as unknown as typeof DOMRect;
+  });
+
+  it.each([
+    ["el celular", 343, 411],
+    ["la compu", 860, 580],
+  ])(
+    "en %s no pisan ningún punto, sea cual sea el elegido",
+    (_where, width, height) => {
+      canvas(width, height);
+      const { container, rerender } = render(net(nodes[0]?.key ?? ""));
+      const crossed: string[] = [];
+      for (const chosen of nodes.filter((_, i) => i % 4 === 0)) {
+        rerender(net(chosen.key));
+        for (const { name, rect } of names(container)) {
+          for (const el of container.querySelectorAll("[data-mem]")) {
+            const key = el.getAttribute("data-mem") ?? "";
+            const scale = nodeScale(degree.get(key) ?? 0);
+            // Lo que se dibuja: el elegido es un diamante; un vecino crece 1,3.
+            const r = 5 * scale * (key === chosen.key ? 1.6 * Math.SQRT2 : 1.3);
+            const { x, y } = at(el);
+            if (overlaps(dotRect(x, y, r), rect(name.length * 7))) crossed.push(`${name} y ${key}`);
+          }
+        }
+      }
+      expect(crossed).toEqual([]);
+    },
+    20_000,
+  );
+
+  it("en el celular, con el más nuevo elegido, todos los temas llevan su nombre", () => {
+    canvas(343, 411);
+    const { container } = render(net(nodes[0]?.key ?? ""));
+    expect(
+      names(container)
+        .map((n) => n.name)
+        .sort(),
+    ).toEqual(
+      islands(nodes, links)
+        .map((i) => i.name)
+        .sort(),
+    );
+  });
+
+  it("cuando llega la letra de la casa, los nombres se miden y se ubican de nuevo", async () => {
+    canvas(343, 411);
+    let width = 40;
+    let arrive = () => {};
+    const ready = new Promise<void>((ok) => {
+      arrive = ok;
+    });
+    Object.defineProperty(document, "fonts", { value: { ready }, configurable: true });
+    Object.defineProperty(SVGElement.prototype, "getComputedTextLength", {
+      value: () => width,
+      configurable: true,
+    });
+    try {
+      const { container } = render(net(nodes[0]?.key ?? ""));
+      const lead = () =>
+        container.querySelector(".y-mem-island-dia")?.getAttribute("x") ?? "sin nombre";
+      const before = lead();
+      width = 90;
+      await act(async () => arrive());
+      expect(Number(lead())).toBe(Number(before) - 25);
+    } finally {
+      Reflect.deleteProperty(document, "fonts");
+      Reflect.deleteProperty(SVGElement.prototype, "getComputedTextLength");
+    }
   });
 });
