@@ -342,3 +342,112 @@ async def test_bump_con_commit_fallido(in_db: int | Exception, left: int) -> Non
     # Con la fila tomada: un corte simultáneo no se puede meter entre leer y reponer.
     recheck = session.scalar.await_args_list[1].args[0]
     assert "FOR NO KEY UPDATE" in str(recheck.compile(dialect=postgresql.dialect()))
+
+
+# ---------- la copia que quedó por delante de la fila ----------
+
+_LOGIN = {"email": "epoca@example.com", "password": "clave-sintetica-123"}
+
+
+async def _failed_cut(user: User) -> InMemoryTokenStore:
+    """Un corte que entró (época 1) y otro que no se guardó: la copia queda en 2, la fila en 1."""
+    store = InMemoryTokenStore()
+    await bump_session_epoch(_session(1), store, user.id, ttl_seconds=600)
+    session = _session(2)
+    session.scalar = AsyncMock(side_effect=[2, OSError("sin base")])
+    session.commit = AsyncMock(side_effect=OSError("sin base"))
+    session.rollback = AsyncMock()
+    with pytest.raises(OSError, match="sin base"):
+        await bump_session_epoch(session, store, user.id, ttl_seconds=600)
+    assert (await store.session_status(None, None, str(user.id))).user_epoch == 2
+    return store
+
+
+def _db_with_row(user: User, row: int | Exception | None) -> MagicMock:
+    """``row``: lo que devuelve la lectura con la fila bloqueada."""
+    db = _db_with_user(user)
+    db.scalar = AsyncMock(side_effect=[row])
+    db.rollback = AsyncMock()
+    return db
+
+
+async def _enter(
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    user: User,
+    db: MagicMock,
+    store: InMemoryTokenStore,
+) -> str:
+    """Entra (o renueva) y devuelve el access."""
+    monkeypatch.setattr("app.api.v1.auth.authenticate_user", AsyncMock(return_value=user))
+    refresh = create_refresh_token(str(user.id), {SID_CLAIM: uuid.uuid4().hex, SEP_CLAIM: 1})
+    body = _LOGIN if how == "token" else {"refresh_token": refresh}
+    resp = await _post(db, store, f"/v1/auth/{how}", body)
+    assert resp.status_code == 200
+    access: str = resp.json()["access_token"]
+    return access
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["token", "refresh"])
+async def test_despues_de_un_corte_que_no_entro_la_persona_puede_entrar(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    user = User(id=uuid.uuid4(), session_epoch=1)
+    store = await _failed_cut(user)
+    cut = create_access_token(str(user.id), {SEP_CLAIM: 0})
+    store.advance(100)
+    db = _db_with_row(user, 1)
+
+    access = await _enter(monkeypatch, how, user, db, store)
+
+    assert (await get_current_claims(access, store))["sub"] == str(user.id)
+    # Lo que mató el corte que sí entró sigue muerto, por lo que le quedaba a la copia.
+    store.advance(499)
+    with pytest.raises(HTTPException):
+        await get_current_claims(cut, store)
+    store.advance(2)
+    assert (await store.session_status(None, None, str(user.id))).user_epoch is None
+    locked = db.scalar.await_args.args[0]
+    assert "FOR NO KEY UPDATE" in str(locked.compile(dialect=postgresql.dialect()))
+    db.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "row",
+    [
+        # Un corte en curso que terminó de entrar mientras se esperaba la fila.
+        2,
+        # La cuenta se borró.
+        None,
+        # Sin base: no se corrige ahora, pero tampoco se cae el ingreso.
+        OSError("sin base"),
+    ],
+)
+@pytest.mark.parametrize("how", ["token", "refresh"])
+async def test_la_copia_no_baja_si_la_fila_no_lo_confirma(
+    monkeypatch: pytest.MonkeyPatch, how: str, row: int | Exception | None
+) -> None:
+    user = User(id=uuid.uuid4(), session_epoch=1)
+    store = await _failed_cut(user)
+
+    access = await _enter(monkeypatch, how, user, _db_with_row(user, row), store)
+
+    with pytest.raises(HTTPException):
+        await get_current_claims(access, store)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["token", "refresh"])
+async def test_un_ingreso_normal_no_bloquea_la_fila(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    user = User(id=uuid.uuid4(), session_epoch=1)
+    store = InMemoryTokenStore()
+    await bump_session_epoch(_session(1), store, user.id, ttl_seconds=600)
+    db = _db_with_row(user, 1)
+
+    await _enter(monkeypatch, how, user, db, store)
+
+    db.scalar.assert_not_awaited()

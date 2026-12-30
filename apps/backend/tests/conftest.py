@@ -12,6 +12,8 @@ pgvector y exportar la URL antes de pytest::
     TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/ynara_test \\
         python -m pytest -m integration
 
+Los scripts Lua del token store corren contra ``TEST_REDIS_URL`` (un Redis >= 6 de tests).
+
 El Postgres de tests necesita pgvector >= 0.5.0 (indices HNSW de la migracion).
 """
 
@@ -78,6 +80,17 @@ def db_url() -> str:
     url = _test_database_url()
     if not url:
         pytest.skip("TEST_DATABASE_URL no seteada (DB de tests dedicada, NO prod/Supabase)")
+    return url
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> str:
+    """URL del Redis de tests; SKIP si no hay ``TEST_REDIS_URL``, salvo en el CI."""
+    url = os.environ.get("TEST_REDIS_URL", "")
+    if not url:
+        if os.environ.get("CI"):
+            pytest.fail("falta TEST_REDIS_URL en el CI: nadie probaría los scripts Lua")
+        pytest.skip("TEST_REDIS_URL no seteada (Redis de tests dedicado)")
     return url
 
 

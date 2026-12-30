@@ -20,7 +20,13 @@ import pytest
 from httpx import ASGITransport
 
 from app.core.config import get_settings
-from app.core.deps import UNAUTHORIZED_DETAIL, get_db, get_google_verifier, get_token_store
+from app.core.deps import (
+    UNAUTHORIZED_DETAIL,
+    get_current_claims,
+    get_db,
+    get_google_verifier,
+    get_token_store,
+)
 from app.core.google_id_token import (
     GoogleIdentity,
     GoogleKeysUnavailableError,
@@ -296,3 +302,20 @@ def test_user_out_dice_como_entra_la_cuenta() -> None:
     assert (efimera.has_password, efimera.has_google) == (False, False)
     assert "password_hash" not in con_clave.model_dump()
     assert "google_sub" not in con_google.model_dump()
+
+
+async def test_entra_aunque_un_corte_sin_guardar_dejo_la_copia_alta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Una cuenta solo de Google no tiene otra forma de volver a entrar."""
+    result = _result(epoch=1)
+    monkeypatch.setattr(_SIGN_IN, AsyncMock(return_value=result))
+    store = InMemoryTokenStore()
+    await store.raise_user_epoch(str(result.user.id), 2, ttl_seconds=600)
+    db = MagicMock(scalar=AsyncMock(return_value=1), rollback=AsyncMock())
+
+    resp = await _post(_Verifier(_identity()), store, db)
+
+    assert resp.status_code == 200
+    claims = await get_current_claims(resp.json()["access_token"], store)
+    assert claims["sub"] == str(result.user.id)
