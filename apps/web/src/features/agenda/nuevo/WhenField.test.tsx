@@ -75,6 +75,36 @@ describe("el campo de cuándo", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^No entendí cuándo/);
   });
 
+  it("entiende «pm», «am» y «hs» pegados o separados", async () => {
+    const { onChange, user } = setup();
+    const text = screen.getByLabelText("Cuándo");
+    const tomorrow = (h: number, m = 0) => new Date(2026, 11, 15, h, m);
+    for (const [said, at] of [
+      ["5pm", new Date(2026, 11, 14, 17, 0)],
+      ["17hs", new Date(2026, 11, 14, 17, 0)],
+      ["mañana 5 pm", tomorrow(17)],
+      ["mañana a las 5pm", tomorrow(17)],
+      ["mañana 5:30 p. m.", tomorrow(17, 30)],
+      ["mañana 5 am", tomorrow(5)],
+      ["mañana 12 pm", tomorrow(12)],
+      ["mañana 12 am", tomorrow(0)],
+      ["15/12 5pm", tomorrow(17)],
+    ] as const) {
+      await user.clear(text);
+      await user.click(text);
+      await user.paste(said);
+      expect(onChange, said).toHaveBeenLastCalledWith(at, undefined);
+      expect(screen.getByRole("status"), said).toHaveTextContent(/^Entendí/);
+    }
+    // Una punta sola no aclara la otra: no se adivina.
+    for (const said of ["mañana de 5 a 7 pm", "mañana 19 a 20", "mañana 17 pm"]) {
+      await user.clear(text);
+      await user.click(text);
+      await user.paste(said);
+      expect(screen.getByRole("status"), said).toHaveTextContent(/^No entendí cuándo/);
+    }
+  });
+
   it("las fechas con número siguen siendo fechas", async () => {
     const { onChange, user } = setup();
     const text = screen.getByLabelText("Cuándo");

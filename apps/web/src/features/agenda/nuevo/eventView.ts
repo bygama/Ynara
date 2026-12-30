@@ -212,13 +212,16 @@ export function eventRepeats(event: DayEvent, now: Date): string | null {
 /** Lo que se dice de una repetición que no tiene ninguna fecha. */
 export const NO_DATES = "«Hasta cuándo» queda antes de la primera fecha. Elegí un día posterior.";
 
-/** La primera fecha de una serie, o `null` si no tiene ninguna. Un año alcanza casi siempre. */
+/**
+ * La primera fecha de una serie, o `null` si no tiene ninguna. De a tramos: una semana alcanza
+ * casi siempre, y recorrer un año entero se nota.
+ */
 export function firstDate(
   master: AgendaEvent,
   after: Date = new Date(master.start_at),
 ): string | null {
   const start = new Date(Math.max(after.getTime(), Date.parse(master.start_at)));
-  for (const days of [366, 3000]) {
+  for (const days of [8, 62, 366, 3000]) {
     const range = { from: isoLocal(start), to: isoLocal(addDays(start, days)) };
     const [first] = expand(master, range);
     if (first) return first.start_at;
@@ -271,8 +274,13 @@ const withoutDate = (event: DayEvent): AgendaEvent => ({
 });
 
 /** ¿Es la única fecha que le queda a la serie? Sin ella, el evento no se vería más. */
-export const isOnlyDate = (event: DayEvent): boolean =>
-  canSkip(event) && firstDate(withoutDate(event)) === null;
+export function isOnlyDate(event: DayEvent): boolean {
+  // Sin final, o con fechas sumadas aparte, no se afirma: borraría más de lo que dice.
+  const open = (event.master.recurrence ?? []).some((line) =>
+    isRule(line) ? !/(?:UNTIL|COUNT)=/i.test(line) : /^RDATE/i.test(line),
+  );
+  return !open && canSkip(event) && firstDate(withoutDate(event)) === null;
+}
 
 /**
  * Las líneas a guardar, con lo que se sumó en el medio (una fecha salteada desde otra

@@ -1,5 +1,5 @@
 import type { AgendaEvent } from "@ynara/shared-schemas";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type DayEvent, toDayEvents } from "./day";
 import {
   aroundEvent,
@@ -11,11 +11,23 @@ import {
   eventRepeats,
   eventsNear,
   eventWhen,
+  firstDate,
   firstOfRule,
   freeLabel,
+  isOnlyDate,
   nextDates,
   skipLine,
 } from "./eventView";
+
+const expand = vi.hoisted(() => vi.fn());
+vi.mock("@ynara/core/features/agenda/expand", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@ynara/core/features/agenda/expand")>();
+  expand.mockImplementation(real.expand);
+  return { ...real, expand };
+});
+beforeEach(() => {
+  expand.mockClear();
+});
 
 // Lunes 14 de diciembre de 2026, 12:00.
 const NOW = new Date(2026, 11, 14, 12, 0);
@@ -182,6 +194,36 @@ describe("sacar una fecha de una serie", () => {
     expect(canSkip(weekly())).toBe(true);
     expect(canSkip(weekly({ recurrence: ["RRULE:FREQ=NUNCA"] }))).toBe(false);
     expect(canSkip(ev(16, 9, 0, 60))).toBe(false);
+  });
+});
+
+describe("la única fecha que queda", () => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const series = (...recurrence: string[]) => ev(16, 16, 0, 45, { time_zone: zone, recurrence });
+
+  it("solo si la regla termina y no hay fechas sumadas", () => {
+    expect(isOnlyDate(series("RRULE:FREQ=WEEKLY;UNTIL=20261220"))).toBe(true);
+    expect(isOnlyDate(series("RRULE:FREQ=WEEKLY;COUNT=1"))).toBe(true);
+    expect(isOnlyDate(series("RRULE:FREQ=WEEKLY;COUNT=2"))).toBe(false);
+    expect(isOnlyDate(series("RRULE:FREQ=WEEKLY;COUNT=1", "RDATE:20270106T190000Z"))).toBe(false);
+  });
+
+  it("sin final nunca lo es, aunque la próxima quede a más de ocho años", () => {
+    // El 29 de febrero, cada doce años.
+    const leap = ev(16, 16, 0, 45, {
+      start_at: new Date(2028, 1, 29, 16, 0).toISOString(),
+      time_zone: zone,
+      recurrence: ["RRULE:FREQ=YEARLY;INTERVAL=12;BYMONTH=2;BYMONTHDAY=29"],
+    });
+    expect(isOnlyDate(leap)).toBe(false);
+  });
+
+  it("la primera fecha de algo semanal se busca en unos días, no en un año", () => {
+    expect(firstDate(series("RRULE:FREQ=WEEKLY").master)).not.toBeNull();
+    const days = expand.mock.calls.map(
+      ([, { from, to }]) => (Date.parse(to) - Date.parse(from)) / (DAY * 60_000),
+    );
+    expect(Math.max(...days)).toBeLessThan(10);
   });
 });
 
