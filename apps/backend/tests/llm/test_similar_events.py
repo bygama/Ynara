@@ -667,6 +667,20 @@ async def test_a_delete_stopped_twice_and_then_done_is_done() -> None:
     assert len(store.rows) == 1
 
 
+def test_a_stop_repeated_with_confirmed_counts_once() -> None:
+    """Pidió borrar una fecha, lo frenaron dos veces y borró la que mostró el segundo freno."""
+    stopped = {"status": "confirmation_required", "similar": [{"id": "serie"}]}
+    actions = [
+        {"name": "calendar.delete_event", "arguments": arguments, "result": result}
+        for arguments, result in (
+            ({"event_id": "fecha"}, {"status": "confirmation_required"}),
+            ({"event_id": "fecha", "confirmed": True}, stopped),
+            ({"event_id": "serie", "confirmed": True}, {"deleted": {"id": "serie"}}),
+        )
+    ]
+    assert effects_ack_text("stop", actions) == _ACTIONS_DONE_TEXT
+
+
 async def test_creating_something_else_does_not_solve_a_stop() -> None:
     dentist = _call("create_event", title="Dentista", start_at="2026-12-31T10:00:00-03:00")
     text, _ = await _turn(
