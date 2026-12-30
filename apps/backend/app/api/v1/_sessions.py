@@ -15,14 +15,20 @@ Con ``mode: "auto"`` (ADR-035 D5) cada sesión sigue teniendo un solo modo: si e
 elegido no es el de la sesión abierta, el turno abre otra en ese modo (en vez del 409),
 y la vieja la cierra el mismo beat. El primer turno de la nueva ve los últimos
 intercambios de la vieja como historial (ADR-038 D2, ``ChatService.run_turn``).
+
+En una charla nueva el cliente puede elegir el id de la sesión (``new_session_id``): si la red
+se corta antes del 200, el reintento con el mismo id sigue la que ya se creó
+(``find_or_reserve_session``).
 """
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import Mode
@@ -48,6 +54,10 @@ SESSION_NOT_FOUND_CODE = "session_not_found"
 SESSION_NOT_FOUND_MESSAGE = "sesion no encontrada"
 
 
+class SessionIdInUseError(Exception):
+    """Otro turno en curso está creando la sesión con ese ``new_session_id``."""
+
+
 async def resolve_chat_session(
     session: AsyncSession,
     *,
@@ -60,12 +70,14 @@ async def resolve_chat_session(
     new_session_on_mode_change: bool = False,
     resume_only: bool = False,
     ended: bool | None = None,
+    new_session_id: UUID | None = None,
 ) -> ChatSession:
     """Crea o valida la ChatSession del usuario para el turno de chat.
 
     - ``session_id`` es ``None`` → crea una nueva ChatSession, hace
       ``flush()`` para que el ORM asigne el id (sin commit; el commit lo
-      hace el endpoint al final del request).
+      hace el endpoint al final del request). Con ``new_session_id``, la crea con ese id:
+      tiene que estar reservado (``find_or_reserve_session``).
     - ``session_id`` presente → busca la sesión; lanza 404
       ``{"detail": {"code": "session_not_found", "message"}}`` si no existe o
       pertenece a otro usuario (sin dar oráculo de existencia ajena).
@@ -93,7 +105,7 @@ async def resolve_chat_session(
     ``get_db()`` wrapper hace rollback.
     """
     if session_id is None:
-        return await _new_session(session, user_id=user_id, mode=mode)
+        return await _new_session(session, user_id=user_id, mode=mode, session_id=new_session_id)
 
     cs = await session.get(ChatSession, session_id)
 
@@ -164,9 +176,43 @@ async def previous_session(
     return cs
 
 
-async def _new_session(session: AsyncSession, *, user_id: UUID, mode: Mode) -> ChatSession:
+async def find_or_reserve_session(
+    session: AsyncSession, *, user_id: UUID, new_session_id: UUID
+) -> UUID | None:
+    """El id si esa sesión ya existe, o ``None`` si hay que crearla.
+
+    Una de otra persona da el mismo 404 que un ``session_id`` ajeno. Para crearla deja el id
+    reservado hasta el fin de la transacción: dos pedidos a la vez no chocan al insertarla, y el
+    segundo no se queda esperando a que el primero termine de llamar al modelo.
+
+    Raises:
+        SessionIdInUseError: otro turno la está creando y todavía no hizo commit.
+    """
+    cs = await session.get(ChatSession, new_session_id)
+    if cs is None:
+        digest = hashlib.blake2b(b"ynara.chat_session:" + new_session_id.bytes, digest_size=8)
+        key = int.from_bytes(digest.digest(), "big", signed=True)
+        if not await session.scalar(select(func.pg_try_advisory_xact_lock(key))):
+            raise SessionIdInUseError
+        # De nuevo, ya con el id reservado: el otro turno pudo terminar en el medio.
+        cs = await session.get(ChatSession, new_session_id)
+        if cs is None:
+            return None
+    if cs.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": SESSION_NOT_FOUND_CODE, "message": SESSION_NOT_FOUND_MESSAGE},
+        )
+    return new_session_id
+
+
+async def _new_session(
+    session: AsyncSession, *, user_id: UUID, mode: Mode, session_id: UUID | None = None
+) -> ChatSession:
     """Crea una ChatSession y hace ``flush()`` para que el ORM asigne el id (sin commit)."""
     cs = ChatSession(user_id=user_id, mode=mode)
+    if session_id is not None:
+        cs.id = session_id
     session.add(cs)
     await session.flush()
     return cs

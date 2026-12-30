@@ -106,4 +106,20 @@ describe("datos de mentira del chat", () => {
     expect(response?.status).toBe(200);
     expect((await response?.json())?.mode).toBe("vida");
   });
+
+  it.each([
+    "/v1/chat",
+    "/v1/chat/stream",
+  ])("%s abre la charla con el id que eligió", async (path) => {
+    const id = "3f2b8c1e-7a4d-4e9b-9c55-0d6f1a2b3c4d";
+    const request = new Request(`${env.NEXT_PUBLIC_API_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hola", mode: "vida", new_session_id: id }),
+    });
+
+    const response = await getResponse(handlers, request);
+
+    expect(await response?.text()).toContain(`"session_id":"${id}"`);
+  });
 });

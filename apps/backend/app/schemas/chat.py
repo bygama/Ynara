@@ -86,6 +86,10 @@ class ChatHttpRequest(YnaraBaseModel):
     # pedido con el modo ya resuelto: el endpoint reemplaza ``"auto"`` antes de llamarlo.
     mode: Mode | Literal["auto"]
     session_id: UUID | None = None
+    # El id que el cliente le pone a la sesión de una charla nueva, para reintentar si la red
+    # se corta antes de saber cuál le tocó: si no existe se crea con él, y si ya existe se la
+    # sigue. Va sin ``session_id``.
+    new_session_id: UUID | None = None
     # Regenerar o editar y reenviar: antes de guardar este turno se borran de la
     # sesión los últimos N intercambios (turno del usuario + respuesta). Regenerar
     # manda 1; editar la k-ésima pregunta desde el final manda k. 0 no borra nada.
@@ -109,6 +113,12 @@ class ChatHttpRequest(YnaraBaseModel):
         ]
         | None
     ) = None
+
+    @model_validator(mode="after")
+    def _one_session(self) -> ChatHttpRequest:
+        if self.session_id is not None and self.new_session_id is not None:
+            raise ValueError("new_session_id va sin session_id")
+        return self
 
     @model_validator(mode="after")
     def _one_way_to_replace(self) -> ChatHttpRequest:

@@ -340,7 +340,7 @@ mirror Pydantic en [`../app/schemas/onboarding.py`](../app/schemas/onboarding.py
 - **POST** `/v1/onboarding` — completa el onboarding (intake operativo).
   - Request: `OnboardingIntake = { display_name: string (<=40), interested_modes: Mode[] (>=1), a11y: { text_size: "sm"|"md"|"lg", high_contrast: bool, motion: "auto"|"reduce"|"normal" }, mood?: string[] (<=2), mood_free_text?: string|null (<=160), about?: { dedication: "estudio"|"trabajo"|"ambos"|"otro"|null, study_what: string (<=200), work_what: string (<=200), purpose: string (<=200), interests: string (<=200) }|null }`. `extra: forbid`. **Routing ADR-026 §2**: solo lo **operativo** (`display_name` + `interested_modes` + `a11y`) se persiste — en `users.display_name` + `users.preferences` (JSONB). `mood`/`mood_free_text`/`about` son **memory-bound** (SAGRADO, regla #3): se siembran en memoria (hechos semánticos, y `dedication` como preferencia).
   - Response 200: `OnboardingOut` = `UserOut` más `facts_saved: int`, `facts_failed: int` y `facts_skipped: "paused"|"already_saved"|null` (ver abajo). `UserOut` (incluye `id` / `email` / `display_name` / `onboarding_completed: true` / `preferences: { interested_modes, a11y }` / timestamps; **nunca** `password_hash`). `preferences` viaja como `dict` RAW (las filas pre-onboarding tienen `{}`; el FE le da forma con Zod).
-  - **Qué se guardó en memoria.** El seed es best-effort: si falla el embedder, lo operativo se guarda y el 200 sale igual. `facts_saved` y `facts_failed` cuentan los hechos y la dedicación de **este** pedido, sin contenido. La dedicación no usa el embedder: se puede guardar aunque fallen todos los hechos, así que el fallo se mira en `facts_failed`, no en `facts_saved: 0`. `facts_skipped`: `"paused"` si la memoria está en pausa (`preferences.memory_paused`): no se guarda **nada** y se puede reenviar sin la pausa; `"already_saved"` si los hechos ya se sembraron en un envío anterior (corre una sola vez, también si aquel guardó solo una parte): reenviar no los cambia.
+  - **Qué se guardó en memoria.** El seed es best-effort: si falla el embedder, lo operativo se guarda y el 200 sale igual. `facts_saved` y `facts_failed` cuentan los hechos y la dedicación de **este** pedido, sin contenido. La dedicación no usa el embedder: se puede guardar aunque fallen todos los hechos, así que el fallo se mira en `facts_failed`, no en `facts_saved: 0`. `facts_skipped`: `"paused"` si la memoria está en pausa (`preferences.memory_paused`): no se guarda **nada** y se puede reenviar sin la pausa; `"already_saved"` si los hechos ya se sembraron en un envío anterior y siguen valiendo: reenviar no los cambia. Los hechos se guardan **todos o ninguno**: si uno falla cuentan todos en `facts_failed`, no queda ninguno y reenviar los guarda. Después de borrar toda la memoria (`POST /v1/memory/wipe`), reenviar los vuelve a guardar.
   - Response 401: sin token / token inválido / expirado, **o** el `sub` válido ya no tiene fila (identidad propia caduca, mismo criterio que `/v1/auth/me`; **nunca** 404).
   - Response 422: `interested_modes` vacío (`>=1`) o con un modo fuera del enum `Mode`, `a11y` mal formado, `display_name` > 40, o campo extra.
   - **Idempotente** (upsert natural): re-llamar (re-onboarding) **pisa** `display_name`, `interested_modes` y `a11y`, y deja `onboarding_completed=true`. El resto de `preferences` (los ajustes de «Vos»: tema, voz, pausa de la memoria) se **conserva**: el onboarding mergea sobre lo guardado.
@@ -398,7 +398,7 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
 [`../../../docs/planning/RESPUESTAS-CONTRATO-CHAT.md`](../../../docs/planning/RESPUESTAS-CONTRATO-CHAT.md).
 
 - **POST** `/v1/chat` (no-streaming):
-  - Request: `{ text: string (1..4000 chars), mode: Mode | "auto", session_id?: UUID, drop_last_turns?: int (0..50, default 0), replace_stopped?: bool (default false), instruction?: "shorter" | "longer" | "continue", continue_after?: string (1..200 chars) }`. Un `text` vacío o de más de 4000 caracteres → 422.
+  - Request: `{ text: string (1..4000 chars), mode: Mode | "auto", session_id?: UUID, new_session_id?: UUID, drop_last_turns?: int (0..50, default 0), replace_stopped?: bool (default false), instruction?: "shorter" | "longer" | "continue", continue_after?: string (1..200 chars) }`. Un `text` vacío o de más de 4000 caracteres → 422.
   - `mode: "auto"` ([ADR-035](../../../docs/architecture/adrs/ADR-035-modo-automatico-por-pedido.md)):
     el backend elige el modo del mensaje. Primero `detect_crisis`: con señal, Bienestar
     sin llamar al modelo, con el clasificador prendido o apagado (salvo un reemplazo con
@@ -447,6 +447,17 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     y la vieja la cierra el cierre por inactividad. Con
     `drop_last_turns > 0`, una terminada da 409 `session_ended` en vez de abrir otra, y
     `mode: "auto"` con `session_id` no clasifica: sigue el modo de esa sesión.
+  - `new_session_id`: el id que el cliente le pone a la sesión de una charla nueva. Sirve para
+    reintentar si la red se corta antes del 200: el servidor igual guarda el turno, y con el
+    mismo id el reintento sigue esa sesión en vez de abrir otra. Va sin `session_id` (los dos
+    juntos → 422).
+    - Si no existe ninguna con ese id, el turno la crea con él. Si ya existe y es de la
+      persona, vale como `session_id` (terminada, abre otra; en otro modo, 409). Si es de otra
+      persona, el mismo **404** `session_not_found`.
+    - Con `replace_stopped`, reemplaza si la sesión ya está; si no, es un turno normal.
+    - Si el primer turno sigue en curso, **429** con `Retry-After`, como cualquier segundo turno
+      de la persona. Un mensaje de crisis no espera: abre otra sesión.
+    - La sesión real la dicen la respuesta, la cabecera y el `done`: puede no ser ese id.
     - El tope es `CHAT_TEXT_MAX_LENGTH`, con el mismo valor en `app/schemas/chat.py` y en `packages/shared-schemas/src/chat.ts` (ADR-028 D9: no cambia). No sale de un modelo concreto: el presupuesto de contexto es por alias (`context_tokens` de `ynara.config.json[models]`) y el router recorta el historial para que entren el system, el mensaje y la reserva de la respuesta. 4000 caracteres (unos 1.333 tokens con la estimación `len // 3`) entran holgados en el alias más chico (`conversacional`, 32768).
   - Response: `{ text: string, actions: Action[], session_id: UUID, finish_reason: string | null, mode: Mode }`
     - `mode`: el modo que respondió el turno. Con un modo explícito es el pedido (en

@@ -103,6 +103,10 @@ export const ChatRequestSchema = z
     mode: ChatRequestModeSchema,
     // Pydantic: `str | None = None`. Aceptamos ausente o null (= sesion nueva).
     session_id: z.string().uuid().nullable().optional(),
+    // El id que el cliente le pone a la sesión de una charla nueva: si la red se corta antes
+    // de saber cuál le tocó, el reintento con el mismo id sigue esa en vez de abrir otra. Va
+    // sin `session_id`. Pydantic: `UUID | None = None` + validador.
+    new_session_id: z.string().uuid().nullable().optional(),
     // Regenerar (1) o editar la k-ésima pregunta desde el final (k): el turno
     // reemplaza los últimos N intercambios de la sesión. Pydantic:
     // `int = Field(default=0, ge=0, le=DROP_LAST_TURNS_MAX)`.
@@ -119,6 +123,10 @@ export const ChatRequestSchema = z
     // siempre, con `"continue"`. Pydantic: `str | None` con `strip_whitespace`,
     // `1..CONTINUE_AFTER_MAX_LENGTH`, + validador.
     continue_after: z.string().trim().min(1).max(CONTINUE_AFTER_MAX_LENGTH).nullish(),
+  })
+  .refine((req) => req.session_id == null || req.new_session_id == null, {
+    message: "new_session_id va sin session_id",
+    path: ["new_session_id"],
   })
   .refine((req) => !(req.replace_stopped && (req.drop_last_turns ?? 0) > 0), {
     message: "replace_stopped y drop_last_turns no van juntos",
