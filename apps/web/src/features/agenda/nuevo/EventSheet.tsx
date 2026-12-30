@@ -219,6 +219,19 @@ export function EventSheet({
     }
   };
 
+  /** Los eventos que se están guardando, una vez por cada guardado. */
+  const [held, setHeld] = useState<readonly string[]>([]);
+  /** Guarda un evento. Mientras tanto no se manda otro de ese mismo; los demás siguen. */
+  const patchHeld = async (work: Parameters<typeof patchEvent.mutateAsync>[0]) => {
+    setHeld((ids) => [...ids, work.id]);
+    try {
+      return await patchEvent.mutateAsync(work);
+    } finally {
+      setHeld((ids) => ids.filter((_, i) => i !== ids.indexOf(work.id)));
+    }
+  };
+  const busy = event !== null && held.includes(event.id);
+
   const readOnly = event ? isGoogleEvent(event.master) : false;
   const whole = event ? isSpanning(event) : false;
 
@@ -238,15 +251,15 @@ export function EventSheet({
     const { id } = event;
     const before = event.master.recurrence ?? [];
     const saved = await settle(async () => {
-      if (patch.recurrence === undefined) return patchEvent.mutateAsync({ id, patch });
+      if (patch.recurrence === undefined) return patchHeld({ id, patch });
       const lines = await currentLines(id);
       if (!patch.recurrence) {
         // Deja de repetirse: lo que se salteó en el medio vuelve al deshacer.
         undo.recurrence = keepSkips(undo.recurrence ?? [], before, lines);
-        return patchEvent.mutateAsync({ id, patch });
+        return patchHeld({ id, patch });
       }
       const recurrence = keepSkips(patch.recurrence, before, lines);
-      return patchEvent.mutateAsync({ id, patch: { ...patch, recurrence } });
+      return patchHeld({ id, patch: { ...patch, recurrence } });
     }, SAVE_FAILED);
     if (!saved) return;
     toast(
@@ -261,7 +274,7 @@ export function EventSheet({
                 undo.recurrence && patch.recurrence
                   ? keepSkips(undo.recurrence, saved.recurrence ?? [], await currentLines(id))
                   : undo.recurrence;
-              await patchEvent.mutateAsync({
+              await patchHeld({
                 id,
                 patch: recurrence === undefined ? undo : { ...undo, recurrence },
               });
@@ -289,12 +302,13 @@ export function EventSheet({
   };
 
   /** Saltea solo la fecha que se ve; las demás de la serie quedan. */
-  const [skipping, setSkipping] = useState(false);
+  const [skippingId, setSkippingId] = useState<string | null>(null);
+  const skipping = event !== null && skippingId === event.id;
   const skipDate = async () => {
-    if (!event || skipping || patchEvent.isPending) return;
+    if (!event || skipping || busy) return;
     const { id } = event;
     const line = skipLine(event);
-    setSkipping(true);
+    setSkippingId(id);
     const saved = await settle(async () => {
       // Sobre lo que hay ahora: la hoja puede ser de antes de saltear otra fecha.
       const lines = await currentLines(id);
@@ -303,13 +317,13 @@ export function EventSheet({
       if (isOnlyDate({ ...event, master: { ...event.master, recurrence: lines } })) {
         return "only" as const;
       }
-      return patchEvent.mutateAsync({ id, patch: { recurrence } });
+      return patchHeld({ id, patch: { recurrence } });
     }, SKIP_FAILED)
       .catch(() => {
         toast(SKIP_FAILED, { variant: "error" });
         return null;
       })
-      .finally(() => setSkipping(false));
+      .finally(() => setSkippingId((current) => (current === id ? null : current)));
     if (!saved) return;
     if (saved === "only") {
       // No le queda otra: salteada, el evento seguiría guardado sin verse nunca.
@@ -329,7 +343,7 @@ export function EventSheet({
             const lines = await currentLines(id);
             if (!lines.length) throw new Error("ya no se repite");
             const recurrence = lines.filter((l) => l !== line);
-            await patchEvent.mutateAsync({ id, patch: { recurrence } });
+            await patchHeld({ id, patch: { recurrence } });
           } catch {
             toast("No pude deshacerlo.", { variant: "error" });
           }
@@ -548,7 +562,7 @@ export function EventSheet({
           }
           focus={view === "edit" ? "title" : "when"}
           submit={view === "copy" ? "Agendar" : "Guardar"}
-          busy={patchEvent.isPending || createEvent.isPending}
+          busy={view !== "copy" && busy}
           failed={view === "copy" ? COPY_FAILED : SAVE_FAILED}
           hidden={hidden}
           onSubmit={view === "copy" ? copy : save}
