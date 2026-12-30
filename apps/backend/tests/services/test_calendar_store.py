@@ -215,6 +215,36 @@ async def test_list_events_includes_what_is_in_progress(db_session: AsyncSession
     assert [(e["title"], e["start_at"]) for e in sunday] == [("Gira", "2026-06-16T12:00:00Z")]
 
 
+async def test_list_events_counts_whole_days_from_midnight(db_session: AsyncSession) -> None:
+    """Guardado a las 9, el de día completo termina a la medianoche de su huso."""
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    for title, start, minutes, zone in (
+        ("Feriado", "2026-06-23T09:00:00-03:00", 1440, "America/Argentina/Buenos_Aires"),
+        ("Viaje", "2026-06-22T09:00:00-03:00", 3 * 1440, "America/Argentina/Buenos_Aires"),
+        # Dura 25 horas: termina a las 4 UTC del 5.
+        ("Cambio de hora", "2026-04-04T00:00:00-03:00", 1440, "America/Santiago"),
+    ):
+        await store.create_event(
+            EventCreate(
+                title=title,
+                start_at=_dt(start),
+                duration_min=minutes,
+                time_zone=zone,
+                all_day=True,
+            )
+        )
+
+    async def _titles(start: str, end: str) -> tuple[list[object], bool]:
+        events, cut = await store.list_events(_dt(start), _dt(end), limit=1)
+        return [event["title"] for event in events], cut
+
+    wednesday = await _titles("2026-06-24T00:00:00-03:00", "2026-06-25T00:00:00-03:00")
+    extra_hour = await _titles("2026-04-05T03:30:00+00:00", "2026-04-05T04:00:00+00:00")
+    assert wednesday == (["Viaje"], False)
+    assert extra_hour == (["Cambio de hora"], False)
+
+
 def _weekly(title: str, start: str, *lines: str) -> EventCreate:
     return EventCreate(
         title=title,

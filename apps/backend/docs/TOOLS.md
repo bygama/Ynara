@@ -118,7 +118,8 @@
 - **Habilitada en modos**: productividad.
 - **Efecto (tool real)**: lee los `calendar_events` del usuario que arrancan en
   `[from_dt, to_dt)` o que ya estaban en curso (un viaje de varios días, con su `start_at`
-  real, anterior a la ventana), ordenados por `start_at` ASC. Devuelve `{ "events": [...] }`
+  real, anterior a la ventana; uno de día completo termina a la medianoche de su huso, aunque
+  se haya guardado con hora), ordenados por `start_at` ASC. Devuelve `{ "events": [...] }`
   (eventos serializados, sin metadata interna). Un evento que se repite va en una sola fila si
   alguna de sus fechas cae en la ventana, aunque haya empezado antes: `start_at` es la primera
   de esas fechas, `dates` las trae si son más de una (hasta 14) y `more_dates` avisa si hay

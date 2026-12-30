@@ -17,7 +17,7 @@ from app.llm.tools.base import AGENT_LIST_RESULT_LIMIT
 from app.llm.tools.calendar import AgentListEventsTool
 from app.models.calendar_event import CalendarEvent
 from app.services import calendar
-from app.services.calendar import CalendarEventStore
+from app.services.calendar import _MAX_WHOLE_DAYS, CalendarEventStore
 
 _NOW = datetime(2026, 12, 30, tzinfo=UTC)
 # Una serie válida que ocupa casi un cuarto del costo de la cuenta.
@@ -44,12 +44,21 @@ def _single(n: int) -> CalendarEvent:
     return event
 
 
-def _session(series: list[CalendarEvent], single: list[CalendarEvent] | None = None) -> MagicMock:
-    """Lo que contesta la base: los sueltos, las series y, para la segunda pregunta, las series."""
+def _session(
+    series: list[CalendarEvent],
+    single: list[CalendarEvent] | None = None,
+    whole_days: list[CalendarEvent] | None = None,
+) -> MagicMock:
+    """Lo que contesta la base, en orden.
+
+    Los sueltos, los de día completo que empezaron antes, las series y, para la segunda
+    pregunta, las series.
+    """
     session = MagicMock()
     session.execute = AsyncMock(
         side_effect=[
-            MagicMock(scalars=lambda rows=rows: rows) for rows in (single or [], series, series)
+            MagicMock(scalars=lambda rows=rows: rows)
+            for rows in (single or [], whole_days or [], series, series)
         ]
     )
     session.scalar = AsyncMock(return_value=False)
@@ -85,7 +94,7 @@ async def test_the_model_is_told_when_there_are_too_many_series(count: int, cut:
     assert len(_titles(result)) == 50
     assert ("note" in result) is cut
     # Para saber si hay más hay que pedir una de más.
-    assert 51 in session.execute.await_args_list[1].args[0].compile().params.values()
+    assert 51 in session.execute.await_args_list[2].args[0].compile().params.values()
 
 
 @pytest.mark.parametrize("extra", [0, 1])
@@ -114,7 +123,7 @@ async def test_ended_series_are_left_out_by_the_query() -> None:
     """Las que terminaron antes de la ventana no ocupan lugar. El margen es por el huso."""
     session = _session([])
     await _search(session)
-    stmt = session.execute.await_args_list[1].args[0].compile(dialect=postgresql.dialect())
+    stmt = session.execute.await_args_list[2].args[0].compile(dialect=postgresql.dialect())
     assert "UNTIL=([0-9]{8})" in stmt.params.values()
     assert "20261228" in stmt.params.values()
 
@@ -199,6 +208,102 @@ async def test_in_progress_counts_real_hours_when_the_clock_changes() -> None:
             start, start + timedelta(hours=1)
         )
         assert bool(events) is shown
+
+
+_BUENOS_AIRES = ZoneInfo("America/Argentina/Buenos_Aires")
+_SANTIAGO = ZoneInfo("America/Santiago")
+
+
+@pytest.mark.parametrize("recurrence", [None, ["RRULE:FREQ=WEEKLY"]], ids=["suelto", "serie"])
+@pytest.mark.parametrize(
+    ("start", "minutes", "asked", "shown"),
+    [
+        (datetime(2026, 12, 29, 9, tzinfo=_BUENOS_AIRES), 1440, (29, 22), True),
+        (datetime(2026, 12, 29, 9, tzinfo=_BUENOS_AIRES), 1440, (30, 0), False),
+        # Menos de un día guardado: ocupa el día igual.
+        (datetime(2026, 12, 29, 9, tzinfo=_BUENOS_AIRES), 60, (29, 22), True),
+        (datetime(2026, 12, 28, 9, tzinfo=_BUENOS_AIRES), 3 * 1440, (30, 23), True),
+        (datetime(2026, 12, 28, 9, tzinfo=_BUENOS_AIRES), 3 * 1440, (31, 0), False),
+        # El 4/4 dura 25 horas en Santiago; el 6/9, 23, y empieza a la 1.
+        (datetime(2026, 4, 4, tzinfo=_SANTIAGO), 1440, (4, 23), True),
+        (datetime(2026, 4, 4, tzinfo=_SANTIAGO), 1440, (5, 0), False),
+        (datetime(2026, 9, 5, 9, tzinfo=_SANTIAGO), 1440, (6, 1), False),
+        (datetime(2026, 9, 6, 1, tzinfo=_SANTIAGO), 1440, (7, 0), False),
+    ],
+)
+async def test_a_whole_day_event_ends_at_midnight(
+    start: datetime, minutes: int, asked: tuple[int, int], shown: bool, recurrence: list[str] | None
+) -> None:
+    """El de día completo termina a la medianoche de su huso, aunque se haya guardado con hora."""
+    event = _series("Feriado")
+    event.start_at, event.duration_min = start.astimezone(UTC), minutes
+    event.time_zone, event.all_day = str(start.tzinfo), True
+    event.recurrence = recurrence
+    session = _session([event]) if recurrence else _session([], [], [event])
+    # ``fold``: la última de las dos veces que el reloj marca las 23 el día de 25 horas.
+    since = start.replace(day=asked[0], hour=asked[1], fold=1)
+
+    events, cut = await CalendarEventStore(session, uuid.uuid4()).list_events(
+        since.astimezone(UTC), since.astimezone(UTC) + timedelta(hours=1)
+    )
+
+    assert (bool(events), cut) == (shown, False)
+
+
+@pytest.mark.parametrize(("hour", "shown"), [(23, True), (0, False)])
+async def test_a_whole_day_event_without_a_zone_follows_the_person(hour: int, shown: bool) -> None:
+    madrid = ZoneInfo("Europe/Madrid")
+    event = _single(0)
+    event.start_at = datetime(2026, 12, 29, tzinfo=madrid).astimezone(UTC)
+    event.duration_min, event.time_zone, event.all_day = 1440, None, True
+    since = datetime(2026, 12, 29 if hour else 30, hour, tzinfo=madrid)
+    tool = AgentListEventsTool(
+        CalendarEventStore(_session([], [], [event]), uuid.uuid4()), tz="Europe/Madrid"
+    )
+
+    result = await tool.execute(
+        {"from_dt": since.isoformat(), "to_dt": (since + timedelta(minutes=30)).isoformat()}
+    )
+
+    assert bool(_titles(result)) is shown
+
+
+async def test_ended_whole_days_do_not_take_a_place_nor_count_as_a_cut() -> None:
+    def _whole_day(title: str, days: int) -> CalendarEvent:
+        event = _single(0)
+        event.title, event.all_day, event.duration_min = title, True, days * 1440
+        event.start_at = _NOW - timedelta(hours=15)
+        return event
+
+    ended = [_whole_day(f"Ayer {n}", 1) for n in range(AGENT_LIST_RESULT_LIMIT + 1)]
+    starting = [_single(n) for n in range(AGENT_LIST_RESULT_LIMIT - 1)]
+    session = _session([], starting, [*ended, _whole_day("Viaje", 3)])
+
+    result = await _search(session)
+
+    assert _titles(result) == ["Viaje", *(event.title for event in starting)]
+    assert "note" not in result
+    # Se filtran acá: la consulta los trae todos, y la otra no los repite.
+    capped, whole_days = (
+        str(call.args[0].compile(dialect=postgresql.dialect()))
+        for call in session.execute.await_args_list[:2]
+    )
+    assert "LIMIT" in capped and "NOT (calendar_events.all_day IS true" in capped
+    assert "all_day IS true" in whole_days
+
+
+async def test_too_many_whole_days_before_the_window_count_as_a_cut() -> None:
+    def _whole_day(n: int) -> CalendarEvent:
+        event = _single(-24)
+        event.title, event.all_day, event.duration_min = f"Viaje {n}", True, 3 * 1440
+        return event
+
+    full = [_whole_day(n) for n in range(_MAX_WHOLE_DAYS)]
+
+    for whole_days, expected in ((full, False), ([*full, _whole_day(-1)], True)):
+        store = CalendarEventStore(_session([], [], whole_days), uuid.uuid4())
+        found, cut = await store.list_events(_NOW, _NOW + timedelta(days=1))
+        assert (len(found), cut) == (_MAX_WHOLE_DAYS, expected)
 
 
 async def test_a_series_with_a_date_in_the_window_does_not_add_the_previous_one() -> None:

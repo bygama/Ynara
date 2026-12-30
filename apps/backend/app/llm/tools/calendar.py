@@ -399,7 +399,7 @@ class AgentListEventsTool:
         # Cap acotado (``AGENT_LIST_RESULT_LIMIT``): el resultado se inyecta en el context
         # del LLM, así que no se vuelca una ventana de tiempo gigante completa.
         events, cut = await self._store.list_events(
-            validated.from_dt, validated.to_dt, limit=AGENT_LIST_RESULT_LIMIT
+            validated.from_dt, validated.to_dt, limit=AGENT_LIST_RESULT_LIMIT, tz=self._tz
         )
         result: dict[str, object] = {"events": [_for_model(event) for event in events]}
         notes = [_NOT_ALL_CHECKED] if cut else []
