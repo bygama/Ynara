@@ -47,8 +47,8 @@ export type Dedication = z.infer<typeof DedicationSchema>;
 /**
  * "Sobre vos" del onboarding (camelCase, FE-facing). Mirror de `AboutYou`
  * (Pydantic) — el wire es snake_case y lo mapea `submitOnboarding` en
- * `@ynara/core`. Señal **memory-bound**: el backend la acepta/valida pero NO la
- * persiste todavía (seed de memoria = G4, SAGRADO). `dedication` nullable: el
+ * `@ynara/core`. Señal **memory-bound**: el backend la siembra en memoria, y la
+ * respuesta dice cuánto guardó (`OnboardingOutSchema`). `dedication` nullable: el
  * step puede dejarse sin elegir. Free-text acotado (anti-inflado, `<=200`).
  */
 export const AboutYouSchema = z.object({
@@ -116,8 +116,8 @@ export const DailyTimeSchema = z.string().regex(/^(0[5-9]|1[01]):[0-5][05]$/);
  * `memory_paused` pausa la memoria: no se guarda nada nuevo de las charlas, ni por turno
  * ni al cerrar la sesión. Leer (`memory.search`, el contexto del chat) y olvidar
  * (`memory.delete`) siguen andando. Borde: si la persona pausa, charla, reactiva y recién
- * después se cierra la sesión, esa charla sí se resume. Rehacer el onboarding siembra
- * memoria igual (lo escribe a propósito).
+ * después se cierra la sesión, esa charla sí se resume. El onboarding tampoco guarda nada
+ * en memoria con la pausa puesta (`OnboardingOutSchema.facts_skipped`).
  */
 export const PreferencesPatchSchema = z
   .object({
@@ -268,3 +268,17 @@ export const UserOutSchema = z.object({
   has_google: z.boolean().default(false),
 });
 export type UserOut = z.infer<typeof UserOutSchema>;
+
+/**
+ * Respuesta de `POST /v1/onboarding` — mirror de `OnboardingOut` (Pydantic): el perfil y qué
+ * pasó con lo que contó la persona, sin contenido. Un 200 no dice que se guardó: el fallo se
+ * mira en `facts_failed` (la dedicación puede guardarse aunque fallen todos los hechos).
+ * `facts_skipped`: `paused`, memoria en pausa y no se guardó nada; `already_saved`, los hechos
+ * ya eran de un envío anterior. Opcionales porque una API anterior no los manda.
+ */
+export const OnboardingOutSchema = UserOutSchema.extend({
+  facts_saved: z.number().int().nonnegative().optional(),
+  facts_failed: z.number().int().nonnegative().optional(),
+  facts_skipped: z.enum(["paused", "already_saved"]).nullable().optional(),
+});
+export type OnboardingOut = z.infer<typeof OnboardingOutSchema>;

@@ -10,9 +10,14 @@ import { fetchMemoryRef } from "@ynara/core/features/memory";
 import { updatePreferences } from "@ynara/core/features/profile";
 import { createReminder, fetchReminders, patchReminder } from "@ynara/core/features/reminders";
 import { createTask, patchTask, reorderTasks } from "@ynara/core/features/today";
-import { AgendaEventSchema, StreamDoneSchema, TasksResponseSchema } from "@ynara/shared-schemas";
+import {
+  AgendaEventSchema,
+  OnboardingOutSchema,
+  StreamDoneSchema,
+  TasksResponseSchema,
+} from "@ynara/shared-schemas";
 import { getResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetAgendaMocks } from "@/features/agenda/mocks";
 import { resetMemoryMocks } from "@/features/memory/mocks";
 import { getCurrentUser, resetProfileMocks, setMockSignInMethods } from "@/features/profile/mocks";
@@ -199,6 +204,59 @@ describe("pendientes: cuándo se completan y su orden", () => {
       reorderTasks([...ids, "00000000-0000-4000-8000-000000000999"]),
     ).rejects.toMatchObject({ status: 404 });
     expect((await pending()).map((t) => t.id)).toEqual(reversed);
+  });
+});
+
+describe("orden de las hechas", () => {
+  it("van después de los pendientes, la última completada primero", async () => {
+    const list = async () => TasksResponseSchema.parse(await api.get<unknown>("/v1/tasks")).items;
+    const [first, ...rest] = await list();
+    expect(first?.status).toBe("pending");
+    const old = rest.find((t) => t.status === "done");
+    // La de ejemplo se completó hoy a las 9:40: la fecha de la nueva no depende del reloj.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(old?.completed_at ?? "") + 60_000 });
+    try {
+      await patchTask(first?.id ?? "", { status: "done" });
+    } finally {
+      vi.useRealTimers();
+    }
+    const items = await list();
+    expect(items.map((t) => t.status)).toEqual(["pending", "done", "done"]);
+    expect(items.slice(1).map((t) => t.id)).toEqual([first?.id, old?.id]);
+  });
+});
+
+describe("lo que se guarda al contar de sí", () => {
+  const send = async (extra: Record<string, unknown> = {}) => {
+    const raw = await api.post<unknown>("/v1/onboarding", {
+      display_name: "Ana",
+      interested_modes: ["estudio"],
+      a11y: { text_size: "md", high_contrast: false, motion: "auto" },
+      ...extra,
+    });
+    const { facts_saved, facts_failed, facts_skipped } = OnboardingOutSchema.parse(raw);
+    return [facts_saved, facts_failed, facts_skipped];
+  };
+  const about = {
+    dedication: "estudio",
+    study_what: "Física",
+    work_what: "",
+    purpose: "organizarme",
+    interests: "",
+  };
+
+  it("cuenta los hechos y la dedicación; la segunda vez dice que ya estaba", async () => {
+    expect(await send()).toEqual([0, 0, null]);
+    expect(await send({ mood: ["tranqui"], about })).toEqual([4, 0, null]);
+    expect(await send({ mood: ["tranqui"], about })).toEqual([0, 0, "already_saved"]);
+  });
+
+  it("en pausa no guarda nada, la pausa sigue y sin ella se puede reenviar", async () => {
+    await updatePreferences({ memory_paused: true });
+    expect(await send({ about })).toEqual([0, 0, "paused"]);
+    expect(getCurrentUser().preferences.memory_paused).toBe(true);
+    await updatePreferences({ memory_paused: false });
+    expect(await send({ about })).toEqual([3, 0, null]);
   });
 });
 

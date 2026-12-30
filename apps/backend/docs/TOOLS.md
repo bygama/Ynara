@@ -316,8 +316,8 @@
   y que la reactiva desde Vos. En pausa, `memory.search` y `memory.delete` siguen andando
   (leer no escribe; olvidar siempre se puede). Borde conocido: si la persona pausa, charla,
   reactiva la memoria y recién después se cierra la sesión, esa charla sí se resume (la
-  pausa se mira al cerrar, no turno por turno). Rehacer el onboarding siembra memoria igual:
-  es algo que la persona escribe a propósito.
+  pausa se mira al cerrar, no turno por turno). `POST /v1/onboarding` tampoco siembra nada
+  en pausa, y lo dice en la respuesta.
 
 ### memory.search
 
