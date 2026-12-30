@@ -83,9 +83,10 @@ nulo: para esos casos, el evento de Sentry.
 **Cómo responde el backend.** La cadena es principal → respaldo →
 respuesta degradada, en el orden de `LLM_PROVIDERS` (ADR-028 D2). Cada
 request a un proveedor espera hasta 20 s, con 3 intentos y 90 s de
-presupuesto para toda la cadena. Cada proveedor tiene su circuit breaker,
-por proceso: se abre después de 5 fallas seguidas por caída (timeout, 5xx
-o error de conexión) y a los 30 s deja pasar una prueba. El chat nunca ve
+presupuesto para toda la cadena. Cada proveedor tiene su circuit breaker
+(y otro por cada modelo propio de una clave opcional, ADR-044 D7), por
+proceso: se abre después de 5 fallas seguidas por caída (timeout, 5xx o
+error de conexión) y a los 30 s deja pasar una prueba. El chat nunca ve
 el error: si se agota la cadena, responde el texto degradado
 (`finish_reason="degraded"`).
 
