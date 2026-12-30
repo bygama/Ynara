@@ -105,6 +105,28 @@ describe("ChatScreen (diseño nuevo)", () => {
     expect(voice.speakReply).toHaveBeenCalledOnce();
   });
 
+  it("«Más corta» sale del menú de «Repetir» con el teclado y manda la misma pregunta", async () => {
+    const asked = turn("¿Qué hago hoy?", "Muchas cosas.");
+    render(screenOf());
+    const more = screen.getByRole("button", { name: "Repetir de otra forma" });
+    more.focus();
+    fireEvent.keyDown(more, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: "Más corta" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
+
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Más corta" }));
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "¿Qué hago hoy?", instruction: "shorter" }),
+      asked,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: COMPOSER_LABEL })).toHaveFocus(),
+    );
+  });
+
   it("si después suena otra lectura, el pie de la anterior no dice que es la suya", () => {
     turn("Hola", "La primera.");
     const { rerender } = render(screenOf());

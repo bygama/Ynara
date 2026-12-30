@@ -4,9 +4,9 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { ApiError, api } from "@ynara/core/api";
 import { repeatLabel, repeatUntil } from "@ynara/core/features/reminders";
 import type { Action } from "@ynara/shared-schemas";
-import Link from "next/link";
 import { useContext, useId, useState } from "react";
 import { eventHref, memoryHref, taskHref } from "@/components/frame/links";
+import { Button, ButtonLink } from "@/components/kit/Button";
 import { KitIcon, type KitIconName } from "@/components/kit/KitIcon";
 import { cn } from "@/lib/cn";
 import { FEATURES } from "@/lib/features";
@@ -415,9 +415,10 @@ function ActionRow({
                 </span>
               ) : null}
               {goTo !== null ? (
-                <Link
+                <ButtonLink
                   href={goTo}
-                  className="y-btn y-btn-quiet y-btn-sm"
+                  variant="quiet"
+                  size="sm"
                   aria-label={
                     said.still
                       ? "Reactivar la memoria en Vos"
@@ -428,24 +429,24 @@ function ActionRow({
                   onClick={onNavigate}
                 >
                   {said.still ? "Reactivar" : "Ver"}
-                </Link>
+                </ButtonLink>
               ) : null}
               {undoPath !== null ? (
                 <>
                   <output aria-live="polite" className="sr-only">
                     {heard}
                   </output>
-                  <button
-                    type="button"
-                    className="y-btn y-btn-quiet y-btn-sm"
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    icon={undo === "idle" ? "deshacer" : undefined}
                     onClick={undone ? undefined : onUndo}
                     aria-disabled={undone || undefined}
                     aria-label={undo === "failed" ? "No se pudo deshacer. Reintentar" : undefined}
                     aria-describedby={said.full !== undefined ? fullId : undefined}
                   >
-                    {undo === "idle" ? <KitIcon name="deshacer" size={15} /> : null}
                     {UNDO_LABEL[undo]}
-                  </button>
+                  </Button>
                 </>
               ) : null}
             </span>

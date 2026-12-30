@@ -5,12 +5,18 @@ import {
   MAX_PERSISTED_SESSIONS,
   MAX_PINNED_SESSIONS,
 } from "@ynara/core/features/chat";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AnimatedList } from "@/components/kit/AnimatedList";
+import { Button, ButtonLink } from "@/components/kit/Button";
 import { DragSheet } from "@/components/kit/DragSheet";
+import { Input } from "@/components/kit/Field";
 import { KitIcon } from "@/components/kit/KitIcon";
+import { ActionMenu, Menu, type MenuEntry } from "@/components/kit/Menu";
+import { Row, RowList } from "@/components/kit/Row";
+import { EmptyState } from "@/components/kit/States";
 import { useToast } from "@/components/kit/ToastStack";
+import { Tooltip } from "@/components/kit/Tooltip";
 import { ConversationTitleField } from "../components/ConversationTitleField";
 import { groupConversations } from "../conversationGroups";
 import { draftIds, noDraftIds, subscribeToDrafts } from "../drafts";
@@ -20,6 +26,7 @@ import { conversationTitle } from "../sessionTitle";
 import { useChatStore } from "../store";
 import { deleteWithUndo } from "./deleteWithUndo";
 import { unfinishedMark } from "./recents";
+import { ShareSheet } from "./ShareSheet";
 
 /** Lo que dice el aviso al borrar una charla. */
 export const DELETED_TOAST = "Charla borrada. Lo que Ynara guardó de ella queda en Memoria.";
@@ -29,6 +36,14 @@ const NEAR_LIMIT = MAX_PERSISTED_SESSIONS - 5;
 
 /** Con cuántas charlas ya conviene buscar. */
 const SEARCH_FROM = 2;
+
+/** Cuánto se espera a que se vaya la hoja del menú (en el celular) antes de actuar igual. */
+const MENU_GONE_MS = 1000;
+
+/** Un renglón del historial: el título de un grupo o una charla. */
+type Entry =
+  | { key: string; heading: string }
+  | { key: string; heading?: undefined; title: string; meta: string; pinned: boolean };
 
 type Props = {
   open: boolean;
@@ -40,8 +55,8 @@ type Props = {
 /**
  * El historial de charlas (demo `chat.js → historySheet`), agrupado por cuándo se tocó
  * cada una, con las fijadas arriba. Se busca por el título y por lo que se dijo: tocar un
- * resultado abre la charla en ese mensaje. «⋯» abre las opciones de una fila (cambiarle
- * el nombre, fijarla). Borrar es al toque y el aviso ofrece deshacer; el foco pasa a la
+ * resultado abre la charla en ese mensaje. «⋯», el clic derecho o apretar largo abren las
+ * opciones de una fila (cambiarle el nombre, fijarla, compartirla, borrarla). Borrar es al toque y el aviso ofrece deshacer; el foco pasa a la
  * fila siguiente (o a la anterior). Cerca del tope de charlas guardadas, lo dice.
  */
 export function HistorySheet({ open, onClose, currentId }: Props) {
@@ -62,7 +77,7 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
   const drafts = useSyncExternalStore(subscribeToDrafts, draftIds, noDraftIds);
   const [now] = useState(() => Date.now());
   const [query, setQuery] = useState("");
-  const [optionsId, setOptionsId] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<{ id: string; open: boolean } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -70,7 +85,28 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
     () => Object.values(sessions).filter((s) => (messages[s.id]?.length ?? 0) > 0),
     [sessions, messages],
   );
-  const groups = groupConversations(withMessages, now);
+  // Lo que dice cada fila se arma acá y no al dibujarla: una borrada se sigue viendo mientras
+  // se va, y sus mensajes ya no están.
+  const entries = useMemo(
+    () =>
+      groupConversations(withMessages, now).flatMap((group): Entry[] => [
+        { key: `grupo ${group.title}`, heading: group.title },
+        ...group.items.map(({ session, when }) => ({
+          key: session.id,
+          title: conversationTitle(session, messages[session.id]) ?? "Charla",
+          meta: [
+            session.id === currentId ? "Estás acá" : null,
+            unfinishedMark(messages[session.id]),
+            drafts.has(session.id) ? "Borrador" : null,
+            when,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          pinned: Boolean(session.pinned),
+        })),
+      ]),
+    [withMessages, messages, drafts, currentId, now],
+  );
   const canPin = withMessages.filter((s) => s.pinned).length < MAX_PINNED_SESSIONS;
   const searched = useDeferredValue(query);
   const searching = searched.trim().length >= MIN_QUERY;
@@ -80,13 +116,30 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
   );
 
   /** Lleva el foco a la fila de una charla cuando la lista ya se volvió a dibujar. */
-  const focusRow = (id: string, target: "a" | "[data-options]") =>
+  const focusRow = (id: string) =>
     requestAnimationFrame(() =>
-      listRef.current?.querySelector<HTMLElement>(`[data-row="${id}"] ${target}`)?.focus(),
+      listRef.current?.querySelector<HTMLElement>(`[data-row="${id}"] a`)?.focus(),
     );
 
+  /**
+   * En el celular el menú es otra hoja y tarda en irse: hasta entonces el foco no puede
+   * salir de ella, y un aviso se dibujaría adentro y se iría con la fila.
+   */
+  const afterMenu = (run: () => void) => {
+    const until = performance.now() + MENU_GONE_MS;
+    const check = () => {
+      const menu = listRef.current?.querySelector("dialog[open]");
+      if (menu && performance.now() < until) requestAnimationFrame(check);
+      else run();
+    };
+    check();
+  };
+
   const remove = (id: string) => {
-    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []);
+    // Las que se están yendo no cuentan.
+    const rows = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>("li:not([inert]) [data-row]") ?? [],
+    );
     const at = rows.findIndex((r) => r.dataset.row === id);
     // El foco pasa a la fila siguiente (o a la anterior); si era la última, a
     // «Cerrar» de la hoja, así no cae en el <body>.
@@ -110,25 +163,46 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
     });
   };
 
-  if (groups.length === 0) {
+  const optionsOf = (id: string, pinned: boolean): MenuEntry[] => {
+    const full = !pinned && !canPin;
+    return [
+      { label: "Cambiar el nombre", onSelect: () => afterMenu(() => setRenamingId(id)) },
+      {
+        label: pinned ? "Dejar de fijar" : "Fijar arriba",
+        disabled: full,
+        hint: full
+          ? `Ya tenés ${MAX_PINNED_SESSIONS} fijadas. Sacá una para fijar esta.`
+          : undefined,
+        onSelect: () => afterMenu(() => setSessionPinned(id, !pinned)),
+      },
+      { label: "Compartir", onSelect: () => afterMenu(() => setSharing({ id, open: true })) },
+      "separator",
+      { label: "Borrar", danger: true, onSelect: () => afterMenu(() => remove(id)) },
+    ];
+  };
+
+  if (entries.length === 0) {
     return (
-      <div className="y-empty">
-        <b>Sin charlas</b>
+      <EmptyState
+        title="Sin charlas"
+        action={
+          <ButtonLink href="/chat" onClick={onClose}>
+            Empezar una charla
+          </ButtonLink>
+        }
+      >
         Empezá una y va a aparecer acá.
-        <Link href="/chat" className="y-btn y-btn-ghost justify-self-start" onClick={onClose}>
-          Empezar una charla
-        </Link>
-      </div>
+      </EmptyState>
     );
   }
 
   return (
     <div ref={listRef}>
       {withMessages.length >= SEARCH_FROM ? (
-        <input
+        <Input
           type="search"
-          className="y-input y-chat-search"
-          aria-label="Buscar en tus charlas"
+          className="y-chat-search"
+          label={<span className="sr-only">Buscar en tus charlas</span>}
           placeholder="Buscar en tus charlas"
           autoComplete="off"
           enterKeyHint="search"
@@ -152,157 +226,132 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
       </p>
       {searching ? (
         results.length === 0 ? (
-          <div className="y-empty">
-            <b>No encontré «{searched.trim()}»</b>
+          <EmptyState
+            title={<>No encontré «{searched.trim()}»</>}
+            action={
+              <Button
+                onClick={() => {
+                  setQuery("");
+                  listRef.current?.querySelector("input")?.focus();
+                }}
+              >
+                Borrar la búsqueda
+              </Button>
+            }
+          >
             Busco en las charlas guardadas en este dispositivo.
-            <button
-              type="button"
-              className="y-btn y-btn-ghost justify-self-start"
-              onClick={() => {
-                setQuery("");
-                listRef.current?.querySelector("input")?.focus();
-              }}
-            >
-              Borrar la búsqueda
-            </button>
-          </div>
+          </EmptyState>
         ) : (
           results.map(({ session, title, hits }) => (
             <section key={session.id} className="y-section" aria-label={title}>
               <h3 className="y-section-title truncate">{title}</h3>
-              <div className="y-rows">
+              <RowList>
                 {hits.length === 0 ? (
-                  <Link href={`/chat/${session.id}`} className="y-row" onClick={onClose}>
-                    <span className="y-row-title">Abrir la charla</span>
-                  </Link>
+                  <Row href={`/chat/${session.id}`} title="Abrir la charla" onClick={onClose} />
                 ) : (
                   hits.map((hit) => (
-                    <Link
+                    <Row
                       key={hit.messageId}
                       href={`/chat/${session.id}`}
-                      className="y-row y-chat-hit"
+                      className="y-chat-hit"
+                      wrap
                       onClick={() => {
                         jumpToMessage({ sessionId: session.id, messageId: hit.messageId });
                         onClose();
                       }}
-                    >
-                      <span className="y-row-sub">{hit.role === "user" ? "Vos" : "Ynara"}</span>
-                      <span>
-                        {hit.before}
-                        <mark>{hit.match}</mark>
-                        {hit.after}
-                      </span>
-                    </Link>
+                      sub={hit.role === "user" ? "Vos" : "Ynara"}
+                      title={
+                        <>
+                          {hit.before}
+                          <mark>{hit.match}</mark>
+                          {hit.after}
+                        </>
+                      }
+                    />
                   ))
                 )}
-              </div>
+              </RowList>
             </section>
           ))
         )
       ) : (
-        groups.map((group) => (
-          <section key={group.title} className="y-section" aria-label={group.title}>
-            <h3 className="y-section-title">{group.title}</h3>
-            <div className="y-rows">
-              {group.items.map(({ session, when }) => {
-                const title = conversationTitle(session, messages[session.id]) ?? "Charla";
-                const optionsOpen = optionsId === session.id;
-                const unfinished = unfinishedMark(messages[session.id]);
-                const meta = [
-                  ...(session.id === currentId ? ["Estás acá"] : []),
-                  ...(unfinished ? [unfinished] : []),
-                  ...(drafts.has(session.id) ? ["Borrador"] : []),
-                  when,
-                ].join(" · ");
-                return (
-                  <div key={session.id} className="y-chat-history-row" data-row={session.id}>
-                    {renamingId === session.id ? (
-                      <ConversationTitleField
-                        value={title}
-                        className="y-input"
-                        onSave={(text) => renameSession(session.id, text)}
-                        onExit={(how) => {
-                          setRenamingId(null);
-                          if (how === "key") focusRow(session.id, "a");
-                        }}
+        <AnimatedList items={entries} itemKey={(entry) => entry.key} label="Tus charlas">
+          {(entry) => {
+            if (entry.heading !== undefined) {
+              return <h3 className="y-section-title">{entry.heading}</h3>;
+            }
+            const { key: id, title, meta, pinned } = entry;
+            const options = { label: `Opciones de «${title}»`, items: optionsOf(id, pinned) };
+            const deleteLabel = `Borrar «${title}»`;
+            return (
+              <div className="y-row-line y-chat-history-row" data-row={id}>
+                {renamingId === id ? (
+                  <ConversationTitleField
+                    value={title}
+                    className="y-input"
+                    onSave={(text) => renameSession(id, text)}
+                    onExit={(how) => {
+                      setRenamingId(null);
+                      if (how === "key") focusRow(id);
+                    }}
+                  />
+                ) : (
+                  <>
+                    <ActionMenu {...options} className="min-w-0 flex-1">
+                      <Row
+                        href={`/chat/${id}`}
+                        title={title}
+                        sub={meta}
+                        current={id === currentId}
+                        onClick={onClose}
                       />
-                    ) : (
-                      <>
-                        <Link
-                          href={`/chat/${session.id}`}
-                          className="y-row"
-                          aria-current={session.id === currentId ? "page" : undefined}
-                          onClick={onClose}
-                        >
-                          <span className="y-row-title">{title}</span>
-                          <span className="y-row-sub">{meta}</span>
-                        </Link>
-                        <button
-                          type="button"
-                          className="y-icon-btn"
-                          aria-label={`Opciones de «${title}»`}
-                          title="Opciones"
-                          aria-expanded={optionsOpen}
-                          data-options=""
-                          onClick={() => setOptionsId(optionsOpen ? null : session.id)}
-                        >
-                          <KitIcon name="mas" size={18} />
-                        </button>
-                        <button
-                          type="button"
-                          className="y-icon-btn"
-                          aria-label={`Borrar «${title}»`}
-                          title="Borrar"
-                          onClick={() => remove(session.id)}
-                        >
-                          <KitIcon name="borrar" size={18} />
-                        </button>
-                        {optionsOpen ? (
-                          <div className="y-chat-history-opts">
-                            <button
-                              type="button"
-                              className="y-btn y-btn-ghost y-btn-sm"
-                              onClick={() => {
-                                setOptionsId(null);
-                                setRenamingId(session.id);
-                              }}
-                            >
-                              Cambiar el nombre
-                            </button>
-                            {session.pinned || canPin ? (
-                              <button
-                                type="button"
-                                className="y-btn y-btn-ghost y-btn-sm"
-                                onClick={() => {
-                                  setOptionsId(null);
-                                  setSessionPinned(session.id, !session.pinned);
-                                  // La fila cambia de grupo: el foco va a su «⋯» nuevo.
-                                  focusRow(session.id, "[data-options]");
-                                }}
-                              >
-                                {session.pinned ? "Dejar de fijar" : "Fijar arriba"}
-                              </button>
-                            ) : (
-                              <p className="y-note">
-                                Ya tenés {MAX_PINNED_SESSIONS} fijadas. Sacá una para fijar esta.
-                              </p>
-                            )}
-                          </div>
-                        ) : null}
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ))
+                    </ActionMenu>
+                    <Menu
+                      {...options}
+                      align="end"
+                      trigger={(props) => (
+                        <Tooltip text={options.label}>
+                          <button
+                            {...props}
+                            type="button"
+                            className="y-icon-btn"
+                            aria-label={options.label}
+                          >
+                            <KitIcon name="mas" size={18} />
+                          </button>
+                        </Tooltip>
+                      )}
+                    />
+                    <Tooltip text={deleteLabel}>
+                      <button
+                        type="button"
+                        className="y-icon-btn"
+                        aria-label={deleteLabel}
+                        onClick={() => remove(id)}
+                      >
+                        <KitIcon name="borrar" size={18} />
+                      </button>
+                    </Tooltip>
+                  </>
+                )}
+              </div>
+            );
+          }}
+        </AnimatedList>
       )}
       {!searching && withMessages.length >= NEAR_LIMIT ? (
         <p className="y-note y-chat-history-limit">
           Acá se guardan tus {MAX_PERSISTED_SESSIONS} charlas más recientes, con los últimos{" "}
           {MAX_PERSISTED_MESSAGES_PER_SESSION} mensajes de cada una. Las fijadas no se van.
         </p>
+      ) : null}
+      {sharing ? (
+        <ShareSheet
+          key={sharing.id}
+          open={sharing.open}
+          onClose={() => setSharing({ ...sharing, open: false })}
+          sessionId={sharing.id}
+        />
       ) : null}
     </div>
   );

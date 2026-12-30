@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState } from "react";
+import { Button, ButtonLink } from "@/components/kit/Button";
 import { useToast } from "@/components/kit/ToastStack";
 import { useMe } from "@/features/profile/api";
 import { PUSH_DENIED_TEXT, PUSH_DISMISSED_TEXT } from "@/features/push/copy";
@@ -62,18 +62,17 @@ export function ReminderPushNote({ onNavigate }: { onNavigate?: (() => void) | u
         {text}
       </p>
       {push.state === "off" ? (
-        <button
-          type="button"
-          className="y-btn y-btn-ghost y-btn-sm"
+        <Button
+          size="sm"
           aria-disabled={push.pending !== null || undefined}
           onClick={() => void turnOn()}
         >
           Prender avisos
-        </button>
+        </Button>
       ) : push.state === "on" && reason !== null ? (
-        <Link href="/tu" className="y-btn y-btn-ghost y-btn-sm" onClick={onNavigate}>
+        <ButtonLink href="/tu" size="sm" onClick={onNavigate}>
           Abrir Vos
-        </Link>
+        </ButtonLink>
       ) : null}
     </li>
   );

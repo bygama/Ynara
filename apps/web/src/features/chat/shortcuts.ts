@@ -18,9 +18,14 @@ export type Key = "mod" | "shift" | (string & {});
 export type ShortcutEntry = {
   /** Qué hace, en palabras de la persona. */
   action: string;
-  /** Cada combinación que lo hace; la primera es la que se nombra en un `title`. */
+  /** Cada combinación que lo hace; la primera es la que se nombra en la ayuda de su botón. */
   combos: readonly (readonly Key[])[];
 };
+
+/** Las que se nombran también en la ayuda de su botón. */
+export const NEW_CHAT_COMBO: readonly Key[] = ["mod", "shift", "X"];
+export const SHEET_COMBO: readonly Key[] = ["mod", "/"];
+export const STOP_COMBO: readonly Key[] = ["Esc"];
 
 export type ShortcutGroup = { title: string; shortcuts: readonly ShortcutEntry[] };
 
@@ -28,11 +33,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "Charla",
     shortcuts: [
-      { action: "Charla nueva", combos: [["mod", "shift", "X"]] },
+      { action: "Charla nueva", combos: [NEW_CHAT_COMBO] },
       { action: "Ir al campo de escritura", combos: [["/"]] },
       { action: "Nueva línea", combos: [["shift", "Enter"]] },
       { action: "Editar la última pregunta", combos: [["↑"]] },
-      { action: "Detener la respuesta", combos: [["Esc"]] },
+      { action: "Detener la respuesta", combos: [STOP_COMBO] },
       { action: "Copiar la última respuesta", combos: [["mod", "shift", "F"]] },
     ],
   },
@@ -43,7 +48,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       ...(FEATURES.newDesign
         ? []
         : [{ action: "Mostrar u ocultar la barra lateral", combos: [["mod", "\\"]] }]),
-      { action: "Ver los atajos", combos: [["mod", "/"], ["?"]] },
+      { action: "Ver los atajos", combos: [SHEET_COMBO, ["?"]] },
     ],
   },
 ];
