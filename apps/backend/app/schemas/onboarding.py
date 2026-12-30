@@ -111,7 +111,7 @@ class OnboardingOut(UserOut):
 
     El seed es best-effort y el 200 no dice si guardó algo. Solo cuentas, nunca el contenido
     (regla #4). ``facts_skipped``: ``paused`` si la memoria está en pausa (no se guardó nada) y
-    ``already_saved`` si los hechos ya se habían sembrado en un envío anterior.
+    ``already_saved`` si queda guardado algún hecho sembrado en un envío anterior.
     """
 
     facts_saved: int = Field(ge=0)
