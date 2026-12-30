@@ -73,7 +73,7 @@ describe("Menu", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     const item = (name: RegExp) => screen.getByRole("menuitem", { name });
     expect(item(/Editar/)).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(item(/Posponer/)).toHaveFocus();
     await user.keyboard("{End}{ArrowDown}");
     expect(item(/Editar/)).toHaveFocus();
@@ -85,6 +85,30 @@ describe("Menu", () => {
     expect(picked.mock.calls).toEqual([["posponer"]]);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  it("una apagada se alcanza y dice por qué, pero no hace nada", async () => {
+    const user = userEvent.setup();
+    const hint = "Ya es la primera.";
+    render(
+      <Demo
+        items={[
+          { label: "Editar", onSelect: () => picked("editar") },
+          { label: "Subir", disabled: true, hint, onSelect: () => picked("subir") },
+        ]}
+      />,
+    );
+    await user.tab();
+    await user.keyboard("{Enter}{ArrowDown}");
+    const off = screen.getByRole("menuitem", { name: `Subir ${hint}` });
+    expect(off).toHaveFocus();
+    expect(off).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Enter}");
+    await user.click(off);
+    expect(picked).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await user.keyboard("{Home}s");
+    expect(off).toHaveFocus();
   });
 
   it("flecha arriba entra por el final; el Tab y tocar afuera lo cierran", async () => {
