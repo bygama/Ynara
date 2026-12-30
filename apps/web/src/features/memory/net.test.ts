@@ -162,6 +162,28 @@ describe("memoryLinks", () => {
     const groups = islands(nodes, memoryLinks(nodes));
     expect(groups).toEqual([{ keys: ["a", "b", "e"], name: "Estudio" }]);
   });
+
+  describe("lo sensible", () => {
+    const text = "Hablaron de la ansiedad";
+    const s = node({ key: "s", text, date: day(1), sessionId: S1, sensitive: true });
+    const t = node({ key: "t", text, date: day(2), sessionId: S1, sensitive: true });
+
+    it("no se une con nada, ni por tema ni por charla", () => {
+      expect(memoryLinks([s, t])).toEqual([]);
+      expect(memoryLinks([s, a])).toEqual([]);
+    });
+
+    it("no entra en ninguna isla, aunque llegue un vínculo", () => {
+      expect(islands([s, t], [{ a: "s", b: "t", why: "Cómo estás" }])).toEqual([]);
+    });
+
+    it("no se ubica en el sector de su tema", () => {
+      const box = { width: 340, height: 340, rest: 64, push: 2400 };
+      const place = (words: string) =>
+        layoutNet([a, c, node({ ...s, text: words })], [], box).get("s");
+      expect(place("Hablaron de la tesis")).toEqual(place("Hablaron un rato"));
+    });
+  });
 });
 
 describe("layoutNet", () => {

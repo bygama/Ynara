@@ -27,7 +27,7 @@ export type FartherMatches = {
 type Props = RowActions & {
   /** Lo que se trajo y pasa el filtro y la búsqueda. */
   nodes: readonly MemNode[];
-  /** Cuántos del filtro se trajeron, y cuántos hay de verdad. */
+  /** Cuántos del filtro se ven (al buscar, en cuántos se busca), y cuántos hay de verdad. */
   loaded: number;
   total: number;
   /** Cambia con el filtro y la búsqueda: ahí la lista es otra y no se anima. */
@@ -130,7 +130,9 @@ export function MemoryAll({
       {groups.map((group, i) => (
         <section key={group.name} className="y-mem-group" aria-labelledby={`${id}-g${i}`}>
           <h3 id={`${id}-g${i}`} className="y-mem-group-t">
-            {group.name} <span className="y-tnum">{group.nodes.length}</span>
+            {/* Mientras falten, el número sería el de lo que se trajo: va sin número. */}
+            {group.name}{" "}
+            {loaded < total ? null : <span className="y-tnum">{group.nodes.length}</span>}
           </h3>
           <AnimatedList
             key={`${by}|${view}`}

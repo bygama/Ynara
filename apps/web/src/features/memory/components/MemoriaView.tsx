@@ -36,6 +36,7 @@ import {
   nodeKey,
   norm,
   toNodes,
+  topicOf,
 } from "../net";
 import {
   countLabel,
@@ -280,7 +281,15 @@ export function MemoriaView() {
     ? MemoryLayerSchema.options.reduce((sum, l) => sum + (nodesQuery.data?.[l].total ?? 0), 0)
     : 0;
   const few = isFewMemories(total);
-  const listed = term ? shown.filter((n) => norm(n.text).includes(term)) : shown;
+  // Cada capa trae sus más nuevos por su lado. Se muestra hasta donde llegó la que menos
+  // avanzó: así «Ver más» suma abajo y no mete filas en el medio.
+  const reached = pageable.reduce((latest, layer) => {
+    const last = nodesQuery.data?.[layer].items.at(-1);
+    return last && last.created_at > latest ? last.created_at : latest;
+  }, "");
+  const listed = term
+    ? shown.filter((n) => norm(n.text).includes(term))
+    : shown.filter((n) => n.date >= reached);
   // Buscar también filtra la red: lo que no coincide baja, sin reordenar nada.
   const matches = useMemo(() => matchKeys(netNodes, search), [netNodes, search]);
   /** Lleva la vista de la red a esos recuerdos (con el resorte si fue un click). */
@@ -302,12 +311,17 @@ export function MemoriaView() {
   // vinculados): un mismo dato, una vez.
   const inCard = new Set([selected, ...related.map((r) => r.node.key)]);
   const recent = all.filter((n) => !inCard.has(n.key)).slice(0, 3);
+  // Los temas salen de la red (tocarlos la mueve), pero se cuentan sobre todo lo que se trajo.
   const topics = useMemo(
     () =>
       islands(netNodes, links)
-        .sort((p, q) => q.keys.length - p.keys.length)
+        .map((t) => ({
+          ...t,
+          count: all.filter((n) => !n.sensitive && topicOf(n.text) === t.name).length,
+        }))
+        .sort((p, q) => q.count - p.count)
         .slice(0, 4),
-    [netNodes, links],
+    [netNodes, links, all],
   );
 
   const head = (
@@ -453,7 +467,8 @@ export function MemoriaView() {
             cards={topics.map((t) => ({
               id: t.name,
               title: t.name,
-              sub: `${t.keys.length} recuerdos`,
+              // Mientras falten recuerdos, el número sería el de lo que se trajo.
+              sub: all.length < total ? undefined : countLabel(t.count),
               onClick: () => {
                 setFilter("all");
                 const first = all.find((n) => t.keys.includes(n.key));
@@ -492,6 +507,7 @@ export function MemoriaView() {
               box={box}
               matches={matches}
               frame={frame}
+              now={now}
               search={
                 // Un solo buscador: filtra la red (lo que no coincide baja) y la lista de abajo.
                 <span className="y-mem-q">
@@ -558,7 +574,7 @@ export function MemoriaView() {
 
           <MemoryAll
             nodes={listed}
-            loaded={shown.length}
+            loaded={term ? shown.length : listed.length}
             total={layers.reduce((sum, l) => sum + (nodesQuery.data?.[l].total ?? 0), 0)}
             view={`${filter}|${term}`}
             searching={term !== ""}

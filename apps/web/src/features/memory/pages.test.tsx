@@ -1,7 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { ApiError } from "@ynara/core/api";
-import { useDeleteMemory, useMemoryPages, useMemoryWipeExecute } from "@ynara/core/features/memory";
+import {
+  useDeleteMemory,
+  useMemoryPages,
+  useMemorySearch,
+  useMemoryWipeExecute,
+  usePatchMemory,
+} from "@ynara/core/features/memory";
 import type { MemoryLayer, MemoryList } from "@ynara/shared-schemas";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +28,17 @@ vi.mock("@ynara/core/api", async (importOriginal) => ({
       backend.before?.(path);
       const list = backend.list as MemoryList;
       const url = new URL(path, "http://api.test");
+      if (url.pathname.endsWith("/search")) {
+        const [hit] = list.semantic.items;
+        const found = hit && {
+          layer: "semantic",
+          ref: hit.id,
+          snippet: hit.content,
+          score: 1,
+          occurred_at: hit.created_at,
+        };
+        return { query: url.searchParams.get("q"), total: 1, results: [found] };
+      }
       const limit = Number(url.searchParams.get("limit") ?? 50);
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const page = (layer: MemoryLayer) => ({
@@ -43,6 +60,13 @@ vi.mock("@ynara/core/api", async (importOriginal) => ({
       if (layer !== "semantic") throw new Error("solo hechos");
       list.semantic.items = list.semantic.items.filter((m) => m.id !== ref);
     },
+    patch: async (path: string, body: { content: string }) => {
+      const list = backend.list as MemoryList;
+      const item = list.semantic.items.find((m) => path.endsWith(m.id));
+      if (!item) throw new Error("no está");
+      item.content = body.content;
+      return item;
+    },
     post: async () => {
       const list = backend.list as MemoryList;
       for (const layer of ["semantic", "episodic", "procedural"] as const) list[layer].items = [];
@@ -63,12 +87,14 @@ function setup() {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   return renderHook(
-    ({ ref }: { ref: string }) => ({
+    ({ ref, query = "" }: { ref: string; query?: string }) => ({
       pages: useMemoryPages(),
       remove: useDeleteMemory("semantic", ref),
+      patch: usePatchMemory("semantic", ref),
+      search: useMemorySearch(query),
       wipe: useMemoryWipeExecute(),
     }),
-    { wrapper, initialProps: { ref: "" } },
+    { wrapper, initialProps: { ref: "" } as { ref: string; query?: string } },
   );
 }
 
@@ -182,6 +208,42 @@ describe("useMemoryPages", () => {
     );
     await waitFor(() => expect(facts(result.current.pages.data)).toEqual([]));
     expect(result.current.pages.data?.semantic.total).toBe(0);
+  });
+
+  it("borrar toda la memoria la vacía aunque la recarga no llegue", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.pages.data).toBeDefined());
+    await act(() => result.current.pages.loadMore(["semantic"]));
+    await waitFor(() => expect(facts(result.current.pages.data)).toHaveLength(100));
+    backend.before = () => {
+      throw new ApiError(503, "sin red");
+    };
+    await act(() =>
+      result.current.wipe.mutateAsync({
+        expected_semantic: 0,
+        expected_episodic: 0,
+        expected_procedural: 0,
+      }),
+    );
+    await waitFor(() => expect(facts(result.current.pages.data)).toEqual([]));
+    expect(result.current.pages.data?.semantic.total).toBe(0);
+    expect(result.current.pages.data?.episodic.items).toEqual([]);
+    expect(result.current.pages.data?.procedural.items).toEqual([]);
+  });
+
+  it("corregir uno no deja el texto anterior en una búsqueda ya hecha", async () => {
+    const ref = server().semantic.items[0]?.id ?? "";
+    const { result, rerender } = setup();
+    rerender({ ref, query: "tesis" });
+    await waitFor(() => expect(result.current.search.data?.results[0]?.ref).toBe(ref));
+    rerender({ ref, query: "" });
+    await act(() => result.current.patch.mutateAsync({ content: "El texto nuevo." }));
+    backend.before = () => {
+      throw new ApiError(503, "sin red");
+    };
+    rerender({ ref, query: "tesis" });
+    await waitFor(() => expect(result.current.search.isError).toBe(true));
+    expect(result.current.search.data).toBeUndefined();
   });
 
   it("si la página que sigue falla, lo dice, conserva lo que hay y se puede reintentar", async () => {
