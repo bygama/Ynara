@@ -9,6 +9,8 @@ export type DisclosureProps = {
   summary: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
+  /** Con esto la maneja quien la usa (con `onToggle`): abrirla sola para mostrar un error. */
+  open?: boolean;
   onToggle?: (open: boolean) => void;
   className?: string;
 };
@@ -18,11 +20,13 @@ export function Disclosure({
   summary,
   children,
   defaultOpen = false,
+  open: controlled,
   onToggle,
   className,
 }: DisclosureProps) {
   const id = useId();
-  const [open, setOpen] = useState(defaultOpen);
+  const [own, setOwn] = useState(defaultOpen);
+  const open = controlled ?? own;
   return (
     <div className={cn("y-more", className)}>
       <button
@@ -31,7 +35,7 @@ export function Disclosure({
         aria-expanded={open}
         aria-controls={id}
         onClick={() => {
-          setOpen(!open);
+          setOwn(!open);
           onToggle?.(!open);
         }}
       >
