@@ -44,6 +44,47 @@ describe("el archivo .ics", () => {
     expect(out).toContain("EXDATE:20261223T190000Z");
   });
 
+  const newYork = (recurrence: string[], start_at = "2026-12-16T14:00:00.000Z") =>
+    lines(ev({ start_at, time_zone: "America/New_York", recurrence }));
+
+  it("«hasta» y los días salteados van del mismo tipo que el comienzo", () => {
+    const out = newYork(["RRULE:FREQ=WEEKLY;UNTIL=20270114", "EXDATE;VALUE=DATE:20261223"]);
+    // El 14 entero, en Nueva York.
+    expect(out).toContain("RRULE:FREQ=WEEKLY;UNTIL=20270115T045959Z");
+    expect(out).toContain("EXDATE;TZID=America/New_York:20261223T090000");
+    const allDay = lines(
+      ev({
+        start_at: new Date(2026, 11, 16).toISOString(),
+        duration_min: 24 * 60,
+        all_day: true,
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        recurrence: ["RRULE:FREQ=DAILY;UNTIL=20270114"],
+      }),
+    );
+    expect(allDay).toContain("RRULE:FREQ=DAILY;UNTIL=20270114");
+  });
+
+  it("el huso dice cuándo cambia la hora", () => {
+    const text = newYork(["RRULE:FREQ=WEEKLY"]).join("\n");
+    expect(text).toContain(
+      "BEGIN:DAYLIGHT\nDTSTART:20270314T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nEND:DAYLIGHT",
+    );
+    expect(text).toContain(
+      "BEGIN:STANDARD\nDTSTART:20271107T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nEND:STANDARD",
+    );
+  });
+
+  it("arranca en la primera fecha de la regla, no en una que ya no es de la serie", () => {
+    // La serie pasó de los miércoles a los lunes: `start_at` sigue siendo un miércoles.
+    const out = newYork(["RRULE:FREQ=WEEKLY;BYDAY=MO"]);
+    expect(out).toContain("DTSTART;TZID=America/New_York:20261221T090000");
+    expect(out).toContain("DTEND;TZID=America/New_York:20261221T094500");
+  });
+
+  it("un salto de línea suelto no parte el renglón", () => {
+    expect(lines(ev({ notes: "Uno\rDos\r\nTres" }))).toContain("DESCRIPTION:Uno\\nDos\\nTres");
+  });
+
   it("de día completo, solo las fechas; el fin es el día siguiente", () => {
     const start = new Date(2026, 11, 16).toISOString();
     const out = lines(ev({ start_at: start, duration_min: 2 * 24 * 60, all_day: true }));

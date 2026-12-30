@@ -87,6 +87,16 @@ describe("expand — recurrencia", () => {
     expect(out.map((i) => i.start_at.slice(0, 10))).toEqual(["2026-05-04", "2026-05-06"]);
   });
 
+  it("saltea la fecha aunque el comienzo tenga milisegundos", () => {
+    const ev = makeEvent({
+      start_at: "2026-05-04T09:00:00.437+00:00",
+      time_zone: "UTC",
+      recurrence: ["RRULE:FREQ=DAILY;COUNT=3", "EXDATE:20260505T090000Z"],
+    });
+    const out = expand(ev, { from: "2026-05-04T00:00:00+00:00", to: "2026-05-08T00:00:00+00:00" });
+    expect(out.map((i) => i.start_at.slice(0, 10))).toEqual(["2026-05-04", "2026-05-06"]);
+  });
+
   it("**mantiene el wall-clock a través de un cambio de DST** (no se corre la hora)", () => {
     // America/New_York: spring-forward el 8-mar-2026. Lunes 09:00 semanal desde
     // el 2-mar (EST). Las ocurrencias posteriores caen en EDT, pero siguen 09:00.

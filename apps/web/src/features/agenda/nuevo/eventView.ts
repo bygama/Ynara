@@ -1,5 +1,6 @@
 import { expand } from "@ynara/core/features/agenda/expand";
 import { repeatLabel, repeatUntil } from "@ynara/core/features/reminders";
+import type { AgendaEvent } from "@ynara/shared-schemas";
 import type { CSSProperties } from "react";
 import {
   type DayEvent,
@@ -208,10 +209,36 @@ export function eventRepeats(event: DayEvent, now: Date): string | null {
   }`;
 }
 
-/** La primera fecha de una regla desde `start`: «los lunes» desde un miércoles es el lunes. */
-export function firstOfRule(rule: string, start: Date, allDay: boolean): Date {
+/** Lo que se dice de una repetición que no tiene ninguna fecha. */
+export const NO_DATES = "«Hasta cuándo» queda antes de la primera fecha. Elegí un día posterior.";
+
+/** La primera fecha de una serie, o `null` si no tiene ninguna. Un año alcanza casi siempre. */
+export function firstDate(
+  master: AgendaEvent,
+  after: Date = new Date(master.start_at),
+): string | null {
+  const start = new Date(Math.max(after.getTime(), Date.parse(master.start_at)));
+  for (const days of [366, 3000]) {
+    const range = { from: isoLocal(start), to: isoLocal(addDays(start, days)) };
+    const [first] = expand(master, range);
+    if (first) return first.start_at;
+  }
+  return null;
+}
+
+/**
+ * La primera fecha de una regla desde `start`: «los lunes» desde un miércoles es el lunes.
+ * `null` si termina antes («hasta el 14 de enero» desde febrero). Con `after`, la primera que
+ * todavía no pasó.
+ */
+export function firstOfRule(
+  rule: string,
+  start: Date,
+  allDay: boolean,
+  after: Date = start,
+): Date | null {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-  const [first] = expand(
+  const first = firstDate(
     {
       id: "",
       title: "",
@@ -224,9 +251,9 @@ export function firstOfRule(rule: string, start: Date, allDay: boolean): Date {
       all_day: allDay,
       recurrence: [rule],
     },
-    { from: isoLocal(start), to: isoLocal(addDays(start, 366)) },
+    after,
   );
-  return first ? new Date(first.start_at) : start;
+  return first ? new Date(first) : null;
 }
 
 /** La línea que saltea esta fecha de su serie. De día completo, el día; si no, el instante. */
@@ -237,16 +264,36 @@ export function skipLine(event: DayEvent): string {
   return `EXDATE:${event.start.toISOString().replace(/[-:]|\.\d+/g, "")}`;
 }
 
+/** La serie sin esta fecha. */
+const withoutDate = (event: DayEvent): AgendaEvent => ({
+  ...event.master,
+  recurrence: [...(event.master.recurrence ?? []), skipLine(event)],
+});
+
+/** ¿Es la única fecha que le queda a la serie? Sin ella, el evento no se vería más. */
+export const isOnlyDate = (event: DayEvent): boolean =>
+  canSkip(event) && firstDate(withoutDate(event)) === null;
+
+/**
+ * Las líneas a guardar, con lo que se sumó en el medio (una fecha salteada desde otra
+ * pantalla). `before`: las que había al empezar; `current`: las que hay ahora.
+ */
+export function keepSkips(
+  wanted: readonly string[],
+  before: readonly string[],
+  current: readonly string[],
+): string[] {
+  const added = current.filter((l) => !isRule(l) && !before.includes(l) && !wanted.includes(l));
+  return [...wanted, ...added];
+}
+
 /**
  * ¿Se puede sacar solo esta fecha? No, si la regla no se entiende (la serie se ve con su
  * primera fecha y saltearla no cambia nada).
  */
 export function canSkip(event: DayEvent): boolean {
   if (!event.recurring) return false;
-  const master = {
-    ...event.master,
-    recurrence: [...(event.master.recurrence ?? []), skipLine(event)],
-  };
+  const master = withoutDate(event);
   const range = { from: isoLocal(event.start), to: isoLocal(event.end) };
   return !toDayEvents(expand(master, range)).some((e) => e.key === event.key);
 }

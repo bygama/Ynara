@@ -359,6 +359,79 @@ describe("EventSheet: editar, mover y duplicar", () => {
     await waitFor(() => expect(sent()[1]).toEqual({ recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"] }));
   });
 
+  const patches = () => calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+
+  it("saltear una fecha no devuelve otra que se sacó después de abrir la hoja", async () => {
+    const user = userEvent.setup();
+    const other = "EXDATE:20261223T190000Z";
+    const sheet = show(weekly);
+    db.events = [{ ...weekly, recurrence: [...(weekly.recurrence ?? []), other] }];
+    await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+    await user.click(screen.getByRole("button", { name: /Solo esta fecha/ }));
+    await waitFor(() =>
+      expect(patches()).toEqual([
+        { recurrence: [weekly.recurrence?.[0], other, expect.stringMatching(/^EXDATE:20261216/)] },
+      ]),
+    );
+  });
+
+  it("cambiar la repetición, y deshacerlo, conserva lo que se salteó en el medio", async () => {
+    const user = userEvent.setup();
+    const before = "EXDATE:20261223T190000Z";
+    const after = "EXDATE:20261230T190000Z";
+    show(weekly);
+    db.events = [{ ...weekly, recurrence: [...(weekly.recurrence ?? []), before] }];
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    await user.click(screen.getByRole("radio", { name: "Todos los días" }));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]).toMatchObject({ recurrence: ["RRULE:FREQ=DAILY", before] });
+    const undo = await screen.findByRole("button", { name: "Deshacer" });
+    const saved = db.events[0];
+    db.events = [{ ...weekly, recurrence: [...(saved?.recurrence ?? []), after] }];
+    await user.click(undo);
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]).toMatchObject({ recurrence: [weekly.recurrence?.[0], after] });
+  });
+
+  it("si es la única fecha que queda, ofrece borrar el evento entero", async () => {
+    const user = userEvent.setup();
+    const only = { ...weekly, recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261220"] };
+    await user.click(within(show(only)).getByRole("button", { name: "Borrar" }));
+    expect(screen.queryByRole("button", { name: /Solo esta fecha/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /El evento entero/ })).toBeInTheDocument();
+  });
+
+  it("si las otras fechas se sacaron en otro lado, saltear la última borra el evento", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const two = { ...weekly, recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261227"] };
+    db.events = [{ ...two, recurrence: [...two.recurrence, "EXDATE;VALUE=DATE:20261223"] }];
+    const e = occurrence(two);
+    render(
+      <Providers>
+        <EventSheet event={e} now={NOW} onClose={onClose} onDelete={onDelete} />
+      </Providers>,
+    );
+    await user.click(screen.getByRole("button", { name: "Borrar" }));
+    await user.click(screen.getByRole("button", { name: /Solo esta fecha/ }));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith(e));
+    expect(patches()).toEqual([]);
+  });
+
+  it("uno de todo el día de otro huso que deja de repetirse queda en su día", async () => {
+    const user = userEvent.setup();
+    // Las 00:00 del 16 en Tokio.
+    const start_at = "2026-12-15T15:00:00.000Z";
+    show({ ...weekly, start_at, duration_min: 24 * 60, all_day: true, time_zone: "Asia/Tokyo" });
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    await user.click(screen.getByRole("radio", { name: "Nunca" }));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    const { start_at: sent } = patches()[0] as { start_at: string };
+    expect(new Date(sent).toISOString()).toBe(start_at);
+  });
+
   it("borrar toda la serie pide elegirla; uno solo se borra de un toque", async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();
@@ -398,6 +471,17 @@ describe("EventSheet: editar, mover y duplicar", () => {
     await user.paste("javascript:alert(1)");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     expect(screen.getByText("Pegá un enlace que empiece con https://.")).toBeInTheDocument();
+    // Lo mismo que rechaza el backend: usuario y contraseña, o más de 2048 caracteres.
+    for (const [text, said] of [
+      ["https://juan:clave@meet.test/abc", /usuario|contraseña/],
+      [`https://meet.test/${"a".repeat(2048)}`, "El enlace es demasiado largo."],
+    ] as const) {
+      await user.clear(url);
+      await user.click(url);
+      await user.paste(text);
+      await user.click(screen.getByRole("button", { name: "Guardar" }));
+      expect(screen.getByText(said)).toBeInTheDocument();
+    }
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
     await user.clear(url);
     await user.clear(screen.getByLabelText("Notas"));

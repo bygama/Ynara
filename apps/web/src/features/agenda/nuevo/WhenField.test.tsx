@@ -7,14 +7,14 @@ import { atWhen, WhenField, type WhenValue, whenOfDate } from "./WhenField";
 // Lunes 14 de diciembre de 2026, 12:00.
 const NOW = new Date(2026, 11, 14, 12, 0);
 
-function setup(start = new Date(2026, 11, 14, 15, 0)) {
+function setup(start = new Date(2026, 11, 14, 15, 0), now = NOW) {
   const onChange = vi.fn();
   function Host() {
     const [value, setValue] = useState<WhenValue>(() => whenOfDate(start));
     return (
       <WhenField
         value={value}
-        now={NOW}
+        now={now}
         onChange={(next, mins) => {
           onChange(atWhen(next), mins);
           setValue(next);
@@ -54,7 +54,60 @@ describe("el campo de cuándo", () => {
     await user.click(screen.getByLabelText("Cuándo"));
     await user.paste("cuando pueda");
     expect(screen.getByRole("status")).toHaveTextContent(/^No entendí cuándo/);
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(new Date(2026, 11, 14, 15, 0), undefined);
+  });
+
+  it("tecla por tecla no salta de día: «a las 18» pasa por «a las 1», que ya fue", async () => {
+    const now = new Date(2026, 11, 14, 15, 0);
+    const { onChange, user } = setup(new Date(2026, 11, 14, 16, 0), now);
+    await user.type(screen.getByLabelText("Cuándo"), "a las 18");
+    expect(onChange).toHaveBeenLastCalledWith(new Date(2026, 11, 14, 18, 0), undefined);
+    expect(screen.getByRole("radio", { name: "Hoy" })).toBeChecked();
+  });
+
+  it("un número suelto después del día es la hora; si sobra otro, no se entiende", async () => {
+    const { onChange, user } = setup();
+    const text = screen.getByLabelText("Cuándo");
+    await user.type(text, "mañana 18");
+    expect(onChange).toHaveBeenLastCalledWith(new Date(2026, 11, 15, 18, 0), undefined);
+    await user.clear(text);
+    await user.type(text, "mañana 45");
+    expect(screen.getByRole("status")).toHaveTextContent(/^No entendí cuándo/);
+  });
+
+  it("las fechas con número siguen siendo fechas", async () => {
+    const { onChange, user } = setup();
+    const text = screen.getByLabelText("Cuándo");
+    for (const [said, day] of [
+      ["el viernes 18", new Date(2026, 11, 18, 15, 0)],
+      ["el 14 de enero de 2027", new Date(2027, 0, 14, 15, 0)],
+      ["15/1/2027", new Date(2027, 0, 15, 15, 0)],
+    ] as const) {
+      await user.clear(text);
+      await user.type(text, said);
+      expect(onChange).toHaveBeenLastCalledWith(day, undefined);
+    }
+  });
+
+  it("si el valor cambia desde afuera, lo escrito se va", async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [value, setValue] = useState<WhenValue>(() => whenOfDate(NOW));
+      return (
+        <>
+          <WhenField value={value} now={NOW} onChange={setValue} />
+          <button type="button" onClick={() => setValue(whenOfDate(new Date(2026, 11, 15, 9, 0)))}>
+            Pasarlo
+          </button>
+        </>
+      );
+    }
+    render(<Host />);
+    await user.type(screen.getByLabelText("Cuándo"), "hoy a las 18");
+    expect(screen.getByRole("status")).toHaveTextContent("Entendí hoy 18 hs.");
+    await user.click(screen.getByRole("button", { name: "Pasarlo" }));
+    expect(screen.getByLabelText("Cuándo")).toHaveValue("");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("los botones eligen el día sin tocar la hora", async () => {

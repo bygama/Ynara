@@ -344,6 +344,166 @@ describe("Agenda (diseño nuevo)", () => {
     expect(within(sheet).queryByText(/^Se pisa/)).not.toBeInTheDocument();
   });
 
+  const addEvent = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+    await user.click(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    await user.paste(text);
+    await user.keyboard("{Enter}");
+    return screen.findByRole("dialog", { name: "Revisá antes de agendar" });
+  };
+  const posts = () => calls.filter((c) => c.method === "POST");
+
+  it.each([
+    ["se guarda", false],
+    ["falla", true],
+  ])("un alta lenta que %s no cierra otra hoja ni borra lo escrito: solo avisa", async (_, down) => {
+    let open = () => {};
+    db.createGate = new Promise<void>((r) => {
+      open = r;
+    });
+    db.createDown = down;
+    const user = userEvent.setup();
+    renderAgenda();
+    const first = await addEvent(user, "dentista mañana 19 hs");
+    await user.click(within(first).getByRole("button", { name: "Agendar" }));
+    await user.click(within(first).getByRole("button", { name: "Cancelar" }));
+    const field = screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" });
+    await user.clear(field);
+    const second = await addEvent(user, "gimnasio el jueves 20 hs");
+    open();
+    const said = down ? /^No pude agendarlo/ : "Agendado mañana 19 hs.";
+    expect((await screen.findAllByText(said)).length).toBeGreaterThan(0);
+    expect(second).toHaveAttribute("open");
+    expect(within(second).getByRole("textbox", { name: "Qué" })).toHaveValue("Gimnasio");
+    expect(field).toHaveValue("gimnasio el jueves 20 hs");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Domingo 13");
+  });
+
+  it("si no se pudo deshacer el alta, lo dice", async () => {
+    db.deleteDown = true;
+    const user = userEvent.setup();
+    renderAgenda();
+    const sheet = await addEvent(user, "dentista mañana 19 hs");
+    await user.click(within(sheet).getByRole("button", { name: "Agendar" }));
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    expect(await screen.findAllByText("No pude deshacerlo.")).not.toHaveLength(0);
+  });
+
+  it("una serie que termina antes de empezar no se guarda: lo dice en la repetición", async () => {
+    const user = userEvent.setup();
+    renderAgenda();
+    const sheet = await addEvent(user, "dentista mañana 19 hs");
+    const more = within(sheet).getByRole("button", { name: "Más opciones" });
+    await user.click(more);
+    await user.click(within(sheet).getByRole("radio", { name: "Todos los días" }));
+    await user.click(within(sheet).getByRole("radio", { name: "Hasta un día" }));
+    // Cerradas, el error no se vería: se abren solas.
+    await user.click(more);
+    await user.type(within(sheet).getByLabelText("Cuándo"), "el 15/3/2027");
+    await user.click(within(sheet).getByRole("button", { name: "Agendar" }));
+    const repeats = within(sheet).getByRole("radio", { name: "Todos los días" });
+    const field = repeats.closest(".y-field");
+    expect(field).toHaveTextContent(/«Hasta cuándo» queda antes de la primera fecha/);
+    await waitFor(() => expect(field).toContainElement(document.activeElement as HTMLElement));
+    expect(within(sheet).queryByText("Falta la hora.")).toBeNull();
+    expect(posts()).toEqual([]);
+    await user.click(within(sheet).getByRole("radio", { name: "Siempre" }));
+    await user.click(within(sheet).getByRole("button", { name: "Agendar" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it("si lo escrito en «Cuándo» no se entiende, no se guarda con la hora de antes", async () => {
+    const user = userEvent.setup();
+    renderAgenda();
+    const sheet = await addEvent(user, "dentista mañana 19 hs");
+    const when = within(sheet).getByLabelText("Cuándo");
+    await user.type(when, "cuando pueda");
+    await user.click(within(sheet).getByRole("button", { name: "Agendar" }));
+    await waitFor(() => expect(when).toHaveFocus());
+    expect(when).toBeInvalid();
+    expect(posts()).toEqual([]);
+    await user.clear(when);
+    await user.type(when, "el martes a las 9");
+    expect(when).toBeValid();
+    await user.click(within(sheet).getByRole("button", { name: "Agendar" }));
+    await waitFor(() =>
+      expect(posts()[0]?.body).toMatchObject({
+        start_at: expect.stringMatching(/^2026-12-15T09:00:00/),
+      }),
+    );
+  });
+
+  it("si se repite, no ofrece pasarlo a un día que no es de la regla", async () => {
+    seed();
+    // El lunes entero ocupado, de 8 a 22; el martes, libre.
+    db.events = [
+      {
+        id: "0193d001-0000-4000-8000-000000000009",
+        title: "Congreso",
+        start_at: at(14, 8),
+        duration_min: 14 * 60,
+        mode: null,
+        status: "confirmed",
+        location: null,
+      },
+    ];
+    const user = userEvent.setup();
+    renderAgenda();
+    const sheet = await addEvent(user, "dentista mañana 12 hs");
+    expect(await within(sheet).findByRole("button", { name: /^Pasarlo/ })).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Más opciones" }));
+    await user.click(within(sheet).getByRole("radio", { name: "Elegir días" }));
+    expect(within(sheet).getByText(/^Se pisa .+ con «Congreso»/)).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: /^Pasarlo/ })).toBeNull();
+  });
+
+  it("no se pisa con un evento que se está borrando, y al borrarlo el foco queda en el hilo", async () => {
+    seed();
+    db.events.push({
+      id: "0193d001-0000-4000-8000-000000000003",
+      title: "Cena",
+      start_at: at(13, 21),
+      duration_min: 60,
+      mode: null,
+      status: "confirmed",
+      location: null,
+    });
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(await screen.findByRole("button", { name: /Clase de Sistemas/ }));
+    const open = await screen.findByRole("dialog", { name: "Clase de Sistemas" });
+    await user.click(within(open).getByRole("button", { name: "Borrar" }));
+    const hilo = screen.getByRole("list", { name: "Lo de hoy" });
+    await waitFor(() => expect(hilo).toContainElement(document.activeElement as HTMLElement));
+    const sheet = await addEvent(user, "dentista hoy 12 hs");
+    await within(sheet).findByText(/^Dentista · hoy 12 hs/);
+    // Con la agenda ya traída: con la cena sí se pisa.
+    const when = within(sheet).getByLabelText("Cuándo");
+    await user.type(when, "hoy a las 21");
+    expect(await within(sheet).findByText(/^Se pisa .+ con «Cena»/)).toBeInTheDocument();
+    await user.clear(when);
+    await user.type(when, "hoy a las 12");
+    expect(within(sheet).queryByText(/^Se pisa/)).toBeNull();
+  });
+
+  it("al borrar solo una fecha, el foco sigue en la pantalla", async () => {
+    seed();
+    const [clase] = db.events;
+    if (!clase) throw new Error("seed");
+    clase.recurrence = ["RRULE:FREQ=DAILY"];
+    clase.time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    db.reminders = [pill];
+    const user = userEvent.setup();
+    renderAgenda();
+    const hilo = await screen.findByRole("list", { name: "Lo de hoy" });
+    await user.click(await within(hilo).findByRole("button", { name: /Clase de Sistemas/ }));
+    const open = await screen.findByRole("dialog", { name: "Clase de Sistemas" });
+    await user.click(within(open).getByRole("button", { name: "Borrar" }));
+    await user.click(within(open).getByRole("button", { name: /Solo esta fecha/ }));
+    await waitFor(() => expect(within(hilo).queryByText("Clase de Sistemas")).toBeNull());
+    await waitFor(() => expect(hilo).toContainElement(document.activeElement as HTMLElement));
+  });
+
   it("?evento=<id> lejos de lo que se trajo: lo pide solo y abre su hoja, en su día", async () => {
     db.events = [
       {
@@ -460,6 +620,80 @@ describe("Agenda (diseño nuevo)", () => {
         body: { text: "Tomar la vitamina" },
       }),
     );
+  });
+
+  const water = {
+    id: "0193f040-0000-7000-8000-000000000002",
+    text: "Regar",
+    remind_at: at(13, 8),
+  };
+  const moveToTomorrow = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderAgenda();
+    await user.click(await screen.findByRole("button", { name: /^Regar/ }));
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    const sheet = screen.getByRole("dialog", { name: "Editar recordatorio" });
+    await user.click(within(sheet).getByRole("radio", { name: "Mañana" }));
+    await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+  };
+  const sent = () => calls.filter((c) => c.method === "PATCH" || c.method === "POST");
+
+  it("uno ya hecho que se pasa para adelante vuelve a estar pendiente, y se deshace entero", async () => {
+    db.reminders = [{ ...water, status: "done" }];
+    await moveToTomorrow(userEvent.setup());
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent().map((c) => c.body)).toEqual([
+      { remind_at: expect.stringMatching(/^2026-12-14T08:00:00/), status: "pending" },
+      { remind_at: water.remind_at, status: "done" },
+    ]);
+  });
+
+  it("deshacer el cambio de uno que ya sonó no lo hace sonar otra vez", async () => {
+    db.reminders = [{ ...water, status: "sent" }];
+    await moveToTomorrow(userEvent.setup());
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // Por PATCH volvería a quedar pendiente con una hora vencida, y sonaría.
+    expect(sent()[1]).toMatchObject({
+      path: `/v1/reminders/${water.id}/postpone`,
+      body: { occurrence_at: expect.stringMatching(/^2026-12-14T08:00:00/) },
+    });
+    await waitFor(() => expect(db.reminders[0]).toMatchObject({ status: "sent" }));
+    expect(new Date(db.reminders[0]?.remind_at ?? "").toISOString()).toBe(water.remind_at);
+  });
+
+  it("deshacer el cambio de una serie que ya sonó la devuelve entera, no un solo día", async () => {
+    db.reminders = [{ ...water, status: "sent", recurrence: "RRULE:FREQ=DAILY" }];
+    await moveToTomorrow(userEvent.setup());
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({
+      method: "PATCH",
+      path: `/v1/reminders/${water.id}`,
+      body: { remind_at: water.remind_at },
+    });
+  });
+
+  it("un recordatorio no se guarda si la repetición termina antes o no se entiende cuándo", async () => {
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    await user.paste("recordame pagar la luz mañana a las 10");
+    await user.keyboard("{Enter}");
+    const sheet = await screen.findByRole("dialog", { name: "Nuevo recordatorio" });
+    const save = () => user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    const when = within(sheet).getByLabelText("Cuándo");
+    await user.type(when, "cuando pueda");
+    await save();
+    expect(when).toBeInvalid();
+    await user.clear(when);
+    await user.click(within(sheet).getByRole("radio", { name: "Todos los días" }));
+    await user.click(within(sheet).getByRole("radio", { name: "Hasta un día" }));
+    await user.type(when, "el 15/3/2027");
+    await save();
+    expect(
+      within(sheet).getByRole("radio", { name: "Todos los días" }).closest(".y-field"),
+    ).toHaveTextContent(/«Hasta cuándo» queda antes/);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
   it("un recordatorio a una hora que ya pasó no se guarda", async () => {
@@ -592,6 +826,22 @@ describe("Agenda en grilla: Día, Semana y Mes", () => {
     );
   }
   const title = () => screen.getByRole("heading", { level: 1 });
+
+  it.each(["semana", "mes"])("al borrar un evento en %s el foco sigue en la grilla", async (v) => {
+    seed();
+    search.value = `vista=${v}`;
+    const user = userEvent.setup();
+    renderAgenda();
+    const [event] = await screen.findAllByRole("button", { name: /Clase de Sistemas/ });
+    if (!event) throw new Error("sin evento");
+    await user.click(event);
+    const sheet = await screen.findByRole("dialog", { name: "Clase de Sistemas" });
+    await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement?.className).toMatch(/y-agenda-(wk-head|mo-day)/),
+    );
+  });
 
   it("entra en la vista de la dirección: ?vista=mes", async () => {
     seed();
