@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseWhen, titleFrom } from "@/features/agenda/nuevo/parseWhen";
 import { readRepeat } from "./repeatWords";
 
 describe("la repetición en palabras", () => {
@@ -38,11 +39,17 @@ describe("la repetición en palabras", () => {
     "regar día por medio",
     "terapia un martes sí y uno no a las 18",
     "regar día sí, día no",
+    "gym día sí día no a las 7",
+    "terapia martes sí martes no a las 18",
+    "los findes largos ir a Mar del Plata",
+    "viajar los fines de semana largos",
     "pagar la tarjeta todos los 10",
     "pagar la luz los días 5",
     // Un salto, un final o una excepción.
-    "tomar la pastilla todos los días a las 9 empezando mañana",
-    "yoga todos los días a partir de mañana",
+    "yoga todos los días a partir del lunes",
+    "yoga todos los días empezando el lunes",
+    "pastilla todos los días a las 9 empezando el 5",
+    "yoga todos los días a partir del 5",
     "pagar la luz cada lunes por medio a las 9",
     "yoga cada dos lunes",
     "yoga los lunes de marzo a las 9",
@@ -59,6 +66,10 @@ describe("la repetición en palabras", () => {
     "pastilla todos los días a las 9, 15 y 21",
     "pastilla todos los días a la mañana y a la noche",
     "pastilla todos los días a las 9 y a la noche",
+    "pastilla todos los días 8 am y 8 pm",
+    "pastilla todos los días 8 am, 8 pm",
+    "pastilla todos los días 8am 2pm 10pm",
+    "pastilla todos los días a las 8 am y 20 hs",
     // Días sueltos, sin decir si es siempre.
     "gimnasio lunes y jueves a las 19",
     "reunión lunes, miércoles y viernes a las 10",
@@ -83,12 +94,18 @@ describe("la repetición en palabras", () => {
     "invitar a todos los 10 finalistas",
     "ir a lo de Ana este finde",
     "decirle que sí y no olvidarme",
+    "preguntar si una no viene",
+    "vacaciones los días 5 al 12 de enero",
+    "reservar los días 5, 6 y 7 de enero",
   ])("«%s» no se repite", (text) => {
     expect(readRepeat(text)).toEqual({ rule: null, unread: false, rest: text });
   });
 
   it.each([
     ["yoga todos los lunes menos feriados", "yoga todos los lunes"],
+    ["ir todos los martes hasta lo de Ana mañana a las 10", "ir todos los martes mañana a las 10"],
+    ["yoga todos los días hasta pasado mañana a las 8", "yoga todos los días a las 8"],
+    ["trabajar hasta tarde todos los lunes", "trabajar todos los lunes"],
     ["antibiótico todos los días a las 8 hasta el viernes", "antibiótico todos los días a las 8"],
     ["llamar todos los días menos el domingo a las 9", "llamar todos los días a las 9"],
     ["caminar todos los días hasta el 15 de marzo 8 am", "caminar todos los días 8 am"],
@@ -96,5 +113,29 @@ describe("la repetición en palabras", () => {
     const read = readRepeat(text);
     expect(read).toMatchObject({ rule: null, unread: true });
     expect(read.rest.replace(/\s+/g, " ").trim()).toBe(rest);
+  });
+
+  // Miércoles 30 de diciembre de 2026, 10:00: la hora y el título salen de `rest`.
+  it.each([
+    ["fútbol los jueves de 9 a 10 pm", "21:00", 60, "Fútbol"],
+    ["gym los lunes de 7 a 8 am", "07:00", 60, "Gym"],
+    ["gym los lunes de 7 a 8 de la mañana", "07:00", 60, "Gym"],
+    ["los lunes de 7 a 8 am yoga", "07:00", 60, "Yoga"],
+    ["yoga los lunes de 19 a 20 hs", "19:00", 60, "Yoga"],
+    ["los lunes de 19 a 20 hs yoga", "19:00", 60, "Yoga"],
+    ["los lunes de 19 a 20 yoga", "19:00", 60, "Yoga"],
+    ["yoga los lunes de 19 a 20 con Ana", "19:00", 60, "Yoga con Ana"],
+    ["yoga los lunes de 19 a 20 en el club", "19:00", 60, "Yoga en el club"],
+    ["trabajo de lunes a viernes de 9 a 6 pm", "09:00", 540, "Trabajo"],
+    ["trabajo de lunes a viernes de 9 am a 6 pm", "09:00", 540, "Trabajo"],
+    ["yoga todos los días a partir de mañana a las 9", "09:00", undefined, "Yoga"],
+    ["pastilla todos los días a las 9 empezando mañana", "09:00", undefined, "Pastilla"],
+  ])("«%s»: %s, %s minutos, «%s»", (text, time, minutes, title) => {
+    const { rule, rest } = readRepeat(text);
+    const read = parseWhen(rest, new Date(2026, 11, 30, 10));
+    expect(rule).not.toBeNull();
+    expect(read.date?.toTimeString().slice(0, 5)).toBe(time);
+    expect(read.durationMin).toBe(minutes);
+    expect(titleFrom(rest, read.used)).toBe(title);
   });
 });

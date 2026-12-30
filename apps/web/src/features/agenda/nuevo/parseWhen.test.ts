@@ -297,6 +297,8 @@ describe("lo que no dice cuándo no se lee", () => {
     "Vacaciones del 10 al 15 de marzo",
     "Vacaciones del 10/3 al 15/3 a las 9",
     "Viaje entre el 10 y el 15 de marzo",
+    "Vacaciones los días 5 al 12 de enero",
+    "Reservar los días 5 y 6 de enero",
   ])("«%s»", (text) => {
     const w = parseWhen(text, now);
     expect(w).toEqual({ date: null, used: [], hasTime: false, hasDay: false });
@@ -331,6 +333,58 @@ describe("am y pm, y la hora que se supone", () => {
     ["almuerzo mañana 12 pm", at(2026, 12, 14, 12), "Almuerzo", "día y hora"],
     ["salir mañana 12 am", at(2026, 12, 14, 0), "Salir", "día y hora"],
     ["salir mañana 17 pm", at(2026, 12, 14), "Salir 17 pm", "día"],
+    // Los minutos no son otra hora.
+    ["reunión mañana a las 7 y 10 pm", at(2026, 12, 14, 19, 10), "Reunión", "día y hora"],
+    ["reunión mañana a las 10 y 5 am", at(2026, 12, 14, 10, 5), "Reunión", "día y hora"],
+    ["cena mañana a las 9 menos 10 pm", at(2026, 12, 14, 20, 50), "Cena", "día y hora"],
+    ["cena mañana a las 9 menos cuarto pm", at(2026, 12, 14, 20, 45), "Cena", "día y hora"],
+    ["la reunión de las 8 pm con Ana", at(2026, 12, 13, 20), "La reunión con Ana", "hora"],
+    ["cena el 15, 8 pm", at(2026, 12, 15, 20), "Cena", "día y hora"],
+    // «am» y «pm» después de la hora en palabras o de «hs».
+    ["cena mañana a las ocho pm", at(2026, 12, 14, 20), "Cena", "día y hora"],
+    [
+      "cena mañana a las ocho y media p.m. con Ana",
+      at(2026, 12, 14, 20, 30),
+      "Cena con Ana",
+      "día y hora",
+    ],
+    ["cena mañana a las nueve menos cuarto pm", at(2026, 12, 14, 20, 45), "Cena", "día y hora"],
+    ["gym mañana a las siete am", at(2026, 12, 14, 7), "Gym", "día y hora"],
+    ["salir mañana a las doce am", at(2026, 12, 14, 0), "Salir", "día y hora"],
+    ["cena mañana 8 hs pm", at(2026, 12, 14, 20), "Cena", "día y hora"],
+    ["cena mañana 8hs p. m.", at(2026, 12, 14, 20), "Cena", "día y hora"],
+    ["cena mañana a las 8 hs de la noche", at(2026, 12, 14, 20), "Cena", "día y hora"],
+    ["llamar mañana 13:30 pm", at(2026, 12, 14, 13, 30), "Llamar", "día y hora"],
+    ["llamar mañana a las 17 am", at(2026, 12, 14), "Llamar a las 17 am", "día"],
+    ["llamar mañana 17 hs am", at(2026, 12, 14), "Llamar 17 hs am", "día"],
+    // Dos horas: la que dice «a las» es la primera; la otra queda en el título.
+    ["pastilla a las 8 am y 8 pm", at(2026, 12, 14, 8), "Pastilla y 8 pm", "hora"],
+    // Una hora dudosa no se lee, pero el día sí.
+    ["cena mañana a las 8 o 9 pm", at(2026, 12, 14), "Cena a las 8 o 9 pm", "día"],
+    ["entregar mañana antes de las 6 pm", at(2026, 12, 14), "Entregar antes de las 6 pm", "día"],
+  ]);
+
+  // Frases de la revisión: si una cambia de lectura, tiene que ser a propósito.
+  check([
+    ["reunión en la sala a las 3 pm", at(2026, 12, 13, 15), "Reunión en la sala", "hora"],
+    ["turno mañana 9 am piso 3 pm", at(2026, 12, 14, 9), "Turno piso 3 pm", "día y hora"],
+    ["cena el 15 8 pm", at(2026, 12, 15, 20), "Cena", "día y hora"],
+    ["cena 5/1 8pm", at(2027, 1, 5, 20), "Cena", "día y hora"],
+    ["cena el 5 de enero a las 8 pm", at(2027, 1, 5, 20), "Cena", "día y hora"],
+    ["15 de enero 9 am dentista", at(2027, 1, 15, 9), "Dentista", "día y hora"],
+    ["vuelo mañana 3 a. m.", at(2026, 12, 14, 3), "Vuelo", "día y hora"],
+    ["cena mañana a las 8 pm con Ana", at(2026, 12, 14, 20), "Cena con Ana", "día y hora"],
+    ["cena a eso de las 9 pm", at(2026, 12, 13, 21), "Cena", "hora"],
+    ["almuerzo a la 1 pm", at(2026, 12, 13, 13), "Almuerzo", "hora"],
+    ["llamar mañana 12:30 am", at(2026, 12, 14, 0, 30), "Llamar", "día y hora"],
+    ["gym (7 am)", at(2026, 12, 14, 7), "Gym", "hora"],
+    ["gym 7 a.m., después desayuno", at(2026, 12, 14, 7), "Gym, después desayuno", "hora"],
+    ["tomar 2 pastillas 8 am", at(2026, 12, 14, 8), "Tomar 2 pastillas", "hora"],
+    ["médico el viernes a la tarde 3 pm", at(2026, 12, 18, 15), "Médico", "día y hora"],
+    ["gym 7am-8am", at(2026, 12, 14, 7), "Gym", "hora"],
+    ["trabajo de 9 am a 18", at(2026, 12, 14, 9), "Trabajo", "hora"],
+    ["fiesta de 11 pm a 3", at(2026, 12, 13, 23), "Fiesta", "hora"],
+    ["clase de 11 a 1 pm", at(2026, 12, 13, 11), "Clase", "hora"],
   ]);
 
   it.each([
@@ -338,6 +392,10 @@ describe("am y pm, y la hora que se supone", () => {
     ["trabajo mañana de 10 am a 2 pm", at(2026, 12, 14, 10), 240, "Trabajo"],
     ["fiesta mañana de 10 pm a 12 am", at(2026, 12, 14, 22), 120, "Fiesta"],
     ["fútbol mañana 7 a 9 pm", at(2026, 12, 14, 19), 120, "Fútbol"],
+    ["fiesta mañana de 10 a 1 am", at(2026, 12, 14, 22), 180, "Fiesta"],
+    ["guardia mañana de 10 a 1 de la mañana", at(2026, 12, 14, 22), 180, "Guardia"],
+    ["cena mañana entre 8 y 9 pm", at(2026, 12, 14, 20), 60, "Cena"],
+    ["cena mañana entre las 8 y las 9 pm", at(2026, 12, 14, 20), 60, "Cena"],
   ])("«%s»", (text, date, mins, title) => {
     const w = parseWhen(text, now);
     expect(w).toMatchObject({ date, durationMin: mins });
@@ -349,6 +407,23 @@ describe("am y pm, y la hora que se supone", () => {
     "Leer el capítulo 8",
     "Comprar 8 amoladoras",
     "Llamar a Pam",
+    "Antes de las 6 pm mandar mail",
+    "Hasta las 8 pm estudiar",
+    "A partir de las 8 pm estudiar",
+    "Llamar después de las 9 pm",
+    "Pastilla 8 am y 8 pm",
+    "Pastilla 8am 2pm 10pm",
+    "Cena a las 8 o 9 pm",
+    "Cena a las 8 y media o 9 pm",
+    "Reunión 7 y 10 pm",
+    "Clase de 10 a 12 am",
+    "Pasar al nivel 2 am",
+    "Comprar ocho pm",
+    "Leer capítulo 8 am",
+    "Aula 4 am",
+    "Sala 3 pm",
+    "Ver canal 7 a.m",
+    "Escuchar radio 10 am",
   ])("«%s» no tiene hora", (text) => {
     expect(parseWhen(text, now)).toEqual({
       date: null,
@@ -370,6 +445,7 @@ describe("am y pm, y la hora que se supone", () => {
 
   it.each([
     "gym mañana 7 am",
+    "gym mañana a las siete pm",
     "gym mañana a las 7 de la tarde",
     "gym mañana 07:30",
     "gym mañana a las 8",

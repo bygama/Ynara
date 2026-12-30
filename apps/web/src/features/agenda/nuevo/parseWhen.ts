@@ -80,9 +80,9 @@ const SPAN_IN = new RegExp(`\\b(?:hoy\\s+)?(?:en|dentro\\s+de)\\s+${SPAN}`);
 const DAYS_IN = new RegExp(
   `\\b(?:en|dentro\\s+de)\\s+(${COUNT})\\s+(dias?|semanas?)\\b(?!\\s+habiles)`,
 );
-/** «del 10 al 15 de marzo», «entre el 10 y el 15/3»: varios días, no entran en un momento. */
+/** «del 10 al 15 de marzo», «los días 5 y 6 de enero»: varios días, no entran en un momento. */
 const SEVERAL_DAYS = new RegExp(
-  `\\b(?:del?|entre(?:\\s+el)?)\\s+\\d{1,2}(?:\\s+de\\s+(?:${MONTH})|[/-]\\d{1,2})?` +
+  `\\b(?:del?|entre(?:\\s+el)?|dias)\\s+\\d{1,2}(?:\\s+de\\s+(?:${MONTH})|[/-]\\d{1,2})?` +
     `\\s+(?:al?|y)(?:\\s+el)?\\s+\\d{1,2}(?:\\s+de\\s+(?:${MONTH})\\b|[/-]\\d{1,2})` +
     `|\\bdel\\s+\\d{1,2}(?:\\s+de\\s+(?:${MONTH}))?\\s+al\\s+\\d{1,2}\\b`,
 );
@@ -117,14 +117,30 @@ const RANGE = new RegExp(
     `${RANGE_PART}(?![\\w/:]|[.,]\\d)`,
   "g",
 );
+/** «entre 8 y 9 pm», con los mismos grupos que `RANGE`. Sin «am» o «pm» no se lee. */
+const BETWEEN = new RegExp(
+  `${START}entre\\s+(?:las?\\s+)?${CLOCK}(?:\\s*hs?)?${RANGE_PART}\\s+y\\s+(?:las?\\s+)?${CLOCK}${RANGE_PART}`,
+  "g",
+);
 const RANGE_SURE = new RegExp(
   `\\blas?\\s|:|\\d\\s*(?:hs?|horas)$|\\b(?:${PART})$|\\d\\s*${AM_PM}(?:\\s|$)`,
 );
 const RANGE_FREE = new RegExp(`^${FREE}`);
 
-/** «8 am», «7am», «a las 7:30 p.m.», «7 y media am». */
+/** «8 am», «7am», «a las 7:30 p.m.», «7 y media am», «a las 9 menos 10 pm». */
 const HOUR_AM_PM = new RegExp(
-  `${START}(?:(?:${AT}|las?)\\s+)?(\\d{1,2})(?:[:.](\\d{2})|\\s+y\\s+(media|cuarto))?\\s*${AM_PM}`,
+  `${START}(?:(?<at>${AT}|(?:de\\s+)?las?)\\s+|de\\s+)?(?<h>\\d{1,2})` +
+    `(?:[:.](?<mm>\\d{2})|\\s+(?<sign>y|menos)\\s+(?<extra>media|cuarto|\\d{1,2}))?\\s*${AM_PM}`,
+  "g",
+);
+/** El «pm» de «a las ocho pm» y de «8 hs pm». */
+const THEN_AM_PM = new RegExp(`^\\s*${AM_PM}`);
+/** Lo que, justo antes de «9 pm», la hace dudosa: «8 o», «antes de las», «hasta», «canal». */
+const AM_PM_DOUBT = new RegExp(
+  `(?:\\b(?:${HOUR})(?:\\s*hs?|[:.]\\d{2}|\\s+y\\s+(?:media|cuarto))?\\s+(?:y|o|menos)\\s+(?:a\\s+)?` +
+    "|\\b(?:antes|despues|cerca|alrededor|partir|pasadas|hasta|sobre|entre|cada)\\s+(?:de\\s+)?" +
+    "|\\b(?:sala|aula|piso|canal|radio)\\s+)" +
+    "(?:las?\\s+)?$",
 );
 const DIGITAL = new RegExp(
   `${START}(?<!(?:\\$|\\busd)\\s*)(?:(${AT}|las?)\\s+)?(\\d{1,2})([:.])(\\d{2})(?:\\s*(?:hs|h|horas)\\b)?` +
@@ -239,12 +255,13 @@ function resolveRange(
     let end = to.part ? minuteOfDay(to.hour, to.min, to.part) : to.hour * 60 + to.min;
     // «de 7 a 15»: con el final en 24 h, el principio también.
     if (!from.part && to.hour >= 12 && literal < end) start = literal;
-    while (end <= start) end += 12 * 60;
+    while (end <= start) end += to.part ? 24 * 60 : 12 * 60;
     return [start, end];
   }
   // «de 11 a 3 de la tarde»: el principio más cercano antes del final.
   let end = minuteOfDay(to.hour, to.min, toPart);
-  while (end <= literal) end += 12 * 60;
+  // «de 10 a 1 am» termina al día siguiente; «esta mañana de 9 a 1», a las 13.
+  while (end <= literal) end += to.part ? 24 * 60 : 12 * 60;
   const later = literal + 12 * 60;
   return [from.hour <= 12 && later < end ? later : literal, end];
 }
@@ -304,10 +321,10 @@ export function parseWhen(
   // Lo ya leído se tapa con «|»: no se lee dos veces ni junta lo que estaba separado.
   let rest = norm(input.normalize("NFC"));
   const used: [number, number][] = [];
-  const hide = (m: RegExpMatchArray) => {
-    const from = m.index ?? 0;
-    rest = rest.slice(0, from) + "|".repeat(m[0].length) + rest.slice(from + m[0].length);
+  const cover = (from: number, to: number) => {
+    rest = rest.slice(0, from) + "|".repeat(to - from) + rest.slice(to);
   };
+  const hide = (m: RegExpMatchArray) => cover(m.index ?? 0, (m.index ?? 0) + m[0].length);
   const take = (m: RegExpMatchArray | null) => {
     if (m) {
       used.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
@@ -351,7 +368,8 @@ export function parseWhen(
 
   // ── Rango y hora ──
   let range: [RangeEnd, RangeEnd] | null = null;
-  for (const m of rest.matchAll(RANGE)) {
+  for (const m of [...rest.matchAll(BETWEEN), ...rest.matchAll(RANGE)]) {
+    if (m[0].startsWith("entre") && !m[10]) continue;
     const before = rest.slice(0, m.index);
     const after = rest.slice(m.index + m[0].length);
     // «el viernes 18 a las 21»: el 18 es el día, no el principio.
@@ -370,6 +388,11 @@ export function parseWhen(
     };
     const [from, to] = [end(1), end(6)];
     if (from.hour > 23 || to.hour > 24 || from.min > 59 || to.min > 59) continue;
+    // «de 10 a 12 am»: puede ser hasta el mediodía o hasta la medianoche.
+    if (!from.part && m[10] === "a" && to.hour === 0) {
+      hide(m);
+      continue;
+    }
     range = [from, to];
     take(m);
     break;
@@ -414,12 +437,27 @@ export function parseWhen(
   let hour: number | null = null;
   let min = 0;
   let exact: string | null = null;
-  const amPm = range ? null : rest.match(HOUR_AM_PM);
-  // «17 pm» no se adivina.
-  if (amPm && Number(amPm[1]) <= 12 && Number(amPm[2] ?? 0) <= 59) {
+  // Las que tienen «am» o «pm». Una dudosa se tapa: ni se lee ni sale del título.
+  const clear: RegExpExecArray[] = [];
+  for (const m of range ? [] : rest.matchAll(HOUR_AM_PM)) {
+    const { at: said, h = "", mm = "0", sign, extra = "" } = m.groups ?? {};
+    // «17 pm» no se adivina.
+    if (Number(h) > 12 || Number(mm) > 59) continue;
+    const doubt = AM_PM_DOUBT.exec(rest.slice(0, m.index + m[0].indexOf(h)));
+    // «a las 7 y 10 pm» son minutos; «7 y 10 pm» y «a las 8 y 9 pm», quizás dos horas.
+    const minutes = !/\d/.test(extra) || (said && /^(?:5|[1-5][05])$/.test(extra));
+    const counted = !said && NOT_DATE_BEFORE.test(rest.slice(0, m.index));
+    if (doubt || counted || !minutes || (sign === "menos" && (h === "12" || extra === "media"))) {
+      cover(doubt?.index ?? m.index, m.index + m[0].length);
+    } else clear.push(m);
+  }
+  const [amPm] = clear;
+  if (amPm && clear.length > 1 && !amPm.groups?.at) clear.forEach(hide);
+  else if (amPm) {
     take(amPm);
-    ({ hour, part: exact } = halfDay(Number(amPm[1]), amPm[4]));
-    min = Number(amPm[2] ?? fractionMin(amPm[3]));
+    const { h, mm, sign, extra } = amPm.groups ?? {};
+    ({ hour, part: exact } = halfDay(Number(h), amPm.at(-1)));
+    min = Number(mm ?? fractionMin(extra)) * (sign === "menos" ? -1 : 1);
   }
   const digital = range || hour !== null ? null : rest.match(DIGITAL);
   if (digital) {
@@ -447,6 +485,19 @@ export function parseWhen(
     hour = toNum(m[1]);
     exact = in24h(m[1]);
     min = fractionMin(m[2]);
+  }
+  const end = used.at(-1)?.[1] ?? 0;
+  const half = hour === null ? null : THEN_AM_PM.exec(rest.slice(end));
+  if (half && hour !== null) {
+    const from = used.pop()?.[0] ?? 0;
+    cover(from, end + half[0].length);
+    // «17 am», «0 pm», «las doce menos cuarto pm»: no cierra, así que no se lee.
+    if (half[1] === "a" ? hour > 12 : hour === 0) hour = null;
+    else if (hour === 12 && min < 0) hour = null;
+    else {
+      used.push([from, end + half[0].length]);
+      ({ hour, part: exact } = halfDay(hour, half[1]));
+    }
   }
 
   // La parte del día aclara la hora: «esta noche a las 9» son las 21, y es hoy.
