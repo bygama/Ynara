@@ -41,6 +41,10 @@ export type FakeDb = {
   closeSeries?: string;
   /** `POST /v1/events` responde 500. */
   createDown?: boolean;
+  /** `POST /v1/events` espera a que se resuelva (un alta lenta). */
+  createGate?: Promise<void>;
+  /** Los `DELETE` responden 500. */
+  deleteDown?: boolean;
   /** `PATCH /v1/events/:id` espera a que se resuelva (un guardado lento). */
   patchGate?: Promise<void>;
 };
@@ -111,6 +115,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
         return t;
       }
       if (path(p) === "/v1/events") {
+        if (db.createGate) await db.createGate;
         if (db.createDown) throw new ApiError(500, null);
         const e = {
           id,
@@ -178,6 +183,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
     },
     delete: async (p: string) => {
       calls.push({ method: "DELETE", path: p });
+      if (db.deleteDown) throw new ApiError(500, null);
       const id = decodeURIComponent(path(p).split("/").pop() ?? "");
       if (p.startsWith("/v1/events")) db.events = db.events.filter((e) => e.id !== id);
       if (p.startsWith("/v1/reminders")) {

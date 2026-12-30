@@ -1,7 +1,12 @@
 "use client";
 
 import { repeatLabel } from "@ynara/core/features/reminders";
-import type { AgendaEvent, EventCreate, Mode } from "@ynara/shared-schemas";
+import {
+  type AgendaEvent,
+  type EventCreate,
+  EventPatchSchema,
+  type Mode,
+} from "@ynara/shared-schemas";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/kit/Button";
 import { CalendarPicker } from "@/components/kit/CalendarPicker";
@@ -16,7 +21,7 @@ import { MODES } from "@/components/ui/modes";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useDayEvents } from "./data";
 import { nextFree } from "./day";
-import { clashAt, firstOfRule, isRule, toDay } from "./eventView";
+import { clashAt, firstOfRule, isRule, NO_DATES, toDay } from "./eventView";
 import {
   addDays,
   dayDiff,
@@ -28,7 +33,7 @@ import {
   shortHour,
   startOfDay,
 } from "./time";
-import { atWhen, WhenField, type WhenValue, whenOfDate } from "./WhenField";
+import { atWhen, UNCLEAR, WhenField, type WhenValue, whenOfDate } from "./WhenField";
 
 export type EventValues = {
   title: string;
@@ -62,6 +67,8 @@ type Props = {
   onCancel: () => void;
   /** Lo escrito iba para un recordatorio: no dura nada, solo avisa. */
   onReminder?: (title: string, at: Date) => void;
+  /** Los que se están borrando: con esos no se pisa. */
+  hidden?: ReadonlySet<string>;
 };
 
 const DAY_MIN = 24 * 60;
@@ -88,18 +95,22 @@ export function toEventCreate(v: EventValues): EventCreate {
   };
 }
 
-/** El enlace con `https://` si se escribió sin él, o `null` si no es un enlace. */
-function readUrl(text: string): string | null {
-  const url = /^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`;
-  try {
-    const { protocol, hostname } = new URL(url);
-    return /^https?:$/.test(protocol) && hostname.includes(".") && !/\s/.test(url) ? url : null;
-  } catch {
-    return null;
+/** El enlace con `https://` si se escribió sin él, o por qué no sirve (lo mismo que el backend). */
+function readUrl(text: string): { url: string } | { error: string } {
+  const url = /^[a-z][a-z\d+.-]*:(?!\d)/i.test(text) ? text : `https://${text}`;
+  const read = EventPatchSchema.shape.meeting_url.safeParse(url);
+  if (!read.success) {
+    const [issue] = read.error.issues;
+    return {
+      error: `${issue?.code === "too_big" ? "El enlace es demasiado largo" : issue?.message}.`,
+    };
   }
+  return URL.canParse(url) && new URL(url).hostname.includes(".")
+    ? { url }
+    : { error: "Pegá un enlace que empiece con https://." };
 }
 
-type Errors = Partial<Record<"title" | "time" | "mins" | "url" | "save", string>>;
+type Errors = Partial<Record<"title" | "when" | "time" | "mins" | "rule" | "url" | "save", string>>;
 
 /** Los campos de un evento, con la vista previa de lo que va a quedar: crear, editar y duplicar. */
 export function EventForm({
@@ -114,6 +125,7 @@ export function EventForm({
   onSubmit,
   onCancel,
   onReminder,
+  hidden,
 }: Props) {
   const id = useId();
   const reduced = useReducedMotion();
@@ -156,6 +168,14 @@ export function EventForm({
     const at = new Date(pickedTime);
     return rule && !series ? firstOfRule(rule, at, allDay) : at;
   }, [pickedTime, rule, series, allDay]);
+  // Una regla que termina antes de empezar no da ninguna fecha: el evento no se vería nunca.
+  const seriesFrom = existing?.start_at;
+  const noDates = useMemo(() => {
+    if (!rule) return false;
+    if (!series) return pickedTime !== null && start === null;
+    if (rule === initial.recurrence?.find(isRule)) return false;
+    return seriesFrom !== undefined && !firstOfRule(rule, new Date(seriesFrom), allDay);
+  }, [rule, initial.recurrence, series, pickedTime, start, seriesFrom, allDay]);
   const last = lastDay && lastDay > when.day ? lastDay : when.day;
   const length = fixedWhen ? initial.mins : allDay ? (dayDiff(last, when.day) + 1) * DAY_MIN : mins;
   // Se puede agendar algo pasado (para dejarlo anotado), pero se avisa.
@@ -166,6 +186,7 @@ export function EventForm({
     (!existing || moved);
 
   const preview = () => {
+    if (noDates) return NO_DATES;
     if (series && fixedWhen && !recurrence) return `Queda solo ${formatWhen(initial.start, now)}.`;
     if (fixedWhen) return fixedWhen;
     if (!start || !length) return "Elegí el día y la hora.";
@@ -177,18 +198,26 @@ export function EventForm({
       .join(" · ");
   };
 
+  const [moreOpen, setMoreOpen] = useState(
+    Boolean(initial.location || initial.notes || initial.url || initial.allDay || series),
+  );
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (saving || busy) return;
-    const link = url.trim() ? readUrl(url.trim()) : null;
+    const link = url.trim() ? readUrl(url.trim()) : { url: null };
     const found: Errors = {
       ...(title.trim() ? {} : { title: "Ponele un título." }),
-      ...(start ? {} : { time: "Falta la hora." }),
+      ...(when.unclear ? { when: UNCLEAR } : {}),
+      ...(start || noDates ? {} : { time: "Falta la hora." }),
+      ...(noDates ? { rule: NO_DATES } : {}),
       ...(length ? {} : { mins: "Falta cuánto dura." }),
-      ...(url.trim() && !link ? { url: "Pegá un enlace que empiece con https://." } : {}),
+      ...("error" in link ? { url: link.error } : {}),
     };
     setErrors(found);
-    if (Object.keys(found).length || !start || !length) {
+    if (Object.keys(found).length || !start || !length || "error" in link) {
+      // Un error adentro de «Más opciones» cerrado no se vería.
+      if (found.rule || found.url) setMoreOpen(true);
       focusFirstError(formRef.current, { reduced });
       return;
     }
@@ -203,7 +232,7 @@ export function EventForm({
         location: location.trim() || null,
         recurrence,
         notes: notes.trim() || null,
-        url: link,
+        url: link.url,
       });
     } catch {
       setErrors({ save: failed });
@@ -236,6 +265,7 @@ export function EventForm({
             value={when}
             now={now}
             wholeDay={allDay}
+            error={errors.when}
             timeError={errors.time}
             onChange={(next, dura) => {
               setWhen(next);
@@ -282,6 +312,8 @@ export function EventForm({
               mins={length}
               now={now}
               skip={existing?.id}
+              hidden={hidden}
+              rule={rule}
               onMove={(to) => setWhen(whenOfDate(to))}
             />
           ) : null}
@@ -297,12 +329,7 @@ export function EventForm({
           />
         )}
       </Field>
-      <Disclosure
-        summary="Más opciones"
-        defaultOpen={Boolean(
-          initial.location || initial.notes || initial.url || initial.allDay || series,
-        )}
-      >
+      <Disclosure summary="Más opciones" open={moreOpen} onToggle={setMoreOpen}>
         {existing ? null : (
           <div className="y-agenda-switch-row">
             <span id={`${id}-dia`}>Todo el día</span>
@@ -310,7 +337,13 @@ export function EventForm({
           </div>
         )}
         {canRepeat && (series || !fixedWhen) ? (
-          <RepeatField value={rule} onChange={setRule} start={picked ?? when.day} now={now} />
+          <RepeatField
+            value={rule}
+            onChange={setRule}
+            start={picked ?? when.day}
+            now={now}
+            error={noDates ? errors.rule : null}
+          />
         ) : null}
         <Input
           label="Dónde"
@@ -382,6 +415,8 @@ function Clash({
   mins,
   now,
   skip,
+  hidden,
+  rule,
   onMove,
 }: {
   start: Date;
@@ -389,17 +424,21 @@ function Clash({
   now: Date;
   /** El evento que se mueve: con él mismo no se pisa. */
   skip?: string;
+  hidden?: ReadonlySet<string>;
+  /** Si se repite, el rato libre tiene que caer en un día de la regla. */
+  rule: string | null;
   onMove: (to: Date) => void;
 }) {
   const dayTime = startOfDay(start).getTime();
   const from = useMemo(() => new Date(dayTime), [dayTime]);
   const { events, isSuccess, isPlaceholderData } = useDayEvents(from, 3);
-  const others = events.filter((e) => e.id !== skip);
+  const others = events.filter((e) => e.id !== skip && !hidden?.has(e.id));
   const clash =
     isSuccess && !isPlaceholderData
       ? clashAt(others, start, new Date(start.getTime() + mins * MIN_MS))
       : null;
-  const free = clash ? nextFree(others, start, mins, now) : null;
+  const fits = (at: Date) => !rule || firstOfRule(rule, at, false)?.getTime() === at.getTime();
+  const free = clash ? nextFree(others, start, mins, now, fits) : null;
   return (
     <div role="status" className="y-agenda-clash-note">
       {clash ? (

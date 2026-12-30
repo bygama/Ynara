@@ -1,10 +1,11 @@
+import { untilInUtc } from "@ynara/core/features/agenda/expand";
 import type { DayEvent } from "./day";
-import { eventRepeats } from "./eventView";
+import { eventRepeats, firstDate, isRule } from "./eventView";
 import { addDays, dateInZone, dayDiff, hhmm, isoLocal, longDate, MIN_MS } from "./time";
 
 /** Un evento para afuera de Ynara: el archivo `.ics` (RFC 5545) y el texto para pegar. */
 
-const escapeText = (text: string) => text.replace(/([\\;,])/g, "\\$1").replace(/\r?\n/g, "\\n");
+const escapeText = (text: string) => text.replace(/([\\;,])/g, "\\$1").replace(/\r\n?|\n/g, "\\n");
 
 const compact = (iso: string) => iso.slice(0, 19).replace(/[-:]/g, "");
 const utc = (d: Date) => `${compact(d.toISOString())}Z`;
@@ -45,6 +46,58 @@ function wallIn(at: Date, timeZone: string): { stamp: string; offset: string } {
   };
 }
 
+const DAY_MS = 24 * 60 * MIN_MS;
+/** Hasta cuándo se dicen los cambios de hora de una serie. */
+const ZONE_YEARS = 10;
+
+/**
+ * El huso con sus cambios de hora, uno por uno: la norma pide el bloque, y un solo desfase
+ * correría la hora en verano. Un huso sin cambios lleva uno solo.
+ */
+function zoneLines(zone: string, from: Date): string[] {
+  const block = (kind: string, stamp: string, before: string, after: string) => [
+    `BEGIN:${kind}`,
+    `DTSTART:${stamp}`,
+    `TZOFFSETFROM:${before}`,
+    `TZOFFSETTO:${after}`,
+    `END:${kind}`,
+  ];
+  const offsetAt = (at: number) => wallIn(new Date(at), zone).offset;
+  const { stamp, offset } = wallIn(from, zone);
+  const lines = ["BEGIN:VTIMEZONE", `TZID:${zone}`, ...block("STANDARD", stamp, offset, offset)];
+  let before = offset;
+  const last = from.getTime() + ZONE_YEARS * 366 * DAY_MS;
+  for (let at = from.getTime(); at < last; at += 7 * DAY_MS) {
+    const after = offsetAt(at + 7 * DAY_MS);
+    if (after === before) continue;
+    // El minuto en que cambia, buscado por mitades dentro de la semana.
+    let low = at;
+    let high = at + 7 * DAY_MS;
+    while (high - low > MIN_MS) {
+      const mid = low + Math.floor((high - low) / 2 / MIN_MS) * MIN_MS;
+      if (offsetAt(mid) === before) low = mid;
+      else high = mid;
+    }
+    // La hora de reloj que se deja, no la nueva.
+    const minutes = (o: string) =>
+      (Number(o.slice(1, 3)) * 60 + Number(o.slice(3, 5))) * (o[0] === "-" ? -1 : 1);
+    const wall = compact(new Date(high + minutes(before) * MIN_MS).toISOString());
+    lines.push(
+      ...block(minutes(after) > minutes(before) ? "DAYLIGHT" : "STANDARD", wall, before, after),
+    );
+    before = after;
+  }
+  return [...lines, "END:VTIMEZONE"];
+}
+
+function untilUtc(rule: string, zone: string): string {
+  try {
+    return untilInUtc(rule, zone);
+  } catch {
+    return rule;
+  }
+}
+
 /** El evento como archivo de calendario. De una serie sale la serie entera. */
 export function toIcs(event: DayEvent, now: Date): string {
   const { master } = event;
@@ -52,28 +105,20 @@ export function toIcs(event: DayEvent, now: Date): string {
   const rules = master.recurrence ?? [];
   // Una serie va con su huso (la hora de reloj se repite); lo demás, en UTC.
   const inZone = rules.length > 0 && !event.allDay && zone;
+  // La primera fecha que da la regla: `start_at` puede ser de antes de cambiarla de día.
+  const first =
+    firstDate({ ...master, recurrence: rules.filter((l) => !/^EXDATE/i.test(l)) }) ??
+    master.start_at;
   const start = !rules.length
     ? event.start
     : event.allDay
-      ? dateInZone(master.start_at, zone)
-      : new Date(master.start_at);
+      ? dateInZone(first, zone)
+      : new Date(first);
   const end = event.allDay
     ? addDays(start, dayDiff(event.end, event.start))
     : new Date(start.getTime() + master.duration_min * MIN_MS);
   const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Ynara//Agenda//ES"];
-  if (inZone) {
-    const { stamp, offset } = wallIn(start, zone);
-    lines.push(
-      "BEGIN:VTIMEZONE",
-      `TZID:${zone}`,
-      "BEGIN:STANDARD",
-      `DTSTART:${stamp}`,
-      `TZOFFSETFROM:${offset}`,
-      `TZOFFSETTO:${offset}`,
-      "END:STANDARD",
-      "END:VTIMEZONE",
-    );
-  }
+  if (inZone) lines.push(...zoneLines(zone, start));
   const when = (name: string, at: Date) => {
     if (event.allDay) return `${name};VALUE=DATE:${dateOnly(at)}`;
     return inZone ? `${name};TZID=${zone}:${wallIn(at, zone).stamp}` : `${name}:${utc(at)}`;
@@ -89,7 +134,17 @@ export function toIcs(event: DayEvent, now: Date): string {
   if (event.location) lines.push(`LOCATION:${escapeText(event.location)}`);
   if (master.notes) lines.push(`DESCRIPTION:${escapeText(master.notes)}`);
   if (master.meeting_url) lines.push(`URL:${master.meeting_url}`);
-  for (const rule of rules) lines.push(/^FREQ=/i.test(rule) ? `RRULE:${rule}` : rule);
+  for (const line of rules) {
+    const rule = /^FREQ=/i.test(line) ? `RRULE:${line}` : line;
+    // «Hasta» tiene que ser del mismo tipo que el comienzo: con hora, en UTC.
+    if (inZone && isRule(rule)) lines.push(untilUtc(rule, zone));
+    else if (inZone && /^EXDATE[^:]*VALUE=DATE:/i.test(rule)) {
+      // Lo mismo con un día salteado entero: es la fecha de ese día, a su hora.
+      const time = wallIn(start, zone).stamp.slice(8);
+      const days = rule.slice(rule.indexOf(":") + 1).split(",");
+      lines.push(`EXDATE;TZID=${zone}:${days.map((d) => d.trim() + time).join(",")}`);
+    } else lines.push(rule);
+  }
   lines.push("END:VEVENT", "END:VCALENDAR");
   return `${lines.map(fold).join("\r\n")}\r\n`;
 }

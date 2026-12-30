@@ -201,6 +201,13 @@ describe("al crear o mover", () => {
     );
     expect(firstOfRule("RRULE:FREQ=DAILY", wed, false)).toEqual(wed);
   });
+
+  it("si «hasta» queda antes de empezar no hay primera fecha", () => {
+    const wed = new Date(2026, 11, 16, 9, 0);
+    expect(firstOfRule("RRULE:FREQ=DAILY;UNTIL=20261214", wed, false)).toBeNull();
+    // Ese mismo día, sí.
+    expect(firstOfRule("RRULE:FREQ=DAILY;UNTIL=20261216", wed, false)).toEqual(wed);
+  });
 });
 
 describe("la descripción que comparten todas las vistas", () => {

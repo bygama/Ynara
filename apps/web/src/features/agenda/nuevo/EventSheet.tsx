@@ -1,5 +1,7 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
+import { qk } from "@ynara/core";
 import {
   type EventPatch,
   fetchEventById,
@@ -33,10 +35,13 @@ import {
   eventRepeats,
   eventWhen,
   freeLabel,
+  isOnlyDate,
+  keepSkips,
   nextDates,
   skipLine,
 } from "./eventView";
 import { downloadIcs, toText } from "./ics";
+import { refocus } from "./refocus";
 import {
   addDays,
   capitalize,
@@ -59,6 +64,8 @@ type Props = {
   onClose: () => void;
   /** Borrar con deshacer (la ventana la maneja quien abre la hoja). */
   onDelete: (event: DayEvent) => void;
+  /** Los que se están borrando: no cuentan como choque. */
+  hidden?: ReadonlySet<string>;
 };
 
 export type EventSheetView = "read" | "edit" | "move" | "copy" | "delete";
@@ -131,7 +138,8 @@ function changes(event: DayEvent, v: EventValues): { patch: EventPatch; undo: Ev
     if (v.recurrence && !master.time_zone) patch.time_zone = localZone();
     // Al dejar de repetirse queda la fecha que se ve, no la primera de la serie.
     if (!v.recurrence) {
-      patch.start_at = isoLocal(event.start);
+      // (De día completo, su medianoche en el huso del evento, no en el de acá.)
+      patch.start_at = isoLocal(event.at);
       undo.start_at = master.start_at;
     }
   }
@@ -151,8 +159,10 @@ export function EventSheet({
   day = null,
   onClose,
   onDelete,
+  hidden,
 }: Props) {
   const toast = useToast();
+  const queryClient = useQueryClient();
   const { fillField } = useFrameActions();
   const patchEvent = usePatchEventById();
   const createEvent = useCreateEvent();
@@ -220,18 +230,33 @@ export function EventSheet({
       return;
     }
     const { id } = event;
-    const saved = await settle(() => patchEvent.mutateAsync({ id, patch }), SAVE_FAILED);
+    const before = event.master.recurrence ?? [];
+    const saved = await settle(async () => {
+      if (!patch.recurrence) return patchEvent.mutateAsync({ id, patch });
+      const recurrence = keepSkips(patch.recurrence, before, await currentLines(id));
+      return patchEvent.mutateAsync({ id, patch: { ...patch, recurrence } });
+    }, SAVE_FAILED);
     if (!saved) return;
     toast(
       patch.start_at && !undo.recurrence ? `Quedó para ${formatWhen(v.start, now)}.` : "Guardado.",
       {
         action: {
           label: "Deshacer",
-          run: () =>
-            patchEvent.mutate(
-              { id, patch: undo },
-              { onError: () => toast("No pude deshacerlo.", { variant: "error" }) },
-            ),
+          run: async () => {
+            try {
+              // Vuelve la repetición de antes, con las fechas que se saltearon después.
+              const recurrence =
+                undo.recurrence && patch.recurrence
+                  ? keepSkips(undo.recurrence, saved.recurrence ?? [], await currentLines(id))
+                  : undo.recurrence;
+              await patchEvent.mutateAsync({
+                id,
+                patch: recurrence === undefined ? undo : { ...undo, recurrence },
+              });
+            } catch {
+              toast("No pude deshacerlo.", { variant: "error" });
+            }
+          },
         },
       },
     );
@@ -257,27 +282,41 @@ export function EventSheet({
     if (!event || skipping || patchEvent.isPending) return;
     const { id } = event;
     const line = skipLine(event);
-    const lines = event.master.recurrence ?? [];
     setSkipping(true);
-    const saved = await settle(
-      () => patchEvent.mutateAsync({ id, patch: { recurrence: [...lines, line] } }),
-      SKIP_FAILED,
-    )
+    const saved = await settle(async () => {
+      // Sobre lo que hay ahora: la hoja puede ser de antes de saltear otra fecha.
+      const lines = await currentLines(id);
+      if (!lines.length) throw new Error("ya no se repite");
+      const recurrence = lines.includes(line) ? lines : [...lines, line];
+      if (isOnlyDate({ ...event, master: { ...event.master, recurrence: lines } })) {
+        return "only" as const;
+      }
+      return patchEvent.mutateAsync({ id, patch: { recurrence } });
+    }, SKIP_FAILED)
       .catch(() => {
         toast(SKIP_FAILED, { variant: "error" });
         return null;
       })
       .finally(() => setSkipping(false));
     if (!saved) return;
+    if (saved === "only") {
+      // No le queda otra: salteada, el evento seguiría guardado sin verse nunca.
+      onDelete(event);
+      return;
+    }
+    // La fila sigue ahí hasta que llega la agenda sin esa fecha.
+    void queryClient
+      .invalidateQueries({ queryKey: qk.agenda.all() }, { cancelRefetch: false })
+      .then(() => refocus());
     toast(`Borré solo ${relativeDay(event.start, now).replace(/^(?!el )/, "el de ")}.`, {
       action: {
         label: "Deshacer",
         run: async () => {
           try {
             // Con lo que hay ahora: en el medio se pudo sacar otra fecha.
-            const current = await fetchEventById(id);
-            if (!current?.recurrence) throw new Error("sin serie");
-            const recurrence = current.recurrence.filter((l) => l !== line);
+            const lines = await currentLines(id);
+            if (!lines.length) throw new Error("ya no se repite");
+            const recurrence = lines.filter((l) => l !== line);
             await patchEvent.mutateAsync({ id, patch: { recurrence } });
           } catch {
             toast("No pude deshacerlo.", { variant: "error" });
@@ -457,7 +496,7 @@ export function EventSheet({
       ) : view === "delete" ? (
         <>
           <RowList label="Qué borrar">
-            {canSkip(event) ? (
+            {canSkip(event) && !isOnlyDate(event) ? (
               <Row
                 title="Solo esta fecha"
                 sub={eventWhen(event, now)}
@@ -466,8 +505,8 @@ export function EventSheet({
               />
             ) : null}
             <Row
-              title="Toda la serie"
-              sub={eventRepeats(event, now)}
+              title={isOnlyDate(event) ? "El evento entero" : "Toda la serie"}
+              sub={isOnlyDate(event) ? "Es la única fecha que le queda." : eventRepeats(event, now)}
               disabled={skipping}
               onClick={() => onDelete(event)}
             />
@@ -499,12 +538,20 @@ export function EventSheet({
           submit={view === "copy" ? "Agendar" : "Guardar"}
           busy={patchEvent.isPending || createEvent.isPending}
           failed={view === "copy" ? COPY_FAILED : SAVE_FAILED}
+          hidden={hidden}
           onSubmit={view === "copy" ? copy : save}
           onCancel={back}
         />
       )}
     </DragSheet>
   );
+}
+
+/** Las líneas de la serie tal como están guardadas ahora. Falla si el evento ya no está. */
+async function currentLines(id: string): Promise<string[]> {
+  const current = await fetchEventById(id);
+  if (!current) throw new Error("ya no está");
+  return current.recurrence ?? [];
 }
 
 /** La misma hora, una semana después (con el día local: un cambio de hora no la corre). */
