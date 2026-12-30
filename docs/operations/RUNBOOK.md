@@ -416,14 +416,20 @@ Si muestra otro tag, frenar y volver al paso 4 del deploy.
 - No pegar la salida completa en issues ni chats: un error de la DB puede
   traer SQL con datos. Para el reporte alcanza con la revisión, el nombre
   de la migración y la clase del error.
-- Ver en qué revisión quedó la DB con `alembic current`. `env.py` corre
-  todo el `upgrade` en una transacción y Postgres revierte el DDL que
-  falla, así que lo esperable es que siga en la revisión anterior, pero hay
-  que confirmarlo: una operación que corre fuera de la transacción (por
-  ejemplo un `CREATE INDEX CONCURRENTLY`) puede dejar cambios a medias.
-  - **Sigue en la revisión anterior:** el esquema no cambió. Corregir la
-    migración por PR, publicar una imagen nueva y repetir desde el paso 1 (con su SHA).
-  - **Quedó en otra revisión o con cambios a medias:** tratarlo como S1,
+- Ver en qué revisión quedó la DB con `alembic current`. Cada migración
+  confirma sola (`transaction_per_migration` en `env.py`): si falla una,
+  Postgres revierte esa y las anteriores quedan aplicadas. Lo esperable es
+  la revisión de la última que salió bien, que puede no ser la de antes
+  del `upgrade`.
+  - **`current` coincide con el esquema** (están los cambios hasta esa
+    revisión y ninguno de la que falló): no hay nada que deshacer.
+    Corregir la migración que falló por PR, publicar una imagen nueva y
+    repetir desde el paso 1 (con su SHA): `upgrade head` sigue desde donde
+    quedó. El código anterior puede seguir corriendo mientras tanto si las
+    que se aplicaron son aditivas.
+  - **`current` no coincide con el esquema:** pasa si la migración corre
+    algo fuera de la transacción (por ejemplo un `CREATE INDEX
+    CONCURRENTLY`) o si alguien tocó el esquema a mano. Tratarlo como S1,
     avisar al DBA y no correr `alembic downgrade` en producción sin review:
     el downgrade puede borrar datos y, si toca tablas sagradas, necesita la
     aprobación de la regla #3. Si hay que volver atrás, se decide entre
@@ -435,6 +441,35 @@ Si muestra otro tag, frenar y volver al paso 4 del deploy.
   - `Can't locate revision`: la DB está en una revisión que la imagen no
     conoce. Suele ser un `BACKEND_IMAGE_TAG` más viejo que el último
     deploy: revisar el tag antes de seguir.
+
+### Orden de publicación
+
+Cuando un cambio toca más de una pieza: **migraciones, worker, API, web**.
+Cada una sale cuando la anterior ya está arriba, porque la que va después
+usa lo que trae la de antes.
+
+1. **Migraciones.** El código nuevo lee columnas que el esquema viejo no
+   tiene. Al revés no hay problema si son aditivas: el código viejo las
+   ignora.
+2. **Worker** (y `beat`). La API nueva encola tareas con argumentos que el
+   worker viejo no conoce: esas tareas fallan y no se reintentan. Pasa con
+   el mail para recuperar la contraseña: la API responde 202 y el mail no
+   llega. El worker nuevo sí acepta lo que encoló la API vieja.
+3. **API.** La web nueva llama a endpoints y manda campos que la API vieja
+   rechaza (404 o 422).
+4. **Web.**
+
+En la VPS con compose, el paso 6 del deploy se parte en dos:
+```sh
+docker compose -f infra/docker/docker-compose.yml up -d --no-deps worker beat
+docker compose -f infra/docker/docker-compose.yml logs --tail 20 worker   # esperar "ready"
+docker compose -f infra/docker/docker-compose.yml up -d
+```
+En Coolify un *Redeploy* cambia worker y API juntos, antes de migrar: correr
+las migraciones enseguida y publicar la web al final.
+
+Para volver atrás, el orden es el inverso: web, API, worker. Las migraciones
+no se deshacen.
 
 ### App no arranca (RuntimeError del guard anti-prod)
 
