@@ -273,6 +273,16 @@ const withoutDate = (event: DayEvent): AgendaEvent => ({
   recurrence: [...(event.master.recurrence ?? []), skipLine(event)],
 });
 
+/** ¿Tiene una fecha que empieza en `at`? Al segundo, como un `EXDATE`. */
+export function hasDate(master: AgendaEvent, at: Date): boolean {
+  const from = Math.floor(at.getTime() / 1000) * 1000;
+  const range = {
+    from: new Date(from).toISOString(),
+    to: new Date(from + 1000).toISOString(),
+  };
+  return toDayEvents(expand(master, range)).some((e) => e.at.getTime() >= from);
+}
+
 /** ¿Es la única fecha que le queda a la serie? Sin ella, el evento no se vería más. */
 export function isOnlyDate(event: DayEvent): boolean {
   // Sin final, o con fechas sumadas aparte, no se afirma: borraría más de lo que dice.
@@ -283,8 +293,8 @@ export function isOnlyDate(event: DayEvent): boolean {
 }
 
 /**
- * Las líneas a guardar, con lo que se sumó en el medio (una fecha salteada desde otra
- * pantalla). `before`: las que había al empezar; `current`: las que hay ahora.
+ * Las líneas a guardar, con lo que se sumó o se sacó en el medio (una fecha salteada, o
+ * devuelta, desde otra pantalla). `before`: las que había al empezar; `current`: las que hay ahora.
  */
 export function keepSkips(
   wanted: readonly string[],
@@ -292,7 +302,10 @@ export function keepSkips(
   current: readonly string[],
 ): string[] {
   const added = current.filter((l) => !isRule(l) && !before.includes(l) && !wanted.includes(l));
-  return [...wanted, ...added];
+  // Una fecha devuelta en el medio no se vuelve a sacar. Si ya no se repite, no se sabe.
+  const returned = (l: string) =>
+    current.some(isRule) && !isRule(l) && before.includes(l) && !current.includes(l);
+  return [...wanted.filter((l) => !returned(l)), ...added];
 }
 
 /**

@@ -52,6 +52,11 @@ export type FakeDb = {
   moveFails?: ApiError;
   /** Mover una sola fecha espera a que se resuelva. */
   moveGate?: Promise<void>;
+  /**
+   * Los próximos cambios de un evento que se guardan pero quedan sin respuesta (se cortó la
+   * red): se saca uno por pedido.
+   */
+  lost?: ("PATCH" | "DELETE" | "MOVE")[];
   /** `PATCH /v1/events/:id` responde 500. */
   patchDown?: boolean;
   /** `PATCH /v1/events/:id` espera a que se resuelva (un guardado lento). */
@@ -65,6 +70,12 @@ export function emptyDb(): FakeDb {
 export type Call = { method: string; path: string; body?: unknown };
 
 export function fakeApi(db: FakeDb, calls: Call[]) {
+  /** Corta la red después de guardar, si el que sigue es de esos. */
+  const answer = (kind: "PATCH" | "DELETE" | "MOVE") => {
+    if (db.lost?.[0] !== kind) return;
+    db.lost.shift();
+    throw new TypeError("Failed to fetch");
+  };
   const path = (p: string) => p.split("?")[0] ?? p;
   return {
     get: async (p: string) => {
@@ -154,6 +165,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
           recurrence: null,
         };
         db.events = [...db.events, event];
+        answer("MOVE");
         return { series: { ...series }, event };
       }
       const postponed = path(p).match(/^\/v1\/reminders\/(.+)\/postpone$/)?.[1];
@@ -209,6 +221,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
         return day;
       }
       Object.assign(item, body);
+      answer("PATCH");
       return item;
     },
     delete: async (p: string) => {
@@ -220,6 +233,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
         db.reminders = db.reminders.filter((r) => r.id !== id && r.series_id !== id);
       }
       if (p.startsWith("/v1/tasks")) db.tasks = db.tasks.filter((t) => t.id !== id);
+      answer("DELETE");
     },
   };
 }

@@ -683,6 +683,7 @@ describe("mover una sola fecha de una serie", () => {
       /ya no está en la serie/,
     ],
     ["viene de Google", 409, { detail: { code: "event_read_only" } }, /es de solo lectura/],
+    ["la serie está llena", 422, { detail: "recurrence es demasiado larga." }, /demasiadas fechas/],
     ["otro error", 500, null, /No pude guardarlo/],
   ])("si falla (%s) lo explica y conserva lo elegido", async (_why, status, body, says) => {
     const user = userEvent.setup();
@@ -729,6 +730,165 @@ describe("mover una sola fecha de una serie", () => {
     expect(loose()).toBeDefined();
   });
 
+  /** La serie vista en su fecha del día `d`. */
+  const on = (d: number) =>
+    toDayEvents([
+      { master: weekly, start_at: at(d, 16).toISOString(), recurring: true },
+    ])[0] as DayEvent;
+  const series = () => db.events.find((e) => e.id === ID);
+  const says = async (text: RegExp) =>
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  const undo = async (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(await screen.findByRole("button", { name: "Deshacer" }));
+
+  it("dos «Deshacer» seguidos en la misma serie devuelven las dos fechas", async () => {
+    const user = userEvent.setup();
+    db.events = [{ ...weekly }];
+    const { rerender } = render(sheetFor(on(16)));
+    await pick(user);
+    await save(user);
+    await screen.findByRole("button", { name: "Deshacer" });
+    rerender(sheetFor(on(23)));
+    await pick(user);
+    await save(user);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Deshacer" })).toHaveLength(2),
+    );
+    const slow = gate();
+    db.patchGate = slow.wait;
+    for (const button of screen.getAllByRole("button", { name: "Deshacer" })) {
+      await user.click(button);
+    }
+    slow.open();
+    await waitFor(() => expect(sent("DELETE")).toHaveLength(2));
+    expect(series()?.recurrence).toEqual(weekly.recurrence);
+    expect(db.events).toHaveLength(1);
+  });
+
+  it("deshacer un salteo mientras se saltea otra fecha deja bien las dos", async () => {
+    const user = userEvent.setup();
+    db.events = [{ ...weekly }];
+    const { rerender } = render(sheetFor(on(16)));
+    await user.click(screen.getByRole("button", { name: "Borrar" }));
+    await user.click(screen.getByRole("button", { name: /Solo esta fecha/ }));
+    const back = await screen.findByRole("button", { name: "Deshacer" });
+    rerender(sheetFor(on(23)));
+    await user.click(screen.getByRole("button", { name: "Borrar" }));
+    const slow = gate();
+    db.patchGate = slow.wait;
+    await user.click(back);
+    await user.click(screen.getByRole("button", { name: /Solo esta fecha/ }));
+    slow.open();
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(3));
+    await waitFor(() =>
+      expect(series()?.recurrence).toEqual([
+        weekly.recurrence?.[0],
+        expect.stringMatching(/^EXDATE:20261223/),
+      ]),
+    );
+  });
+
+  it("cambiar la repetición no vuelve a sacar una fecha que se devolvió con la hoja abierta", async () => {
+    const user = userEvent.setup();
+    show({ ...weekly, recurrence: [...(weekly.recurrence ?? []), "EXDATE:20261223T190000Z"] });
+    db.events = [{ ...weekly }];
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    await user.click(screen.getByRole("radio", { name: "Todos los días" }));
+    await save(user);
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(sent("PATCH")[0]?.body).toEqual({ recurrence: ["RRULE:FREQ=DAILY"] });
+  });
+
+  it("si la regla cambió en el medio, «Deshacer» deja la fecha donde está y lo dice", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    await pick(user);
+    await save(user);
+    await screen.findByRole("button", { name: "Deshacer" });
+    Object.assign(series() ?? {}, { recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=FR", skipped] });
+    await undo(user);
+    await says(/La serie cambió: dejé la fecha donde la moviste/);
+    expect(sent("DELETE")).toEqual([]);
+    expect(loose()).toBeDefined();
+  });
+
+  it.each([
+    ["el guardado", ["PATCH"]],
+    ["el borrado", ["DELETE"]],
+    ["los dos", ["PATCH", "DELETE"]],
+  ] as const)("si se corta la red en %s al deshacer, sigue y no dice nada falso", async (_w, lost) => {
+    const user = userEvent.setup();
+    show(weekly);
+    await pick(user);
+    await save(user);
+    await screen.findByRole("button", { name: "Deshacer" });
+    db.lost = [...lost];
+    await undo(user);
+    await waitFor(() => expect(loose()).toBeUndefined());
+    await waitFor(() => expect(db.lost).toEqual([]));
+    expect(series()?.recurrence).toEqual(weekly.recurrence);
+    expect(screen.queryByText(/No pude|Quedaron las dos|No sé/)).toBeNull();
+  });
+
+  it("si no puede volver a leer la serie, dice que no sabe y refresca la agenda", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(sheetFor(null));
+    db.events = [{ ...weekly }];
+    rerender(sheetFor(occurrence(weekly)));
+    await pick(user);
+    await save(user);
+    await screen.findByRole("button", { name: "Deshacer" });
+    db.lost = ["PATCH"];
+    const slow = gate();
+    db.patchGate = slow.wait;
+    await undo(user);
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    db.eventDown = true;
+    const asked = () => calls.filter((c) => c.path.startsWith("/v1/events?")).length;
+    const before = asked();
+    slow.open();
+    await says(/No sé si se deshizo\. Fijate en la agenda\./);
+    expect(sent("DELETE")).toEqual([]);
+    await waitFor(() => expect(asked()).toBeGreaterThan(before));
+  });
+
+  it("si el suelto se editó en el medio, «Deshacer» no lo borra", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    await pick(user);
+    await save(user);
+    await screen.findByRole("button", { name: "Deshacer" });
+    Object.assign(loose() ?? {}, { notes: "Llevar el TP" });
+    await undo(user);
+    await says(/Cambiaste ese evento después de moverlo/);
+    expect(sent("PATCH")).toEqual([]);
+    expect(loose()?.notes).toBe("Llevar el TP");
+  });
+
+  it("si las otras fechas se sacaron en otro lado, no mueve la última y lo explica", async () => {
+    const user = userEvent.setup();
+    const two = { ...weekly, recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261227"] };
+    show(two);
+    db.events = [{ ...two, recurrence: [...two.recurrence, "EXDATE;VALUE=DATE:20261223"] }];
+    await pick(user);
+    await save(user);
+    expect(await screen.findByText(/Es la única fecha que le queda/)).toHaveAttribute(
+      "role",
+      "alert",
+    );
+    expect(sent("POST")).toEqual([]);
+    expect(screen.getByLabelText("Hora")).toHaveValue("10:00");
+  });
+
+  it("si se corta la red al mover, dice que no sabe si se movió", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    db.lost = ["MOVE"];
+    await pick(user);
+    await save(user);
+    expect(await screen.findByText(/No sé si se movió/)).toHaveAttribute("role", "alert");
+  });
+
   it("si «Deshacer» falla a mitad, dice que quedaron las dos", async () => {
     const user = userEvent.setup();
     show(weekly);
@@ -746,6 +906,10 @@ describe("mover una sola fecha de una serie", () => {
     show({ ...weekly, recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261220"] });
     await user.click(screen.getByRole("button", { name: "Mover" }));
     expect(screen.getByText(/Es la única fecha que le queda/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveAccessibleDescription(
+      /Es la única fecha que le queda/,
+    );
     expect(screen.queryByLabelText("Cuándo")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Volver" }));
     expect(screen.getByRole("button", { name: "Mover" })).toHaveFocus();
@@ -755,7 +919,9 @@ describe("mover una sola fecha de una serie", () => {
     const user = userEvent.setup();
     show({ ...weekly, recurrence: ["RRULE:FREQ=CADATANTO"] });
     await user.click(screen.getByRole("button", { name: "Mover" }));
-    expect(screen.getByText(/No entiendo cada cuánto se repite/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveAccessibleDescription(
+      /No entiendo cada cuánto se repite/,
+    );
     expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull();
   });
 
