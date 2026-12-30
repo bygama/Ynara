@@ -35,6 +35,8 @@ lo que ve el modelo. Los errores de validacion vuelven como dict estructurado
 
 from __future__ import annotations
 
+import re
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
@@ -42,7 +44,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from pydantic_core import PydanticCustomError
 
 from app.core.constants import APP_TIMEZONE
-from app.core.timezones import validate_iana_tz
+from app.core.recurrence import event_starts, local_wall
+from app.core.timezones import tz_or_app, validate_iana_tz
 from app.enums import EventSource, Mode
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
@@ -369,7 +372,8 @@ class AgentListEventsTool:
     Read-only sobre ``calendar_events`` vía ``CalendarEventStore`` (ligado al
     ``user_id`` real). Devuelve ``{"events": [...]}`` con los eventos serializados
     (sin metadata interna), para que el agente sepa qué ya está agendado antes de
-    agendar (evita pisar / duplicar).
+    agendar (evita pisar / duplicar). Una serie va en una fila, con su primera fecha de la
+    ventana en ``start_at``. ``note`` avisa si más adelante hay eventos que no salieron.
     """
 
     name = f"{_NAMESPACE}.list_events"
@@ -396,10 +400,35 @@ class AgentListEventsTool:
         events = await self._store.list_events(
             validated.from_dt, validated.to_dt, limit=AGENT_LIST_RESULT_LIMIT
         )
-        return {"events": [_for_model(event) for event in events]}
+        rows = [_for_model(event) for event in events]
+        if await self._store.has_more_events(validated.from_dt, validated.to_dt):
+            return {"events": rows, "note": _MORE_EVENTS_LATER}
+        return {"events": rows}
 
+
+# Va en el resultado y no en la descripción: solo hace falta después de buscar, y solo si
+# quedó algo afuera. Sin esto decía «no tenés ese turno» de uno de la semana siguiente.
+_MORE_EVENTS_LATER = (
+    "Hay eventos después de esta ventana. Si te piden uno que no está en esta lista, "
+    "buscalo hasta un año más adelante antes de decir que no existe."
+)
 
 _EVENT_ID_DESCRIPTION = "El id del evento, tal como lo devolvió calendar.list_events."
+
+
+_SERIES_DAY_CHANGE = (
+    "No se cambió nada. De un evento que se repite se puede cambiar la hora, no el día. Para "
+    "otro día hay que borrarlo y crearlo de nuevo: ofrecéselo al usuario."
+)
+
+_SERIES_OWN_TIMES = (
+    "No se cambió nada. Esta serie tiene fechas o un final con hora propia, y con la hora nueva "
+    "se perderían o volverían fechas. Decile al usuario que desde el chat no la podés cambiar."
+)
+
+_SERIES_OTHER_ZONE = (
+    "No se cambió nada. A un evento que se repite no se le puede cambiar el huso desde el chat."
+)
 
 
 class _AgentUpdateEventArgs(BaseModel):
@@ -463,11 +492,123 @@ def _event_not_found() -> dict[str, object]:
     return tool_error("not_found", "evento no encontrado")
 
 
+def _is_series(event: dict[str, object]) -> bool:
+    return bool(event.get("recurrence"))
+
+
+def _series_row(event: dict[str, object]) -> dict[str, object]:
+    """La fila de una serie sin ``start_at``: es la fecha en que empezó, no la próxima.
+
+    Con esa fecha el modelo, y la tarjeta del chat, dirían «lunes 3 de noviembre» de una
+    clase de mañana.
+    """
+    return {key: value for key, value in _for_model(event).items() if key != "start_at"}
+
+
+# Una serie entera tiene su propio id: el del evento con estos bits invertidos. Son otros para
+# borrar: haber preguntado por un cambio de hora no habilita a borrarla.
+_CHANGE_SERIES_BITS = 0x5E121E5E121E5E121E5E121E5E121E5E
+_DELETE_SERIES_BITS = 0xDE1E7EDE1E7EDE1E7EDE1E7EDE1E7EDE
+
+
+def _series_id(event_id: UUID, *, deleting: bool) -> UUID:
+    """El id con el que se toca una serie entera (y al revés: aplicado dos veces, vuelve).
+
+    ``calendar.list_events`` da el del evento; el de la serie sale solo de
+    ``_whole_series_required``. Así «borrá la clase de mañana» no puede borrarlas todas sin
+    pasar por ahí. No es un parámetro del tipo ``whole_series`` porque cualquier cambio en la
+    definición de la tool hacía que el modelo, antes de agendar otra cosa, escribiera la
+    cuenta de la fecha («hoy es miércoles 25, así que…»; suite ``tool_reply``).
+    """
+    return UUID(int=event_id.int ^ (_DELETE_SERIES_BITS if deleting else _CHANGE_SERIES_BITS))
+
+
+async def _find_event(
+    store: CalendarEventStore, event_id: UUID, *, deleting: bool
+) -> tuple[dict[str, object] | None, UUID, bool]:
+    """El evento, su id guardado y si ``event_id`` era el de la serie entera."""
+    event = await store.get_event(event_id)
+    if event is not None:
+        return event, event_id, False
+    real_id = _series_id(event_id, deleting=deleting)
+    event = await store.get_event(real_id)
+    if event is None or not _is_series(event):
+        return None, event_id, False
+    return event, real_id, True
+
+
+def _whole_series_required(
+    action: str, event: dict[str, object], event_id: UUID, *, deleting: bool
+) -> dict[str, object]:
+    done, verb = ("borró", "borrar") if deleting else ("cambió", "cambiar")
+    series_id = str(_series_id(event_id, deleting=deleting))
+    # ``target.id`` queda en el registro del turno: si contesta «sí», el modelo lo tiene.
+    return confirmation_required(
+        action,
+        {**_series_row(event), "id": series_id},
+        f"No se {done} nada: este evento se repite y desde el chat solo se puede {verb} en todas "
+        "sus fechas, no en una sola. Si no pidió todas, decíselo y preguntale si lo quiere "
+        f"{verb} en todas. Si ya las pidió o lo confirmó, volvé a llamar con "
+        f"event_id={series_id}" + (" y confirmed=true." if deleting else "."),
+    )
+
+
+# Lo que trae su propia hora en una serie: una excepción o una fecha suelta con hora, o la
+# hora en la regla. Con otra hora de inicio dejan de coincidir y cambian las fechas.
+_OWN_TIME = re.compile(r"^(?:EXDATE|RDATE)\b.*\dT\d|\bBY(?:HOUR|MINUTE|SECOND)=", re.IGNORECASE)
+_UNTIL_WITH_TIME = re.compile(r"\bUNTIL=(\d{8})T", re.IGNORECASE)
+
+
+def _moved_series_start(event: dict[str, object], requested: datetime) -> datetime | str:
+    """El comienzo de la serie con la hora de ``requested``, o por qué no se puede.
+
+    ``requested`` es una de sus fechas a la hora nueva. Se cambia la hora y se conserva el
+    día en que empezó: con ``requested`` como comienzo se perderían las fechas anteriores.
+    No se puede si cambia el día (lo fija la regla) ni si con esa hora cambiarían las fechas.
+    """
+    saved_at, saved_lines, saved_tz = (
+        event.get(k) for k in ("start_at", "recurrence", "time_zone")
+    )
+    if not isinstance(saved_at, str) or not isinstance(saved_lines, list):
+        return _SERIES_DAY_CHANGE
+    lines = [str(line) for line in saved_lines]
+    tz = tz_or_app(saved_tz if isinstance(saved_tz, str) else None)
+    start = datetime.fromisoformat(saved_at)
+
+    def days(first: datetime, near: date, span: int) -> list[date]:
+        midnight = localize_naive(datetime.combine(near, time()), tz)
+        until = midnight + timedelta(days=span)
+        found = event_starts(first, lines, tz=tz, from_dt=midnight, to_dt=until)
+        return [local_wall(at, tz).date() for at in found]
+
+    try:
+        wall = local_wall(requested, tz)
+        moved = localize_naive(datetime.combine(local_wall(start, tz), wall.time()), tz)
+        if not days(start, wall.date(), 1):
+            return _SERIES_DAY_CHANGE
+        if moved == start:
+            return start
+        if any(_OWN_TIME.search(line.strip()) for line in lines):
+            return _SERIES_OWN_TIMES
+        if not days(moved, wall.date(), 1):
+            return _SERIES_OWN_TIMES
+        for stamp in _UNTIL_WITH_TIME.findall(" ".join(lines)):
+            # Un final con hora puede dejar afuera la última fecha, o sumar una.
+            eve = datetime.strptime(stamp, "%Y%m%d").date() - timedelta(days=1)
+            if days(start, eve, 3) != days(moved, eve, 3):
+                return _SERIES_OWN_TIMES
+    except (OverflowError, ValueError):
+        return _SERIES_DAY_CHANGE
+    return moved
+
+
 class AgentUpdateEventTool:
     """Mueve o edita un evento del usuario vía ``CalendarEventStore.update_event``.
 
     Devuelve el evento actualizado (mismo shape que ``calendar.create_event``) con
     ``changed``. Un id ajeno o inexistente es ``not_found``: el store filtra por ``user_id``.
+    Una serie se cambia entera y solo con su propio id (``_series_id``): con el del evento
+    devuelve ``confirmation_required``. Se le puede cambiar la hora, no el día ni el huso.
     """
 
     name = f"{_NAMESPACE}.update_event"
@@ -492,21 +633,38 @@ class AgentUpdateEventTool:
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
-        current = await self._store.get_event(validated.event_id)
+        current, event_id, whole_series = await _find_event(
+            self._store, validated.event_id, deleting=False
+        )
         if current is None:
             return _event_not_found()
         if _is_google(current):
             return _event_read_only()
 
+        series = _is_series(current)
+
+        if series and validated.time_zone not in (None, current.get("time_zone")):
+            return tool_error("series_not_movable", _SERIES_OTHER_ZONE)
+
         updates: dict[str, object] = validated.model_dump(exclude={"event_id"}, exclude_none=True)
+        requested: datetime | None = None
         if validated.start_at is not None:
             # Misma regla que al crear: una hora sin offset es del huso del evento si lo
             # tiene (el que llega ahora o el guardado); si no, del usuario.
             saved_tz = current.get("time_zone")
             zone = validated.time_zone or (saved_tz if isinstance(saved_tz, str) else None)
-            updates["start_at"] = localize_naive(validated.start_at, zone or self._tz)
+            requested = localize_naive(validated.start_at, zone or self._tz)
+            updates["start_at"] = requested
+            if series:
+                moved = _moved_series_start(current, requested)
+                if isinstance(moved, str):
+                    return tool_error("series_not_movable", moved)
+                updates["start_at"] = moved
+        # Recién acá: no se pregunta por un cambio que después no se puede hacer.
+        if series and not whole_series:
+            return _whole_series_required(self.name, current, event_id, deleting=False)
         try:
-            updated = await self._store.update_event(validated.event_id, updates)
+            updated = await self._store.update_event(event_id, updates)
         except RecurrenceNeedsTimeZoneError:
             return tool_error("invalid_arguments", "un evento que se repite necesita time_zone")
         except EventReadOnlyError:
@@ -514,7 +672,12 @@ class AgentUpdateEventTool:
         if updated is None:
             return _event_not_found()
         # ``changed``: ``False`` si lo pedido ya era así (no se movió nada).
-        return {**_for_model(updated), "changed": updated != current}
+        changed = updated != current
+        if series:
+            # La fecha que se pidió, no la de cuando empezó la serie.
+            when = {} if requested is None else {"start_at": requested.isoformat()}
+            return {**_series_row(updated), **when, "changed": changed}
+        return {**_for_model(updated), "changed": changed}
 
 
 class AgentDeleteEventTool:
@@ -522,7 +685,8 @@ class AgentDeleteEventTool:
 
     Sin ``confirmed=true`` no borra: devuelve ``confirmation_required`` con la fila (mismo
     patrón que ``memory.delete``). Confirmado, devuelve ``{"deleted": <evento>}`` con lo que
-    borró, para que el chat lo cuente.
+    borró, para que el chat lo cuente. Una serie se borra entera y exige además
+    su propio id (``_series_id``): «borrá la clase de mañana» no puede borrarlas todas.
     """
 
     name = f"{_NAMESPACE}.delete_event"
@@ -546,20 +710,25 @@ class AgentDeleteEventTool:
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
-        current = await self._store.get_event(validated.event_id)
+        current, event_id, whole_series = await _find_event(
+            self._store, validated.event_id, deleting=True
+        )
         if current is None:
             return _event_not_found()
         if _is_google(current):
             return _event_read_only()
+        series = _is_series(current)
+        if series and not (validated.confirmed and whole_series):
+            return _whole_series_required(self.name, current, event_id, deleting=True)
         if not validated.confirmed:
             return confirmation_required(self.name, _for_model(current))
         try:
-            deleted = await self._store.delete_event(validated.event_id)
+            deleted = await self._store.delete_event(event_id)
         except EventReadOnlyError:
             return _event_read_only()
         if not deleted:
             return _event_not_found()
-        return {"deleted": _for_model(current)}
+        return {"deleted": _series_row(current) if series else _for_model(current)}
 
 
 def calendar_registry(store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:

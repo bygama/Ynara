@@ -23,6 +23,7 @@ from app.enums import EventStatus, ReminderStatus, TaskStatus
 from app.llm.tools.calendar import (
     AgentDeleteEventTool,
     AgentUpdateEventTool,
+    _series_id,
     calendar_registry,
 )
 from app.llm.tools.reminder import (
@@ -42,6 +43,11 @@ from app.services.turn_actions import compact_actions
 
 _AR = "America/Argentina/Buenos_Aires"
 _ID = "6f1c2b9e-4b7a-4c1e-9a55-0d6f3c2a1b10"
+
+
+# Con el id del evento, cambiar o borrar una serie pide confirmación y devuelve uno de estos.
+_SERIES_ID = str(_series_id(UUID(_ID), deleting=False))
+_DELETE_ID = str(_series_id(UUID(_ID), deleting=True))
 
 
 def _code(result: dict[str, object]) -> str:
@@ -119,6 +125,189 @@ class FakeReminderStore:
 
 def _event(**fields: Any) -> dict[str, object]:
     return {"id": _ID, "title": "Dentista", "time_zone": None, **fields}
+
+
+def _series(**fields: Any) -> dict[str, object]:
+    """Martes a las 18 en Buenos Aires, desde el 3 de noviembre de 2026."""
+    return _event(
+        title="Clase de inglés",
+        start_at="2026-11-03T21:00:00Z",
+        **{"time_zone": _AR, "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=TU"], **fields},
+    )
+
+
+# ---------------------------------------------------------------------------
+# calendar.update_event / calendar.delete_event sobre una serie
+# ---------------------------------------------------------------------------
+
+
+class TestEventSeries:
+    async def test_update_asks_before_touching_every_date(self) -> None:
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _ID, "start_at": "2026-12-29T19:00:00"})
+
+        assert result["status"] == "confirmation_required"
+        assert "No se cambió nada" in str(result["detail"])
+        # La fecha en que empezó la serie no viaja: el modelo la contaba como la próxima.
+        assert "start_at" not in result["target"]  # type: ignore[operator]
+        assert store.updates == []
+
+    @pytest.mark.parametrize(
+        "args",
+        [{"event_id": _ID}, {"event_id": _ID, "confirmed": True}, {"event_id": _DELETE_ID}],
+    )
+    async def test_delete_asks_before_deleting_every_date(self, args: dict[str, object]) -> None:
+        # «Borrá la clase de mañana» llega con confirmed=true: no puede borrar la serie.
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentDeleteEventTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute(args)
+
+        assert result["status"] == "confirmation_required"
+        assert result["target"]["id"] == _DELETE_ID  # type: ignore[index]
+        assert "No se borró nada" in str(result["detail"])
+        assert _ID in store.rows
+
+    async def test_deletes_the_whole_series_when_confirmed(self) -> None:
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentDeleteEventTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _DELETE_ID, "confirmed": True})
+
+        assert result["deleted"]["title"] == "Clase de inglés"  # type: ignore[index]
+        assert "start_at" not in result["deleted"]  # type: ignore[operator]
+        assert store.rows == {}
+
+    async def test_the_series_id_only_works_on_a_series(self) -> None:
+        store = FakeEventStore({_ID: _event()})
+
+        change = AgentUpdateEventTool(store)  # type: ignore[arg-type]
+        delete = AgentDeleteEventTool(store)  # type: ignore[arg-type]
+
+        assert _code(await change.execute({"event_id": _SERIES_ID, "title": "X"})) == "not_found"
+        assert _code(await delete.execute({"event_id": _DELETE_ID, "confirmed": True})) == (
+            "not_found"
+        )
+        assert _ID in store.rows
+
+    async def test_the_id_to_change_a_series_does_not_delete_it(self) -> None:
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentDeleteEventTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _SERIES_ID, "confirmed": True})
+
+        assert _code(result) == "not_found"
+        assert _ID in store.rows
+
+    async def test_does_not_ask_about_a_change_it_cannot_make(self) -> None:
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _ID, "start_at": "2026-12-30T18:00:00"})
+
+        assert _code(result) == "series_not_movable"
+
+    async def test_the_same_time_with_a_new_title_is_accepted(self) -> None:
+        lines = ["RRULE:FREQ=WEEKLY;BYDAY=TU", "EXDATE:20270105T210000Z"]
+        store = FakeEventStore({_ID: _series(recurrence=lines)})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute(
+            {"event_id": _SERIES_ID, "start_at": "2026-12-29T18:00:00", "title": "Inglés"}
+        )
+
+        assert result["title"] == "Inglés"
+        assert store.updates[0]["start_at"] == datetime(2026, 11, 3, 21, 0, tzinfo=UTC)
+
+    async def test_the_answer_carries_the_series_id_to_the_next_turn(self) -> None:
+        # El historial guarda solo el registro del turno: ahí tiene que estar el id.
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentDeleteEventTool(store)  # type: ignore[arg-type]
+        args = {"event_id": _ID, "confirmed": True}
+
+        result = await tool.execute(args)
+        actions = compact_actions([{"name": tool.name, "arguments": args, "result": result}])
+
+        assert actions is not None
+        assert actions[0].id == _DELETE_ID
+
+    async def test_new_time_keeps_the_day_the_series_started(self) -> None:
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _SERIES_ID, "start_at": "2026-12-29T19:00:00"})
+
+        # Con el 29 de diciembre como comienzo se perdían las clases de noviembre.
+        assert store.updates == [{"start_at": datetime(2026, 11, 3, 22, 0, tzinfo=UTC)}]
+        assert result["start_at"] == "2026-12-29T19:00:00-03:00"
+        assert result["changed"] is True
+
+    @pytest.mark.parametrize(
+        ("recurrence", "start_at", "says"),
+        [
+            # Miércoles: el día lo fija la regla.
+            (["RRULE:FREQ=WEEKLY;BYDAY=TU"], "2026-12-30T18:00:00", "no el día"),
+            # Volvería la clase salteada.
+            (
+                ["RRULE:FREQ=WEEKLY;BYDAY=TU", "EXDATE:20280104T210000Z"],
+                "2026-12-22T19:00:00",
+                "hora propia",
+            ),
+            # A las 19 la última clase queda después del final.
+            (
+                ["RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20281226T210000Z"],
+                "2026-12-22T19:00:00",
+                "hora propia",
+            ),
+            (["RRULE:FREQ=WEEKLY;BYDAY=TU;BYHOUR=18"], "2026-12-22T19:00:00", "hora propia"),
+        ],
+    )
+    async def test_rejects_a_change_that_would_alter_the_dates(
+        self, recurrence: list[str], start_at: str, says: str
+    ) -> None:
+        store = FakeEventStore({_ID: _series(recurrence=recurrence)})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _SERIES_ID, "start_at": start_at})
+
+        assert _code(result) == "series_not_movable"
+        assert says in str(result["error"])
+        assert store.updates == []
+
+    @pytest.mark.parametrize(
+        "extra", ["UNTIL=20281231T235959Z", "UNTIL=20281226", "COUNT=200", "INTERVAL=1"]
+    )
+    async def test_accepts_a_change_that_keeps_every_date(self, extra: str) -> None:
+        rule = f"RRULE:FREQ=WEEKLY;BYDAY=TU;{extra}"
+        store = FakeEventStore({_ID: _series(recurrence=[rule, "EXDATE:20261229"])})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _SERIES_ID, "start_at": "2026-12-22T19:00:00"})
+
+        assert "error" not in result
+        assert store.updates == [{"start_at": datetime(2026, 11, 3, 22, 0, tzinfo=UTC)}]
+
+    async def test_rejects_another_time_zone(self) -> None:
+        # El mismo instante es otro día en Madrid: la regla del martes caería en lunes.
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _SERIES_ID, "time_zone": "Europe/Madrid"})
+
+        assert _code(result) == "series_not_movable"
+        assert store.updates == []
+
+    async def test_new_title_does_not_report_the_first_date(self) -> None:
+        store = FakeEventStore({_ID: _series()})
+        tool = AgentUpdateEventTool(store, tz=_AR)  # type: ignore[arg-type]
+
+        result = await tool.execute({"event_id": _SERIES_ID, "title": "Inglés"})
+
+        assert store.updates == [{"title": "Inglés"}]
+        assert result["changed"] is True
+        assert "start_at" not in result
 
 
 # ---------------------------------------------------------------------------

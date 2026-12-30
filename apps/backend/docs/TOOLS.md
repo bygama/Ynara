@@ -118,7 +118,10 @@
 - **Habilitada en modos**: productividad.
 - **Efecto (tool real)**: lee `calendar_events` del usuario que arrancan en
   `[from_dt, to_dt)`, ordenados por `start_at` ASC. Devuelve `{ "events": [...] }`
-  (eventos serializados, sin metadata interna). El stub del `default_registry()` sigue
+  (eventos serializados, sin metadata interna). Un evento que se repite va en una sola fila si
+  alguna de sus fechas cae en la ventana, aunque haya empezado antes: `start_at` es la primera
+  de esas fechas, `dates` las trae si son más de una (hasta 14) y `more_dates` avisa si hay
+  más. `note` aparece si después de la ventana hay eventos que no salieron. El stub del `default_registry()` sigue
   devolviendo `not_wired`.
 
 ### calendar.update_event
@@ -134,8 +137,14 @@
   `calendar.create_event`.
 - **Efecto**: `CalendarEventStore.update_event` (el mismo del `PATCH /v1/events/{id}`). Un evento importado de Google Calendar (`source = "google"`, ADR-041) es de solo lectura: devuelve `event_read_only` con un mensaje en rioplatense para la persona y no cambia nada.
   Devuelve el evento serializado y `changed` (`false` si ya estaba así).
+- **Evento que se repite**: se cambia entero, nunca una fecha sola. Con el `id` del evento
+  devuelve `confirmation_required`, sin cambiar nada, y en `target.id` el id de la serie
+  entera: con ese sí se cambia. La hora nueva se aplica a toda la serie
+  y se conserva el día en que empezó; la respuesta trae en `start_at` la fecha pedida.
 - **Errores**: `invalid_arguments` (id que no es UUID, nada que cambiar, valores fuera
-  de cota, huso no IANA, recurrencia que quedaría sin `time_zone`); `not_found` (el
+  de cota, huso no IANA, recurrencia que quedaría sin `time_zone`); `series_not_movable`
+  (cambiar el día o el huso de una serie, o una hora con la que cambiarían sus fechas);
+  `not_found` (el
   evento no existe o es de otro usuario — mismo error, sin oráculo).
 
 ### calendar.delete_event
@@ -146,7 +155,8 @@
 - **Confirmación**: sin `confirmed=true` no borra y devuelve
   `{ "status": "confirmation_required", "action", "target": <la fila>, "detail" }`, el
   mismo patrón que `memory.delete`. El modelo manda `confirmed=true` solo si el usuario
-  ya confirmó o nombró exactamente esa fila en su mensaje.
+  ya confirmó o nombró exactamente esa fila en su mensaje. Un evento que se repite se borra
+  con todas sus fechas y exige además el id de la serie, que llega en `target.id`.
 - **Efecto**: `CalendarEventStore.delete_event` (el del `DELETE /v1/events/{id}`). Un evento importado de Google Calendar es de solo lectura: devuelve `event_read_only` (antes de pedir confirmación) y no borra nada.
   Devuelve `{ "deleted": <evento serializado> }`, lo borrado, para que el chat lo cuente
   (no el `{ "deleted": true, "id" }` de `memory.delete`).

@@ -175,7 +175,7 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
  *   `reminder.cancel` es la fila borrada (objeto); en `memory.delete` es
  *   `true`, con el `id` aparte.
  * - `status: "confirmation_required"` en `calendar.delete_event`,
- *   `task.delete_task`, `reminder.cancel`, `memory.update` y `memory.delete`:
+ *   `calendar.update_event` (un evento que se repite), `task.delete_task`, `reminder.cancel`, `memory.update` y `memory.delete`:
  *   no se hizo nada.
  *
  * Solo
