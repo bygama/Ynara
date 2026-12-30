@@ -20,6 +20,7 @@ from app.core.token_store import InMemoryTokenStore
 from app.main import app
 from app.schemas.auth import RegisterRequest
 from app.schemas.base import YnaraBaseModel
+from app.schemas.device import DeviceRegister, DeviceUnregister
 from app.schemas.onboarding import OnboardingIntake
 from app.schemas.push import PushSubscriptionIn, PushUnsubscribeIn
 from app.schemas.user import UserUpdate
@@ -50,6 +51,8 @@ _KEYS = {
         (RegisterRequest, {**_REGISTER, "display_name": "Ana"}, "display_name"),
         (RegisterRequest, {**_REGISTER, "invite_code": "ABC-123"}, "invite_code"),
         (OnboardingIntake, {**_INTAKE, "display_name": "Ana"}, "display_name"),
+        (DeviceRegister, {"platform": "ios", "token": "abc"}, "token"),
+        (DeviceUnregister, {"token": "abc"}, "token"),
         (PushUnsubscribeIn, {"endpoint": _PUSH}, "endpoint"),
         (PushSubscriptionIn, {"endpoint": _PUSH, "keys": _KEYS}, "endpoint"),
         (PushSubscriptionIn, {"endpoint": _PUSH, "keys": _KEYS}, "p256dh"),
