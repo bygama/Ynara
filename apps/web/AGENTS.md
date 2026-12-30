@@ -82,6 +82,17 @@ redeployar es el rollback. Cualquier otro valor rompe el build.
   `src/__tests__/gradient-guard.test.ts` lo revisa); media queries con los
   cortes de `BREAKPOINTS` (`56.25rem`, `62.875rem`, `82.5rem`).
 
+### Cuándo una pieza del kit está terminada
+
+Una pieza de `components/kit/` se usa en una pantalla recién cuando:
+
+- resuelve sus estados: normal, foco, apretada, apagada, cargando y error, los que le toquen;
+- se ve bien en Marfil y Noche, a 375 y 1440 px, y con el texto grande;
+- respeta «menos movimiento»;
+- se maneja con teclado y lector de pantalla, y en el celular mide al menos 44 px;
+- tiene test de teclado y de nombre accesible;
+- está en `/test-ds`.
+
 ## Sandbox del design system
 
 `/test-ds` ([`src/app/test-ds/page.tsx`](src/app/test-ds/page.tsx))
