@@ -246,7 +246,14 @@ describe("FrameShell — accesos de la sección en el riel", () => {
     renderShell(
       <RailActions
         actions={[
-          { id: "nueva", label: "Nueva charla", icon: "nuevo", href: "/chat", current: true },
+          {
+            id: "nueva",
+            label: "Nueva charla",
+            icon: "nuevo",
+            href: "/chat",
+            current: true,
+            shortcut: "Ctrl N",
+          },
           {
             id: "historial",
             label: "Charlas",
@@ -267,6 +274,7 @@ describe("FrameShell — accesos de la sección en el riel", () => {
     expect(nueva).not.toHaveAttribute("title");
     const tip = nueva.querySelector(".y-rail-tip");
     expect(tip).toHaveTextContent("Nueva charla");
+    expect(tip?.querySelector("kbd")).toHaveTextContent("Ctrl N");
     expect(tip).toHaveAttribute("aria-hidden", "true");
     const historial = within(group).getByRole("button", { name: "Charlas" });
     expect(historial).toHaveAttribute("aria-haspopup", "dialog");
