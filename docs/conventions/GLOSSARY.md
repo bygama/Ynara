@@ -33,6 +33,10 @@ con un PR.
   atarse a uno concreto: `conversacional` o `agente` (ADR-028 D3). Cada
   modo de `ynara.config.json[modes]` apunta a uno, y cada proveedor de
   `LLM_PROVIDERS` lo traduce a su id de modelo.
+- **Clave opcional de modelo** — un modelo propio para un modo o para
+  una tarea interna (`clasificador`, `consolidacion`) en
+  `LLM_PROVIDERS` (ADR-044). No cambia el rol, que lo da el alias. Un
+  mensaje de salud se contesta siempre con el alias.
 - **`conversacional`** — alias de estudio, bienestar y vida. Solo lee
   memoria y no llama tools.
 - **`agente`** — alias de productividad, memoria y la consolidación de

@@ -95,7 +95,9 @@ Cada operación sobre memoria queda registrada:
 - Origen: modelo + modo activo + tool si aplica. El modelo queda como
   el id que informó el proveedor (`origin_model_id`, por
   [ADR-028](../architecture/adrs/ADR-028-inferencia-por-api.md)), o el
-  alias si el cliente no informa uno. Las entradas de antes guardan el
+  alias si el cliente no informa uno; con un modelo propio para la
+  consolidación, solo el nombre de esa clave
+  ([ADR-044](../architecture/adrs/ADR-044-un-modelo-por-modo.md)). Las entradas de antes guardan el
   enum `qwen`/`gemma` en `origin_model`: la consolidación, que corre con
   el alias `agente`, escribía `qwen`.
 - Hash de la entrada afectada.

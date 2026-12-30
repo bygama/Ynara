@@ -44,14 +44,14 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 025 | Recall de HNSW a escala — índice global con post-filtro user_id y ef_search sin tunear (MEM-SACRED-02) | Propuesto — diferido |
 | 026 | Contrato de intake del onboarding (señales → operativo vs memoria) | Propuesto |
 | 027 | Web en Vercel + backend/GPU en la PC por Tailscale Funnel, con toggle de IA | Reemplazado por ADR-028 |
-| 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno); enmienda a D3 (recordar un dato desde Estudio, Vida y Bienestar), aprobada |
+| 028 | La inferencia se consume por API (proveedores compatibles con OpenAI, alias `conversacional`/`agente`) | Aceptado — enmendado por ADR-030 (D3 y D6, la clasificación previa al turno); enmienda a D3 (recordar un dato desde Estudio, Vida y Bienestar), aprobada; otra a D3, propuesta en ADR-044 (un modelo por modo) |
 | 029 | La voz hablada se consume por API (proveedor configurable por dirección, audio efímero) | Aceptado |
 | 030 | El modo se decide por mensaje y la memoria es una sola (enrutador de modos; lo sensible se marca, no se aísla) | Aceptado — enmendado por ADR-035 (D2, D4 y D7, el modo automático) |
 | 031 | Cliente nativo de la Messages API de Anthropic (protocolo `anthropic`, razonamiento preservado en la vuelta) | Aceptado — enmendado por ADR-036 (D7, el rechazo en el stream) y por ADR-039 (D5 y D6, caché del historial y topes por turno) |
 | 032 | Ingreso con Google por ID token y recuperación de contraseña con código del admin | Aceptado — enmendado por ADR-034 (D4, el código llega por mail) |
 | 033 | Backend y web en el VPS con Coolify, y Postgres propio en vez de Supabase | Propuesto |
 | 034 | Recuperar la contraseña por mail, con el SMTP de Gmail (enmienda D4 de ADR-032 y la regla 4a) | Aceptado |
-| 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4 y D7 de ADR-030; el clasificador sigue apagado por defecto) | Aceptado — enmendado por ADR-038 (D3 y D5, la crisis y el hilo) |
+| 035 | El modo automático se pide por mensaje (`mode: "auto"`) y cada modo sigue en su conversación (enmienda D2, D4 y D7 de ADR-030; el clasificador sigue apagado por defecto) | Aceptado — enmendado por ADR-038 (D3 y D5, la crisis y el hilo) y, propuesto, por ADR-044 (D2, el modelo del clasificador) |
 | 036 | Streaming real del chat, con un evento por tool y el commit único del turno (enmienda ADR-024) | Aceptado — enmendado por ADR-040 (D3, el texto previo a una tool) |
 | 038 | El modo automático sigue el hilo: tras una crisis la conversación se queda en su modo y un cambio de modo lleva los últimos 3 intercambios (enmienda D3 y D5 de ADR-035) | Aceptado |
 | 039 | Caché del historial y topes por turno del tool loop (enmienda D5 y D6 de ADR-031) | Aceptado |
@@ -59,6 +59,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 041 | Google Calendar de solo lectura, conectado desde el onboarding (flujo de código aparte del ingreso, token cifrado por usuario, eventos importados de solo lectura) | Aceptado |
 | 042 | Avisos por Web Push, cifrados de punta a punta (recordatorios, eventos y el resumen de la mañana; revierte la decisión del 2026-11-29, M-41) | Propuesto |
 | 043 | Planes y cobro con Mercado Pago, hecho pero apagado (Premium es solo más uso; suscripción sin plan con checkout alojado; `premium_until` como fuente del plan) | Propuesto |
+| 044 | Cada modo puede tener su propio modelo, elegido por entorno, y la salud va siempre al modelo base (enmienda D3 de ADR-028 y D2 de ADR-035) | Propuesto |
 
 > Nota de numeración: el ADR-016 era un segundo ADR-012 renumerado. El modelo de
 > evento de calendario —antes un ADR-018 "lógico" duplicado del file
