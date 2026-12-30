@@ -102,6 +102,7 @@ class _Wire:
         self.sent: list[tuple[str, dict[str, Any]]] = []
         self.answers: list[dict[str, Any]] = []
         self.claude_status = 200
+        self.down: set[str] = set()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         host, body = request.url.host, json.loads(request.content)
@@ -111,6 +112,8 @@ class _Wire:
             message = {"role": "assistant", "content": block["text"]}
             choice = {"index": 0, "message": message, "finish_reason": "stop"}
             return httpx.Response(200, json={"model": body["model"], "choices": [choice]})
+        if body["model"] in self.down:
+            raise httpx.ConnectError("caído", request=request)
         if self.claude_status != 200:
             return httpx.Response(self.claude_status, json={"error": {"type": "x"}})
         stop = "tool_use" if block["type"] == "tool_use" else "end_turn"
@@ -302,6 +305,66 @@ async def test_the_choice_is_not_logged(wire: _Wire, caplog: pytest.LogCaptureFi
     logged = " ".join(record.getMessage() for record in caplog.records)
     for trace in ("base-", "propio-", "conversacional", "salud", "ibuprofeno"):
         assert trace not in logged
+
+
+# ---------------------------------------------------------------------------
+# Circuit breaker
+# ---------------------------------------------------------------------------
+
+
+async def _open_breaker(client: LLMClient, mode: Mode) -> None:
+    for _ in range(5):
+        assert (await _route(client, mode, _PLAIN)).finish_reason == "degraded"
+
+
+@pytest.fixture
+def no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(factory, "PROVIDER_MAX_ATTEMPTS", 1)
+
+
+@pytest.mark.parametrize("live", [False, True])
+async def test_a_model_down_does_not_cut_the_others(wire: _Wire, no_wait: None, live: bool) -> None:
+    client = _client(_claude("vida", "estudio"))
+    wire.down = {"propio-vida"}
+    await _open_breaker(client, Mode.VIDA)
+    wire.sent.clear()
+
+    assert (await _route(client, Mode.VIDA, _PLAIN, live=live)).finish_reason == "degraded"
+    assert wire.sent == []
+    for mode, text, model in (
+        (Mode.ESTUDIO, _PLAIN, "propio-estudio"),
+        (Mode.BIENESTAR, _PLAIN, "base-conversacional"),
+        (Mode.VIDA, _HEALTH, "base-conversacional"),
+    ):
+        assert (await _route(client, mode, text, live=live)).finish_reason == "stop"
+        assert wire.models[-1] == model
+
+
+async def test_the_base_model_down_does_not_cut_a_mode_with_its_own(
+    wire: _Wire, no_wait: None
+) -> None:
+    client = _client(_claude("vida"))
+    wire.down = {"base-conversacional"}
+    await _open_breaker(client, Mode.ESTUDIO)
+
+    assert (await _route(client, Mode.VIDA, _PLAIN)).finish_reason == "stop"
+
+
+@pytest.mark.parametrize("same_model", [False, True])
+async def test_the_base_aliases_share_the_breaker(
+    wire: _Wire, no_wait: None, same_model: bool
+) -> None:
+    """También una clave que apunta al modelo de un alias base: es el mismo modelo."""
+    entry = _claude("memoria") if same_model else _claude()
+    if same_model:
+        entry["models"]["memoria"] = "base-agente"
+    client = _client(entry)
+    wire.down = {"base-conversacional"}
+    await _open_breaker(client, Mode.ESTUDIO)
+    wire.sent.clear()
+
+    assert (await _route(client, Mode.MEMORIA, _PLAIN)).finish_reason == "degraded"
+    assert wire.sent == []
 
 
 # ---------------------------------------------------------------------------

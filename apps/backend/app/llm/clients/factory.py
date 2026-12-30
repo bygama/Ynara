@@ -7,7 +7,7 @@ Centraliza la decision entre los clientes fake y los reales, por settings:
 - ``LLM_BACKEND=api`` -> un cliente por entrada de ``LLM_PROVIDERS`` segun su
   ``protocol`` (``OpenAICompatClient`` o ``AnthropicClient``, ADR-031 D2), en orden de
   prioridad, reunidos en un pool y envueltos en un ``ResilientClient`` (retry,
-  breaker por proveedor y respaldo, ADR-028 D2). En production es el unico valor que
+  breaker y respaldo, ADR-028 D2). En production es el unico valor que
   arranca (``Settings._require_llm_api``).
 - ``EMBEDDING_BACKEND=api`` -> ``ApiEmbeddingClient`` contra el proveedor de embeddings
   (ADR-028 D4); ``fake`` (el default) -> ``FakeEmbeddingClient``. En production es
