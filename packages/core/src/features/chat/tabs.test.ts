@@ -493,8 +493,40 @@ describe("lo guardado con otra forma", () => {
     exchange(tab, id, "hola", "buenas");
     const all = [...kept, "hola [done]", "buenas [done]"];
     expect(thread(tab, id)).toEqual(all);
-    expect(savedThread(id)).toEqual(all);
     expect(thread(openTab(), id)).toEqual(all);
+  });
+
+  it("un modo o un estado que esta versión no conoce no se ve, y sigue en lo guardado", () => {
+    const fresh = [
+      { id: "f1", role: "user", text: "nueva", status: "done" },
+      { id: "f2", role: "assistant", text: "", status: "waiting" },
+    ];
+    const pending = { id: "x", role: "assistant", text: "a medias", status: "waiting", extra: 1 };
+    const state = {
+      sessions: { s: meta, f: { ...meta, id: "f", mode: "finanzas" } },
+      messages: { s: [good, pending, { ...good, id: "q2", text: "otra" }], f: fresh },
+    };
+    disk = JSON.stringify({ state, version: 0 });
+    const tab = openTab();
+    expect(Object.keys(tab.getState().sessions)).toEqual(["s"]);
+    exchange(tab, "s", "hola", "buenas");
+    expect(thread(tab, "s")).toEqual([
+      "sirve [done]",
+      "otra [done]",
+      "hola [done]",
+      "buenas [done]",
+    ]);
+    expect(savedState().sessions.f).toEqual(state.sessions.f);
+    expect(savedState().messages.f).toEqual(fresh);
+    expect(savedState().messages.s.slice(0, 3)).toEqual(state.messages.s);
+    expect(savedState()).not.toHaveProperty("unread");
+
+    // Lo que se descarta acá se va entero, y vaciar vacía todo.
+    tab.getState().rewindToUserMessage("s", "q", "editada");
+    expect(savedThread("s")).toEqual(["editada [sending]"]);
+    tab.getState().reset();
+    expect(savedState().sessions).toEqual({});
+    expect(savedState().messages).toEqual({});
   });
 });
 
@@ -555,34 +587,101 @@ describe("las charlas llevan dueño", () => {
     expect(disk).not.toContain("secreto de ana");
   });
 
-  const unowned = () =>
-    JSON.stringify({
-      state: {
-        sessions: { s: { id: "s", mode: "vida", createdAt: 1, updatedAt: 1 } },
-        messages: { s: [{ id: "q", role: "user", text: "de antes", status: "done" }] },
-      },
-      version: 0,
-    });
+  const oldChats = (...texts: string[]) => ({
+    sessions: Object.fromEntries(
+      texts.map((_, i) => [
+        `s${i || ""}`,
+        { id: `s${i || ""}`, mode: "vida", createdAt: 1, updatedAt: 1 },
+      ]),
+    ),
+    messages: Object.fromEntries(
+      texts.map((text, i) => [
+        `s${i || ""}`,
+        [{ id: `q${i || ""}`, role: "user", text, status: "done" }],
+      ]),
+    ),
+  });
+  const unowned = () => JSON.stringify({ state: oldChats("de antes"), version: 0 });
+  /** Lo guardado en la clave nueva, sin el dueño. */
+  const dropOwner = () => {
+    const { owner: _owner, ...state } = savedState();
+    disk = JSON.stringify({ state, version: 0 });
+  };
 
-  it("lo guardado sin dueño se adopta al abrir la app con la sesión abierta", () => {
+  it("lo que aparece sin dueño en la clave nueva es de otro: ni se lee ni se queda", () => {
     disk = unowned();
     const { tab } = tabOf("ana");
-    expect(thread(tab, "s")).toEqual(["de antes [done]"]);
+    expect(tab.getState().sessions).toEqual({});
     tab.getState().createSession("vida");
     expect(savedState().owner).toBe("ana");
-    expect(savedThread("s")).toEqual(["de antes [done]"]);
+    expect(disk).not.toContain("de antes");
+  });
+
+  it("lo mudado ya es de quien abrió, aunque salga desde otra pestaña sin escribir nada", () => {
+    oldKey = unowned();
+    tabOf("ana");
+    expect(savedState().owner).toBe("ana");
+    // La pestaña vieja cierra la sesión y no conoce la clave nueva; entra otra persona.
+    oldKey = null;
+    onDisk = "beto";
+    const { tab } = tabOf("beto");
+    expect(tab.getState().sessions).toEqual({});
+    tab.getState().createSession("vida");
+    expect(disk).not.toContain("de antes");
   });
 
   it("sin sesión abierta no se sabe de quién es: se borra y no aparece al entrar", () => {
-    disk = unowned();
+    oldKey = unowned();
     onDisk = null;
     const { tab, me } = tabOf(null);
     expect(tab.getState().sessions).toEqual({});
-    expect(disk).toBeNull();
+    expect([oldKey, disk]).toEqual([null, null]);
     onDisk = "beto";
     me.user = "beto";
     sync(tab);
     expect(tab.getState().sessions).toEqual({});
+  });
+
+  describe("con charlas en las dos claves", () => {
+    beforeEach(() => {
+      oldKey = unowned();
+      const { tab } = tabOf("ana");
+      exchange(tab, "s", "ya mudada", "respuesta");
+      // Lo que la versión anterior siguió escribiendo con la charla en memoria.
+      const old = oldChats("de antes", "otra charla");
+      old.messages.s?.push({ id: "tarde", role: "user", text: "lo de después", status: "done" });
+      oldKey = JSON.stringify({ state: old, version: 0 });
+    });
+
+    it("de la misma cuenta y con una charla en común, se unen", () => {
+      const { tab } = tabOf("ana");
+      expect(oldKey).toBeNull();
+      expect([...thread(tab, "s")].sort()).toEqual(
+        ["de antes", "lo de después", "respuesta", "ya mudada"].map((text) => `${text} [done]`),
+      );
+      expect(thread(tab, "s1")).toEqual(["otra charla [done]"]);
+      expect(thread(tabOf("ana").tab, "s1")).toEqual(["otra charla [done]"]);
+    });
+
+    it("de la misma cuenta pero sin ninguna en común, las pudo dejar otra persona", () => {
+      const { s: _s, ...sessions } = oldChats("de antes", "de quién").sessions;
+      const messages = { s1: oldChats("de antes", "de quién").messages.s1 };
+      oldKey = JSON.stringify({ state: { sessions, messages }, version: 0 });
+      const { tab } = tabOf("ana");
+      expect(Object.keys(tab.getState().sessions)).toEqual(["s"]);
+      expect(oldKey).toBeNull();
+      expect(disk).not.toContain("de quién");
+    });
+
+    it.each([
+      ["son de otra cuenta", () => (onDisk = "beto")],
+      ["no se sabe de quién son", dropOwner],
+    ])("si las de la clave nueva %s, no se une nada", (_, change) => {
+      change();
+      const { tab } = tabOf(onDisk);
+      expect(tab.getState().sessions).toEqual({});
+      expect(oldKey).toBeNull();
+    });
   });
 
   it("lo de la versión anterior se muda una vez, y lo que escriba después no se mezcla", () => {
@@ -688,6 +787,34 @@ describe("la sesión del backend de cada charla", () => {
     b.getState().setBackendSessionId("cuatro", "b-4");
     a.getState().reset();
     expect(saved()).toEqual({});
+  });
+
+  it("una pestaña que no se enteró del cambio de cuenta no toca las de la nueva", () => {
+    let onDisk = "ana";
+    const storeOf = (user: string) => {
+      const me = { user };
+      return {
+        me,
+        store: createBackendSessionStore(shared, {
+          current: () => me.user,
+          saved: () => onDisk,
+        }),
+      };
+    };
+    const late = storeOf("ana");
+    late.store.getState().setBackendSessionId("uno", "b-ana");
+    onDisk = "beto";
+    const { store } = storeOf("beto");
+    expect(store.getState().byLocalId).toEqual({});
+    store.getState().setBackendSessionId("dos", "b-beto");
+    late.store.getState().setBackendSessionId("tres", "b-ana-2");
+    late.store.getState().reset();
+    expect(savedState()).toEqual({ byLocalId: { dos: "b-beto" }, owner: "beto" });
+    // Al enterarse, suelta las suyas y toma las que hay.
+    late.store.getState().setBackendSessionId("cuatro", "b-ana-3");
+    late.me.user = "beto";
+    void late.store.persist.rehydrate();
+    expect(late.store.getState().byLocalId).toEqual({ dos: "b-beto" });
   });
 
   it("con la cuota llena, lo anotado no se pierde al releer", () => {

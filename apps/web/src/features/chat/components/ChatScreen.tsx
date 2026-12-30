@@ -1,6 +1,11 @@
 "use client";
 
-import { type ChatTurnInstruction, chatTurnTarget, displayMode } from "@ynara/core/features/chat";
+import {
+  type ChatTurnInstruction,
+  chatTurnTarget,
+  displayMode,
+  replacesOnResend,
+} from "@ynara/core/features/chat";
 import {
   AUTO_MODE,
   CONTINUE_AFTER_MAX_LENGTH,
@@ -19,6 +24,7 @@ import { VoiceError } from "@/lib/voice";
 import { useUserStore } from "@/stores/user";
 import { useAutoModeEnabled, useNewChatMode } from "../autoMode";
 import { useBackendSessionStore } from "../backendSessions";
+import { firstBackendIdOf } from "../liveTurns";
 import { useMessageJump } from "../messageJump";
 import { plainText } from "../plainText";
 import { withQuote } from "../quote";
@@ -589,8 +595,8 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // reemplaza (`replace_stopped`) solo si sale a esa misma sesión y nada vino
     // después (fuera de lo que se llegó a leer de esa respuesta): si la persona
     // mandó otra cosa, olvidar el último turno borraría ese. Se mira la marca
-    // y no el `errorCode`: un reintento que chocó con el 429 del lock cambia el código, pero el turno guardado sigue
-    // ahí. Si el backend rechaza el reemplazo (409), el hilo vuelve como estaba
+    // y no el `errorCode`: un reintento que chocó con el 429 del lock cambia el
+    // código, pero el turno guardado sigue ahí. Si el backend rechaza el reemplazo (409), el hilo vuelve como estaba
     // y queda como mensaje nuevo. `replace_stopped` y no `drop_last_turns: 1`:
     // el turno detenido pudo no guardarse (degradó, quedó vacío o se revirtió),
     // y el backend reemplaza solo si el último intercambio es esta pregunta; si
@@ -598,16 +604,18 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     //
     // Límites aceptados: una pregunta detenida que nunca se manda de nuevo
     // queda guardada en el backend; reemplazar no deshace lo que hicieron sus
-    // tools (agenda, tareas). El backend compara solo `text`: dos preguntas
-    // iguales seguidas («Sí», o dos «Seguí», que citan otras palabras en la
-    // instrucción pero dicen lo mismo) se confunden, y mandar de nuevo la
-    // segunda, si no se guardó, reemplaza la primera.
+    // tools (agenda, tareas). El backend compara solo `text`: con dos preguntas
+    // iguales seguidas, si no se sabe si la segunda llegó, no se reemplaza nada
+    // (`replacesOnResend`), y puede quedar dos veces.
     const list = messages ?? [];
     const at = list.indexOf(msg);
+    const confirmed = turnTarget().session_id;
+    const firstId = confirmed ? undefined : firstBackendIdOf(sessionId);
+    // La única pregunta de una charla sin sesión confirmada va siempre con el reemplazo: allá
+    // no hay otra, y la pestaña pudo cerrarse antes de marcarla.
+    const only = list.every((m) => m === msg || (m.role === "assistant" && m.status === "error"));
     const replace =
-      msg.replaceOnResend !== undefined &&
-      list.slice(at + 1).every((m) => m.role === "assistant" && m.status === "error") &&
-      turnTarget().session_id === msg.replaceOnResend;
+      (firstId !== undefined && only) || replacesOnResend(list, messageId, confirmed ?? firstId);
     setMessageStatus(sessionId, messageId, "sending");
     // Una variante de «Repetir» o un «Seguir» se reintenta con su instrucción.
     sendTurn(msg.text, messageId, {

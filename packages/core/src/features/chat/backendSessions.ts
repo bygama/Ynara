@@ -5,7 +5,7 @@ import {
   type StateStorage,
   type StorageValue,
 } from "zustand/middleware";
-import { isPromise } from "./persistence";
+import { type ChatAccount, isPromise } from "./persistence";
 
 /**
  * Mapeo `localSessionId → backendSessionId` (reconcile cliente→chat), compartido
@@ -57,7 +57,8 @@ function unite(saved: ByLocalId, mine: ByLocalId, known: ByLocalId): ByLocalId {
   return out;
 }
 
-type Saved = StorageValue<BackendSessionState> | null;
+type SavedSessions = BackendSessionState & { owner?: string | null };
+type Saved = StorageValue<SavedSessions> | null;
 
 function parse(raw: string | null): Saved {
   try {
@@ -70,10 +71,15 @@ function parse(raw: string | null): Saved {
 /**
  * Como las charlas (`createChatPersistence`): con un storage sincrónico (web, varias
  * pestañas) cada escritura se une a lo guardado; uno asincrónico lo escribe una sola app.
+ * Con `account`, lo guardado lleva su dueño, y con la cuenta cambiada no se escribe. Lo de
+ * antes de que lo llevara vale igual: son ids opacos, y sin su charla no dicen nada.
  */
-function createSharedStorage(base: StateStorage) {
+function createSharedStorage(base: StateStorage, account?: ChatAccount) {
   let known: ByLocalId = {};
   let shared = true;
+  let owner: string | null | undefined;
+  const ours = (saved: Partial<SavedSessions> | null | undefined): ByLocalId =>
+    account && saved?.owner !== undefined && saved.owner !== owner ? {} : (saved?.byLocalId ?? {});
   const storage: PersistStorage<BackendSessionState> = {
     getItem: (name) => {
       const raw = base.getItem(name);
@@ -81,12 +87,19 @@ function createSharedStorage(base: StateStorage) {
       return isPromise(raw) ? raw.then(parse) : parse(raw as string | null);
     },
     setItem: (name, { state, version }) => {
+      if (account) {
+        const me = account.current();
+        if (me !== owner || me !== account.saved()) return;
+      }
       const mine = state.byLocalId;
       // Vaciarlo (`reset`) vacía también lo que esta pestaña no vio.
       const alone = !shared || mine === initialState.byLocalId;
       const saved = alone ? null : parse(base.getItem(name) as string | null);
-      const byLocalId = alone ? mine : unite(saved?.state?.byLocalId ?? {}, mine, known);
-      const text = JSON.stringify({ state: { byLocalId }, version });
+      const byLocalId = alone ? mine : unite(ours(saved?.state), mine, known);
+      const text = JSON.stringify({
+        state: { byLocalId, ...(account ? { owner } : {}) },
+        version,
+      });
       const written = base.setItem(name, text);
       // Con la cuota llena no se escribió: lo de acá sigue sin guardar.
       if (shared && base.getItem(name) === text) known = mine;
@@ -95,9 +108,13 @@ function createSharedStorage(base: StateStorage) {
     removeItem: (name) => base.removeItem(name),
   };
   /** Lo que queda en memoria al leer. */
-  const read = (value: unknown, mine: ByLocalId): ByLocalId => {
-    const saved = (value as Partial<BackendSessionState> | undefined)?.byLocalId ?? {};
-    const byLocalId = unite(saved, mine, known);
+  const read = (value: unknown, current: ByLocalId): ByLocalId => {
+    const me = account?.current();
+    const changed = owner !== undefined && me !== owner;
+    if (changed) known = {};
+    owner = me;
+    const saved = ours(value as Partial<SavedSessions> | undefined);
+    const byLocalId = unite(saved, changed ? {} : current, known);
     known = saved;
     return byLocalId;
   };
@@ -109,8 +126,8 @@ function createSharedStorage(base: StateStorage) {
  * vez con el storage de su plataforma (misma clave de persist; los namespaces
  * quedan separados por backend de storage).
  */
-export function createBackendSessionStore(storage: StateStorage) {
-  const shared = createSharedStorage(storage);
+export function createBackendSessionStore(storage: StateStorage, account?: ChatAccount) {
+  const shared = createSharedStorage(storage, account);
   return create<BackendSessionState & BackendSessionActions>()(
     persist(
       (set, get) => ({

@@ -92,6 +92,11 @@ function ask(text = "hola", backendId: string | null = null) {
   return { id, question, turn };
 }
 
+function chatOf(id: string) {
+  const found = useChatStore.getState().sessions[id];
+  if (!found) throw new Error("no está la charla");
+  return found;
+}
 const messagesOf = (id: string) => useChatStore.getState().messages[id] ?? [];
 const answerOf = (id: string) => messagesOf(id).find((m) => m.role === "assistant");
 const savedChats = () => localStorage.getItem("ynara.chats") ?? "";
@@ -329,19 +334,140 @@ describe("se corta antes de que el backend conteste", () => {
     expect(messagesOf(id)[0]).toMatchObject({ replaceOnResend: "b-7", resendUnsure: true });
   });
 
-  it("un rechazo del backend no guardó nada: no hay qué reemplazar", async () => {
-    answerWith(Response.json(null, { status: 429 }));
+  it.each([
+    429, 500, 503,
+  ])("un %i del backend no guardó nada: no hay qué reemplazar", async (status) => {
+    answerWith(Response.json(null, { status }));
     const { id, turn } = ask("hola", "b-7");
     await turn;
     expect(messagesOf(id)[0]).not.toHaveProperty("replaceOnResend");
   });
 
-  it("en una charla nueva no hay sesión que marcar", async () => {
+  it("en una charla nueva guardada sin id, no hay sesión que marcar", async () => {
     vi.stubGlobal("fetch", silent);
-    const { id, turn } = ask();
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    const { firstBackendId: _none, ...old } = chatOf(id);
+    useChatStore.setState((s) => ({ sessions: { ...s.sessions, [id]: old } }));
+    const question = chat.appendUserMessage(id, "hola");
+    const turn = startTurn(id, { text: "hola", mode: "vida", session_id: null }, question);
     cut(new TypeError("Failed to fetch"));
     await turn;
     expect(messagesOf(id)[0]).not.toHaveProperty("replaceOnResend");
+    const bodies = answerWith();
+    void startTurn(id, { text: "hola", mode: "vida", session_id: null }, question);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("new_session_id");
+  });
+
+  describe("en una charla nueva", () => {
+    const fresh = { text: "hola", mode: "vida", session_id: null } as const;
+    const chosen = (id: string) => chatOf(id).firstBackendId;
+    async function cutFirst() {
+      vi.stubGlobal("fetch", silent);
+      const first = ask();
+      const firstId = chosen(first.id);
+      cut(new TypeError("Failed to fetch"));
+      await first.turn;
+      return { ...first, firstId };
+    }
+
+    it("el reintento sale con el mismo id de sesión y reemplaza; con la respuesta, ya no va", async () => {
+      const { id, question, firstId } = await cutFirst();
+      expect(firstId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(messagesOf(id)[0]).toMatchObject({ replaceOnResend: firstId, resendUnsure: true });
+
+      const bodies = answerWith();
+      const again = startTurn(id, { ...fresh, replace_stopped: true }, question);
+      await waitFor(() => expect(wires).toHaveLength(1));
+      wire(0).token("dale");
+      wire(0).done("b-1");
+      await again;
+      expect(bodies).toEqual([{ ...fresh, replace_stopped: true, new_session_id: firstId }]);
+      expect(answerOf(id)).toMatchObject({ status: "done", text: "dale" });
+      expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBe("b-1");
+      expect(chosen(id)).toBeUndefined();
+
+      // Otra sesión de la misma charla (otro modo) la nombra el backend.
+      const next = useChatStore.getState().appendUserMessage(id, "otra");
+      void startTurn(id, { text: "otra", mode: "estudio", session_id: null }, next);
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]).not.toHaveProperty("new_session_id");
+    });
+
+    it("en «Automático», el id es solo de la primera sesión: la que abre otro modo es la que vale", async () => {
+      const chat = useChatStore.getState();
+      const id = chat.createSession("vida", { auto: true });
+      const firstId = chosen(id);
+      const auto = { text: "hola", mode: "auto", session_id: null } as const;
+      const question = chat.appendUserMessage(id, "hola");
+      vi.stubGlobal("fetch", silent);
+      const first = startTurn(id, auto, question);
+      cut(new TypeError("Failed to fetch"));
+      await first;
+
+      const bodies = answerWith();
+      const again = startTurn(id, { ...auto, replace_stopped: true }, question);
+      await waitFor(() => expect(wires).toHaveLength(1));
+      wire(0).done("b-estudio");
+      await again;
+      expect(bodies).toEqual([{ ...auto, replace_stopped: true, new_session_id: firstId }]);
+      // Lo que se corte después vuelve a esa, no a la primera.
+      vi.stubGlobal("fetch", silent);
+      const next = chat.appendUserMessage(id, "otra");
+      const second = startTurn(id, { ...auto, text: "otra", session_id: "b-estudio" }, next);
+      cut(new TypeError("Failed to fetch"));
+      await second;
+      expect(messagesOf(id).at(-1)).toMatchObject({ replaceOnResend: "b-estudio" });
+    });
+
+    it("con la sesión confirmada, aunque no haya respuesta, sigue por esa", async () => {
+      const { id, turn } = ask();
+      await waitFor(() => expect(wires).toHaveLength(1));
+      await settle();
+      wire(0).close();
+      await turn;
+      const next = useChatStore.getState().appendUserMessage(id, "otra");
+      const bodies = answerWith();
+      void startTurn(id, { text: "otra", mode: "vida", session_id: "b-1" }, next);
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toEqual({ text: "otra", mode: "vida", session_id: "b-1" });
+    });
+
+    it.each([
+      [
+        "el id es de otra persona",
+        () =>
+          Response.json(
+            { detail: { code: CHAT_SESSION_NOT_FOUND_CODE, message: "" } },
+            { status: 404 },
+          ),
+      ],
+      ["esa sesión ya cerró", ended],
+      [
+        "esa sesión está en otro modo",
+        () => Response.json({ detail: "no se puede cambiar de modo" }, { status: 409 }),
+      ],
+    ])("si %s, sale una sola vez más, con otro id y sin reemplazar", async (_, refusal) => {
+      const { id, question, firstId } = await cutFirst();
+      const bodies = answerWith(refusal(), refusal());
+      await startTurn(id, { ...fresh, replace_stopped: true }, question);
+      expect(bodies).toEqual([
+        { ...fresh, replace_stopped: true, new_session_id: firstId },
+        { ...fresh, new_session_id: chosen(id) },
+      ]);
+      expect(chosen(id)).not.toBe(firstId);
+      expect(messagesOf(id)[0]).toMatchObject({ status: "error" });
+    });
+
+    it("un 404 que no habla de la sesión no cambia el id", async () => {
+      const bodies = answerWith(Response.json(null, { status: 404 }));
+      const { id, turn } = ask();
+      const firstId = chosen(id);
+      await turn;
+      expect(bodies).toHaveLength(1);
+      expect(chosen(id)).toBe(firstId);
+    });
   });
 
   it("si esa sesión ya cerró, el reintento sale como un mensaje cualquiera", async () => {
@@ -731,6 +857,28 @@ describe("cerrar la sesión o cambiar de cuenta a mitad", () => {
     await turn;
     expect(savedChats()).toBe(saved);
     expect(useChatStore.getState().sessions).toEqual({});
+  });
+
+  it("las sesiones del backend siguen a la cuenta, y una pestaña atrasada no vacía las de la nueva", () => {
+    const key = "ynara.chat.backendSessions";
+    const backend = useBackendSessionStore.getState();
+    backend.setBackendSessionId("de-ana", "b-ana");
+    betoInOtherTab();
+    const ofBeto = JSON.stringify({
+      state: { byLocalId: { "de-beto": "b-beto" }, owner: "beto" },
+      version: 0,
+    });
+    localStorage.setItem(key, ofBeto);
+    // Todavía no llegó el aviso: esta pestaña cree que sigue ana.
+    backend.reset();
+    expect(localStorage.getItem(key)).toBe(ofBeto);
+    window.dispatchEvent(new StorageEvent("storage", { key: "ynara.user" }));
+    expect(useBackendSessionStore.getState().byLocalId).toEqual({ "de-beto": "b-beto" });
+    backend.setBackendSessionId("otra", "b-2");
+    expect(JSON.parse(localStorage.getItem(key) ?? "").state).toEqual({
+      byLocalId: { "de-beto": "b-beto", otra: "b-2" },
+      owner: "beto",
+    });
   });
 
   it("al cerrar la sesión, las charlas se vacían antes de que la cuenta se vaya", () => {
