@@ -1,16 +1,17 @@
-import { configureApi } from "@ynara/core/api";
+import { ApiError, configureApi } from "@ynara/core/api";
 import { refreshAuthToken } from "@ynara/core/features/auth";
 import { useUserStore } from "@/stores/user";
 import { env } from "./env";
 import { handleWebUnauthorized } from "./session";
+import { sessionChangeSettled } from "./sessionChange";
 
-function readPersistedSessionField(field: "token" | "refreshToken"): string | null {
+function readPersistedSessionField(field: "userId" | "token" | "refreshToken"): string | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem("ynara.user");
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
-      state?: { token?: string | null; refreshToken?: string | null };
+      state?: { userId?: string | null; token?: string | null; refreshToken?: string | null };
     };
     return parsed?.state?.[field] ?? null;
   } catch {
@@ -44,22 +45,30 @@ configureApi({
     }
     const rt = useUserStore.getState().refreshToken ?? stored;
     if (!rt) return null;
-    // Si mientras tanto la sesión cambió (contraseña nueva, salir, otra pestaña), manda la del
-    // store: lo que traiga este pedido ya es viejo.
-    const before = useUserStore.getState().refreshToken;
-    const replaced = () => useUserStore.getState().refreshToken !== before;
+    // Si mientras tanto la sesión cambió (contraseña nueva, salir, otra pestaña), manda la
+    // guardada: lo que traiga este pedido ya es viejo.
+    const replaced = async () => {
+      await useUserStore.persist.rehydrate();
+      return useUserStore.getState().refreshToken !== rt;
+    };
     try {
       const next = await refreshAuthToken(rt);
-      if (replaced()) return useUserStore.getState().token;
+      if (await replaced()) return useUserStore.getState().token;
       useUserStore.getState().setTokens({
         token: next.access_token,
         refreshToken: next.refresh_token,
       });
       return next.access_token;
-    } catch {
-      return replaced() ? useUserStore.getState().token : null;
+    } catch (error) {
+      if (await replaced()) return useUserStore.getState().token;
+      // Solo el 401 dice que la sesión no va más. Sin red, con 429 o 5xx sigue sirviendo.
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      // O la cortó un cambio de contraseña que está por guardar los tokens nuevos.
+      await sessionChangeSettled();
+      return (await replaced()) ? useUserStore.getState().token : null;
     }
   },
+  getSessionOwner: () => useUserStore.getState().userId ?? readPersistedSessionField("userId"),
   onUnauthorized: () => {
     handleWebUnauthorized();
   },
@@ -70,5 +79,6 @@ export {
   api,
   applyAuthHeader,
   notifyUnauthorized,
+  SessionChangedError,
   tryRefreshSession,
 } from "@ynara/core/api";

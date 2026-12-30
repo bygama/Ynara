@@ -1,5 +1,11 @@
-import { applyAuthHeader, notifyUnauthorized, tryRefreshSession } from "@/lib/api";
+import {
+  applyAuthHeader,
+  notifyUnauthorized,
+  SessionChangedError,
+  tryRefreshSession,
+} from "@/lib/api";
 import { env } from "@/lib/env";
+import { useUserStore } from "@/stores/user";
 
 /**
  * Cliente de la voz (ADR-029): habla SOLO con nuestro backend
@@ -167,11 +173,18 @@ async function authedFetch(
   init: RequestInit & { headers: Record<string, string> },
 ): Promise<Response> {
   const url = `${env.NEXT_PUBLIC_API_URL}${path}`;
+  const owner = useUserStore.getState().userId;
+  // El audio de una cuenta no se manda con el token de otra, ni le cierra la sesión.
+  const assertOwner = () => {
+    if (useUserStore.getState().userId !== owner) throw new SessionChangedError();
+  };
   const headers = new Headers(init.headers);
   applyAuthHeader(headers, url);
   let response = await fetch(url, { ...init, headers });
   if (response.status !== 401) return response;
+  assertOwner();
 
+  // Si rechaza (sin red, 429, 5xx), falla la voz y la sesión queda.
   const refreshed = await tryRefreshSession();
   init.signal?.throwIfAborted();
   if (refreshed) {
@@ -179,7 +192,10 @@ async function authedFetch(
     retry.set("Authorization", `Bearer ${refreshed}`);
     response = await fetch(url, { ...init, headers: retry });
   }
-  if (response.status === 401) notifyUnauthorized();
+  if (response.status === 401) {
+    assertOwner();
+    notifyUnauthorized();
+  }
   return response;
 }
 

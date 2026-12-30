@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUserStore } from "@/stores/user";
-import { api } from "./api";
+import { ApiError, api, SessionChangedError } from "./api";
+import { SESSION_CHANGE_WAIT_MS, startSessionChange } from "./sessionChange";
 
 // Mock de fetch que devuelve un JSON 200 y captura los headers del request.
 function mockFetch() {
@@ -168,6 +169,129 @@ describe("api — inyección de auth (Bearer)", () => {
     );
 
     await expect(api.get("/v1/tasks")).rejects.toThrow();
+    expect(useUserStore.getState().token).toBeNull();
+  });
+});
+
+describe("api — de quién es la sesión y cuándo se pierde", () => {
+  const signIn = (who: string) =>
+    useUserStore.getState().setAuth({ userId: who, token: `${who}1`, refreshToken: `${who}-r1` });
+  /** Lo que otra pestaña dejó guardado; acá todavía no llegó el evento `storage`. */
+  const otherTabSaves = (who: string | null, n: number) =>
+    localStorage.setItem(
+      "ynara.user",
+      JSON.stringify({
+        state: {
+          userId: who,
+          token: who && `${who}${n}`,
+          refreshToken: who && `${who}-r${n}`,
+        },
+        version: 0,
+      }),
+    );
+
+  /** El servidor: `valid` es el access que acepta; la renovación contesta lo que diga `refresh`. */
+  function server(valid: string, refresh: () => Response | Promise<Response>) {
+    const seen: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        if (String(input).endsWith("/v1/auth/refresh")) return refresh();
+        const auth = new Headers(init?.headers).get("Authorization");
+        seen.push(auth);
+        return auth === `Bearer ${valid}` ? jsonRes(200, { ok: true }) : jsonRes(401, {});
+      }),
+    );
+    return seen;
+  }
+  const tokens = (who: string, n: number) =>
+    jsonRes(200, {
+      access_token: `${who}${n}`,
+      refresh_token: `${who}-r${n}`,
+      token_type: "bearer",
+    });
+
+  beforeEach(() => {
+    localStorage.clear();
+    useUserStore.getState().reset();
+    signIn("a");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    useUserStore.getState().reset();
+  });
+
+  it.each([
+    ["sin red", () => Promise.reject(new TypeError("Failed to fetch")), TypeError],
+    ["con 429", () => jsonRes(429, {}), ApiError],
+    ["con 503", () => jsonRes(503, {}), ApiError],
+  ])("si la renovación falla %s, conserva la sesión", async (_, refresh, kind) => {
+    server("nadie", refresh);
+    const error = await api.get("/v1/tasks").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(kind);
+    expect(error).not.toMatchObject({ status: 401 });
+    expect(useUserStore.getState()).toMatchObject({ token: "a1", refreshToken: "a-r1" });
+  });
+
+  it("si la renovación da 401, la cierra", async () => {
+    server("nadie", () => jsonRes(401, {}));
+    await expect(api.get("/v1/tasks")).rejects.toMatchObject({ status: 401 });
+    expect(useUserStore.getState().token).toBeNull();
+  });
+
+  it("si en el medio entra otra cuenta acá, el pedido no sale con su token", async () => {
+    const seen = server("b1", () => {
+      useUserStore.getState().reset();
+      signIn("b");
+      return tokens("a", 2);
+    });
+    await expect(api.post("/v1/tasks", { title: "de A" })).rejects.toBeInstanceOf(
+      SessionChangedError,
+    );
+    expect(seen).toEqual(["Bearer a1"]);
+    expect(useUserStore.getState()).toMatchObject({ userId: "b", token: "b1" });
+  });
+
+  it.each([
+    ["antes de renovar", true],
+    ["mientras renueva", false],
+  ])("si entra otra cuenta en otra pestaña %s, tampoco", async (_, early) => {
+    const seen = server("b1", () => {
+      otherTabSaves("b", 1);
+      return tokens("a", 2);
+    });
+    if (early) otherTabSaves("b", 1);
+    await expect(api.post("/v1/tasks", { title: "de A" })).rejects.toBeInstanceOf(
+      SessionChangedError,
+    );
+    expect(seen).toEqual(["Bearer a1"]);
+    expect(useUserStore.getState()).toMatchObject({ userId: "b", token: "b1" });
+  });
+
+  it.each([
+    ["acá", () => useUserStore.getState().setTokens({ token: "a2", refreshToken: "a-r2" })],
+    ["en otra pestaña", () => otherTabSaves("a", 2)],
+  ])("con la contraseña cambiándose %s, espera los tokens nuevos", async (_, save) => {
+    const seen = server("a2", () => jsonRes(401, {}));
+    const end = startSessionChange();
+    const request = api.get("/v1/tasks");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(useUserStore.getState().token).toBe("a1");
+    save();
+    end();
+    await expect(request).resolves.toEqual({ ok: true });
+    expect(seen).toEqual(["Bearer a1", "Bearer a2"]);
+  });
+
+  it("si el cambio no termina nunca, la espera igual se corta", async () => {
+    vi.useFakeTimers();
+    server("nadie", () => jsonRes(401, {}));
+    startSessionChange();
+    const request = api.get("/v1/tasks").catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(SESSION_CHANGE_WAIT_MS + 1000);
+    expect(await request).toMatchObject({ status: 401 });
     expect(useUserStore.getState().token).toBeNull();
   });
 });

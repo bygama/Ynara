@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,10 +36,12 @@ vi.mock("@/components/GoogleSignInButton", () => ({
 const { AuthStep } = await import("./AuthStep");
 const { PasswordRecovery } = await import("./PasswordRecovery");
 const { forgetKnownAccount, markKnownAccount } = await import("@/lib/knownAccount");
+const { noteSessionEnded } = await import("@/lib/sessionEnded");
 const { useOnboardingStore } = await import("../store");
 
 beforeEach(() => {
   forgetKnownAccount();
+  noteSessionEnded(false);
   testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "test-client-id";
   useOnboardingStore.getState().reset();
 });
@@ -58,6 +60,21 @@ function expectBefore(a: Element, b: Element) {
 }
 
 describe("AuthStep — diseño nuevo", () => {
+  it("si la sesión se cerró sola, el ingreso lo explica; si no, no dice nada", async () => {
+    markKnownAccount();
+    noteSessionEnded(true);
+    renderStep();
+    expect(await screen.findByText(/Se cerró tu sesión.*probá con la nueva/)).toHaveAttribute(
+      "role",
+      "status",
+    );
+    cleanup();
+    noteSessionEnded(false);
+    renderStep();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByText(/Se cerró tu sesión/)).toBeNull();
+  });
+
   it("el alta: la acción va pegada a los campos y Google, el aviso y el cambio, debajo", () => {
     renderStep();
 

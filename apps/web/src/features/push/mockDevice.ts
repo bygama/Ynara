@@ -88,5 +88,10 @@ export const mockPushDevice: PushDevice = {
     current().subscribed = false;
   },
 
-  async sync() {},
+  async sync({ resubscribe = false } = {}) {
+    const s = current();
+    if (s.support !== "supported" || s.permission !== "granted") return "none";
+    if (resubscribe) s.subscribed = true;
+    return s.subscribed ? "on" : "none";
+  },
 };

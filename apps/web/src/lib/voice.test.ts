@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { notifyUnauthorized, tryRefreshSession } from "@/lib/api";
+import { notifyUnauthorized, SessionChangedError, tryRefreshSession } from "@/lib/api";
+import { useUserStore } from "@/stores/user";
 import {
   pickRecordingType,
   speakableText,
@@ -146,6 +147,30 @@ describe("sesión y timeout", () => {
 
     await expect(synthesize("Hola")).rejects.toMatchObject({ status: 401 });
     expect(notifyUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it("si no se pudo refrescar por la red, falla la voz y no la sesión", async () => {
+    const offline = new TypeError("Failed to fetch");
+    vi.mocked(tryRefreshSession).mockRejectedValue(offline);
+    stubFetch(json({ detail: "expirado" }, 401));
+
+    await expect(transcribe(audio())).rejects.toBe(offline);
+    expect(notifyUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("si en el medio entró otra cuenta, no manda el audio con su sesión ni se la cierra", async () => {
+    useUserStore.setState({ userId: "a" });
+    const fetchMock = vi.fn(async () => {
+      useUserStore.setState({ userId: "b" });
+      return json({ detail: "expirado" }, 401);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(transcribe(audio())).rejects.toBeInstanceOf(SessionChangedError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(tryRefreshSession).not.toHaveBeenCalled();
+    expect(notifyUnauthorized).not.toHaveBeenCalled();
+    useUserStore.getState().reset();
   });
 
   /**
