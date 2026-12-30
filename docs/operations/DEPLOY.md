@@ -156,6 +156,7 @@ que está corriendo.
    unset BACKEND_IMAGE_TAG
    docker compose -f infra/docker/docker-compose.yml up -d
    ```
+   Si el cambio toca worker y API, van en ese orden: ver [`RUNBOOK.md`](./RUNBOOK.md#orden-de-publicación).
 7. Verificar health: `curl https://api.ynara.app/v1/health`.
 8. Verificar los proveedores de IA: página System Health del panel admin
    (`GET /v1/admin/system`, bloque `ai`), con cada proveedor y los
@@ -373,6 +374,7 @@ Next las inlinea al compilar, así que cambiarlas obliga a redeployar.
 
    Antes de migrar una base con datos va un `pg_dump`. Todavía no hay backups
    programados.
+   Si también cambia la web, publicarla al final: ver [`RUNBOOK.md`](./RUNBOOK.md#orden-de-publicación).
 4. Verificar:
    ```sh
    curl https://ynara-api.mateogs.tech/v1/health
