@@ -180,10 +180,10 @@ export type ChatSessionMeta = {
   /** La persona la fijó: va arriba de todo y la poda del historial no la toca. */
   pinned?: boolean;
   /**
-   * El id con que se le pide al backend crear la primera sesión de esta charla
-   * (`new_session_id`): si el pedido se corta antes de la respuesta, el reintento sabe a
-   * cuál volver. Se va con la primera respuesta entera; las sesiones que abra después
-   * («Automático») las nombra el backend. Las charlas de antes no lo tienen.
+   * El id con que se le pide al backend crear una sesión para esta charla
+   * (`new_session_id`), la primera o la de otro modo elegido a mano: si el pedido se corta
+   * antes de la respuesta, el reintento sabe a cuál volver. Se va con la primera respuesta
+   * entera. Las que abre «Automático» las nombra el backend.
    */
   firstBackendId?: string;
 };
@@ -405,7 +405,7 @@ type ChatActions = {
    * porque ya hay `MAX_PINNED_SESSIONS` fijadas (o la sesión no existe).
    */
   setSessionPinned: (sessionId: string, pinned: boolean) => boolean;
-  /** Otro `firstBackendId`, si el backend no pudo usar el que había. */
+  /** Otro `firstBackendId`: el backend no pudo usar el que había, o va a abrir otra sesión. */
   renewFirstBackendId: (sessionId: string) => string;
   /** Borra la conversación y sus mensajes de este dispositivo. */
   deleteSession: (sessionId: string) => void;

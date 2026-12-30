@@ -759,6 +759,32 @@ describe("ChatScreen — detener y reintentar", () => {
     );
   });
 
+  it("la que se cortó al elegir otro modo a mano se reemplaza en la sesión que abría", async () => {
+    const user = userEvent.setup();
+    streamMock.send = vi.fn(
+      async (): Promise<ChatStreamOutcome> => ({ started: true, finishReason: "stop" }),
+    );
+    const store = useChatStore.getState();
+    useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-1");
+    const before = store.appendUserMessage(sessionId, "hola");
+    const answer = store.startAssistantStream(sessionId, before);
+    store.appendStreamDelta(sessionId, answer, "buenas");
+    store.finishAssistantStream(sessionId, answer, { finishReason: "stop" });
+    store.setSessionMode(sessionId, "estudio");
+    const q = store.appendUserMessage(sessionId, "explicame derivadas");
+    store.failAssistantStream(sessionId, store.startAssistantStream(sessionId, q), undefined, {
+      savedIn: store.renewFirstBackendId(sessionId),
+    });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      { text: "explicame derivadas", mode: "estudio", session_id: null, replace_stopped: true },
+      q,
+    );
+  });
+
   it("con otra pregunta en la charla, una que quedó sin marca sale sin reemplazar nada", async () => {
     const user = userEvent.setup();
     streamMock.send = vi.fn(

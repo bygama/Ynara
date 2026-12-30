@@ -1,3 +1,5 @@
+import { FEATURES } from "@/lib/features";
+
 /**
  * Botón de texto callado de las acciones del turno («Copiar», «Repetir»,
  * «Seguir», «Editar»): tinta suave, sin fondo, la tinta plena al pasar. Se
@@ -12,9 +14,9 @@ export const TEXT_ACTION =
  * Botón de texto de una fila sin alto propio (las acciones de la pregunta):
  * se ve de 24 px y toca 44 con el dedo o en una pantalla angosta, con un
  * pseudo-elemento que se mete en el aire de arriba y de abajo; en escritorio, 24.
+ * (En el diseño anterior, 44 solo con el dedo.)
  */
-export const TEXT_ACTION_COMPACT =
-  "relative h-6 [@media(pointer:fine)]:h-6 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] [@media(pointer:fine)]:before:-inset-y-2.5 [@media(pointer:fine)_and_(min-width:56.25rem)]:before:hidden";
+export const TEXT_ACTION_COMPACT = `relative h-6 [@media(pointer:fine)]:h-6 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] ${FEATURES.newDesign ? "[@media(pointer:fine)]:before:-inset-y-2.5 [@media(pointer:fine)_and_(min-width:56.25rem)]:before:hidden" : "[@media(pointer:fine)]:before:hidden"}`;
 
 /**
  * Lo que está callado en reposo: no se dibuja (`opacity`, nunca `display:
