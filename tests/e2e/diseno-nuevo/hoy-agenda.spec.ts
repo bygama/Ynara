@@ -31,14 +31,16 @@ test.describe("Hoy — diseño nuevo", () => {
     await open(page, "/hoy");
     const next = page.getByRole("button", { name: /Lo próximo/ });
     await expect(next).toContainText("Reunión con cátedra");
-    await expect(next).toContainText("en 6 h");
+    await expect(next).toContainText("En 6 h");
     const hilo = page.getByRole("list", { name: "Tu día" });
     await expect(hilo.getByText("Ahora", { exact: true })).toBeVisible();
     const rem = hilo.getByRole("button", { name: "Hecho: Llamar a Sofi por el cumple, 12:00" });
     await rem.click();
     await expect(rem).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".y-toast")).toContainText("Listo, recordatorio hecho.");
-    await expect(page.getByRole("button", { name: /^Llamada con equipo de diseño/ })).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: /^Llamada con equipo de diseño/ }),
+    ).toBeVisible();
   });
 
   for (const width of [375, 1440]) {
@@ -132,7 +134,7 @@ test.describe("Hoy — diseño nuevo", () => {
     const add = page.getByRole("textbox", { name: "Sumar un pendiente" });
     await add.fill("Pagar la luz");
     await add.press("Enter");
-    await expect(page.getByRole("button", { name: "Pagar la luz", exact: true })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Pagar la luz", exact: true })).toBeVisible();
 
     await page.goto(`/hoy?pendiente=${LLAMADA}`);
     const sheet = page.getByRole("dialog", { name: "Pendiente" });
