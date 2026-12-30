@@ -33,6 +33,9 @@ Idempotencia (ADR-026 §4): re-onboarding NO duplica memoria.
 - **procedural**: ``upsert`` por ``key`` (ON CONFLICT) -> una sola fila; el dedupe por
   hash evita re-registrar un audit idéntico. Re-onboardear refleja el último valor.
 
+Memoria en pausa: no se siembra nada, ni hechos ni dedicación. Como no queda marca de
+audit, un envío posterior, ya sin la pausa, siembra normalmente.
+
 Atomicidad: corre dentro de la transacción del endpoint (un solo ``commit`` al
 final). Cada op + su fila de audit van en un ``begin_nested()`` (SAVEPOINT), espejo
 de ``apply_ops``: un fallo del embedder NO envenena la transacción ni tumba el
@@ -57,7 +60,7 @@ from app.memory.procedural import ProceduralMemoryStore
 from app.memory.semantic import SemanticMemoryStore
 from app.models.audit import AuditLog
 from app.schemas.memory import ProceduralMemoryUpsert, SemanticMemoryCreate
-from app.schemas.onboarding import AboutYou, OnboardingIntake
+from app.schemas.onboarding import AboutYou, FactsSkipped, OnboardingIntake
 
 logger = logging.getLogger(__name__)
 
@@ -76,11 +79,15 @@ DEDICATION_KEY = "onboarding.dedication"
 
 
 @dataclass(frozen=True)
-class SeedCounts:
-    """Cuántos registros sembró el seed (ops EFECTIVAS, sin contar los dedupe-skip)."""
+class SeedResult:
+    """Qué pasó con lo que traía el intake: hechos y dedicación, sin contenido.
 
-    semantic: int
-    procedural: int
+    Una dedicación igual a la guardada no cuenta en ninguno.
+    """
+
+    saved: int = 0
+    failed: int = 0
+    skipped: FactsSkipped | None = None
 
 
 def _mood_fact(mood: list[str], mood_free_text: str | None) -> str | None:
@@ -245,7 +252,8 @@ async def seed_onboarding_memory(
     intake: OnboardingIntake,
     embedder: EmbeddingClient,
     reranker: Reranker,
-) -> SeedCounts:
+    paused: bool,
+) -> SeedResult:
     """Siembra memoria semántica + procedural desde el intake (best-effort, sagrado).
 
     Corre dentro de la transacción del endpoint (que commitea al final). Construye los
@@ -253,8 +261,12 @@ async def seed_onboarding_memory(
     preferencia de dedicación, deduplica por hash contra ``audit_log`` y aplica cada op
     en su propio SAVEPOINT. NUNCA propaga: un fallo de una op se salta, el resto sigue.
 
-    Devuelve ``SeedCounts`` con las ops EFECTIVAS (lo skippeado por dedupe no cuenta).
+    Con la memoria en pausa (``paused``) no escribe nada. Devuelve ``SeedResult``, para que
+    la respuesta no dé por guardado lo que falló.
     """
+    if paused:
+        return SeedResult(skipped="paused")
+
     # Flush de lo operativo (pendiente en la sesión) ANTES de abrir savepoints: un
     # rollback de savepoint por-op no debe revertir el write operativo del endpoint.
     await session.flush()
@@ -268,20 +280,25 @@ async def seed_onboarding_memory(
     # —evita duplicar cuando el free-text cambió (el dedupe por hash no lo cazaba)— y no
     # toca las filas sagradas existentes. Best-effort: si el 1er seed no sembró semántico
     # (embedder caído -> sin marca de audit), un re-onboarding posterior sí siembra.
-    semantic_seeded = 0
-    if not await _has_seeded_semantic(session, user_id):
-        for content in _semantic_facts(intake):
+    results: list[bool] = []
+    skipped: FactsSkipped | None = None
+    facts = _semantic_facts(intake)
+    if facts and await _has_seeded_semantic(session, user_id):
+        skipped = "already_saved"
+    else:
+        for content in facts:
             record_hash = compute_record_hash(content)
-            if await _seed_semantic(session, semantic_store, audit_store, content, record_hash):
-                semantic_seeded += 1
+            results.append(
+                await _seed_semantic(session, semantic_store, audit_store, content, record_hash)
+            )
 
-    procedural_seeded = 0
     dedication = intake.about.dedication if intake.about else None
     if dedication is not None:
         value: dict[str, str] = {"dedication": dedication}
         record_hash = compute_record_hash(procedural_hash_payload(DEDICATION_KEY, value))
         if not await _already_seeded(session, user_id, MemoryLayer.PROCEDURAL, record_hash):
-            if await _seed_dedication(session, procedural_store, audit_store, value, record_hash):
-                procedural_seeded += 1
+            results.append(
+                await _seed_dedication(session, procedural_store, audit_store, value, record_hash)
+            )
 
-    return SeedCounts(semantic=semantic_seeded, procedural=procedural_seeded)
+    return SeedResult(saved=results.count(True), failed=results.count(False), skipped=skipped)

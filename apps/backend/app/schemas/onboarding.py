@@ -10,6 +10,8 @@ Routing de cada señal (ADR-026 §2): lo **OPERATIVO** aterriza en ``users`` —
 G4 (``seed_onboarding_memory``): siembra hechos semánticos (ánimo + sobre-vos) y la
 dedicación como preferencia procedural, en la misma llamada al endpoint.
 
+``OnboardingOut`` es la respuesta: el perfil más cuánto se sembró, sin contenido.
+
 ``UserPreferences`` es la forma TIPADA de ``users.preferences`` (lo que el endpoint
 escribe); ``UserOut.preferences`` viaja como ``dict`` RAW (las filas viejas tienen ``{}``
 y no validarían contra ``UserPreferences`` — el FE le da forma con Zod).
@@ -23,6 +25,7 @@ from pydantic import ConfigDict, Field
 
 from app.enums import Mode
 from app.schemas.base import YnaraBaseModel
+from app.schemas.user import UserOut
 
 # Los bodies de request reciben tipos del wire como strings JSON (``interested_modes``
 # str->Mode enum, ``a11y.text_size`` str->Literal). Bajo el ``strict=True`` heredado de
@@ -97,3 +100,20 @@ class OnboardingIntake(YnaraBaseModel):
     mood: list[str] = Field(default_factory=list, max_length=2)
     mood_free_text: str | None = Field(default=None, max_length=160)
     about: AboutYou | None = None
+
+
+# Por qué no se guardó algo que venía en el pedido, sin que nada fallara.
+FactsSkipped = Literal["paused", "already_saved"]
+
+
+class OnboardingOut(UserOut):
+    """Respuesta de ``POST /v1/onboarding``: el perfil y qué pasó con lo que contó la persona.
+
+    El seed es best-effort y el 200 no dice si guardó algo. Solo cuentas, nunca el contenido
+    (regla #4). ``facts_skipped``: ``paused`` si la memoria está en pausa (no se guardó nada) y
+    ``already_saved`` si los hechos ya se habían sembrado en un envío anterior.
+    """
+
+    facts_saved: int = Field(ge=0)
+    facts_failed: int = Field(ge=0)
+    facts_skipped: FactsSkipped | None

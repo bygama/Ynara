@@ -30,9 +30,10 @@ from app.core.deps import (
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.models.user import User
-from app.schemas.onboarding import OnboardingIntake
+from app.schemas.onboarding import OnboardingIntake, OnboardingOut
 from app.schemas.user import UserOut
 from app.services.onboarding_seed import seed_onboarding_memory
+from app.services.preferences import memory_paused
 
 router = APIRouter()
 
@@ -40,14 +41,14 @@ EmbedderDep = Annotated[EmbeddingClient, Depends(get_embedder)]
 RerankerDep = Annotated[Reranker, Depends(get_reranker)]
 
 
-@router.post("/onboarding", response_model=UserOut, status_code=status.HTTP_200_OK)
+@router.post("/onboarding", response_model=OnboardingOut, status_code=status.HTTP_200_OK)
 async def complete_onboarding(
     payload: OnboardingIntake,
     session: DbSession,
     user_id: CurrentUser,
     embedder: EmbedderDep,
     reranker: RerankerDep,
-) -> UserOut:
+) -> OnboardingOut:
     """Persiste el intake OPERATIVO del onboarding, marca ``onboarding_completed`` y
     siembra la memoria (G4).
 
@@ -61,6 +62,9 @@ async def complete_onboarding(
       duplica (dedupe por hash + upsert por key).
     - **Sin rate-limit** (mismo criterio que ``PATCH /v1/users/me`` / ``/v1/devices``):
       write de bajo costo sobre la PROPIA fila, sin vector de enumeración ni de DoS.
+
+    - La respuesta dice cuánto de lo que contó la persona se guardó, cuánto falló y si se
+      salteó, sin contenido. Con la memoria en pausa no se guarda nada de eso; lo operativo sí.
 
     Regla #4: ``UserOut`` nunca expone ``password_hash`` (no es campo del schema).
     """
@@ -95,14 +99,20 @@ async def complete_onboarding(
     # G4 (ADR-026 §2): seed de memoria SAGRADA desde mood + sobre-vos, en la MISMA
     # transacción. Best-effort (savepoints por-op): si el embedder falla, NO tumba el
     # onboarding operativo. Idempotente (dedupe por hash en audit_log + upsert por key).
-    await seed_onboarding_memory(
+    seed = await seed_onboarding_memory(
         session=session,
         user_id=user_id,
         intake=payload,
         embedder=embedder,
         reranker=reranker,
+        paused=memory_paused(user.preferences),
     )
 
     await session.commit()
     await session.refresh(user)
-    return UserOut.model_validate(user)
+    return OnboardingOut(
+        **UserOut.model_validate(user).model_dump(),
+        facts_saved=seed.saved,
+        facts_failed=seed.failed,
+        facts_skipped=seed.skipped,
+    )
