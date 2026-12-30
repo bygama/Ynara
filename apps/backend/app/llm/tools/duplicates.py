@@ -78,11 +78,15 @@ def similar_title(one: str, other: str) -> bool:
 
     Las palabras con contenido de uno están todas en el otro («Podóloga» y «Turno con la
     podóloga»; «Dentista» y «Dentista con Pérez»), sin genéricas que se contradigan: una llamada
-    con Martín no es la reunión con Martín. Las genéricas solas cuentan si el título es idéntico.
+    con Martín no es la reunión con Martín. Dos títulos hechos solo de genéricas se
+    parecen si son las mismas: «Reunión» y «La reunión».
     """
     if identical_title(one, other):
         return True
     (content, kinds), (other_content, other_kinds) = _words(one), _words(other)
+    if not content and not other_content:
+        # «Reunión» y «La reunión»: solo genéricas, y las mismas.
+        return bool(kinds) and kinds == other_kinds
     if not content or not other_content:
         return False
     if kinds and other_kinds and not kinds & other_kinds:
