@@ -38,6 +38,7 @@ def _store(row: dict[str, object]) -> MagicMock:
         setattr(store, name, AsyncMock(return_value=row))
     store.set_status = AsyncMock(return_value=row)
     store.list_events = store.list_tasks = AsyncMock(return_value=[row])
+    store.has_more_events = AsyncMock(return_value=False)
     store.delete_event = store.delete_task = AsyncMock(return_value=True)
     return store
 
@@ -56,6 +57,22 @@ async def test_events_go_without_notes_or_link() -> None:
         assert _ID in result
         assert "privado" not in result and "meet.example.com" not in result
         assert "notes" not in result and "meeting_url" not in result
+
+
+async def test_a_series_goes_without_notes_or_link() -> None:
+    series = {**_EVENT, "time_zone": "UTC", "recurrence": ["RRULE:FREQ=DAILY"]}
+    store = _store(series)
+    store.get_event = AsyncMock(side_effect=lambda id_: series if str(id_) == _ID else None)
+    for tool, extra in (
+        (AgentUpdateEventTool(store), {"title": "Consulta"}),
+        (AgentDeleteEventTool(store), {"confirmed": True}),
+    ):
+        asked: Any = await tool.execute({"event_id": _ID, **extra})
+        done = await tool.execute({"event_id": asked["target"]["id"], **extra})
+        assert "changed" in done or "deleted" in done
+        for result in (str(asked), str(done)):
+            assert "privado" not in result and "meet.example.com" not in result
+            assert "notes" not in result and "meeting_url" not in result
 
 
 async def test_tasks_go_without_completed_at_or_position() -> None:

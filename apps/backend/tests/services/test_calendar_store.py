@@ -182,6 +182,100 @@ async def test_list_events_filters_window_and_orders_asc(db_session: AsyncSessio
     assert titles == ["Temprano", "Tarde"]
 
 
+def _weekly(title: str, start: str, *lines: str) -> EventCreate:
+    return EventCreate(
+        title=title,
+        start_at=_dt(start),
+        duration_min=60,
+        time_zone="America/Argentina/Buenos_Aires",
+        recurrence=["RRULE:FREQ=WEEKLY;BYDAY=TU", *lines],
+    )
+
+
+async def test_list_events_includes_a_series_that_started_before(db_session: AsyncSession) -> None:
+    """Una serie sale en la ventana de cualquiera de sus fechas, con esa fecha."""
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    await store.create_event(_weekly("Inglés", "2026-11-03T21:00:00+00:00"))
+    # Salteada ese día, terminada antes o de otro día: no van.
+    await store.create_event(_weekly("Yoga", "2026-11-03T12:00:00+00:00", "EXDATE:20261229"))
+    ended = _weekly("Curso", "2026-11-03T13:00:00+00:00")
+    ended.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261201"]
+    await store.create_event(ended)
+    await store.create_event(
+        EventCreate(title="Dentista", start_at=_dt("2026-12-29T23:00:00+00:00"), duration_min=30)
+    )
+    other = await _seed_user(db_session)
+    await CalendarEventStore(db_session, other.id).create_event(
+        _weekly("De otro", "2026-11-03T21:00:00+00:00")
+    )
+
+    tuesday = await store.list_events(
+        _dt("2026-12-29T00:00:00-03:00"), _dt("2026-12-30T00:00:00-03:00")
+    )
+    wednesday = await store.list_events(
+        _dt("2026-12-30T00:00:00-03:00"), _dt("2026-12-31T00:00:00-03:00")
+    )
+
+    assert [(e["title"], e["start_at"]) for e in tuesday] == [
+        ("Inglés", "2026-12-29T21:00:00Z"),
+        ("Dentista", "2026-12-29T23:00:00Z"),
+    ]
+    assert "dates" not in tuesday[0]
+    assert wednesday == []
+
+
+async def test_list_events_gives_the_dates_of_a_series_and_respects_the_limit(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    await store.create_event(_weekly("Inglés", "2026-11-03T21:00:00+00:00"))
+    await store.create_event(
+        EventCreate(title="Dentista", start_at=_dt("2026-12-28T12:00:00+00:00"), duration_min=30)
+    )
+    window = _dt("2026-12-28T00:00:00-03:00"), _dt("2027-01-06T00:00:00-03:00")
+
+    events = await store.list_events(*window)
+
+    assert [e["title"] for e in events] == ["Dentista", "Inglés"]
+    assert events[1]["dates"] == ["2026-12-29T21:00:00Z", "2027-01-05T21:00:00Z"]
+    assert [e["title"] for e in await store.list_events(*window, limit=1)] == ["Dentista"]
+    long = await store.list_events(window[0], _dt("9999-01-01T00:00:00+00:00"))
+    assert len(long[1]["dates"]) == 14
+    assert long[1]["more_dates"] is True
+
+
+async def test_has_more_events_only_counts_own_events(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    other = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    event = EventCreate(title="X", start_at=_dt("2027-01-20T12:00:00+00:00"), duration_min=30)
+    await CalendarEventStore(db_session, other.id).create_event(event)
+    window = _dt("2026-12-28T00:00:00-03:00"), _dt("2027-01-01T00:00:00-03:00")
+    assert await store.has_more_events(*window) is False
+
+    await store.create_event(event)
+
+    assert await store.has_more_events(*window) is True
+    assert await store.has_more_events(window[0], _dt("2027-01-20T12:00:01+00:00")) is False
+
+
+async def test_has_more_events_counts_a_series_that_falls_later(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    window = _dt("2026-12-28T00:00:00-03:00"), _dt("2027-01-01T00:00:00-03:00")
+    # Cae en la ventana: ya salió en la lista, que siga después no es novedad.
+    await store.create_event(_weekly("Inglés", "2026-11-03T21:00:00+00:00"))
+    assert await store.has_more_events(*window) is False
+
+    monthly = _weekly("Control", "2026-01-20T12:00:00+00:00")
+    monthly.recurrence = ["RRULE:FREQ=MONTHLY"]
+    await store.create_event(monthly)
+
+    assert await store.has_more_events(*window) is True
+
+
 async def test_list_events_isolated_by_user(db_session: AsyncSession) -> None:
     """``list_events`` del user A no devuelve eventos de B."""
     user_a = await _seed_user(db_session)

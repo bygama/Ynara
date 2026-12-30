@@ -189,19 +189,21 @@ def tool_schema(model: type[BaseModel]) -> dict[str, object]:
     return schema
 
 
-def confirmation_required(action: str, target: dict[str, object]) -> dict[str, object]:
-    """Resultado de un borrado que todavía no confirmó el usuario (no borró nada).
+def confirmation_required(
+    action: str,
+    target: dict[str, object],
+    detail: str = "No se borró nada. Confirmá con el usuario y volvé a llamar con confirmed=true.",
+) -> dict[str, object]:
+    """Resultado de un borrado, o un cambio de toda una serie, que falta confirmar (no hizo nada).
 
     Mismo contrato que ``memory.delete``: ``status="confirmation_required"`` y la acción, más
-    ``target`` con la fila que se borraría, para que el modelo pregunte por ella.
+    ``target`` con la fila que se tocaría, para que el modelo pregunte por ella.
     """
     return {
         "status": "confirmation_required",
         "action": action,
         "target": target,
-        "detail": (
-            "No se borró nada. Confirmá con el usuario y volvé a llamar con confirmed=true."
-        ),
+        "detail": detail,
     }
 
 
