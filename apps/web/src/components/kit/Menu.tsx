@@ -28,6 +28,7 @@ export type MenuAction = {
   /** Con esto es una opción excluyente: la elegida lleva el tilde. */
   checked?: boolean;
   danger?: boolean;
+  /** No hace nada, pero el teclado llega igual: `hint` dice por qué. */
   disabled?: boolean;
   onSelect: () => void;
 };
@@ -49,12 +50,12 @@ function MenuList({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const typeAhead = useTypeAhead();
-  const actions = items.filter((i): i is MenuAction => i !== "separator" && !i.disabled);
+  const actions = items.filter((i): i is MenuAction => i !== "separator");
   const start =
     actions.find((a) => a.checked) ?? (from === "last" ? actions[actions.length - 1] : actions[0]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const buttons = [...(ref.current?.querySelectorAll<HTMLElement>("button:enabled") ?? [])];
+    const buttons = [...(ref.current?.querySelectorAll<HTMLElement>("button") ?? [])];
     const at = buttons.indexOf(document.activeElement as HTMLElement);
     let to: number;
     if (event.key === "ArrowDown") to = (at + 1) % buttons.length;
@@ -95,9 +96,10 @@ function MenuList({
               : { role: "menuitemradio", "aria-checked": checked })}
             tabIndex={-1}
             data-autofocus={item === start ? "" : undefined}
-            disabled={disabled}
+            aria-disabled={disabled || undefined}
             className={cn("y-menuitem y-press", danger && "is-danger")}
             onClick={() => {
+              if (disabled) return;
               // Primero cierra: el foco vuelve al botón antes de lo que la acción abra.
               onClose();
               item.onSelect();
