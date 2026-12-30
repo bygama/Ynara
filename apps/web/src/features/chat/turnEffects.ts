@@ -45,6 +45,26 @@ export function writtenTools(message: { actions?: Action[]; steps?: TurnStep[] }
     .map((s) => s.tool);
 }
 
+/**
+ * Los pasos que cuenta el registro de la respuesta: sin los de una tool que
+ * escribe pero no cambió nada (un alta frenada porque ya había algo parecido, un
+ * borrado que esperó confirmación). Lo dice el paso (`no_effect`) o, si lo guardó
+ * una versión anterior, su acción: detenida a mitad, la respuesta no las trae.
+ */
+export function countedSteps(message: {
+  actions?: Action[];
+  steps?: TurnStep[];
+}): TurnStep[] | undefined {
+  const left = [...(message.actions ?? [])];
+  return message.steps?.filter((step) => {
+    const at = left.findIndex((action) => action.name === step.tool);
+    const [action] = at === -1 ? [] : left.splice(at, 1);
+    if (step.status === "no_effect") return false;
+    if (action === undefined || step.status !== "done" || isReadOnlyTool(step.tool)) return true;
+    return actionWrote(action);
+  });
+}
+
 /** Si la respuesta escribió algo. */
 export function turnWrote(message: { actions?: Action[]; steps?: TurnStep[] }): boolean {
   return writtenTools(message).length > 0;

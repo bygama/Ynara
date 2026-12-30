@@ -94,6 +94,37 @@ describe("MessageActions", () => {
     expect(screen.queryByText(/Anotado/)).not.toBeInTheDocument();
   });
 
+  it("lo que ya existía se cita con su título, no con el que se pidió", () => {
+    render(
+      <MessageActions
+        actions={[
+          action(
+            "calendar.create_event",
+            { title: "turno dentista" },
+            { id: "e1", title: "Dentista", created: false },
+          ),
+          action(
+            "task.create_task",
+            { title: "luz" },
+            { id: "t1", title: "Pagar la luz", created: false },
+            "a2",
+          ),
+          action(
+            "reminder.set",
+            { text: "vitamina e" },
+            { id: "r1", text: "Tomar vitamina E", created: false },
+            "a3",
+          ),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Ya estaba en tu agenda: «Dentista».")).toBeInTheDocument();
+    expect(screen.getByText("Ya estaba en tus pendientes: «Pagar la luz».")).toBeInTheDocument();
+    expect(
+      screen.getByText("Ya estaba guardado el recordatorio: «Tomar vitamina E»."),
+    ).toBeInTheDocument();
+  });
+
   it("un evento o un recordatorio que ya existían dicen que ya estaban", () => {
     render(
       <MessageActions
@@ -540,6 +571,19 @@ describe("MessageActions — deshacer", () => {
         action("calendar.create_event", {}, { id: "e1", created: true, status: "not_wired" }),
       ),
     ).toBeNull();
+  });
+
+  it("una tarea movida en dos pasos no ofrece «Deshacer»: la anterior ya se borró", () => {
+    const created = action("task.create_task", { title: "Luz" }, { id: "t2", created: true });
+    const removed = (result: Action["result"]) =>
+      action("task.delete_task", { task_id: "t1" }, result, "a2");
+    const { rerender } = render(
+      <MessageActions actions={[created, removed({ deleted: { id: "t1", title: "Luz" } })]} />,
+    );
+    expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument();
+    // Si el borrado quedó esperando confirmación, la nueva se puede deshacer.
+    rerender(<MessageActions actions={[created, removed({ status: "confirmation_required" })]} />);
+    expect(screen.getByRole("button", { name: "Deshacer" })).toBeInTheDocument();
   });
 
   it("«Deshacer» borra lo agendado y la fila dice «Deshecho.»", async () => {

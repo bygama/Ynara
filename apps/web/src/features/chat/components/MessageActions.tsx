@@ -45,7 +45,7 @@ import { TEXT_ACTION } from "./textAction";
  * deshacer: un evento (`DELETE /v1/events/{id}`), una tarea
  * (`DELETE /v1/tasks/{id}`) o un recordatorio (`DELETE /v1/reminders/{id}`)
  * que la tool creó y devolvió con su `id`, si ninguna respuesta posterior lo
- * volvió a tocar (`touchedLater`). Una
+ * volvió a tocar (`touchedLater`) y no reemplazó a otro (`replacedAnother`). Una
  * acción fallida no ofrece reintentar: no hay un camino para volver a correr
  * una tool fuera del turno.
  */
@@ -181,14 +181,17 @@ export function describeAction(action: Action): Said | null {
     case "calendar.create_event": {
       const title = quote(args.title);
       if (failed) return { text: sentence("No se pudo agendar", title), failed };
-      // Un alta idempotente que encontró la misma fila devuelve `created: false`: no se agendó nada.
-      if (result.created === false) return done("Ya estaba en tu agenda", args.title);
+      // Un alta que encontró la misma fila devuelve `created: false`: no se agendó nada, y se
+      // cita la que está, no la que se pidió.
+      if (result.created === false)
+        return done("Ya estaba en tu agenda", str(result.title) ?? args.title);
       return done("Agendado", args.title, when(args.start_at ?? args.start, args.all_day === true));
     }
     case "task.create_task": {
       const title = quote(args.title);
       if (failed) return { text: sentence("No se pudo anotar el pendiente", title), failed };
-      if (result.created === false) return done("Ya estaba en tus pendientes", args.title);
+      if (result.created === false)
+        return done("Ya estaba en tus pendientes", str(result.title) ?? args.title);
       return done("Anotado en tus pendientes", args.title, when(args.scheduled_at));
     }
     case "reminder.set": {
@@ -196,7 +199,8 @@ export function describeAction(action: Action): Said | null {
       // recordatorios están prendidos en Vos, y la tarjeta no lo sabe. En la duda, no promete.
       const what = quote(args.text);
       if (failed) return { text: sentence("No se pudo guardar el recordatorio", what), failed };
-      if (result.created === false) return done("Ya estaba guardado el recordatorio", args.text);
+      if (result.created === false)
+        return done("Ya estaba guardado el recordatorio", str(result.text) ?? args.text);
       return done("Recordatorio guardado", args.text, ...reminderWhen(result, args.when));
     }
     case "calendar.update_event": {
@@ -280,6 +284,18 @@ export function undoPathOf(action: Action): string | null {
   if (action.name === "task.create_task") return `/v1/tasks/${encodeURIComponent(id)}`;
   if (action.name === "reminder.set") return `/v1/reminders/${encodeURIComponent(id)}`;
   return null;
+}
+
+/**
+ * Si el turno creó esto y borró otra cosa del mismo tipo: pasar una tarea de día (o
+ * volver serie un evento) son esos dos pasos. Deshacer solo el alta perdería las dos.
+ */
+export function replacedAnother(action: Action, turn: readonly Action[]): boolean {
+  const [kind] = action.name.split(".");
+  return (
+    action.result.created === true &&
+    turn.some((other) => other.name.startsWith(`${kind}.delete_`) && actionWrote(other))
+  );
 }
 
 /**
@@ -587,7 +603,7 @@ export function MessageActions({
             key={action.id}
             name={action.name}
             said={lineOf(line, i)}
-            undoPath={touched ? null : undoPathOf(action)}
+            undoPath={touched || replacedAnother(action, actions) ? null : undoPathOf(action)}
             href={touched ? null : actionHref(action)}
             pushNote={
               latest &&

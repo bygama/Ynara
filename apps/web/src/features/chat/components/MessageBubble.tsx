@@ -13,6 +13,7 @@ import { FEATURES } from "@/lib/features";
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import type { RepeatVariant } from "../repeatVariants";
 import type { ChatUiMessage, TurnActivity } from "../store";
+import { countedSteps } from "../turnEffects";
 import { useTurnPace } from "../useTurnPace";
 import { MemoryRefs } from "../v2/MemoryRefs";
 import { AnswerFooter } from "./AnswerFooter";
@@ -277,7 +278,7 @@ export function MessageBubble({
           running={running}
           activity={activityOf(message)}
           reasoning={showReasoning && message.reasoning ? message.reasoning : null}
-          steps={message.steps}
+          steps={countedSteps(message)}
           workMs={message.workMs}
           failed={failed}
         />
