@@ -1452,6 +1452,10 @@
     align-items: center;
     gap: var(--s2);
   }
+  /* La hora es otro campo: su rótulo no va pegado a los días. */
+  .y-agenda-when-days:not(:last-child) {
+    margin-bottom: var(--s3);
+  }
   .y-agenda-until {
     justify-self: start;
   }
