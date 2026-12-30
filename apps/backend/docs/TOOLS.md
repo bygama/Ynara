@@ -71,6 +71,51 @@
 > `ListTasksTool` / `SetReminderTool` / `ListRemindersTool` se conservan para el
 > playground. Las que editan, borran o completan no tienen stub: el playground no las ve.
 
+### Altas que ya existen
+
+`calendar.create_event`, `reminder.set` y `task.create_task` buscan, antes de crear, algo
+parecido que la persona ya tenga («pasame la clase de inglés a las 19» llegaba como un alta y
+quedaba repetida). Las tres responden igual (`app/llm/tools/duplicates.py`):
+
+- **La misma cosa a la misma hora** (el título idéntico, salvo tildes, mayúsculas y espacios):
+  devuelve la fila que ya estaba, con `created: false` y `note`. Una fecha de una serie cuenta
+  como esa hora. Si la creó este mismo turno, la `note` lo dice.
+- **Parecida**: no crea nada y devuelve
+  `{ "status": "confirmation_required", "action", "created": false, "events" | "reminders" | "tasks": [...], "detail" }`:
+  las parecidas con su `id` y qué se puede hacer (cambiar una, con qué tool, o crear otra).
+  Qué corresponde lo decide el modelo, según lo que le pidieron.
+- **Crear otra igual**: repetir la llamada, después de haber visto el freno. Ese título queda
+  habilitado por el resto del turno. Dos llamadas iguales en la misma tanda se frenan las dos:
+  el modelo todavía no vio la respuesta. No hay un argumento para saltearlo: con uno en la
+  definición, el modelo dejaba de preguntar «¿cuál?» en otros pedidos.
+- **Qué título es parecido**: el idéntico, o las palabras con contenido de uno (sin tildes,
+  mayúsculas, artículos ni preposiciones) enteras adentro del otro («Dentista» y «Dentista con
+  Pérez»). «sin», los números, «C++» y la letra de «vitamina A» o «grupo E» son contenido. Las
+  genéricas («turno», «clase», «reunión») solas no alcanzan, y si se contradicen separan (una
+  llamada con Martín no es la reunión con Martín).
+- **Qué no cuenta**: lo creado en ese mismo turno («tomar agua a las 12 y a las 16» son dos),
+  un evento cancelado, un recordatorio enviado, hecho, cancelado o vencido, y una tarea hecha.
+- **Eventos**: se miran los de hoy (también los que ya terminaron) y los 30 días siguientes, o
+  hasta 30 días después del que se crea, si es más lejos. Uno de Google también frena; el
+  `detail` aclara que desde Ynara no se puede cambiar. Si el pedido trae `recurrence` y el que
+  hay es suelto, aclara que no se convierte en serie: se crea la serie y se borra el suelto.
+- **Tareas**: ninguna tool les cambia la fecha. El `detail` dice cómo: crear la nueva, con la
+  misma duración, y borrar la anterior. La prioridad no se copia: la tool no la acepta.
+- **Pedidos simultáneos**: es una lectura seguida de una escritura, sin bloqueo. Dos turnos de
+  la misma persona a la vez (dos dispositivos) pueden crear los dos.
+
+### Elegir entre parecidos
+
+`calendar.update_event`, `calendar.delete_event`, `reminder.update` y `reminder.cancel` no tocan
+nada en la primera llamada si hay otro próximo o pendiente con un título parecido: devuelven
+`confirmation_required` con el elegido y los otros en `events` o `reminders` (con su hora y su
+repetición). Si la persona dejó claro cuál, el modelo repite la misma llamada; si no, pregunta.
+No frenan lo que creó ese turno ni las fechas de una misma serie, y con el `id` de la serie
+entera no vuelven a preguntar.
+
+Ningún freno gasta el tope de 8 llamadas por turno, pero hay un tope duro de 16 con ellos
+incluidos (`MAX_TOOL_RUNS_PER_TURN`).
+
 ### calendar.create_event
 
 - **Descripción**: agendar un evento en el calendario del usuario.
@@ -85,6 +130,7 @@
   - `location: str | None`
   - `time_zone: str | None`
   - `recurrence: list[str] | None` (RRULE; si no vacía, exige `time_zone` — ADR-023)
+- **Parecidos**: ver [Altas que ya existen](#altas-que-ya-existen)
 - **Habilitada en modos**: productividad (los modos con `calendar` en `tools_enabled`).
 - **Ejemplo**:
   ```json
@@ -100,7 +146,7 @@
 - **Efecto (tool real)**: INSERTA en `calendar_events` (status `confirmed`), atado al
   `user_id` del store. Desde ADR-022 corre **síncrona en el chat** (productividad): la
   escritura commitea atómica con el turno. **Idempotente**: deduplica por la tupla
-  natural `(user_id, title, start_at, duration_min)` → un reintento (loop o futura
+  natural `(user_id, title, start_at, duration_min, recurrence)`, sin contar los cancelados → un reintento (loop o futura
   pasada async) NO agenda el evento dos veces. Devuelve el evento serializado (`id` +
   campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
 - **Errores**: `invalid_arguments` (args malformados: título vacío, `duration_min` no
@@ -178,6 +224,7 @@
     09:00 de ese día, o a la próxima hora en punto si es hoy y ya pasaron las 09:00
   - `duration_min: int | None` (entero positivo, máx 43200 — cota LLM-fed; opcional).
     Solo si el usuario dice cuánto lleva
+- **Parecidos**: ver [Altas que ya existen](#altas-que-ya-existen)
 - **Habilitada en modos**: productividad (los modos con `task` en `tools_enabled`).
 - **Ejemplo**:
   ```json
@@ -193,7 +240,7 @@
 - **Efecto (tool real)**: INSERTA en `tasks` (status `pending`), atado al `user_id` del
   store. Desde ADR-022 corre **síncrona en el chat** (productividad): la escritura
   commitea atómica con el turno. **Idempotente**: deduplica por la tupla natural
-  `(user_id, title, scheduled_at, duration_min)` (con `IS NULL` si falta alguno) → un
+  `(user_id, title, scheduled_at, duration_min)` (con `IS NULL` si falta alguno), entre las pendientes → un
   reintento (loop o futura pasada async) NO crea el to-do dos veces. Devuelve la tarea
   serializada (`id` + campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
 - **Errores**: `invalid_arguments` (args malformados: título vacío o > 200,
@@ -247,6 +294,7 @@
   - `recurrence: str | None` (una `RRULE` diaria, semanal, mensual o anual, sin `COUNT`;
     ADR-042 D4b). Con ella, `when` da la hora y puede ya haber pasado: arranca en la primera
     fecha futura de la regla
+- **Parecidos**: ver [Altas que ya existen](#altas-que-ya-existen)
 - **Habilitada en modos**: productividad (los modos con `reminder` en `tools_enabled`).
 - **Ejemplo**:
   ```json
@@ -260,7 +308,7 @@
   ```
 - **Efecto (tool real)**: INSERTA en `reminders` (status `pending`), atado al `user_id` del
   store. Desde ADR-022 corre **síncrona en el chat** (productividad): commitea atómica con
-  el turno. **Idempotente**: deduplica por la tupla natural `(user_id, text, remind_at, recurrence)` →
+  el turno. **Idempotente**: deduplica por la tupla natural `(user_id, text, remind_at, recurrence)`, entre los pendientes →
   un reintento NO crea el aviso dos veces. El scheduler `dispatch_due_reminders` (beat 1 min)
   despacha los vencidos, les manda el aviso por Web Push (ADR-042) y los pasa a `sent`. La
   descripción le dice al modelo que el aviso llega solo con los avisos prendidos en «Vos»

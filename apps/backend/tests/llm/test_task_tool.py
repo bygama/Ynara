@@ -93,8 +93,8 @@ class TestAgentCreateTask:
 
         result = await tool.execute({"title": "Dentista"})
 
-        assert result == existing
-        assert result["created"] is False
+        assert {**result, **existing} == result
+        assert "No se creó nada" in result["note"]
 
     async def test_minimal_args_ok(self) -> None:
         store = FakeTaskStore()

@@ -144,6 +144,20 @@ async def test_create_task_idempotent_with_null_schedule(db_session: AsyncSessio
     assert await _count_tasks(db_session, user.id) == 1
 
 
+async def test_a_done_task_is_not_a_duplicate(db_session: AsyncSession) -> None:
+    """Pedir de nuevo una tarea ya hecha crea otra."""
+    user = await _seed_user(db_session)
+    store = TaskStore(db_session, user.id)
+    payload = TaskCreate(title="Comprar pan")
+    first = await store.create_task(payload)
+    await store.set_status(UUID(str(first["id"])), TaskStatus.DONE)
+
+    second = await store.create_task(payload)
+
+    assert second["created"] is True
+    assert second["id"] != first["id"]
+
+
 async def test_create_task_distinct_tasks_create_two_rows(db_session: AsyncSession) -> None:
     """Dos tareas con tupla natural distinta crean dos filas (no colapsan)."""
     user = await _seed_user(db_session)

@@ -18,6 +18,7 @@ from __future__ import annotations
 from app.llm.schemas import ToolSpec
 from app.llm.tools.base import Tool, to_spec, tool_error
 from app.llm.tools.calendar import CreateEventTool, ListEventsTool
+from app.llm.tools.duplicates import TurnStops
 from app.llm.tools.reminder import ListRemindersTool, SetReminderTool
 from app.llm.tools.task import CreateTaskTool, ListTasksTool
 
@@ -66,6 +67,13 @@ class ToolRegistry:
         """
         enabled = set(enabled_namespaces)
         return [to_spec(tool) for tool in self._tools.values() if tool.namespace in enabled]
+
+    def start_round(self) -> None:
+        """Arranca otra tanda de llamadas: el modelo ya vio los resultados de la anterior."""
+        for tool in self._tools.values():
+            turn = getattr(tool, "turn", None)
+            if isinstance(turn, TurnStops):
+                turn.start_round()
 
     async def execute(self, name: str, arguments: dict[str, object]) -> dict[str, object]:
         """Resuelve por ``name``, ejecuta y blinda contra excepciones.

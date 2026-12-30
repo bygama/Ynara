@@ -89,6 +89,23 @@ async def test_create_reminder_is_idempotent(db_session: AsyncSession) -> None:
     assert await _count(db_session, user.id) == 1
 
 
+async def test_a_cancelled_reminder_is_not_a_duplicate(db_session: AsyncSession) -> None:
+    """Uno cancelado no va a avisar: pedirlo de nuevo crea otro."""
+    user = await _seed_user(db_session)
+    store = ReminderStore(db_session, user.id)
+    payload = ReminderCreate(text="Pagar luz", remind_at=_dt("2026-06-23T10:00:00+00:00"))
+    first = await store.create_reminder(payload)
+    row = await db_session.get(Reminder, UUID(str(first["id"])))
+    assert row is not None
+    row.status = ReminderStatus.CANCELLED
+    await db_session.flush()
+
+    second = await store.create_reminder(payload)
+
+    assert second["created"] is True
+    assert second["id"] != first["id"]
+
+
 async def test_create_reminder_isolated_by_user(db_session: AsyncSession) -> None:
     """El mismo recordatorio en dos users NO colapsa (dedup filtra por user_id)."""
     user_a = await _seed_user(db_session)

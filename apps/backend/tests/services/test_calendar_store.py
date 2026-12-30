@@ -123,6 +123,45 @@ async def test_create_event_is_idempotent(db_session: AsyncSession) -> None:
     assert await _count_events(db_session, user.id) == 1
 
 
+async def test_a_cancelled_or_one_time_event_is_not_the_same_as_a_series(
+    db_session: AsyncSession,
+) -> None:
+    """La regla es parte de la tupla, y uno cancelado no frena un alta."""
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    once = EventCreate(title="Dentista", start_at=_dt("2026-06-23T10:00:00+00:00"), duration_min=60)
+    weekly = EventCreate(
+        title="Dentista",
+        start_at=_dt("2026-06-23T10:00:00+00:00"),
+        duration_min=60,
+        time_zone="America/Argentina/Buenos_Aires",
+        recurrence=["RRULE:FREQ=WEEKLY"],
+    )
+
+    first = await store.create_event(once)
+    assert (await store.create_event(weekly))["created"] is True
+    assert (await store.create_event(weekly))["created"] is False
+
+    row = await db_session.get(CalendarEvent, first["id"])
+    assert row is not None
+    row.status = EventStatus.CANCELLED
+    await db_session.flush()
+    assert (await store.create_event(once))["created"] is True
+
+
+async def test_another_place_or_a_whole_day_is_not_the_same_event(
+    db_session: AsyncSession,
+) -> None:
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    base = EventCreate(title="Feria", start_at=_dt("2026-06-23T03:00:00+00:00"), duration_min=1440)
+    for change in ({}, {"location": "Palermo"}, {"location": "Tigre"}, {"all_day": True}):
+        payload = base.model_copy(update=change)
+        assert (await store.create_event(payload))["created"] is True
+        assert (await store.create_event(payload))["created"] is False
+    assert await _count_events(db_session, user.id) == 4
+
+
 async def test_create_event_distinct_events_create_two_rows(db_session: AsyncSession) -> None:
     """Dos eventos con tupla natural distinta crean dos filas (no colapsan)."""
     user = await _seed_user(db_session)

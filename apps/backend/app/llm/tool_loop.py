@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,7 +39,7 @@ from app.llm.errors import LlmError, ModelNotServedError
 from app.llm.schemas import ChatMessage, CompletionResult, ToolCall, ToolChoice, ToolSpec
 from app.llm.tools.base import tool_error
 from app.llm.tools.registry import ToolRegistry
-from app.llm.turn_events import TurnEvents, stream_completion
+from app.llm.turn_events import StepStatus, TurnEvents, stream_completion
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,12 @@ MAX_TOOL_ITERATIONS: int = 5
 # su resultado). Agotado el tope, el loop pide la respuesta final sin dejar llamar tools.
 # Acota el costo de un turno patologico (modelo en loop emitiendo decenas de calls) sin
 # cambiar el camino feliz, donde un turno trae pocas calls.
+# Un freno (``confirmation_required``: no hizo nada) no lo gasta: cinco fechas de algo que ya
+# existe son cinco frenos y cinco altas.
 MAX_TOOL_CALLS_PER_TURN: int = 8
+
+# Tope duro, con los frenos incluidos: un modelo que repite uno no sigue para siempre.
+MAX_TOOL_RUNS_PER_TURN: int = 2 * MAX_TOOL_CALLS_PER_TURN
 
 # ``finish_reason`` del turno que agoto el tope de tools sin una respuesta final.
 _TOOL_CALL_LIMIT_REASON = "tool_call_limit"
@@ -91,12 +97,19 @@ _ACTIONS_DONE_TEXT: str = "Listo, hecho."
 _CAP_REACHED_TEXT: str = "Hice lo que pude con esto; abajo está el detalle."
 
 
-def effects_ack_text(finish_reason: str) -> str:
+# Texto cuando la respuesta vino vacía y algo se hizo, pero un freno quedó sin resolver.
+_PARTLY_DONE_TEXT: str = "Una parte quedó sin hacer; abajo está lo que sí hice."
+
+
+def effects_ack_text(finish_reason: str, actions: Sequence[Mapping[str, object]] = ()) -> str:
     """Texto de un turno que quedó sin texto pero con efectos que quedan (#650).
 
-    Mismo criterio que el cierre del loop: el acuse solo si el modelo terminó; si lo cortó
-    un tope (iteraciones o tools), la línea neutra que manda a las filas de acciones.
+    Mismo criterio que el cierre del loop: el acuse solo si el modelo terminó y no quedó un
+    freno sin resolver; si lo cortó un tope (iteraciones o tools), la línea neutra que manda a
+    las filas de acciones.
     """
+    if _left_undone(actions):
+        return _PARTLY_DONE_TEXT
     return _CAP_REACHED_TEXT if finish_reason in _NO_ACK_REASONS else _ACTIONS_DONE_TEXT
 
 
@@ -124,6 +137,87 @@ class ToolLoopResult:
     actions: list[dict[str, object]]
     finish_reason: str
     reasoning: str | None = None
+
+
+def _is_stop(result: object) -> bool:
+    """Una tool que no hizo nada y espera que le confirmen o le repitan la llamada."""
+    return isinstance(result, Mapping) and result.get("status") == "confirmation_required"
+
+
+def _acknowledged(actions: Sequence[Mapping[str, object]]) -> bool:
+    """Si un turno sin texto se puede cerrar con un acuse: alguna tool salió bien.
+
+    Con un freno tiene que haber otra que sí cambió algo: haber mirado la agenda antes no
+    alcanza para decir que se hizo.
+    """
+    results = [r for a in actions if isinstance(r := a["result"], Mapping) and "error" not in r]
+    if not any(map(_is_stop, results)):
+        return bool(results)
+    return any(
+        r.get("created") is True
+        or r.get("changed") is True
+        or r.get("status") == "ok"
+        or "deleted" in r
+        for r in results
+    )
+
+
+def _touched(action: Mapping[str, object]) -> set[object]:
+    """Los ids de una acción: los que recibió y los de las filas que devolvió."""
+    arguments, result = action["arguments"], action["result"]
+    ids: set[object] = set()
+    if isinstance(arguments, Mapping):
+        ids |= {value for key, value in arguments.items() if str(key).endswith("id")}
+    if isinstance(result, Mapping):
+        rows = [result, result.get("target"), result.get("deleted")]
+        if _is_stop(result):
+            rows += [row for value in result.values() if isinstance(value, list) for row in value]
+        ids |= {row.get("id") for row in rows if isinstance(row, Mapping)}
+    return {str(value) for value in ids if value is not None}
+
+
+def _left_undone(actions: Sequence[Mapping[str, object]]) -> bool:
+    """Si quedó un freno que ninguna llamada posterior resolvió.
+
+    Lo resuelve repetir la llamada, o tocar una de las filas que mostró. Una llamada resuelve
+    una sola alta: dos frenadas y una hecha dejan una sin hacer.
+    """
+    used: set[int] = set()
+    for at, stop in enumerate(actions):
+        if not _is_stop(stop["result"]):
+            continue
+        rest = actions[at + 1 :]
+        if any(_is_stop(a["result"]) and _same_call(a, stop) for a in rest):
+            # Repetida y frenada de nuevo: decide la última.
+            continue
+        is_create = isinstance(stop["result"], Mapping) and "created" in stop["result"]
+        solved = next(
+            (
+                later
+                for later, action in enumerate(rest, at + 1)
+                if later not in used and _solves(action, stop)
+            ),
+            None,
+        )
+        if solved is None:
+            return True
+        if is_create:
+            used.add(solved)
+    return False
+
+
+def _same_call(one: Mapping[str, object], other: Mapping[str, object]) -> bool:
+    return one["name"] == other["name"] and one["arguments"] == other["arguments"]
+
+
+def _solves(action: Mapping[str, object], stop: Mapping[str, object]) -> bool:
+    """Si esa acción hizo lo que ``stop`` dejó pendiente."""
+    result = action["result"]
+    if not isinstance(result, Mapping) or "error" in result or _is_stop(result):
+        return False
+    if action["name"] == stop["name"] and "created" in result:
+        return True
+    return bool(_touched(action) & _touched(stop))
 
 
 async def _execute_anywhere(
@@ -255,8 +349,16 @@ async def _run_call(
         await notify.step(call.name, "running")
     result = await _execute_anywhere(call.name, call.arguments, registries)
     if notify is not None:
-        await notify.step(call.name, "error" if isinstance(result.get("error"), dict) else "done")
+        await notify.step(call.name, _step_status(result))
     return result
+
+
+def _step_status(result: dict[str, object]) -> StepStatus:
+    """Cómo terminó una tool. ``no_effect``: no falló, pero no cambió nada."""
+    if isinstance(result.get("error"), dict):
+        return "error"
+    unchanged = result.get("created") is False or result.get("changed") is False
+    return "no_effect" if unchanged or _is_stop(result) else "done"
 
 
 def _fits(result: dict[str, object]) -> bool:
@@ -428,6 +530,7 @@ async def run_tool_loop(
     # para que el endpoint pueda re-trocearlo como evento SSE ``reasoning``.
     reasoning_parts: list[str] = []
     remaining_calls = MAX_TOOL_CALLS_PER_TURN
+    remaining_runs = MAX_TOOL_RUNS_PER_TURN
 
     for _ in range(max_iterations):
         if backup_model is not None:
@@ -466,18 +569,14 @@ async def run_tool_loop(
             break
 
         # Tope del turno: se ejecutan a lo sumo las llamadas que quedan de
-        # MAX_TOOL_CALLS_PER_TURN (ADR-039 D3). El assistant message lleva TODAS las calls
-        # y la respuesta cruda del proveedor sin tocar (ADR-031 D5: el historial de la
-        # vuelta es solo agregado); las que pasan el tope no se ejecutan, no entran en
-        # ``actions`` y reciben un ``tool_error``.
+        # MAX_TOOL_CALLS_PER_TURN (ADR-039 D3), sin contar los frenos. El assistant message
+        # lleva TODAS las calls y la respuesta cruda del proveedor sin tocar (ADR-031 D5: el
+        # historial de la vuelta es solo agregado); las que pasan el tope no se ejecutan, no
+        # entran en ``actions`` y reciben un ``tool_error``.
         # El texto de esta vuelta precede a las tools: no es la respuesta (#677). Ya se
         # mostro en vivo; se retira antes del primer ``step``. Va igual en el historial.
         if events is not None:
             await events.discard_text()
-
-        calls_this_turn = list(result.tool_calls[:remaining_calls])
-        skipped_calls = list(result.tool_calls[remaining_calls:])
-        remaining_calls -= len(calls_this_turn)
 
         messages.append(
             ChatMessage(
@@ -489,9 +588,19 @@ async def run_tool_loop(
         )
 
         # Ejecutar cada tool call y acumular en actions + historial.
+        for registry in registries:
+            if registry is not None:
+                registry.start_round()
         tool_call: ToolCall
-        for tool_call in calls_this_turn:
+        for tool_call in result.tool_calls:
+            if remaining_calls == 0 or remaining_runs == 0:
+                not_run = tool_error("call_limit", "no se ejecutó: tope de llamadas por turno")
+                messages.append(_tool_message(tool_call, not_run))
+                continue
             tool_result = await _run_call(tool_call, registries, events)
+            remaining_runs -= 1
+            if not _is_stop(tool_result):
+                remaining_calls -= 1
             actions.append(
                 {
                     "id": tool_call.id,
@@ -503,11 +612,8 @@ async def run_tool_loop(
             # Cap de bytes ANTES de inyectar al historial del LLM (defensa en profundidad):
             # un resultado anormalmente grande NO inunda el context window.
             messages.append(_tool_message(tool_call, tool_result))
-        for skipped in skipped_calls:
-            not_run = tool_error("call_limit", "no se ejecutó: tope de llamadas por turno")
-            messages.append(_tool_message(skipped, not_run))
 
-        if remaining_calls == 0:
+        if remaining_calls == 0 or remaining_runs == 0:
             # Tope agotado: UNA respuesta final con ``tool_choice="none"``. Pasar de ``auto``
             # a ``none`` invalida la cache de los mensajes, asi que esta llamada reusa solo
             # tools y system; se mandan las mismas tools para no perder tambien esa parte,
@@ -589,12 +695,16 @@ async def run_tool_loop(
     # tool el ack mentiria exito, ahi se usa el fallback. Con el tope de tools agotado y
     # alguna exitosa, la linea neutra que manda a las filas de acciones. En max_iterations
     # (loop trabado) o sin acciones exitosas, el ``fallback_text`` honesto.
-    successful_actions = [a for a in actions if "error" not in a["result"]]
+    # Una tool que quedó esperando confirmación tampoco es una acción hecha (``_acknowledged``),
+    # y si quedó sin resolver no se dice «Listo» aunque otra haya salido bien.
+    acknowledged = _acknowledged(actions)
     if last_text:
         final_text = last_text
-    elif successful_actions and last_finish_reason not in _NO_ACK_REASONS:
+    elif acknowledged and last_finish_reason != "max_iterations" and _left_undone(actions):
+        final_text = _PARTLY_DONE_TEXT
+    elif acknowledged and last_finish_reason not in _NO_ACK_REASONS:
         final_text = _ACTIONS_DONE_TEXT
-    elif successful_actions and last_finish_reason == _TOOL_CALL_LIMIT_REASON:
+    elif acknowledged and last_finish_reason == _TOOL_CALL_LIMIT_REASON:
         final_text = _CAP_REACHED_TEXT
     else:
         final_text = fallback_text

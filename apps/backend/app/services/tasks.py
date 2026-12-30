@@ -372,9 +372,11 @@ class TaskStore:
         ``CalendarEventStore._find_duplicate`` que incluye ``duration_min`` en su
         clave de dedup.
         """
+        # Una ya hecha no cuenta: «anotame comprar pan» de nuevo es otra.
         stmt = select(Task).where(
             Task.user_id == self._user_id,
             Task.title == title,
+            Task.status == TaskStatus.PENDING,
         )
         if scheduled_at is None:
             stmt = stmt.where(Task.scheduled_at.is_(None))

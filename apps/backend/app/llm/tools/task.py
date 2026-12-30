@@ -32,6 +32,7 @@ nunca como excepción.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
@@ -48,6 +49,14 @@ from app.llm.tools.base import (
     tool_error,
     tool_schema,
     tz_context,
+)
+from app.llm.tools.duplicates import (
+    SCAN_LIMIT,
+    TurnStops,
+    already_there,
+    duplicate_result,
+    identical_title,
+    similar_title,
 )
 from app.schemas.base import NO_NUL
 from app.schemas.task import TaskCreate
@@ -209,6 +218,14 @@ class _AgentListTasksArgs(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
 
+# No hay una tool que le cambie la fecha a una tarea, ni una que acepte la prioridad.
+_CHANGE_TASK = (
+    "para pasar una de esas a otra fecha son dos pasos: repetí la misma llamada, con el "
+    "duration_min de la anterior si tiene uno y no pidió otro, y después borrá la anterior con "
+    "task.delete_task y su id (si no, quedan las dos); para tachar una, task.complete_task"
+)
+
+
 class AgentCreateTaskTool:
     """Crea una tarea REAL en ``tasks`` (Fase D1).
 
@@ -216,6 +233,9 @@ class AgentCreateTaskTool:
     conversación) llama esta tool para anotar los pendientes conversados. Escribe vía
     ``TaskStore`` (ligado al ``user_id`` real): aislamiento estructural + idempotencia
     (un retry de Celery no duplica la tarea; ver ``TaskStore.create_task``).
+
+    Si ya hay una pendiente parecida no crea otra: responde como ``duplicate_result``. Una ya
+    hecha no cuenta.
 
     El resultado es un dict serializable (``id`` + campos de la tarea), NO el ORM: el
     modelo / el caller ven la tarea creada sin metadata interna (``user_id`` /
@@ -233,6 +253,7 @@ class AgentCreateTaskTool:
         self._store = store
         # Huso del usuario: una fecha sin offset de los args es hora local suya.
         self._tz = tz
+        self.turn = TurnStops()
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -251,7 +272,46 @@ class AgentCreateTaskTool:
             scheduled_at=validated.scheduled_at,
             duration_min=validated.duration_min,
         )
-        return _for_model(await self._store.create_task(payload))
+        found = await self._already_there(validated)
+        if found is not None:
+            return found
+        task = _for_model(await self._store.create_task(payload))
+        if task.get("created") is False:
+            return already_there(task, self.turn)
+        self.turn.created.add(task.get("id"))
+        return task
+
+    async def _already_there(self, args: _AgentCreateTaskArgs) -> dict[str, object] | None:
+        """La respuesta si ya está anotada o hay una parecida; ``None`` si se puede crear."""
+        similar = [
+            _for_model(row)
+            for row in await self._store.list_tasks(limit=SCAN_LIMIT)
+            if row.get("status") == TaskStatus.PENDING.value
+            and similar_title(args.title, str(row.get("title")))
+        ]
+        same = next((row for row in similar if _is_same_task(args, row)), None)
+        if same is not None:
+            return already_there(same, self.turn)
+        others = [row for row in similar if row.get("id") not in self.turn.created]
+        return duplicate_result(
+            self.turn,
+            self.name,
+            args.title,
+            key="tasks",
+            similar=others[:AGENT_LIST_RESULT_LIMIT],
+            options=_CHANGE_TASK,
+        )
+
+
+def _is_same_task(args: _AgentCreateTaskArgs, row: dict[str, object]) -> bool:
+    """El mismo título y la misma fecha, o las dos sin fecha. Otra duración puede ser un cambio."""
+    saved = row.get("scheduled_at")
+    at = datetime.fromisoformat(saved) if isinstance(saved, str) else None
+    return (
+        identical_title(args.title, str(row.get("title")))
+        and at == args.scheduled_at
+        and args.duration_min in (None, row.get("duration_min"))
+    )
 
 
 class AgentListTasksTool:

@@ -308,6 +308,26 @@ async def test_failed_tool_emits_an_error_step() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"status": "confirmation_required", "created": False},
+        {"status": "confirmation_required", "target": {}},
+        {"id": "ev-1", "created": False},
+        {"id": "ev-1", "changed": False},
+    ],
+)
+async def test_a_tool_that_changed_nothing_says_so_in_its_step(result: dict[str, Any]) -> None:
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(_result(finish_reason="tool_calls", tool_calls=[_call()]))
+    fake.queue_result(_result(text="Ya lo tenías."))
+    recorder = _Recorder()
+
+    await _loop(fake, recorder, registries=_registries(_CalendarTool(result=result)))
+
+    assert [step["status"] for step in recorder.steps()] == ["running", "no_effect"]
+
+
 async def test_unknown_tool_name_emits_no_step() -> None:
     """Un nombre que el modelo inventó no es un identificador del registry: no viaja."""
     fake = FakeLlmClient(models=frozenset({"agente"}))

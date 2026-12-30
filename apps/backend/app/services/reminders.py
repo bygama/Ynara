@@ -590,6 +590,8 @@ class ReminderStore:
             Reminder.text == payload.text,
             Reminder.remind_at == payload.remind_at,
             Reminder.recurrence.is_not_distinct_from(payload.recurrence),
+            # Uno cancelado o ya hecho no va a avisar.
+            Reminder.status == ReminderStatus.PENDING,
         )
         return (await self._session.execute(stmt)).scalars().first()
 

@@ -6,6 +6,7 @@ import uuid
 
 from app.llm.actions_line import is_actions_line
 from app.llm.prompts.instructions import REPLACED_ACTIONS_PREFIX
+from app.llm.tools.duplicates import TurnStops, duplicate_result, which_one
 from app.schemas.conversation_turn import TurnAction
 from app.services.turn_actions import (
     ACTIONS_LINE_PREFIX,
@@ -111,6 +112,23 @@ def test_compact_errors_and_confirmations() -> None:
         TurnAction(name="reminder.set", status="not_wired"),
         TurnAction(name="task.complete_task", status="error", code="invalid_arguments"),
     ]
+
+
+def test_a_stopped_create_is_not_a_done_action() -> None:
+    """Un alta frenada porque ya hay algo parecido no hizo nada, ni toca lo que encontró."""
+    row = {"id": EVENT_ID, "title": "x"}
+    created = duplicate_result(
+        TurnStops(), "calendar.create_event", "x", key="events", similar=[row], options="o"
+    )
+    changed = which_one(TurnStops(), "calendar.update_event", row, [{"id": "otro"}], key="events")
+    for stopped, name in ((created, "calendar.create_event"), (changed, "calendar.update_event")):
+        assert stopped is not None
+
+        compacted = compact_actions([_action(name, stopped)])
+
+        assert compacted == [TurnAction(name=name, status="confirmation_required")]
+        assert lasting_actions(compacted) == []
+        assert not keeps_turn(compacted)
 
 
 def test_unknown_tool_names_are_not_stored() -> None:
