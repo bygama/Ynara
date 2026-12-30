@@ -24,7 +24,7 @@
     },
     "vida": {
       "model": "conversacional",
-      "memory_layers": ["semantic", "procedural"],
+      "memory_layers": ["semantic", "episodic", "procedural"],
       "tools_enabled": [],
       "tone": "casual-rioplatense"
     },

@@ -17,6 +17,7 @@ import asyncio
 import itertools
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -24,10 +25,11 @@ from uuid import UUID
 
 import pytest
 
-from app.enums import MemoryLayer
-from app.llm.config import ModeConfig
+from app.enums import MemoryLayer, Mode
+from app.llm.config import ModeConfig, load_llm_config
 from app.llm.context import (
     COMPLETION_RESERVE_TOKENS,
+    EPISODIC_CANDIDATES,
     EPISODIC_LIMIT,
     HISTORY_BLOCK_EXCHANGES,
     MEMORY_BLOCK_MAX_TOKENS,
@@ -506,6 +508,48 @@ async def test_render_semantic_and_episodic() -> None:
     assert "Sesiones anteriores" in result
     assert "trabaja en IA" in result
     assert "sprint completado" in result
+
+
+async def test_render_without_sensitive_episodes_fills_with_the_next_ones() -> None:
+    """Vida: los sensibles no entran ni le quitan el lugar a los que siguen."""
+    epis = [
+        _epi("charla de bienestar", is_sensitive=True),
+        _epi("zapatillas talle 42"),
+        _epi("otra sensible", is_sensitive=True),
+        _epi("pelicula de Sofi"),
+        _epi("mudanza de Caro"),
+        _epi("una de mas"),
+    ]
+    ctx = replace(_fake_ctx(episodic=epis), skip_sensitive_episodes=True)
+
+    result = await render_context_block(ctx, query="q", budget_tokens=10_000)
+
+    ctx.episodic_store.search.assert_awaited_once_with("q", limit=EPISODIC_CANDIDATES)  # type: ignore[union-attr]
+    assert "sensible" not in result and "bienestar" not in result
+    assert [r.ref for r in ctx.recalled] == [str(epis[i].id) for i in (1, 3, 4)]
+
+
+async def test_render_only_sensitive_episodes_leaves_no_block() -> None:
+    epis = [_epi("charla de bienestar", is_sensitive=True)]
+    ctx = replace(_fake_ctx(episodic=epis), skip_sensitive_episodes=True)
+
+    assert await render_context_block(ctx, query="q", budget_tokens=10_000) == ""
+    assert ctx.recalled == []
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_only_vida_skips_sensitive_episodes(mode: Mode) -> None:
+    """Con la config real: Vida lee los resumenes sin los sensibles; Bienestar, ninguno."""
+    ctx = build_memory_context(
+        session=MagicMock(),
+        user_id=uuid.uuid4(),
+        embedder=MagicMock(),
+        reranker=MagicMock(),
+        mode_cfg=load_llm_config().modes[mode.value],
+    )
+
+    assert ctx.skip_sensitive_episodes is (mode is Mode.VIDA)
+    assert (ctx.episodic_store is None) is (mode is Mode.BIENESTAR)
 
 
 # ---------------------------------------------------------------------------

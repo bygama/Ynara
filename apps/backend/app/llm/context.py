@@ -1,12 +1,13 @@
 """Modulo de inyeccion de contexto de memoria para el router LLM (M8 Ola 1).
 
 ``build_memory_context`` instancia SOLO los stores cuyas layers estan en
-``mode_cfg.memory_layers`` (vida=semantic+procedural, nunca toca episodic).
+``mode_cfg.memory_layers`` (bienestar=semantic+procedural, nunca toca episodic).
 ``render_context_block`` recupera los datos por layer, los formatea en Markdown
 y aplica un presupuesto de tokens para no inflar el context window.
 
 Restricciones de diseno:
 - ``is_sensitive`` de EpisodicMemoryOut NUNCA se expone al modelo (ADR-007).
+- Vida lee los resumenes sin los sensibles (nota de ADR-035 D4).
 - El filtrado/orden de procedural ocurre aqui, no en el store (list_all devuelve
   todo, el router filtra stale=False y ordena por confidence desc).
 - El budget_tokens es una heuristica (len // 3): no se usa tiktoken para
@@ -53,6 +54,9 @@ logger = logging.getLogger(__name__)
 
 SEMANTIC_LIMIT: int = 5
 EPISODIC_LIMIT: int = 3
+# Los resumenes que se piden cuando hay que sacar los sensibles antes de quedarse con
+# ``EPISODIC_LIMIT``: los mismos 50 que el store ya trae y descifra en cada busqueda.
+EPISODIC_CANDIDATES: int = 50
 PROCEDURAL_LIMIT: int = 10
 
 # Tokens reservados para la completion del modelo (no disponibles para contexto).
@@ -376,6 +380,8 @@ class MemoryContext:
         _memory_reg: Registry con memory tools, o None si no procede.
         _query_embedder: El embedder que comparten los stores semantico y episodico, para
             embeddear el mensaje del turno una sola vez; None si ninguno de los dos esta.
+        skip_sensitive_episodes: Si los resumenes sensibles (Bienestar o una crisis)
+            quedan afuera del bloque de este modo.
         recalled: Las referencias (``MemoryRef``) de los recuerdos que quedaron en el
             bloque de memoria del turno, en el orden del bloque. La llena
             ``render_context_block`` (vacia hasta entonces o si no hubo memoria); el router
@@ -388,6 +394,7 @@ class MemoryContext:
     _default_reg: ToolRegistry = field(repr=False)
     _memory_reg: ToolRegistry | None = field(repr=False)
     _query_embedder: _TurnQueryEmbedder | None = field(default=None, repr=False)
+    skip_sensitive_episodes: bool = False
     recalled: list[MemoryRef] = field(default_factory=list, repr=False)
 
     def tool_specs(self, tools_enabled: list[str]) -> list[ToolSpec]:
@@ -442,8 +449,8 @@ def build_memory_context(
     """Instancia los stores y registries necesarios para el modo activo.
 
     Solo construye los stores cuyas layers estan en mode_cfg.memory_layers:
-    - vida y bienestar ('semantic', 'procedural') -> Semantic + Procedural, sin Episodic.
-    - productividad, estudio y memoria (las 3 capas) -> los 3 stores.
+    - bienestar ('semantic', 'procedural') -> Semantic + Procedural, sin Episodic.
+    - los otros cuatro (las 3 capas) -> los 3 stores. Vida, sin los resumenes sensibles.
 
     El memory_registry se construye SOLO si hay un semantic_store (las 4 memory
     tools se ligan al SemanticMemoryStore; sin el, no tiene sentido construirlo).
@@ -502,6 +509,7 @@ def build_memory_context(
         _default_reg=build_chat_tool_registry(session, user_id, mode_cfg.tools_enabled, tz=tz),
         _memory_reg=mem_reg,
         _query_embedder=query_embedder if layers & {"semantic", "episodic"} else None,
+        skip_sensitive_episodes=mode_cfg.name == Mode.VIDA.value,
     )
 
 
@@ -645,7 +653,8 @@ async def render_context_block(
 
     Por layer:
     - semantic: search(query, limit=SEMANTIC_LIMIT)
-    - episodic: search(query, limit=EPISODIC_LIMIT)
+    - episodic: search(query, limit=EPISODIC_LIMIT). Con ``skip_sensitive_episodes``, los
+      primeros EPISODIC_LIMIT que no son sensibles.
     - procedural: list_all() filtrado stale=False, ordenado por confidence desc,
       tomar los primeros PROCEDURAL_LIMIT (las preferencias mas confiables primero).
 
@@ -694,7 +703,11 @@ async def render_context_block(
             semantic_entries = await ctx.semantic_store.search(query, limit=SEMANTIC_LIMIT)
 
         if ctx.episodic_store is not None:
-            episodic_entries = await ctx.episodic_store.search(query, limit=EPISODIC_LIMIT)
+            if ctx.skip_sensitive_episodes:
+                found = await ctx.episodic_store.search(query, limit=EPISODIC_CANDIDATES)
+                episodic_entries = [e for e in found if not e.is_sensitive][:EPISODIC_LIMIT]
+            else:
+                episodic_entries = await ctx.episodic_store.search(query, limit=EPISODIC_LIMIT)
     finally:
         # Si algo fallo antes de usarlo, el embedding no queda huerfano: se cancela (no-op
         # si ya termino) y se espera, y su falla, si la hubo, queda vista.

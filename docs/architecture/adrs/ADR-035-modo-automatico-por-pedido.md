@@ -110,6 +110,13 @@ y Productividad, que llama tools y consolida memoria sobre una adivinanza.
 > tercer punto de arriba deja de valer;
 > los otros dos siguen y alcanzan para que Vida sea el modo por defecto.
 
+> **Nota post-aprobación — Aceptado (2026-12-30, dueño del producto):** Vida lee también los
+> resúmenes de charlas anteriores (episódica), sin los sensibles: los de Bienestar y los de
+> una charla con una crisis. Lo que se cuenta en Vida no se guarda como hecho si no se pide,
+> así que sin los resúmenes Vida no recordaba lo que le habían contado. En una prueba con
+> datos inventados, sin nada a mano usó el dato en 0 de 9 respuestas y con el resumen, en
+> 12 de 12. No se guarda nada nuevo; al proveedor van hasta 3 resúmenes más por mensaje.
+
 ### D5 — Un cambio de modo abre otra conversación
 
 Sin migración, cada sesión sigue teniendo un solo modo. Con `auto`, si el modo elegido no
