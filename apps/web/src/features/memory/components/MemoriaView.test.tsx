@@ -136,6 +136,8 @@ const MOMENT: MemNode = {
   retentionDays: 30,
   editable: null,
 };
+/** El nombre de su punto en la red: qué es y cuándo, sin su texto. */
+const SECRET_DOT = /^Momento · .+ · Sensible$/;
 const HABIT: MemNode = {
   key: `procedural:${HABIT_ID}`,
   layer: "procedural",
@@ -267,6 +269,43 @@ describe("MemoriaView — diseño nuevo", () => {
     const fan = renderWithFan();
     expect(within(fan).getByText("Sin temas todavía")).toBeInTheDocument();
     expect(within(fan).getByText("Los armo con lo que me cuentes.")).toBeInTheDocument();
+  });
+
+  describe("las cartas de Temas", () => {
+    const study = (n: number) => ({
+      ...FACT_OUT,
+      id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`,
+    });
+
+    it("lo sensible no arma un tema", () => {
+      const list = listOf([]);
+      const summary = "Hablaron de la ansiedad de esta semana.";
+      list.episodic = {
+        items: [
+          { ...MOMENT_OUT, summary },
+          { ...MOMENT_OUT, id: OLD_MOMENT_ID, summary },
+        ],
+        total: 2,
+      };
+      nodesQuery.data = list;
+      expect(renderWithFan()).not.toHaveTextContent("Cómo estás");
+    });
+
+    it("cuentan todo lo que se trajo, no solo lo que dibuja la red", () => {
+      const list = listOf([]);
+      list.semantic = { items: Array.from({ length: 70 }, (_, i) => study(i)), total: 70 };
+      nodesQuery.data = list;
+      expect(renderWithFan()).toHaveTextContent("70 recuerdos");
+    });
+
+    it("mientras falten recuerdos, van sin número", () => {
+      const list = listOf([]);
+      list.semantic = { items: [study(1), study(2)], total: 81 };
+      nodesQuery.data = list;
+      const fan = renderWithFan();
+      expect(within(fan).getByText("Estudio")).toBeInTheDocument();
+      expect(fan).not.toHaveTextContent(/\d+ recuerdo/);
+    });
   });
 
   it("la pila trae lo más reciente salvo lo que ya está en la tarjeta", async () => {
@@ -487,7 +526,7 @@ describe("MemoriaView — diseño nuevo", () => {
     renderView();
     const net = screen.getByRole("group", { name: /Red de recuerdos/ });
     const fact = within(net).getByRole("button", { name: FACT.text });
-    const moment = within(net).getByRole("button", { name: MOMENT.text });
+    const moment = within(net).getByRole("button", { name: SECRET_DOT });
     const search = screen.getByRole("searchbox");
     await userEvent.type(search, "durmiendo");
     // La red no se reordena: lo que no coincide baja, lo que coincide queda pleno.
@@ -512,7 +551,7 @@ describe("MemoriaView — diseño nuevo", () => {
     expect(first).toHaveAttribute("aria-current", "true");
     first.focus();
     await userEvent.keyboard("{ArrowRight}");
-    const second = within(net).getByRole("button", { name: MOMENT.text });
+    const second = within(net).getByRole("button", { name: SECRET_DOT });
     expect(second).toHaveFocus();
     expect(second).toHaveAttribute("aria-current", "true");
     expect(second).toHaveAttribute("tabindex", "0");
@@ -533,7 +572,7 @@ describe("MemoriaView — diseño nuevo", () => {
       `/memoria?recuerdo=${FACT_ID}&capa=semantic`,
     );
     replaceState.mockClear();
-    within(net).getByRole("button", { name: MOMENT.text }).focus();
+    within(net).getByRole("button", { name: SECRET_DOT }).focus();
     await userEvent.keyboard(" ");
     expect(replaceState).toHaveBeenLastCalledWith(
       null,
@@ -701,7 +740,8 @@ describe("MemoriaView — diseño nuevo", () => {
 /** Una memoria con más hechos de los que se trajeron. */
 function partial(total: number): MemoryList {
   const list = listOf([FACT, MOMENT, HABIT]);
-  list.semantic.total = total;
+  // El hecho es lo más viejo de lo que se trajo: lo demás queda a la vista.
+  list.semantic = { items: [{ ...FACT_OUT, created_at: EARLIEST }], total };
   return list;
 }
 const OLD_ID = "00000000-0000-4000-8000-0000000000aa";
@@ -725,6 +765,46 @@ describe("Todos los recuerdos", () => {
     expect(screen.getByText("La red dibuja 3 de 83 recuerdos.")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Ver más" }));
     expect(nodesQuery.loadMore).toHaveBeenCalledWith(["semantic"]);
+  });
+
+  it("mientras falten, los grupos van sin número", async () => {
+    nodesQuery.data = partial(81);
+    renderView();
+    const headings = () =>
+      within(all())
+        .getAllByRole("heading", { level: 3 })
+        .map((h) => h.textContent?.trim());
+    expect(headings()).toEqual(["Hoy"]);
+    await userEvent.click(screen.getByRole("radio", { name: "Por tema" }));
+    expect(headings()).toEqual(["Estudio", "Sin tema", "Sensibles"]);
+  });
+
+  it("«Ver más» suma abajo: no mete filas en el medio de lo que ya se veía", async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const fact = (n: number, days: number) => ({
+      ...FACT_OUT,
+      id: `00000000-0000-4000-8000-0000000002${String(n).padStart(2, "0")}`,
+      content: `Dato ${n}`,
+      created_at: ago(days),
+    });
+    const list = listOf([MOMENT]);
+    list.episodic.items = [{ ...MOMENT_OUT, occurred_at: ago(9), created_at: ago(9) }];
+    list.semantic = { items: [fact(1, 1), fact(2, 5)], total: 3 };
+    nodesQuery.data = list;
+    const { rerender } = renderView();
+    const rows = () => rowsIn(all()).map((row) => row.textContent);
+    const before = rows();
+    // El momento es más viejo que lo que se trajo de los hechos: todavía puede haber algo antes.
+    expect(before).toHaveLength(2);
+    expect(within(all()).getByText("Viendo 2 de 4")).toBeInTheDocument();
+    nodesQuery.data = {
+      ...list,
+      semantic: { items: [...list.semantic.items, fact(3, 7)], total: 3 },
+    };
+    rerender(tree());
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    expect(rows().slice(0, 2)).toEqual(before);
+    expect(within(all()).getByText("4 recuerdos")).toBeInTheDocument();
   });
 
   it("«Ver más» y la cuenta siguen al filtro", async () => {
@@ -888,6 +968,22 @@ describe("Las acciones de una fila", () => {
     nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
     rerender(tree());
     expect(screen.queryByRole("textbox", { name: "Texto del recuerdo" })).not.toBeInTheDocument();
+  });
+
+  it("si ya no se puede corregir, la hoja lo dice y se lee igual", async () => {
+    lookup.data = {
+      status: "found",
+      item: { ...HABIT_OUT, value: { franja: "mañana", dias: "lunes" } },
+    };
+    const { rerender } = renderView();
+    await userEvent.click(
+      within(menuOf(/Foco horario/)).getByRole("menuitem", { name: "Corregir" }),
+    );
+    nav.search = `recuerdo=${HABIT_ID}&capa=procedural`;
+    rerender(tree());
+    const sheet = screen.getByRole("dialog", { name: "Recuerdo" });
+    expect(within(sheet).getByText(/ya no se puede corregir/)).toBeInTheDocument();
+    expect(within(sheet).queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("«Olvidar» confirma sin abrir la hoja, y el foco pasa a la fila de al lado", async () => {

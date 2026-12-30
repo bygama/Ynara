@@ -18,6 +18,7 @@ import {
 import { MemoryNet, resetWeave } from "./MemoryNet";
 
 const BOX: LayoutBox = { width: 340, height: 340, rest: 64, push: 2400 };
+const NOW = new Date(Date.UTC(2026, 11, 11, 12));
 const DATE = new Date(Date.UTC(2026, 11, 10, 12)).toISOString();
 
 function node(key: string, text: string): MemNode {
@@ -58,6 +59,7 @@ function setup(props: Partial<Parameters<typeof MemoryNet>[0]> = {}) {
       visible={ALL}
       selected="d"
       box={BOX}
+      now={NOW}
       onSelect={onSelect}
       onOpen={onOpen}
       {...props}
@@ -107,6 +109,19 @@ describe("MemoryNet — el vecindario, la búsqueda, el zoom y el arrastre", () 
     expect(el("b").querySelector("title")?.textContent).toBe("La directora de tesis es Laura.");
   });
 
+  it("un punto sensible dice que lo es y no muestra su texto", () => {
+    const secret = {
+      ...node("s", "Hablaron de la ansiedad de esta semana."),
+      layer: "episodic" as const,
+      sensitive: true,
+    };
+    const { el, container } = setup({ nodes: [...NODES, secret], visible: new Set([...ALL, "s"]) });
+    fireEvent.pointerEnter(el("s"), { pointerType: "mouse" });
+    expect(el("s")).toHaveAccessibleName(/^Momento · .+ · Sensible$/);
+    expect(container.querySelectorAll(".y-mem-tag")[NODES.length]).toHaveTextContent("Sensible");
+    expect(container.innerHTML).not.toContain("ansiedad");
+  });
+
   it("con el teclado el vecindario también se ve, y Escape lo suelta", async () => {
     // jsdom no implementa la heurística de `:focus-visible`: el foco con Tab cuenta como visible.
     const matches = Element.prototype.matches;
@@ -142,6 +157,7 @@ describe("MemoryNet — el vecindario, la búsqueda, el zoom y el arrastre", () 
         visible={ALL}
         selected="d"
         box={BOX}
+        now={NOW}
         matches={new Set(["b", "c"])}
         onSelect={vi.fn()}
         onOpen={vi.fn()}
@@ -243,6 +259,7 @@ describe("MemoryNet — los nombres de los temas", () => {
       visible={everyone}
       selected={selected}
       box={BOX}
+      now={NOW}
       onSelect={vi.fn()}
       onOpen={vi.fn()}
     />
