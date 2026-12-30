@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/kit/Button";
 import { DragSheet } from "@/components/kit/DragSheet";
-import { KitIcon } from "@/components/kit/KitIcon";
 import { useToast } from "@/components/kit/ToastStack";
 import { conversationTitle } from "../sessionTitle";
 import { useChatStore } from "../store";
@@ -72,21 +72,20 @@ function Share({ sessionId }: { sessionId: string }) {
       </section>
       <div className="y-chat-share-acts">
         {canShare ? (
-          <button type="button" className="y-btn y-btn-primary" onClick={() => void share()}>
+          <Button variant="primary" onClick={() => void share()}>
             Compartir
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
-          className={canShare ? "y-btn y-btn-ghost" : "y-btn y-btn-primary"}
+        <Button
+          variant={canShare ? "ghost" : "primary"}
+          icon="descargar"
           onClick={() => {
             download(text);
             toast("La charla se descargó.");
           }}
         >
-          <KitIcon name="descargar" size={18} />
           Descargar
-        </button>
+        </Button>
       </div>
     </>
   );

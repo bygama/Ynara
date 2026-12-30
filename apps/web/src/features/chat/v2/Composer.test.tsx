@@ -55,6 +55,14 @@ describe("Composer (diseño nuevo)", () => {
     expect(screen.getByRole("button", { name: "Enviar" })).toBeEnabled();
   });
 
+  it("con una respuesta en curso, el micrófono dice por qué espera", () => {
+    const { actions } = renderComposer({ busy: true, onStop: vi.fn() });
+    const mic = screen.getByRole("button", { name: "Hablar con Ynara" });
+    expect(mic).toHaveAccessibleDescription("Esperá a que Ynara termine de responder");
+    fireEvent.click(mic);
+    expect(actions.openVoice).not.toHaveBeenCalled();
+  });
+
   it("con una respuesta en curso, el botón detiene y Escape también", () => {
     const onStop = vi.fn();
     const { onSend, field } = renderComposer({ busy: true, onStop });

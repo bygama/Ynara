@@ -6,9 +6,11 @@ import { useMe } from "@ynara/core/features/profile";
 import { AUTO_MODE, CHAT_DAILY_LIMIT_CODE } from "@ynara/shared-schemas";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@/components/kit/Button";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { Waves } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
+import { Tooltip } from "@/components/kit/Tooltip";
 import { type DiamondState, setDiamondLevel, YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { PREMIUM_UPSELL, PremiumLimitLink } from "@/features/billing/PremiumLimitLink";
 import { useAutoModeEnabled, useNewChatMode } from "@/features/chat/autoMode";
@@ -248,15 +250,11 @@ export function VoiceScreen({ active, onClose, onReady, onListeningChange }: Pro
     <>
       <div className="y-voz-bg" aria-hidden />
       <div className="y-voz-top">
-        <button
-          type="button"
-          className="y-icon-btn"
-          aria-label="Cerrar la voz"
-          title="Cerrar"
-          onClick={onClose}
-        >
-          <KitIcon name="cerrar" />
-        </button>
+        <Tooltip text="Cerrar la voz" side="bottom">
+          <button type="button" className="y-icon-btn" aria-label="Cerrar la voz" onClick={onClose}>
+            <KitIcon name="cerrar" />
+          </button>
+        </Tooltip>
       </div>
       {sessionId ? (
         <VoiceTurns
@@ -506,14 +504,13 @@ function VoiceTurns({ sessionId, active, onWrite, onNavigate, onListeningChange 
       <div className="y-voz-bottom">
         <div className="y-voz-acts">
           {kind === "denied" ? (
-            <button type="button" className="y-btn y-btn-ghost y-voz-type" onClick={voice.press}>
+            <Button className="y-voz-type" onClick={voice.press}>
               Reintentar
-            </button>
+            </Button>
           ) : null}
-          <button type="button" className="y-btn y-btn-ghost y-voz-type" onClick={onWrite}>
-            <KitIcon name="teclado" size={18} />
+          <Button icon="teclado" className="y-voz-type" onClick={onWrite}>
             Escribir en el chat
-          </button>
+          </Button>
         </div>
         <p className="y-voz-hint">{hint}</p>
         {PREMIUM_UPSELL &&

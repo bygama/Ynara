@@ -13,6 +13,7 @@ import {
   type Mode,
 } from "@ynara/shared-schemas";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/kit/Button";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { LivingField } from "@/components/ui/LivingField";
 import { ModeSheet } from "@/components/ui/ModeSheet";
@@ -648,14 +649,9 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
                       de un ícono (no entraba), y sin ícono (a 14 px el cuadrado de
                       «detener» se leía como una «o»). El aviso se cierra con la cruz. */}
                   {voice.state.kind === "speaking" ? (
-                    <button
-                      type="button"
-                      className="y-btn y-btn-ghost y-btn-sm"
-                      aria-label="Parar la lectura"
-                      onClick={voice.dismiss}
-                    >
+                    <Button size="sm" aria-label="Parar la lectura" onClick={voice.dismiss}>
                       Parar
-                    </button>
+                    </Button>
                   ) : (
                     <button
                       type="button"

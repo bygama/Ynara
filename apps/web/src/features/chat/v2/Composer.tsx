@@ -12,11 +12,13 @@ import {
 } from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { KitIcon } from "@/components/kit/KitIcon";
+import { Tooltip } from "@/components/kit/Tooltip";
 import { useOnline } from "@/hooks/useOnline";
 import { cn } from "@/lib/cn";
 import { AI_NOTICE } from "../components/ChatComposer";
 import { readDraft } from "../drafts";
 import { quoteSummary, withQuote } from "../quote";
+import { STOP_COMBO } from "../shortcuts";
 import { useComposerDraft } from "../useComposerDraft";
 import { useTouch } from "../useTouch";
 
@@ -31,6 +33,9 @@ export type ComposerFill = { text: string };
 
 /** Alto máximo del campo antes de scrollear adentro (demo: 180 px). */
 const MAX_HEIGHT = 180;
+
+/** Por qué el micrófono no responde con una respuesta en curso. */
+const VOICE_WAITS = "Esperá a que Ynara termine de responder";
 
 /** A cuántos caracteres del límite aparece el contador. */
 const COUNTER_FROM = CHAT_TEXT_MAX_LENGTH - 300;
@@ -214,34 +219,37 @@ export function Composer({
             {length} / {CHAT_TEXT_MAX_LENGTH}
           </span>
         ) : null}
-        <button
-          type="button"
-          className="y-icon-btn"
-          aria-label="Hablar con Ynara"
-          title={busy ? "Esperá a que Ynara termine de responder" : "Hablar"}
-          // Con una respuesta en curso, la voz espera (una toma la haría perder).
-          aria-disabled={busy || undefined}
-          onClick={(event) => {
-            if (!busy) openVoice(event.currentTarget);
-          }}
-        >
-          <KitIcon name="mic" />
-        </button>
-        {busy && onStop ? (
+        <Tooltip text={busy ? VOICE_WAITS : "Hablar con Ynara"}>
           <button
             type="button"
-            className="y-send is-stop"
-            aria-label="Detener"
-            title="Detener"
+            className="y-icon-btn"
+            aria-label="Hablar con Ynara"
+            aria-description={busy ? VOICE_WAITS : undefined}
+            // Con una respuesta en curso, la voz espera (una toma la haría perder).
+            aria-disabled={busy || undefined}
             onClick={(event) => {
-              // El segundo clic de un doble clic es del envío que acaba de salir.
-              if (event.detail > 1) return;
-              onStop();
-              ref.current?.focus();
+              if (!busy) openVoice(event.currentTarget);
             }}
           >
-            <KitIcon name="detener" size={16} />
+            <KitIcon name="mic" />
           </button>
+        </Tooltip>
+        {busy && onStop ? (
+          <Tooltip text="Detener" shortcut={STOP_COMBO.join(" ")}>
+            <button
+              type="button"
+              className="y-send is-stop"
+              aria-label="Detener"
+              onClick={(event) => {
+                // El segundo clic de un doble clic es del envío que acaba de salir.
+                if (event.detail > 1) return;
+                onStop();
+                ref.current?.focus();
+              }}
+            >
+              <KitIcon name="detener" size={16} />
+            </button>
+          </Tooltip>
         ) : (
           <button
             type="button"
