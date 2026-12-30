@@ -21,7 +21,7 @@ import { api } from "@/lib/api";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
 import { FIRST_THING_COPY, FIRST_THING_EXAMPLES } from "../constants";
-import { readRepeat } from "../repeatWords";
+import { BEFORE_HOUR, readRepeat } from "../repeatWords";
 
 /** El tope del título de un pendiente en el backend. */
 const TITLE_MAX = 200;
@@ -63,6 +63,9 @@ function momentText(date: Date, { hasTime, guessedPart }: ParsedWhen, now: Date)
 
 /** `rest`: el texto sin la repetición, para leerle la hora y sacar el título. */
 function repeating(rule: string, text: string, rest: string, now: Date, morning: boolean): Plan {
+  if (BEFORE_HOUR.test(rest) && !parseWhen(rest.replace(BEFORE_HOUR, " "), now).hasTime) {
+    return toDo(capitalize(text), "sin fecha, porque no me quedó clara la hora");
+  }
   const read = parseWhen(rest, now, { morning });
   const { date, used } = read;
   const start = date ?? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9);
