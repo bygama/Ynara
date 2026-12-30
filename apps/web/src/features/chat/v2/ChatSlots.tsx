@@ -83,10 +83,12 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
     }
     const data = found[i]?.data;
     if (data?.status !== "found") return;
+    // La carta está a la vista sin que nadie la abra: lo sensible va sin su texto.
+    const sensitive = "is_sensitive" in data.item && data.item.is_sensitive;
     cards.push({
       id: `${r.layer}:${r.ref}`,
-      title: short(presentDetail(r.layer, data.item).quote),
-      sub: r.layer === "semantic" ? "Un hecho" : "Un momento",
+      title: sensitive ? "Un momento" : short(presentDetail(r.layer, data.item).quote),
+      sub: sensitive ? "Sensible" : r.layer === "semantic" ? "Un hecho" : "Un momento",
       onClick: () => router.push(refHref(r)),
     });
   });

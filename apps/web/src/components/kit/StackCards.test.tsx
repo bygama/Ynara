@@ -35,7 +35,7 @@ describe("StackCards", () => {
   it("tocar una de atrás la trae adelante sin correr su acción", async () => {
     const onClick = vi.fn();
     render(<StackCards memoryKey="t3" label="Lo próximo" cards={cards(onClick)} />);
-    await userEvent.click(screen.getByRole("button", { name: "Traer adelante: Yoga" }));
+    await userEvent.click(screen.getByRole("button", { name: "Traer adelante: Yoga, 19 hs" }));
     expect(onClick).not.toHaveBeenCalled();
     const front = document.querySelector(".y-scard.is-front") as HTMLElement;
     expect(front).toHaveTextContent("Yoga");
@@ -71,7 +71,7 @@ describe("StackCards", () => {
         ]}
       />,
     );
-    const back = screen.getByRole("button", { name: "Traer adelante: Reunión" });
+    const back = screen.getByRole("button", { name: "Traer adelante: Reunión, Mañana 16 hs" });
     expect(back.querySelector(".y-scard-tab span")).toHaveTextContent(/^Mañana 16 hs$/);
     expect(back.querySelector(".y-scard-meta")).toHaveTextContent("Lo próximo · mañana 16 hs");
   });

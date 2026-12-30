@@ -807,6 +807,20 @@ describe("Todos los recuerdos", () => {
     expect(within(all()).getByText("4 recuerdos")).toBeInTheDocument();
   });
 
+  it("un momento de otra fecha, guardado hoy, no se esconde", async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const list = listOf([MOMENT]);
+    list.episodic = {
+      items: [{ ...MOMENT_OUT, occurred_at: ago(40), created_at: ago(0) }],
+      total: 2,
+    };
+    nodesQuery.data = list;
+    renderView();
+    await userEvent.click(screen.getByRole("radio", { name: "Momentos" }));
+    expect(rowsIn(all())).toHaveLength(1);
+    expect(within(all()).getByText("Viendo 1 de 2")).toBeInTheDocument();
+  });
+
   it("«Ver más» y la cuenta siguen al filtro", async () => {
     nodesQuery.data = partial(81);
     renderView();

@@ -284,8 +284,9 @@ export function MemoriaView() {
   // Cada capa trae sus más nuevos por su lado. Se muestra hasta donde llegó la que menos
   // avanzó: así «Ver más» suma abajo y no mete filas en el medio.
   const reached = pageable.reduce((latest, layer) => {
-    const last = nodesQuery.data?.[layer].items.at(-1);
-    return last && last.created_at > latest ? last.created_at : latest;
+    const dates = all.filter((n) => n.layer === layer).map((n) => n.date);
+    const oldest = dates.reduce((a, b) => (b < a ? b : a), dates[0] ?? "");
+    return oldest > latest ? oldest : latest;
   }, "");
   const listed = term
     ? shown.filter((n) => norm(n.text).includes(term))
