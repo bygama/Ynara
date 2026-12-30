@@ -140,7 +140,8 @@ async def test_vencido_dentro_del_margen_de_reloj_vale() -> None:
         {"aud": [CLIENT_ID, "otro-cliente"]},
         {"iss": "https://evil.example.com"},
         {"exp": int(time.time()) - 120},
-        {"iat": int(time.time()) + 600},
+        # Un día y no minutos: la hora se toma al juntar los tests, que pueden correr mucho después.
+        {"iat": int(time.time()) + 86_400},
         {"email_verified": "true"},
         {"email_verified": False},
         {"email_verified": _DROP},
