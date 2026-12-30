@@ -25,9 +25,9 @@ Operaciones:
   con ``recurrence`` no vacía que arranca antes de ``to_dt`` (la expansión es del cliente).
 
 IDEMPOTENCIA (ADR-021, invariante de la pasada async): ``create_event`` deduplica
-por la tupla natural ``(user_id, title, start_at, duration_min)``. Si ya existe un
-evento del usuario con esos cuatro valores, se devuelve el existente en vez de
-INSERTAR otro. Esto vuelve la tool idempotente ante un reintento de Celery (la
+por la tupla natural ``(user_id, title, start_at, duration_min, recurrence, location,
+all_day)``. Si ya existe un evento del usuario sin cancelar con esos valores, se devuelve el
+existente en vez de INSERTAR otro. Esto vuelve la tool idempotente ante un reintento de Celery (la
 pasada del agente vuelve a correr el mismo turno → vuelve a emitir el mismo
 ``calendar.create_event`` → no agenda el evento dos veces). El dedupe es la tupla
 "semánticamente la misma cita"; dos citas legítimamente idénticas (mismo título,
@@ -280,9 +280,9 @@ class CalendarEventStore:
         ``time_zone``) ya la valida ``EventCreate`` antes de llegar acá.
 
         IDEMPOTENCIA: si ya existe un evento del usuario con la misma tupla natural
-        ``(title, start_at, duration_min)``, se devuelve ESE evento (sin INSERTAR
-        otro). Así un reintento de la pasada async del agente no agenda el mismo
-        evento dos veces (ADR-021). Solo hace ``flush``: el commit lo da el caller.
+        ``(title, start_at, duration_min, recurrence, location, all_day)``, se devuelve ESE
+        evento (sin INSERTAR otro). Así un reintento de la pasada async del agente no agenda
+        el mismo evento dos veces (ADR-021). Solo hace ``flush``: el commit lo da el caller.
 
         Returns:
             Dict serializable (JSON-safe) del evento: ``id`` + los campos del wire
@@ -294,6 +294,9 @@ class CalendarEventStore:
             title=payload.title,
             start_at=payload.start_at,
             duration_min=payload.duration_min,
+            recurrence=payload.recurrence,
+            location=payload.location,
+            all_day=payload.all_day,
         )
         if existing is not None:
             return {**self._to_result(existing), "created": False}
@@ -727,20 +730,31 @@ class CalendarEventStore:
         return (await self._session.execute(stmt)).scalars().first()
 
     async def _find_duplicate(
-        self, *, title: str, start_at: datetime, duration_min: int
+        self,
+        *,
+        title: str,
+        start_at: datetime,
+        duration_min: int,
+        recurrence: list[str] | None,
+        location: str | None,
+        all_day: bool,
     ) -> CalendarEvent | None:
         """Devuelve un evento del usuario con la misma tupla natural, o ``None``.
 
-        La tupla ``(user_id, title, start_at, duration_min)`` identifica "la misma
-        cita conversada": el dedupe que vuelve idempotente a ``create_event`` ante
-        un reintento de la pasada async (ADR-021). Filtra por ``self._user_id``
-        (aislamiento estructural): jamás matchea el evento de otro usuario.
+        La tupla ``(user_id, title, start_at, duration_min, recurrence, location, all_day)``
+        identifica "la misma cita conversada": el dedupe que vuelve idempotente a
+        ``create_event`` ante un reintento de la pasada async (ADR-021). Filtra por
+        ``self._user_id`` (aislamiento estructural): jamás matchea el evento de otro usuario.
         """
         stmt = select(CalendarEvent).where(
             CalendarEvent.user_id == self._user_id,
             CalendarEvent.title == title,
             CalendarEvent.start_at == start_at,
             CalendarEvent.duration_min == duration_min,
+            CalendarEvent.recurrence.is_not_distinct_from(recurrence),
+            CalendarEvent.location.is_not_distinct_from(location),
+            CalendarEvent.all_day.is_(all_day),
+            CalendarEvent.status != EventStatus.CANCELLED,
         )
         return (await self._session.execute(stmt)).scalars().first()
 

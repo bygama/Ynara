@@ -36,7 +36,8 @@ lo que ve el modelo. Los errores de validacion vuelven como dict estructurado
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time, timedelta
+from collections.abc import Callable
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
@@ -46,7 +47,7 @@ from pydantic_core import PydanticCustomError
 from app.core.constants import APP_TIMEZONE
 from app.core.recurrence import event_starts, local_wall
 from app.core.timezones import tz_or_app, validate_iana_tz
-from app.enums import EventSource, Mode
+from app.enums import EventSource, EventStatus, Mode
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
     IsoDatetime,
@@ -57,6 +58,15 @@ from app.llm.tools.base import (
     tool_error,
     tool_schema,
     tz_context,
+)
+from app.llm.tools.duplicates import (
+    SCAN_LIMIT,
+    TurnStops,
+    already_there,
+    duplicate_result,
+    identical_title,
+    similar_title,
+    which_one,
 )
 from app.schemas.base import NO_NUL
 from app.schemas.calendar_event import EventCreate, _validate_recurrence_needs_time_zone
@@ -310,6 +320,22 @@ class _AgentListEventsArgs(BaseModel):
         return self
 
 
+# Hasta cuándo se busca un evento parecido, desde hoy o desde el día pedido si es más adelante.
+_SIMILAR_SPAN = timedelta(days=31)
+
+_CHANGE_EVENT = (
+    "para cambiar uno de esos, calendar.update_event con su id (si solo cambia la hora, el día "
+    "queda como está)"
+)
+_MAKE_IT_REPEAT = (
+    "; un evento suelto no se convierte en uno que se repite: si pidió eso, repetí la misma "
+    "llamada para crear la serie y después borrá el suelto con calendar.delete_event"
+)
+_GOOGLE_EVENTS = (
+    "; los que tienen source=google son de Google Calendar y desde acá no se pueden cambiar"
+)
+
+
 class AgentCreateEventTool:
     """Agenda un evento REAL en ``calendar_events`` (Fase E, ADR-021).
 
@@ -318,6 +344,11 @@ class AgentCreateEventTool:
     ``CalendarEventStore`` (ligado al ``user_id`` real): aislamiento estructural +
     idempotencia (un retry de Celery no duplica el evento; ver
     ``CalendarEventStore.create_event``).
+
+    Antes de crear busca uno parecido (``similar_title``) desde hoy: «pasame la clase de inglés
+    a las 19» llegaba acá y quedaba duplicada. Si lo hay, no crea: devuelve
+    ``confirmation_required`` con esos eventos (``duplicate_result``). Si es el mismo a la misma
+    hora, es ese, con ``created: False``.
 
     El resultado es un dict serializable (``id`` + campos del evento), NO el ORM:
     el modelo / el caller ven el evento creado sin metadata interna (``user_id`` /
@@ -332,10 +363,19 @@ class AgentCreateEventTool:
         "no hace falta preguntarlo."
     )
 
-    def __init__(self, store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> None:
+    def __init__(
+        self,
+        store: CalendarEventStore,
+        *,
+        tz: str = APP_TIMEZONE,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        turn: TurnStops | None = None,
+    ) -> None:
         self._store = store
         # Huso del usuario: una fecha sin offset de los args es hora local suya.
         self._tz = tz
+        self._now = now
+        self.turn = turn or TurnStops()
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -351,6 +391,12 @@ class AgentCreateEventTool:
         except ValidationError as exc:
             return tool_error("invalid_arguments", first_validation_error(exc))
 
+        found = await self._already_there(
+            validated, says_duration=arguments.get("duration_min") is not None
+        )
+        if found is not None:
+            return found
+
         # Construir el ``EventCreate`` de dominio desde los args validados. Reusa el
         # schema canónico (un solo contrato): el store escribe lo mismo que el CRUD HTTP.
         payload = EventCreate(
@@ -363,7 +409,72 @@ class AgentCreateEventTool:
             time_zone=validated.time_zone,
             recurrence=validated.recurrence,
         )
-        return _for_model(await self._store.create_event(payload))
+        event = _for_model(await self._store.create_event(payload))
+        if event.get("created") is False:
+            return already_there(event, self.turn)
+        self.turn.created.add(event.get("id"))
+        return event
+
+    async def _already_there(
+        self, args: _AgentCreateEventArgs, *, says_duration: bool
+    ) -> dict[str, object] | None:
+        """La respuesta si ya está agendado o hay uno parecido; ``None`` si se puede crear."""
+        zone = tz_or_app(self._tz)
+        start = localize_naive(args.start_at, zone)
+        try:
+            similar = await _events_like(self._store, args.title, start, self._now(), self._tz)
+            if not similar:
+                return None
+            # Aparte: de una serie, la ventana trae solo sus primeras fechas.
+            day = _midnight(start, zone)
+            to_dt = day + timedelta(days=1) if args.all_day else start + timedelta(seconds=1)
+            at_that_time, _ = await self._store.list_events(
+                day if args.all_day else start, to_dt, limit=SCAN_LIMIT, tz=self._tz
+            )
+        except OverflowError:
+            # Un año 1 o 9999: no hay ventana que armar.
+            return None
+        for row in at_that_time:
+            if self._is_same(args, row, start, zone) and not (
+                says_duration and args.duration_min != row.get("duration_min")
+            ):
+                return already_there(_for_model(row), self.turn)
+        others = [_for_model(row) for row in similar if row.get("id") not in self.turn.created]
+        others = others[:AGENT_LIST_RESULT_LIMIT]
+        options = _CHANGE_EVENT
+        if any(map(_is_google, others)):
+            options += _GOOGLE_EVENTS
+        if args.recurrence and not all(map(_is_series, others)):
+            options += _MAKE_IT_REPEAT
+        return duplicate_result(
+            self.turn, self.name, args.title, key="events", similar=others, options=options
+        )
+
+    @staticmethod
+    def _is_same(
+        args: _AgentCreateEventArgs, row: dict[str, object], start: datetime, zone: str
+    ) -> bool:
+        """El mismo título a la misma hora (o el mismo día, si es de día completo).
+
+        Con otro lugar u otra repetición no es el mismo: puede ser un cambio.
+        """
+        if row.get("status") == EventStatus.CANCELLED.value:
+            return False
+        if bool(row.get("all_day")) != args.all_day or not identical_title(
+            args.title, str(row.get("title"))
+        ):
+            return False
+        if args.recurrence and args.recurrence != row.get("recurrence"):
+            return False
+        if args.location and args.location != row.get("location"):
+            return False
+        row_start = datetime.fromisoformat(str(row["start_at"]))
+        if not args.all_day:
+            return row_start == start
+        # Cada uno con su huso: un día completo guardado en Madrid empieza el día anterior acá.
+        row_zone = row.get("time_zone")
+        row_day = local_wall(row_start, row_zone if isinstance(row_zone, str) else zone).date()
+        return row_day == local_wall(start, args.time_zone or zone).date()
 
 
 class AgentListEventsTool:
@@ -495,6 +606,62 @@ def _event_read_only() -> dict[str, object]:
     )
 
 
+def _midnight(at: datetime, tz: str) -> datetime:
+    """El comienzo del día de ``at`` en ese huso."""
+    return localize_naive(datetime.combine(local_wall(at, tz), time()), tz)
+
+
+async def _events_like(
+    store: CalendarEventStore, title: str, at: datetime, now: datetime, tz: str
+) -> list[dict[str, object]]:
+    """Los eventos con un título parecido, desde hoy (o desde ``at``, si es antes) y por un mes."""
+    zone = tz_or_app(tz)
+    today, day = _midnight(now, zone), _midnight(at, zone)
+    rows, _ = await store.list_events(
+        min(today, day), max(today, day) + _SIMILAR_SPAN, limit=SCAN_LIMIT, tz=tz
+    )
+    return [
+        row
+        for row in rows
+        if row.get("status") != EventStatus.CANCELLED.value
+        and similar_title(title, str(row.get("title")))
+    ]
+
+
+async def _which_event(
+    store: CalendarEventStore,
+    turn: TurnStops,
+    action: str,
+    chosen: dict[str, object],
+    now: datetime,
+    tz: str,
+    *,
+    confirmed: bool = True,
+) -> dict[str, object] | None:
+    """El freno si hay otro evento próximo parecido. Una serie es un solo evento."""
+    start = datetime.fromisoformat(str(chosen["start_at"]))
+    try:
+        rows = await _events_like(store, str(chosen.get("title")), max(now, start), now, tz)
+    except OverflowError:
+        return None
+    others = [
+        _for_model(row)
+        for row in rows
+        if row.get("id") != chosen.get("id")
+        and (_is_series(row) or datetime.fromisoformat(str(row["start_at"])) > now)
+    ]
+    # Una serie, con su próxima fecha y no con la de cuando empezó.
+    shown = next((row for row in rows if row.get("id") == chosen.get("id")), chosen)
+    return which_one(
+        turn,
+        action,
+        _for_model(shown),
+        others[:AGENT_LIST_RESULT_LIMIT],
+        key="events",
+        confirmed=confirmed,
+    )
+
+
 def _is_google(event: dict[str, object]) -> bool:
     return event.get("source") == EventSource.GOOGLE.value
 
@@ -620,7 +787,8 @@ class AgentUpdateEventTool:
     Devuelve el evento actualizado (mismo shape que ``calendar.create_event``) con
     ``changed``. Un id ajeno o inexistente es ``not_found``: el store filtra por ``user_id``.
     Una serie se cambia entera y solo con su propio id (``_series_id``): con el del evento
-    devuelve ``confirmation_required``. Se le puede cambiar la hora, no el día ni el huso.
+    devuelve ``confirmation_required``. Se le puede cambiar la hora, no el día ni el huso. Si hay
+    otro evento próximo parecido, la primera llamada no cambia nada (``which_one``).
     """
 
     name = f"{_NAMESPACE}.update_event"
@@ -631,9 +799,18 @@ class AgentUpdateEventTool:
         "pueden editar."
     )
 
-    def __init__(self, store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> None:
+    def __init__(
+        self,
+        store: CalendarEventStore,
+        *,
+        tz: str = APP_TIMEZONE,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        turn: TurnStops | None = None,
+    ) -> None:
         self._store = store
         self._tz = tz
+        self._now = now
+        self.turn = turn or TurnStops()
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -673,6 +850,12 @@ class AgentUpdateEventTool:
                     return tool_error("series_not_movable", moved)
                 updates["start_at"] = moved
         # Recién acá: no se pregunta por un cambio que después no se puede hacer.
+        if not whole_series:
+            stopped = await _which_event(
+                self._store, self.turn, self.name, current, self._now(), self._tz
+            )
+            if stopped is not None:
+                return stopped
         if series and not whole_series:
             return _whole_series_required(self.name, current, event_id, deleting=False)
         try:
@@ -698,7 +881,8 @@ class AgentDeleteEventTool:
     Sin ``confirmed=true`` no borra: devuelve ``confirmation_required`` con la fila (mismo
     patrón que ``memory.delete``). Confirmado, devuelve ``{"deleted": <evento>}`` con lo que
     borró, para que el chat lo cuente. Una serie se borra entera y exige además
-    su propio id (``_series_id``): «borrá la clase de mañana» no puede borrarlas todas.
+    su propio id (``_series_id``): «borrá la clase de mañana» no puede borrarlas todas. Si hay
+    otro evento próximo parecido, la primera llamada los muestra y no borra (``which_one``).
     """
 
     name = f"{_NAMESPACE}.delete_event"
@@ -709,8 +893,18 @@ class AgentDeleteEventTool:
         "eventos con source=google son de solo lectura: no se pueden borrar."
     )
 
-    def __init__(self, store: CalendarEventStore) -> None:
+    def __init__(
+        self,
+        store: CalendarEventStore,
+        *,
+        tz: str = APP_TIMEZONE,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        turn: TurnStops | None = None,
+    ) -> None:
         self._store = store
+        self._tz = tz
+        self._now = now
+        self.turn = turn or TurnStops()
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -729,6 +923,18 @@ class AgentDeleteEventTool:
             return _event_not_found()
         if _is_google(current):
             return _event_read_only()
+        if not whole_series:
+            stopped = await _which_event(
+                self._store,
+                self.turn,
+                self.name,
+                current,
+                self._now(),
+                self._tz,
+                confirmed=validated.confirmed,
+            )
+            if stopped is not None:
+                return stopped
         series = _is_series(current)
         if series and not (validated.confirmed and whole_series):
             return _whole_series_required(self.name, current, event_id, deleting=True)
@@ -743,7 +949,12 @@ class AgentDeleteEventTool:
         return {"deleted": _series_row(current) if series else _for_model(current)}
 
 
-def calendar_registry(store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> ToolRegistry:
+def calendar_registry(
+    store: CalendarEventStore,
+    *,
+    tz: str = APP_TIMEZONE,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> ToolRegistry:
     """Registry con las calendar tools REALES ligadas a ``store`` (Fase E, ADR-021).
 
     Espejo de ``memory_registry(store)``: NO toca ``default_registry()`` (que sigue
@@ -758,11 +969,12 @@ def calendar_registry(store: CalendarEventStore, *, tz: str = APP_TIMEZONE) -> T
     """
     from app.llm.tools.registry import ToolRegistry
 
+    turn = TurnStops()
     return ToolRegistry(
         [
-            AgentCreateEventTool(store, tz=tz),
+            AgentCreateEventTool(store, tz=tz, now=now, turn=turn),
             AgentListEventsTool(store, tz=tz),
-            AgentUpdateEventTool(store, tz=tz),
-            AgentDeleteEventTool(store),
+            AgentUpdateEventTool(store, tz=tz, now=now, turn=turn),
+            AgentDeleteEventTool(store, tz=tz, now=now, turn=turn),
         ]
     )

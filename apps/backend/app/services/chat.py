@@ -621,7 +621,7 @@ class ChatService:
             # turno, así que se guarda con su registro y el acuse del tool loop (el neutro
             # si lo cortó un tope), que la persona también ve (en el stream sale como un
             # tramo más).
-            ack = effects_ack_text(resp.finish_reason)
+            ack = effects_ack_text(resp.finish_reason, resp.actions)
             resp = resp.model_copy(update={"text": ack})
             if events is not None:
                 await events.text_block(ack)

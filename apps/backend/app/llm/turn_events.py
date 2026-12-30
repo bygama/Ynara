@@ -34,7 +34,10 @@ from app.llm.clients.parsers import OpenAIToolCallParser
 from app.llm.errors import LlmTimeoutError
 from app.llm.schemas import CompletionChunk, CompletionResult, ProviderBlocks, TokenUsage
 
-StepStatus = Literal["running", "done", "error"]
+# Espejo de ``StreamStepSchema`` (packages/shared-schemas). ``no_effect``: terminó sin cambiar
+# nada (un alta frenada, algo que ya estaba así). Un cliente anterior lo descarta y deja el paso
+# «sin confirmar», que no se cuenta.
+StepStatus = Literal["running", "done", "no_effect", "error"]
 
 # Separador entre dos tramos de texto del turno que quedan a la vista: el parcial de una
 # llamada que el proveedor rechazó o cortó y el acuse o el fallback que sale después.
@@ -130,7 +133,7 @@ class TurnEvents:
             await self._send("reasoning", {"delta": delta})
 
     async def step(self, tool: str, status: StepStatus) -> None:
-        """Una tool que arranca (``running``) o termina (``done`` o ``error``)."""
+        """Una tool que arranca (``running``) o termina (``done``, ``no_effect`` o ``error``)."""
         if status == "running":
             self._tool_started = time.monotonic()
         elif self._tool_started is not None:

@@ -28,7 +28,7 @@ este módulo son todos singulares.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
@@ -36,6 +36,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from pydantic_core import PydanticCustomError
 
 from app.core.constants import APP_TIMEZONE
+from app.core.recurrence import local_wall, next_occurrence
+from app.core.timezones import tz_or_app
 from app.enums import ReminderStatus
 from app.llm.tools.base import (
     AGENT_LIST_RESULT_LIMIT,
@@ -46,6 +48,15 @@ from app.llm.tools.base import (
     tool_error,
     tool_schema,
     tz_context,
+)
+from app.llm.tools.duplicates import (
+    SCAN_LIMIT,
+    TurnStops,
+    already_there,
+    duplicate_result,
+    identical_title,
+    similar_title,
+    which_one,
 )
 from app.schemas.base import NO_NUL
 from app.schemas.reminder import RecurrenceRule, ReminderCreate
@@ -220,12 +231,59 @@ _SET_REMINDER_DESCRIPTION = (
 )
 
 
+_CHANGE_REMINDER = (
+    "para cambiar uno de esos, reminder.update con su id (si solo cambia la hora, el día queda "
+    "como está)"
+)
+
+
+async def _pending_like(store: ReminderStore, text: str, now: datetime) -> list[dict[str, object]]:
+    """Los pendientes con un texto parecido. Uno vencido, ya hecho o cancelado no cuenta."""
+    rows = await store.list_all(limit=SCAN_LIMIT, offset=0, past_occurrences=False)
+    return [
+        row
+        for row in rows
+        if row.get("status") == ReminderStatus.PENDING.value
+        and (row.get("recurrence") or datetime.fromisoformat(str(row["remind_at"])) > now)
+        and similar_title(text, str(row.get("text")))
+    ]
+
+
+async def _which_reminder(
+    store: ReminderStore,
+    turn: TurnStops,
+    action: str,
+    chosen: dict[str, object],
+    now: datetime,
+    *,
+    confirmed: bool = True,
+) -> dict[str, object] | None:
+    """El freno si hay otro pendiente parecido que no sea de la misma serie."""
+    series = {chosen.get("id"), chosen.get("series_id")} - {None}
+    others = [
+        row
+        for row in await _pending_like(store, str(chosen.get("text")), now)
+        if not series & {row.get("id"), row.get("series_id")}
+    ]
+    return which_one(
+        turn,
+        action,
+        chosen,
+        others[:AGENT_LIST_RESULT_LIMIT],
+        key="reminders",
+        confirmed=confirmed,
+    )
+
+
 class AgentSetReminderTool:
     """Crea un recordatorio REAL en ``reminders``.
 
     Escribe vía ``ReminderStore`` (ligado al ``user_id`` real): aislamiento estructural +
     idempotencia (un retry no duplica el aviso; ver ``ReminderStore.create_reminder``). El
     resultado es un dict serializable (``id`` + campos del recordatorio), NO el ORM.
+
+    Si ya hay uno pendiente parecido no crea otro: responde como ``duplicate_result``. Uno ya
+    enviado, hecho o cancelado no cuenta.
 
     La hora tiene que ser futura, igual que en ``reminder.update``: una pasada dejaría el
     recordatorio vencido y el despacho lo daría por enviado en el minuto siguiente. ``now``
@@ -242,11 +300,13 @@ class AgentSetReminderTool:
         *,
         tz: str = APP_TIMEZONE,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        turn: TurnStops | None = None,
     ) -> None:
         self._store = store
         # Huso del usuario: una fecha sin offset de los args es hora local suya.
         self._tz = tz
         self._now = now
+        self.turn = turn or TurnStops()
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -272,10 +332,58 @@ class AgentSetReminderTool:
         payload = ReminderCreate(
             text=validated.text, remind_at=validated.when, recurrence=validated.recurrence
         )
+        found = await self._already_there(validated)
+        if found is not None:
+            return found
         try:
-            return await self._store.create_reminder(payload)
+            reminder = await self._store.create_reminder(payload)
         except RecurrenceEndedError:
             return tool_error("invalid_arguments", _RECURRENCE_ENDED)
+        if reminder.get("created") is False:
+            return already_there(reminder, self.turn)
+        self.turn.created.add(reminder.get("id"))
+        return reminder
+
+    async def _already_there(self, args: _AgentSetReminderArgs) -> dict[str, object] | None:
+        """La respuesta si ya está puesto o hay uno parecido; ``None`` si se puede crear."""
+        now = self._now()
+        similar = await _pending_like(self._store, args.text, now)
+        if not similar:
+            return None
+        same = await self._same(args, now)
+        if same is not None:
+            return already_there(same, self.turn)
+        others = [row for row in similar if row.get("id") not in self.turn.created]
+        return duplicate_result(
+            self.turn,
+            self.name,
+            args.text,
+            key="reminders",
+            similar=others[:AGENT_LIST_RESULT_LIMIT],
+            options=_CHANGE_REMINDER,
+        )
+
+    async def _same(self, args: _AgentSetReminderArgs, now: datetime) -> dict[str, object] | None:
+        """El que ya avisa eso a esa hora, también si es una fecha de uno que se repite."""
+        try:
+            at: datetime | None = args.when
+            if args.recurrence is not None:
+                # Como el store: arranca en la primera fecha futura de la regla.
+                zone = tz_or_app(self._tz)
+                wall = local_wall(args.when, zone)
+                after = max(args.when, now)
+                at = next_occurrence(args.recurrence, wall, tz=zone, after=after, inclusive=True)
+            if at is None:
+                return None
+            rows = await self._store.list_window(at, at + timedelta(seconds=1), limit=SCAN_LIMIT)
+        except OverflowError:
+            return None
+        for row in rows:
+            if args.recurrence in (None, row.get("recurrence")) and identical_title(
+                args.text, str(row.get("text"))
+            ):
+                return row
+        return None
 
 
 # Con uno puesto para mañana, «pasámelo a las 22» a veces lo traía a hoy. Va con la lista y no
@@ -390,7 +498,8 @@ class AgentUpdateReminderTool:
     La hora tiene que ser futura (``now`` inyectable para los tests). Solo si la hora cambia
     de verdad el aviso vuelve a ``pending``: uno ya enviado o cancelado se dispara a la hora
     nueva, y reenviar la misma hora no lo vuelve a disparar (el ``PATCH`` REST lo impide con
-    ``ReminderPatch._reject_sent_status``). Devuelve el recordatorio con ``changed``.
+    ``ReminderPatch._reject_sent_status``). Devuelve el recordatorio con ``changed``. Si hay otro
+    pendiente parecido, la primera llamada no cambia nada (``which_one``).
     """
 
     name = "reminder.update"
@@ -406,10 +515,12 @@ class AgentUpdateReminderTool:
         *,
         tz: str = APP_TIMEZONE,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        turn: TurnStops | None = None,
     ) -> None:
         self._store = store
         self._tz = tz
         self._now = now
+        self.turn = turn or TurnStops()
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -446,6 +557,9 @@ class AgentUpdateReminderTool:
             updates["recurrence"] = rule
         if not updates:
             return {**current, "changed": False}
+        stopped = await _which_reminder(self._store, self.turn, self.name, current, self._now())
+        if stopped is not None:
+            return stopped
         try:
             updated = await self._store.update_reminder(validated.reminder_id, updates)
         except RecurrenceEndedError:
@@ -460,7 +574,8 @@ class AgentCancelReminderTool:
 
     Sin ``confirmed=true`` no borra: devuelve ``confirmation_required`` con la fila (mismo
     patrón que ``memory.delete``). Confirmado, devuelve ``{"deleted": <recordatorio>}`` con
-    lo que borró, para que el chat lo cuente.
+    lo que borró, para que el chat lo cuente. Si hay otro pendiente parecido, la primera llamada
+    los muestra y no borra, aunque venga confirmada (``which_one``).
     """
 
     name = "reminder.cancel"
@@ -471,8 +586,16 @@ class AgentCancelReminderTool:
         "mensaje nombró exactamente ese recordatorio."
     )
 
-    def __init__(self, store: ReminderStore) -> None:
+    def __init__(
+        self,
+        store: ReminderStore,
+        *,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        turn: TurnStops | None = None,
+    ) -> None:
         self._store = store
+        self._now = now
+        self.turn = turn or TurnStops()
 
     @property
     def parameters(self) -> dict[str, object]:
@@ -487,6 +610,16 @@ class AgentCancelReminderTool:
         current = await self._store.get_reminder(validated.reminder_id)
         if current is None:
             return _reminder_not_found()
+        stopped = await _which_reminder(
+            self._store,
+            self.turn,
+            self.name,
+            current,
+            self._now(),
+            confirmed=validated.confirmed,
+        )
+        if stopped is not None:
+            return stopped
         if not validated.confirmed:
             return confirmation_required(self.name, current)
         if not await self._store.delete_reminder(validated.reminder_id):
@@ -516,11 +649,12 @@ def reminder_registry(
     """
     from app.llm.tools.registry import ToolRegistry
 
+    turn = TurnStops()
     return ToolRegistry(
         [
-            AgentSetReminderTool(store, tz=tz, now=now),
+            AgentSetReminderTool(store, tz=tz, now=now, turn=turn),
             AgentListRemindersTool(store, tz=tz),
-            AgentUpdateReminderTool(store, tz=tz, now=now),
-            AgentCancelReminderTool(store),
+            AgentUpdateReminderTool(store, tz=tz, now=now, turn=turn),
+            AgentCancelReminderTool(store, now=now, turn=turn),
         ]
     )

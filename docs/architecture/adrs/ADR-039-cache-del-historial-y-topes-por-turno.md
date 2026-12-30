@@ -89,6 +89,10 @@ si alguna tool salió bien, con «Hice lo que pude con esto; abajo está el deta
 manda a las filas de acciones sin afirmar que todo salió bien; si ninguna, con el texto de
 respaldo. `MAX_TOOL_ITERATIONS` sigue en 5.
 
+Desde el 30/12/2026, un freno (`confirmation_required`: la tool no hizo nada) no gasta el tope:
+cinco fechas de algo que ya existe son cinco frenos y cinco altas. Con los frenos incluidos hay
+un tope duro de 16 (`MAX_TOOL_RUNS_PER_TURN`).
+
 ### D4 — Un resultado grande se recorta por estructura
 
 Si el JSON de un resultado pasa de 32 KB, el loop recorta las listas del primer nivel,
