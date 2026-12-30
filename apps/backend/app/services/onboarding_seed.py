@@ -32,7 +32,8 @@ Idempotencia (ADR-026 §4): re-onboarding NO duplica memoria.
   Los hechos se guardan todos o ninguno: si uno falla (embedder caído) no queda marca de
   audit, y un re-onboarding posterior los siembra enteros.
 - **procedural**: ``upsert`` por ``key`` (ON CONFLICT) -> una sola fila; el dedupe por
-  hash evita re-registrar un audit idéntico. Re-onboardear refleja el último valor.
+  hash evita re-registrar un audit idéntico. Re-onboardear refleja el último valor. Si la
+  persona borró la dedicación, la misma se vuelve a guardar.
 
 Memoria en pausa: no se siembra nada, ni hechos ni dedicación. Como no queda marca de
 audit, un envío posterior, ya sin la pausa, siembra normalmente.
@@ -64,7 +65,7 @@ from app.memory.hashing import compute_record_hash, procedural_hash_payload
 from app.memory.procedural import ProceduralMemoryStore
 from app.memory.semantic import SemanticMemoryStore
 from app.models.audit import AuditLog
-from app.models.memory import SemanticMemory
+from app.models.memory import ProceduralMemory, SemanticMemory
 from app.schemas.memory import ProceduralMemoryUpsert, SemanticMemoryCreate
 from app.schemas.onboarding import AboutYou, FactsSkipped, OnboardingIntake
 
@@ -157,22 +158,27 @@ def _seed_marks(
 
 
 async def _already_seeded(
-    session: AsyncSession,
-    user_id: UUID,
-    layer: MemoryLayer,
-    record_hash: str,
-    wiped_at: datetime | None,
+    session: AsyncSession, user_id: UUID, record_hash: str, wiped_at: datetime | None
 ) -> bool:
-    """¿Ya hay una fila de audit del seed con este ``record_hash``? (dedupe por hash).
+    """¿El seed ya guardó esta dedicación, y la fila sigue ahí? (dedupe por ``record_hash``).
 
     El seed no tiene columna de hash en las tablas sagradas (semantic va cifrado), pero
     el ``record_hash`` (sha256 del contenido) YA vive en ``audit_log``. Filtra por el
-    marcador del seed (``origin_tool``) para no chocar con hashes de la consolidación.
+    marcador del seed (``origin_tool``) para no chocar con hashes de la consolidación. Si la
+    persona después la editó, la fila es la misma y no se pisa; si la borró, la marca no cuenta.
     REGLA #4: no descifra nada — solo compara digests.
     """
     stmt = (
         select(AuditLog.id)
-        .where(*_seed_marks(user_id, layer, wiped_at), AuditLog.record_hash == record_hash)
+        .join(
+            ProceduralMemory,
+            (ProceduralMemory.id == AuditLog.target_id)
+            & (ProceduralMemory.user_id == AuditLog.user_id),
+        )
+        .where(
+            *_seed_marks(user_id, MemoryLayer.PROCEDURAL, wiped_at),
+            AuditLog.record_hash == record_hash,
+        )
         .limit(1)
     )
     return (await session.execute(stmt)).first() is not None
@@ -317,9 +323,7 @@ async def seed_onboarding_memory(
     if dedication is not None:
         value: dict[str, str] = {"dedication": dedication}
         record_hash = compute_record_hash(procedural_hash_payload(DEDICATION_KEY, value))
-        if not await _already_seeded(
-            session, user_id, MemoryLayer.PROCEDURAL, record_hash, wiped_at
-        ):
+        if not await _already_seeded(session, user_id, record_hash, wiped_at):
             results.append(
                 await _seed_dedication(session, procedural_store, audit_store, value, record_hash)
             )
