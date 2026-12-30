@@ -26,6 +26,7 @@ vi.mock("next/navigation", () => ({
 // jsdom no tiene canvas 2D: el fondo vivo no aporta nada a este flujo.
 vi.mock("@/components/ui/LivingField", () => ({ LivingField: () => null }));
 
+const { clearEntryPath, saveEntryPath } = await import("@/lib/entryPath");
 const { useUserStore } = await import("@/stores/user");
 const { useOnboardingStore } = await import("@/features/onboarding/store");
 const { useCelebrationStore } = await import("@/features/onboarding/celebration");
@@ -134,6 +135,15 @@ describe("OnboardingLayout", () => {
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/hoy"));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("si venía de un acceso del ícono, al entrar va ahí", async () => {
+    saveEntryPath("/recordar");
+    useUserStore.getState().setAuth({ userId: "u1", token: "t1" });
+    useUserStore.getState().completeOnboarding();
+    renderFlow();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/recordar"));
+    clearEntryPath();
   });
 
   it("un user que ya completó el onboarding no ve los pasos y va a /hoy", async () => {

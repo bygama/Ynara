@@ -28,7 +28,7 @@ const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 const ACTION_TIMEOUT_MS = 5000;
 
 const OFFLINE_CACHE_PREFIX = "ynara-offline-";
-const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}v1`;
+const OFFLINE_CACHE = `${OFFLINE_CACHE_PREFIX}v2`;
 const OFFLINE_URL = "/offline.html";
 
 /**

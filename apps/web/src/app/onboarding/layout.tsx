@@ -10,6 +10,7 @@ import { PosterFrame } from "@/features/onboarding/components/PosterFrame";
 import { CALENDAR_PATH, WEB_STEPS, webStep } from "@/features/onboarding/constants";
 import { useCalendarOffered } from "@/features/onboarding/hooks/useCalendarOffered";
 import { useOnboardingStore } from "@/features/onboarding/store";
+import { entryPath } from "@/lib/entryPath";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
@@ -44,7 +45,7 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
     // Completo y con sesión activa → directo a `/hoy` (misma condición que
     // `(app)/layout.tsx`, evitando loops si `token` se limpió).
     // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
-    if (redirectHome) router.replace("/hoy");
+    if (redirectHome) router.replace(entryPath());
   }, [redirectHome, router]);
 
   // La ventana del outro termina con el layout (la navegación a `/hoy` lo
