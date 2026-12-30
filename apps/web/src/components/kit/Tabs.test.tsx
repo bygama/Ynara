@@ -26,6 +26,24 @@ describe("Disclosure", () => {
     expect(screen.getByRole("textbox")).toHaveValue("hola");
     expect(onToggle.mock.calls.map((c) => c[0])).toEqual([true, false, true]);
   });
+
+  it("con `open` la maneja quien la usa, sin volver a montar lo de adentro", async () => {
+    const onToggle = vi.fn();
+    const tree = (open: boolean) => (
+      <Disclosure summary="Más" open={open} onToggle={onToggle}>
+        <input aria-label="Nota" defaultValue="hola" />
+      </Disclosure>
+    );
+    const { rerender } = render(tree(true));
+    const input = screen.getByRole("textbox");
+    await userEvent.click(screen.getByRole("button", { name: "Más" }));
+    expect(onToggle).toHaveBeenCalledWith(false);
+    expect(input).toBeVisible();
+    rerender(tree(false));
+    expect(input).not.toBeVisible();
+    rerender(tree(true));
+    expect(screen.getByRole("textbox")).toBe(input);
+  });
 });
 
 describe("Tabs", () => {
