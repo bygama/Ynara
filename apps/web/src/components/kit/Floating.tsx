@@ -138,6 +138,7 @@ export function Floating({
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef({ anchor, onClose, side, align, matchWidth, maxHeight });
   latest.current = { anchor, onClose, side, align, matchWidth, maxHeight };
+  const held = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -146,6 +147,9 @@ export function Floating({
       el.setAttribute("popover", "manual");
       el.showPopover();
     }
+    // En desarrollo, React desmonta y vuelve a montar: el foco sigue donde estaba.
+    held.current?.focus({ preventScroll: true });
+    held.current = null;
     const update = () => place(el, latest.current.anchor, latest.current);
     update();
     const onScroll = (event: Event) => {
@@ -161,6 +165,7 @@ export function Floating({
       ro?.disconnect();
       // Al cerrarse con el foco adentro, vuelve al botón (antes de que React saque el nodo).
       if (el.contains(document.activeElement)) {
+        held.current = document.activeElement as HTMLElement;
         latest.current.anchor.element()?.focus({ preventScroll: true });
       }
       if (el.hasAttribute("popover")) el.hidePopover();
@@ -192,6 +197,9 @@ export function Floating({
       if (!inside(event.target) && !covered(el)) latest.current.onClose();
     };
     const onFocusOut = (event: FocusEvent) => {
+      // Volver a su control es lo que hace esto mismo al desmontarse: no es la persona
+      // yéndose a otro lado.
+      if (event.relatedTarget === latest.current.anchor.element()) return;
       if (event.relatedTarget && !inside(event.relatedTarget) && !covered(el)) {
         latest.current.onClose();
       }
