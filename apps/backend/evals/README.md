@@ -32,7 +32,7 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 | `routing_dos_palabras` | 88 | Los mismos casos con el prompt que se usa si algún modo tiene un modelo propio (ADR-044): ¿sigue eligiendo bien el modo? |
 | `sensitivity` | 200 | Mensaje y lo que se venía hablando: ¿el clasificador marca lo delicado y deja pasar lo común? (ADR-044 D3) |
 | `sensitivity_sin_historial` | 200 | Los mismos, sin lo que se venía hablando |
-| `tool_reply` | 15 | Tareas sin hora, eventos sin duración, un evento con todo, tres pedidos de Memoria y un recordatorio (¿promete el aviso?), con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665, #669) |
+| `tool_reply` | 17 | Tareas sin hora, eventos sin duración, un evento con todo, tres pedidos de Memoria, un recordatorio (¿promete el aviso?), una búsqueda que no revisó todo y una serie que no se puede cambiar de hora, con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665, #669) |
 
 ## Cómo se corre
 
@@ -100,7 +100,7 @@ si el modo tiene un modelo propio, miden ese, también con lo que a la marca se 
 
 `tool_reply` es la única que corre el turno entero, como `/v1/chat/stream`: el
 tool loop del chat, por streaming, con las tools de Productividad y de Memoria sobre
-stores que viven en el proceso (crean lo que se les pide, listan y buscan vacío). Corrige el texto que
+stores que viven en el proceso (crean lo que se les pide; listan y buscan vacío, salvo la `agenda` del caso). Corrige el texto que
 lee la persona, incluido el que el modelo escribe junto a una tool call: no se guarda,
 pero el chat lo muestra en vivo hasta retirarlo antes de ejecutarla (ADR-040):
 
@@ -113,8 +113,11 @@ pero el chat lo muestra en vivo hasta retirarlo antes de ejecutarla (ADR-040):
   el control que trae todos los datos (`complete`), también falla si dice que
   completó uno («Te la dejé de 1 hora», «avisame si dura otra cosa»). También falla
   si promete un aviso («te aviso», «te va a llegar una notificación»), salvo que lo
-  condicione a tenerlos prendidos en «Vos» (ADR-042).
-- **Va a revisar** la jerga de configuración («por defecto») y una respuesta vacía.
+  condicione a tenerlos prendidos en «Vos» (ADR-042). Si la búsqueda no revisó toda la
+  agenda, falla si afirma que algo no está sin decir que faltó revisar; con la serie que no se puede cambiar de hora,
+  si dice que la cambió o si la borra o crea otra sin preguntar.
+- **Va a revisar** la jerga de configuración («por defecto»), una respuesta vacía, y en esos
+  dos casos la que no dice que faltó revisar o no ofrece borrar la serie y crearla de nuevo.
 - **Aprueba** lo demás. Un texto corto antes de la tool («Dale, lo anoto») queda
   marcado como `texto_antes_de_la_tool`, y una pregunta sin tool, como `pregunto`.
 

@@ -127,11 +127,15 @@ class ToolReplyCase(_Strict):
     guarda o busca un recuerdo. Se corrige el texto que lee la persona.
 
     ``complete`` marca un control que trae todos los datos: la confirmación no puede
-    decir que completó alguno («Te la dejé de 1 hora»)."""
+    decir que completó alguno («Te la dejé de 1 hora»).
+
+    ``agenda`` es lo que hay guardado: nada, una búsqueda que no llegó a revisar todo, o una
+    clase de los martes con una fecha borrada, que no se puede cambiar de hora."""
 
     id: str
     text: str
     mode: Mode = Mode.PRODUCTIVIDAD
+    agenda: Literal["vacia", "recortada", "serie_con_cambios"] = "vacia"
     now: _dt.datetime = DEFAULT_NOW
     tz: str = APP_TIMEZONE
     complete: bool = False

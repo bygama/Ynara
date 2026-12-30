@@ -253,15 +253,19 @@ class TestEventSeries:
             (
                 ["RRULE:FREQ=WEEKLY;BYDAY=TU", "EXDATE:20280104T210000Z"],
                 "2026-12-22T19:00:00",
-                "hora propia",
+                "crearla de nuevo",
             ),
             # A las 19 la última clase queda después del final.
             (
                 ["RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20281226T210000Z"],
                 "2026-12-22T19:00:00",
-                "hora propia",
+                "crearla de nuevo",
             ),
-            (["RRULE:FREQ=WEEKLY;BYDAY=TU;BYHOUR=18"], "2026-12-22T19:00:00", "hora propia"),
+            (
+                ["RRULE:FREQ=WEEKLY;BYDAY=TU;BYHOUR=18"],
+                "2026-12-22T19:00:00",
+                "crearla de nuevo",
+            ),
         ],
     )
     async def test_rejects_a_change_that_would_alter_the_dates(

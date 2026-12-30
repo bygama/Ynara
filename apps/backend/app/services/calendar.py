@@ -15,7 +15,8 @@ Operaciones:
   agente con el mismo evento NO duplica filas.
 - ``list_events(from_dt, to_dt)``: lista los eventos del usuario que arrancan en
   ``[from_dt, to_dt)``, ordenados por ``start_at`` ASC, como dicts serializables. Una serie
-  cuenta si alguna de sus fechas cae ahí, aunque haya empezado antes.
+  cuenta si alguna de sus fechas cae ahí, aunque haya empezado antes. Avisa si algún tope dejó
+  algo afuera.
 - ``has_more_events(from_dt, to_dt)``: si después de esa ventana hay algo que no salió en ella.
 - ``move_occurrence(event_id, occurrence_start, ...)``: saca una fecha de una serie y la deja
   como evento suelto en otra hora.
@@ -139,18 +140,54 @@ def _iso(at: datetime) -> str:
     return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _series_starts(row: CalendarEvent, from_dt: datetime, to_dt: datetime) -> list[datetime]:
+# Lo que hace falta de una serie para expandirla: comienzo, líneas y huso. Sin la fila del ORM,
+# que no se puede tocar desde otro hilo.
+_Series = tuple[datetime, list[str], str | None]
+
+
+def _series_data(rows: list[CalendarEvent]) -> list[_Series]:
+    return [(row.start_at, list(row.recurrence or ()), row.time_zone) for row in rows]
+
+
+def _series_starts(series: _Series, from_dt: datetime, to_dt: datetime) -> list[datetime]:
     """Las fechas de una serie en la ventana, hasta ``_SERIES_SPAN`` desde la primera posible."""
-    first = max(from_dt, row.start_at)
+    start_at, lines, zone = series
+    first = max(from_dt, start_at)
     if first >= to_dt:
         return []
     return event_starts(
-        row.start_at,
-        row.recurrence,
-        tz=tz_or_app(row.time_zone),
+        start_at,
+        lines,
+        tz=tz_or_app(zone),
         from_dt=first,
         to_dt=to_dt if to_dt - first <= _SERIES_SPAN else first + _SERIES_SPAN,
     )
+
+
+def _all_starts(series: list[_Series], from_dt: datetime, to_dt: datetime) -> list[list[datetime]]:
+    return [_series_starts(one, from_dt, to_dt) for one in series]
+
+
+def _some_only_later(series: list[_Series], from_dt: datetime, to_dt: datetime) -> bool:
+    """Si alguna serie no cae en la ventana pero sí después."""
+    return any(
+        not _series_starts(one, from_dt, to_dt)
+        and _series_starts(one, to_dt, datetime.max.replace(tzinfo=UTC))
+        for one in series
+    )
+
+
+def _not_ended_before(at: datetime) -> ColumnElement[bool]:
+    """Deja afuera la serie cuyo ``UNTIL`` ya pasó: no ocupa lugar en los topes.
+
+    Con un día de margen, porque el final puede estar en otro huso. Una fecha suelta
+    (``RDATE``) puede caer después del final, y con esa la serie se mira igual.
+    """
+    lines = func.upper(func.array_to_string(CalendarEvent.recurrence, " "))
+    until = func.substring(lines, "UNTIL=([0-9]{8})")
+    # El año mil evita restarle un día a la primera fecha posible.
+    day = (max(at, datetime(1000, 1, 2, tzinfo=UTC)) - timedelta(days=1)).astimezone(UTC)
+    return or_(until.is_(None), until >= f"{day:%Y%m%d}", lines.contains("RDATE"))
 
 
 class CalendarEventStore:
@@ -210,7 +247,7 @@ class CalendarEventStore:
 
     async def list_events(
         self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
-    ) -> list[dict[str, object]]:
+    ) -> tuple[list[dict[str, object]], bool]:
         """Lista los eventos del usuario que arrancan en ``[from_dt, to_dt)``.
 
         Filtra por ``user_id`` **y** la ventana de tiempo sobre ``start_at``,
@@ -229,7 +266,8 @@ class CalendarEventStore:
         payload del turno.
 
         Returns:
-            Lista de dicts serializables (``CalendarEventOut``), uno por evento.
+            Lista de dicts serializables (``CalendarEventOut``), uno por evento, y si puede
+            faltar alguno: había más filas que ``limit`` o series que no se llegaron a mirar.
         """
         single = (
             select(CalendarEvent)
@@ -242,13 +280,14 @@ class CalendarEventStore:
             .order_by(CalendarEvent.start_at.asc())
         )
         if limit is not None:
-            single = single.limit(limit)
+            single = single.limit(limit + 1)
         found = [
             (row.start_at, self._to_result(row))
             for row in (await self._session.execute(single)).scalars()
         ]
-        for row in await self._series_before(to_dt):
-            starts = _series_starts(row, from_dt, to_dt)
+        rows, cut = await self._series_before(from_dt, to_dt)
+        found_starts = await asyncio.to_thread(_all_starts, _series_data(rows), from_dt, to_dt)
+        for row, starts in zip(rows, found_starts, strict=True):
             if not starts:
                 continue
             dates = [_iso(at) for at in starts[:_MAX_SERIES_DATES]]
@@ -259,7 +298,9 @@ class CalendarEventStore:
                 result["more_dates"] = True
             found.append((starts[0], result))
         found.sort(key=lambda pair: pair[0])
-        return [result for _, result in found[:limit]]
+        if limit is not None and len(found) > limit:
+            cut = True
+        return [result for _, result in found[:limit]], cut
 
     async def has_more_events(self, from_dt: datetime, to_dt: datetime) -> bool:
         """Si después de la ventana hay algún evento que no salió en ``list_events``.
@@ -272,31 +313,41 @@ class CalendarEventStore:
         )
         if await self._session.scalar(select(later)):
             return True
-        return any(
-            not _series_starts(row, from_dt, to_dt)
-            and _series_starts(row, to_dt, datetime.max.replace(tzinfo=UTC))
-            for row in await self._series_before(to_dt)
-        )
+        rows, _ = await self._series_before(from_dt, to_dt)
+        return await asyncio.to_thread(_some_only_later, _series_data(rows), from_dt, to_dt)
 
-    async def _series_before(self, at: datetime) -> list[CalendarEvent]:
-        """Las series del usuario que empezaron antes de ``at``, las más nuevas primero.
+    async def _series_before(
+        self, from_dt: datetime, to_dt: datetime
+    ) -> tuple[list[CalendarEvent], bool]:
+        """Las series que empezaron antes de ``to_dt`` y no terminaron, las más nuevas primero.
 
-        Hasta ``MAX_SERIES_COST`` entre todas: se expanden dentro de un turno de chat.
+        Hasta ``_MAX_SERIES`` y ``MAX_SERIES_COST`` entre todas: se expanden dentro de un turno
+        de chat. La que no entra en el costo se saltea y se sigue con las demás. Devuelve también
+        si alguna quedó afuera.
         """
         stmt = (
             select(CalendarEvent)
-            .where(CalendarEvent.user_id == self._user_id, CalendarEvent.start_at < at, _IS_SERIES)
+            .where(
+                CalendarEvent.user_id == self._user_id,
+                CalendarEvent.start_at < to_dt,
+                _IS_SERIES,
+                _not_ended_before(from_dt),
+            )
             .order_by(CalendarEvent.start_at.desc())
-            .limit(_MAX_SERIES)
+            .limit(_MAX_SERIES + 1)
         )
+        found = list((await self._session.execute(stmt)).scalars())
         rows = []
+        cut = len(found) > _MAX_SERIES
         budget = MAX_SERIES_COST
-        for row in (await self._session.execute(stmt)).scalars():
-            budget -= series_cost(row.start_at, row.recurrence or [], at)
-            if budget < 0:
-                break
+        for row in found[:_MAX_SERIES]:
+            cost = series_cost(row.start_at, row.recurrence or [], to_dt)
+            if cost > budget:
+                cut = True
+                continue
+            budget -= cost
             rows.append(row)
-        return rows
+        return rows, cut
 
     # --- CRUD HTTP (GET/POST/PATCH/DELETE de /v1/events) ----------------------
     # A diferencia de create_event/list_events (superficie del AGENTE: dedup + ventana

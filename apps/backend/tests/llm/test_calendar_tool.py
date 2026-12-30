@@ -47,10 +47,12 @@ class FakeCalendarStore:
         create_result: dict[str, object] | None = None,
         list_result: list[dict[str, object]] | None = None,
         more_after: bool = False,
+        cut: bool = False,
     ) -> None:
         self._create_result = create_result or {"id": "ev-fake", "title": "stub"}
         self._list_result = list_result or []
         self._more_after = more_after
+        self._cut = cut
         self.create_calls: list[EventCreate] = []
         self.list_calls: list[dict[str, Any]] = []
 
@@ -60,9 +62,9 @@ class FakeCalendarStore:
 
     async def list_events(
         self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
-    ) -> list[dict[str, object]]:
+    ) -> tuple[list[dict[str, object]], bool]:
         self.list_calls.append({"from_dt": from_dt, "to_dt": to_dt, "limit": limit})
-        return self._list_result
+        return self._list_result, self._cut
 
     async def has_more_events(self, from_dt: datetime, to_dt: datetime) -> bool:
         return self._more_after
@@ -583,6 +585,18 @@ class TestAgentListEvents:
 
         assert result["events"] == [{"id": "ev-1"}]
         assert "buscalo hasta un año más adelante" in str(result["note"])
+        assert "No se revisó" not in str(result["note"])
+
+    async def test_says_first_that_it_did_not_check_everything(self) -> None:
+        store = FakeCalendarStore(cut=True, more_after=True)
+        tool = AgentListEventsTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"from_dt": _VALID_START, "to_dt": _VALID_END})
+
+        assert result["events"] == []
+        note = str(result["note"])
+        assert "no digas que no existe" in note
+        assert note.index("No se revisó") < note.index("Hay eventos después")
 
     async def test_missing_to_dt_returns_invalid_arguments(self) -> None:
         store = FakeCalendarStore()

@@ -373,7 +373,8 @@ class AgentListEventsTool:
     ``user_id`` real). Devuelve ``{"events": [...]}`` con los eventos serializados
     (sin metadata interna), para que el agente sepa qué ya está agendado antes de
     agendar (evita pisar / duplicar). Una serie va en una fila, con su primera fecha de la
-    ventana en ``start_at``. ``note`` avisa si más adelante hay eventos que no salieron.
+    ventana en ``start_at``. ``note`` avisa si no se revisó todo y si más adelante hay eventos
+    que no salieron.
     """
 
     name = f"{_NAMESPACE}.list_events"
@@ -397,14 +398,23 @@ class AgentListEventsTool:
 
         # Cap acotado (``AGENT_LIST_RESULT_LIMIT``): el resultado se inyecta en el context
         # del LLM, así que no se vuelca una ventana de tiempo gigante completa.
-        events = await self._store.list_events(
+        events, cut = await self._store.list_events(
             validated.from_dt, validated.to_dt, limit=AGENT_LIST_RESULT_LIMIT
         )
-        rows = [_for_model(event) for event in events]
+        result: dict[str, object] = {"events": [_for_model(event) for event in events]}
+        notes = [_NOT_ALL_CHECKED] if cut else []
         if await self._store.has_more_events(validated.from_dt, validated.to_dt):
-            return {"events": rows, "note": _MORE_EVENTS_LATER}
-        return {"events": rows}
+            notes.append(_MORE_EVENTS_LATER)
+        if notes:
+            result["note"] = " ".join(notes)
+        return result
 
+
+# Un tope dejó algo afuera: sin esto, una lista vacía se leía como «no tenés nada».
+_NOT_ALL_CHECKED = (
+    "No se revisó toda la agenda: puede faltar algo. Si no ves lo que te piden, no digas que no "
+    "existe: decile al usuario que no llegaste a revisar todo y que lo mire en la agenda."
+)
 
 # Va en el resultado y no en la descripción: solo hace falta después de buscar, y solo si
 # quedó algo afuera. Sin esto decía «no tenés ese turno» de uno de la semana siguiente.
@@ -422,8 +432,9 @@ _SERIES_DAY_CHANGE = (
 )
 
 _SERIES_OWN_TIMES = (
-    "No se cambió nada. Esta serie tiene fechas o un final con hora propia, y con la hora nueva "
-    "se perderían o volverían fechas. Decile al usuario que desde el chat no la podés cambiar."
+    "No se cambió nada. Esta serie tiene fechas que se movieron o se borraron, o un final con "
+    "hora, y con otra hora esas fechas cambiarían. Para otra hora hay que borrarla y crearla de "
+    "nuevo: ofrecéselo al usuario."
 )
 
 _SERIES_OTHER_ZONE = (
