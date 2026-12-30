@@ -195,7 +195,7 @@ def _left_undone(actions: Sequence[Mapping[str, object]]) -> bool:
             continue
         rest = actions[at + 1 :]
         if any(_is_stop(a["result"]) and _same_call(a, stop) for a in rest):
-            # Repetida y frenada de nuevo: decide la última.
+            # Repetida, con o sin ``confirmed``, y frenada de nuevo: decide la última.
             continue
         solving = [
             later
@@ -210,7 +210,14 @@ def _left_undone(actions: Sequence[Mapping[str, object]]) -> bool:
 
 
 def _same_call(one: Mapping[str, object], other: Mapping[str, object]) -> bool:
-    return one["name"] == other["name"] and one["arguments"] == other["arguments"]
+    return one["name"] == other["name"] and _request(one) == _request(other)
+
+
+def _request(action: Mapping[str, object]) -> object:
+    arguments = action["arguments"]
+    if not isinstance(arguments, Mapping):
+        return arguments
+    return {key: value for key, value in arguments.items() if key != "confirmed"}
 
 
 def _same_target(one: Mapping[str, object], other: Mapping[str, object]) -> bool:
