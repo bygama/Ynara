@@ -3,7 +3,7 @@ import { refreshAuthToken } from "@ynara/core/features/auth";
 import { useUserStore } from "@/stores/user";
 import { env } from "./env";
 import { handleWebUnauthorized } from "./session";
-import { sessionChangeSettled } from "./sessionChange";
+import { markSessionChange, sessionChangeSettled } from "./sessionChange";
 
 function readPersistedSessionField(field: "userId" | "token" | "refreshToken"): string | null {
   if (typeof window === "undefined") return null;
@@ -69,7 +69,13 @@ configureApi({
     }
   },
   getSessionOwner: () => useUserStore.getState().userId ?? readPersistedSessionField("userId"),
-  onUnauthorized: () => {
+  onSessionChange: markSessionChange,
+  onUnauthorized: async (rejected) => {
+    // Un cambio de contraseña en curso pudo cortar un token recién renovado: con los nuevos
+    // guardados, la sesión sigue.
+    await sessionChangeSettled();
+    await useUserStore.persist.rehydrate();
+    if (rejected !== undefined && useUserStore.getState().token !== rejected) return;
     handleWebUnauthorized();
   },
 });

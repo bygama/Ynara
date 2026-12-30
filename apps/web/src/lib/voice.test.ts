@@ -147,6 +147,13 @@ describe("sesión y timeout", () => {
 
     await expect(synthesize("Hola")).rejects.toMatchObject({ status: 401 });
     expect(notifyUnauthorized).toHaveBeenCalledOnce();
+    expect(notifyUnauthorized).toHaveBeenCalledWith(null);
+
+    // Dice cuál se rechazó: si la sesión ya tiene otro, no se cierra.
+    vi.mocked(tryRefreshSession).mockResolvedValue("a2");
+    stubFetch(json({}, 401), json({}, 401));
+    await expect(synthesize("Hola")).rejects.toMatchObject({ status: 401 });
+    expect(notifyUnauthorized).toHaveBeenLastCalledWith("a2");
   });
 
   it("si no se pudo refrescar por la red, falla la voz y no la sesión", async () => {
@@ -156,6 +163,19 @@ describe("sesión y timeout", () => {
 
     await expect(transcribe(audio())).rejects.toBe(offline);
     expect(notifyUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("si la respuesta llega cuando ya hay otra cuenta, no se entrega", async () => {
+    useUserStore.setState({ userId: "a" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        useUserStore.setState({ userId: "b" });
+        return json({ text: "lo que dijo A" });
+      }),
+    );
+    await expect(transcribe(audio())).rejects.toBeInstanceOf(SessionChangedError);
+    useUserStore.getState().reset();
   });
 
   it("si en el medio entró otra cuenta, no manda el audio con su sesión ni se la cierra", async () => {

@@ -270,7 +270,8 @@ export function useRevokeOtherSessions({
         saveTokens(await revokeOtherSessions(sent));
       } catch (error) {
         // El cliente pudo renovar la sesión en el medio (access vencido): el que se mandó quedó
-        // gastado y el store ya tiene otro. Un solo intento más.
+        // gastado y el store ya tiene otro. Un solo intento más. Si el otro es de otra cuenta no
+        // se llega acá: el cliente contesta `SessionChangedError` y no un 403.
         const current = getRefreshToken();
         const rotated = current !== null && current !== sent;
         if (!(error instanceof ApiError && error.status === 403 && rotated)) throw error;

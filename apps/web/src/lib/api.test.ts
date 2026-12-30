@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUserStore } from "@/stores/user";
-import { ApiError, api, SessionChangedError } from "./api";
-import { SESSION_CHANGE_WAIT_MS, startSessionChange } from "./sessionChange";
+import { ApiError, api, notifyUnauthorized, SessionChangedError } from "./api";
+import { markSessionChange, SESSION_CHANGE_WAIT_MS, sessionChangeSettled } from "./sessionChange";
 
 // Mock de fetch que devuelve un JSON 200 y captura los headers del request.
 function mockFetch() {
@@ -275,23 +275,100 @@ describe("api — de quién es la sesión y cuándo se pierde", () => {
     ["en otra pestaña", () => otherTabSaves("a", 2)],
   ])("con la contraseña cambiándose %s, espera los tokens nuevos", async (_, save) => {
     const seen = server("a2", () => jsonRes(401, {}));
-    const end = startSessionChange();
+    markSessionChange(true);
     const request = api.get("/v1/tasks");
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(useUserStore.getState().token).toBe("a1");
     save();
-    end();
+    markSessionChange(false);
     await expect(request).resolves.toEqual({ ok: true });
     expect(seen).toEqual(["Bearer a1", "Bearer a2"]);
   });
 
-  it("si el cambio no termina nunca, la espera igual se corta", async () => {
+  /** Otra pestaña: su propia copia del módulo sobre el mismo `localStorage`. */
+  async function otherTab() {
+    vi.resetModules();
+    return import("./sessionChange");
+  }
+
+  it("si la otra pestaña se cerró en el medio del cambio, la espera igual se corta", async () => {
     vi.useFakeTimers();
     server("nadie", () => jsonRes(401, {}));
-    startSessionChange();
-    const request = api.get("/v1/tasks").catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(SESSION_CHANGE_WAIT_MS + 1000);
+    localStorage.setItem("ynara.session-change.x", String(Date.now() + SESSION_CHANGE_WAIT_MS));
+    let done = false;
+    const request = api
+      .get("/v1/tasks")
+      .catch((e: unknown) => e)
+      .finally(() => {
+        done = true;
+      });
+    await vi.advanceTimersByTimeAsync(SESSION_CHANGE_WAIT_MS - 1000);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(await request).toMatchObject({ status: 401 });
+    expect(useUserStore.getState().token).toBeNull();
+    expect(localStorage.getItem("ynara.session-change.x")).toBeNull();
+  });
+
+  it("un cambio lento en otra pestaña se espera mientras siga en camino", async () => {
+    vi.useFakeTimers();
+    const seen = server("a2", () => jsonRes(401, {}));
+    const other = await otherTab();
+    other.markSessionChange(true);
+    const request = api.get("/v1/tasks");
+    await vi.advanceTimersByTimeAsync(SESSION_CHANGE_WAIT_MS * 3);
+    expect(useUserStore.getState().token).toBe("a1");
+    otherTabSaves("a", 2);
+    other.markSessionChange(false);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(request).resolves.toEqual({ ok: true });
+    expect(seen).toEqual(["Bearer a1", "Bearer a2"]);
+  });
+
+  it("con dos cambios a la vez, el que termina no suelta la espera del otro", async () => {
+    const other = await otherTab();
+    markSessionChange(true);
+    other.markSessionChange(true);
+    markSessionChange(false);
+    let settled = false;
+    const wait = sessionChangeSettled().then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(settled).toBe(false);
+    other.markSessionChange(false);
+    await wait;
+  });
+
+  it("el propio cambio no se espera a sí mismo si su pedido da 401", async () => {
+    server("nadie", () => jsonRes(401, {}));
+    const start = Date.now();
+    await expect(
+      api.post("/v1/auth/password/change", {}, { changesSession: true }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(useUserStore.getState().token).toBeNull();
+  });
+
+  it.each([
+    ["acá", () => useUserStore.getState().setTokens({ token: "a3", refreshToken: "a-r3" })],
+    ["en otra pestaña", () => otherTabSaves("a", 3)],
+  ])("si el cambio corta el token recién renovado, espera el de %s y no cierra", async (_, save) => {
+    const seen = server("a3", () => tokens("a", 2));
+    markSessionChange(true);
+    const request = api.get("/v1/tasks");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(useUserStore.getState().token).toBe("a2");
+    save();
+    markSessionChange(false);
+    await expect(request).resolves.toEqual({ ok: true });
+    expect(seen).toEqual(["Bearer a1", "Bearer a2", "Bearer a3"]);
+  });
+
+  it("quien avisa de un token que ya no es el de la sesión no la cierra", async () => {
+    await notifyUnauthorized("a0");
+    expect(useUserStore.getState().token).toBe("a1");
+    await notifyUnauthorized("a1");
     expect(useUserStore.getState().token).toBeNull();
   });
 });

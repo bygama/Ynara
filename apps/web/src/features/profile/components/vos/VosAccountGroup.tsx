@@ -57,7 +57,8 @@ export function VosAccountGroup({ me }: { me: UserOut | undefined }) {
       const updated = await updateMe.mutateAsync({ display_name: value });
       setDisplayName(updated.display_name ?? "");
       toast("Nombre guardado.");
-    } catch {
+    } catch (error) {
+      if (error instanceof SessionChangedError) return;
       toast("No pude guardar el nombre. Probá de nuevo.", { variant: "error" });
     }
   }
@@ -124,7 +125,11 @@ export function VosAccountGroup({ me }: { me: UserOut | undefined }) {
                   type="button"
                   className="y-link-btn y-vos-test"
                   aria-haspopup="dialog"
-                  onClick={() => setSheet(me.has_password ? "change" : "create")}
+                  // Las dos cosas cortan las sesiones y traen tokens nuevos: de a una.
+                  aria-disabled={revoke.isPending || undefined}
+                  onClick={() => {
+                    if (!revoke.isPending) setSheet(me.has_password ? "change" : "create");
+                  }}
                 >
                   {me.has_password ? "Cambiar la contraseña" : "Crear una contraseña"}
                 </button>

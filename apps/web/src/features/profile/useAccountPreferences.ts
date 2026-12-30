@@ -3,6 +3,7 @@
 import type { NotifyLeadMinutes, PreferencesPatch, UserPreferences } from "@ynara/shared-schemas";
 import { useState } from "react";
 import { useToast } from "@/components/kit/ToastStack";
+import { SessionChangedError } from "@/lib/api";
 import { useUpdatePreferences } from "./api";
 
 /** Los ajustes de «Vos» que solo viven en la cuenta (no tienen store local). */
@@ -97,14 +98,17 @@ export function useAccountPreferences(server: UserPreferences | undefined) {
     update
       .mutateAsync({ [key]: next } as PreferencesPatch)
       .then(() => settle(key, next))
-      .catch(() => {
+      .catch((error: unknown) => {
         settle(key, next);
+        if (error instanceof SessionChangedError) return;
         toast(SAVE_ERROR, { variant: "error" });
       });
   }
 
   function save(patch: PreferencesPatch, local: { isCurrent: () => boolean; revert: () => void }) {
-    update.mutateAsync(patch).catch(() => {
+    update.mutateAsync(patch).catch((error: unknown) => {
+      // La cuenta que lo pidió ya no está: lo que se ve es de otra.
+      if (error instanceof SessionChangedError) return;
       if (local.isCurrent()) local.revert();
       toast(SAVE_ERROR, { variant: "error" });
     });

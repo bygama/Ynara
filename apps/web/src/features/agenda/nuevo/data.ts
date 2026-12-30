@@ -8,6 +8,7 @@ import { patchReminder, useReminders } from "@ynara/core/features/reminders";
 import type { ReminderOut } from "@ynara/shared-schemas";
 import { useMemo, useRef } from "react";
 import { useToast } from "@/components/kit/ToastStack";
+import { SessionChangedError } from "@/lib/api";
 import { type DayEvent, type DayReminder, reminderKey, toDayEvents, toDayReminders } from "./day";
 import { addDays, dayDiff, isoLocal, startOfDay } from "./time";
 
@@ -69,7 +70,9 @@ function useSetReminderDone() {
       );
       return { previous };
     },
-    onError: (_err, _vars, context) => {
+    onError: (error, _vars, context) => {
+      // Si cambió la cuenta, esa lista es de la anterior.
+      if (error instanceof SessionChangedError) return;
       if (context?.previous) queryClient.setQueryData(key, context.previous);
     },
     // Sin esperar la lista nueva: «Deshacer» necesita solo la respuesta del cierre.
@@ -121,9 +124,10 @@ export function useToggleReminder() {
         id: r.id,
         done: true,
         ...(r.repeats ? { occurrenceAt: r.at.toISOString() } : {}),
-      }).catch(() => {
+      }).catch((error: unknown) => {
         closing.current.delete(row);
         notice.close();
+        if (error instanceof SessionChangedError) return null;
         toast("No pude marcarlo como hecho. Probá de nuevo.", { variant: "error" });
         return null;
       }),
