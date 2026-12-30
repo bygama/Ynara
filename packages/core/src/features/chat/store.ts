@@ -253,13 +253,15 @@ type ChatActions = {
    * sesión `savedIn` pase lo que pase con el cliente. Queda en la pregunta como
    * `replaceOnResend` y se escribe ya, con el turno abierto, para que otra pestaña (o
    * esta, si se cierra) sepa que se está respondiendo y dónde. El parcial de un intento
-   * anterior de la misma pregunta se va: esta respuesta lo reemplaza.
+   * anterior de la misma pregunta se va: esta respuesta lo reemplaza. `mode`: el modo de esa
+   * sesión, que desde acá es la de la charla; en «Automático» recién lo dice el `done`.
    */
   acceptAssistantStream: (
     sessionId: string,
     userMessageId: string,
     assistantId: string,
     savedIn: string | null,
+    mode?: Mode,
   ) => void;
   /**
    * El turno sigue: lo anota en la respuesta y lo guarda (con lo que llegó hasta acá), para
@@ -334,12 +336,18 @@ type ChatActions = {
    * `savedIn`: se cortó la conexión con el pedido aceptado, o antes de saberlo (sin
    * `accepted`: `resendUnsure`). El backend sigue y guarda el turno en esa sesión: la
    * pregunta queda con `replaceOnResend`.
+   * `mode`: el backend revirtió el turno, y la charla vuelve a la sesión de antes, con su modo.
    */
   failAssistantStream: (
     sessionId: string,
     assistantId: string,
     errorCode?: string,
-    opts?: { retryAfterSeconds?: number | null; accepted?: boolean; savedIn?: string | null },
+    opts?: {
+      retryAfterSeconds?: number | null;
+      accepted?: boolean;
+      savedIn?: string | null;
+      mode?: Mode | undefined;
+    },
   ) => void;
   /**
    * Cancela el stream (path del AbortController): si llegó texto parcial, el
@@ -626,7 +634,7 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
           return assistantId;
         },
 
-        acceptAssistantStream: (sessionId, userMessageId, assistantId, savedIn) => {
+        acceptAssistantStream: (sessionId, userMessageId, assistantId, savedIn, mode) => {
           saved.supersede(userMessageId);
           set((s) => {
             const list = s.messages[sessionId];
@@ -634,7 +642,13 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
             const from = list.findIndex((m) => m.id === userMessageId);
             const at = list.findIndex((m) => m.id === assistantId);
             const retried = from !== -1 && !list.slice(from + 1, at).some((m) => m.role === "user");
+            const session = s.sessions[sessionId];
             return {
+              // Lo elegido (`requestMode`) queda hasta la respuesta entera (`followMode`).
+              sessions:
+                session && savedIn && mode
+                  ? { ...s.sessions, [sessionId]: { ...session, mode } }
+                  : s.sessions,
               messages: {
                 ...s.messages,
                 [sessionId]: list
@@ -858,7 +872,14 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
             return {
               messages: { ...s.messages, [sessionId]: withUserError },
               sessions: session
-                ? { ...s.sessions, [sessionId]: { ...session, updatedAt: Date.now() } }
+                ? {
+                    ...s.sessions,
+                    [sessionId]: {
+                      ...session,
+                      mode: opts?.mode ?? session.mode,
+                      updatedAt: Date.now(),
+                    },
+                  }
                 : s.sessions,
               streamStatus: "error",
             };

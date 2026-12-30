@@ -177,10 +177,11 @@ if (typeof window !== "undefined") window.addEventListener("pagehide", settleOnL
 /**
  * El id con que un pedido sin `session_id` abre una sesión del backend (`new_session_id`): la
  * primera de la charla, o la de otro modo elegido a mano. Nada si la charla es de antes de
- * que hubiera id, o si ese modo todavía no salió (`startTurn` se lo pone).
+ * que hubiera id, si ya es la que sigue, o si ese modo todavía no salió (`startTurn` se lo pone).
  */
 export function firstBackendIdOf(sessionId: string): string | undefined {
-  return useChatStore.getState().sessions[sessionId]?.firstBackendId;
+  const id = useChatStore.getState().sessions[sessionId]?.firstBackendId;
+  return id === useBackendSessionStore.getState().getBackendSessionId(sessionId) ? undefined : id;
 }
 
 /** Headers del request de streaming, espejo de `lib/api.ts`. */
@@ -300,13 +301,18 @@ export async function startTurn(
     // turnos que olvidar ahí. Solo con ese código: otro 404 (un proxy
     // durante un deploy) no dice que la sesión falte, y olvidarla partiría
     // la conversación.
-    if (response.status === 404 && req.session_id) {
+    // Un 409 sin código: esa sesión está en otro modo, el que eligió «Automático» en un
+    // turno que se cortó antes de decirlo. Tampoco se puede seguir, y el pedido abre otra,
+    // con un id nuevo: el pendiente, si hay, puede ser de un intento en otro modo.
+    if (req.session_id && (response.status === 404 || response.status === 409)) {
       errorBody = response.json().catch(() => null);
-      const notFound = extractErrorCode(await errorBody) === CHAT_SESSION_NOT_FOUND_CODE;
+      const code = extractErrorCode(await errorBody);
       signal.throwIfAborted();
-      if (notFound) {
+      const otherMode = response.status === 409 && code === undefined;
+      if (otherMode || (response.status === 404 && code === CHAT_SESSION_NOT_FOUND_CODE)) {
         errorBody = null;
         useBackendSessionStore.getState().forgetBackendSessionId(sessionId);
+        if (otherMode) chat.renewFirstBackendId(sessionId);
         const { drop_last_turns: _drop, replace_stopped: _replace, ...fresh } = req;
         response = await post(named({ ...fresh, session_id: null }));
       }
@@ -332,7 +338,7 @@ export async function startTurn(
     // (`resendUnsure`): esa sesión ya cerró, así que no hay nada que cambiar
     // ahí. Sale como un mensaje cualquiera, y el backend abre otra.
     if (response.status === 409 && req.session_id && req.replace_stopped && unsure) {
-      errorBody = response.json().catch(() => null);
+      errorBody ??= response.json().catch(() => null);
       const ended = extractErrorCode(await errorBody) === CHAT_SESSION_ENDED_CODE;
       signal.throwIfAborted();
       if (ended) {
@@ -362,7 +368,9 @@ export async function startTurn(
     signal.throwIfAborted();
     turn.accepted = true;
     turn.savedIn = response.headers.get(CHAT_SESSION_HEADER) || null;
-    chat.acceptAssistantStream(sessionId, userMessageId, assistantId, turn.savedIn);
+    const modeBefore = useChatStore.getState().sessions[sessionId]?.mode;
+    const mode = req.mode === AUTO_MODE ? undefined : req.mode;
+    chat.acceptAssistantStream(sessionId, userMessageId, assistantId, turn.savedIn, mode);
     // Lo que hace el `done`, ya: si el turno se corta antes, la conversación sigue en la
     // sesión donde quedó (la nueva de un chat nuevo o de un cambio de modo en
     // «Automático»), así mandar la pregunta de nuevo va ahí y lo reemplaza.
@@ -436,7 +444,7 @@ export async function startTurn(
           chat.finishAssistantStream(sessionId, assistantId, {
             actions: event.data.actions,
             finishReason: event.data.finish_reason,
-            mode: event.data.mode ?? (req.mode === AUTO_MODE ? undefined : req.mode),
+            mode: event.data.mode ?? mode,
             // Del pedido, no de la sesión: la persona pudo cambiar el modo
             // mientras llegaba la respuesta.
             auto: req.mode === AUTO_MODE,
@@ -451,7 +459,10 @@ export async function startTurn(
           return true;
         } else {
           // El backend revierte el turno entero, también la sesión si era nueva.
-          chat.failAssistantStream(sessionId, assistantId, event.data.code, { accepted: true });
+          chat.failAssistantStream(sessionId, assistantId, event.data.code, {
+            accepted: true,
+            mode: modeBefore,
+          });
           if (savedBefore === null) backend.forgetBackendSessionId(sessionId);
           else backend.setBackendSessionId(sessionId, savedBefore);
           return true;

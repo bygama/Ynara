@@ -1,10 +1,17 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { createChatStore, TURN_BEAT_MS, TURN_GRACE_MS } from "@ynara/core/features/chat";
+import {
+  chatTurnTarget,
+  createChatStore,
+  TURN_BEAT_MS,
+  TURN_GRACE_MS,
+} from "@ynara/core/features/chat";
 import {
   CHAT_SESSION_ENDED_CODE,
   CHAT_SESSION_HEADER,
   CHAT_SESSION_NOT_FOUND_CODE,
   CHAT_STOPPED_CODE,
+  type ChatRequest,
+  type Mode,
 } from "@ynara/shared-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientStorage } from "@/lib/clientStorage";
@@ -523,6 +530,177 @@ describe("se corta antes de que el backend conteste", () => {
     await startTurn(id, { ...resend, session_id: "b-1" }, question);
     expect(bodies).toHaveLength(1);
     expect(messagesOf(id)[0]?.errorCode).toBe(CHAT_SESSION_ENDED_CODE);
+  });
+});
+
+describe("la sesión del backend y el modo", () => {
+  /**
+   * El backend: cada sesión abierta tiene un modo. Un modo explícito que no es el suyo da 409
+   * sin código; en «Automático» abre otra en el modo que elija (`picks`).
+   */
+  function backend() {
+    const open = new Map<string, Mode>();
+    const sent: ChatRequest[] = [];
+    const state = { picks: "vida" as Mode };
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as ChatRequest;
+      sent.push(body);
+      const current = body.session_id ?? body.new_session_id ?? null;
+      const its = current === null ? undefined : open.get(current);
+      const mode = body.mode === "auto" ? state.picks : body.mode;
+      if (its !== undefined && its !== mode && body.mode !== "auto") {
+        const detail = "no se puede cambiar de modo en una sesion abierta";
+        return Promise.resolve(Response.json({ detail }, { status: 409 }));
+      }
+      const id = its === undefined || its === mode ? (current ?? "b-nueva") : `b-${mode}`;
+      open.set(id, mode);
+      return Promise.resolve(
+        new Response(openWire(init).body, { headers: { [CHAT_SESSION_HEADER]: id } }),
+      );
+    });
+    return { sent, state };
+  }
+  /** Manda como la pantalla: el modo y la sesión salen de la charla. */
+  function send(id: string, text: string) {
+    const question = useChatStore.getState().appendUserMessage(id, text);
+    const mapped = useBackendSessionStore.getState().getBackendSessionId(id);
+    const target = chatTurnTarget(chatOf(id), mapped, { autoEnabled: true });
+    return { question, turn: startTurn(id, { text, ...target }, question) };
+  }
+  const mapped = (id: string) => useBackendSessionStore.getState().getBackendSessionId(id);
+  async function answered(id: string, text: string) {
+    const n = wires.length;
+    const { turn } = send(id, text);
+    await waitFor(() => expect(wires).toHaveLength(n + 1));
+    await settle();
+    wire(n).done(mapped(id) ?? "");
+    await turn;
+    expect(messagesOf(id).at(-1)).toMatchObject({ role: "assistant", status: "done" });
+  }
+  async function cutAfterAccepted(id: string, text: string) {
+    const n = wires.length;
+    const { question, turn } = send(id, text);
+    await waitFor(() => expect(wires).toHaveLength(n + 1));
+    await settle();
+    wire(n).fail(new TypeError("network error"));
+    await turn;
+    expect(messagesOf(id).at(-1)).toMatchObject({ id: question, status: "error" });
+  }
+
+  it("cortada después de elegir otro modo, volver al anterior no traba la charla", async () => {
+    const { sent } = backend();
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    await answered(id, "hola");
+    const first = mapped(id);
+    chat.setSessionMode(id, "estudio");
+    await cutAfterAccepted(id, "explicame derivadas");
+    const second = mapped(id);
+    expect(second).not.toBe(first);
+    chat.setSessionMode(id, "vida");
+    await answered(id, "otra cosa");
+    // De una: sin un 409 en el medio.
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toMatchObject({ mode: "vida", session_id: null });
+    expect([first, second]).not.toContain(sent[2]?.new_session_id);
+    await answered(id, "y otra");
+    expect(sent[3]).toEqual({ text: "y otra", mode: "vida", session_id: mapped(id) });
+  });
+
+  it("si se queda en el modo que eligió, sigue en la sesión que se abrió", async () => {
+    const { sent } = backend();
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    await answered(id, "hola");
+    chat.setSessionMode(id, "estudio");
+    await cutAfterAccepted(id, "explicame derivadas");
+    const second = mapped(id);
+    await answered(id, "seguí con integrales");
+    expect(sent.at(-1)).toEqual({
+      text: "seguí con integrales",
+      mode: "estudio",
+      session_id: second,
+    });
+  });
+
+  it("si el backend revierte ese turno, vuelve a la sesión de antes con su modo", async () => {
+    const { sent } = backend();
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    await answered(id, "hola");
+    const first = mapped(id);
+    chat.setSessionMode(id, "estudio");
+    const { turn } = send(id, "explicame derivadas");
+    await waitFor(() => expect(wires).toHaveLength(2));
+    await settle();
+    expect(chatOf(id).mode).toBe("estudio");
+    wire(1).error("LlmError");
+    await turn;
+    expect(chatOf(id)).toMatchObject({ mode: "vida", requestMode: "estudio" });
+    chat.setSessionMode(id, "vida");
+    await answered(id, "otra cosa");
+    expect(sent.at(-1)).toEqual({ text: "otra cosa", mode: "vida", session_id: first });
+  });
+
+  it("en «Automático» no se sabe qué modo eligió: si no es el que se fija después, abre otra", async () => {
+    const { sent, state } = backend();
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida", { auto: true });
+    await answered(id, "hola");
+    state.picks = "estudio";
+    await cutAfterAccepted(id, "explicame derivadas");
+    expect(mapped(id)).toBe("b-estudio");
+    // Y si sigue en «Automático», va a esa.
+    await cutAfterAccepted(id, "y las integrales");
+    expect(sent.at(-1)).toMatchObject({ mode: "auto", session_id: "b-estudio" });
+
+    chat.setSessionMode(id, "vida");
+    await answered(id, "otra cosa");
+    expect(sent.slice(3)).toEqual([
+      { text: "otra cosa", mode: "vida", session_id: "b-estudio" },
+      { text: "otra cosa", mode: "vida", session_id: null, new_session_id: mapped(id) },
+    ]);
+    await answered(id, "y otra");
+    expect(sent.at(-1)).toMatchObject({ mode: "vida", session_id: mapped(id) });
+    expect(sent).toHaveLength(6);
+  });
+
+  it("en «Automático» el modo de la charla no cambia hasta que la respuesta lo dice", async () => {
+    backend();
+    const id = useChatStore.getState().createSession("estudio", { auto: true });
+    await cutAfterAccepted(id, "hola");
+    expect(chatOf(id)).toMatchObject({ mode: "estudio", requestMode: "auto" });
+  });
+
+  it("si el que abre otra se corta sin respuesta, el reintento vuelve a esa misma", async () => {
+    const chat = useChatStore.getState();
+    const bodies: ChatRequest[] = [];
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      if (bodies.length > 1) return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve(Response.json({ detail: "otro modo" }, { status: 409 }));
+    });
+    const id = chat.createSession("vida");
+    useBackendSessionStore.getState().setBackendSessionId(id, "b-estudio");
+    // Quedó de un intento anterior, en otro modo.
+    const stale = chat.renewFirstBackendId(id);
+    const { turn } = send(id, "hola");
+    await turn;
+    const next = bodies[1]?.new_session_id;
+    expect(next).toMatch(/^[0-9a-f-]{36}$/);
+    expect(next).not.toBe(stale);
+    expect(messagesOf(id)[0]).toMatchObject({ replaceOnResend: next, resendUnsure: true });
+    await send(id, "otra").turn;
+    expect(bodies[2]).toMatchObject({ session_id: null, new_session_id: next });
+  });
+
+  it("si el segundo pedido también se rechaza, no insiste", async () => {
+    const refuse = vi.fn(() => Promise.resolve(Response.json({ detail: "otra" }, { status: 409 })));
+    vi.stubGlobal("fetch", refuse);
+    const { id, turn } = ask("hola", "b-7");
+    await turn;
+    expect(refuse).toHaveBeenCalledTimes(2);
+    expect(messagesOf(id)[0]).toMatchObject({ status: "error" });
   });
 });
 
