@@ -1452,6 +1452,12 @@
     align-items: center;
     gap: var(--s2);
   }
+  @media (max-width: 56.2488rem), (pointer: coarse) {
+    .y-agenda-when-days .y-btn-sm {
+      min-height: 44px;
+      padding-inline: 14px;
+    }
+  }
   /* La hora es otro campo: su rótulo no va pegado a los días. */
   .y-agenda-when-days:not(:last-child) {
     margin-bottom: var(--s3);
