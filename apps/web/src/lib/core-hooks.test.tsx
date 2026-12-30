@@ -1,7 +1,12 @@
 import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { ApiError } from "@ynara/core/api";
-import { useDeleteEventById, useEvents, useMoveOccurrence } from "@ynara/core/features/agenda";
+import {
+  EVENT_TIMEOUT_MS,
+  useDeleteEventById,
+  useEvents,
+  useMoveOccurrence,
+} from "@ynara/core/features/agenda";
 import {
   useConnectGoogleCalendar,
   useDisconnectGoogleCalendar,
@@ -268,7 +273,10 @@ describe("useDeleteEventById", () => {
       await result.current.mutateAsync(event.id);
     });
 
-    expect(del).toHaveBeenCalledWith(`/v1/events/${event.id}`, { keepalive: true });
+    expect(del).toHaveBeenCalledWith(`/v1/events/${event.id}`, {
+      keepalive: true,
+      timeoutMs: EVENT_TIMEOUT_MS,
+    });
     expect(client.getQueryData(qk.agenda.all())).toEqual([other]);
     expect(client.getQueryData(qk.agenda.range(WEEK.from, WEEK.to))).toEqual([]);
     expect(client.getQueryData(qk.agenda.range(NEXT_WEEK.from, NEXT_WEEK.to))).toEqual([other]);

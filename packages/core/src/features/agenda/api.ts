@@ -47,6 +47,12 @@ const EventsRangeSchema = z
 export const EVENTS_RANGE_LIMIT = 200;
 
 /**
+ * Lo que se espera la respuesta de un evento solo (leerlo, editarlo, moverlo o borrarlo). Los
+ * cambios de una serie van en fila: uno que no contesta frenaría a los que siguen.
+ */
+export const EVENT_TIMEOUT_MS = 30_000;
+
+/**
  * La ruta de `GET /v1/events`, con el rango si lo hay. `URLSearchParams` escapa el
  * `+` del huso como `%2B` (sin escapar, el servidor lo leería como un espacio).
  */
@@ -112,7 +118,9 @@ export function useEvents(range?: EventsRange, options?: UseEventsOptions) {
  */
 export async function fetchEventById(id: string): Promise<AgendaEvent | null> {
   try {
-    const raw = await api.get<unknown>(`/v1/events/${encodeURIComponent(id)}`);
+    const raw = await api.get<unknown>(`/v1/events/${encodeURIComponent(id)}`, {
+      timeoutMs: EVENT_TIMEOUT_MS,
+    });
     return AgendaEventSchema.parse(raw);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return null;
@@ -164,13 +172,15 @@ export function usePatchEvent(id: string) {
 /**
  * Como `usePatchEvent` pero con el `id` en la llamada, no en el hook. Para
  * editar cualquier evento desde un único punto (ej. drag-mover/redimensionar en
- * la grilla, donde el id sale del bloque arrastrado).
+ * la grilla, donde el id sale del bloque arrastrado). Con `timeoutMs`, el pedido tiene plazo.
  */
-export function usePatchEventById() {
+export function usePatchEventById({ timeoutMs }: { timeoutMs?: number } = {}) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, patch }: { id: string; patch: EventPatch }): Promise<AgendaEvent> => {
-      const raw = await api.patch<unknown>(`/v1/events/${encodeURIComponent(id)}`, patch);
+      const raw = await api.patch<unknown>(`/v1/events/${encodeURIComponent(id)}`, patch, {
+        timeoutMs,
+      });
       return AgendaEventSchema.parse(raw);
     },
     onSuccess: (_event, { id }) => {
@@ -188,6 +198,7 @@ export async function moveOccurrence(id: string, move: OccurrenceMove): Promise<
   const raw = await api.post<unknown>(
     `/v1/events/${encodeURIComponent(id)}/occurrences/move`,
     move,
+    { timeoutMs: EVENT_TIMEOUT_MS },
   );
   return OccurrenceMovedSchema.parse(raw);
 }
@@ -244,7 +255,10 @@ export function useDeleteEvent(id: string) {
  */
 export async function deleteEventById(id: string): Promise<void> {
   try {
-    await api.delete<void>(`/v1/events/${encodeURIComponent(id)}`, { keepalive: true });
+    await api.delete<void>(`/v1/events/${encodeURIComponent(id)}`, {
+      keepalive: true,
+      timeoutMs: EVENT_TIMEOUT_MS,
+    });
   } catch (err) {
     if (!(err instanceof ApiError && err.status === 404)) throw err;
   }
