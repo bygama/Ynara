@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@ynara/core/api";
-import type { AgendaEvent } from "@ynara/shared-schemas";
+import { type AgendaEvent, AgendaEventSchema } from "@ynara/shared-schemas";
 import type { ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FrameActionsContext } from "@/components/frame/FrameContext";
@@ -404,7 +404,7 @@ describe("EventSheet: editar, mover y duplicar", () => {
     db.events = [{ ...weekly, recurrence: [...(saved?.recurrence ?? []), after] }];
     await user.click(undo);
     await waitFor(() => expect(patches()).toHaveLength(2));
-    expect(patches()[1]).toMatchObject({ recurrence: [weekly.recurrence?.[0], after] });
+    expect(patches()[1]).toMatchObject({ recurrence: [weekly.recurrence?.[0], before, after] });
   });
 
   it("dejar de repetir, y deshacerlo, no devuelve una fecha que se salteó en otro lado", async () => {
@@ -573,6 +573,209 @@ describe("EventSheet: editar, mover y duplicar", () => {
     await user.click(screen.getByRole("button", { name: "Pasarlo a las 11" }));
     expect(screen.queryByText(/Se pisa/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Hora")).toHaveValue("11:00");
+  });
+});
+
+describe("deshacer un cambio de repetición", () => {
+  const weekly: AgendaEvent = {
+    ...base,
+    recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  const RULE = weekly.recurrence?.[0];
+  const skipped = "EXDATE:20261223T190000Z";
+  const stored = () => db.events.find((e) => e.id === ID);
+  /** Abre lo guardado en su fecha del día `d` y le pone otra repetición. */
+  const change = async (rerender: (ui: ReactElement) => void, d: number, to: string) => {
+    const master = AgendaEventSchema.parse(stored());
+    const before = calls.filter((c) => c.method === "PATCH").length;
+    rerender(sheetFor(null));
+    rerender(
+      sheetFor(
+        toDayEvents([
+          {
+            master,
+            start_at: at(d, 16).toISOString(),
+            recurring: Boolean(master.recurrence?.length),
+          },
+        ])[0] as DayEvent,
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.click(screen.getByRole("radio", { name: to }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(before + 1));
+    await screen.findAllByRole("button", { name: "Deshacer" });
+  };
+  /** El último aviso, o el anterior. */
+  const undo = async (which: "last" | "first") => {
+    const buttons = await screen.findAllByRole("button", { name: "Deshacer" });
+    const button = which === "last" ? buttons.at(-1) : buttons[0];
+    await userEvent.click(button as HTMLElement);
+    // El aviso tocado se va: el próximo no puede ser el mismo.
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+  };
+  const start = (recurrence: (string | undefined)[] = [RULE]) => {
+    db.events = [{ ...weekly, recurrence: recurrence as string[] }];
+    return render(sheetFor(null)).rerender;
+  };
+
+  it("no vuelve a sacar una fecha que se devolvió con la hoja abierta", async () => {
+    const rerender = start();
+    // La hoja se abrió cuando esa fecha estaba salteada.
+    rerender(sheetFor(occurrence({ ...weekly, recurrence: [RULE as string, skipped] })));
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Todos los días" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await undo("last");
+    await waitFor(() => expect(stored()?.recurrence).toEqual([RULE]));
+  });
+
+  it("no devuelve una fecha que se salteó en otra pestaña con la hoja abierta", async () => {
+    const rerender = start([RULE, skipped]);
+    rerender(sheetFor(occurrence(weekly)));
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Todos los días" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await undo("last");
+    await waitFor(() => expect(stored()?.recurrence).toEqual([RULE, skipped]));
+  });
+
+  it("dos cambios deshechos del último al primero vuelven a lo del principio", async () => {
+    const rerender = start([RULE, skipped]);
+    await change(rerender, 16, "Todos los días");
+    await change(rerender, 16, "De lunes a viernes");
+    await undo("last");
+    await waitFor(() => expect(stored()?.recurrence).toEqual(["RRULE:FREQ=DAILY", skipped]));
+    await undo("last");
+    await waitFor(() => expect(stored()?.recurrence).toEqual([RULE, skipped]));
+  });
+
+  it("deshacer el primero con otro encima no lo pisa, y lo dice", async () => {
+    const rerender = start([RULE, skipped]);
+    await change(rerender, 16, "Todos los días");
+    await change(rerender, 16, "De lunes a viernes");
+    const now = stored()?.recurrence;
+    await undo("first");
+    expect((await screen.findAllByText(/la repetición cambió después/)).length).toBeGreaterThan(0);
+    expect(stored()?.recurrence).toEqual(now);
+    // El rechazo trae otra vez su «Deshacer»: sacado el de arriba, vuelve a lo del principio.
+    await undo("first");
+    await waitFor(() => expect(stored()?.recurrence).toEqual(["RRULE:FREQ=DAILY", skipped]));
+    await undo("last");
+    await waitFor(() => expect(stored()?.recurrence).toEqual([RULE, skipped]));
+  });
+
+  it("si después dejó de repetirse, deshacer el primero no pierde las fechas de antes", async () => {
+    const rerender = start([RULE, skipped]);
+    await change(rerender, 16, "Todos los días");
+    await change(rerender, 30, "Nunca");
+    expect(new Date(stored()?.start_at ?? "")).toEqual(at(30, 16));
+    await undo("first");
+    expect((await screen.findAllByText(/la repetición cambió después/)).length).toBeGreaterThan(0);
+    expect(new Date(stored()?.start_at ?? "")).toEqual(at(30, 16));
+    await undo("first");
+    await waitFor(() => expect(new Date(stored()?.start_at ?? "")).toEqual(at(16, 16)));
+    expect(stored()?.recurrence).toEqual(["RRULE:FREQ=DAILY", skipped]);
+  });
+
+  it("dejar de repetirse y volver a repetirse se deshace sin perder la serie", async () => {
+    const rerender = start([RULE, skipped]);
+    await change(rerender, 30, "Nunca");
+    await change(rerender, 30, "Todos los días");
+    await undo("first");
+    expect((await screen.findAllByText(/la repetición cambió después/)).length).toBeGreaterThan(0);
+    await undo("first");
+    await waitFor(() => expect(stored()?.recurrence).toBeNull());
+    expect(new Date(stored()?.start_at ?? "")).toEqual(at(30, 16));
+  });
+
+  it.each([
+    "Nunca",
+    "Todos los días",
+  ])("si «%s» entró pero se cortó la red, guardar de nuevo y deshacer vuelve a la serie", async (to) => {
+    const rerender = start([RULE, skipped]);
+    rerender(
+      sheetFor({
+        ...occurrence({ ...weekly, recurrence: [RULE as string, skipped] }),
+        start: at(30, 16),
+        at: at(30, 16),
+      }),
+    );
+    db.lost = ["PATCH"];
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.click(screen.getByRole("radio", { name: to }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await screen.findByText(/No sé si se guardó/);
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await undo("last");
+    await waitFor(() => expect(stored()?.recurrence).toEqual([RULE, skipped]));
+    expect(new Date(stored()?.start_at ?? "")).toEqual(at(16, 16));
+  });
+
+  it("si la hoja era vieja, deshacer vuelve a lo que había guardado", async () => {
+    const rerender = start();
+    // En otra pestaña dejó de repetirse y quedó el 30.
+    db.events = [{ ...weekly, recurrence: null, start_at: at(30, 16).toISOString() }];
+    rerender(sheetFor(occurrence(weekly)));
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Todos los días" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await undo("last");
+    await waitFor(() => expect(stored()?.recurrence).toBeNull());
+    expect(new Date(stored()?.start_at ?? "")).toEqual(at(30, 16));
+  });
+});
+
+describe("si se corta la red, no afirma que falló", () => {
+  const weekly: AgendaEvent = {
+    ...base,
+    recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  const says = async (text: RegExp) =>
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  const edit = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Vida" }));
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  };
+
+  it("al editar", async () => {
+    show(base);
+    db.lost = ["PATCH"];
+    await edit();
+    await says(/No sé si se guardó\. Fijate en la agenda\./);
+    expect(screen.queryByText(/No pude/)).toBeNull();
+    expect(screen.getByRole("radio", { name: "Vida" })).toBeChecked();
+  });
+
+  it("al deshacer lo editado", async () => {
+    show(base);
+    await edit();
+    await screen.findByRole("button", { name: "Deshacer" });
+    db.lost = ["PATCH"];
+    await userEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+    await says(/No sé si se deshizo\. Fijate en la agenda\./);
+    expect(screen.queryByText(/No pude/)).toBeNull();
+  });
+
+  it("al borrar solo una fecha", async () => {
+    show(weekly);
+    db.lost = ["PATCH"];
+    await userEvent.click(screen.getByRole("button", { name: "Borrar" }));
+    await userEvent.click(screen.getByRole("button", { name: /Solo esta fecha/ }));
+    await says(/No sé si se borró\. Fijate en la agenda\./);
+    expect(screen.queryByText(/No pude/)).toBeNull();
+  });
+
+  it("si ni siquiera pudo leer la serie, no salió nada: ahí sí falló", async () => {
+    show(weekly);
+    db.eventLost = true;
+    await userEvent.click(screen.getByRole("button", { name: "Borrar" }));
+    await userEvent.click(screen.getByRole("button", { name: /Solo esta fecha/ }));
+    await says(/No pude borrar esa fecha/);
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 });
 
