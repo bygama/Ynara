@@ -47,7 +47,7 @@ type Drag = {
   startY: number;
   startTop: number;
   y: number;
-  /** El orden al empezar, para volver si se cancela. */
+  /** El orden al empezar. */
   from: readonly string[];
 };
 
@@ -75,12 +75,18 @@ export function TaskList({ list, limit, later, onToggle, onOpen, onDelete, ...id
 
   // Un guardado por vez: el último orden es el que queda.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** El orden que se está guardando, si hay uno. */
+  const unsaved = useRef<readonly string[] | null>(null);
   const save = (next: readonly string[]) => {
     const all = [...next, ...later.map((t) => t.id)].slice(0, MAX_REORDER);
+    unsaved.current = next;
     queue.current = queue.current
       .then(() => reorder.mutateAsync(all))
       .catch(() => toast("No pude guardar el orden. Volvió como estaba.", { variant: "error" }))
-      .then(() => setOrder((current) => (current === next ? null : current)));
+      .then(() => {
+        if (unsaved.current === next) unsaved.current = null;
+        setOrder((current) => (current === next ? null : current));
+      });
   };
   const moved = (id: string, by: -1 | 1): readonly string[] | null => {
     const at = pending.indexOf(id);
@@ -132,9 +138,9 @@ export function TaskList({ list, limit, later, onToggle, onOpen, onDelete, ...id
     if (!reduced && typeof d.row.animate === "function") {
       d.row.animate([{ translate: from }, { translate: "0 0" }], motion("snappy"));
     }
-    if (pending.join() === d.from.join()) return;
-    if (event.type === "pointercancel") {
-      setOrder(d.from);
+    // Sin cambio, manda de nuevo la lista (o el orden que todavía se está guardando).
+    if (event.type === "pointercancel" || pending.join() === d.from.join()) {
+      setOrder(unsaved.current);
       return;
     }
     const task = list.find((h) => h.task.id === d.id)?.task;

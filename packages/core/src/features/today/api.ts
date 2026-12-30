@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Recap,
   RecapSchema,
@@ -49,9 +49,13 @@ async function notImplementedOr<T>(promise: Promise<T>, fallback: T): Promise<T>
 }
 
 export function useTasks() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: qk.today.tasks(),
     queryFn: async (): Promise<Task[]> => {
+      // Con un cambio en camino traería lo de antes: queda lo que se ve, y al terminar se pide.
+      const shown = queryClient.getQueryData<Task[]>(qk.today.tasks());
+      if (shown && isWritingTasks(queryClient)) return shown;
       const raw = await api.get<unknown>("/v1/tasks");
       return TasksResponseSchema.parse(raw).items;
     },
@@ -82,6 +86,50 @@ export function useRecap() {
   });
 }
 
+/**
+ * Los cambios de pendientes salen de a uno, en el orden en que se hicieron: dos toques
+ * seguidos no se cruzan en el camino. Lo optimista se ve igual enseguida. (El `scope` de
+ * una mutación es fijo por hook: por eso la fila es de todos y no una por pendiente.)
+ */
+const TASK_WRITES = {
+  mutationKey: [...qk.today.tasks(), "write"],
+  scope: { id: "today.tasks" },
+} as const;
+
+/** Los clientes cuyo último cambio ya terminó: su mutación todavía cuenta como en camino. */
+const settling = new WeakSet<QueryClient>();
+
+const isWritingTasks = (queryClient: QueryClient) =>
+  !settling.has(queryClient) &&
+  queryClient.isMutating({ mutationKey: TASK_WRITES.mutationKey }) > 0;
+
+/** Pide la lista de nuevo cuando termina el último cambio: antes, traería lo viejo encima. */
+function refreshTasks(queryClient: QueryClient) {
+  if (queryClient.isMutating({ mutationKey: TASK_WRITES.mutationKey }) > 1) return;
+  settling.add(queryClient);
+  queryClient.invalidateQueries({ queryKey: qk.today.tasks() });
+  settling.delete(queryClient);
+}
+
+/** Aplica `changes` a un pendiente y devuelve cómo volver atrás solo eso. */
+function applyToTask(queryClient: QueryClient, id: string, changes: Partial<Task>): () => void {
+  const key = qk.today.tasks();
+  const before = queryClient.getQueryData<Task[]>(key)?.find((t) => t.id === id);
+  const update = (change: (task: Task) => Partial<Task>) =>
+    queryClient.setQueryData<Task[]>(key, (curr) =>
+      curr?.map((t) => (t.id === id ? { ...t, ...change(t) } : t)),
+    );
+  update(() => changes);
+  return () => {
+    if (!before) return;
+    // Lo que otro cambio ya pisó queda como lo dejó ese.
+    const mine = Object.keys(changes) as (keyof Task)[];
+    update((now) =>
+      Object.fromEntries(mine.filter((k) => now[k] === changes[k]).map((k) => [k, before[k]])),
+    );
+  };
+}
+
 /** El estado opuesto: el check togglea pending↔done. */
 function flip(status: TaskStatus): TaskStatus {
   return status === "done" ? "pending" : "done";
@@ -90,29 +138,24 @@ function flip(status: TaskStatus): TaskStatus {
 /**
  * Togglea el estado de una prioridad (`PATCH /v1/tasks/{id}`) con update
  * optimista: el check responde al toque al instante y, si el request falla, se
- * revierte. `onSettled` re-sincroniza con el server por las dudas.
+ * revierte solo esa fila. `onSettled` re-sincroniza con el server por las dudas.
  */
 export function useToggleTask() {
   const queryClient = useQueryClient();
-  const key = qk.today.tasks();
   return useMutation({
+    ...TASK_WRITES,
     mutationFn: async (task: Task): Promise<Task> => {
       const raw = await api.patch<unknown>(`/v1/tasks/${task.id}`, { status: flip(task.status) });
       return TaskSchema.parse(raw);
     },
     onMutate: async (task: Task) => {
-      await queryClient.cancelQueries({ queryKey: key });
-      const previous = queryClient.getQueryData<Task[]>(key);
-      queryClient.setQueryData<Task[]>(key, (curr) =>
-        curr?.map((t) => (t.id === task.id ? { ...t, status: flip(t.status) } : t)),
-      );
-      return { previous };
+      await queryClient.cancelQueries({ queryKey: qk.today.tasks() });
+      // El mismo estado que se manda, no el opuesto al de la lista: pudo cambiar en el medio.
+      return { undo: applyToTask(queryClient, task.id, { status: flip(task.status) }) };
     },
-    onError: (_err, _task, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous);
-    },
+    onError: (_err, _task, context) => context?.undo(),
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
+      refreshTasks(queryClient);
       // «Cómo te fue hoy» cuenta lo que se completó hoy.
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -129,6 +172,7 @@ export function useDeleteTask() {
   const queryClient = useQueryClient();
   const key = qk.today.tasks();
   return useMutation({
+    mutationKey: TASK_WRITES.mutationKey,
     mutationFn: async (task: Task): Promise<void> => {
       try {
         // `keepalive`: el borrado diferido de la web puede salir al cerrar la
@@ -144,11 +188,19 @@ export function useDeleteTask() {
       queryClient.setQueryData<Task[]>(key, (curr) => curr?.filter((t) => t.id !== task.id));
       return { previous };
     },
-    onError: (_err, _task, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous);
+    onError: (_err, task, context) => {
+      // Vuelve solo esa fila, a su lugar: el resto pudo cambiar en el medio.
+      const at = context?.previous?.findIndex((t) => t.id === task.id) ?? -1;
+      const row = context?.previous?.[at];
+      if (!row) return;
+      queryClient.setQueryData<Task[]>(key, (curr) =>
+        !curr || curr.some((t) => t.id === row.id)
+          ? curr
+          : [...curr.slice(0, at), row, ...curr.slice(at)],
+      );
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
+      refreshTasks(queryClient);
       queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -173,12 +225,13 @@ export function useCreateTask() {
   const queryClient = useQueryClient();
   const key = qk.today.tasks();
   return useMutation({
+    mutationKey: TASK_WRITES.mutationKey,
     mutationFn: createTask,
     onSuccess: (task) => {
       queryClient.setQueryData<Task[]>(key, (curr) => (curr ? [...curr, task] : curr));
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
+      refreshTasks(queryClient);
       queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -210,23 +263,16 @@ export async function patchTask(id: string, patch: TaskUpdate): Promise<Task> {
  */
 export function usePatchTask() {
   const queryClient = useQueryClient();
-  const key = qk.today.tasks();
   return useMutation({
+    ...TASK_WRITES,
     mutationFn: ({ id, patch }: { id: string; patch: TaskUpdate }) => patchTask(id, patch),
     onMutate: async ({ id, patch }) => {
-      await queryClient.cancelQueries({ queryKey: key });
-      const previous = queryClient.getQueryData<Task[]>(key);
-      const changes = definedOnly(patch);
-      queryClient.setQueryData<Task[]>(key, (curr) =>
-        curr?.map((t) => (t.id === id ? { ...t, ...changes } : t)),
-      );
-      return { previous };
+      await queryClient.cancelQueries({ queryKey: qk.today.tasks() });
+      return { undo: applyToTask(queryClient, id, definedOnly(patch)) };
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous);
-    },
+    onError: (_err, _vars, context) => context?.undo(),
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
+      refreshTasks(queryClient);
       queryClient.invalidateQueries({ queryKey: qk.today.suggestions() });
       queryClient.invalidateQueries({ queryKey: qk.today.recap() });
     },
@@ -257,6 +303,21 @@ export function withOrder(tasks: readonly Task[], ids: readonly string[]): Task[
 }
 
 /**
+ * `tasks` con el orden que había en `previous`, sin tocar nada más de cada una. Si ya no
+ * están como las dejó `applied` (se volvieron a mover), quedan como están.
+ */
+function undoOrder(tasks: Task[], previous: readonly Task[], applied: readonly Task[]): Task[] {
+  const moved = new Map(applied.map((t) => [t.id, t.position]));
+  if (tasks.some((t) => moved.has(t.id) && moved.get(t.id) !== t.position)) return tasks;
+  const known = new Map(tasks.map((t) => [t.id, t]));
+  const back = previous.flatMap((old) => {
+    const task = known.get(old.id);
+    return task ? [{ ...task, position: old.position }] : [];
+  });
+  return [...back, ...tasks.filter((t) => !previous.some((old) => old.id === t.id))];
+}
+
+/**
  * Reordenar los pendientes a mano. Recibe los ids en el orden nuevo (alcanza con los que
  * están a la vista). Optimista: la lista cambia al instante y vuelve si el request falla.
  */
@@ -264,19 +325,22 @@ export function useReorderTasks() {
   const queryClient = useQueryClient();
   const key = qk.today.tasks();
   return useMutation({
+    ...TASK_WRITES,
     mutationFn: reorderTasks,
     onMutate: async (ids: string[]) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<Task[]>(key);
-      queryClient.setQueryData<Task[]>(key, (curr) => (curr ? withOrder(curr, ids) : curr));
-      return { previous };
+      const applied = previous && withOrder(previous, ids);
+      if (applied) queryClient.setQueryData<Task[]>(key, applied);
+      return { previous, applied };
     },
     onError: (_err, _ids, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous);
+      const { previous, applied } = context ?? {};
+      if (previous && applied) {
+        queryClient.setQueryData<Task[]>(key, (curr) => curr && undoOrder(curr, previous, applied));
+      }
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
-    },
+    onSettled: () => refreshTasks(queryClient),
   });
 }
 

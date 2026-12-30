@@ -48,6 +48,7 @@ import {
   readReminder,
   useReminderSheet,
 } from "@/features/agenda/nuevo/ReminderSheet";
+import { refocus } from "@/features/agenda/nuevo/refocus";
 import {
   addDays,
   capitalize,
@@ -234,8 +235,11 @@ function HoyContent() {
     setEventView(view);
     setOpenEvent(event);
   };
-  const actionsFor = (event: DayEvent) =>
-    eventActions(event, now, showEvent, (e) => eventRemoval.start({ id: e.id }));
+  const removeEvent = (e: DayEvent) => {
+    eventRemoval.start({ id: e.id });
+    refocus();
+  };
+  const actionsFor = (event: DayEvent) => eventActions(event, now, showEvent, removeEvent);
   const todays = onDay(events, now);
   const todaysReminders = onDay(reminders, now);
   const next = upcoming(events, now, AHEAD_DAYS);
@@ -413,10 +417,11 @@ function HoyContent() {
       toast(`Bloqueado ${formatWhen(at, now)}.`, {
         action: {
           label: "Deshacer",
-          run: () => {
-            removeEventNow.mutate(ev.id);
-            restore(s);
-          },
+          run: () =>
+            removeEventNow.mutateAsync(ev.id).then(
+              () => restore(s),
+              () => toast("No pude deshacerlo.", { variant: "error" }),
+            ),
         },
       });
     } catch {
@@ -976,8 +981,9 @@ function HoyContent() {
         onClose={() => setOpenEvent(null)}
         onDelete={(e) => {
           setOpenEvent(null);
-          eventRemoval.start({ id: e.id });
+          removeEvent(e);
         }}
+        hidden={eventRemoval.hidden}
       />
       <ReminderSheet {...reminderSheet.sheet} />
       <DayRecapSheet

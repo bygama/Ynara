@@ -616,6 +616,35 @@ describe("Hoy (diseño nuevo)", () => {
     );
   });
 
+  it("un arrastre que se cancela no deja la lista fija: después manda el orden guardado", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    const names = () => screen.getAllByRole("checkbox").map((c) => c.textContent);
+    const grip = await screen.findByRole("button", { name: /^Mover «Entregar el informe»/ });
+    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+    fireEvent.pointerDown(grip, { ...pointer, clientY: 0 });
+    fireEvent.pointerMove(window, { ...pointer, clientY: 40 });
+    await waitFor(() => expect(names()[0]).toMatch(/^Revisar/));
+    fireEvent.pointerCancel(window, { ...pointer, clientY: 40 });
+    await waitFor(() => expect(names()[0]).toMatch(/^Entregar/));
+    // Otro orden, guardado desde otro lado, llega con la lista nueva.
+    db.tasks = db.tasks.map((t, i) => ({ ...t, position: i }));
+    await user.type(screen.getByRole("textbox", { name: /pendiente/i }), "Llamar{Enter}");
+    await waitFor(() => expect(names()[0]).toMatch(/^Revisar/));
+  });
+
+  it("si no se pudo deshacer el bloque, lo dice y la sugerencia no vuelve", async () => {
+    seed();
+    db.deleteDown = true;
+    const user = userEvent.setup();
+    renderHoy();
+    await user.click(await screen.findByRole("button", { name: "Bloquear de 10:30 a 11:30" }));
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    expect(await screen.findAllByText("No pude deshacerlo.")).not.toHaveLength(0);
+    expect(screen.queryByText(/Mañana entregás el informe/)).not.toBeInTheDocument();
+  });
+
   it("«Recordame algo» va a un modo que puede anotarlo", async () => {
     seed();
     chatMode.value = "vida";
@@ -922,6 +951,33 @@ describe("Hoy (diseño nuevo)", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Lo pasé para mañana."),
     );
     expect(replace).toHaveBeenCalledWith("/hoy");
+  });
+
+  it("al borrar un evento el foco sigue en el hilo", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    const hilo = (await screen.findByRole("button", { name: /^Llamar a Sofi/ })).closest("ol");
+    if (!hilo) throw new Error("sin hilo");
+    await user.click(await within(hilo).findByRole("button", { name: /Clase de Sistemas/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Clase de Sistemas" });
+    await user.click(within(sheet).getByRole("button", { name: "Borrar" }));
+    await waitFor(() => expect(hilo).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it("en la hoja del pendiente, un cuándo que no se entiende frena el guardado", async () => {
+    seed();
+    search.value = `pendiente=${taskId(1)}`;
+    const user = userEvent.setup();
+    renderHoy();
+    const sheet = await screen.findByRole("dialog", { name: "Pendiente" });
+    const when = within(sheet).getByLabelText("Cuándo");
+    await user.type(when, "cuando pueda");
+    await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(when).toHaveFocus());
+    expect(when).toBeInvalid();
+    expect(sheet).toHaveAttribute("open");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 
   it("cuenta nueva: los estados vacíos dicen qué hacer", async () => {
