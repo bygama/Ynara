@@ -4,11 +4,13 @@ import { useBackendSessionStore } from "@/features/chat/backendSessions";
 import { clearAllDrafts } from "@/features/chat/drafts";
 import { useChatStore } from "@/features/chat/store";
 import { useOnboardingStore } from "@/features/onboarding/store";
+import { rememberPush } from "@/features/push/remembered";
 import { pushDevice } from "@/features/push/usePush";
 import { useAvisosStore } from "@/features/today/avisosStore";
 import { useActiveModeStore } from "@/stores/mode";
 import { useShowReasoningStore } from "@/stores/showReasoning";
 import { useUserStore } from "@/stores/user";
+import { noteSessionEnded } from "./sessionEnded";
 
 type QueryClientLike = Pick<QueryClient, "clear">;
 
@@ -22,6 +24,11 @@ export function registerWebQueryClient(client: QueryClientLike): void {
 export type ClearWebSessionOptions = {
   /** Si es `true` (default), revoca la sesión en el servidor best-effort. */
   revokeRemote?: boolean;
+  /**
+   * La cerró el servidor y no la persona: los avisos vuelven solos cuando entre de nuevo.
+   * Default `false`.
+   */
+  forced?: boolean;
 };
 
 /**
@@ -41,6 +48,7 @@ export function clearWebSession(
   // borra acá, y el DELETE sale con el token que se va (si el servidor no lo recibe, el
   // push service le contesta 410 y la borra él).
   void pushDevice.forget(useUserStore.getState().token);
+  if (!options?.forced) rememberPush(useUserStore.getState().userId, false);
   clearSession({
     getToken: () => useUserStore.getState().token,
     revokeRemote: options?.revokeRemote ?? true,
@@ -65,11 +73,13 @@ export function clearWebSession(
 /**
  * Maneja una sesión rechazada por el servidor (401 sin recuperación posible):
  * limpia el estado local sin intentar revocación remota y redirige a
- * `/onboarding`. Idempotente cuando el token ya fue vaciado por otro 401.
+ * `/onboarding`, donde la entrada explica qué pasó. Idempotente cuando el token ya fue
+ * vaciado por otro 401.
  */
 export function handleWebUnauthorized(queryClient?: QueryClientLike): void {
   if (useUserStore.getState().token === null) return;
-  clearWebSession(queryClient, { revokeRemote: false });
+  clearWebSession(queryClient, { revokeRemote: false, forced: true });
+  noteSessionEnded(true);
   if (typeof window !== "undefined" && window.location.pathname !== "/onboarding") {
     window.location.assign("/onboarding");
   }

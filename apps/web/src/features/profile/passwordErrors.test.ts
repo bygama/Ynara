@@ -22,7 +22,17 @@ describe("errores de la contraseña y las sesiones", () => {
     expect(revokeOthersErrorMessage(new ApiError(403, null))).toMatch(/volvé a entrar/);
   });
 
-  it("muchos intentos, no disponible y sin conexión se dicen igual en los tres", () => {
+  it("sin respuesta no afirma que no pasó nada: dice qué hacer si pide entrar de nuevo", () => {
+    const lost = new TypeError("Failed to fetch");
+    for (const message of [changePasswordError(lost).message, setPasswordError(lost).message]) {
+      expect(message).toMatch(/no sé si llegó a guardarse/);
+      expect(message).toMatch(/Si te pido entrar de nuevo, probá con la nueva/);
+    }
+    expect(revokeOthersErrorMessage(lost)).toMatch(/no sé si llegué a cerrarlas/);
+    expect(revokeOthersErrorMessage(lost)).toMatch(/Si te pido entrar de nuevo/);
+  });
+
+  it("muchos intentos y no disponible se dicen igual en los tres", () => {
     for (const read of [
       (e: unknown) => changePasswordError(e).message,
       (e: unknown) => setPasswordError(e).message,
@@ -31,7 +41,6 @@ describe("errores de la contraseña y las sesiones", () => {
       expect(read(limited)).toMatch(/en 15 minutos, como mucho/);
       expect(read(new ApiError(429, null))).toMatch(/en un rato/);
       expect(read(new ApiError(503, null))).toMatch(/no cambió nada/);
-      expect(read(new TypeError("Failed to fetch"))).toMatch(/internet/);
       // Sin saber qué pasó, no se afirma que no cambió nada.
       expect(read(new ApiError(500, null))).not.toMatch(/no cambió nada/);
     }

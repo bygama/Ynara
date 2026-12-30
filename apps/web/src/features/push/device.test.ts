@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const core = vi.hoisted(() => ({
   savePushSubscription: vi.fn(),
   deletePushSubscription: vi.fn(),
+  fetchPushConfig: vi.fn(),
 }));
 vi.mock("@ynara/core/features/push", () => core);
 
@@ -178,5 +179,26 @@ describe("browserPushDevice", () => {
     expect(core.savePushSubscription).toHaveBeenCalledWith(
       expect.objectContaining({ endpoint: "https://push.example/1" }),
     );
+  });
+
+  it("sync rehace la que se perdió solo si se lo piden y con el permiso ya dado", async () => {
+    core.fetchPushConfig.mockResolvedValue({ public_key: KEY });
+    expect(await browserPushDevice.sync({ resubscribe: true })).toBe("none");
+    notification.permission = "granted";
+    expect(await browserPushDevice.sync()).toBe("none");
+    expect(pushManager.subscribe).not.toHaveBeenCalled();
+
+    expect(await browserPushDevice.sync({ resubscribe: true })).toBe("on");
+    expect(core.savePushSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: "https://push.example/new" }),
+    );
+    expect(notification.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("si el servidor no contesta, sync lo dice y no tira", async () => {
+    current = fakeSub("https://push.example/1");
+    notification.permission = "granted";
+    core.savePushSubscription.mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await browserPushDevice.sync()).toBe("error");
   });
 });

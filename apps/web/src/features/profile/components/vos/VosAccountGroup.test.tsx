@@ -22,8 +22,13 @@ vi.mock("@ynara/core/api", async (importOriginal) => ({
   api: { get, post, patch: vi.fn() },
 }));
 
-const sync = vi.hoisted(() => vi.fn());
-vi.mock("@/features/push/usePush", () => ({ pushDevice: { sync } }));
+const restore = vi.hoisted(() => vi.fn());
+vi.mock("@/features/push/usePush", () => ({ restorePush: restore }));
+const logOut = vi.hoisted(() => vi.fn(async (_token: string) => undefined));
+vi.mock("@ynara/core/features/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ynara/core/features/auth")>()),
+  logOut,
+}));
 vi.mock("@/lib/session", () => ({ clearWebSession: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -96,8 +101,15 @@ beforeAll(() => {
 beforeEach(() => {
   testEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = "id.apps.example";
   post.mockReset().mockResolvedValue(TOKENS);
-  sync.mockReset();
-  useUserStore.setState({ token: "viejo", refreshToken: "viejo-r", displayName: "Ana" });
+  restore.mockReset().mockResolvedValue(true);
+  logOut.mockClear();
+  localStorage.clear();
+  useUserStore.setState({
+    userId: "u1",
+    token: "viejo",
+    refreshToken: "viejo-r",
+    displayName: "Ana",
+  });
 });
 
 describe("con qué se entra", () => {
@@ -157,7 +169,7 @@ describe("cambiar la contraseña", () => {
       new_password: GOOD,
     });
     expect(useUserStore.getState()).toMatchObject({ token: "nuevo", refreshToken: "nuevo-r" });
-    expect(sync).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenCalledTimes(1);
     expect((await screen.findAllByText(/Contraseña cambiada/)).length).toBeGreaterThan(0);
   });
 
@@ -182,7 +194,7 @@ describe("cambiar la contraseña", () => {
     expect(await screen.findByText("Esa no es tu contraseña actual.")).toBeInTheDocument();
     await waitFor(() => expect(field("Contraseña actual")).toHaveFocus());
     expect(useUserStore.getState().token).toBe("viejo");
-    expect(sync).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
   });
 
   it("mientras guarda no se cierra ni manda otra; sin conexión lo dice", async () => {
@@ -208,7 +220,7 @@ describe("cambiar la contraseña", () => {
     expect(dialog).toHaveAttribute("open");
 
     fail(new TypeError("Failed to fetch"));
-    expect(await screen.findByText(/No pude conectarme/)).toHaveAttribute("role", "alert");
+    expect(await screen.findByText(/no sé si llegó a guardarse/)).toHaveAttribute("role", "alert");
     expect(field("Contraseña nueva")).toHaveValue(GOOD);
   });
 
@@ -227,6 +239,47 @@ describe("cambiar la contraseña", () => {
     expect(field("Contraseña actual")).toHaveValue("");
     expect(field("Contraseña nueva")).toHaveValue("");
     expect(screen.queryByText("Esa no es tu contraseña actual.")).toBeNull();
+  });
+});
+
+describe("cambiar o crear la contraseña y que entre otra cuenta en otra pestaña", () => {
+  const enterOther = () =>
+    localStorage.setItem(
+      "ynara.user",
+      JSON.stringify({ state: { userId: "u2", token: "b1", refreshToken: "b-r1" }, version: 0 }),
+    );
+  const revoked = async () => {
+    await waitFor(() => expect(logOut).toHaveBeenCalledWith("nuevo"));
+    expect(useUserStore.getState()).toMatchObject({ userId: "u2", token: "b1" });
+    expect(restore).not.toHaveBeenCalled();
+    expect(screen.queryByText(/no sé si llegó|No pude/)).toBeNull();
+  };
+
+  it("cambiarla: no guarda los tokens, los revoca", async () => {
+    post.mockImplementation(async () => {
+      enterOther();
+      return TOKENS;
+    });
+    renderGroup(user());
+    await openChange();
+    await fill("Contraseña actual", "vieja-clave-1");
+    await fill("Contraseña nueva", GOOD);
+    await save();
+    await revoked();
+  });
+
+  it("crearla: igual", async () => {
+    post.mockImplementation(async (path: string) => {
+      if (path.endsWith("/challenge")) return { nonce: "n1" };
+      enterOther();
+      return TOKENS;
+    });
+    renderGroup(user({ has_password: false, has_google: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Crear una contraseña" }));
+    await fill("Contraseña nueva", GOOD);
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "Continuar con Google" }));
+    await revoked();
   });
 });
 
@@ -266,7 +319,7 @@ describe("crear la contraseña (cuenta de Google)", () => {
     );
     await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
     expect(useUserStore.getState().token).toBe("nuevo");
-    expect(sync).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenCalledTimes(1);
 
     // La cuenta ya tiene contraseña: la fila pasa a ofrecer cambiarla.
     update(user({ has_google: true }));
@@ -333,9 +386,83 @@ describe("cerrar las otras sesiones", () => {
     expect(post).toHaveBeenCalledWith("/v1/auth/sessions/revoke-others", {
       refresh_token: "viejo-r",
     });
-    expect(sync).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenCalledTimes(1);
     expect(
       (await screen.findAllByText("Listo, cerré tu sesión en los otros dispositivos.")).length,
+    ).toBeGreaterThan(0);
+  });
+
+  /** Pide cerrar las otras y deja la respuesta en el aire: contesta con lo que devuelve. */
+  async function askAndWait() {
+    let answer: (tokens: typeof TOKENS) => void = () => {};
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderGroup(user());
+    await ask();
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    return () => act(async () => answer(TOKENS));
+  }
+
+  const otherTab = (state: object) =>
+    localStorage.setItem("ynara.user", JSON.stringify({ state, version: 0 }));
+
+  it("mientras las cierra no se puede salir", async () => {
+    const answer = await askAndWait();
+    expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeDisabled();
+    await answer();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeEnabled(),
+    );
+  });
+
+  it.each([
+    ["salió", () => useUserStore.getState().reset(), null, null],
+    [
+      "entró otra cuenta",
+      () => useUserStore.getState().setAuth({ userId: "u2", token: "b1", refreshToken: "b-r1" }),
+      "u2",
+      "b1",
+    ],
+    [
+      "entró otra cuenta en otra pestaña",
+      () => otherTab({ userId: "u2", token: "b1", refreshToken: "b-r1" }),
+      "u2",
+      "b1",
+    ],
+    [
+      "salió en otra pestaña",
+      () => otherTab({ userId: null, token: null, refreshToken: null }),
+      null,
+      null,
+    ],
+  ])("si mientras tanto %s, no guarda los tokens: los revoca", async (_, leave, userId, token) => {
+    const answer = await askAndWait();
+    act(leave);
+    await answer();
+    await waitFor(() => expect(logOut).toHaveBeenCalledWith("nuevo"));
+    expect(useUserStore.getState()).toMatchObject({ userId, token });
+    expect(restore).not.toHaveBeenCalled();
+    expect(screen.queryByText(/cerré tu sesión|no anduvo/)).toBeNull();
+  });
+
+  it("si la sesión solo se renovó en el medio, los guarda igual", async () => {
+    const answer = await askAndWait();
+    act(() => useUserStore.getState().setTokens({ token: "a2", refreshToken: "a-r2" }));
+    await answer();
+    await waitFor(() => expect(useUserStore.getState().token).toBe("nuevo"));
+    expect(logOut).not.toHaveBeenCalled();
+  });
+
+  it("si los avisos no vuelven, lo dice", async () => {
+    restore.mockResolvedValue(false);
+    renderGroup(user());
+    await ask();
+    expect(
+      (await screen.findAllByText(/No pude volver a prender los avisos acá/)).length,
     ).toBeGreaterThan(0);
   });
 
@@ -345,7 +472,7 @@ describe("cerrar las otras sesiones", () => {
     await ask();
     expect((await screen.findAllByText(/volvé a entrar/)).length).toBeGreaterThan(0);
     expect(useUserStore.getState().token).toBe("viejo");
-    expect(sync).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
   });
 
   it("si no pudo, lo dice y la sesión de acá sigue", async () => {
@@ -354,6 +481,6 @@ describe("cerrar las otras sesiones", () => {
     await ask();
     expect((await screen.findAllByText(/no cambió nada/)).length).toBeGreaterThan(0);
     expect(useUserStore.getState().token).toBe("viejo");
-    expect(sync).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
   });
 });

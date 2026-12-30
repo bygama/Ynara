@@ -6,5 +6,6 @@ export {
   getBaseUrl,
   notifyUnauthorized,
   parseRetryAfter,
+  SessionChangedError,
   tryRefreshSession,
 } from "./client";

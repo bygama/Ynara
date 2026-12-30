@@ -1,4 +1,8 @@
-import { deletePushSubscription, savePushSubscription } from "@ynara/core/features/push";
+import {
+  deletePushSubscription,
+  fetchPushConfig,
+  savePushSubscription,
+} from "@ynara/core/features/push";
 import { isIosDevice, isRunningInstalled } from "@/features/install/platform";
 import { env } from "@/lib/env";
 import { base64UrlToBytes, sameBytes } from "./base64url";
@@ -18,6 +22,7 @@ const ACTIVATE_TIMEOUT_MS = 10_000;
 
 /** Cómo terminó el pedido de prender los avisos. */
 export type EnableResult = "on" | "denied" | "dismissed";
+export type SyncResult = "on" | "none" | "error";
 
 /**
  * Los avisos en este dispositivo: el del navegador de verdad (`browserPushDevice`) o el
@@ -32,9 +37,11 @@ export type PushDevice = {
   forget(token: string | null): Promise<void>;
   /**
    * Re-manda la suscripción que ya existe (upsert por endpoint): sana un servidor que la
-   * perdió o que la tiene a nombre de otra cuenta del mismo navegador. Nunca tira.
+   * perdió o que la tiene a nombre de otra cuenta del mismo navegador. Si no existe y
+   * `resubscribe`, la rehace, siempre que el permiso ya esté dado: nunca lo pide. Contesta si
+   * quedó una (`none`: no había nada que mandar). Nunca tira.
    */
-  sync(): Promise<void>;
+  sync(options?: { resubscribe?: boolean }): Promise<SyncResult>;
 };
 
 export function detectSupport(win: Window): PushSupport {
@@ -143,13 +150,22 @@ export const browserPushDevice: PushDevice = {
     await deletePushSubscription(endpoint).catch(() => undefined);
   },
 
-  async sync() {
+  async sync({ resubscribe = false } = {}) {
     try {
-      if (detectSupport(window) !== "supported" || Notification.permission !== "granted") return;
+      if (detectSupport(window) !== "supported" || Notification.permission !== "granted") {
+        return "none";
+      }
       const sub = await currentSubscription();
-      if (sub) await savePushSubscription(sub.toJSON());
+      if (sub) {
+        await savePushSubscription(sub.toJSON());
+        return "on";
+      }
+      const key = resubscribe ? (await fetchPushConfig()).public_key : null;
+      if (!key) return "none";
+      await subscribe(key);
+      return "on";
     } catch {
-      // Best-effort: la próxima carga lo vuelve a intentar.
+      return "error";
     }
   },
 

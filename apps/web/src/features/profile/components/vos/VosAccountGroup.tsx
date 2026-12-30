@@ -11,10 +11,12 @@ import { useToast } from "@/components/kit/ToastStack";
 import { ABOUT_PATH, useAboutPending } from "@/features/onboarding/aboutLater";
 import { type UserOut, useRevokeOtherSessions, useUpdateMe } from "@/features/profile/api";
 import { revokeOthersErrorMessage } from "@/features/profile/passwordErrors";
-import { pushDevice } from "@/features/push/usePush";
+import { restorePush } from "@/features/push/usePush";
+import { SessionChangedError } from "@/lib/api";
 import { clearWebSession } from "@/lib/session";
+import { useSessionChange } from "@/lib/sessionChange";
 import { useUserStore } from "@/stores/user";
-import { ChangePasswordSheet, CreatePasswordSheet, saveSessionTokens } from "./PasswordSheet";
+import { ChangePasswordSheet, CreatePasswordSheet } from "./PasswordSheet";
 import { VosGroup, VosRow } from "./parts";
 
 /** Con qué se entra a la cuenta, en una línea. */
@@ -36,8 +38,9 @@ export function VosAccountGroup({ me }: { me: UserOut | undefined }) {
   const setDisplayName = useUserStore((s) => s.setDisplayName);
   const aboutPending = useAboutPending();
   const updateMe = useUpdateMe();
+  const session = useSessionChange();
   const revoke = useRevokeOtherSessions({
-    saveTokens: saveSessionTokens,
+    saveTokens: session.saveTokens,
     getRefreshToken: () => useUserStore.getState().refreshToken,
   });
   // Qué hoja se abrió, y no lo que diga la cuenta: al crear la contraseña la cuenta pasa a
@@ -64,14 +67,24 @@ export function VosAccountGroup({ me }: { me: UserOut | undefined }) {
     router.push("/onboarding");
   }
 
+  /** Al cortar las sesiones, el backend borró las suscripciones de avisos de todos lados. */
+  function afterCut(message: string) {
+    toast(message);
+    void restorePush().then((ok) => {
+      if (ok) return;
+      toast("No pude volver a prender los avisos acá. Pruebo de nuevo cuando vuelvas a abrirme.", {
+        variant: "error",
+      });
+    });
+  }
+
   async function closeOthers() {
     if (revoke.isPending) return;
     try {
-      await revoke.mutateAsync();
-      // El backend borró las suscripciones de avisos de todos los dispositivos.
-      void pushDevice.sync();
-      toast("Listo, cerré tu sesión en los otros dispositivos.");
+      await session.run(() => revoke.mutateAsync());
+      afterCut("Listo, cerré tu sesión en los otros dispositivos.");
     } catch (error) {
+      if (error instanceof SessionChangedError) return;
       toast(revokeOthersErrorMessage(error), { variant: "error" });
     }
   }
@@ -138,7 +151,13 @@ export function VosAccountGroup({ me }: { me: UserOut | undefined }) {
             ) : null
           }
           control={() => (
-            <Button size="sm" aria-haspopup="dialog" onClick={() => setAsking("logout")}>
+            <Button
+              size="sm"
+              aria-haspopup="dialog"
+              // La respuesta trae los tokens con los que se sale: hasta tenerlos, no se puede.
+              disabled={revoke.isPending}
+              onClick={() => setAsking("logout")}
+            >
               Cerrar sesión
             </Button>
           )}
@@ -148,12 +167,12 @@ export function VosAccountGroup({ me }: { me: UserOut | undefined }) {
       <ChangePasswordSheet
         {...passwordSheet}
         open={sheet === "change"}
-        onDone={() => toast("Contraseña cambiada. Cerré tu sesión en los otros dispositivos.")}
+        onDone={() => afterCut("Contraseña cambiada. Cerré tu sesión en los otros dispositivos.")}
       />
       <CreatePasswordSheet
         {...passwordSheet}
         open={sheet === "create"}
-        onDone={() => toast("Listo, ya podés entrar con tu mail y tu contraseña.")}
+        onDone={() => afterCut("Listo, ya podés entrar con tu mail y tu contraseña.")}
       />
       <ConfirmModal
         open={asking === "others"}

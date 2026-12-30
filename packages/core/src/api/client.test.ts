@@ -1,5 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, configureApi, parseRetryAfter } from "./client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ApiError,
+  api,
+  configureApi,
+  parseRetryAfter,
+  SessionChangedError,
+  tryRefreshSession,
+} from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -93,6 +100,147 @@ describe("api client — refresh single-flight y 401", () => {
 
     expect(refreshSession).not.toHaveBeenCalled();
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
+describe("api client — la renovación falla sin rechazar la sesión", () => {
+  const onUnauthorized = vi.fn();
+  let owner: string | null;
+  let token: string;
+
+  function setup(
+    refreshSession: () => Promise<string | null>,
+    fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = async () =>
+      jsonResponse(401, {}),
+  ) {
+    configureApi({
+      baseUrl: "http://api.test",
+      getToken: () => token,
+      getSessionOwner: () => owner,
+      refreshSession,
+      onUnauthorized,
+      fetchImpl,
+    });
+  }
+
+  beforeEach(() => {
+    onUnauthorized.mockReset();
+    owner = "a";
+    token = "a1";
+  });
+  afterEach(() => {
+    configureApi({
+      baseUrl: "http://localhost:8080",
+      getToken: () => null,
+      getSessionOwner: undefined,
+      refreshSession: undefined,
+      onUnauthorized: undefined,
+      fetchImpl: (input, init) => fetch(input, init),
+    });
+  });
+
+  it.each([
+    ["red caída", new TypeError("Failed to fetch")],
+    ["429", new ApiError(429, {})],
+    ["503", new ApiError(503, {})],
+  ])("con %s, el pedido falla con ese error y la sesión sigue", async (_, failure) => {
+    setup(async () => {
+      throw failure;
+    });
+    await expect(api.get("/v1/tasks")).rejects.toBe(failure);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("con la sesión rechazada (`null`), avisa y falla con el 401", async () => {
+    setup(async () => null);
+    await expect(api.get("/v1/tasks")).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("dos pedidos en paralelo comparten la renovación y su fallo; la próxima es otra", async () => {
+    const failure = new ApiError(503, {});
+    const refreshSession = vi.fn(async (): Promise<string | null> => {
+      throw failure;
+    });
+    setup(refreshSession);
+    const results = await Promise.allSettled([api.get("/v1/a"), api.get("/v1/b")]);
+    expect(results.map((r) => r.status === "rejected" && r.reason)).toEqual([failure, failure]);
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    await expect(tryRefreshSession()).rejects.toBe(failure);
+    expect(refreshSession).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["renueva", async () => "b1"],
+    ["rechaza", async () => null],
+    ["falla", () => Promise.reject(new ApiError(503, {}))],
+  ])("si entra otra cuenta mientras se %s, el pedido no se repite ni cierra la nueva", async (_, end) => {
+    const fetchImpl = vi.fn(async () => jsonResponse(401, {}));
+    setup(async () => {
+      owner = "b";
+      token = "b1";
+      return end();
+    }, fetchImpl);
+    await expect(api.post("/v1/tasks", { title: "x" })).rejects.toBeInstanceOf(SessionChangedError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("si la cuenta cambió antes de que vuelva el 401, ni siquiera renueva", async () => {
+    const refreshSession = vi.fn(async () => "b2");
+    setup(refreshSession, async () => {
+      owner = "b";
+      return jsonResponse(401, {});
+    });
+    await expect(api.get("/v1/tasks")).rejects.toBeInstanceOf(SessionChangedError);
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("si cambia durante el reintento, el segundo 401 tampoco cierra la nueva", async () => {
+    let calls = 0;
+    setup(
+      async () => "a2",
+      async () => {
+        calls += 1;
+        if (calls === 2) owner = "b";
+        return jsonResponse(401, {});
+      },
+    );
+    await expect(api.get("/v1/tasks")).rejects.toBeInstanceOf(SessionChangedError);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("la cuenta nueva no hereda la renovación en curso de la anterior", async () => {
+    let finish: (value: string) => void = () => {};
+    const refreshSession = vi
+      .fn<() => Promise<string | null>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValueOnce("b2");
+    setup(refreshSession);
+    const old = tryRefreshSession();
+    owner = "b";
+    await expect(tryRefreshSession()).resolves.toBe("b2");
+    finish("a2");
+    await expect(old).rejects.toBeInstanceOf(SessionChangedError);
+    expect(refreshSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("sin `getSessionOwner`, reintenta como siempre", async () => {
+    setup(
+      async () => "a2",
+      async (_url, init) =>
+        new Headers(init?.headers).get("Authorization") === "Bearer a2"
+          ? jsonResponse(200, { ok: true })
+          : jsonResponse(401, {}),
+    );
+    configureApi({ getSessionOwner: undefined });
+    await expect(api.get("/v1/tasks")).resolves.toEqual({ ok: true });
   });
 });
 

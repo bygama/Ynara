@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const patch = vi.fn();
-vi.mock("../../api", () => ({ api: { patch } }));
+vi.mock("../../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api")>()),
+  api: { patch },
+}));
 
-const { updatePreferences } = await import("./api");
+const { SessionChangedError } = await import("../../api");
+const { retryChallenge, updatePreferences } = await import("./api");
 
 const USER = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -18,6 +22,14 @@ const USER = {
 
 beforeEach(() => {
   patch.mockReset();
+});
+
+describe("retryChallenge", () => {
+  it("prueba una vez más, salvo que haya entrado otra cuenta", () => {
+    expect(retryChallenge(0, new Error("red"))).toBe(true);
+    expect(retryChallenge(1, new Error("red"))).toBe(false);
+    expect(retryChallenge(0, new SessionChangedError())).toBe(false);
+  });
 });
 
 describe("updatePreferences", () => {

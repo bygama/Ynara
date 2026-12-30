@@ -119,6 +119,10 @@ export const AUTH_STEP_COPY = {
   },
 } as const;
 
+/** En la entrada, después de que la sesión se cerró sola. */
+export const SESSION_ENDED_COPY =
+  "Se cerró tu sesión y hay que entrar de nuevo. Si cambiaste la contraseña hace poco, probá con la nueva.";
+
 export type MoodOption = {
   value: string;
   label: string;

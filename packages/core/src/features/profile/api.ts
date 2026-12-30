@@ -18,7 +18,7 @@ import {
   type UserUpdate,
   UserUpdateSchema,
 } from "@ynara/shared-schemas";
-import { ApiError, api } from "../../api";
+import { ApiError, api, SessionChangedError } from "../../api";
 import { qk } from "../../query-keys";
 import {
   changePassword,
@@ -189,9 +189,13 @@ export function useDeleteChallenge(options: { enabled: boolean }) {
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: 1,
+    retry: retryChallenge,
   });
 }
+
+/** Una vez más, salvo que haya cambiado la cuenta: el desafío sería de la otra. */
+export const retryChallenge = (failures: number, error: Error): boolean =>
+  !(error instanceof SessionChangedError) && failures < 1;
 
 /**
  * Guarda en el store de la app los tokens nuevos de esta sesión. Es obligatorio: los de antes
@@ -244,7 +248,7 @@ export function usePasswordChallenge(options: { enabled: boolean }) {
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: 1,
+    retry: retryChallenge,
   });
 }
 
