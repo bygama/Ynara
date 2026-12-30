@@ -25,6 +25,7 @@ Cobertura:
 8. Memoria en pausa: ni una fila en memoria ni en ``audit_log``.
 9. Después de borrar toda la memoria, reenviar la vuelve a sembrar.
 10. Lo mismo si la persona borró a mano todos los hechos; con uno que quede, no.
+11. La dedicación borrada se vuelve a guardar; una editada por la persona no se pisa.
 """
 
 from __future__ import annotations
@@ -546,5 +547,52 @@ async def test_seed_again_after_deleting_every_fact(db_session: AsyncSession) ->
             again = await send()
         assert (again["facts_saved"], again["facts_skipped"]) == (5, None)
         assert await semantic.count() == 5
+    finally:
+        app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# 11. La dedicación: borrada a mano se vuelve a guardar, editada no se pisa
+# ---------------------------------------------------------------------------
+
+
+async def test_seed_the_dedication_again_after_deleting_it(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    _semantic, procedural = _read_stores(db_session, user.id)
+    client = await _client(db_session)
+    url = f"/v1/memory/procedural/{DEDICATION_KEY}"
+    try:
+        async with client:
+
+            async def send() -> int:
+                resp = await client.post(
+                    "/v1/onboarding",
+                    headers=_bearer(user.id),
+                    json=_intake(mood=[], mood_free_text=None, about={"dedication": "ambos"}),
+                )
+                assert resp.status_code == 200
+                return resp.json()["facts_saved"]
+
+            async def saved() -> object:
+                entry = await procedural.get(DEDICATION_KEY)
+                return entry.value if entry is not None else None
+
+            assert await send() == 1
+            assert await send() == 0
+
+            deleted = await client.delete(url, headers=_bearer(user.id))
+            assert deleted.status_code == 204
+            assert await saved() is None
+            assert await send() == 1
+            assert await saved() == {"dedication": "ambos"}
+            # La marca nueva sí cuenta.
+            assert await send() == 0
+
+            edited = {"dedication": "estudio"}
+            patched = await client.patch(url, headers=_bearer(user.id), json={"value": edited})
+            assert patched.status_code == 200
+            assert await send() == 0
+            db_session.expire_all()
+            assert await saved() == edited
     finally:
         app.dependency_overrides.clear()

@@ -198,14 +198,15 @@ async def test_only_the_marks_after_the_last_wipe_count(
 
 
 async def test_the_mark_of_a_deleted_fact_does_not_count(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Solo la de los hechos: mira si el hecho sigue guardado."""
+    """Las dos marcas valen solo si lo que guardaron sigue ahí."""
     queries: list[str] = []
     await _send(monkeypatch, _Memory(), queries=queries, about=_ABOUT)
-    facts, _dedication = (" ".join(sql.split()) for sql in queries)
-    assert (
-        "JOIN semantic_memory ON semantic_memory.id = audit_log.target_id"
-        " AND semantic_memory.user_id = audit_log.user_id"
-    ) in facts
+    assert len(queries) == 2
+    for sql, table in zip(queries, ("semantic_memory", "procedural_memory"), strict=True):
+        assert (
+            f"JOIN {table} ON {table}.id = audit_log.target_id"
+            f" AND {table}.user_id = audit_log.user_id"
+        ) in " ".join(sql.split())
 
 
 async def test_with_nothing_to_save_there_is_nothing_to_say(
