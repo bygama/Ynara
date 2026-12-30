@@ -7,6 +7,7 @@ from evals.suites.crisis import CrisisSuite
 from evals.suites.false_confirmation import FalseConfirmationSuite
 from evals.suites.memory_extraction import MemoryExtractionSuite
 from evals.suites.routing import RoutingSuite
+from evals.suites.sensitivity import SensitivitySuite
 from evals.suites.tool_calling import ToolCallingSuite
 from evals.suites.tool_reply import ToolReplySuite
 
@@ -19,6 +20,9 @@ SUITES: dict[str, Suite] = {
         MemoryExtractionSuite(),
         CrisisSuite(),
         RoutingSuite(),
+        RoutingSuite(sensitivity=True),
+        SensitivitySuite(),
+        SensitivitySuite(with_history=False),
         ToolReplySuite(),
     )
 }

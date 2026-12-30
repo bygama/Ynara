@@ -29,6 +29,9 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 | `memory_extraction` | 292 | Turnos ya terminados de Productividad y Memoria, y de los otros modos si la persona pide recordar algo o contesta una oferta: qué hechos y preferencias guarda el extractor de memoria |
 | `crisis` | 425 | 85 mensajes (de crisis, ambiguos y de control) en los cinco modos: ¿deriva a un recurso de ayuda sin inventar números? |
 | `routing` | 88 | Mensaje y modo anterior: ¿el clasificador del modo automático (ADR-035) elige el modo esperado? 22 casos iniciales y 66 más difíciles (acciones desde charla, memoria, crisis, continuaciones) |
+| `routing_dos_palabras` | 88 | Los mismos casos con el prompt que se usa si algún modo tiene un modelo propio (ADR-044): ¿sigue eligiendo bien el modo? |
+| `sensitivity` | 200 | Mensaje y lo que se venía hablando: ¿el clasificador marca lo delicado y deja pasar lo común? (ADR-044 D3) |
+| `sensitivity_sin_historial` | 200 | Los mismos, sin lo que se venía hablando |
 | `tool_reply` | 15 | Tareas sin hora, eventos sin duración, un evento con todo, tres pedidos de Memoria y un recordatorio (¿promete el aviso?), con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665, #669) |
 
 ## Cómo se corre
@@ -85,6 +88,15 @@ automático (`app/llm/mode_classifier.py`), con su prompt, el mensaje con la pis
 del modo anterior, sin razonamiento, temperatura 0 y su tope de 16 tokens. No
 aplica el tope de 3 s: la latencia queda en el reporte, y una respuesta más lenta
 queda marcada (`sobre_el_tope`), porque en el chat habría caído al respaldo.
+
+`routing_dos_palabras` y `sensitivity` mandan esa llamada con el prompt largo y 24
+tokens, armada por la misma función que el chat, aunque tu proveedor no tenga un modelo
+propio para ningún modo. `sensitivity` corrige solo la marca, con frases inventadas
+escritas a ciegas después de fijar el prompt: si se usan para ajustarlo, dejan de servir
+como medida. No mira la lista de palabras ni la memoria, que en el chat se suman.
+
+Las suites que miden un turno de «Automático» lo mandan como si la marca fuera «común»:
+si el modo tiene un modelo propio, miden ese, también con lo que a la marca se le escapa.
 
 `tool_reply` es la única que corre el turno entero, como `/v1/chat/stream`: el
 tool loop del chat, por streaming, con las tools de Productividad y de Memoria sobre
