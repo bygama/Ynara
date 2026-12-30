@@ -190,22 +190,29 @@ type FetchInit = Omit<RequestInit, "body"> & {
    * está en camino, los demás pedidos con 401 lo esperan.
    */
   changesSession?: boolean;
+  /**
+   * Hasta cuándo se espera el pedido entero, con la renovación de la sesión y el cuerpo. Al
+   * vencer falla con un `TypeError`, como `fetch` sin red: no se sabe si llegó. Sin esto no
+   * hay plazo; con una `signal` propia, manda esa.
+   */
+  timeoutMs?: number;
 };
 
 const SESSION_CHANGE_TIMEOUT_MS = 30_000;
 
-/**
- * El pedido entero con plazo, renovación incluida. Al vencer falla con un `TypeError`, como
- * `fetch` sin red: no se sabe si llegó.
- */
-function withDeadline<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** El pedido entero con plazo (`timeoutMs`). `onTimeout` corre al vencer, antes de fallar. */
+function withDeadline<T>(
+  send: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  onTimeout?: () => void,
+): Promise<T> {
   const control = new AbortController();
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      config.onSessionChange?.(false);
-      reject(new TypeError("el cambio de sesión no tuvo respuesta"));
+      onTimeout?.();
+      reject(new TypeError("el pedido no tuvo respuesta"));
       control.abort();
-    }, SESSION_CHANGE_TIMEOUT_MS);
+    }, timeoutMs);
     send(control.signal)
       .then(resolve, reject)
       .finally(() => clearTimeout(timer));
@@ -220,8 +227,13 @@ async function request<T>(
   init: FetchInit = {},
   retry?: { token: string; owner: string | null; last?: boolean },
 ): Promise<T> {
-  if (init.changesSession && !init.signal) {
-    return withDeadline((signal) => request<T>(path, { ...init, signal }, retry));
+  const timeoutMs = init.changesSession ? SESSION_CHANGE_TIMEOUT_MS : init.timeoutMs;
+  if (timeoutMs !== undefined && !init.signal) {
+    return withDeadline(
+      (signal) => request<T>(path, { ...init, signal }, retry),
+      timeoutMs,
+      init.changesSession ? () => config.onSessionChange?.(false) : undefined,
+    );
   }
   // De quién es el pedido: se mira al armarlo, no al repetirlo.
   const owner = retry ? retry.owner : sessionOwner();
@@ -247,11 +259,9 @@ async function request<T>(
   }
 
   const ownSession = !init.skipAuth && !hadExplicitAuth && isApiOrigin(url);
-  if (init.changesSession) {
-    // Venció mientras se renovaba la sesión: ya no sale ni vuelve a avisar.
-    if (init.signal?.aborted) throw init.signal.reason;
-    config.onSessionChange?.(true);
-  }
+  // Venció mientras se renovaba la sesión: ya no sale ni vuelve a avisar.
+  if (timeoutMs !== undefined && init.signal?.aborted) throw init.signal.reason;
+  if (init.changesSession) config.onSessionChange?.(true);
   const response = await config.fetchImpl(url, {
     ...init,
     headers,

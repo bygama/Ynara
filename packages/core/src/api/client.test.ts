@@ -371,6 +371,84 @@ describe("api client — la renovación falla sin rechazar la sesión", () => {
     });
   });
 
+  describe("un pedido con plazo que no contesta", () => {
+    const onSessionChange = vi.fn();
+    beforeEach(() => {
+      vi.useFakeTimers();
+      onSessionChange.mockReset();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      configureApi({ onSessionChange: undefined });
+    });
+    const send = () =>
+      api.patch("/v1/events/1", { title: "x" }, { timeoutMs: 5_000 }).catch((e: unknown) => e);
+
+    it("al vencer se corta como si no hubiera red, sin avisar un cambio de sesión", async () => {
+      let signal: AbortSignal | null | undefined;
+      setup(
+        async () => null,
+        (_url, init) => {
+          signal = init?.signal;
+          return new Promise(() => {});
+        },
+      );
+      configureApi({ onSessionChange });
+      const done = vi.fn();
+      const result = send().then((e) => {
+        done();
+        return e;
+      });
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(done).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toBeInstanceOf(TypeError);
+      expect(signal?.aborted).toBe(true);
+      expect(onSessionChange).not.toHaveBeenCalled();
+    });
+
+    it("el plazo cubre el cuerpo de la respuesta y la renovación: vencido, ya no sale", async () => {
+      let renewed: (token: string) => void = () => {};
+      const fetchImpl = vi.fn(async () => jsonResponse(401, {}));
+      setup(
+        () =>
+          new Promise<string>((resolve) => {
+            renewed = resolve;
+          }),
+        fetchImpl,
+      );
+      const result = send();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await result).toBeInstanceOf(TypeError);
+      renewed("a2");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+      const body = new Response(new ReadableStream(), {
+        headers: { "Content-Type": "application/json" },
+      });
+      setup(
+        async () => null,
+        async () => body,
+      );
+      const slow = send();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await slow).toBeInstanceOf(TypeError);
+    });
+
+    it("si contesta a tiempo no queda nada pendiente, y sin plazo no hay reloj ni señal", async () => {
+      const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse(200, {}));
+      setup(async () => null, fetchImpl);
+      expect(await send()).toEqual({});
+      expect(vi.getTimerCount()).toBe(0);
+      const timer = vi.spyOn(globalThis, "setTimeout");
+      await api.patch("/v1/events/1", { title: "x" });
+      expect(timer).not.toHaveBeenCalled();
+      expect(fetchImpl.mock.lastCall?.[1]?.signal).toBeUndefined();
+      timer.mockRestore();
+    });
+  });
+
   it("la cuenta nueva no hereda la renovación en curso de la anterior", async () => {
     let finish: (value: string) => void = () => {};
     const refreshSession = vi
