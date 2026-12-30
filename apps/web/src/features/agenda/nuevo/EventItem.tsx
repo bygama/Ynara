@@ -36,10 +36,14 @@ export function eventActions(
   return [
     look,
     { label: "Editar", icon: "editar", onSelect: () => open(event, "edit") },
-    ...(event.recurring || whole
+    ...(whole
       ? []
       : ([
           { label: "Mover", icon: "agenda", onSelect: () => open(event, "move") },
+        ] satisfies MenuEntry[])),
+    ...(whole || event.recurring
+      ? []
+      : ([
           { label: "Duplicar", icon: "copiar", onSelect: () => open(event, "copy") },
         ] satisfies MenuEntry[])),
     "separator",

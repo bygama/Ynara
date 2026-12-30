@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { ApiError } from "@ynara/core/api";
-import { useDeleteEventById, useEvents } from "@ynara/core/features/agenda";
+import { useDeleteEventById, useEvents, useMoveOccurrence } from "@ynara/core/features/agenda";
 import {
   useConnectGoogleCalendar,
   useDisconnectGoogleCalendar,
@@ -297,6 +297,25 @@ describe("useDeleteEventById", () => {
     });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(client.getQueryData(qk.agenda.all())).toEqual([event]);
+  });
+});
+
+describe("useMoveOccurrence", () => {
+  it("vuelve a pedir la agenda, también si la fecha ya no estaba", async () => {
+    const { client, wrapper } = wrap();
+    const id = "0193c001-0000-4000-8000-0000000000e1";
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    post.mockRejectedValue(new ApiError(409, { detail: { code: "occurrence_not_found" } }));
+    const { result } = renderHook(() => useMoveOccurrence(), { wrapper });
+    const move = {
+      occurrence_start: "2026-12-16T19:00:00Z",
+      start_at: "2026-12-17T19:00:00Z",
+    };
+    await act(async () => {
+      await expect(result.current.mutateAsync({ id, move })).rejects.toBeInstanceOf(ApiError);
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual([qk.agenda.all(), qk.agenda.event(id)]);
   });
 });
 

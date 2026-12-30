@@ -13,10 +13,14 @@ import {
   type EventPatch,
   type EventsResponse,
   EventsResponseSchema,
+  type OccurrenceMove,
+  type OccurrenceMoved,
+  OccurrenceMovedSchema,
 } from "@ynara/shared-schemas";
 import { z } from "zod";
 import { ApiError, api } from "../../api";
 import { qk } from "../../query-keys";
+import { apiErrorCode } from "../integrations/api";
 
 /**
  * Un rango de la Agenda, `[from, to)`, en ISO 8601 **con huso**. Van los dos o
@@ -176,6 +180,39 @@ export function usePatchEventById() {
   });
 }
 
+/**
+ * Mueve una sola fecha de una serie (`POST /v1/events/{id}/occurrences/move`): la serie la
+ * saltea y queda un evento suelto en la hora nueva.
+ */
+export async function moveOccurrence(id: string, move: OccurrenceMove): Promise<OccurrenceMoved> {
+  const raw = await api.post<unknown>(
+    `/v1/events/${encodeURIComponent(id)}/occurrences/move`,
+    move,
+  );
+  return OccurrenceMovedSchema.parse(raw);
+}
+
+/** 409 `occurrence_not_found`: esa fecha no está en la serie (ya se movió o se salteó). */
+export function isOccurrenceNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    apiErrorCode(error) === "occurrence_not_found"
+  );
+}
+
+/** `moveOccurrence`. Refresca la agenda también si falla: puede que esa fecha ya no esté. */
+export function useMoveOccurrence() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, move }: { id: string; move: OccurrenceMove }) => moveOccurrence(id, move),
+    onSettled: (_moved, _error, { id }) => {
+      queryClient.invalidateQueries({ queryKey: qk.agenda.all() });
+      queryClient.invalidateQueries({ queryKey: qk.agenda.event(id) });
+    },
+  });
+}
+
 /** Borra un evento (`DELETE /v1/events/{id}`, 204) e invalida la lista. */
 export function useDeleteEvent(id: string) {
   const queryClient = useQueryClient();
@@ -237,4 +274,11 @@ export function useDeleteEventById() {
 }
 
 /** Re-exporta los tipos del dominio para los componentes (evita imports cruzados). */
-export type { AgendaEvent, EventCreate, EventPatch, EventsResponse };
+export type {
+  AgendaEvent,
+  EventCreate,
+  EventPatch,
+  EventsResponse,
+  OccurrenceMove,
+  OccurrenceMoved,
+};

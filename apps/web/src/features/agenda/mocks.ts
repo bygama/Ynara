@@ -1,9 +1,11 @@
+import { expand } from "@ynara/core/features/agenda/expand";
 import {
   type AgendaEvent,
   type ApiErrorBody,
   EventCreateSchema,
   EventPatchSchema,
   type EventsResponse,
+  OccurrenceMoveSchema,
 } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
 import { env } from "@/lib/env";
@@ -356,6 +358,51 @@ export const agendaHandlers = [
     if (event.source === "google") return readOnlyResponse();
     Object.assign(event, parsed.data);
     return HttpResponse.json(event);
+  }),
+
+  // POST /v1/events/:id/occurrences/move — una sola fecha de una serie pasa a un evento suelto.
+  http.post(apiUrl("/v1/events/:id/occurrences/move"), async ({ params, request }) => {
+    const json = await request.json().catch(() => null);
+    const parsed = OccurrenceMoveSchema.safeParse(json);
+    if (!parsed.success) return validationError(parsed.error.issues);
+    const series = getStore().find((e) => e.id === params.id);
+    if (!series) {
+      return HttpResponse.json({ detail: "evento no encontrado" }, { status: 404 });
+    }
+    if (series.source === "google") return readOnlyResponse();
+    const { occurrence_start, start_at, duration_min } = parsed.data;
+    const stamp = new Date(occurrence_start).toISOString();
+    const found =
+      series.recurrence?.length &&
+      expand(series, {
+        from: stamp,
+        to: new Date(Date.parse(stamp) + 1000).toISOString(),
+      }).find((i) => Math.floor((Date.parse(i.start_at) - Date.parse(stamp)) / 1000) === 0);
+    if (!found) {
+      return HttpResponse.json(
+        {
+          detail: {
+            code: "occurrence_not_found",
+            message: "Esa fecha ya no está en este evento.",
+          },
+        },
+        { status: 409 },
+      );
+    }
+    // `expand` da la hora de la serie: los primeros diez caracteres son su día.
+    const skipped = series.all_day
+      ? `EXDATE;VALUE=DATE:${found.start_at.slice(0, 10).replaceAll("-", "")}`
+      : `EXDATE:${stamp.replace(/[-:]|\.\d+/g, "")}`;
+    series.recurrence = [...(series.recurrence ?? []), skipped];
+    const event: StoredEvent = {
+      ...series,
+      id: crypto.randomUUID(),
+      start_at,
+      duration_min: duration_min ?? series.duration_min,
+      recurrence: null,
+    };
+    getStore().push(event);
+    return HttpResponse.json({ series, event });
   }),
 
   // DELETE /v1/events/:id — borrar (204).

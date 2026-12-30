@@ -735,6 +735,25 @@ describe("Agenda (diseño nuevo)", () => {
     expect(await screen.findByRole("dialog", { name: "Editar evento" })).toBeInTheDocument();
   });
 
+  it("clic derecho en una serie: «Mover» abre directo solo esa fecha, sin «Duplicar»", async () => {
+    seed();
+    db.events = db.events.map((e) => ({
+      ...e,
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }));
+    const user = userEvent.setup();
+    renderAgenda();
+    // También está la de la semana que viene, en «Lo que viene».
+    const [row] = await screen.findAllByRole("button", { name: /Clase de Sistemas/ });
+    await user.pointer({ keys: "[MouseRight]", target: row as HTMLElement });
+    const menu = await screen.findByRole("menu", { name: "Acciones de Clase de Sistemas" });
+    expect(within(menu).queryByRole("menuitem", { name: "Duplicar" })).toBeNull();
+    await user.click(within(menu).getByRole("menuitem", { name: "Mover" }));
+    expect(await screen.findByRole("dialog", { name: "Mover solo esta fecha" })).toBeVisible();
+    expect(screen.getByLabelText("Cuándo")).toBeInTheDocument();
+  });
+
   it("en el celular, tocar un día del mes muestra lo suyo debajo sin salir del mes", async () => {
     seed();
     search.value = "vista=mes";
