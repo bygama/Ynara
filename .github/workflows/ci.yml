@@ -64,16 +64,30 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # Para los scripts Lua del token store. Va en otro puerto que REDIS_URL: el resto de
+      # los tests sigue sin Redis.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       # DB de tests DEDICADA (NUNCA prod/Supabase). El conftest la usa para
       # db_engine/db_session; sin esto los tests -m integration se SKIPean.
       TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/ynara_test
+      # Redis de tests. Con CI prendido y sin esta URL, esos tests fallan en vez de saltearse.
+      TEST_REDIS_URL: redis://localhost:6380/0
       # Settings exige DATABASE_URL/REDIS_URL/JWT_SECRET (sin default). En CI no
       # hay .env: se setean valores DUMMY de test (NUNCA secretos reales, regla
       # #2). DATABASE_URL apunta a localhost y NO se conecta en tests (se usa
-      # TEST_DATABASE_URL; el db_guard se bypassa bajo pytest). Redis no corre:
-      # los tests usan InMemoryTokenStore (override) + fail-open, así que la URL
-      # solo satisface el Settings. El master key es base64 de 32 bytes de test.
+      # TEST_DATABASE_URL; el db_guard se bypassa bajo pytest). En REDIS_URL no
+      # escucha nadie: los tests usan InMemoryTokenStore (override) + fail-open,
+      # así que solo satisface el Settings (el Redis real es TEST_REDIS_URL). El
+      # master key es base64 de 32 bytes de test.
       DATABASE_URL: postgresql://postgres:test@localhost:5432/ynara_dev
       REDIS_URL: redis://localhost:6379/0
       JWT_SECRET: ci-test-jwt-secret-not-for-production-use

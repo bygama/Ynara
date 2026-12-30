@@ -158,6 +158,7 @@ from app.services.auth import (
     GoogleSignInConflictError,
     GoogleSignInRaceError,
     authenticate_user,
+    heal_epoch_copy,
     normalize_email,
     register_user,
     sign_in_with_google,
@@ -332,6 +333,7 @@ async def token(
         raise _unauthorized()
     await reset_login_rate_limit(store, ip=ip, email=body.email)
     access_token, refresh_token = _session_tokens(user)
+    await heal_epoch_copy(session, store, user.id, epoch=user.session_epoch or 0)
     return TokenOut(access_token=access_token, refresh_token=refresh_token)
 
 
@@ -399,6 +401,7 @@ async def google(
         await session.rollback()
         raise service_unavailable() from exc
     access_token, refresh_token = _session_tokens(result.user)
+    await heal_epoch_copy(session, store, result.user.id, epoch=result.user.session_epoch or 0)
     return GoogleTokenOut(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -854,6 +857,8 @@ async def refresh(
     epoch = user.session_epoch or 0
     if token_epoch(payload) != epoch:
         raise _unauthorized()
+    # El refresh vale contra la fila, pero con la copia por delante el access nuevo daría 401.
+    await heal_epoch_copy(session, store, user_id, epoch=epoch)
 
     # Rotar no es volver a entrar: el par nuevo lleva la hora del login que trae el viejo.
     auth_time = token_auth_time(payload) or 0

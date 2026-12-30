@@ -127,6 +127,15 @@ _RESTORE_EPOCH_LUA = (
     "return 1"
 )
 
+# Baja una copia que quedó por delante de la base hasta la época de la fila, con la vida que le
+# quedaba. No la borra: los access que un corte anterior ya mató tienen que seguir muertos.
+_LOWER_EPOCH_LUA = (
+    'local cur = tonumber(redis.call("GET", KEYS[1]))\n'
+    "if not cur or cur <= tonumber(ARGV[1]) then return 0 end\n"
+    'redis.call("SET", KEYS[1], ARGV[1], "KEEPTTL")\n'
+    "return 1"
+)
+
 # Borra la key solo si todavía tiene ese valor; devuelve 1 si la borró. Lo usan
 # ``consume_delete_challenge`` y ``consume_password_challenge``: consumen el desafío una sola
 # vez, comparando y borrando en un solo paso (dos pedidos con el mismo nonce: uno solo recibe 1).
@@ -327,6 +336,14 @@ class TokenStore(Protocol):
         Compensación de un corte cuyo commit falló: sin esto la copia quedaría por delante
         de la base y la cuenta no podría entrar hasta que venza. Sin ``previous`` la borra.
         Best-effort (fail-open).
+        """
+        ...
+
+    async def lower_user_epoch(self, sub: str, epoch: int) -> None:
+        """Baja la copia del ``sub`` a ``epoch`` si es mayor, con la vida que le quedaba.
+
+        ``epoch`` se lee de la fila con la fila bloqueada: si no, puede deshacer un corte en
+        curso. Best-effort (fail-open).
         """
         ...
 
@@ -675,6 +692,12 @@ class RedisTokenStore:
         except Exception as exc:  # best-effort: la copia vence sola con su TTL.
             _report_degraded("restore_user_epoch", exc)
 
+    async def lower_user_epoch(self, sub: str, epoch: int) -> None:
+        try:
+            await self._redis.eval(_LOWER_EPOCH_LUA, 1, _epoch_key(sub), epoch)
+        except Exception as exc:  # best-effort: se reintenta en el próximo ingreso.
+            _report_degraded("lower_user_epoch", exc)
+
     async def claim_google_token(self, jti: str, *, ttl_seconds: int) -> bool:
         _require_positive_ttl(ttl_seconds)
         try:
@@ -953,6 +976,13 @@ class InMemoryTokenStore:
             del self._epochs[key]
         else:
             self._epochs[key] = (previous.epoch, self._now() + previous.ttl_ms / 1000)
+
+    async def lower_user_epoch(self, sub: str, epoch: int) -> None:
+        self._purge_expired()
+        key = _epoch_key(sub)
+        current = self._epochs.get(key)
+        if current is not None and current[0] > epoch:
+            self._epochs[key] = (epoch, current[1])
 
     async def claim_google_token(self, jti: str, *, ttl_seconds: int) -> bool:
         _require_positive_ttl(ttl_seconds)
