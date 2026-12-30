@@ -214,7 +214,7 @@ describe("CommandPalette", () => {
           ref,
           snippet,
           score: 1,
-          occurred_at: null,
+          occurred_at: "2026-12-01T12:00:00Z",
         }));
         return Promise.resolve({ query: "charlaron", total: 3, results });
       }
@@ -230,9 +230,11 @@ describe("CommandPalette", () => {
     });
     expect(await screen.findByRole("option", { name: /Charlaron del viaje/ })).toBeInTheDocument();
     expect(
-      await screen.findByRole("option", { name: "Un momento · Sensible" }),
+      await screen.findByRole("option", { name: /^Un momento · Sensible\s*1 de diciembre$/ }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Un momento" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: /^Un momento\s*1 de diciembre$/ }),
+    ).toBeInTheDocument();
     expect(options().join()).not.toMatch(/terapia|algo más/);
     get.mockImplementation(() => new Promise(() => {}));
   });
