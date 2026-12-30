@@ -267,8 +267,9 @@ async def _run_turn(
     señal de crisis va a Bienestar con la opción prendida o apagada: el detector es por
     patrones, no es el clasificador. Con ``drop_last_turns > 0`` (o ``replace_stopped``) y
     ``session_id`` tampoco se clasifica: el turno reemplaza mensajes de esa sesión y
-    sigue en su modo. Tampoco sobre una sesión abierta que tuvo una respuesta a una
-    crisis, de cualquier modo: sigue en ese modo hasta que termina
+    sigue en su modo. Un ``replace_stopped`` que no encuentra esa pregunta no reemplaza
+    nada: se resuelve como un mensaje nuevo. Tampoco se clasifica sobre una sesión abierta
+    que tuvo una respuesta a una crisis, de cualquier modo: sigue en ese modo hasta que termina
     (``ChatService.crisis_holds``, ADR-038 D1). Si el modo elegido abre otra sesión en
     la misma conversación, el turno ve los últimos intercambios de la anterior
     (``carry_from``, D2).
@@ -306,6 +307,7 @@ async def _run_turn(
         # Si el modo lo eligió el clasificador: un pedido repetido se vuelve a clasificar
         # y los modos sin agenda pueden pedir que lo repitan (ADR-038 D3).
         auto_routed = False
+        replaces = body.replaces
         # Solo el clasificador puede decir que el mensaje es común; todo lo demás es
         # delicado y lo contesta el modelo base (ADR-044 D2). Vive solo en este turno.
         sensitive = True
@@ -316,7 +318,9 @@ async def _run_turn(
             previous_mode = previous.mode if previous is not None else None
             if previous is not None:
                 previous_open = not await has_ended(session, previous, now=limit_check.now)
-            if body.replaces and previous is not None:
+                if body.replace_stopped:
+                    replaces = await service.has_stopped_question(previous, body.text)
+            if replaces and previous is not None:
                 # Reescribir (``drop_last_turns`` o ``replace_stopped``) sigue en el modo
                 # de la sesión, sin clasificar: otro modo abriría otra sesión y el
                 # borrado no tocaría nada. El mensaje siguiente sí se clasifica, salvo
@@ -352,7 +356,7 @@ async def _run_turn(
             new_session_id=body.new_session_id,
             mode=mode,
             new_session_on_mode_change=auto,
-            resume_only=body.replaces,
+            resume_only=replaces,
             ended=None if previous is None else not previous_open,
         )
         if on_session is not None:
