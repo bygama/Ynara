@@ -98,7 +98,8 @@ function understand(text: string, now: Date): Plan {
   const { date, hasTime, used } = parseWhen(text, now);
   const whole = capitalize(text);
   if (!date) return toDo(whole, "sin fecha");
-  const title = titleFrom(text, used) || whole;
+  // Sin entender la repetición no se sabe qué sacar: el título es lo que dijo, entero.
+  const title = unread ? whole : titleFrom(text, used) || whole;
   if (date <= now) {
     return !hasTime && dayDiff(date, now) === 0
       ? toDo(title, "para hoy. Con una hora, es un recordatorio")
