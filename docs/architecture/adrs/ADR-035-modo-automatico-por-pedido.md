@@ -11,7 +11,9 @@ Aceptado — enmendado por [ADR-038](./ADR-038-automatico-sigue-el-hilo.md) en D
 
 > Nota: [ADR-044](./ADR-044-un-modelo-por-modo.md) (propuesto, 2026-12-30) enmienda D2: si un
 > proveedor declara la clave `clasificador`, el clasificador usa siempre ese modelo y no el
-> alias `agente`, también con un mensaje de salud. Su `off` no puede ser `adaptive`.
+> alias `agente`, también con un mensaje delicado. Su `off` no puede ser `adaptive`. Si algún
+> modo tiene un modelo propio, además marca si el mensaje es delicado: responde dos palabras, con
+> 24 tokens, y recibe los últimos cuatro mensajes de la conversación abierta.
 
 Enmienda [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md) D2, D4 y D7. D8 sigue
 como está: el clasificador va detrás de una opción (D7 de este ADR), prendida por defecto desde la nota de D7.

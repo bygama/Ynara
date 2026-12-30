@@ -105,7 +105,9 @@ Ejemplos:
   una llamada corta al alias `conversacional`, con el modo anterior como pista. Una
   señal de crisis va a Bienestar sin pasar por el modelo. Si el clasificador falla,
   sigue el modo anterior o, si no hay, Vida. La respuesta dice qué modo respondió, y
-  un cambio de modo abre otra conversación. El clasificador está prendido por defecto
+  un cambio de modo abre otra conversación. Si algún modo tiene un modelo propio, la misma
+  llamada dice si el mensaje es delicado, y lo delicado lo contesta el modelo base
+  ([ADR-044](../architecture/adrs/ADR-044-un-modelo-por-modo.md)). El clasificador está prendido por defecto
   (`MODE_CLASSIFIER_ENABLED`; el chat está siempre en «Automático»): apagado, `auto` sigue el modo anterior o
   Vida, una crisis igual va a Bienestar, y `GET /v1/modes` dice si la web puede ofrecer
   «Automático».

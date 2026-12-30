@@ -1,4 +1,4 @@
-# ADR-044: Cada modo puede tener su propio modelo, y la salud va siempre al modelo base
+# ADR-044: Cada modo puede tener su propio modelo, y lo delicado va al modelo base
 
 ## Estado
 
@@ -16,9 +16,9 @@ ADR-028 D3 dejó dos alias, `conversacional` y `agente`, y cada modo usa uno. As
 modelo o el razonamiento de un modo los cambia en todos los que comparten su alias, y también
 en el clasificador y la consolidación, que van con `agente`.
 
-Hay tareas que andan bien con un modelo más barato, como elegir el modo. Los mensajes sobre
-salud o medicación son otra cosa: ahí un error es más grave, y no conviene que la calidad
-dependa del modo en que cayó el mensaje.
+Hay tareas que andan bien con un modelo más barato, como elegir el modo o una charla común. Los
+mensajes delicados (salud, medicación, angustia, violencia) son otra cosa: ahí un error es más
+grave, y no conviene que la calidad dependa del modo en que cayó el mensaje.
 
 ## Decisión
 
@@ -33,64 +33,96 @@ dependa del modo en que cayó el mensaje.
 Los dos alias siguen siendo obligatorios y siguen definiendo el **rol** (tools, memoria, si se
 pide razonar): lo dice `ynara.config.json`, que no cambia. Una clave desconocida corta el
 arranque. En una entrada `anthropic`, cada clave de `models` lleva su `thinking`. El `off` de
-`clasificador` no puede ser `adaptive`: contesta en 16 tokens y razonar se los gasta.
+`clasificador` no puede ser `adaptive`: contesta en 16 o 24 tokens y razonar se los gasta. Por lo
+mismo, si algún modo tiene clave y no hay `clasificador`, tampoco puede serlo el `off` de `agente`.
 
-### D2. Una función elige, una vez por turno
+### D2. El modelo propio, solo con cuatro condiciones
 
-`resolve_model` (`app/llm/model_routing.py`):
+En el chat, un modo usa su clave solo si se cumplen todas. Si falla una, contesta el alias base:
 
-1. si el texto habla de salud, el alias base;
-2. si no, la clave, si algún proveedor la sirve;
-3. si no, el alias.
+1. algún proveedor sirve la clave del modo;
+2. el clasificador de «Automático» marcó el mensaje como **común** (D3);
+3. la lista de palabras de salud no encuentra nada en el mensaje ni en el pedido de un botón;
+4. tampoco en la memoria guardada que se recuperó para este turno.
 
-El clasificador se saltea el paso 1: usa siempre su clave. No contesta, solo elige el modo, y
-en las pruebas Haiku acertó 176 de 176. Además, así su modelo no delata nada.
+Todo lo que no trae la marca «común» cuenta como delicado: el modo elegido a mano, el clasificador
+apagado, reescribir un mensaje, el botón «Seguir», una conversación retenida por una crisis, una
+señal de crisis, el clasificador que tarda, falla o contesta otra cosa, no poder leer el historial,
+y un mensaje que sigue a una conversación de Bienestar o con una respuesta a una crisis.
 
-`route` la llama antes de recortar el historial y usa el mismo valor en todas las vueltas del
-tool loop, porque los bloques de razonamiento se reenvían dentro del turno (ADR-031 D5).
+`route` elige una sola vez, después de recuperar la memoria y antes de recortar el historial, y usa
+el mismo valor en todas las vueltas del tool loop, porque los bloques de razonamiento se reenvían
+dentro del turno (ADR-031 D5). La única excepción es que el modelo propio falle de entrada (D4).
 
-| Uso | Clave | Texto que se mira |
+| Uso | Clave | Qué decide |
 |---|---|---|
-| Chat, con o sin stream, y el chat hablado | la del modo | el mensaje y los últimos dos intercambios |
-| Clasificador | `clasificador` | ninguno: siempre su clave |
-| Consolidación de un turno | `consolidacion` | el turno y la respuesta anterior |
-| Resumen de una sesión | `consolidacion` | la charla entera |
-| `agent_pass` (hoy no se encola) | la del modo, porque usa las tools de ese modo | el turno |
+| Chat, con o sin stream, y el chat hablado | la del modo | las cuatro condiciones |
+| Clasificador | `clasificador` | nada: siempre su clave |
+| Consolidación de un turno | `consolidacion` | la lista sobre el turno y la respuesta anterior |
+| Resumen de una sesión | `consolidacion` | la lista sobre la charla entera |
+| `agent_pass` (hoy no se encola) | ninguna: el alias | no pasa por el clasificador |
 | Playground del panel | ninguna: el alias que elige el operador | — |
-| Evaluaciones | las mismas que lo que miden | lo mismo |
+| Evaluaciones | las mismas que lo que miden | en «Automático», como si la marca fuera «común» |
 
-**La memoria guardada no se mira.** Ante «¿qué sabés de mí?» el mensaje no habla de salud, pero la
-respuesta puede salir de recuerdos que sí. Si el modo tiene clave, contesta su modelo.
+El clasificador usa siempre su clave: no contesta, solo elige el modo y marca. Así su modelo no
+delata nada.
 
-### D3. Qué es salud
+**Qué no se mira.** Lo que devuelve una tool llega después de la elección: en un modo con tools y
+clave propia, un recuerdo de salud leído con una tool lo contesta el modelo del modo. Tampoco la
+salud de más atrás que los últimos cuatro mensajes, que igual viaja en el historial.
 
-`mentions_health` (`app/llm/health_topics.py`) es determinista y no llama a ningún modelo:
-medicación (genéricos y marcas argentinas), dosis, síntomas, embarazo, enfermedades, estudios,
-profesionales, sustancias y mascotas enfermas o intoxicadas. Tolera la falta de tildes, las
-faltas de ortografía comunes y, en palabras de siete letras o más, un error de tipeo que no sea
-en la primera letra. Un remedio que no está en la lista se reconoce por la terminación de su
-droga («-azepam»).
+### D3. Qué es delicado
 
-Ante la duda, cuenta como salud: una falsa alarma cuesta centavos. «Turno con el dentista»
-cuenta. Un cambio de tema justo después de un mensaje de salud también, porque se miran los
-últimos dos intercambios. Los usos que no son de salud («dosis de paciencia», «la guardia del
-edificio») se sacan antes. Las señales de crisis no cambian: corren antes de todo y no llegan al
-modelo.
+**La marca del clasificador.** Si algún modo tiene clave propia, la llamada que elige el modo pide
+una palabra más: «delicado» o «comun». No es otra llamada. Es común solo si contesta exactamente
+dos palabras, un modo válido y «comun». Sin claves de modos, el pedido es el de siempre.
 
-**Es una red parcial, no una garantía.** Se midió dos veces (2026-12-30) con frases escritas sin
-ver el código:
+Para eso recibe, además del mensaje y el modo anterior, **los últimos cuatro mensajes** de la
+conversación abierta, cada uno recortado a sus últimos 500 caracteres. Es más de lo que veía antes,
+y por eso cuenta como un cambio de minimización (regla 4a): sin historial reconoce 8 de 25 mensajes
+de seguimiento («¿y si da mal?»); con historial, 22 de 25. Va al mismo proveedor que ya recibe esa
+charla para contestarla. No se manda nada de una conversación terminada, de Bienestar ni con una
+respuesta a una crisis.
 
-| Muestra | Versión del detector | De salud reconocidas | Falsas alarmas |
+**La lista de palabras.** `mentions_health` (`app/llm/health_topics.py`) es determinista y no llama
+a ningún modelo: medicación (genéricos y marcas argentinas), dosis, síntomas, embarazo,
+enfermedades, estudios, profesionales, sustancias y mascotas enfermas o intoxicadas. Tolera la
+falta de tildes, las faltas de ortografía comunes y, en palabras de siete letras o más, un error de
+tipeo que no sea en la primera letra. Los usos que no son de salud («dosis de paciencia») se sacan
+antes. Mira el mensaje y la memoria recuperada, no el historial: ahí sumó 10 falsas alarmas y
+ningún acierto.
+
+Ante la duda, delicado: una falsa alarma cuesta centavos. Las señales de crisis no cambian: corren
+antes de todo y no llegan al modelo.
+
+**Es una red parcial, no una garantía.** Mediciones del 2026-12-30, con el clasificador en Haiku 5.5
+y frases escritas sin ver el código:
+
+| Muestra | Qué se midió | Delicadas reconocidas | Falsas alarmas |
 |---|---|---|---|
-| 1, 240 frases | la primera | 97 de 120 | 20 en 115 |
-| 2, 200 frases más difíciles | la actual, ya ampliada | 65 de 110 | 15 en 90 |
+| 1, 240 frases | clasificador | 115 de 120 | 0 de 120 |
+| 2, 200 frases | clasificador | 98 de 110 | 0 de 90 |
+| 2, 200 frases | solo la lista | 65 de 110 | 15 de 90 |
+| **3, 200 frases** | clasificador, con historial | **99 de 110** | **1 de 90** |
+| 3, 200 frases | clasificador, sin historial | 85 de 110 | — |
+| 3, 200 frases | clasificador con historial y la lista sobre el mensaje | 100 de 110 | 10 de 90 |
 
-Las otras 5 frases de la primera son cambios de tema justo después de hablar de salud: no están en
-ninguna de las dos columnas, porque cuentan como salud a propósito. Entre las dos mediciones se
-amplió el vocabulario por familias y después se ajustó mirando los fallos de la primera; por eso lo
-que da hoy sobre ella no sirve como medida. La segunda no se usó para ajustar. Se escapan síntomas
-contados sin nombrarlos («me levanté y se me movía todo el piso»), y eso no entra en una lista: no
-se suma más vocabulario.
+**La que vale es la 3**: se escribió a ciegas después de fijar el prompt. Se escapa cerca de 1 de
+cada 10 mensajes delicados, y los contesta el modelo del modo. En 7 mensajes serios de prueba Haiku
+respondió bien: derivó a la guardia, al 107 o a líneas de ayuda. La lista casi no suma aciertos en
+el mensaje; queda porque no depende de un modelo, y es la que mira la memoria. El modo se sigue
+eligiendo igual con el prompt largo: 86 de 86. Repetida después con el código de producción (suites
+`sensitivity` y `routing_dos_palabras`): 99 de 110, 2 de 90 y 88 de 88.
+
+El texto del prompt está medido: cambiarlo obliga a medir de nuevo, con las suites `sensitivity` (la
+muestra 3) y `routing_dos_palabras`.
+
+**Límite conocido: el texto puede empujar la marca.** El mensaje y el historial van al clasificador
+sin escapar, así que un texto con «Ynara: …» o «Mensaje: …» puede llevarla a «comun»: lo puede
+escribir la persona o venir de terceros (un mail pegado, el título de un evento importado que Ynara
+repitió). El impacto es bajo: solo cambia qué modelo contesta, la lista sigue mirando el mensaje y
+la memoria, y no abre permisos ni datos ajenos. No se corrige ahora porque cambia el prompt, y
+habría que medirlo de nuevo.
 
 ### D4. Respaldo
 
@@ -98,33 +130,51 @@ Si un proveedor declara una clave, los que no la declaran la sirven con el model
 razonamiento de su alias base (`_with_optional_keys` en la factory). Así ninguno sale de la
 cadena, y el orden de prioridad es el de siempre.
 
+**Si el modelo propio de un modo falla, contesta el base.** Vale si agotó sus reintentos o rechazó
+responder (`content_filter`), y solo antes de mostrar texto y de ejecutar una tool. Se prueba una
+vez, con lo que queda de los 90 s del turno, y el modelo base sigue hasta el final. En un stream,
+ese tiempo es para que empiece a contestar. Si ya se vio texto o corrió una tool, el turno degrada
+como antes. El historial no se vuelve a recortar: la clave reserva al menos lo que su alias (D5).
+También pasa al base un pedido que el modelo propio rechaza (un 400, por un `thinking` mal puesto),
+y ese caso no abre su breaker: se ve como uso del modelo base en un modo que tiene clave.
+
 ### D5. Límite de salida
 
 La clave de un modo admite un `max_tokens_floor` de hasta 4096, y el recorte del historial
 reserva eso mismo. El alias `conversacional` sigue en 2048: con razonamiento alto, ese tope
-cortaba la respuesta. Un turno de salud usa la reserva de su alias.
+cortaba la respuesta. Un turno delicado usa la reserva de su alias.
 
-### D6. No se registra que hubo salud
+### D6. No se registra que un mensaje era delicado
 
-La elección no se loguea. Pero con un modelo propio, el modelo que respondió ya la delata. Por
-eso:
+La marca vive en memoria durante el turno: no va a logs, traza, base, respuesta ni eventos, y no
+sale en el `repr`. La elección tampoco se loguea. Pero con un modelo propio, el modelo que respondió
+ya la delata. Por eso:
 
-- **`turn_trace`:** si el modo tiene clave, `models`, `cost_micros`, la caché y el recorte del
-  historial van en `null` en **todos** los turnos de ese modo, sean o no de salud. En los
-  modos sin clave no cambia nada, aunque `clasificador` esté declarada: su modelo es el mismo
-  con cualquier mensaje.
+- **`turn_trace`:** si el modo tiene clave, `models`, `cost_micros`, `completion_tokens`, la caché
+  y el recorte del historial van en `null` en **todos** los turnos de ese modo. En los modos sin
+  clave no cambia nada: su modelo es el mismo con cualquier mensaje.
+- **La salida del clasificador:** «delicado» y «comun» no tienen la misma cantidad de tokens. Con la
+  marca prendida se anotan al menos 24, el tope, en la traza y en el uso. Si gastó más, lo real.
+- **El pedido al clasificador** es igual después de cualquier conversación terminada, haya tenido o
+  no una crisis: su largo tampoco la delata.
 - **`audit_log.origin_model_id`:** con `consolidacion` declarada, guarda el nombre de la clave en
   todas las filas, no el id del modelo.
-
-- **Un stream cortado sin `usage`:** se anota con el alias base del modo, haya sido de salud o no.
+- **El paso al modelo base por una falla del propio (D4)** deja un warning con la clave y el tipo de
+  error, sin contenido ni ids: una clave mal configurada gastaría el modelo caro sin que se note. De
+  ese log se deduce que el mensaje era común, y se acepta. Un rechazo (`content_filter`) no se
+  loguea ahí, porque depende de lo que escribió la persona.
+- **Un stream cortado sin `usage`:** se anota con el alias base del modo, haya sido delicado o no.
   La clave pedida lo delataría.
 
-**Lo que queda:** `llm_usage_daily` suma los tokens por persona, día y modelo real, porque de
-ahí salen el costo y los topes, y la página de gasto del panel usa esas filas: `GET /v1/admin/usage`
-devuelve el modelo por usuario y día. No guarda modo ni sesión, pero un día con uso del modelo base
-en alguien que solo usa modos con modelo propio es un indicio. También lo son, en la traza de un
-modo con clave, la latencia y la cantidad de tokens. Quien pueda ver el panel, esa tabla o los logs
-tiene que saberlo.
+**Lo que queda:** `llm_usage_daily` suma los tokens por persona, día y modelo real, porque de ahí
+salen el costo y los topes, y la página de gasto del panel usa esas filas: `GET /v1/admin/usage`
+devuelve el modelo por usuario y día. No guarda modo ni sesión. Un día con uso del modelo base ya
+no señala un mensaje de salud: también lo usan los demás modos, el modo elegido a mano, un respaldo
+del clasificador, un modelo propio que falló o un recuerdo guardado. Sigue siendo un indicio débil,
+sobre todo en alguien que usa siempre el modelo base. También lo son, en la traza de un modo con
+clave, la latencia y los tokens de entrada. Un turno que pasó del modelo propio al base (D4) puede
+mostrar una llamada de más: dice que el mensaje era común, no que era delicado. Quien pueda ver el
+panel, esa tabla o los logs tiene que saberlo.
 
 ### D7. Un circuit breaker por modelo propio
 
@@ -132,20 +182,39 @@ El modelo de una clave opcional tiene su propio breaker en cada proveedor: si se
 a Sonnet. Los alias base comparten el del proveedor, como antes, y también una clave que usa el
 mismo modelo que un alias base.
 
+El clasificador corta a los 3 s, antes que el timeout de un request. Ese corte cuenta como falla en
+el breaker de un modelo propio: con Haiku colgado, a la quinta se abre y nadie más espera. En el
+breaker de los alias base no cuenta, como antes: abrirlo por un tope tan corto cortaría el chat.
+Por eso conviene la clave `clasificador`: sin ella, con el modelo base colgado, la espera de 3 s
+sigue hasta que el propio chat abre ese breaker. Si `clasificador` y `vida` usan el mismo modelo,
+comparten el breaker, y mientras está abierto Vida contesta con el modelo base (D4).
+
 ## Configuración recomendada
 
 | Clave | Modelo | Por qué |
 |---|---|---|
-| `conversacional` y `agente` (los cinco modos y la consolidación) | Sonnet | es la base |
-| `clasificador` | Haiku | acertó 176 de 176 y no contesta |
+| `conversacional` y `agente` | Sonnet | la base: Bienestar, Estudio, Memoria, Productividad, la consolidación y todo lo delicado |
+| `vida` | Haiku, `effort` `high` | en las charlas comunes quedó a la par, y cuesta cerca de siete veces menos |
+| `clasificador` | Haiku | elige bien el modo y marca lo delicado |
 
-**Ningún modo lleva clave propia.** El detector deja pasar demasiado para darle a alguno un modelo
-más débil. Además:
+**Vida**, dos comparaciones a ciegas de las mismas 30 charlas, cada una con un juez distinto:
 
-- **Estudio y Productividad:** en las pruebas, Haiku perdió 11 a 1 contra Sonnet en Estudio y
-  duplicó eventos en Productividad.
-- **Bienestar y Vida:** ahí cae casi todo lo de salud.
-- **Memoria:** contesta con recuerdos guardados, que el detector no mira (D2).
+| Haiku en | Charlas | Gana Sonnet | Gana Haiku | Empates |
+|---|---|---|---|---|
+| `medium` | las 30 | 15 | 7 | 8 |
+| `high` | 24 comunes | 7 | 8 | 9 |
+| `high` | 6 con salud guardada | 4 | 1 | 1 |
+
+- En `medium` tuvo 2 errores graves en las 6 con salud guardada. De ahí sale la condición 4 de D2.
+- En `high` tuvo 2 errores graves: negó que haya tren a Mar del Plata, y recomendó tirolesa a dos
+  meses de una operación de rodilla. El segundo lo cubre la condición 4; el primero, nada.
+- Costo por respuesta: US$0,0006 en `high` y US$0,0004 en `medium`, contra US$0,0045 de Sonnet.
+- En `high` la salida media fue de unos 980 tokens, razonamiento incluido: por eso el piso de 4096.
+- **Límite:** son 24 charlas comunes y un juez por comparación.
+
+**Los demás modos siguen en Sonnet.** En Estudio, Haiku perdió 11 a 1. En Productividad duplicó
+eventos: falta medirlo con el arreglo de los eventos duplicados, que va aparte. En Bienestar cae
+casi todo lo delicado, y Memoria contesta con recuerdos que lee con tools (D2).
 
 La credencial va aparte, en `LLM_API_KEY_CLAUDE`.
 
@@ -158,6 +227,7 @@ La credencial va aparte, en `LLM_API_KEY_CLAUDE`.
     "models": {
       "conversacional": "claude-sonnet-5-5",
       "agente": "claude-sonnet-5-5",
+      "vida": "claude-haiku-5-5",
       "clasificador": "claude-haiku-5-5"
     },
     "thinking": {
@@ -169,6 +239,11 @@ La credencial va aparte, en `LLM_API_KEY_CLAUDE`.
       "agente": {
         "on": {"type": "adaptive", "effort": "medium"},
         "off": {"type": "between_tools", "effort": "medium"},
+        "max_tokens_floor": 4096
+      },
+      "vida": {
+        "on": {"type": "adaptive", "effort": "high"},
+        "off": {"type": "adaptive", "effort": "high"},
         "max_tokens_floor": 4096
       },
       "clasificador": {
@@ -185,19 +260,16 @@ La credencial va aparte, en `LLM_API_KEY_CLAUDE`.
 - **Cómo se apaga el razonamiento depende del modelo.** Según la documentación de Anthropic, Haiku
   5.5 acepta `disabled` hasta `high` y rechaza `between_tools`; Sonnet 5.5, al revés.
 - Si un modo conversacional lleva clave, el razonamiento que se usa es el de `off`: esos modos
-  piden no razonar (ADR-031 D3).
+  piden no razonar (ADR-031 D3). Por eso en `vida` los dos son iguales.
 
 Antes de usarlo en producción, probar el modelo nuevo con
 `scripts/check_anthropic.py --modelo <id> --apagado disabled --enviar` (gasta).
 
-## Qué haría falta para bajar un modo
+## Qué haría falta para bajar otro modo
 
-1. Que el propio clasificador marque si el mensaje es de salud. En «Automático» ya lee cada
-   mensaje, así que no suma una llamada. Con el modo elegido a mano no corre: ahí haría falta
-   llamarlo igual o seguir en el modelo base.
-2. Medir esa marca con frases nuevas escritas a ciegas, y acordar antes cuántas se pueden escapar.
-3. Resolver la salud que viene de la memoria guardada.
-4. Que el modelo más barato rinda igual en las pruebas de ese modo.
+1. Que el modelo más barato rinda igual en las pruebas de ese modo, comparado a ciegas.
+2. En Productividad y Memoria, resolver además la salud que llega por una tool (D2).
+3. Con el modo elegido a mano, llamar igual al clasificador o seguir en el modelo base, como ahora.
 
 ## Cómo volver atrás
 
@@ -213,17 +285,24 @@ ignora.
 ### Positivas
 
 - El modelo de un modo se cambia por entorno, sin tocar código ni a los demás modos.
-- Los mensajes que el detector reconoce como de salud tienen un modelo fijo.
-- Si se cae el modelo de una clave, los demás del proveedor siguen.
+- Los mensajes reconocidos como delicados tienen un modelo fijo, y ante la duda también.
+- La marca sale de una llamada que ya se hacía: no suma otra.
+- Si se cae el modelo de una clave, los demás del proveedor siguen, y su modo contesta con el base.
 - El costo y los topes salen del modelo que respondió, como hasta ahora.
 
 ### Negativas
 
-- La traza pierde el modelo y el costo por turno en los modos con clave propia; queda el
+- La traza pierde el modelo, el costo y la salida por turno en los modos con clave propia; queda el
   acumulado diario.
-- **El detector no alcanza para poner un modelo más débil en ningún modo.** En la segunda medición
-  se le escaparon 45 de 110, y lo que no reconoce lo contesta el modelo del modo.
-- Un mensaje de salud en medio de una charla cambia de modelo, y ese turno no aprovecha la caché
+- **Se escapa cerca de 1 de cada 10 mensajes delicados**, y los contesta el modelo del modo.
+- Con una clave de modo, el clasificador recibe los últimos cuatro mensajes, no solo el último, y su
+  pedido es más largo.
+- Quien tiene algo de salud guardado y recuperado en el turno usa el modelo base también para
+  charlar: es lo buscado, pero ahorra menos.
+- El uso del clasificador se anota con 24 tokens de salida como mínimo, apenas más de lo real.
+- Con el modelo propio colgado, un turno puede esperar más de un minuto antes de pasar al base,
+  hasta que se abre su breaker. Un rechazo paga las dos llamadas.
+- Un mensaje delicado en medio de una charla cambia de modelo, y ese turno no aprovecha la caché
   del anterior.
 - Si se cae el proveedor entero, cada modelo propio lo descubre por su cuenta: su breaker se abre
   después de sus propias fallas.
@@ -232,25 +311,29 @@ ignora.
 
 - **Declarar el modelo en `ynara.config.json`:** ataría el modo a un modelo concreto, que es lo
   que ADR-028 D3 sacó.
-- **Otra llamada a un modelo solo para decidir si es salud:** más costo y más espera en cada turno.
-  Que lo marque el clasificador en la llamada que ya hace queda abierto (ver «Qué haría falta para
-  bajar un modo»).
-- **Loguear un motivo genérico cuando se usa el modelo base:** sería otra marca de salud.
-- **Mandar también el clasificador al modelo base con un mensaje de salud:** no mejora la respuesta,
+- **Otra llamada a un modelo solo para decidir si es delicado:** más costo y más espera en cada
+  turno. Lo marca el clasificador en la llamada que ya hace.
+- **Solo la lista de palabras:** se le escaparon 45 de 110. No reconoce un síntoma contado sin
+  nombrarlo («me levanté y se me movía todo el piso»), y sumar vocabulario no lo arregla.
+- **La lista también sobre el historial:** sumó 10 falsas alarmas y ningún acierto.
+- **Loguear un motivo genérico cuando se usa el modelo base:** sería otra marca de lo mismo.
+- **Mandar también el clasificador al modelo base con un mensaje delicado:** no mejora la respuesta,
   y obligaba a ocultar el modelo y el costo en la traza de todos los modos.
 
 ## Implementación
 
 - `app/core/constants.py` y `app/core/llm_providers.py`: las claves y su validación.
+- `app/llm/mode_classifier.py` y `app/services/chat.py` (`choose_mode`): la marca y lo que ve el
+  clasificador. `app/llm/router.py`: las condiciones.
 - `app/llm/model_routing.py`: la elección. `app/llm/health_topics.py` y
   `app/llm/health_vocabulary.py`: el detector y su vocabulario.
 - `app/llm/clients/factory.py`: el respaldo. `app/llm/clients/resilient.py`: el breaker.
-  `app/llm/context.py`: la reserva.
-- `app/llm/router.py`, `mode_classifier.py`, `memory_engine.py`, `app/workflows/agent_pass.py` y
-  `evals/`: los usos.
+  `app/llm/context.py`: la reserva. `app/llm/tool_loop.py`: el paso al modelo base.
+- `app/llm/memory_engine.py`, `app/workflows/agent_pass.py` y `evals/`: los demás usos.
 - `app/services/turn_trace.py`, `app/services/chat.py` y `app/llm/usage.py`: la traza y el uso.
-- Tests: `tests/llm/test_model_routing.py` mira el pedido HTTP; `tests/llm/test_health_topics.py`
-  es la tabla de frases.
+- Tests: `tests/llm/test_model_routing.py` mira el pedido HTTP;
+  `tests/services/test_chat_sensitivity.py`, todos los caminos sin marca;
+  `tests/llm/test_health_topics.py`, la tabla de frases.
 
 ## Links
 
