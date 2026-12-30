@@ -146,7 +146,7 @@ incluidos (`MAX_TOOL_RUNS_PER_TURN`).
 - **Efecto (tool real)**: INSERTA en `calendar_events` (status `confirmed`), atado al
   `user_id` del store. Desde ADR-022 corre **síncrona en el chat** (productividad): la
   escritura commitea atómica con el turno. **Idempotente**: deduplica por la tupla
-  natural `(user_id, title, start_at, duration_min, recurrence)`, sin contar los cancelados → un reintento (loop o futura
+  natural `(user_id, title, start_at, duration_min, recurrence, location, all_day)`, sin contar los cancelados → un reintento (loop o futura
   pasada async) NO agenda el evento dos veces. Devuelve el evento serializado (`id` +
   campos del wire, sin `user_id`/timestamps), y `created`: `true` solo si esta llamada insertó la fila (con `false` ya existía y no es de este turno, así que un «deshacer» del cliente no la borra).
 - **Errores**: `invalid_arguments` (args malformados: título vacío, `duration_min` no

@@ -38,6 +38,7 @@ from app.llm.clients.factory import PROVIDER_TOTAL_BUDGET_S
 from app.llm.errors import LlmError, ModelNotServedError
 from app.llm.schemas import ChatMessage, CompletionResult, ToolCall, ToolChoice, ToolSpec
 from app.llm.tools.base import tool_error
+from app.llm.tools.duplicates import similar_title
 from app.llm.tools.registry import ToolRegistry
 from app.llm.turn_events import StepStatus, TurnEvents, stream_completion
 
@@ -162,25 +163,31 @@ def _acknowledged(actions: Sequence[Mapping[str, object]]) -> bool:
     )
 
 
-def _touched(action: Mapping[str, object]) -> set[object]:
-    """Los ids de una acción: los que recibió y los de las filas que devolvió."""
+def _targets(action: Mapping[str, object]) -> set[str]:
+    """Los ids que tocó una acción: el que recibió y el de la fila que cambió o borró."""
     arguments, result = action["arguments"], action["result"]
     ids: set[object] = set()
     if isinstance(arguments, Mapping):
         ids |= {value for key, value in arguments.items() if str(key).endswith("id")}
     if isinstance(result, Mapping):
-        rows = [result, result.get("target"), result.get("deleted")]
-        if _is_stop(result):
-            rows += [row for value in result.values() if isinstance(value, list) for row in value]
+        rows = (result, result.get("target"), result.get("deleted"))
         ids |= {row.get("id") for row in rows if isinstance(row, Mapping)}
     return {str(value) for value in ids if value is not None}
+
+
+def _shown(stop: Mapping[str, object]) -> set[str]:
+    """Los ids de las filas que mostró un freno."""
+    result = stop["result"]
+    lists = result.values() if isinstance(result, Mapping) else ()
+    rows = [row for value in lists if isinstance(value, list) for row in value]
+    return {str(row.get("id")) for row in rows if isinstance(row, Mapping)}
 
 
 def _left_undone(actions: Sequence[Mapping[str, object]]) -> bool:
     """Si quedó un freno que ninguna llamada posterior resolvió.
 
     Lo resuelve repetir la llamada, o tocar una de las filas que mostró. Una llamada resuelve
-    una sola alta: dos frenadas y una hecha dejan una sin hacer.
+    un solo freno: dos frenadas y una hecha dejan una sin hacer.
     """
     used: set[int] = set()
     for at, stop in enumerate(actions):
@@ -190,19 +197,15 @@ def _left_undone(actions: Sequence[Mapping[str, object]]) -> bool:
         if any(_is_stop(a["result"]) and _same_call(a, stop) for a in rest):
             # Repetida y frenada de nuevo: decide la última.
             continue
-        is_create = isinstance(stop["result"], Mapping) and "created" in stop["result"]
-        solved = next(
-            (
-                later
-                for later, action in enumerate(rest, at + 1)
-                if later not in used and _solves(action, stop)
-            ),
-            None,
-        )
-        if solved is None:
+        solving = [
+            later
+            for later, action in enumerate(rest, at + 1)
+            if later not in used and _solves(action, stop)
+        ]
+        if not solving:
             return True
-        if is_create:
-            used.add(solved)
+        # Primero la que hizo justo lo pedido: tocar otra de las filas puede resolver otro freno.
+        used.add(next((i for i in solving if _same_target(actions[i], stop)), solving[0]))
     return False
 
 
@@ -210,14 +213,29 @@ def _same_call(one: Mapping[str, object], other: Mapping[str, object]) -> bool:
     return one["name"] == other["name"] and one["arguments"] == other["arguments"]
 
 
+def _same_target(one: Mapping[str, object], other: Mapping[str, object]) -> bool:
+    """El mismo id en un cambio o un borrado; un título parecido en un alta."""
+    if one["name"] != other["name"]:
+        return False
+    title, other_title = _title(one), _title(other)
+    if title and other_title and not _targets(other):
+        return similar_title(title, other_title)
+    return bool(_targets(one) & _targets(other))
+
+
+def _title(action: Mapping[str, object]) -> str:
+    arguments = action["arguments"]
+    if not isinstance(arguments, Mapping):
+        return ""
+    return str(arguments.get("title") or arguments.get("text") or "")
+
+
 def _solves(action: Mapping[str, object], stop: Mapping[str, object]) -> bool:
     """Si esa acción hizo lo que ``stop`` dejó pendiente."""
     result = action["result"]
     if not isinstance(result, Mapping) or "error" in result or _is_stop(result):
         return False
-    if action["name"] == stop["name"] and "created" in result:
-        return True
-    return bool(_touched(action) & _touched(stop))
+    return _same_target(action, stop) or bool(_targets(action) & _shown(stop))
 
 
 async def _execute_anywhere(
