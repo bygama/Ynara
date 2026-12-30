@@ -184,7 +184,7 @@ describe("useChatStore — streaming (W3)", () => {
     const aid = useChatStore.getState().startAssistantStream(sid, userId);
     useChatStore.getState().appendReasoningDelta(sid, aid, "RAZONAMIENTO_LARGO_SECRETO");
 
-    const persisted = localStorage.getItem("ynara.chat");
+    const persisted = localStorage.getItem("ynara.chats");
     expect(persisted).not.toBeNull();
     // Ni la cadena de razonamiento ni la clave `reasoning` llegan al disco.
     expect(persisted as string).not.toContain("RAZONAMIENTO_LARGO_SECRETO");
@@ -391,7 +391,7 @@ describe("useChatStore — streaming (W3)", () => {
     const userId = useChatStore.getState().appendUserMessage(sid, "hola");
     useChatStore.getState().startAssistantStream(sid, userId);
 
-    const persisted = localStorage.getItem("ynara.chat");
+    const persisted = localStorage.getItem("ynara.chats");
     expect(persisted).not.toBeNull();
     expect(persisted as string).not.toContain("streamStatus");
   });
@@ -434,7 +434,7 @@ describe("useChatStore — streaming (W3)", () => {
       },
       version: 0,
     };
-    localStorage.setItem("ynara.chat", JSON.stringify(persisted));
+    localStorage.setItem("ynara.chats", JSON.stringify(persisted));
     await useChatStore.persist.rehydrate();
 
     const list = useChatStore.getState().messages[sid] ?? [];
@@ -459,7 +459,7 @@ describe("useChatStore — streaming (W3)", () => {
       },
       version: 0,
     };
-    localStorage.setItem("ynara.chat", JSON.stringify(persisted));
+    localStorage.setItem("ynara.chats", JSON.stringify(persisted));
     await useChatStore.persist.rehydrate();
 
     const list = useChatStore.getState().messages[sid] ?? [];
@@ -480,7 +480,7 @@ describe("useChatStore — streaming (W3)", () => {
       },
       version: 0,
     };
-    localStorage.setItem("ynara.chat", JSON.stringify(persisted));
+    localStorage.setItem("ynara.chats", JSON.stringify(persisted));
     await useChatStore.persist.rehydrate();
 
     const list = useChatStore.getState().messages[sid] ?? [];

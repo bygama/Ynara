@@ -1,8 +1,9 @@
 import { parseRetryAfter } from "@ynara/core/api";
-import { isInFlight, savedTextAfterRefusal } from "@ynara/core/features/chat";
+import { isInFlight, savedTextAfterRefusal, TURN_BEAT_MS } from "@ynara/core/features/chat";
 import {
   AUTO_MODE,
   CHAT_RATE_LIMITED_CODE,
+  CHAT_SESSION_ENDED_CODE,
   CHAT_SESSION_HEADER,
   CHAT_SESSION_NOT_FOUND_CODE,
   type ChatRequest,
@@ -14,7 +15,7 @@ import { extractErrorCode } from "@/lib/chat";
 import { env } from "@/lib/env";
 import { useUserStore } from "@/stores/user";
 import { useBackendSessionStore } from "./backendSessions";
-import { OTHER_TURN_CODE } from "./constants";
+import { OTHER_TAB_CODE, OTHER_TURN_CODE } from "./constants";
 import { useChatStore } from "./store";
 
 /**
@@ -61,12 +62,16 @@ const NOT_STARTED: ChatStreamOutcome = { started: false, finishReason: null };
  * (`X-Chat-Session-Id`). En «Automático» el clasificador puede abrir otra
  * sesión y en un chat nuevo todavía no hay: si se corta antes del `done`,
  * es lo único que dice dónde quedó. `null` si el backend no la mandó.
+ * Antes del 200, mientras no se sabe si el backend recibió el pedido, es la
+ * sesión a la que salió: `null` en un chat nuevo, que todavía no tiene.
  */
 type LiveTurn = {
   controller: AbortController;
   assistantId: string;
   accepted: boolean;
   savedIn: string | null;
+  /** Avisa a las otras pestañas que el turno sigue. */
+  beat: ReturnType<typeof setInterval>;
 };
 
 const turns = new Map<string, LiveTurn>();
@@ -118,6 +123,7 @@ function watchOwner(sessionId: string, turn: LiveTurn): () => void {
 
 /** Saca el turno de los que están en curso, si sigue siendo ese. */
 function release(sessionId: string, turn: LiveTurn): void {
+  clearInterval(turn.beat);
   if (turns.get(sessionId) !== turn) return;
   turns.delete(sessionId);
   notify();
@@ -129,11 +135,17 @@ function isOpen(sessionId: string, { assistantId }: LiveTurn): boolean {
   return list?.find((m) => m.id === assistantId)?.status === "streaming";
 }
 
-/** Si otra charla tiene un turno en curso, acá o en otra pestaña: el backend va de a uno. */
-function respondingElsewhere(sessionId: string): boolean {
-  return Object.entries(useChatStore.getState().messages).some(
-    ([id, list]) => id !== sessionId && list.some(isInFlight),
-  );
+/**
+ * El motivo de un 429 sin código: el backend responde de a un turno por persona, y puede haber
+ * otro en curso en otra charla (acá o en otra pestaña) o en esta misma, en otra pestaña.
+ */
+function busyCode(sessionId: string, { assistantId }: LiveTurn, userMessageId: string): string {
+  const { messages } = useChatStore.getState();
+  const own = [assistantId, userMessageId];
+  if (messages[sessionId]?.some((m) => isInFlight(m) && !own.includes(m.id))) return OTHER_TAB_CODE;
+  return Object.entries(messages).some(([id, list]) => id !== sessionId && list.some(isInFlight))
+    ? OTHER_TURN_CODE
+    : CHAT_RATE_LIMITED_CODE;
 }
 
 /**
@@ -186,14 +198,16 @@ export async function startTurn(
   // cualquier punto donde se lo pueda detener.
   if (turns.has(sessionId)) return NOT_STARTED;
   const chat = useChatStore.getState();
+  const assistantId = chat.startAssistantStream(sessionId, userMessageId);
   const turn: LiveTurn = {
     controller: new AbortController(),
-    assistantId: chat.startAssistantStream(sessionId, userMessageId),
+    assistantId,
     accepted: false,
     savedIn: null,
+    beat: setInterval(() => chat.keepStreamAlive(sessionId, assistantId), TURN_BEAT_MS),
   };
-  const { assistantId } = turn;
   const { signal } = turn.controller;
+  const unsure = chat.messages[sessionId]?.find((m) => m.id === userMessageId)?.resendUnsure;
   turns.set(sessionId, turn);
   const unwatch = watchOwner(sessionId, turn);
   notify();
@@ -207,14 +221,26 @@ export async function startTurn(
   // Solo lo setea un `done` real: un EOF sin `done` deja `null`.
   let finishReason: string | null = null;
   const outcome = (): ChatStreamOutcome => ({ started: true, finishReason });
-
-  try {
-    let response = await fetch(url, {
+  /**
+   * Manda el pedido. Si se corta sin respuesta (o contesta el proxy por el backend, un 5xx),
+   * el turno pudo correr igual: queda anotado en qué sesión (`savedIn`).
+   */
+  const post = async (body: ChatRequest, token?: string): Promise<Response> => {
+    turn.savedIn = body.session_id ?? null;
+    const headers = buildStreamHeaders(url);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const response = await fetch(url, {
       method: "POST",
-      headers: buildStreamHeaders(url),
-      body: JSON.stringify(req),
+      headers,
+      body: JSON.stringify(body),
       signal,
     });
+    if (response.status < 500) turn.savedIn = null;
+    return response;
+  };
+
+  try {
+    let response = await post(req);
 
     // Después de cada espera: si se cortó mientras tanto (se detuvo, se borró
     // la charla, cambió la cuenta), ni se reintenta ni se escribe nada.
@@ -223,23 +249,14 @@ export async function startTurn(
     if (response.status === 401) {
       const refreshedToken = await tryRefreshSession();
       signal.throwIfAborted();
-      if (refreshedToken) {
-        const retryHeaders = buildStreamHeaders(url);
-        retryHeaders.set("Authorization", `Bearer ${refreshedToken}`);
-        response = await fetch(url, {
-          method: "POST",
-          headers: retryHeaders,
-          body: JSON.stringify(req),
-          signal,
-        });
-      }
+      if (refreshedToken) response = await post(req, refreshedToken);
       if (response.status === 401) {
         notifyUnauthorized();
       }
     }
 
-    // El body de un error se lee una sola vez: el del 404 de abajo, si se
-    // leyó y no se reintentó, es el que se mapea más abajo.
+    // El body de un error se lee una sola vez: el de los dos casos de abajo, si
+    // se leyó y no se reintentó, es el que se mapea más abajo.
     let errorBody: Promise<unknown> | null = null;
     // 404 `session_not_found` con `session_id`: la sesión del backend ya no
     // existe. Pasa si la conversación adoptó la de un turno detenido (la
@@ -258,12 +275,20 @@ export async function startTurn(
         errorBody = null;
         useBackendSessionStore.getState().forgetBackendSessionId(sessionId);
         const { drop_last_turns: _drop, replace_stopped: _replace, ...fresh } = req;
-        response = await fetch(url, {
-          method: "POST",
-          headers: buildStreamHeaders(url),
-          body: JSON.stringify({ ...fresh, session_id: null }),
-          signal,
-        });
+        response = await post({ ...fresh, session_id: null });
+      }
+    }
+    // 409 `session_ended` al reemplazar un turno que no se sabe si llegó
+    // (`resendUnsure`): esa sesión ya cerró, así que no hay nada que cambiar
+    // ahí. Sale como un mensaje cualquiera, y el backend abre otra.
+    if (response.status === 409 && req.replace_stopped && unsure) {
+      errorBody = response.json().catch(() => null);
+      const ended = extractErrorCode(await errorBody) === CHAT_SESSION_ENDED_CODE;
+      signal.throwIfAborted();
+      if (ended) {
+        errorBody = null;
+        const { replace_stopped: _replace, ...fresh } = req;
+        response = await post(fresh);
       }
     }
 
@@ -275,9 +300,10 @@ export async function startTurn(
       const body = await (errorBody ?? response.json().catch(() => null));
       signal.throwIfAborted();
       const limited = response.status === 429;
-      const unnamed = respondingElsewhere(sessionId) ? OTHER_TURN_CODE : CHAT_RATE_LIMITED_CODE;
-      const code = extractErrorCode(body) ?? (limited ? unnamed : undefined);
+      const unnamed = limited ? busyCode(sessionId, turn, userMessageId) : undefined;
+      const code = extractErrorCode(body) ?? unnamed;
       chat.failAssistantStream(sessionId, assistantId, code, {
+        savedIn: turn.savedIn,
         retryAfterSeconds: limited ? parseRetryAfter(response.headers.get("Retry-After")) : null,
       });
       return outcome();
@@ -441,16 +467,19 @@ export async function startTurn(
 /**
  * Detiene el turno en curso de la conversación. No-op si no hay ninguno. Sin
  * texto, la pregunta queda detenida en el hilo y, si el backend ya había
- * aceptado el pedido, marcada para reemplazar el turno que él guarda (ver
- * `cancelAssistantStream`), y la conversación sigue en la sesión donde lo guarda.
+ * aceptado el pedido (o pudo haberlo recibido), marcada para reemplazar el turno
+ * que él guarda (ver `cancelAssistantStream`), y la conversación sigue en la
+ * sesión donde lo guarda.
  */
 export function stopTurn(sessionId: string): void {
   const turn = turns.get(sessionId);
   if (!turn || turn.controller.signal.aborted) return;
   // Se marca ANTES de abortar: el status "canceled" es del mensaje de este turno
   // y lo que quede por llegar ya no lo toca.
-  const savedIn = turn.accepted ? turn.savedIn : null;
-  useChatStore.getState().cancelAssistantStream(sessionId, turn.assistantId, { savedIn });
+  useChatStore.getState().cancelAssistantStream(sessionId, turn.assistantId, {
+    savedIn: turn.savedIn,
+    unsure: !turn.accepted,
+  });
   turn.controller.abort();
   // Ya no hay turno, aunque `startTurn` siga esperando algo que no se puede abortar (la
   // renovación del token): la charla queda libre para otro.

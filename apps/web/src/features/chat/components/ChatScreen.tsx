@@ -584,11 +584,12 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // Detenida con el pedido aceptado (`replaceOnResend`): el backend guardó
     // ese turno en la sesión que dice la marca (la cabecera del 200, #634), en
     // cualquier modo y también en un chat nuevo. Lo mismo si se cortó la red a
-    // mitad de la respuesta. Mandarla de nuevo lo reemplaza (`replace_stopped`)
-    // solo si sale a esa misma sesión y nada vino después (fuera de lo que se
-    // llegó a leer de esa respuesta): si la persona mandó otra cosa, olvidar el último turno
-    // borraría ese. Se mira la marca y no el `errorCode`: un reintento que
-    // chocó con el 429 del lock cambia el código, pero el turno guardado sigue
+    // mitad de la respuesta, o antes de saber si el pedido llegó
+    // (`resendUnsure`: la sesión a la que salió). Mandarla de nuevo lo
+    // reemplaza (`replace_stopped`) solo si sale a esa misma sesión y nada vino
+    // después (fuera de lo que se llegó a leer de esa respuesta): si la persona
+    // mandó otra cosa, olvidar el último turno borraría ese. Se mira la marca
+    // y no el `errorCode`: un reintento que chocó con el 429 del lock cambia el código, pero el turno guardado sigue
     // ahí. Si el backend rechaza el reemplazo (409), el hilo vuelve como estaba
     // y queda como mensaje nuevo. `replace_stopped` y no `drop_last_turns: 1`:
     // el turno detenido pudo no guardarse (degradó, quedó vacío o se revirtió),

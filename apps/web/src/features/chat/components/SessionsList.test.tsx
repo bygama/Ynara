@@ -49,6 +49,16 @@ describe("SessionsList", () => {
     expect(push).toHaveBeenCalledWith(`/chat/${b}`);
   });
 
+  it("una que quedó sin respuesta lo dice en lugar de cuándo", () => {
+    vi.setSystemTime(1000);
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    const question = chat.appendUserMessage(id, "hola");
+    chat.failAssistantStream(id, chat.startAssistantStream(id, question));
+    render(<SessionsList />);
+    expect(screen.getByRole("button", { name: /^hola\s*Sin respuesta$/ })).toBeInTheDocument();
+  });
+
   it("muestra 'Conversación vacía' si la sesión no tiene mensajes", () => {
     vi.setSystemTime(1000);
     useChatStore.getState().createSession("memoria");

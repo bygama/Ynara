@@ -45,10 +45,10 @@ describe("AutoModeFlag", () => {
     getModes.mockResolvedValue({ modes: [], auto_mode_enabled: false });
     const mine = useChatStore.getState().createSession("vida");
     const fromOtherTab = (id: string) => {
-      const saved = JSON.parse(localStorage.getItem("ynara.chat") ?? "");
+      const saved = JSON.parse(localStorage.getItem("ynara.chats") ?? "");
       saved.state.sessions[id] = { ...saved.state.sessions[mine], id };
-      localStorage.setItem("ynara.chat", JSON.stringify(saved));
-      window.dispatchEvent(new StorageEvent("storage", { key: "ynara.chat" }));
+      localStorage.setItem("ynara.chats", JSON.stringify(saved));
+      window.dispatchEvent(new StorageEvent("storage", { key: "ynara.chats" }));
     };
     const { unmount } = renderFlag();
     fromOtherTab("otra");
