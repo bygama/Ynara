@@ -462,8 +462,8 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
   honesto (descartando el `text` placeholder), **no** mostrarlo como una respuesta
   real. El turno degrada igual, **sin** llamar al modelo, si falla el proveedor de
   embeddings al recuperar la memoria (429, timeout, 5xx, credencial o dimensión
-  inesperada) en los modos que leen la semántica o la episódica (hoy todos menos
-  `vida`): no sigue con el bloque de memoria vacío, porque el modelo contestaría como
+  inesperada) en los modos que leen la semántica o la episódica (hoy, los
+  cinco): no sigue con el bloque de memoria vacío, porque el modelo contestaría como
   si no hubiera nada guardado. Con `LLM_BACKEND=fake` sin respuestas encoladas el
   servidor también responde `finish_reason="degraded"`; el 500 real queda reservado a
   `ModelNotServedError` (misconfig de deploy), caso distinto de "LLM caído".
