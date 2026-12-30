@@ -17,7 +17,10 @@ la marca falla ``build_suggestions`` o el envío (excepción, o solo errores pas
 servicio de push), la marca se suelta y la corrida siguiente lo reintenta dentro de la
 ventana. Fallo aislado por persona y logs con ids y conteos (regla 4a).
 
-Un evento repetido cuenta cada día que cae (``event_starts``).
+Quien cambia la hora ese mismo día puede quedarse sin el de hoy: si la nueva ya pasó hace más
+de una hora y media, o el de la hora anterior ya salió, el próximo es el de mañana.
+
+Un evento repetido cuenta cada día que cae (``events_starts``).
 """
 
 from __future__ import annotations
@@ -32,8 +35,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.recurrence import event_starts
-from app.core.timezones import tz_or_app
+from app.core.recurrence import MAX_SERIES, events_starts
 from app.core.token_store import TokenStore
 from app.enums import DevicePlatform, EventStatus, ReminderStatus
 from app.models.calendar_event import CalendarEvent
@@ -51,8 +53,8 @@ logger = logging.getLogger(__name__)
 
 _SEND_WINDOW = timedelta(minutes=90)
 _CLAIM_TTL_S = 36 * 60 * 60
-# Si el dispositivo está apagado, el resumen sirve hasta el mediodía más o menos.
-_DAILY_TTL_S = 3 * 60 * 60
+# El servicio de push lo guarda para un dispositivo apagado solo mientras dure la ventana.
+_MIN_TTL_S = 60
 
 
 def in_send_window(local: datetime, send_from: time) -> bool:
@@ -60,6 +62,13 @@ def in_send_window(local: datetime, send_from: time) -> bool:
     wall = local.replace(tzinfo=None)
     start = datetime.combine(wall.date(), send_from)
     return start <= wall < start + _SEND_WINDOW
+
+
+def _seconds_left(local: datetime, send_from: time) -> int:
+    """Lo que falta para que cierre la ventana de hoy, con un piso de un minuto."""
+    wall = local.replace(tzinfo=None)
+    end = datetime.combine(wall.date(), send_from) + _SEND_WINDOW
+    return max(_MIN_TTL_S, int((end - wall).total_seconds()))
 
 
 def _plural(count: int, singular: str, plural: str) -> str:
@@ -79,14 +88,14 @@ def daily_body(events: int, reminders: int, suggestion: str | None) -> str:
     return body
 
 
-def daily_message(local_date: str, body: str) -> PushMessage:
+def daily_message(local_date: str, body: str, *, ttl: int) -> PushMessage:
     """El aviso del resumen (contrato con la web): «Tu día», a ``/hoy``."""
     return PushMessage(
         title="Tu día",
         body=body,
         url="/hoy",
         tag=f"daily:{local_date}",
-        ttl=_DAILY_TTL_S,
+        ttl=ttl,
     )
 
 
@@ -94,7 +103,8 @@ async def _counts(
     db: AsyncSession, user_id: UUID, day_start: datetime, day_end: datetime, *, tz: str
 ) -> tuple[int, int]:
     rows = await db.execute(
-        select(CalendarEvent.start_at, CalendarEvent.recurrence, CalendarEvent.time_zone).where(
+        select(CalendarEvent.start_at, CalendarEvent.recurrence, CalendarEvent.time_zone)
+        .where(
             CalendarEvent.user_id == user_id,
             or_(
                 CalendarEvent.start_at >= day_start,
@@ -103,19 +113,10 @@ async def _counts(
             CalendarEvent.start_at < day_end,
             CalendarEvent.status != EventStatus.CANCELLED,
         )
+        .order_by(CalendarEvent.start_at.desc(), CalendarEvent.id)
+        .limit(MAX_SERIES)
     )
-    events = sum(
-        len(
-            event_starts(
-                start_at,
-                recurrence,
-                tz=tz_or_app(event_zone or tz),
-                from_dt=day_start,
-                to_dt=day_end,
-            )
-        )
-        for start_at, recurrence, event_zone in rows
-    )
+    events = sum(map(len, events_starts(rows, tz=tz, from_dt=day_start, to_dt=day_end)))
     reminders = await db.scalar(
         select(func.count())
         .select_from(Reminder)
@@ -143,7 +144,8 @@ async def _brief_one(
     local = now.astimezone(zone)
     if not notify_enabled(preferences, "daily"):
         return 0
-    if not in_send_window(local, daily_brief_time(preferences)):
+    send_from = daily_brief_time(preferences)
+    if not in_send_window(local, send_from):
         return 0
     key = f"push:daily:{user_id}:{local.date().isoformat()}"
     if await store.has_flag(key):
@@ -158,9 +160,8 @@ async def _brief_one(
     try:
         suggestions = await build_suggestions(db, user_id, now=now, tz=zone.key)
         body = daily_body(events, reminders, suggestions[0].title if suggestions else None)
-        report = await push_to_user(
-            db, user_id, daily_message(local.date().isoformat(), body), notifier
-        )
+        message = daily_message(local.date().isoformat(), body, ttl=_seconds_left(local, send_from))
+        report = await push_to_user(db, user_id, message, notifier)
     except Exception:
         await store.delete(key)  # la corrida siguiente lo reintenta
         raise

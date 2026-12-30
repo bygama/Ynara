@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, time, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -288,3 +290,27 @@ async def test_a_repeating_event_counts_on_each_day(db_session: AsyncSession) ->
         session=db_session, now=_MORNING, notifier=notifier, store=InMemoryTokenStore()
     )
     assert notifier.messages[0].body.startswith("1 evento.")
+
+
+@pytest.mark.parametrize(
+    ("at", "left"),
+    [("08:30", 90 * 60), ("09:00", 60 * 60), ("09:59", 60), ("09:59:30", 60)],
+)
+def test_the_push_expires_with_the_window(at: str, left: int) -> None:
+    """Un dispositivo que se prende a la tarde no recibe el «Tu día» de la mañana."""
+    local = datetime.combine(datetime(2026, 12, 16), time.fromisoformat(at), tzinfo=ZoneInfo(_BA))
+    assert daily_brief._seconds_left(local, time(8, 30)) == left
+
+
+async def test_counts_look_at_a_bounded_number_of_series() -> None:
+    db = MagicMock()
+    db.execute = AsyncMock(return_value=[(_MORNING, ["RRULE:FREQ=DAILY"], None)] * 3)
+    db.scalar = AsyncMock(return_value=2)
+    counted = await daily_brief._counts(
+        db, uuid.uuid4(), _MORNING, _MORNING + timedelta(days=1), tz=_BA
+    )
+    assert counted == (3, 2)
+    sql = str(db.execute.await_args.args[0].compile(compile_kwargs={"literal_binds": True}))
+    assert sql.split("ORDER BY")[1].split() == (
+        "calendar_events.start_at DESC, calendar_events.id LIMIT 100".split()
+    )

@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from time import perf_counter
+from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.core.recurrence import clean_rrule, event_starts, next_occurrence, occurrences_between
+from app.core import recurrence
+from app.core.recurrence import (
+    MAX_SERIES_COST,
+    clean_rrule,
+    event_starts,
+    events_starts,
+    next_occurrence,
+    occurrences_between,
+)
 
 _BA = "America/Argentina/Buenos_Aires"
 _MADRID = "Europe/Madrid"
@@ -272,3 +281,43 @@ def test_no_event_rule_can_hang_the_worker(line: str, year: int) -> None:
     began = perf_counter()
     assert event_starts(start, [line], tz=_BA, **_WINDOW) in ([], [_TODAY])
     assert perf_counter() - began < 1
+
+
+def test_the_series_of_one_account_share_a_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cientos de series armadas a propósito no se evalúan todas; un evento suelto sale igual."""
+    start, day = _at("2026-06-01T09:00"), _at("2026-06-20T00:00")
+    heavy = ["RRULE:FREQ=DAILY", *["EXDATE:" + "20300101T090000," * 30 + "20300101"] * 40]
+    evaluated: list[int] = []
+    real = recurrence.occurrences_between
+
+    def spy(lines: list[str], *args: object, **kwargs: object) -> list[datetime]:
+        evaluated.append(sum(map(len, lines)))
+        return real(lines, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(recurrence, "occurrences_between", spy)
+    once = (day.replace(hour=15), None, None)
+    found = events_starts(
+        [*[(start, heavy, _BA)] * 50, once], tz=_BA, from_dt=day, to_dt=day.replace(day=21)
+    )
+
+    assert 0 < sum(evaluated) <= MAX_SERIES_COST
+    assert found[0] == [day.replace(hour=9)]
+    assert found[len(evaluated)] == found[49] == []
+    assert found[50] == [once[0]]
+
+
+def test_counting_from_far_back_also_spends_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Con ``COUNT`` se cuenta día por día desde el principio: cuesta aunque la regla sea corta."""
+    evaluate = MagicMock(return_value=[])
+    monkeypatch.setattr(recurrence, "occurrences_between", evaluate)
+    day = _at("2026-06-20T00:00")
+
+    def evaluated(start: datetime) -> int:
+        evaluate.reset_mock()
+        rows = [(start, ["RRULE:FREQ=YEARLY;BYDAY=-1MO;COUNT=999"], _BA)] * 100
+        events_starts(rows, tz=_BA, from_dt=day, to_dt=day.replace(day=21))
+        return evaluate.call_count
+
+    assert evaluated(day.replace(year=2017)) < 20
+    # Las del año en curso entran todas.
+    assert evaluated(day.replace(month=1)) == 100

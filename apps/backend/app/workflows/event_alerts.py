@@ -19,6 +19,10 @@ Cada repetición avisa. Los eventos repetidos de Ynara traen solo su primera fec
 ``start_at``, así que se expande ``recurrence`` en la ventana (``event_starts``); los
 importados de Google llegan ya expandidos (``singleEvents``).
 
+Ninguna cuenta puede atrasar a las demás: cada una entra con hasta ``MAX_ONCE_PER_USER``
+eventos y ``MAX_SERIES`` series por corrida, y se atiende el primero de todas antes que el
+segundo de ninguna.
+
 Fallo aislado por evento y logs con ids y conteos (regla 4a): nunca el título ni los
 endpoints.
 """
@@ -29,13 +33,14 @@ import asyncio
 import logging
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, exists, func, literal, select
+from sqlalchemy import ColumnElement, Label, case, exists, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.recurrence import event_starts
+from app.core.recurrence import MAX_SERIES, MAX_SERIES_COST, event_starts, series_cost
 from app.core.timezones import tz_or_app
 from app.core.token_store import TokenStore
 from app.enums import DevicePlatform, EventStatus
@@ -47,7 +52,6 @@ from app.services.preferences import (
     EVENTS_LEAD_CHOICES,
     EVENTS_LEAD_DEFAULT,
     events_lead_minutes,
-    notify_enabled,
 )
 from app.workers.celery_app import celery_app
 from app.workflows._engine import worker_session
@@ -57,8 +61,9 @@ logger = logging.getLogger(__name__)
 
 # Tope de eventos de una sola vez por corrida (los que están en la ventana de su dueño).
 BATCH_SIZE = 500
-# Eventos repetidos que se miran de una persona por corrida: que una cuenta no frene al resto.
-MAX_SERIES_PER_USER = 200
+# Y de una sola persona: los que siguen entran en las corridas siguientes, a medida que
+# empiezan los primeros.
+MAX_ONCE_PER_USER = 20
 # La marca dura más que la ventana más larga: un evento no avisa dos veces.
 _CLAIM_TTL_S = 2 * 60 * 60
 # Pasado el inicio el aviso no sirve: el servicio de push lo guarda hasta entonces (con un
@@ -160,23 +165,38 @@ async def _run(
             CalendarEvent.start_at < until,
             CalendarEvent.status != EventStatus.CANCELLED,
             CalendarEvent.all_day.is_(False),
+            User.preferences["notify_events"].astext.is_distinct_from("false"),
             has_web_push,
         )
-        .order_by(CalendarEvent.start_at.asc())
     )
     repeats = func.cardinality(CalendarEvent.recurrence) > 0
-    once = stmt.where(repeats.is_not(True), CalendarEvent.start_at >= now).limit(BATCH_SIZE)
-    # Los repetidos se miran todos, sin tope: en SQL no se sabe cuál cae en la ventana.
+
+    def place(first: ColumnElement[Any]) -> Label[int]:
+        """El lugar de cada evento entre los de su dueño."""
+        window = {"partition_by": CalendarEvent.user_id, "order_by": (first, CalendarEvent.id)}
+        return func.row_number().over(**window).label("place")
+
+    once = (
+        stmt.add_columns(place(CalendarEvent.start_at.asc()))
+        .where(repeats.is_not(True), CalendarEvent.start_at >= now)
+        .subquery()
+    )
+    first_once = (
+        select(once)
+        .where(once.c.place <= MAX_ONCE_PER_USER)
+        .order_by(once.c.place, once.c.start_at)
+        .limit(BATCH_SIZE)
+    )
+    # Las series se miran sin tope entre todas: en SQL no se sabe cuál cae en la ventana.
+    series = stmt.add_columns(place(CalendarEvent.start_at.desc())).where(repeats).subquery()
+    some_series = select(series).where(series.c.place <= MAX_SERIES).order_by(series.c.place)
     sent = failed = 0
     due = []
-    series_per_user: Counter[UUID] = Counter()
-    for row in [*(await db.execute(once)).all(), *(await db.execute(stmt.where(repeats))).all()]:
-        # Antes de expandir: evaluar una regla cuesta, y la corrida es de todas las cuentas.
-        if not notify_enabled(row.preferences, "events"):
-            continue
+    cost_per_user: Counter[UUID] = Counter()
+    for row in [*(await db.execute(first_once)).all(), *(await db.execute(some_series)).all()]:
         if row.recurrence:
-            series_per_user[row.user_id] += 1
-            if series_per_user[row.user_id] > MAX_SERIES_PER_USER:
+            cost_per_user[row.user_id] += series_cost(row.start_at, row.recurrence, now)
+            if cost_per_user[row.user_id] > MAX_SERIES_COST:
                 continue
         try:
             tz = tz_or_app(row.event_zone or row.time_zone)

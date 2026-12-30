@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -16,6 +17,7 @@ from app.enums import EventStatus
 from app.models.calendar_event import CalendarEvent
 from app.services.notifications import DeliveryReport
 from app.services.preferences import EVENTS_LEAD_CHOICES, EVENTS_LEAD_DEFAULT
+from app.workflows import event_alerts
 from app.workflows.event_alerts import (
     _CLAIM_TTL_S,
     _async_dispatch_event_alerts,
@@ -114,6 +116,61 @@ async def test_sql_limits_each_owner_by_their_lead() -> None:
             "calendar_events.start_at < CASE (users.preferences ->> 'notify_events_lead_min') "
             f"{whens} ELSE '{_NOW + alert_window(EVENTS_LEAD_DEFAULT)}' END"
         ) in " ".join(str(compiled).split())
+
+
+async def test_sql_shares_the_run_between_accounts() -> None:
+    """Un tope por persona, y el primero de cada una antes que el segundo de ninguna."""
+    result = MagicMock()
+    result.all.return_value = []
+    db = MagicMock()
+    db.execute = AsyncMock(return_value=result)
+    await _async_dispatch_event_alerts(
+        session=db, now=_NOW, notifier=FakeNotifier(), store=InMemoryTokenStore()
+    )
+    once, series = (
+        " ".join(
+            str(
+                call.args[0].compile(
+                    dialect=asyncpg.dialect(), compile_kwargs={"literal_binds": True}
+                )
+            ).split()
+        )
+        for call in db.execute.await_args_list
+    )
+    window = "row_number() OVER (PARTITION BY calendar_events.user_id ORDER BY {}) AS place"
+    assert window.format("calendar_events.start_at ASC, calendar_events.id") in once
+    assert once.endswith("anon_1.place <= 20 ORDER BY anon_1.place, anon_1.start_at LIMIT 500")
+    assert window.format("calendar_events.start_at DESC, calendar_events.id") in series
+    assert series.endswith("anon_1.place <= 100 ORDER BY anon_1.place")
+    for sql in (once, series):
+        # Con el aviso apagado no ocupa lugar; sin la preferencia guardada está prendido.
+        assert "(users.preferences ->> 'notify_events') IS DISTINCT FROM 'false'" in sql
+
+
+async def test_the_series_of_one_account_share_a_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(event_alerts, "MAX_SERIES_COST", 40)
+    starts = MagicMock(return_value=[])
+    monkeypatch.setattr(event_alerts, "event_starts", starts)
+    heavy, light = uuid.uuid4(), uuid.uuid4()
+    rows = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            start_at=_NOW,
+            recurrence=["RRULE:FREQ=DAILY"],
+            event_zone="UTC",
+            time_zone="UTC",
+            preferences={},
+        )
+        for user_id in (heavy, heavy, heavy, heavy, light)
+    ]
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[MagicMock(all=lambda: []), MagicMock(all=lambda: rows)])
+    await _async_dispatch_event_alerts(
+        session=db, now=_NOW, notifier=FakeNotifier(), store=InMemoryTokenStore()
+    )
+    # Dos de 16 caracteres entran en 40; la otra cuenta no paga por la primera.
+    assert starts.call_count == 3
 
 
 @pytest.mark.parametrize(
@@ -408,7 +465,7 @@ async def test_each_person_gets_their_own_lead(db_session: AsyncSession) -> None
 async def test_one_account_cannot_take_the_whole_run(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("app.workflows.event_alerts.MAX_SERIES_PER_USER", 1)
+    monkeypatch.setattr("app.workflows.event_alerts.MAX_SERIES", 1)
     for _ in range(2):
         user = await seed_user(db_session)
         await seed_web_subscription(db_session, user.id)
@@ -421,6 +478,25 @@ async def test_one_account_cannot_take_the_whole_run(
         session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
     )
     assert len(notifier.messages) == 2
+
+
+@pytest.mark.integration
+async def test_a_full_agenda_does_not_delay_the_others(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_alerts, "BATCH_SIZE", 3)
+    monkeypatch.setattr(event_alerts, "MAX_ONCE_PER_USER", 2)
+    busy, calm = await seed_user(db_session), await seed_user(db_session)
+    for user in (busy, calm):
+        await seed_web_subscription(db_session, user.id)
+    for minutes in range(1, 6):
+        await _seed_event(db_session, busy.id, start_at=_NOW + timedelta(minutes=minutes))
+    await _seed_event(db_session, calm.id, title="Tranqui", start_at=_NOW + timedelta(minutes=9))
+    notifier = FakeNotifier()
+    await _async_dispatch_event_alerts(
+        session=db_session, now=_NOW, notifier=notifier, store=InMemoryTokenStore()
+    )
+    assert sorted(m.title for m in notifier.messages) == ["Dentista", "Dentista", "Tranqui"]
 
 
 @pytest.mark.integration
