@@ -142,15 +142,18 @@ export function toDayReminders(items: readonly ReminderOut[], now: Date): DayRem
 const sameRow = (a: DayReminder, b: DayReminder) => a.at.getTime() === b.at.getTime();
 
 /**
- * Las repeticiones que caen en `day`, después de la próxima fecha de cada serie (esa ya
- * está en la lista). Son solo para ver: el backend guarda una fecha por vez.
+ * Las repeticiones que caen en `days` días desde `day`, después de la próxima fecha de cada
+ * serie (esa ya está en la lista). Son solo para ver: el backend guarda una fecha por vez.
  */
-export function repeatsOn(items: readonly ReminderOut[], day: Date): DayReminder[] {
-  const from = startOfDay(day);
-  const range = { from: isoLocal(from), to: isoLocal(addDays(from, 1)) };
+export function repeatsOn(items: readonly ReminderOut[], day: Date, days = 1): DayReminder[] {
+  const first = startOfDay(day);
+  const end = addDays(first, days);
   return items.flatMap((r) => {
     if (!r.recurrence || r.status === "cancelled") return [];
-    if (dayDiff(new Date(r.remind_at), day) >= 0) return [];
+    const after = addDays(new Date(r.remind_at), 1);
+    const from = after > first ? after : first;
+    if (from >= end) return [];
+    const range = { from: isoLocal(from), to: isoLocal(end) };
     // `UNTIL` en UTC, como lo pide el motor: una fecha sola incluye ese día, como el backend.
     const until = repeatUntil(r.recurrence)
       ?.toISOString()
@@ -184,6 +187,31 @@ export function repeatsOn(items: readonly ReminderOut[], day: Date): DayReminder
       ahead: true,
     }));
   });
+}
+
+/** Un recordatorio con lugar en la grilla de la semana: media hora, sin pasar al otro día. */
+export function reminderSlot(r: DayReminder): DayEvent {
+  const end = Math.min(r.at.getTime() + 30 * MIN_MS, addDays(r.at, 1).getTime());
+  return {
+    key: reminderKey(r),
+    id: r.id,
+    title: r.text,
+    start: r.at,
+    end: new Date(end),
+    allDay: false,
+    mode: null,
+    location: null,
+    recurring: Boolean(r.repeats),
+    master: {
+      id: r.id,
+      title: r.text,
+      start_at: r.at.toISOString(),
+      duration_min: 30,
+      mode: null,
+      status: "confirmed",
+      location: null,
+    },
+  };
 }
 
 export type PostponeOption = { id: "diez" | "hora" | "dia"; label: string; at: Date };
@@ -334,6 +362,31 @@ export function firstGap(todays: readonly DayEvent[], now: Date, mins: number): 
   for (let s = from.getTime(); s + mins * MIN_MS <= until; s += 30 * MIN_MS) {
     const e = s + mins * MIN_MS;
     if (!busy.some((ev) => s < ev.end.getTime() && ev.start.getTime() < e)) return new Date(s);
+  }
+  return null;
+}
+
+/**
+ * El próximo rato libre de `mins` minutos desde `start`: ese día, o uno de los dos que
+ * siguen, de 8 a 22 y nunca antes de ahora. `null` si no hay. `events` tiene que traer los
+ * tres días.
+ */
+export function nextFree(
+  events: readonly DayEvent[],
+  start: Date,
+  mins: number,
+  now: Date,
+): Date | null {
+  const busy = timed(events);
+  const half = 30 * MIN_MS;
+  for (let k = 0; k < 3; k++) {
+    const day = addDays(start, k);
+    const until = new Date(day).setHours(22, 0, 0, 0);
+    const from = Math.max(new Date(day).setHours(8, 0, 0, 0), k ? 0 : +start, now.getTime());
+    for (let s = Math.ceil(from / half) * half; s + mins * MIN_MS <= until; s += half) {
+      const e = s + mins * MIN_MS;
+      if (!busy.some((ev) => s < ev.end.getTime() && ev.start.getTime() < e)) return new Date(s);
+    }
   }
   return null;
 }

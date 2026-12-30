@@ -1,6 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@ynara/core/api";
-import type { AgendaEvent, Recap, ReminderOut, Suggestion, Task } from "@ynara/shared-schemas";
+import { withOrder } from "@ynara/core/features/today";
+import type {
+  AgendaEvent,
+  Recap,
+  ReminderCreate,
+  ReminderOut,
+  Suggestion,
+  Task,
+} from "@ynara/shared-schemas";
 import { type ReactNode, useState } from "react";
 import { ToastProvider } from "@/components/kit/ToastStack";
 
@@ -19,6 +27,14 @@ export type FakeDb = {
   eventsDown?: boolean;
   /** Si está, `GET /v1/events` espera a que se resuelva (una semana que tarda en llegar). */
   eventsGate?: Promise<void>;
+  /** `GET /v1/events/:id` responde 500 (el enlace no se pudo abrir). */
+  eventDown?: boolean;
+  /** `GET /v1/reminders` responde 500. */
+  remindersDown?: boolean;
+  /** Los `PATCH` de pendientes responden 500. */
+  tasksDown?: boolean;
+  /** `POST /v1/tasks/reorder` responde 500. */
+  reorderDown?: boolean;
   /** Como `eventsGate`, para la lista de recordatorios. */
   remindersGate?: Promise<void>;
   /** El id de la fila que deja «Hecho» sobre una serie (el backend corre la serie al otro día). */
@@ -40,6 +56,13 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
   return {
     get: async (p: string) => {
       calls.push({ method: "GET", path: p });
+      const eventId = path(p).match(/^\/v1\/events\/(.+)$/)?.[1];
+      if (eventId) {
+        if (db.eventDown) throw new ApiError(500, null);
+        const event = db.events.find((e) => e.id === decodeURIComponent(eventId));
+        if (!event) throw new ApiError(404, null);
+        return event;
+      }
       switch (path(p)) {
         case "/v1/tasks":
           return { items: db.tasks, total: db.tasks.length };
@@ -49,6 +72,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
           return { items: db.events, total: db.events.length };
         case "/v1/reminders":
           if (db.remindersGate) await db.remindersGate;
+          if (db.remindersDown) throw new ApiError(500, null);
           return { items: db.reminders, total: db.reminders.length };
         case "/v1/suggestions":
           return { items: db.suggestions };
@@ -62,6 +86,17 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
     post: async (p: string, body: unknown) => {
       calls.push({ method: "POST", path: p, body });
       const id = crypto.randomUUID();
+      if (path(p) === "/v1/tasks/reorder") {
+        if (db.reorderDown) throw new ApiError(500, null);
+        const { ids } = body as { ids: string[] };
+        db.tasks = withOrder(db.tasks, ids);
+        return undefined;
+      }
+      if (path(p) === "/v1/reminders") {
+        const r: ReminderOut = { id, status: "pending", ...(body as ReminderCreate) };
+        db.reminders = [...db.reminders, r];
+        return r;
+      }
       if (path(p) === "/v1/tasks") {
         const t: Task = {
           id,
@@ -110,6 +145,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
     patch: async (p: string, body: unknown) => {
       calls.push({ method: "PATCH", path: p, body });
       if (db.patchGate) await db.patchGate;
+      if (db.tasksDown && p.startsWith("/v1/tasks")) throw new ApiError(500, null);
       const id = decodeURIComponent(path(p).split("/").pop() ?? "");
       const list: { id: string }[] = p.startsWith("/v1/reminders")
         ? db.reminders
