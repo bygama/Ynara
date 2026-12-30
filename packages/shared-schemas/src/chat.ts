@@ -175,7 +175,9 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
  *   `reminder.cancel` es la fila borrada (objeto); en `memory.delete` es
  *   `true`, con el `id` aparte.
  * - `status: "confirmation_required"` en `calendar.delete_event`,
- *   `calendar.update_event` (un evento que se repite), `task.delete_task`, `reminder.cancel`, `memory.update` y `memory.delete`:
+ *   `calendar.update_event`, `task.delete_task`, `reminder.update`,
+ *   `reminder.cancel`, `memory.update` y `memory.delete`, y en las tres que
+ *   crean si ya hay algo parecido (con `created: false`):
  *   no se hizo nada.
  *
  * Solo
@@ -250,8 +252,9 @@ export const StreamReasoningSchema = z.object({
 export type StreamReasoning = z.infer<typeof StreamReasoningSchema>;
 
 /**
- * `event: step` — una tool del turno que arranca (`running`) o termina (`done`
- * o `error`), para que la cabecera del turno diga qué está haciendo Ynara
+ * `event: step` — una tool del turno que arranca (`running`) o termina (`done`,
+ * `error`, o `no_effect` si no falló pero no cambió nada: un alta frenada, un
+ * borrado que espera confirmación), para que la cabecera del turno diga qué está haciendo Ynara
  * («Agendando…») en vez de «Pensando» (#598). Lleva SOLO el nombre de la tool
  * (`calendar.create_event`, `task.create_task`…), nunca sus argumentos ni su
  * resultado (regla #4a). Display-only: un cliente que no lo conoce lo ignora
@@ -260,7 +263,7 @@ export type StreamReasoning = z.infer<typeof StreamReasoningSchema>;
  */
 export const StreamStepSchema = z.object({
   tool: z.string(),
-  status: z.enum(["running", "done", "error"]),
+  status: z.enum(["running", "done", "no_effect", "error"]),
 });
 export type StreamStep = z.infer<typeof StreamStepSchema>;
 

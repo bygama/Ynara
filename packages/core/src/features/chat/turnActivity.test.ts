@@ -109,11 +109,15 @@ describe("lo que hace Ynara en el turno (store)", () => {
     expect(activity()).toBeUndefined();
   });
 
-  it("una tool que falla vuelve a pensar, sin sostener su verbo", () => {
+  it.each([
+    "error",
+    "no_effect",
+  ] as const)("una tool que termina en %s vuelve a pensar, sin sostener su verbo", (status) => {
     const s = store.getState();
     s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "running" });
-    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status: "error" });
+    s.setStreamStep(sessionId, assistantId, { tool: "calendar.create_event", status });
     expect(activity()).toEqual({ kind: "thinking" });
+    expect(message()?.steps).toEqual([{ tool: "calendar.create_event", status }]);
   });
 
   it("el separador de un tramo, solo espacio, todavía no es escribir", () => {
@@ -213,6 +217,12 @@ describe("el registro del turno", () => {
     const running = { tool: "calendar.create_event", status: "running" } as const;
     expect(stepsSummary([running, { tool: "reminder.set", status: "error" }])).toEqual(["1 falló"]);
     expect(stepRow(running)).toBe("Agendó un evento, sin confirmar");
+  });
+
+  it("un paso sin efecto no se cuenta como hecho ni como falla", () => {
+    const stopped = { tool: "calendar.create_event", status: "no_effect" } as const;
+    expect(stepsSummary([stopped])).toEqual([]);
+    expect(stepRow(stopped)).toBe("No cambió nada");
   });
 
   it("el store guarda los pasos y el tiempo sin escribir, y los dos sobreviven a la recarga", () => {
