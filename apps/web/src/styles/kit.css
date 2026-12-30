@@ -3496,7 +3496,9 @@
   .y-menuitem:is(.is-active, :focus) {
     background: var(--soft);
   }
-  .y-menuitem:is(:disabled, [aria-disabled="true"]) {
+  /* Apagada: se atenúan el ícono y el nombre; el porqué (`.y-row-sub`) se tiene que leer. */
+  .y-menuitem:is(:disabled, [aria-disabled="true"])
+    :is(.y-menuitem-label, .y-menuitem > :not(.y-menuitem-main)) {
     opacity: 0.4;
   }
   .y-menu-sep {
