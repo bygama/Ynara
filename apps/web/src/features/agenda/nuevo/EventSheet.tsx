@@ -5,10 +5,13 @@ import { qk } from "@ynara/core";
 import {
   type EventPatch,
   fetchEventById,
+  isOccurrenceNotFoundError,
   useCreateEvent,
   useDeleteEventById,
+  useMoveOccurrence,
   usePatchEventById,
 } from "@ynara/core/features/agenda";
+import { EVENT_READ_ONLY_COPY, isEventReadOnlyError } from "@ynara/core/features/integrations";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { afterDialogs } from "@/components/kit/afterDialogs";
@@ -82,6 +85,14 @@ const SAVE_FAILED = "No pude guardarlo. Probá de nuevo en un rato.";
 const SKIP_FAILED = "No pude borrar esa fecha. Probá de nuevo en un rato.";
 const COPY_FAILED = "No pude agendarlo. Probá de nuevo en un rato.";
 
+/** Por qué no se pudo mover una sola fecha. */
+function moveFailed(error: unknown): string {
+  if (isEventReadOnlyError(error)) return EVENT_READ_ONLY_COPY;
+  if (!isOccurrenceNotFoundError(error)) return SAVE_FAILED;
+  // También responde esto si la repetición es de las que el backend no sabe leer.
+  return "No pude mover solo esta fecha: ya no está en la serie, o su repetición no lo permite. Fijate en la agenda.";
+}
+
 /** La anticipación del aviso si la persona no la cambió (`event_alerts.py`). */
 const LEAD_DEFAULT = 10;
 
@@ -150,7 +161,8 @@ function changes(event: DayEvent, v: EventValues): { patch: EventPatch; undo: Ev
  * La hoja de un evento. Abre en lectura (DESIGN.md §7.7.3): la portada en el tinte de su
  * modo con cuándo es y cuánto falta, qué tiene alrededor ese día, cada cuánto se repite y si
  * avisa. Un toque lo edita, lo mueve o lo duplica ahí mismo. Una serie se edita entera, sin
- * tocar la fecha; un evento de Google es de solo lectura (ADR-041 D4).
+ * tocar la fecha, y se mueve de a una fecha; un evento de Google es de solo lectura
+ * (ADR-041 D4).
  */
 export function EventSheet({
   event: open,
@@ -167,6 +179,7 @@ export function EventSheet({
   const patchEvent = usePatchEventById();
   const createEvent = useCreateEvent();
   const removeEvent = useDeleteEventById();
+  const moveOccurrence = useMoveOccurrence();
   const notifies = useWillNotify("notify_events");
   const me = useMe({ enabled: notifies });
   const lead = me.data?.preferences.notify_events_lead_min ?? LEAD_DEFAULT;
@@ -204,7 +217,10 @@ export function EventSheet({
     };
   }, [openKey]);
   /** Guarda y cierra. Si la hoja ya no es la misma, no la toca, y el fallo va en un aviso. */
-  const settle = async <T,>(work: () => Promise<T>, failed: string): Promise<T | null> => {
+  const settle = async <T,>(
+    work: () => Promise<T>,
+    failed: string | ((error: unknown) => string),
+  ): Promise<T | null> => {
     const mine = opening.current;
     const same = () => mine !== null && opening.current === mine;
     try {
@@ -214,32 +230,42 @@ export function EventSheet({
     } catch (error) {
       // Con la hoja a la vista lo dice el formulario, que conserva lo escrito.
       if (same()) throw error;
-      toast(failed, { variant: "error" });
+      toast(typeof failed === "string" ? failed : failed(error), { variant: "error" });
       return null;
     }
   };
 
+  /** La fila sigue ahí hasta que llega la agenda sin esa fecha: recién ahí se mueve el foco. */
+  const refocusLater = () =>
+    queryClient
+      .invalidateQueries({ queryKey: qk.agenda.all() }, { cancelRefetch: false })
+      .then(() => refocus());
+
   /** Los eventos que se están guardando, una vez por cada guardado. */
   const [held, setHeld] = useState<readonly string[]>([]);
   /** Guarda un evento. Mientras tanto no se manda otro de ese mismo; los demás siguen. */
-  const patchHeld = async (work: Parameters<typeof patchEvent.mutateAsync>[0]) => {
-    setHeld((ids) => [...ids, work.id]);
+  const hold = async <T,>(id: string, work: () => Promise<T>): Promise<T> => {
+    setHeld((ids) => [...ids, id]);
     try {
-      return await patchEvent.mutateAsync(work);
+      return await work();
     } finally {
-      setHeld((ids) => ids.filter((_, i) => i !== ids.indexOf(work.id)));
+      setHeld((ids) => ids.filter((_, i) => i !== ids.indexOf(id)));
     }
   };
+  const patchHeld = (work: Parameters<typeof patchEvent.mutateAsync>[0]) =>
+    hold(work.id, () => patchEvent.mutateAsync(work));
   const busy = event !== null && held.includes(event.id);
 
   const readOnly = event ? isGoogleEvent(event.master) : false;
   const whole = event ? isSpanning(event) : false;
 
-  // Mira las fechas de la serie: una vez, y solo para borrar.
+  // En una serie, «Mover» cambia solo la fecha que se ve.
+  const oneDate = view === "move" && event?.recurring === true;
+  // Mira las fechas de la serie: una vez, y solo para borrar o mover una.
   const cut = useMemo(() => {
-    if (view !== "delete" || !event) return null;
+    if ((view !== "delete" && !oneDate) || !event) return null;
     return { only: isOnlyDate(event), one: canSkip(event) };
-  }, [view, event]);
+  }, [view, oneDate, event]);
 
   const save = async (v: EventValues) => {
     if (!event) return;
@@ -301,6 +327,53 @@ export function EventSheet({
     });
   };
 
+  /** Pasa la fecha que se ve a un evento suelto; las demás de la serie quedan. */
+  const moveDate = async (v: EventValues) => {
+    if (!event) return;
+    const { id, at, master } = event;
+    const resized = v.mins !== master.duration_min;
+    if (!resized && v.start.getTime() === event.start.getTime()) {
+      back();
+      return;
+    }
+    const move = {
+      occurrence_start: at.toISOString(),
+      start_at: isoLocal(v.start),
+      ...(resized ? { duration_min: v.mins } : {}),
+    };
+    const moved = await settle(
+      () => hold(id, () => moveOccurrence.mutateAsync({ id, move })),
+      moveFailed,
+    );
+    if (!moved) return;
+    const skipped = moved.series.recurrence?.at(-1);
+    void refocusLater();
+    toast(`Solo esa fecha quedó para ${formatWhen(v.start, now)}.`, {
+      action: {
+        label: "Deshacer",
+        run: async () => {
+          let restored = false;
+          try {
+            // Primero vuelve a la serie: si algo falla, no se pierde ninguna de las dos.
+            const lines = await currentLines(id);
+            if (!lines.length) throw new Error("ya no se repite");
+            const recurrence = lines.filter((l) => l !== skipped);
+            await patchHeld({ id, patch: { recurrence } });
+            restored = true;
+            await removeEvent.mutateAsync(moved.event.id);
+          } catch {
+            toast(
+              restored
+                ? "Lo deshice a medias: la fecha volvió a la serie, pero no pude borrar la que moviste. Quedaron las dos."
+                : "No pude deshacerlo.",
+              { variant: "error" },
+            );
+          }
+        },
+      },
+    });
+  };
+
   /** Saltea solo la fecha que se ve; las demás de la serie quedan. */
   const [skippingId, setSkippingId] = useState<string | null>(null);
   const skipping = event !== null && skippingId === event.id;
@@ -330,10 +403,7 @@ export function EventSheet({
       onDelete(event);
       return;
     }
-    // La fila sigue ahí hasta que llega la agenda sin esa fecha.
-    void queryClient
-      .invalidateQueries({ queryKey: qk.agenda.all() }, { cancelRefetch: false })
-      .then(() => refocus());
+    void refocusLater();
     toast(`Borré solo ${relativeDay(event.start, now).replace(/^(?!el )/, "el de ")}.`, {
       action: {
         label: "Deshacer",
@@ -406,7 +476,15 @@ export function EventSheet({
     <DragSheet
       open={open !== null}
       onClose={onClose}
-      title={!event ? "" : view === "read" ? event.title : TITLES[view]}
+      title={
+        !event
+          ? ""
+          : view === "read"
+            ? event.title
+            : oneDate
+              ? "Mover solo esta fecha"
+              : TITLES[view]
+      }
       eyebrow={reading ? facts.filter(Boolean).join(" · ") : undefined}
       cover={
         event && reading
@@ -459,27 +537,27 @@ export function EventSheet({
                 Entrar a la reunión
               </a>
             ) : null}
-            {readOnly || event.recurring || whole ? null : (
-              <>
-                <button
-                  ref={from === "move" ? backRef : undefined}
-                  type="button"
-                  className="y-chip"
-                  onClick={() => go("move")}
-                >
-                  <KitIcon name="agenda" size={16} />
-                  Mover
-                </button>
-                <button
-                  ref={from === "copy" ? backRef : undefined}
-                  type="button"
-                  className="y-chip"
-                  onClick={() => go("copy")}
-                >
-                  <KitIcon name="copiar" size={16} />
-                  Duplicar
-                </button>
-              </>
+            {readOnly || whole ? null : (
+              <button
+                ref={from === "move" ? backRef : undefined}
+                type="button"
+                className="y-chip"
+                onClick={() => go("move")}
+              >
+                <KitIcon name="agenda" size={16} />
+                Mover
+              </button>
+            )}
+            {readOnly || whole || event.recurring ? null : (
+              <button
+                ref={from === "copy" ? backRef : undefined}
+                type="button"
+                className="y-chip"
+                onClick={() => go("copy")}
+              >
+                <KitIcon name="copiar" size={16} />
+                Duplicar
+              </button>
             )}
             {!readOnly && event.start > now ? (
               <Chip onClick={prepare}>
@@ -518,7 +596,18 @@ export function EventSheet({
             google={readOnly}
           />
         </>
-      ) : cut ? (
+      ) : cut && oneDate && (cut.only || !cut.one) ? (
+        <>
+          <p>
+            {cut.only
+              ? "Es la única fecha que le queda a la serie. Para moverla, en «Editar» poné que se repita «Nunca»."
+              : "No entiendo cada cuánto se repite, así que no puedo mover una sola fecha."}
+          </p>
+          <div className="y-agenda-form-foot">
+            <Button onClick={back}>Volver</Button>
+          </div>
+        </>
+      ) : cut && !oneDate ? (
         <>
           <RowList label="Qué borrar">
             {cut.one && !cut.only ? (
@@ -546,12 +635,14 @@ export function EventSheet({
           initial={
             view === "copy"
               ? { ...valuesOf(event), start: sameTimeNextWeek(event.start) }
-              : valuesOf(event)
+              : oneDate
+                ? { ...valuesOf(event), recurrence: null, url: null }
+                : valuesOf(event)
           }
           now={now}
           existing={view === "copy" ? undefined : event.master}
           fixedWhen={
-            view === "copy"
+            view === "copy" || oneDate
               ? undefined
               : event.recurring
                 ? "Los cambios van a todas las fechas de la serie."
@@ -559,12 +650,13 @@ export function EventSheet({
                   ? `${eventWhen(event, now)}.`
                   : undefined
           }
+          onlyDate={oneDate ? event.key : undefined}
           focus={view === "edit" ? "title" : "when"}
           submit={view === "copy" ? "Agendar" : "Guardar"}
           busy={view !== "copy" && busy}
-          failed={view === "copy" ? COPY_FAILED : SAVE_FAILED}
+          failed={view === "copy" ? COPY_FAILED : oneDate ? moveFailed : SAVE_FAILED}
           hidden={hidden}
-          onSubmit={view === "copy" ? copy : save}
+          onSubmit={view === "copy" ? copy : oneDate ? moveDate : save}
           onCancel={back}
         />
       )}

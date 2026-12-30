@@ -3,6 +3,7 @@ import { ApiError } from "@ynara/core/api";
 import { withOrder } from "@ynara/core/features/today";
 import type {
   AgendaEvent,
+  OccurrenceMove,
   Recap,
   ReminderCreate,
   ReminderOut,
@@ -47,6 +48,12 @@ export type FakeDb = {
   createGate?: Promise<void>;
   /** Los `DELETE` responden 500. */
   deleteDown?: boolean;
+  /** Mover una sola fecha falla con este error. */
+  moveFails?: ApiError;
+  /** Mover una sola fecha espera a que se resuelva. */
+  moveGate?: Promise<void>;
+  /** `PATCH /v1/events/:id` responde 500. */
+  patchDown?: boolean;
   /** `PATCH /v1/events/:id` espera a que se resuelva (un guardado lento). */
   patchGate?: Promise<void>;
 };
@@ -130,6 +137,25 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
         db.events.push(e);
         return e;
       }
+      const seriesId = path(p).match(/^\/v1\/events\/(.+)\/occurrences\/move$/)?.[1];
+      if (seriesId) {
+        if (db.moveGate) await db.moveGate;
+        if (db.moveFails) throw db.moveFails;
+        const series = db.events.find((e) => e.id === seriesId);
+        if (!series) throw new ApiError(404, null);
+        const { occurrence_start, start_at, duration_min } = body as OccurrenceMove;
+        const skipped = `EXDATE:${occurrence_start.replace(/[-:]|\.\d+/g, "")}`;
+        series.recurrence = [...(series.recurrence ?? []), skipped];
+        const event: AgendaEvent = {
+          ...series,
+          id,
+          start_at,
+          duration_min: duration_min ?? series.duration_min,
+          recurrence: null,
+        };
+        db.events = [...db.events, event];
+        return { series: { ...series }, event };
+      }
       const postponed = path(p).match(/^\/v1\/reminders\/(.+)\/postpone$/)?.[1];
       const reminder = db.reminders.find((r) => r.id === postponed);
       if (reminder) {
@@ -153,6 +179,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
     patch: async (p: string, body: unknown) => {
       calls.push({ method: "PATCH", path: p, body });
       if (db.patchGate) await db.patchGate;
+      if (db.patchDown && p.startsWith("/v1/events")) throw new ApiError(500, null);
       if (db.tasksDown && p.startsWith("/v1/tasks")) throw new ApiError(500, null);
       const id = decodeURIComponent(path(p).split("/").pop() ?? "");
       const list: { id: string }[] = p.startsWith("/v1/reminders")

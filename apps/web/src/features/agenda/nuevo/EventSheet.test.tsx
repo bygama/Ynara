@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ApiError } from "@ynara/core/api";
 import type { AgendaEvent } from "@ynara/shared-schemas";
 import type { ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -226,7 +227,7 @@ describe("EventSheet: editar, mover y duplicar", () => {
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 
-  it("una serie se edita entera: sin mover, sin duplicar y sin tocar la fecha", async () => {
+  it("una serie se edita entera: sin duplicar y sin tocar la fecha", async () => {
     const user = userEvent.setup();
     const sheet = show({
       ...base,
@@ -234,7 +235,6 @@ describe("EventSheet: editar, mover y duplicar", () => {
       time_zone: "America/Argentina/Buenos_Aires",
     });
     expect(within(sheet).getByText("Los miércoles")).toBeInTheDocument();
-    expect(within(sheet).queryByRole("button", { name: "Mover" })).not.toBeInTheDocument();
     expect(within(sheet).queryByRole("button", { name: "Duplicar" })).not.toBeInTheDocument();
     await user.click(within(sheet).getByRole("button", { name: "Editar" }));
     expect(screen.queryByLabelText("Cuándo")).not.toBeInTheDocument();
@@ -573,5 +573,194 @@ describe("EventSheet: editar, mover y duplicar", () => {
     await user.click(screen.getByRole("button", { name: "Pasarlo a las 11" }));
     expect(screen.queryByText(/Se pisa/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Hora")).toHaveValue("11:00");
+  });
+});
+
+describe("mover una sola fecha de una serie", () => {
+  const weekly: AgendaEvent = {
+    ...base,
+    recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  const skipped = `EXDATE:${at(16, 16)
+    .toISOString()
+    .replace(/[-:]|\.\d+/g, "")}`;
+  const sent = (method: string) => calls.filter((c) => c.method === method);
+  const loose = () => db.events.find((e) => e.id !== ID);
+  /** Abre «Mover» y elige el jueves 17 a las 10. */
+  const pick = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    await user.click(screen.getByLabelText("Cuándo"));
+    await user.paste("el jueves a las 10");
+  };
+  const save = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole("button", { name: "Guardar" }));
+
+  it("dice que es solo esta fecha y ofrece solo cuándo y cuánto dura", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    expect(screen.getByRole("dialog", { name: "Mover solo esta fecha" })).toBeInTheDocument();
+    expect(screen.getByText(/Las demás de la serie quedan igual/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Cuándo")).toHaveFocus();
+    for (const name of ["Qué", "Dónde", "Notas"]) {
+      expect(screen.queryByRole("textbox", { name })).toBeNull();
+    }
+    expect(screen.queryByRole("radio", { name: "Vida" })).toBeNull();
+    expect(screen.queryByText("Más opciones")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByRole("button", { name: "Mover" })).toHaveFocus();
+  });
+
+  it("mueve esa fecha y «Deshacer» la devuelve antes de borrar el suelto", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    await pick(user);
+    await save(user);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const [move] = sent("POST");
+    expect(move?.path).toBe(`/v1/events/${ID}/occurrences/move`);
+    const body = move?.body as { occurrence_start: string; start_at: string };
+    expect(Object.keys(body)).toEqual(["occurrence_start", "start_at"]);
+    expect(new Date(body.occurrence_start)).toEqual(at(16, 16));
+    expect(new Date(body.start_at)).toEqual(at(17, 10));
+    expect(sent("PATCH")).toEqual([]);
+    const id = loose()?.id;
+
+    // En el medio se saltea otra: «Deshacer» no la devuelve.
+    const other = "EXDATE:20261223T190000Z";
+    db.events[0]?.recurrence?.push(other);
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    await waitFor(() => expect(sent("DELETE")).toHaveLength(1));
+    expect(calls.filter((c) => c.method === "PATCH" || c.method === "DELETE")).toEqual([
+      {
+        method: "PATCH",
+        path: `/v1/events/${ID}`,
+        body: { recurrence: [weekly.recurrence?.[0], other] },
+      },
+      { method: "DELETE", path: `/v1/events/${id}` },
+    ]);
+  });
+
+  it("manda la duración solo si cambió, y sin cambios no manda nada", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    await save(user);
+    expect(await screen.findByRole("button", { name: "Mover" })).toHaveFocus();
+    expect(sent("POST")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    await user.click(screen.getByLabelText("Cuándo"));
+    await user.paste("el miércoles a las 16 por 2 horas");
+    await save(user);
+    await waitFor(() => expect(sent("POST")).toHaveLength(1));
+    expect(sent("POST")[0]?.body).toMatchObject({ duration_min: 120 });
+  });
+
+  it("avisa si cae sobre otra fecha de la misma serie, pero no sobre la que se mueve", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(sheetFor(null));
+    const daily = { ...weekly, recurrence: ["RRULE:FREQ=DAILY"] };
+    db.events = [{ ...daily }];
+    rerender(sheetFor(occurrence(daily)));
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    await user.click(screen.getByLabelText("Cuándo"));
+    await user.paste("el miércoles a las 16:15");
+    await waitFor(() => expect(calls.some((c) => c.path.startsWith("/v1/events?"))).toBe(true));
+    expect(screen.queryByText(/Se pisa/)).toBeNull();
+    await user.clear(screen.getByLabelText("Cuándo"));
+    await user.paste("el jueves a las 16:15");
+    expect(
+      await screen.findByText("Se pisa 30 min con «Reunión con cátedra»."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "ya no está en la serie",
+      409,
+      { detail: { code: "occurrence_not_found" } },
+      /ya no está en la serie/,
+    ],
+    ["viene de Google", 409, { detail: { code: "event_read_only" } }, /es de solo lectura/],
+    ["otro error", 500, null, /No pude guardarlo/],
+  ])("si falla (%s) lo explica y conserva lo elegido", async (_why, status, body, says) => {
+    const user = userEvent.setup();
+    show(weekly);
+    db.moveFails = new ApiError(status, body);
+    await pick(user);
+    await save(user);
+    const alert = await screen.findByText(says);
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(screen.getByLabelText("Hora")).toHaveValue("10:00");
+    expect(screen.getByText(/el jueves 10 hs · 45 min/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("mientras se mueve, no deja guardar otro cambio de la misma serie", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(sheetFor(occurrence(weekly)));
+    db.events = [{ ...weekly }];
+    const slow = gate();
+    db.moveGate = slow.wait;
+    await pick(user);
+    await save(user);
+    rerender(sheetFor(null));
+    const next = toDayEvents([
+      { master: weekly, start_at: at(23, 16).toISOString(), recurring: true },
+    ])[0] as DayEvent;
+    rerender(sheetFor(next));
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    slow.open();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("si «Deshacer» no puede devolver la fecha, no borra el suelto", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    await pick(user);
+    await save(user);
+    db.patchDown = true;
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    expect((await screen.findAllByText("No pude deshacerlo.")).length).toBeGreaterThan(0);
+    expect(sent("DELETE")).toEqual([]);
+    expect(loose()).toBeDefined();
+  });
+
+  it("si «Deshacer» falla a mitad, dice que quedaron las dos", async () => {
+    const user = userEvent.setup();
+    show(weekly);
+    await pick(user);
+    await save(user);
+    db.deleteDown = true;
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    expect((await screen.findAllByText(/Quedaron las dos/)).length).toBeGreaterThan(0);
+    expect(db.events[0]?.recurrence).not.toContain(skipped);
+    expect(loose()).toBeDefined();
+  });
+
+  it("la única fecha que le queda no se mueve sola: dice cómo hacerlo", async () => {
+    const user = userEvent.setup();
+    show({ ...weekly, recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261220"] });
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    expect(screen.getByText(/Es la única fecha que le queda/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Cuándo")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Volver" }));
+    expect(screen.getByRole("button", { name: "Mover" })).toHaveFocus();
+  });
+
+  it("si la regla no se entiende, lo dice", async () => {
+    const user = userEvent.setup();
+    show({ ...weekly, recurrence: ["RRULE:FREQ=CADATANTO"] });
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    expect(screen.getByText(/No entiendo cada cuánto se repite/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull();
+  });
+
+  it("una serie de todo el día no ofrece «Mover», como un evento de todo el día", () => {
+    show({ ...weekly, start_at: at(16, 0).toISOString(), duration_min: 24 * 60, all_day: true });
+    expect(screen.queryByRole("button", { name: "Mover" })).toBeNull();
   });
 });

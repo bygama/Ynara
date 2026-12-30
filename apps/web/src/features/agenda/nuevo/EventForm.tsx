@@ -20,7 +20,7 @@ import { Switch } from "@/components/kit/Toggle";
 import { MODES } from "@/components/ui/modes";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useDayEvents } from "./data";
-import { nextFree } from "./day";
+import { type DayEvent, nextFree } from "./day";
 import { clashAt, firstOfRule, isRule, NO_DATES, toDay } from "./eventView";
 import {
   addDays,
@@ -56,13 +56,18 @@ type Props = {
   existing?: AgendaEvent;
   /** Por qué no se puede cambiar cuándo es (una serie, algo de días enteros). */
   fixedWhen?: string;
+  /**
+   * Se mueve una sola fecha de una serie, la de esta `key`: se elige cuándo es y cuánto dura,
+   * lo único que cambia. Las demás de la serie sí cuentan como choque.
+   */
+  onlyDate?: string;
   /** El campo que recibe el foco al aparecer. Sin él, no se mueve. */
   focus?: "title" | "when";
   submit: string;
   /** Hay un guardado en curso de antes (la hoja se cerró y se volvió a abrir): no se suma otro. */
   busy?: boolean;
-  /** Lo que se dice si no se pudo guardar. */
-  failed: string;
+  /** Lo que se dice si no se pudo guardar, o cómo se dice cada error. */
+  failed: string | ((error: unknown) => string);
   onSubmit: (values: EventValues) => Promise<void>;
   onCancel: () => void;
   /** Lo escrito iba para un recordatorio: no dura nada, solo avisa. */
@@ -118,6 +123,7 @@ export function EventForm({
   now,
   existing,
   fixedWhen,
+  onlyDate,
   focus,
   submit: submitLabel,
   busy = false,
@@ -234,8 +240,8 @@ export function EventForm({
         notes: notes.trim() || null,
         url: link.url,
       });
-    } catch {
-      setErrors({ save: failed });
+    } catch (error) {
+      setErrors({ save: typeof failed === "string" ? failed : failed(error) });
       setSaving(false);
     }
   };
@@ -250,14 +256,20 @@ export function EventForm({
           </span>
         ) : null}
       </p>
-      <Input
-        ref={titleRef}
-        label="Qué"
-        value={title}
-        autoComplete="off"
-        error={errors.title}
-        onChange={(e) => setTitle(e.target.value)}
-      />
+      {onlyDate ? (
+        <p className="y-small">
+          Las demás de la serie quedan igual. Para cambiarlas todas, volvé y tocá «Editar».
+        </p>
+      ) : (
+        <Input
+          ref={titleRef}
+          label="Qué"
+          value={title}
+          autoComplete="off"
+          error={errors.title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      )}
       {fixedWhen ? null : (
         <>
           <WhenField
@@ -311,7 +323,7 @@ export function EventForm({
               start={start}
               mins={length}
               now={now}
-              skip={existing?.id}
+              skip={(e) => (onlyDate ? e.key === onlyDate : e.id === existing?.id)}
               hidden={hidden}
               rule={rule}
               onMove={(to) => setWhen(whenOfDate(to))}
@@ -319,56 +331,60 @@ export function EventForm({
           ) : null}
         </>
       )}
-      <Field group label="Modo">
-        {(control) => (
-          <ChipGroup
-            aria-labelledby={control["aria-labelledby"]}
-            options={PICK_MODES}
-            value={mode}
-            onChange={setMode}
-          />
-        )}
-      </Field>
-      <Disclosure summary="Más opciones" open={moreOpen} onToggle={setMoreOpen}>
-        {existing ? null : (
-          <div className="y-agenda-switch-row">
-            <span id={`${id}-dia`}>Todo el día</span>
-            <Switch checked={allDay} onChange={setAllDay} aria-labelledby={`${id}-dia`} />
-          </div>
-        )}
-        {canRepeat && (series || !fixedWhen) ? (
-          <RepeatField
-            value={rule}
-            onChange={setRule}
-            start={picked ?? when.day}
-            now={now}
-            error={noDates ? errors.rule : null}
-          />
-        ) : null}
-        <Input
-          label="Dónde"
-          value={location}
-          autoComplete="off"
-          onChange={(e) => setLocation(e.target.value)}
-        />
-        <Input
-          label="Enlace de la reunión"
-          type="url"
-          inputMode="url"
-          value={url}
-          placeholder="https://"
-          autoComplete="off"
-          error={errors.url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        <Textarea
-          label="Notas"
-          rows={3}
-          maxLength={4000}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-        />
-      </Disclosure>
+      {onlyDate ? null : (
+        <>
+          <Field group label="Modo">
+            {(control) => (
+              <ChipGroup
+                aria-labelledby={control["aria-labelledby"]}
+                options={PICK_MODES}
+                value={mode}
+                onChange={setMode}
+              />
+            )}
+          </Field>
+          <Disclosure summary="Más opciones" open={moreOpen} onToggle={setMoreOpen}>
+            {existing ? null : (
+              <div className="y-agenda-switch-row">
+                <span id={`${id}-dia`}>Todo el día</span>
+                <Switch checked={allDay} onChange={setAllDay} aria-labelledby={`${id}-dia`} />
+              </div>
+            )}
+            {canRepeat && (series || !fixedWhen) ? (
+              <RepeatField
+                value={rule}
+                onChange={setRule}
+                start={picked ?? when.day}
+                now={now}
+                error={noDates ? errors.rule : null}
+              />
+            ) : null}
+            <Input
+              label="Dónde"
+              value={location}
+              autoComplete="off"
+              onChange={(e) => setLocation(e.target.value)}
+            />
+            <Input
+              label="Enlace de la reunión"
+              type="url"
+              inputMode="url"
+              value={url}
+              placeholder="https://"
+              autoComplete="off"
+              error={errors.url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+            <Textarea
+              label="Notas"
+              rows={3}
+              maxLength={4000}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </Disclosure>
+        </>
+      )}
       {onReminder ? (
         <p className="y-small">
           ¿Solo querés que te avise?{" "}
@@ -422,8 +438,8 @@ function Clash({
   start: Date;
   mins: number;
   now: Date;
-  /** El evento que se mueve: con él mismo no se pisa. */
-  skip?: string;
+  /** Lo que se mueve: con eso mismo no se pisa. */
+  skip: (event: DayEvent) => boolean;
   hidden?: ReadonlySet<string>;
   /** Si se repite, el rato libre tiene que caer en un día de la regla. */
   rule: string | null;
@@ -432,7 +448,7 @@ function Clash({
   const dayTime = startOfDay(start).getTime();
   const from = useMemo(() => new Date(dayTime), [dayTime]);
   const { events, isSuccess, isPlaceholderData } = useDayEvents(from, 3);
-  const others = events.filter((e) => e.id !== skip && !hidden?.has(e.id));
+  const others = events.filter((e) => !skip(e) && !hidden?.has(e.id));
   const clash =
     isSuccess && !isPlaceholderData
       ? clashAt(others, start, new Date(start.getTime() + mins * MIN_MS))
