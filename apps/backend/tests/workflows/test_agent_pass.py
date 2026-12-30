@@ -99,8 +99,10 @@ class _FakeCalendarStore:
         self.create_calls.append(payload)
         return {"id": "ev-fake", "title": payload.title}
 
-    async def list_events(self, *_args: Any, **_kwargs: Any) -> list[dict[str, object]]:
-        return []
+    async def list_events(
+        self, *_args: Any, **_kwargs: Any
+    ) -> tuple[list[dict[str, object]], bool]:
+        return [], False
 
     async def has_more_events(self, *_args: Any) -> bool:
         return False

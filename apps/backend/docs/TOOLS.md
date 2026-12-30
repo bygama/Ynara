@@ -121,7 +121,9 @@
   (eventos serializados, sin metadata interna). Un evento que se repite va en una sola fila si
   alguna de sus fechas cae en la ventana, aunque haya empezado antes: `start_at` es la primera
   de esas fechas, `dates` las trae si son más de una (hasta 14) y `more_dates` avisa si hay
-  más. `note` aparece si después de la ventana hay eventos que no salieron. El stub del `default_registry()` sigue
+  más. `note` aparece si no se revisó todo (más de 50 filas, más de 50 series sin terminar o
+  series con demasiadas fechas salteadas) y si después de la ventana hay eventos que no
+  salieron; con las dos cosas, en ese orden. El stub del `default_registry()` sigue
   devolviendo `not_wired`.
 
 ### calendar.update_event
