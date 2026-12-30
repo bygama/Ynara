@@ -569,6 +569,58 @@ describe("no se puede renovar el token", () => {
   });
 });
 
+describe("el token se rechaza dos veces", () => {
+  const authOf = (init: RequestInit) => new Headers(init.headers).get("Authorization");
+  /** El backend solo acepta `valid`; renovar da `tok-ana-2`, que también rechaza. */
+  function accepts(valid: string, onRejected: () => void) {
+    const sent: (string | null)[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      if (!url.endsWith("/v1/chat/stream")) {
+        return Promise.resolve(
+          Response.json({
+            access_token: "tok-ana-2",
+            refresh_token: "ref-ana-2",
+            token_type: "bearer",
+            expires_in: 900,
+          }),
+        );
+      }
+      const auth = authOf(init);
+      sent.push(auth);
+      if (auth === `Bearer ${valid}`) return Promise.resolve(openWire(init));
+      if (auth === "Bearer tok-ana-2") onRejected();
+      return Promise.resolve(Response.json(null, { status: 401 }));
+    });
+    return sent;
+  }
+  beforeEach(() => {
+    useUserStore.getState().setAuth({ userId: "ana", token: "tok-ana", refreshToken: "ref-ana" });
+  });
+
+  it("si la sesión ya tiene otro, no se cierra y la pregunta sale con ese", async () => {
+    const sent = accepts("tok-ana-3", () =>
+      useUserStore.getState().setTokens({ token: "tok-ana-3", refreshToken: "ref-ana-3" }),
+    );
+    const { id, turn } = ask("hola", "b-7");
+    await waitFor(() => expect(wires).toHaveLength(1));
+    wire(0).token("dale");
+    wire(0).done("b-7");
+    await turn;
+    expect(sent).toEqual(["Bearer tok-ana", "Bearer tok-ana-2", "Bearer tok-ana-3"]);
+    expect(answerOf(id)).toMatchObject({ status: "done", text: "dale" });
+    expect(useUserStore.getState()).toMatchObject({ userId: "ana", token: "tok-ana-3" });
+  });
+
+  it("si es el que hay guardado, se cierra la sesión y no se insiste", async () => {
+    const sent = accepts("ninguno", () => {});
+    const { turn } = ask("hola", "b-7");
+    await turn;
+    expect(sent).toEqual(["Bearer tok-ana", "Bearer tok-ana-2"]);
+    expect(useUserStore.getState().userId).toBeNull();
+    expect(useChatStore.getState().sessions).toEqual({});
+  });
+});
+
 describe("dos charlas a la vez", () => {
   /** El backend responde de a uno por persona: el segundo da 429, sin código. */
   const busy = () =>

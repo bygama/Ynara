@@ -193,6 +193,9 @@ function buildStreamHeaders(url: string): Headers {
   return headers;
 }
 
+const bearerOf = (headers: Headers): string | null =>
+  headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
+
 /**
  * Abre un turno para `req`. `userMessageId` es el id del mensaje optimista del
  * usuario (de `appendUserMessage`) que se cierra al arrancar. No-op si la
@@ -231,6 +234,8 @@ export async function startTurn(
   // Solo lo setea un `done` real: un EOF sin `done` deja `null`.
   let finishReason: string | null = null;
   const outcome = (): ChatStreamOutcome => ({ started: true, finishReason });
+  /** El token con el que salió el último envío. */
+  let bearer: string | null = null;
   /**
    * Manda el pedido. Si se corta sin respuesta, o contesta el proxy porque el backend tarda
    * (502 y 504), el turno pudo correr igual: queda anotado en qué sesión (`savedIn`). Un error
@@ -240,6 +245,7 @@ export async function startTurn(
     turn.savedIn = body.session_id ?? body.new_session_id ?? null;
     const headers = buildStreamHeaders(url);
     if (token) headers.set("Authorization", `Bearer ${token}`);
+    bearer = bearerOf(headers);
     const response = await fetch(url, {
       method: "POST",
       headers,
@@ -269,7 +275,12 @@ export async function startTurn(
       signal.throwIfAborted();
       if (refreshedToken) response = await post(sent, refreshedToken);
       if (response.status === 401) {
-        notifyUnauthorized();
+        const rejected = bearer;
+        await notifyUnauthorized(rejected);
+        signal.throwIfAborted();
+        // La sesión sigue con otro token (se cambió la contraseña en el medio): uno más, con ese.
+        const current = bearerOf(buildStreamHeaders(url));
+        if (current !== null && current !== rejected) response = await post(sent);
       }
     }
 
