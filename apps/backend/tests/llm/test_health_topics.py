@@ -11,13 +11,8 @@ import logging
 import pytest
 
 from app.llm.crisis import CRISIS_RESPONSE
-from app.llm.health_topics import (
-    _DRUG_ENDINGS,
-    _LOOKALIKES,
-    _TERMS,
-    _is_term,
-    mentions_health,
-)
+from app.llm.health_topics import _is_term, _spellings, mentions_health
+from app.llm.health_vocabulary import _DRUG_ENDINGS, _LOOKALIKES, _TERMS
 
 _HEALTH = [
     "Tomé 500mg",
@@ -373,6 +368,12 @@ def test_an_unlisted_drug_is_known_by_its_ending(ending: str) -> None:
 def test_vocabulary_and_lookalikes_do_not_overlap() -> None:
     assert [term for term in _TERMS if not _is_term(term)] == []
     assert [word for word in _LOOKALIKES if _is_term(word)] == []
+
+
+def test_a_word_longer_than_the_vocabulary_has_no_variants() -> None:
+    longest = max(_TERMS, key=len)
+    assert _is_term(longest[:3] + "w" + longest[3:])
+    assert _spellings("sarasa" * 1000) == set()
 
 
 def test_the_crisis_answer_counts_as_health() -> None:
