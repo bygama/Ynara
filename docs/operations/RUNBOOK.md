@@ -240,11 +240,10 @@ Los embeddings no tienen respaldo: hay un solo `EMBEDDING_BASE_URL`.
 
 **Síntomas.** En System Health, `embeddings` en `down`. `/v1/chat` y
 `/v1/chat/stream` responden el texto degradado (`finish_reason="degraded"`)
-en los modos que buscan en la memoria semántica o episódica
-(productividad, estudio, bienestar y memoria): la búsqueda embeddea el
+en los cinco modos: la búsqueda en la memoria embeddea el
 mensaje antes de armar el contexto y, si falla, el turno degrada sin
 llamar al modelo (`route degrado al recuperar la memoria: <Clase>` en los
-logs de `api`). Vida, que solo lee la memoria procedural, sigue andando.
+logs de `api`).
 `GET /v1/memory/search` responde 503
 (`memory search: embeddings no disponibles: <Clase>`), con `Retry-After`
 si el 429 del proveedor lo trajo. Editar un hecho
