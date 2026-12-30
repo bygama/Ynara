@@ -318,3 +318,65 @@ describe("lo que no dice cuándo no se lee", () => {
     ["Limpiar toda la mañana el lunes", at(2026, 12, 14), "Limpiar toda la mañana", "día"],
   ]);
 });
+
+describe("am y pm, y la hora que se supone", () => {
+  check([
+    ["pilates mañana 8 am", at(2026, 12, 14, 8), "Pilates", "día y hora"],
+    ["gym mañana 7am", at(2026, 12, 14, 7), "Gym", "día y hora"],
+    ["cena mañana 8 pm", at(2026, 12, 14, 20), "Cena", "día y hora"],
+    ["cena mañana a las 8 p.m.", at(2026, 12, 14, 20), "Cena", "día y hora"],
+    ["gym mañana 7:30 am", at(2026, 12, 14, 7, 30), "Gym", "día y hora"],
+    ["gym mañana a las 7 y media am", at(2026, 12, 14, 7, 30), "Gym", "día y hora"],
+    ["cole mañana 7:30", at(2026, 12, 14, 19, 30), "Cole", "día y hora"],
+    ["almuerzo mañana 12 pm", at(2026, 12, 14, 12), "Almuerzo", "día y hora"],
+    ["salir mañana 12 am", at(2026, 12, 14, 0), "Salir", "día y hora"],
+    ["salir mañana 17 pm", at(2026, 12, 14), "Salir 17 pm", "día"],
+  ]);
+
+  it.each([
+    ["trabajo mañana de 7 a 9 am", at(2026, 12, 14, 7), 120, "Trabajo"],
+    ["trabajo mañana de 10 am a 2 pm", at(2026, 12, 14, 10), 240, "Trabajo"],
+    ["fiesta mañana de 10 pm a 12 am", at(2026, 12, 14, 22), 120, "Fiesta"],
+    ["fútbol mañana 7 a 9 pm", at(2026, 12, 14, 19), 120, "Fútbol"],
+  ])("«%s»", (text, date, mins, title) => {
+    const w = parseWhen(text, now);
+    expect(w).toMatchObject({ date, durationMin: mins });
+    expect(titleFrom(text, w.used)).toBe(title);
+  });
+
+  it.each([
+    "Comprar 7 pilas",
+    "Leer el capítulo 8",
+    "Comprar 8 amoladoras",
+    "Llamar a Pam",
+  ])("«%s» no tiene hora", (text) => {
+    expect(parseWhen(text, now)).toEqual({
+      date: null,
+      used: [],
+      hasTime: false,
+      hasDay: false,
+    });
+  });
+
+  it("de 1 a 7 sin aclarar es la tarde, lo avisa, y se puede pedir la mañana", () => {
+    const evening = parseWhen("gym mañana a las 7", now);
+    expect(evening).toMatchObject({ date: at(2026, 12, 14, 19), guessedPart: true });
+    const morning = parseWhen("gym mañana a las 7", now, { morning: true });
+    expect(morning).toMatchObject({ date: at(2026, 12, 14, 7), guessedPart: true });
+    // Sin día, es la próxima vez que llega esa hora.
+    expect(parseWhen("gym a las 7", now, { morning: true }).date).toEqual(at(2026, 12, 14, 7));
+    expect(parseWhen("yoga mañana de 5 a 7", now).guessedPart).toBe(true);
+  });
+
+  it.each([
+    "gym mañana 7 am",
+    "gym mañana a las 7 de la tarde",
+    "gym mañana 07:30",
+    "gym mañana a las 8",
+    "gym mañana a las 19",
+    "trabajo mañana de 7 a 15",
+    "gym mañana",
+  ])("«%s» no supone nada", (text) => {
+    expect(parseWhen(text, now)).not.toHaveProperty("guessedPart");
+  });
+});
