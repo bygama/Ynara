@@ -16,8 +16,8 @@ type Props = {
 };
 
 /**
- * La guía de uso para quien ya pasó el onboarding (se abre desde Vos). La misma guía del
- * final del onboarding, sin «Saltar»: se cierra con su cruz, con Escape y con el fondo.
+ * La guía de uso: se abre desde Vos y desde el rincón de Hoy. Se cierra con su cruz, con
+ * Escape y con el fondo.
  * Cada vez que se abre arranca en la primera pantalla. En la compu, un diálogo ancho con
  * el texto y la miniatura lado a lado (la hoja de 440 px no le deja lugar a la
  * miniatura); en el celular, la hoja que sube.
