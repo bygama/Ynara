@@ -7,6 +7,7 @@ import {
   DELETE_CHALLENGE_TTL_MS as CHALLENGE_TTL_MS,
 } from "@/features/profile/api";
 import { env } from "@/lib/env";
+import { FEATURES } from "@/lib/features";
 import { AccountAction, AccountText } from "./accountDialog";
 
 export type GoogleConfirmProps = {
@@ -156,8 +157,9 @@ export function GoogleConfirm({
     body = (
       <>
         <AccountText tone="error" role="alert">
-          No pude preparar la confirmación con Google. Fijate si tenés conexión y probá de nuevo en
-          un rato.
+          {FEATURES.newDesign
+            ? "No pude preparar la confirmación con Google. Fijate si tenés conexión y probá de nuevo en un rato."
+            : "No pudimos preparar la confirmación con Google. Probá de nuevo en un rato."}
         </AccountText>
         <AccountAction onClick={() => void refetch()}>Reintentar</AccountAction>
       </>
@@ -175,7 +177,7 @@ export function GoogleConfirm({
             nonce={nonce}
             context="use"
             onCredential={(credential) => void handleCredential(credential)}
-            unavailableMessage="No pude cargar la confirmación con Google. Revisá tu conexión y volvé a abrir este paso."
+            unavailableMessage={`${FEATURES.newDesign ? "No pude" : "No pudimos"} cargar la confirmación con Google. Revisá tu conexión y volvé a abrir este paso.`}
           />
         </div>
       </>

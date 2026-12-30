@@ -16,11 +16,13 @@ export const pushDevice: PushDevice = shouldEnableMocks ? mockPushDevice : brows
 
 /**
  * Deja la suscripción de este navegador a nombre de la cuenta que está adentro, y la rehace si
- * los tenía prendidos y se perdió con la sesión. `false`: no pudo.
+ * los tenía prendidos y se perdió con la sesión. `false`: no pudo. Si mientras tanto la cuenta
+ * salió, no es una falla: ya no hay a quién avisarle.
  */
 export async function syncPush(): Promise<boolean> {
-  const userId = useUserStore.getState().userId;
+  const { userId } = useUserStore.getState();
   const result = await pushDevice.sync({ resubscribe: hadPushOn(userId) });
+  if (useUserStore.getState().userId !== userId) return true;
   if (result === "on") rememberPush(userId, true);
   return result !== "error";
 }
@@ -30,11 +32,14 @@ const RETRY_DELAYS_MS = [2_000, 10_000];
 /**
  * Después de cortar todas las sesiones, el backend borró las suscripciones: hay que volver a
  * mandar la de acá, y reintentar, porque Vos los muestra prendidos. `false`: no hubo caso.
+ * Si cambia la cuenta corta: de los avisos de la nueva se ocupa su propia carga.
  */
 export async function restorePush(): Promise<boolean> {
+  const { userId } = useUserStore.getState();
   if (await syncPush()) return true;
   for (const delay of RETRY_DELAYS_MS) {
     await new Promise((resolve) => setTimeout(resolve, delay));
+    if (useUserStore.getState().userId !== userId) return true;
     if (await syncPush()) return true;
   }
   return false;
@@ -118,7 +123,9 @@ export function usePush({ enabled = true }: { enabled?: boolean } = {}) {
     try {
       if (next && key) {
         const result = await pushDevice.enable(key);
-        if (result === "on") rememberPush(userId, true);
+        if (result === "on" && useUserStore.getState().userId === userId) {
+          rememberPush(userId, true);
+        }
         return result;
       }
       rememberPush(userId, false);

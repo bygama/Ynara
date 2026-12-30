@@ -211,6 +211,104 @@ describe("api client — la renovación falla sin rechazar la sesión", () => {
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["bien", 200],
+    ["con un error", 500],
+  ])("si la respuesta llega %s cuando ya hay otra cuenta, no se entrega", async (_, status) => {
+    setup(
+      async () => null,
+      async () => {
+        owner = "b";
+        return jsonResponse(status, { display_name: "Ana" });
+      },
+    );
+    await expect(api.patch("/v1/users/me", {})).rejects.toBeInstanceOf(SessionChangedError);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("la respuesta de un pedido con su propio token, o público, llega igual", async () => {
+    setup(
+      async () => null,
+      async () => {
+        owner = owner === "a" ? "b" : "a";
+        return jsonResponse(200, { ok: true });
+      },
+    );
+    await expect(
+      api.post("/v1/auth/logout", {}, { headers: { Authorization: "Bearer a1" } }),
+    ).resolves.toEqual({ ok: true });
+    await expect(api.post("/v1/auth/token", {}, { skipAuth: true })).resolves.toEqual({ ok: true });
+  });
+
+  it("la que trae tokens nuevos también, para poder revocarlos; su error no", async () => {
+    let status = 200;
+    setup(
+      async () => null,
+      async () => {
+        owner = "b";
+        return jsonResponse(status, { access_token: "a2" });
+      },
+    );
+    const change = () => api.post("/v1/auth/password/change", {}, { changesSession: true });
+    await expect(change()).resolves.toEqual({ access_token: "a2" });
+    owner = "a";
+    status = 403;
+    await expect(change()).rejects.toBeInstanceOf(SessionChangedError);
+  });
+
+  it("si el reintento da 401 y la sesión ya tiene otro token, prueba con ese", async () => {
+    const sent: (string | null)[] = [];
+    setup(
+      async () => {
+        token = "a2";
+        return token;
+      },
+      async (_url, init) => {
+        const auth = new Headers(init?.headers).get("Authorization");
+        sent.push(auth);
+        return auth === "Bearer a3" ? jsonResponse(200, { ok: true }) : jsonResponse(401, {});
+      },
+    );
+    onUnauthorized.mockImplementation(async (rejected: string | null) => {
+      expect(rejected).toBe("a2");
+      token = "a3";
+    });
+    await expect(api.get("/v1/tasks")).resolves.toEqual({ ok: true });
+    expect(sent).toEqual(["Bearer a1", "Bearer a2", "Bearer a3"]);
+  });
+
+  it("si los tokens siguen cambiando y rechazándose, no insiste para siempre", async () => {
+    let n = 1;
+    const fetchImpl = vi.fn(async () => jsonResponse(401, {}));
+    setup(async () => null, fetchImpl);
+    onUnauthorized.mockImplementation(() => {
+      n += 1;
+      token = `a${n}`;
+    });
+    await expect(api.get("/v1/tasks")).rejects.toMatchObject({ status: 401 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("avisa cuándo está en camino un cambio de sesión: un 401 lo suspende hasta repetirlo", async () => {
+    const steps: string[] = [];
+    setup(
+      async () => {
+        steps.push("renueva");
+        return "a2";
+      },
+      async (_url, init) => {
+        steps.push("sale");
+        return new Headers(init?.headers).get("Authorization") === "Bearer a2"
+          ? jsonResponse(200, {})
+          : jsonResponse(401, {});
+      },
+    );
+    configureApi({ onSessionChange: (sending) => steps.push(sending ? "marca" : "suelta") });
+    await api.post("/v1/auth/password/change", {}, { changesSession: true });
+    configureApi({ onSessionChange: undefined });
+    expect(steps).toEqual(["marca", "sale", "suelta", "renueva", "marca", "sale"]);
+  });
+
   it("la cuenta nueva no hereda la renovación en curso de la anterior", async () => {
     let finish: (value: string) => void = () => {};
     const refreshSession = vi

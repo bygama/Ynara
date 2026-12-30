@@ -8,6 +8,10 @@ import { useThemeStore } from "@/stores/theme";
 import { useUserStore } from "@/stores/user";
 
 // ── Mocks: navegación, perfil, preferencias y exports ───────────────────────
+vi.mock("@/lib/features", async (original) => {
+  const { FEATURES } = await original<typeof import("@/lib/features")>();
+  return { FEATURES: { ...FEATURES, newDesign: true } };
+});
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: nav.push, replace: vi.fn() }),

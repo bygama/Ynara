@@ -183,10 +183,11 @@ export async function refreshAuthToken(refreshToken: string): Promise<TokenRespo
 
 /** `POST /v1/auth/password/change` — cambia la contraseña. */
 export async function changePassword(input: PasswordChangeRequest): Promise<TokenResponse> {
-  const raw = await api.post<unknown>("/v1/auth/password/change", {
-    current_password: input.currentPassword,
-    new_password: input.newPassword,
-  });
+  const raw = await api.post<unknown>(
+    "/v1/auth/password/change",
+    { current_password: input.currentPassword, new_password: input.newPassword },
+    { changesSession: true },
+  );
   return TokenResponseSchema.parse(raw);
 }
 
@@ -206,10 +207,11 @@ export async function requestPasswordChallenge(): Promise<PasswordChallengeOut> 
  * otra credencial.
  */
 export async function setPassword(input: PasswordSetRequest): Promise<TokenResponse> {
-  const raw = await api.post<unknown>("/v1/auth/password/set", {
-    google_credential: input.googleCredential,
-    new_password: input.newPassword,
-  });
+  const raw = await api.post<unknown>(
+    "/v1/auth/password/set",
+    { google_credential: input.googleCredential, new_password: input.newPassword },
+    { changesSession: true },
+  );
   return TokenResponseSchema.parse(raw);
 }
 
@@ -218,9 +220,11 @@ export async function setPassword(input: PasswordSetRequest): Promise<TokenRespo
  * refresh vigente de esta sesión; si no sirve (ya rotó, es de otra), 403.
  */
 export async function revokeOtherSessions(refreshToken: string): Promise<TokenResponse> {
-  const raw = await api.post<unknown>("/v1/auth/sessions/revoke-others", {
-    refresh_token: refreshToken,
-  });
+  const raw = await api.post<unknown>(
+    "/v1/auth/sessions/revoke-others",
+    { refresh_token: refreshToken },
+    { changesSession: true },
+  );
   return TokenResponseSchema.parse(raw);
 }
 

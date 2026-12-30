@@ -10,40 +10,61 @@ import { useUserStore } from "@/stores/user";
  * que la sesión se perdió.
  */
 
-const KEY = "ynara.session-change";
-/**
- * Cuánto se espera, como mucho, un cambio en curso. Tiene tope porque el propio cambio puede
- * recibir el 401 y pedir renovar: sin él se esperarían uno al otro.
- */
+/** Una marca por cambio, con su propio id: dos pestañas pueden estar cambiando a la vez. */
+const PREFIX = "ynara.session-change.";
+/** Cuánto vale una marca que nadie renueva: la pestaña que la puso se cerró. */
 export const SESSION_CHANGE_WAIT_MS = 10_000;
+const RENEW_MS = 3_000;
 const POLL_MS = 100;
 
-/** Avisa a todas las pestañas que hay un cambio en curso. Devuelve cómo avisar que terminó. */
-export function startSessionChange(): () => void {
-  try {
-    window.localStorage.setItem(KEY, String(Date.now() + SESSION_CHANGE_WAIT_MS));
-  } catch {
-    // Almacenamiento bloqueado: nadie espera, como antes.
-  }
-  return () => {
+let mine: { key: string; timer: ReturnType<typeof setInterval> } | null = null;
+
+/**
+ * Avisa a todas las pestañas que un cambio está en camino, y renueva el aviso hasta que se
+ * suelte. Lo prende el cliente HTTP al mandar el pedido y lo suelta con un 401: si no, el
+ * propio cambio se esperaría a sí mismo para renovar su sesión.
+ */
+export function markSessionChange(sending: boolean): void {
+  if (sending === (mine !== null)) return;
+  if (mine) {
+    clearInterval(mine.timer);
     try {
-      window.localStorage.removeItem(KEY);
+      window.localStorage.removeItem(mine.key);
     } catch {
-      // Igual que arriba.
+      // Almacenamiento bloqueado: nunca hubo marca.
+    }
+    mine = null;
+    return;
+  }
+  const key = `${PREFIX}${Math.random().toString(36).slice(2)}`;
+  const write = () => {
+    try {
+      window.localStorage.setItem(key, String(Date.now() + SESSION_CHANGE_WAIT_MS));
+    } catch {
+      // Almacenamiento bloqueado: nadie espera, como antes.
     }
   };
+  write();
+  mine = { key, timer: setInterval(write, RENEW_MS) };
 }
 
 function changing(): boolean {
   try {
-    const left = Number(window.localStorage.getItem(KEY)) - Date.now();
-    return left > 0 && left <= SESSION_CHANGE_WAIT_MS;
+    const { localStorage } = window;
+    let alive = false;
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(PREFIX)) continue;
+      const left = Number(localStorage.getItem(key)) - Date.now();
+      if (left > 0 && left <= SESSION_CHANGE_WAIT_MS) alive = true;
+      else localStorage.removeItem(key);
+    }
+    return alive;
   } catch {
     return false;
   }
 }
 
-/** Espera a que termine el cambio en curso, si hay uno, con un tope de tiempo. */
+/** Espera a que terminen los cambios en curso, si hay alguno. */
 export async function sessionChangeSettled(): Promise<void> {
   while (changing()) await new Promise((resolve) => setTimeout(resolve, POLL_MS));
 }
@@ -59,11 +80,10 @@ export function useSessionChange() {
   const [change] = useState(() => ({
     async run<T>(request: () => Promise<T>): Promise<T> {
       owner.current = useUserStore.getState().userId;
-      const end = startSessionChange();
       try {
         return await request();
       } finally {
-        end();
+        markSessionChange(false);
       }
     },
     saveTokens(tokens: { access_token: string; refresh_token: string }): void {

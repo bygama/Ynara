@@ -164,10 +164,11 @@ describe("cambiar la contraseña", () => {
     await save();
 
     await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
-    expect(post).toHaveBeenCalledWith("/v1/auth/password/change", {
-      current_password: "la-de-antes-1",
-      new_password: GOOD,
-    });
+    expect(post).toHaveBeenCalledWith(
+      "/v1/auth/password/change",
+      { current_password: "la-de-antes-1", new_password: GOOD },
+      { changesSession: true },
+    );
     expect(useUserStore.getState()).toMatchObject({ token: "nuevo", refreshToken: "nuevo-r" });
     expect(restore).toHaveBeenCalledTimes(1);
     expect((await screen.findAllByText(/Contraseña cambiada/)).length).toBeGreaterThan(0);
@@ -312,10 +313,11 @@ describe("crear la contraseña (cuenta de Google)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Continuar con Google" }));
 
     await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/v1/auth/password/set", {
-        google_credential: "cred-n1",
-        new_password: GOOD,
-      }),
+      expect(post).toHaveBeenCalledWith(
+        "/v1/auth/password/set",
+        { google_credential: "cred-n1", new_password: GOOD },
+        { changesSession: true },
+      ),
     );
     await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
     expect(useUserStore.getState().token).toBe("nuevo");
@@ -383,9 +385,11 @@ describe("cerrar las otras sesiones", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await ask();
     await waitFor(() => expect(useUserStore.getState().token).toBe("nuevo"));
-    expect(post).toHaveBeenCalledWith("/v1/auth/sessions/revoke-others", {
-      refresh_token: "viejo-r",
-    });
+    expect(post).toHaveBeenCalledWith(
+      "/v1/auth/sessions/revoke-others",
+      { refresh_token: "viejo-r" },
+      { changesSession: true },
+    );
     expect(restore).toHaveBeenCalledTimes(1);
     expect(
       (await screen.findAllByText("Listo, cerré tu sesión en los otros dispositivos.")).length,
@@ -410,8 +414,10 @@ describe("cerrar las otras sesiones", () => {
   const otherTab = (state: object) =>
     localStorage.setItem("ynara.user", JSON.stringify({ state, version: 0 }));
 
-  it("mientras las cierra no se puede salir", async () => {
+  it("mientras las cierra no se puede salir ni cambiar la contraseña", async () => {
     const answer = await askAndWait();
+    await userEvent.click(screen.getByRole("button", { name: "Cambiar la contraseña" }));
+    expect(screen.queryByRole("dialog", { name: /contraseña/i })).toBeNull();
     expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeDisabled();
     await answer();
     await waitFor(() =>
