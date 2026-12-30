@@ -82,7 +82,8 @@ function AboutForm() {
   const freeText = moodFreeText.trim();
   const empty = !mood.length && !freeText && !Object.values(about).some(Boolean);
 
-  // El servidor no completa lo que quedó a medias: al reintentar puede contestar que ya está.
+  // Una API anterior podía guardar una parte de los hechos y no completar el resto: al
+  // reintentar contesta que ya está.
   const partial = useRef(false);
   const save = useMutation({
     mutationFn: async ({ resume }: { resume: boolean }) => {
