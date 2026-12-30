@@ -309,6 +309,68 @@ describe("api client — la renovación falla sin rechazar la sesión", () => {
     expect(steps).toEqual(["marca", "sale", "suelta", "renueva", "marca", "sale"]);
   });
 
+  describe("un cambio de sesión que no contesta", () => {
+    const steps: string[] = [];
+    beforeEach(() => {
+      vi.useFakeTimers();
+      steps.length = 0;
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      configureApi({ onSessionChange: undefined });
+    });
+    const change = () =>
+      api.post("/v1/auth/password/change", {}, { changesSession: true }).catch((e: unknown) => e);
+
+    it("a los 30 s se corta como si no hubiera red, y suelta la marca", async () => {
+      let signal: AbortSignal | null | undefined;
+      setup(
+        async () => null,
+        (_url, init) => {
+          signal = init?.signal;
+          return new Promise(() => {});
+        },
+      );
+      configureApi({ onSessionChange: (sending) => steps.push(sending ? "marca" : "suelta") });
+      const result = change();
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(steps).toEqual(["marca"]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await result).toBeInstanceOf(TypeError);
+      expect(steps).toEqual(["marca", "suelta"]);
+      expect(signal?.aborted).toBe(true);
+    });
+
+    it("si se venció mientras renovaba la sesión, ya no sale", async () => {
+      let renewed: (token: string) => void = () => {};
+      const fetchImpl = vi.fn(async () => jsonResponse(401, {}));
+      setup(
+        () =>
+          new Promise<string>((resolve) => {
+            renewed = resolve;
+          }),
+        fetchImpl,
+      );
+      configureApi({ onSessionChange: (sending) => steps.push(sending ? "marca" : "suelta") });
+      const result = change();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await result).toBeInstanceOf(TypeError);
+      renewed("a2");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(steps.at(-1)).toBe("suelta");
+    });
+
+    it("si contesta a tiempo no queda nada pendiente", async () => {
+      setup(
+        async () => null,
+        async () => jsonResponse(200, { ok: true }),
+      );
+      expect(await change()).toEqual({ ok: true });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   it("la cuenta nueva no hereda la renovación en curso de la anterior", async () => {
     let finish: (value: string) => void = () => {};
     const refreshSession = vi

@@ -186,10 +186,31 @@ type FetchInit = Omit<RequestInit, "body"> & {
   skipAuth?: boolean;
   /**
    * Corta las sesiones y devuelve tokens nuevos. La respuesta buena se entrega aunque haya
-   * cambiado la cuenta: quien los pidió los tiene que revocar.
+   * cambiado la cuenta: quien los pidió los tiene que revocar. Tiene un plazo: mientras
+   * está en camino, los demás pedidos con 401 lo esperan.
    */
   changesSession?: boolean;
 };
+
+const SESSION_CHANGE_TIMEOUT_MS = 30_000;
+
+/**
+ * El pedido entero con plazo, renovación incluida. Al vencer falla con un `TypeError`, como
+ * `fetch` sin red: no se sabe si llegó.
+ */
+function withDeadline<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const control = new AbortController();
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      config.onSessionChange?.(false);
+      reject(new TypeError("el cambio de sesión no tuvo respuesta"));
+      control.abort();
+    }, SESSION_CHANGE_TIMEOUT_MS);
+    send(control.signal)
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer));
+  });
+}
 
 const bearerOf = (headers: Headers): string | null =>
   headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
@@ -199,6 +220,9 @@ async function request<T>(
   init: FetchInit = {},
   retry?: { token: string; owner: string | null; last?: boolean },
 ): Promise<T> {
+  if (init.changesSession && !init.signal) {
+    return withDeadline((signal) => request<T>(path, { ...init, signal }, retry));
+  }
   // De quién es el pedido: se mira al armarlo, no al repetirlo.
   const owner = retry ? retry.owner : sessionOwner();
   const url = path.startsWith("http") ? path : `${config.baseUrl}${path}`;
@@ -223,7 +247,11 @@ async function request<T>(
   }
 
   const ownSession = !init.skipAuth && !hadExplicitAuth && isApiOrigin(url);
-  if (init.changesSession) config.onSessionChange?.(true);
+  if (init.changesSession) {
+    // Venció mientras se renovaba la sesión: ya no sale ni vuelve a avisar.
+    if (init.signal?.aborted) throw init.signal.reason;
+    config.onSessionChange?.(true);
+  }
   const response = await config.fetchImpl(url, {
     ...init,
     headers,
