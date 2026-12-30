@@ -112,11 +112,22 @@ y Productividad, que llama tools y consolida memoria sobre una adivinanza.
 
 > **Nota post-aprobación — Aceptado (2026-12-30, dueño del producto):** Vida lee también los
 > resúmenes de charlas anteriores (episódica), sin los sensibles: los de Bienestar y los de
-> una charla con una crisis. Lo que se cuenta en Vida no se guarda como hecho si no se pide,
+> una charla con una crisis. Lo que se cuenta en Vida solo se guarda como hecho si se pide o si se acepta la oferta de recordarlo,
 > así que sin los resúmenes Vida no recordaba lo que le habían contado. En una prueba con
 > datos inventados, sin nada a mano usó el dato en 0 de 9 respuestas y con el resumen, en
-> 12 de 12. No se guarda nada nuevo; al proveedor van hasta 8 resúmenes por mensaje, el mismo
-> tope que en los otros modos que los leen (antes, 3).
+> 12 de 12. No se guarda nada nuevo.
+>
+> El filtro depende de la marca `is_sensitive`. No la llevan una crisis anterior a esa marca
+> (2026-11-30), un malestar contado fuera de Bienestar sin llegar a crisis, ni el resumen de
+> una charla de otro modo que retomó algo sensible (límite ya aceptado en
+> [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.md)).
+
+> **Nota post-aprobación — Aceptado (2026-12-30, dueño del producto):** los cuatro modos que
+> leen resúmenes (Productividad, Estudio, Vida y Memoria) reciben hasta 8 por mensaje; antes
+> eran 3. Productividad, Estudio y Memoria leen también los sensibles, así que pueden recibir
+> más de esos. Con 308 resúmenes inventados, el que hacía falta entró entre los 3 primeros en
+> 16 de 24 preguntas y entre los 8 primeros en 20; con 10, también en 20. El tope de tokens
+> del bloque de memoria no cambia.
 
 ### D5 — Un cambio de modo abre otra conversación
 

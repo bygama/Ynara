@@ -26,6 +26,9 @@ from uuid import UUID
 import pytest
 
 from app.enums import MemoryLayer, Mode
+from app.llm.clients.embedding import FakeEmbeddingClient
+from app.llm.clients.fakes import FakeLlmClient
+from app.llm.clients.reranker import FakeReranker
 from app.llm.config import ModeConfig, load_llm_config
 from app.llm.context import (
     COMPLETION_RESERVE_TOKENS,
@@ -49,8 +52,18 @@ from app.llm.context import (
     render_context_block,
     trim_history_to_budget,
 )
-from app.llm.schemas import ChatMessage, MemoryRef, ToolSpec
+from app.llm.router import route
+from app.llm.schemas import (
+    ChatMessage,
+    ChatRequest,
+    CompletionResult,
+    MemoryRef,
+    ToolSpec,
+)
 from app.llm.tools.registry import ToolRegistry, default_registry
+from app.memory.episodic import EpisodicMemoryStore
+from app.memory.procedural import ProceduralMemoryStore
+from app.memory.semantic import SemanticMemoryStore
 from app.schemas.memory import EpisodicMemoryOut, ProceduralMemoryOut, SemanticMemoryOut
 
 # ---------------------------------------------------------------------------
@@ -536,6 +549,53 @@ async def test_render_only_sensitive_episodes_leaves_no_block() -> None:
 
     assert await render_context_block(ctx, query="q", budget_tokens=10_000) == ""
     assert ctx.recalled == []
+
+
+async def test_vida_never_sends_a_sensitive_summary_to_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """De punta a punta con la config real: lo que sale en el pedido y en las referencias."""
+    fine, sensitive = _epi("zapatillas talle 42"), _epi("charla de bienestar", is_sensitive=True)
+    monkeypatch.setattr(EpisodicMemoryStore, "search", AsyncMock(return_value=[sensitive, fine]))
+    monkeypatch.setattr(SemanticMemoryStore, "search", AsyncMock(return_value=[]))
+    monkeypatch.setattr(ProceduralMemoryStore, "list_all", AsyncMock(return_value=[]))
+    client = FakeLlmClient(models=frozenset({"conversacional"}))
+    client.queue_result(
+        CompletionResult(
+            text="ok",
+            finish_reason="stop",
+            tool_calls=[],
+            prompt_tokens=1,
+            completion_tokens=1,
+            model_name="m",
+            latency_ms=1.0,
+        )
+    )
+
+    response = await route(
+        ChatRequest(text="que le regalo a papa?", mode=Mode.VIDA, session_id="s"),
+        session=MagicMock(),
+        user_id=_USER_ID,
+        llm_client=client,
+        embedder=FakeEmbeddingClient(),
+        reranker=FakeReranker(),
+        config=load_llm_config(),
+    )
+
+    sent = str(client.complete_calls + client.stream_calls)
+    assert "zapatillas talle 42" in sent
+    assert "charla de bienestar" not in sent
+    assert [r.ref for r in response.memory_refs] == [str(fine.id)]
+
+
+async def test_eight_long_summaries_fit_the_block_without_dropping_facts() -> None:
+    sems = [_sem(f"hecho {n}") for n in range(SEMANTIC_LIMIT)]
+    epis = [_epi("palabra " * 75) for _ in range(EPISODIC_LIMIT)]
+    ctx = _fake_ctx(semantic=sems, episodic=epis)
+
+    await render_context_block(ctx, query="q", budget_tokens=MEMORY_BLOCK_MAX_TOKENS)
+
+    assert len(ctx.recalled) == SEMANTIC_LIMIT + EPISODIC_LIMIT
 
 
 @pytest.mark.parametrize("mode", list(Mode))
