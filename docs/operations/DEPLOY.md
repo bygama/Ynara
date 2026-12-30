@@ -390,6 +390,10 @@ Next las inlinea al compilar, así que cambiarlas obliga a redeployar.
 Revertir el commit en la rama que despliega Coolify y redeployar. Igual que en el
 esquema anterior, volver el código atrás no deshace migraciones.
 
+Si se vuelve la web a una versión anterior a la que guarda las charlas en `ynara.chats`,
+arranca sin las charlas de antes. Al publicar de nuevo reaparecen, y las creadas durante el
+rollback se pierden.
+
 ## Proveedores de IA
 
 La IA se consume por API (ADR-028): en la VPS no hay GPU, pesos ni
