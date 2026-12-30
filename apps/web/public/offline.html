@@ -107,6 +107,17 @@
       }
       document.querySelector("button").addEventListener("click", retry);
       addEventListener("online", retry);
+      // `online` avisa solo de la red del aparato: si lo que faltaba era el servidor, no se
+      // dispara. Preguntar con `fetch` no pasa por `sw.js`, que solo contesta páginas.
+      setInterval(function () {
+        if (document.hidden) return;
+        fetch(location.href, { method: "HEAD", cache: "no-store" }).then(
+          function (response) {
+            if (response.ok) retry();
+          },
+          function () {},
+        );
+      }, 10000);
     </script>
   </body>
 </html>

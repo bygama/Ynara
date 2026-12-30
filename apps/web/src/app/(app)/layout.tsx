@@ -7,6 +7,7 @@ import { FrameShell } from "@/components/frame/FrameShell";
 import { FrameSkeleton } from "@/components/frame/FrameSkeleton";
 import { useSyncTimeZone } from "@/features/profile/useSyncTimeZone";
 import { useRegisterPushWorker } from "@/features/push/usePush";
+import { clearEntryPath, saveEntryPath } from "@/lib/entryPath";
 import { FEATURES } from "@/lib/features";
 import { useUserStore } from "@/stores/user";
 
@@ -77,11 +78,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     if (!onboardingCompleted || token === null) {
+      saveEntryPath(window.location.pathname);
       // Guard client-only: la sesión vive en localStorage (zustand);
       // el server no la conoce, un redirect SSR no puede evaluar este guard.
       // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
       router.replace("/onboarding");
-    }
+    } else clearEntryPath();
   }, [hydrated, onboardingCompleted, token, router]);
 
   // Mientras valida (y en el HTML del servidor, que no conoce la sesión): con el

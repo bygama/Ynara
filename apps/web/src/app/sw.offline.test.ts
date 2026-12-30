@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * La mitad de `public/sw.js` que da la página de «sin conexión» (los avisos se prueban en
@@ -136,6 +136,36 @@ describe("offline.html", () => {
   it("se basta sola: sin red no puede pedir nada", () => {
     expect(html).not.toMatch(/<link\b|<img\b|\bsrc=|@import|url\((?!#)/);
     expect(html).not.toContain("_next/");
+  });
+
+  describe("vuelve sola", () => {
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)?.[1] ?? "";
+    const reload = vi.fn();
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<{ ok: boolean }>>();
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      reload.mockReset();
+      fetchMock.mockReset().mockResolvedValue({ ok: false });
+      document.body.innerHTML = "<button>Reintentar</button>";
+      const location = { pathname: "/hoy", href: `${ORIGIN}/hoy`, reload, replace: vi.fn() };
+      new Function("location", "fetch", "addEventListener", script)(location, fetchMock, vi.fn());
+    });
+    afterEach(() => {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      document.body.innerHTML = "";
+    });
+
+    it("cuando el servidor contesta, aunque el navegador nunca se haya creído sin red", async () => {
+      fetchMock.mockRejectedValueOnce(new TypeError("DNS"));
+      await vi.advanceTimersByTimeAsync(35_000);
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(reload).not.toHaveBeenCalled();
+      fetchMock.mockResolvedValue({ ok: true });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(reload).toHaveBeenCalled();
+    });
   });
 
   it("respeta el tema que eligió la persona", () => {

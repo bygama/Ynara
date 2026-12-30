@@ -4,6 +4,7 @@ import { AUTO_MODE } from "@ynara/shared-schemas";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useNewChatMode } from "@/features/chat/autoMode";
+import { readDraft } from "@/features/chat/drafts";
 import { useChatStore } from "@/features/chat/store";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { useFrameActions } from "./FrameContext";
@@ -22,7 +23,8 @@ export function VoiceRedirect() {
 
 /**
  * `/recordar` (acceso del ícono): una charla nueva con «Recordame » escrito, sin
- * mandar nada. Reemplaza la ruta: «atrás» no vuelve acá a abrir otra.
+ * mandar nada. Si ya había una sin usar en ese modo, esa: tocarlo varias veces no deja
+ * charlas vacías. Reemplaza la ruta: «atrás» no vuelve acá a abrir otra.
  */
 export function ReminderRedirect() {
   const router = useRouter();
@@ -33,7 +35,17 @@ export function ReminderRedirect() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const id = mode === AUTO_MODE ? createSession(activeMode, { auto: true }) : createSession(mode);
+    const { sessions, messages } = useChatStore.getState();
+    const unused = Object.values(sessions).find(
+      (s) =>
+        messages[s.id]?.length === 0 &&
+        (s.requestMode ?? s.mode) === mode &&
+        !s.title &&
+        !readDraft(s.id),
+    );
+    const id =
+      unused?.id ??
+      (mode === AUTO_MODE ? createSession(activeMode, { auto: true }) : createSession(mode));
     router.replace(`/chat/${id}?q=${encodeURIComponent("Recordame ")}`);
   }, [activeMode, createSession, mode, router]);
   return null;

@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "@/features/chat/store";
@@ -40,5 +40,21 @@ describe("los accesos del ícono", () => {
     expect(sessions.at(-1)?.mode).toBe("productividad");
     expect(router.replace).toHaveBeenCalledTimes(1);
     expect(router.replace).toHaveBeenCalledWith(`/chat/${sessions.at(-1)?.id}?q=Recordame%20`);
+  });
+
+  it("tocarlo de nuevo sin haber escrito nada vuelve a la misma charla vacía", () => {
+    useChatStore.getState().reset();
+    render(<ReminderRedirect />);
+    cleanup();
+    render(<ReminderRedirect />);
+    const [first, ...rest] = Object.values(useChatStore.getState().sessions);
+    expect(rest).toHaveLength(0);
+    expect(router.replace).toHaveBeenLastCalledWith(`/chat/${first?.id}?q=Recordame%20`);
+
+    // Con algo dicho, es otra charla.
+    useChatStore.getState().appendUserMessage(first?.id ?? "", "Recordame la luz");
+    cleanup();
+    render(<ReminderRedirect />);
+    expect(Object.keys(useChatStore.getState().sessions)).toHaveLength(2);
   });
 });
