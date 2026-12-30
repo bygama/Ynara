@@ -8,3 +8,9 @@ export {
   isAgentMode,
   MODE_INTRO,
 } from "@ynara/core/features/chat";
+
+/**
+ * El 429 de un turno que chocó con el de otra charla: el backend responde de a uno por
+ * persona. No es del backend, que manda el 429 sin código: lo pone `liveTurns`.
+ */
+export const OTHER_TURN_CODE = "other_turn";

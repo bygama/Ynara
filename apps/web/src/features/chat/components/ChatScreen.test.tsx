@@ -670,6 +670,52 @@ describe("ChatScreen — detener y reintentar", () => {
     );
   });
 
+  /** Se cortó la red con parte de la respuesta a la vista: el backend la termina y la guarda. */
+  function seedCut() {
+    seedStopped(false);
+    const store = useChatStore.getState();
+    const q = store.appendUserMessage(sessionId, "contame un cuento");
+    const a = store.startAssistantStream(sessionId, q);
+    store.appendStreamDelta(sessionId, a, "Había una");
+    store.failAssistantStream(sessionId, a, undefined, { accepted: true, savedIn: "b-1" });
+    return q;
+  }
+
+  it("con la respuesta cortada por la red y texto a la vista, reintentar también reemplaza", async () => {
+    const user = userEvent.setup();
+    const q = seedCut();
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(streamMock.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "contame un cuento",
+        session_id: "b-1",
+        replace_stopped: true,
+      }),
+      q,
+    );
+  });
+
+  it("si el backend no deja reemplazarla, la pregunta queda una sola vez, para mandarla como nueva", async () => {
+    const user = userEvent.setup();
+    seedCut();
+    streamMock.send = vi.fn(async (_body, userMessageId: string): Promise<ChatStreamOutcome> => {
+      const store = useChatStore.getState();
+      const a = store.startAssistantStream(sessionId, userMessageId);
+      store.failAssistantStream(sessionId, a, "session_ended");
+      return { started: true, finishReason: null };
+    });
+    render(<ChatScreen sessionId={sessionId} />);
+
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    await screen.findByRole("button", { name: "Mandar" });
+    const texts = (useChatStore.getState().messages[sessionId] ?? []).map((m) => m.text);
+    expect(texts).toEqual(["antes", "Dale.", "¿qué tengo mañana?", "contame un cuento"]);
+  });
+
   it("si el backend no llegó a aceptarla, se manda sin reemplazar nada", async () => {
     const user = userEvent.setup();
     const q = seedStopped(false);

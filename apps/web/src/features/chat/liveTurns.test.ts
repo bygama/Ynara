@@ -1,13 +1,17 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createChatStore, TURN_GRACE_MS } from "@ynara/core/features/chat";
 import {
   CHAT_SESSION_HEADER,
   CHAT_SESSION_NOT_FOUND_CODE,
   CHAT_STOPPED_CODE,
 } from "@ynara/shared-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clientStorage } from "@/lib/clientStorage";
 import { clearWebSession } from "@/lib/session";
 import { useUserStore } from "@/stores/user";
 import { useBackendSessionStore } from "./backendSessions";
+import { OTHER_TURN_CODE } from "./constants";
+import { deleteConversation } from "./conversations";
 import { syncHistory } from "./historySync";
 import { hasLiveTurn, startTurn, stopTurn } from "./liveTurns";
 import { useChatStore } from "./store";
@@ -26,7 +30,12 @@ type Wire = {
   request: RequestInit;
   token: (delta: string) => void;
   done: (sessionId: string) => void;
+  /** El backend avisa que el turno falló (y lo revierte). */
+  error: (code: string) => void;
+  /** Se corta la red. */
   fail: (error: Error) => void;
+  /** La conexión se cierra sin `done` ni `error`. */
+  close: () => void;
 };
 let wires: Wire[] = [];
 
@@ -60,7 +69,10 @@ function openWire(init: RequestInit): Response {
       emit(
         `event: done\ndata: ${JSON.stringify({ session_id: sessionId, actions: [], finish_reason: "stop" })}\n\n`,
       ),
+    error: (code) =>
+      emit(`event: error\ndata: ${JSON.stringify({ code, message: "No se pudo" })}\n\n`),
     fail: (error) => sink?.error(error),
+    close: () => sink?.close(),
   });
   return {
     ok: true,
@@ -88,12 +100,13 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 let stopSync = () => {};
 beforeEach(() => {
   localStorage.clear();
+  // Primero, como en la app: monta con `Providers` y sigue todo cambio de cuenta.
+  stopSync = syncHistory();
   useUserStore.getState().reset();
   useUserStore.getState().setAuth({ userId: "ana", token: "tok-ana" });
   useChatStore.getState().reset();
   useBackendSessionStore.getState().reset();
   wires = [];
-  stopSync = syncHistory();
   vi.stubGlobal(
     "fetch",
     vi.fn((_url: string, init: RequestInit) => Promise.resolve(openWire(init))),
@@ -101,11 +114,11 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  stopSync();
   // Las charlas se van y con ellas cualquier turno que haya quedado abierto.
   useChatStore.getState().reset();
   await settle();
   useUserStore.getState().reset();
+  stopSync();
   vi.unstubAllGlobals();
 });
 
@@ -161,7 +174,11 @@ describe("salir del chat con la respuesta en camino", () => {
     wire(0).fail(new TypeError("network"));
     await expect(turn).resolves.toEqual({ started: true, finishReason: null });
 
-    expect(messagesOf(id)).toEqual([expect.objectContaining({ id: question, status: "error" })]);
+    // El backend sigue y guarda el turno: reintentar tiene que reemplazarlo, ahí.
+    expect(messagesOf(id)).toEqual([
+      expect.objectContaining({ id: question, status: "error", replaceOnResend: "b-1" }),
+    ]);
+    expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBe("b-1");
     // Nada queda trabado: se puede mandar de nuevo.
     const back = renderHook(() => useChatStream(id));
     expect(back.result.current.isStreaming).toBe(false);
@@ -173,7 +190,147 @@ describe("salir del chat con la respuesta en camino", () => {
   });
 });
 
+describe("la conexión se corta con el pedido aceptado", () => {
+  it("a mitad del texto: queda lo leído, y reintentar reemplaza el turno guardado", async () => {
+    const { id, question, turn } = ask();
+    await waitFor(() => expect(wires).toHaveLength(1));
+    wire(0).token("a medi");
+    await waitFor(() => expect(answerOf(id)?.text).toBe("a medi"));
+    wire(0).fail(new TypeError("network"));
+    await turn;
+    expect(messagesOf(id)).toEqual([
+      expect.objectContaining({ id: question, status: "error", replaceOnResend: "b-1" }),
+      expect.objectContaining({ status: "error", text: "a medi" }),
+    ]);
+
+    // El reintento sale y se acepta: su respuesta ocupa el lugar de la cortada.
+    const again = startTurn(
+      id,
+      { text: "hola", mode: "vida", session_id: "b-1", replace_stopped: true },
+      question,
+    );
+    await waitFor(() => expect(wires).toHaveLength(2));
+    wire(1).token("entera");
+    wire(1).done("b-1");
+    await again;
+    expect(messagesOf(id).map((m) => m.text)).toEqual(["hola", "entera"]);
+    expect(messagesOf(id)[0]).not.toHaveProperty("replaceOnResend");
+  });
+
+  it("se cierra sin `done` con texto: la respuesta queda incompleta, para seguirla", async () => {
+    const { id, turn } = ask();
+    await waitFor(() => expect(wires).toHaveLength(1));
+    wire(0).token("a medi");
+    await waitFor(() => expect(answerOf(id)?.text).toBe("a medi"));
+    wire(0).close();
+    await expect(turn).resolves.toEqual({ started: true, finishReason: null });
+    expect(answerOf(id)).toMatchObject({ status: "canceled", leftScreen: true, text: "a medi" });
+    expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBe("b-1");
+  });
+
+  it("se cierra sin `done` ni texto: la pregunta queda para reintentar, no detenida", async () => {
+    const { id, question, turn } = ask();
+    await waitFor(() => expect(wires).toHaveLength(1));
+    await settle();
+    wire(0).close();
+    await turn;
+    expect(messagesOf(id)).toEqual([
+      expect.objectContaining({ id: question, status: "error", replaceOnResend: "b-1" }),
+    ]);
+    expect(messagesOf(id)[0]?.errorCode).toBeUndefined();
+  });
+
+  it("si el backend avisa que falló, revirtió: no hay turno que reemplazar ni sesión", async () => {
+    const { id, turn } = ask();
+    await waitFor(() => expect(wires).toHaveLength(1));
+    await settle();
+    wire(0).error("stream_error");
+    await turn;
+    expect(messagesOf(id)).toEqual([expect.objectContaining({ status: "error" })]);
+    expect(messagesOf(id)[0]).not.toHaveProperty("replaceOnResend");
+    expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBeNull();
+  });
+
+  it("al recargar la página, el turno queda asentado en lo guardado", async () => {
+    const { id, question, turn } = ask();
+    await waitFor(() => expect(wires).toHaveLength(1));
+    await settle();
+    // La que el navegador guarda para volver no se va: sigue en curso.
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(hasLiveTurn(id)).toBe(true);
+    expect(JSON.parse(savedChats()).state.messages[id].at(-1).status).toBe("streaming");
+
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    expect(JSON.parse(savedChats()).state.messages[id]).toEqual([
+      expect.objectContaining({ id: question, status: "error", replaceOnResend: "b-1" }),
+    ]);
+    await turn;
+  });
+});
+
+describe("detener mientras se renueva el token", () => {
+  it("libera la charla, y el turno viejo no se lleva al nuevo cuando termina", async () => {
+    useUserStore.getState().setAuth({ userId: "ana", token: "tok-ana", refreshToken: "ref-ana" });
+    let renew: (response: Response) => void = () => {};
+    let expired = true;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      if (!url.endsWith("/v1/chat/stream")) {
+        return new Promise<Response>((resolve) => {
+          renew = resolve;
+        });
+      }
+      if (!expired) return Promise.resolve(openWire(init));
+      expired = false;
+      return Promise.resolve(Response.json(null, { status: 401 }));
+    });
+    const { id, question, turn } = ask();
+    await settle();
+    stopTurn(id);
+    expect(hasLiveTurn(id)).toBe(false);
+
+    const again = startTurn(id, { text: "hola", mode: "vida", session_id: null }, question);
+    await waitFor(() => expect(wires).toHaveLength(1));
+    renew(Response.json(null, { status: 401 }));
+    await turn;
+    expect(hasLiveTurn(id)).toBe(true);
+    wire(0).token("dale");
+    wire(0).done("b-1");
+    await expect(again).resolves.toEqual({ started: true, finishReason: "stop" });
+    expect(answerOf(id)).toMatchObject({ status: "done", text: "dale" });
+  });
+});
+
 describe("dos charlas a la vez", () => {
+  /** El backend responde de a uno por persona: el segundo da 429, sin código. */
+  const busy = () =>
+    Promise.resolve(Response.json(null, { status: 429, headers: { "Retry-After": "5" } }));
+
+  it("con otra respondiendo, el 429 lo dice y deja reintentar en segundos", async () => {
+    const a = ask("a");
+    await waitFor(() => expect(wires).toHaveLength(1));
+    vi.stubGlobal("fetch", busy);
+    const b = ask("b");
+    await b.turn;
+    expect(messagesOf(b.id)).toEqual([
+      expect.objectContaining({ status: "error", errorCode: OTHER_TURN_CODE }),
+    ]);
+    const wait = (messagesOf(b.id)[0]?.retryAt ?? 0) - Date.now();
+    expect(wait).toBeGreaterThan(0);
+    expect(wait).toBeLessThanOrEqual(5000);
+    // La que respondía ni se entera.
+    wire(0).token("listo");
+    wire(0).done("b-a");
+    await a.turn;
+    expect(answerOf(a.id)?.status).toBe("done");
+  });
+
+  it("sin ninguna otra en curso, el 429 es el límite de siempre", async () => {
+    vi.stubGlobal("fetch", busy);
+    const { id, turn } = ask();
+    await turn;
+    expect(messagesOf(id)[0]?.errorCode).toBe("rate_limited");
+  });
+
   it("cada una sigue su turno: detener una no toca la otra", async () => {
     const a = ask("a");
     const b = ask("b");
@@ -206,14 +363,17 @@ describe("borrar la charla a mitad", () => {
   it("corta el turno y lo que faltaba no la trae de vuelta", async () => {
     const { id, turn } = ask();
     await waitFor(() => expect(wires).toHaveLength(1));
-    useChatStore.getState().deleteSession(id);
+    await settle();
+    deleteConversation(id);
     expect(wire(0).request.signal?.aborted).toBe(true);
     await turn;
     expect(useChatStore.getState().sessions[id]).toBeUndefined();
     expect(useChatStore.getState().messages[id]).toBeUndefined();
     expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBeNull();
     // El borrado se guardó aunque hubiera un turno abierto.
-    expect(savedChats()).not.toContain(id);
+    const saved = JSON.parse(savedChats()).state;
+    expect(saved.sessions[id]).toBeUndefined();
+    expect(saved.messages[id]).toBeUndefined();
   });
 
   it("al deshacer vuelve como una pregunta detenida, para reemplazar la que guardó el backend", async () => {
@@ -365,7 +525,7 @@ describe("cerrar la sesión o cambiar de cuenta a mitad", () => {
     expect(savedChats()).not.toContain("ana");
   });
 
-  it("si la cuenta cambia sin vaciar las charlas, el turno se corta igual", async () => {
+  it("si la cuenta cambia sin vaciar las charlas, el turno se corta y las charlas se van", async () => {
     const { id, turn } = ask();
     await waitFor(() => expect(wires).toHaveLength(1));
     wire(0).token("para ana");
@@ -373,9 +533,75 @@ describe("cerrar la sesión o cambiar de cuenta a mitad", () => {
     useUserStore.getState().setAuth({ userId: "beto", token: "tok-beto" });
     expect(wire(0).request.signal?.aborted).toBe(true);
     await expect(turn).resolves.toEqual({ started: true, finishReason: null });
-    // No queda en curso para siempre, ni se guarda lo que había llegado.
-    expect(messagesOf(id)).toEqual([expect.objectContaining({ role: "user", status: "error" })]);
+    // Las de ana no quedan a la vista de beto, ni se guarda lo que había llegado.
+    expect(useChatStore.getState().sessions).toEqual({});
     expect(savedChats()).not.toContain("para ana");
+  });
+
+  /** Otra pestaña cerró la sesión de ana y entró como beto; los avisos no llegaron. */
+  function betoInOtherTab() {
+    const saved = JSON.stringify({
+      state: { sessions: {}, messages: {}, owner: "beto" },
+      version: 0,
+    });
+    localStorage.setItem("ynara.chat", saved);
+    localStorage.setItem(
+      "ynara.user",
+      JSON.stringify({ state: { userId: "beto", token: "tok-beto" }, version: 0 }),
+    );
+    return saved;
+  }
+
+  it.each([
+    ["la cuenta y después las charlas", ["ynara.user", "ynara.chat"]],
+    ["las charlas y después la cuenta", ["ynara.chat", "ynara.user"]],
+  ])("un turno que cierra antes de los avisos no guarda lo de ana (llegan %s)", async (_, keys) => {
+    const { turn } = ask("lo de ana");
+    await waitFor(() => expect(wires).toHaveLength(1));
+    await settle();
+    const saved = betoInOtherTab();
+    wire(0).token("para ana");
+    wire(0).done("b-1");
+    await turn;
+    expect(savedChats()).toBe(saved);
+    for (const key of keys) {
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+      expect(savedChats()).toBe(saved);
+    }
+    expect(useUserStore.getState().userId).toBe("beto");
+    expect(useChatStore.getState().sessions).toEqual({});
+    useChatStore.getState().createSession("vida");
+    expect(savedChats()).not.toContain("ana");
+  });
+
+  it.each([
+    ["la cuenta y después las charlas", ["ynara.user", "ynara.chat"]],
+    ["las charlas y después la cuenta", ["ynara.chat", "ynara.user"]],
+  ])("con la respuesta llegando tampoco (llegan %s)", async (_, keys) => {
+    const { turn } = ask("lo de ana");
+    await waitFor(() => expect(wires).toHaveLength(1));
+    wire(0).token("para ana");
+    await settle();
+    const saved = betoInOtherTab();
+    for (const key of keys) window.dispatchEvent(new StorageEvent("storage", { key }));
+    expect(wire(0).request.signal?.aborted).toBe(true);
+    await turn;
+    expect(savedChats()).toBe(saved);
+    expect(useChatStore.getState().sessions).toEqual({});
+  });
+
+  it("al cerrar la sesión, las charlas se vacían antes de que la cuenta se vaya", () => {
+    ask("lo de ana");
+    const order: string[] = [];
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation((key, value) => {
+      if (key === "ynara.chat") order.push(value.includes("ana") ? "charlas con algo" : "charlas");
+      if (key === "ynara.user" && value.includes('"userId":null')) order.push("cuenta");
+    });
+    clearWebSession(undefined, { revokeRemote: false });
+    setItem.mockRestore();
+    expect(order.at(0)).toMatch(/^charlas/);
+    expect(order.filter((x) => x === "cuenta")).not.toHaveLength(0);
+    expect(order.indexOf("cuenta")).toBeGreaterThan(0);
   });
 
   it("renovar el token de la misma cuenta no lo corta", async () => {
@@ -433,24 +659,67 @@ describe("los topes de lo que se guarda", () => {
 });
 
 describe("dos pestañas", () => {
-  const fromOtherTab = (change: (saved: { state: Record<string, unknown> }) => void) => {
-    const saved = JSON.parse(savedChats()) as { state: Record<string, unknown> };
-    change(saved);
-    localStorage.setItem("ynara.chat", JSON.stringify(saved));
-    window.dispatchEvent(new StorageEvent("storage", { key: "ynara.chat" }));
-  };
+  /** Otra pestaña de ana: su propio store, sobre el mismo almacenamiento. */
+  const openOther = () =>
+    createChatStore(clientStorage, { current: () => "ana", saved: () => "ana" });
+  /** Le llega a esta el aviso de que la otra escribió. */
+  const heard = () => window.dispatchEvent(new StorageEvent("storage", { key: "ynara.chat" }));
 
   it("una charla nueva de la otra aparece acá y la próxima escritura no la pisa", () => {
     const mine = useChatStore.getState().createSession("vida");
-    fromOtherTab(({ state }) => {
-      const sessions = state.sessions as Record<string, unknown>;
-      const messages = state.messages as Record<string, unknown>;
-      sessions.otra = { id: "otra", mode: "vida", createdAt: 1, updatedAt: 1 };
-      messages.otra = [{ id: "q", role: "user", text: "desde la otra", status: "done" }];
-    });
-    expect(messagesOf("otra")).toHaveLength(1);
+    const other = openOther();
+    const theirs = other.getState().createSession("vida");
+    other.getState().appendUserMessage(theirs, "desde la otra");
     useChatStore.getState().appendUserMessage(mine, "hola");
     expect(savedChats()).toContain("desde la otra");
+    heard();
+    expect(messagesOf(theirs)).toHaveLength(1);
+  });
+
+  it("en la misma charla, las respuestas de las dos quedan en las dos", async () => {
+    const { id, turn } = ask("de acá");
+    await waitFor(() => expect(wires).toHaveLength(1));
+    await settle();
+    const other = openOther();
+    const chat = other.getState();
+    const question = chat.appendUserMessage(id, "de la otra");
+    const answer = chat.startAssistantStream(id, question);
+    chat.acceptAssistantStream(id, question, answer, "b-1");
+    chat.appendStreamDelta(id, answer, "respuesta de la otra");
+    chat.finishAssistantStream(id, answer, { finishReason: "stop" });
+    wire(0).token("respuesta de acá");
+    wire(0).done("b-1");
+    await turn;
+    heard();
+    void other.persist.rehydrate();
+    const texts = messagesOf(id).map((m) => m.text);
+    expect([...texts].sort()).toEqual(
+      ["de acá", "respuesta de acá", "de la otra", "respuesta de la otra"].sort(),
+    );
+    expect(texts.indexOf("respuesta de acá")).toBe(texts.indexOf("de acá") + 1);
+    expect(other.getState().messages[id]?.map((m) => m.text)).toEqual(texts);
+    expect(
+      JSON.parse(savedChats()).state.messages[id].map((m: { text: string }) => m.text),
+    ).toEqual(texts);
+  });
+
+  it("un turno que la otra dejó abierto se asienta solo, pasado el plazo", async () => {
+    vi.useFakeTimers();
+    try {
+      const other = openOther();
+      const chat = other.getState();
+      const id = chat.createSession("vida");
+      const question = chat.appendUserMessage(id, "hola");
+      chat.acceptAssistantStream(id, question, chat.startAssistantStream(id, question), "b-9");
+      heard();
+      expect(answerOf(id)?.status).toBe("streaming");
+      vi.advanceTimersByTime(TURN_GRACE_MS + 1);
+      expect(messagesOf(id)).toEqual([
+        expect.objectContaining({ id: question, status: "error", replaceOnResend: "b-9" }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("no toca la respuesta que está llegando acá", async () => {
@@ -458,7 +727,10 @@ describe("dos pestañas", () => {
     await waitFor(() => expect(wires).toHaveLength(1));
     wire(0).token("en ");
     await waitFor(() => expect(answerOf(id)?.text).toBe("en "));
-    fromOtherTab(() => {});
+    openOther().getState().createSession("vida");
+    heard();
+    openOther().getState().createSession("vida");
+    heard();
     wire(0).token("vivo");
     wire(0).done("b-1");
     await turn;
@@ -468,10 +740,8 @@ describe("dos pestañas", () => {
   it("una charla borrada en la otra se va de acá y corta su turno", async () => {
     const { id, turn } = ask();
     await waitFor(() => expect(wires).toHaveLength(1));
-    fromOtherTab(({ state }) => {
-      state.sessions = {};
-      state.messages = {};
-    });
+    openOther().getState().deleteSession(id);
+    heard();
     expect(wire(0).request.signal?.aborted).toBe(true);
     await turn;
     expect(useChatStore.getState().sessions[id]).toBeUndefined();

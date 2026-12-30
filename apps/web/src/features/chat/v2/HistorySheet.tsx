@@ -19,6 +19,7 @@ import { MIN_QUERY, searchChats } from "../searchChats";
 import { conversationTitle } from "../sessionTitle";
 import { useChatStore } from "../store";
 import { deleteWithUndo } from "./deleteWithUndo";
+import { unfinishedMark } from "./recents";
 
 /** Lo que dice el aviso al borrar una charla. */
 export const DELETED_TOAST = "Charla borrada. Lo que Ynara guardó de ella queda en Memoria.";
@@ -206,8 +207,10 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
               {group.items.map(({ session, when }) => {
                 const title = conversationTitle(session, messages[session.id]) ?? "Charla";
                 const optionsOpen = optionsId === session.id;
+                const unfinished = unfinishedMark(messages[session.id]);
                 const meta = [
                   ...(session.id === currentId ? ["Estás acá"] : []),
+                  ...(unfinished ? [unfinished] : []),
                   ...(drafts.has(session.id) ? ["Borrador"] : []),
                   when,
                 ].join(" · ");

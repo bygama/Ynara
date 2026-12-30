@@ -67,6 +67,17 @@ function deleteFromHistory(): { id: string; undo: HTMLButtonElement } {
   return { id, undo: screen.getByRole("button", { name: "Deshacer" }) as HTMLButtonElement };
 }
 
+it("una charla que falló con la persona en otra pantalla lo dice en su fila", () => {
+  const chat = useChatStore.getState();
+  const id = chat.createSession("vida");
+  const question = chat.appendUserMessage(id, "Recomendame una serie");
+  chat.failAssistantStream(id, chat.startAssistantStream(id, question), "rate_limited");
+  render(<HistorySheet open onClose={() => {}} />);
+  expect(screen.getByRole("link", { name: /Recomendame una serie/ })).toHaveTextContent(
+    "Sin respuesta",
+  );
+});
+
 describe("HistorySheet: borrar con deshacer", () => {
   it("mientras dura el aviso, «Deshacer» trae la charla", () => {
     const { id, undo } = deleteFromHistory();

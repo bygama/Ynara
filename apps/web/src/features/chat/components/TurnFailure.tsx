@@ -3,6 +3,7 @@
 import { CHAT_DAILY_LIMIT_CODE, chatDailyLimitCopy, chatErrorCopy } from "@ynara/shared-schemas";
 import { PREMIUM_UPSELL, PremiumLimitLink } from "@/features/billing/PremiumLimitLink";
 import { cn } from "@/lib/cn";
+import { OTHER_TURN_CODE } from "../constants";
 import {
   clockTime,
   LONG_WAIT_SECONDS,
@@ -36,7 +37,10 @@ export function failureText(
   if (errorCode === CHAT_DAILY_LIMIT_CODE) {
     return chatDailyLimitCopy(retryAt === undefined ? null : clockTime(retryAt));
   }
-  const copy = chatErrorCopy(errorCode);
+  const copy =
+    errorCode === OTHER_TURN_CODE
+      ? "Ynara está respondiendo en otra charla."
+      : chatErrorCopy(errorCode);
   return long && retryAt !== undefined
     ? `${copy} Probá de nuevo a las ${clockTime(retryAt)}.`
     : copy;
