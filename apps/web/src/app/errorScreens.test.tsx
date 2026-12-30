@@ -3,9 +3,13 @@ import type { AnchorHTMLAttributes } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Las pantallas de estado con el diseño nuevo (las de siempre, en sus propios tests). */
-vi.mock("@/lib/features", () => ({
-  FEATURES: { avisos: false, checkin: false, paidPlan: false, newDesign: true },
+const flags = vi.hoisted(() => ({
+  avisos: false,
+  checkin: false,
+  paidPlan: false,
+  newDesign: true,
 }));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a href={href} {...rest}>
@@ -24,6 +28,7 @@ const { default: OnboardingError } = await import("./onboarding/error");
 const secret = new Error("detalle con datos de la persona");
 
 beforeEach(() => {
+  flags.newDesign = true;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -38,6 +43,17 @@ describe("pantallas de error", () => {
     expect(screen.getByRole("alert")).toContainElement(screen.getByRole("heading", { level: 1 }));
     expect(document.body).not.toHaveTextContent("detalle con datos");
     expect(screen.getByRole("link")).toHaveAttribute("href", href);
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("la bienvenida con el diseño de siempre no usa el kit, que sin sus estilos sale desnudo", () => {
+    flags.newDesign = false;
+    const reset = vi.fn();
+    const { container } = render(<OnboardingError error={secret} reset={reset} />);
+    expect(container.querySelector('[class*="y-"]:not([class*="py-"])')).toBeNull();
+    expect(container.querySelector(".y-btn")).toBeNull();
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/onboarding/auth");
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(reset).toHaveBeenCalledTimes(1);
   });
