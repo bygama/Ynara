@@ -21,6 +21,12 @@ describe("política de privacidad", () => {
     }
   });
 
+  it("dice dónde exportar y borrar sin nombrar un título que solo tiene uno de los diseños", () => {
+    const { container } = render(<PrivacyPolicy />);
+    expect(container.textContent).toContain("entre los ajustes de tus datos");
+    expect(container.textContent).not.toContain("«Datos y privacidad»");
+  });
+
   it("declara el Uso Limitado de Google y no afirma acuerdos firmados", () => {
     const { container } = render(<PrivacyPolicy />);
     const text = container.textContent ?? "";

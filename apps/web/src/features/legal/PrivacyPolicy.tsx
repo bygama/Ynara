@@ -230,7 +230,7 @@ export function PrivacyPolicy() {
         </Section>
 
         <Section title="Cómo exportar y borrar tus datos">
-          <p>En Vos, en «Datos y privacidad» y, lo que borra, al final de la pantalla:</p>
+          <p>En Vos, entre los ajustes de tus datos. Lo que borra está al final de la pantalla:</p>
           <ul>
             <li>
               <strong>Exportar tu memoria</strong> descarga todo lo que Ynara recuerda de vos.
