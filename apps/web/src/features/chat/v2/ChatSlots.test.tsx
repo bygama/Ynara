@@ -68,4 +68,50 @@ describe("ChatSlots", () => {
     expect(screen.getByTestId("fan")).toHaveTextContent("Planearon el viaje");
     expect(screen.getByTestId("fan")).not.toHaveTextContent("terapia");
   });
+
+  it("muestra los recuerdos más cercanos de la última respuesta, con los hechos adelante", () => {
+    const moment = (id: string) => ({
+      status: "found",
+      item: {
+        id,
+        summary: `Momento ${id}`,
+        is_sensitive: false,
+        occurred_at: "2026-12-01T12:00:00Z",
+        topics: {},
+      },
+    });
+    const client = new QueryClient();
+    const ids = ["1", "2", "3", "4", "5", "6", "7", "8", "viejo"];
+    for (const id of ids) client.setQueryData(qk.memory.ref("episodic", id), moment(id));
+    client.setQueryData(qk.memory.ref("semantic", "h"), {
+      status: "found",
+      item: { id: "h", content: "Vive en Palermo", created_at: "2026-12-01T12:00:00Z" },
+    });
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    chat.appendUserMessage(id, "Antes");
+    chat.appendUserMessage(id, "Ahora");
+    const episodic = (ref: string) => ({ layer: "episodic" as const, ref });
+    const last = [
+      { layer: "semantic" as const, ref: "h" },
+      ...ids.slice(0, 8).map(episodic),
+      { layer: "procedural" as const, ref: "tono" },
+    ];
+    useChatStore.setState((s) => ({
+      messages: {
+        ...s.messages,
+        [id]: (s.messages[id] ?? []).map((m, i) => ({
+          ...m,
+          memoryRefs: i === 0 ? [episodic("viejo")] : last,
+        })),
+      },
+    }));
+    renderSlots(id, client);
+    const fan = screen.getByTestId("fan");
+    for (const text of ["Vive en Palermo", "Momento 1", "Momento 2", "Momento 3"]) {
+      expect(fan).toHaveTextContent(text);
+    }
+    expect(fan).not.toHaveTextContent("Momento 4");
+    expect(fan).not.toHaveTextContent("Momento viejo");
+  });
 });
