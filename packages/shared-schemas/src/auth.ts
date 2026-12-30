@@ -35,7 +35,12 @@ export const SignupRequestSchema = z.object({
    * con `AUTH_INVITE_REQUIRED` (apagado por default), y si falta responde
    * 403 `invite_required`. Mismo tope que `RegisterRequest.invite_code` (32).
    */
-  inviteCode: z.string().trim().max(32, "El código de invitación es demasiado largo").optional(),
+  inviteCode: z
+    .string()
+    .trim()
+    .max(32, "El código de invitación es demasiado largo")
+    .refine((code) => !code.includes("\0"), { message: "Hay un carácter que no se puede guardar" })
+    .optional(),
 });
 export type SignupRequest = z.infer<typeof SignupRequestSchema>;
 

@@ -64,3 +64,17 @@ describe("PushActionInSchema", () => {
     expect(PushActionInSchema.safeParse({ action: "done" }).success).toBe(false);
   });
 });
+
+describe("carácter nulo en la suscripción", () => {
+  it("se rechaza en el endpoint y en las claves", () => {
+    const endpoint = "https://push.example/x";
+    const accepts = (body: object) => PushSubscriptionInSchema.safeParse(body).success;
+    expect(accepts({ endpoint, keys: KEYS })).toBe(true);
+    expect(accepts({ endpoint: `${endpoint}\0`, keys: KEYS })).toBe(false);
+    expect(accepts({ endpoint, keys: { ...KEYS, p256dh: "BNcR\0" } })).toBe(false);
+    expect(accepts({ endpoint, keys: { ...KEYS, auth: "tBHI\0" } })).toBe(false);
+    expect(PushSubscriptionDeleteSchema.safeParse({ endpoint: `${endpoint}\0` }).success).toBe(
+      false,
+    );
+  });
+});

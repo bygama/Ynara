@@ -32,10 +32,18 @@ _ABOUT = {
 
 
 class _Savepoint:
+    """Al salir con error, deja la memoria como estaba al entrar."""
+
+    def __init__(self, memory: _Memory) -> None:
+        self.memory = memory
+
     async def __aenter__(self) -> _Savepoint:
+        self.before = (list(self.memory.facts), list(self.memory.preferences))
         return self
 
-    async def __aexit__(self, *_exc: object) -> bool:
+    async def __aexit__(self, exc_type: object, *_exc: object) -> bool:
+        if exc_type is not None:
+            self.memory.facts, self.memory.preferences = self.before
         return False
 
 
@@ -79,15 +87,18 @@ async def _send(
     *,
     user: User | None = None,
     seeded: bool = False,
+    wiped_at: datetime | None = None,
+    queries: list[str] | None = None,
     **intake: object,
 ) -> dict[str, Any]:
     user = user or _user()
     db = MagicMock()
-    db.scalar = AsyncMock(return_value=user)
+    # Primero el perfil, después la hora del último borrado de toda la memoria.
+    db.scalar = AsyncMock(side_effect=[user, wiped_at])
     found = MagicMock()
     found.first.return_value = (uuid.uuid4(),) if seeded else None
     db.execute = AsyncMock(return_value=found)
-    db.begin_nested = MagicMock(side_effect=lambda: _Savepoint())
+    db.begin_nested = MagicMock(side_effect=lambda: _Savepoint(memory))
     db.flush, db.commit, db.refresh = AsyncMock(), AsyncMock(), AsyncMock()
 
     async def _override_db() -> AsyncIterator[MagicMock]:
@@ -119,6 +130,8 @@ async def _send(
     finally:
         app.dependency_overrides.clear()
     assert res.status_code == 200
+    if queries is not None:
+        queries += [str(call.args[0]) for call in db.execute.await_args_list]
     db.commit.assert_awaited_once()
     body: dict[str, Any] = res.json()
     # Lo operativo se guarda siempre, y la respuesta sigue siendo el perfil.
@@ -145,8 +158,14 @@ async def test_what_the_embedder_could_not_save_is_counted(monkeypatch: pytest.M
     """La dedicación no pasa por el embedder: se guarda igual, y no tapa el fallo."""
     down = _Memory(fails=("",))
     assert _facts(await _send(monkeypatch, down, about=_ABOUT)) == (1, 4, None)
+
+
+async def test_if_one_fact_fails_none_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Guardar una parte dejaría la marca que saltea el reintento, y el resto se perdería."""
     partial = _Memory(fails=("freelance",))
-    assert _facts(await _send(monkeypatch, partial, about=_ABOUT)) == (4, 1, None)
+    assert _facts(await _send(monkeypatch, partial, about=_ABOUT)) == (1, 4, None)
+    assert partial.facts == []
+    assert partial.preferences == [{"dedication": "ambos"}]
 
 
 async def test_with_memory_paused_nothing_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -164,6 +183,18 @@ async def test_a_second_time_says_it_was_already_saved(monkeypatch: pytest.Monke
     body = await _send(monkeypatch, memory, seeded=True, about=_ABOUT)
     assert _facts(body) == (0, 0, "already_saved")
     assert (memory.facts, memory.preferences) == ([], [])
+
+
+@pytest.mark.parametrize("wiped_at", [None, datetime(2026, 12, 1, tzinfo=UTC)])
+async def test_only_the_marks_after_the_last_wipe_count(
+    monkeypatch: pytest.MonkeyPatch, wiped_at: datetime | None
+) -> None:
+    """Las dos marcas: la de los hechos y la de la dedicación."""
+    queries: list[str] = []
+    await _send(monkeypatch, _Memory(), wiped_at=wiped_at, queries=queries, about=_ABOUT)
+    assert len(queries) == 2
+    for sql in queries:
+        assert ("audit_log.created_at >" in sql) is (wiped_at is not None)
 
 
 async def test_with_nothing_to_save_there_is_nothing_to_say(
