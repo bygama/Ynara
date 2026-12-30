@@ -187,6 +187,56 @@ describe("CommandPalette", () => {
     get.mockImplementation(() => new Promise(() => {}));
   });
 
+  it("el texto de un momento sensible no se muestra; el del resto, al saber que no lo es", async () => {
+    const moment = (id: string, summary: string, is_sensitive: boolean) => ({
+      id,
+      summary,
+      is_sensitive,
+      user_id: "00000000-0000-4000-8000-0000000000f1",
+      session_id: "00000000-0000-4000-8000-0000000000f2",
+      retention_days: 90,
+      occurred_at: "2026-12-01T12:00:00Z",
+      topics: {},
+      created_at: "2026-12-01T12:00:00Z",
+      updated_at: "2026-12-01T12:00:00Z",
+    });
+    const one = "00000000-0000-4000-8000-00000000000a";
+    const two = "00000000-0000-4000-8000-00000000000b";
+    const broken = "00000000-0000-4000-8000-00000000000c";
+    get.mockImplementation((path: string) => {
+      if (path.includes("/v1/memory/search")) {
+        const results = [
+          [one, "Charlaron de la terapia"],
+          [two, "Charlaron del viaje"],
+          [broken, "Charlaron de algo más"],
+        ].map(([ref, snippet]) => ({
+          layer: "episodic",
+          ref,
+          snippet,
+          score: 1,
+          occurred_at: null,
+        }));
+        return Promise.resolve({ query: "charlaron", total: 3, results });
+      }
+      if (path.endsWith(one)) return Promise.resolve(moment(one, "Charlaron de la terapia", true));
+      if (path.endsWith(two)) return Promise.resolve(moment(two, "Charlaron del viaje", false));
+      if (path.endsWith(broken)) return Promise.reject(new Error("red"));
+      return new Promise(() => {});
+    });
+    renderPalette();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "charlaron" } });
+    await act(async () => {
+      vi.advanceTimersByTime(PALETTE_DEBOUNCE_MS + 10);
+    });
+    expect(await screen.findByRole("option", { name: /Charlaron del viaje/ })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: "Un momento · Sensible" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Un momento" })).toBeInTheDocument();
+    expect(options().join()).not.toMatch(/terapia|algo más/);
+    get.mockImplementation(() => new Promise(() => {}));
+  });
+
   it("pide los eventos con un rango (el mes pasado y los próximos tres), no la lista sin rango", () => {
     renderPalette();
     const range = eventsRangeAround(
