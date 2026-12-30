@@ -27,12 +27,22 @@ export function atWhen({ day, time }: WhenValue): Date {
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
 }
 
+const CLOCK_12 = /(?:\ba\s+las?\s+)?(?<![\d:./])(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?\s?m\b\.?/gi;
+
+/** «5 pm» como «a las 17»; «5 am», con el cero, que es a la mañana. */
+const in24 = (text: string) =>
+  text.replace(CLOCK_12, (said, h: string, min: string | undefined, half: string) => {
+    if (Number(h) < 1 || Number(h) > 12) return said;
+    const hour = (Number(h) % 12) + (half.toLowerCase() === "p" ? 12 : 0);
+    return `a las ${String(hour).padStart(2, "0")}${min ? `:${min}` : ""}`;
+  });
+
 /**
  * Lo que dice el texto, o `null` si no se entiende o sobra un número. «Mañana 18» es a las
  * 18: acá el texto es solo cuándo, sin un título con cantidades.
  */
 function readWhen(text: string, now: Date) {
-  const said = text.normalize("NFC");
+  const said = in24(text.normalize("NFC"));
   const left = (used: readonly [number, number][]) =>
     [...used].reduce((t, [a, b]) => t.slice(0, a) + " ".repeat(b - a) + t.slice(b), said).trim();
   const w = parseWhen(said, now);

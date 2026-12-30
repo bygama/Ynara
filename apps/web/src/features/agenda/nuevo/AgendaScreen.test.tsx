@@ -378,6 +378,22 @@ describe("Agenda (diseño nuevo)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Domingo 13");
   });
 
+  it("con un alta que no contesta, la hoja siguiente se guarda igual", async () => {
+    db.createGate = new Promise<void>(() => {});
+    const user = userEvent.setup();
+    renderAgenda();
+    const first = await addEvent(user, "dentista mañana 19 hs");
+    await user.click(within(first).getByRole("button", { name: "Agendar" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await user.click(within(first).getByRole("button", { name: "Cerrar" }));
+    await user.clear(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    const second = await addEvent(user, "gimnasio el jueves 20 hs");
+    db.createGate = undefined;
+    await user.click(within(second).getByRole("button", { name: "Agendar" }));
+    expect((await screen.findAllByText(/^Agendado el jueves/)).length).toBeGreaterThan(0);
+    expect(posts()).toHaveLength(2);
+  });
+
   it("si no se pudo deshacer el alta, lo dice", async () => {
     db.deleteDown = true;
     const user = userEvent.setup();

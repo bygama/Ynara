@@ -65,8 +65,11 @@ export function ReminderForm({
   const nowTime = now.getTime();
   const noDates = useMemo(() => {
     if (!rule || pickedTime === null || (editing && !moved && rule === initial.rule)) return false;
+    // Con la primera por delante ya está: solo se busca otra si esa pasó.
+    if (!at) return true;
+    if (at.getTime() >= nowTime) return false;
     return !firstOfRule(rule, new Date(pickedTime), false, new Date(nowTime));
-  }, [rule, pickedTime, editing, moved, initial.rule, nowTime]);
+  }, [rule, pickedTime, at, editing, moved, initial.rule, nowTime]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

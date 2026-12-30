@@ -90,7 +90,6 @@ export function NewEventSheet({
           }}
           now={now}
           submit="Agendar"
-          busy={create.isPending}
           failed={CREATE_FAILED}
           hidden={hidden}
           onCancel={onClose}

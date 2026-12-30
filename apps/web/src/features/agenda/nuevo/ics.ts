@@ -47,14 +47,14 @@ function wallIn(at: Date, timeZone: string): { stamp: string; offset: string } {
 }
 
 const DAY_MS = 24 * 60 * MIN_MS;
-/** Hasta cuándo se dicen los cambios de hora de una serie. */
+/** Hasta cuándo se dicen los cambios de hora de una serie, desde hoy o desde que empieza. */
 const ZONE_YEARS = 10;
 
 /**
  * El huso con sus cambios de hora, uno por uno: la norma pide el bloque, y un solo desfase
  * correría la hora en verano. Un huso sin cambios lleva uno solo.
  */
-function zoneLines(zone: string, from: Date): string[] {
+function zoneLines(zone: string, from: Date, now: Date): string[] {
   const block = (kind: string, stamp: string, before: string, after: string) => [
     `BEGIN:${kind}`,
     `DTSTART:${stamp}`,
@@ -66,7 +66,7 @@ function zoneLines(zone: string, from: Date): string[] {
   const { stamp, offset } = wallIn(from, zone);
   const lines = ["BEGIN:VTIMEZONE", `TZID:${zone}`, ...block("STANDARD", stamp, offset, offset)];
   let before = offset;
-  const last = from.getTime() + ZONE_YEARS * 366 * DAY_MS;
+  const last = Math.max(from.getTime(), now.getTime()) + ZONE_YEARS * 366 * DAY_MS;
   for (let at = from.getTime(); at < last; at += 7 * DAY_MS) {
     const after = offsetAt(at + 7 * DAY_MS);
     if (after === before) continue;
@@ -118,7 +118,7 @@ export function toIcs(event: DayEvent, now: Date): string {
     ? addDays(start, dayDiff(event.end, event.start))
     : new Date(start.getTime() + master.duration_min * MIN_MS);
   const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Ynara//Agenda//ES"];
-  if (inZone) lines.push(...zoneLines(zone, start));
+  if (inZone) lines.push(...zoneLines(zone, start, now));
   const when = (name: string, at: Date) => {
     if (event.allDay) return `${name};VALUE=DATE:${dateOnly(at)}`;
     return inZone ? `${name};TZID=${zone}:${wallIn(at, zone).stamp}` : `${name}:${utc(at)}`;

@@ -26,6 +26,13 @@ vi.mock("@/features/profile/api", () => ({
   useMe: () => ({ data: { preferences: prefs.value } }),
 }));
 
+const expand = vi.hoisted(() => vi.fn());
+vi.mock("@ynara/core/features/agenda/expand", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@ynara/core/features/agenda/expand")>();
+  expand.mockImplementation(real.expand);
+  return { ...real, expand };
+});
+
 const { EventSheet } = await import("./EventSheet");
 
 beforeAll(() => {
@@ -392,6 +399,32 @@ describe("EventSheet: editar, mover y duplicar", () => {
     await user.click(undo);
     await waitFor(() => expect(patches()).toHaveLength(2));
     expect(patches()[1]).toMatchObject({ recurrence: [weekly.recurrence?.[0], after] });
+  });
+
+  it("dejar de repetir, y deshacerlo, no devuelve una fecha que se salteó en otro lado", async () => {
+    const user = userEvent.setup();
+    const skipped = "EXDATE:20261223T190000Z";
+    show(weekly);
+    db.events = [{ ...weekly, recurrence: [...(weekly.recurrence ?? []), skipped] }];
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    await user.click(screen.getByRole("radio", { name: "Nunca" }));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]).toMatchObject({ recurrence: null });
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]).toMatchObject({ recurrence: [weekly.recurrence?.[0], skipped] });
+  });
+
+  it("al borrar, las fechas de la serie se miran una sola vez", async () => {
+    const user = userEvent.setup();
+    const e = occurrence(weekly);
+    const { rerender } = render(sheetFor(e));
+    await user.click(screen.getByRole("button", { name: "Borrar" }));
+    expect(screen.getByRole("button", { name: /Solo esta fecha/ })).toBeInTheDocument();
+    expand.mockClear();
+    rerender(sheetFor(e));
+    expect(expand).not.toHaveBeenCalled();
   });
 
   it("si es la única fecha que queda, ofrece borrar el evento entero", async () => {
