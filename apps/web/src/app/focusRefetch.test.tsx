@@ -7,7 +7,11 @@ import {
 } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refetchOnReturn } from "./focusRefetch";
+
+const flags = vi.hoisted(() => ({ newDesign: true }));
+vi.mock("@/lib/features", () => ({ FEATURES: flags }));
+
+const { refetchOnReturn } = await import("./focusRefetch");
 
 function Reader({ queryKey, queryFn }: { queryKey: QueryKey; queryFn: () => Promise<string> }) {
   const { data } = useQuery({ queryKey, queryFn });
@@ -40,7 +44,10 @@ async function comeBack() {
   });
 }
 
-afterEach(() => focusManager.setFocused(undefined));
+afterEach(() => {
+  flags.newDesign = true;
+  focusManager.setFocused(undefined);
+});
 
 describe("al volver a la app", () => {
   it.each([
@@ -59,6 +66,13 @@ describe("al volver a la app", () => {
     [["billing", "me"]],
   ])("%j no", async (key) => {
     const { queryFn } = await setup(key);
+    await comeBack();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("con el diseño de siempre, nada: como estaba", async () => {
+    flags.newDesign = false;
+    const { queryFn } = await setup(["today", "tasks"]);
     await comeBack();
     expect(queryFn).toHaveBeenCalledTimes(1);
   });

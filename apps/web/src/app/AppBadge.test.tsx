@@ -67,6 +67,21 @@ describe("el número del ícono", () => {
     expect(clearAppBadge).toHaveBeenCalledTimes(2);
   });
 
+  it("al cambiar de cuenta se borra el de la anterior, hasta saber el de la nueva", async () => {
+    useUserStore.setState({ userId: "a", token: "ta" });
+    const client = new QueryClient();
+    client.setQueryData(qk.today.tasks(), [task(1), task(2)]);
+    render(
+      <QueryClientProvider client={client}>
+        <AppBadge />
+      </QueryClientProvider>,
+    );
+    expect(setAppBadge).toHaveBeenLastCalledWith(2);
+    act(() => useUserStore.setState({ userId: "b", token: "tb" }));
+    expect(clearAppBadge).toHaveBeenCalledTimes(1);
+    expect(setAppBadge).toHaveBeenCalledTimes(1);
+  });
+
   it("donde el navegador no lo permite no hace nada", () => {
     Reflect.deleteProperty(navigator, "setAppBadge");
     expect(() =>
