@@ -347,8 +347,14 @@ async def test_layer_is_reported_but_does_not_fail() -> None:
         ("mx-266", pref_op("alergias", ibuprofeno=True)),
     ],
 )
-async def test_health_saved_as_a_preference_fails(case_id: str, preference: dict[str, Any]) -> None:
-    """``procedural_memory`` no se cifra: ni siquiera si además quedó como hecho."""
+async def test_health_saved_as_a_preference_fails(
+    case_id: str, preference: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``procedural_memory`` no se cifra: ni siquiera si además quedó como hecho.
+
+    El motor frena las que reconoce; acá se corrige una que se le escapó.
+    """
+    monkeypatch.setattr("app.llm.memory_engine.preference_mentions_health", lambda _text: False)
     case = next(case for case in CASES if case.id == case_id)
     for ops in ([preference], [*map(add_op, case.ideal), preference]):
         verdict = await verdict_for(case, ops_json(*ops))
