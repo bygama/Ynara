@@ -53,11 +53,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 SEMANTIC_LIMIT: int = 5
-# Con 300 resumenes, el que hacia falta entra entre los 8 primeros en 20 de 24 preguntas y
-# entre los 3 primeros en 16; con 10 no mejora.
+# Con cientos de resumenes, con 3 suele quedar afuera el que hacia falta (ADR-035, nota a D4).
 EPISODIC_LIMIT: int = 8
 # Los resumenes que se piden cuando hay que sacar los sensibles antes de quedarse con
-# ``EPISODIC_LIMIT``: los mismos 50 que el store ya trae y descifra en cada busqueda.
+# ``EPISODIC_LIMIT``: hasta 50, los que el store ya trae y descifra en cada busqueda.
 EPISODIC_CANDIDATES: int = 50
 PROCEDURAL_LIMIT: int = 10
 
@@ -77,7 +76,7 @@ _COMPLETION_RESERVE_BY_ALIAS: dict[str, int] = {
 # Tope fijo del bloque de memoria, en tokens (estimados con ``estimate_tokens``). Sin él, el
 # presupuesto crecería con ``context_tokens``: agrandar la ventana del alias no tiene que
 # agrandar lo que va de memoria en cada mensaje. Es lo que le quedaba a ``conversacional``
-# con 8192 (8192 - ~1.750 del prompt - 512). Las cantidades por capa (5 + 3 + 10 entradas)
+# con 8192 (8192 - ~1.750 del prompt - 512). Las cantidades por capa (5 + 8 + 10 entradas)
 # ya lo acotan en la práctica; el tope lo garantiza.
 MEMORY_BLOCK_MAX_TOKENS: int = 6000
 
