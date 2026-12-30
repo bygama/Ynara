@@ -245,11 +245,11 @@ def trim_history_to_budget(
 
     if not kept_reversed:
         # El mensaje más reciente solo ya excede el budget: toda la continuidad se pierde.
-        # Solo se loguea el conteo, nunca el contenido (regla #4).
+        # Solo se loguea el conteo, nunca el contenido (regla #4). Tampoco el presupuesto:
+        # depende del modelo elegido y delataría un turno de salud (ADR-044 D6).
         logger.debug(
-            "trim_history_to_budget: historial descartado (mensaje mas reciente excede budget=%d,"
-            " turnos_descartados=%d)",
-            budget,
+            "trim_history_to_budget: historial descartado (mensaje mas reciente excede el"
+            " presupuesto, turnos_descartados=%d)",
             len(history),
         )
         return []
