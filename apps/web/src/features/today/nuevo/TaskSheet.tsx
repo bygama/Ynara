@@ -1,6 +1,6 @@
 "use client";
 
-import { usePatchTask } from "@ynara/core/features/today";
+import { isTaskGone, usePatchTask } from "@ynara/core/features/today";
 import type { Mode, Task, TaskUpdate } from "@ynara/shared-schemas";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { Button } from "@/components/kit/Button";
@@ -92,7 +92,10 @@ function TaskForm({ task, now, onClose, onDelete }: Omit<Props, "task"> & { task
             : "Pendiente actualizado.",
         ),
       )
-      .catch(() => toast("No pude guardar el cambio. Volvió como estaba.", { variant: "error" }));
+      .catch((error: unknown) => {
+        if (isTaskGone(error)) return;
+        toast("No pude guardar el cambio. Volvió como estaba.", { variant: "error" });
+      });
   };
 
   return (

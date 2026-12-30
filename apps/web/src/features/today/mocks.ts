@@ -212,6 +212,26 @@ export function resetTodayMocks(): void {
   remindersStore = null;
 }
 
+/** La página pedida, como el backend: `limit` de 1 a 200 (default 100), `offset` ≥ 0; si no, 422. */
+function readPage(request: Request): (<T>(all: T[]) => T[]) | Response {
+  const params = new URL(request.url).searchParams;
+  const limit = Number(params.get("limit") ?? 100);
+  const offset = Number(params.get("offset") ?? 0);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    return errorResponse(
+      { error: "validation", detail: "limit fuera de rango", field: "limit" },
+      422,
+    );
+  }
+  if (!Number.isInteger(offset) || offset < 0) {
+    return errorResponse(
+      { error: "validation", detail: "offset fuera de rango", field: "offset" },
+      422,
+    );
+  }
+  return (all) => all.slice(offset, offset + limit);
+}
+
 export const todayHandlers = [
   // POST /v1/tasks — «Sumar un pendiente». 201 con el Task (sin la clave `created`).
   http.post(apiUrl("/v1/tasks"), async ({ request }) => {
@@ -232,15 +252,17 @@ export const todayHandlers = [
   }),
 
   // GET /v1/tasks — los pendientes y después las hechas, la última completada primero (las
-  // que no tienen fecha, al final).
-  http.get(apiUrl("/v1/tasks"), () => {
+  // que no tienen fecha, al final), paginados como los recordatorios.
+  http.get(apiUrl("/v1/tasks"), ({ request }) => {
+    const page = readPage(request);
+    if (page instanceof Response) return page;
     const tasks = getStore();
     const doneAt = (t: Task) => (t.completed_at ? Date.parse(t.completed_at) : 0);
     const items = [
       ...tasks.filter((t) => t.status === "pending"),
       ...tasks.filter((t) => t.status === "done").sort((a, b) => doneAt(b) - doneAt(a)),
     ];
-    const body: TasksResponse = { items, total: items.length };
+    const body: TasksResponse = { items: page(items), total: items.length };
     return HttpResponse.json(body);
   }),
 
@@ -290,26 +312,12 @@ export const todayHandlers = [
   }),
 
   // GET /v1/reminders — los recordatorios, por `remind_at` ascendente, paginados
-  // como el backend: `limit` de 1 a 200 (default 100), `offset` ≥ 0; 422 fuera de
-  // rango. `total` es el conteo completo.
+  // como el backend. `total` es el conteo completo.
   http.get(apiUrl("/v1/reminders"), ({ request }) => {
-    const params = new URL(request.url).searchParams;
-    const limit = Number(params.get("limit") ?? 100);
-    const offset = Number(params.get("offset") ?? 0);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      return errorResponse(
-        { error: "validation", detail: "limit fuera de rango", field: "limit" },
-        422,
-      );
-    }
-    if (!Number.isInteger(offset) || offset < 0) {
-      return errorResponse(
-        { error: "validation", detail: "offset fuera de rango", field: "offset" },
-        422,
-      );
-    }
+    const page = readPage(request);
+    if (page instanceof Response) return page;
     const all = [...getReminders()].sort((a, b) => a.remind_at.localeCompare(b.remind_at));
-    return HttpResponse.json({ items: all.slice(offset, offset + limit), total: all.length });
+    return HttpResponse.json({ items: page(all), total: all.length });
   }),
 
   // POST /v1/reminders — alta a mano. No corre `remind_at` a la próxima fecha de la regla.
