@@ -2,15 +2,21 @@
 
 import { useMemo } from "react";
 import { KitIcon } from "@/components/kit/KitIcon";
+import { Menu } from "@/components/kit/Menu";
+import { Tooltip } from "@/components/kit/Tooltip";
 import { MODE_BY_ID, type ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
+import { FEATURES } from "@/lib/features";
 import { speakableText } from "@/lib/voice";
 import { plainText } from "../plainText";
-import type { RepeatVariant } from "../repeatVariants";
+import { REPEAT_VARIANTS, type RepeatVariant } from "../repeatVariants";
 import { COPY_LABEL, useCopy } from "../useCopy";
 import { clockTime } from "../useRetryCountdown";
 import { RepeatMenu } from "./RepeatMenu";
 import { HIDDEN_ON_TOUCH, QUIET_UNTIL_TURN, SHOWN_ON_TOUCH, TEXT_ACTION } from "./textAction";
+
+const REPEAT_LABEL = "Repetir de otra forma";
+const VARIANTS = Object.entries(REPEAT_VARIANTS) as [RepeatVariant, { label: string }][];
 
 type Props = {
   /** El markdown de la respuesta; se copia sin la sintaxis. */
@@ -97,6 +103,7 @@ export function AnswerFooter({
   // Una respuesta que es solo código o un enlace no tiene nada que leer.
   const offersListen = listen !== undefined;
   const canListen = useMemo(() => offersListen && speakableText(text) !== "", [offersListen, text]);
+  const listenLabel = listen?.on ? "Parar la lectura" : "Escuchar la respuesta";
   const mode = answeredIn ? MODE_BY_ID[answeredIn] : undefined;
 
   return (
@@ -138,15 +145,16 @@ export function AnswerFooter({
           {COPY_LABEL[copy]}
         </button>
         {listen && canListen ? (
-          <button
-            type="button"
-            onClick={listen.toggle}
-            aria-label={listen.on ? "Parar la lectura" : "Escuchar la respuesta"}
-            title={listen.on ? "Parar" : "Escuchar"}
-            className={cn(TEXT_ACTION, "min-w-11 justify-center [@media(pointer:fine)]:min-w-8")}
-          >
-            <KitIcon name={listen.on ? "detener" : "parlante"} size={16} />
-          </button>
+          <Tooltip text={listenLabel}>
+            <button
+              type="button"
+              onClick={listen.toggle}
+              aria-label={listenLabel}
+              className={cn(TEXT_ACTION, "min-w-11 justify-center [@media(pointer:fine)]:min-w-8")}
+            >
+              <KitIcon name={listen.on ? "detener" : "parlante"} size={16} />
+            </button>
+          </Tooltip>
         ) : null}
       </span>
       {onRegenerate ? (
@@ -159,7 +167,34 @@ export function AnswerFooter({
           >
             Repetir
           </button>
-          <RepeatMenu onPick={onRegenerate} disabled={actionsDisabled} />
+          {FEATURES.newDesign ? (
+            <Menu
+              label={REPEAT_LABEL}
+              // Debajo está el campo de escritura.
+              side="top"
+              items={VARIANTS.map(([variant, { label }]) => ({
+                label,
+                disabled: actionsDisabled,
+                onSelect: () => onRegenerate(variant),
+              }))}
+              trigger={(props) => (
+                <button
+                  {...props}
+                  type="button"
+                  disabled={actionsDisabled}
+                  aria-label={REPEAT_LABEL}
+                  className={cn(
+                    TEXT_ACTION,
+                    "-ml-2 w-11 justify-center px-0 [@media(pointer:fine)]:w-8",
+                  )}
+                >
+                  <KitIcon name="chevron" size={14} />
+                </button>
+              )}
+            />
+          ) : (
+            <RepeatMenu onPick={onRegenerate} disabled={actionsDisabled} />
+          )}
         </>
       ) : null}
       {canceled || cut ? (

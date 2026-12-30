@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import { KitIcon } from "@/components/kit/KitIcon";
+import { Row, RowList } from "@/components/kit/Row";
 import type { ModeId } from "@/components/ui/modes";
 import { cn } from "@/lib/cn";
 import { useUserStore } from "@/stores/user";
@@ -134,21 +134,21 @@ export function ChatStart({
           <h2 id="y-chat-recents-title" className="y-section-title">
             Seguir una charla
           </h2>
-          <div className="y-rows">
+          <RowList aria-labelledby="y-chat-recents-title">
             {shown.map((c) => (
-              <Link key={c.id} href={`/chat/${c.id}`} className="y-row">
-                <span className="y-row-main min-w-0 flex-1">
-                  <span className="y-row-title block truncate">{c.title}</span>
-                  <span className="y-row-sub block">
-                    {drafts.has(c.id) ? `Borrador · ${c.sub}` : c.sub}
+              <Row
+                key={c.id}
+                href={`/chat/${c.id}`}
+                title={c.title}
+                sub={drafts.has(c.id) ? `Borrador · ${c.sub}` : c.sub}
+                trailing={
+                  <span className="y-chat-row-arrow" aria-hidden>
+                    <KitIcon name="flecha" size={16} />
                   </span>
-                </span>
-                <span className="y-chat-row-arrow" aria-hidden>
-                  <KitIcon name="flecha" size={16} />
-                </span>
-              </Link>
+                }
+              />
             ))}
-          </div>
+          </RowList>
         </section>
       ) : null}
     </div>

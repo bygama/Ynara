@@ -593,53 +593,26 @@
   .y-chat-history .y-section + .y-section {
     margin-top: var(--s4);
   }
-  .y-chat-history-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-    border-bottom: 1px solid var(--rule);
+  /* Los títulos de grupo van en la misma lista que las filas, así al fijar una se la ve ir. */
+  .y-chat-history .y-moving > li:has(> .y-section-title) {
+    padding-bottom: var(--s2);
   }
-  .y-rows > .y-chat-history-row:last-child {
+  .y-chat-history .y-moving > li:has(> .y-section-title):not(:first-child) {
+    padding-top: var(--s4);
+  }
+  .y-chat-history-row .y-row,
+  .y-chat-history li:has(+ li > .y-section-title) > .y-chat-history-row {
     border-bottom: 0;
   }
-  .y-chat-history-row > .y-row {
-    flex: 1;
-    min-width: 0;
-    border-bottom: 0;
-    display: grid;
-    gap: 2px;
-  }
-  .y-chat-history-row .y-row-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--ink-deep);
-  }
-
   .y-chat-history-row > .y-input {
     margin-block: 6px;
   }
-  /* «⋯»: las opciones bajan al renglón de abajo de la fila, no la tapan. */
-  .y-chat-history-row {
-    flex-wrap: wrap;
-  }
-  .y-chat-history-opts {
-    flex-basis: 100%;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s2);
-    padding-bottom: 12px;
-  }
-  .y-input.y-chat-search {
+  .y-chat-search {
     margin-bottom: var(--s3);
   }
-  .y-row.y-chat-hit {
-    display: grid;
-    gap: 2px;
-    overflow-wrap: anywhere;
-    color: var(--ink);
+  /* En un resultado, quién lo dijo va arriba del texto. */
+  .y-chat-hit .y-row-sub {
+    order: -1;
   }
   .y-chat-hit mark {
     background: color-mix(in srgb, var(--tint) 18%, transparent);

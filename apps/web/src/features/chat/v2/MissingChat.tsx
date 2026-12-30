@@ -1,7 +1,7 @@
 "use client";
 
 import { MAX_PERSISTED_SESSIONS } from "@ynara/core/features/chat";
-import Link from "next/link";
+import { ButtonLink } from "@/components/kit/Button";
 import { ChatHead } from "./ChatHead";
 import { ChatLayout } from "./ChatLayout";
 import { ChatSlots } from "./ChatSlots";
@@ -22,9 +22,9 @@ export function MissingChat() {
               fue en este, puede ser vieja: acá se guardan las últimas {MAX_PERSISTED_SESSIONS}. Lo
               que Ynara recuerda de ella sigue en Memoria.
             </p>
-            <Link href="/chat" className="y-btn y-btn-primary">
+            <ButtonLink href="/chat" variant="primary">
               Empezar otra charla
-            </Link>
+            </ButtonLink>
           </div>
         </div>
       </ChatLayout>

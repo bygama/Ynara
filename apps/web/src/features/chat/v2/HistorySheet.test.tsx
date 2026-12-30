@@ -49,6 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -168,12 +169,13 @@ describe("HistorySheet: buscar", () => {
 describe("HistorySheet: opciones de una charla", () => {
   const options = (title: string) =>
     fireEvent.click(screen.getByRole("button", { name: `Opciones de «${title}»` }));
+  const choose = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
 
   it("cambiarle el nombre", () => {
     const id = savedChat("Recomendame una serie");
     openHistory();
     options("Recomendame una serie");
-    fireEvent.click(screen.getByRole("button", { name: "Cambiar el nombre" }));
+    choose("Cambiar el nombre");
     const field = screen.getByRole("textbox", { name: "Título de la charla" });
     fireEvent.change(field, { target: { value: "Series" } });
     fireEvent.keyDown(field, { key: "Enter" });
@@ -188,10 +190,15 @@ describe("HistorySheet: opciones de una charla", () => {
     const id = savedChat("Recomendame una serie");
     openHistory();
     options("Recomendame una serie");
-    fireEvent.click(screen.getByRole("button", { name: "Fijar arriba" }));
+    choose("Fijar arriba");
     expect(useChatStore.getState().sessions[id]?.pinned).toBe(true);
+    expect(screen.getByRole("heading", { name: "Fijadas" })).toBeInTheDocument();
+    // La fila cambió de lugar y el foco sigue en su botón.
+    expect(
+      screen.getByRole("button", { name: "Opciones de «Recomendame una serie»" }),
+    ).toHaveFocus();
     options("Recomendame una serie");
-    fireEvent.click(screen.getByRole("button", { name: "Dejar de fijar" }));
+    choose("Dejar de fijar");
     expect(useChatStore.getState().sessions[id]?.pinned).toBeFalsy();
   });
 
@@ -202,8 +209,89 @@ describe("HistorySheet: opciones de una charla", () => {
     savedChat("Una más");
     openHistory();
     options("Una más");
-    expect(screen.queryByRole("button", { name: "Fijar arriba" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Ya tenés 5 fijadas/)).toBeInTheDocument();
+    const pin = screen.getByRole("menuitem", { name: /^Fijar arriba/ });
+    expect(pin).toBeDisabled();
+    expect(pin).toHaveTextContent("Ya tenés 5 fijadas. Sacá una para fijar esta.");
+  });
+
+  it("con el clic derecho en la fila salen las mismas", () => {
+    savedChat("Recomendame una serie");
+    openHistory();
+    options("Recomendame una serie");
+    const same = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(same).toEqual(["Cambiar el nombre ", "Fijar arriba ", "Compartir ", "Borrar "]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    const row = screen.getByRole("link", { name: /Recomendame una serie/ });
+    fireEvent.contextMenu(row, { button: 2 });
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(same);
+  });
+
+  it("compartirla muestra lo que sale, sin abrir la charla", () => {
+    savedChat("Hoy no doy más");
+    savedChat("Recomendame una serie");
+    const { onClose } = openHistory();
+    options("Hoy no doy más");
+    choose("Compartir");
+    const sheet = screen.getByRole("dialog", { name: "Compartir la charla" });
+    expect(within(sheet).getByRole("region", { name: "Lo que sale" })).toHaveTextContent(
+      "Vos: Hoy no doy más",
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar" }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("borrarla la saca con su nombre a la vista y pasa el foco a la que sigue", () => {
+    savedChat("Hoy no doy más");
+    vi.advanceTimersByTime(1000);
+    const id = savedChat("Recomendame una serie");
+    openHistory();
+    options("Recomendame una serie");
+    choose("Borrar");
+    expect(useChatStore.getState().sessions[id]).toBeUndefined();
+    // Se está yendo: todavía se ve, pero ya no responde.
+    expect(document.querySelector("li[inert]")).toHaveTextContent("Recomendame una serie");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(document.querySelector("li[inert]")).toBeNull();
+    expect(screen.getByRole("link", { name: /Hoy no doy más/ })).toHaveFocus();
+  });
+
+  it("si lo que sigue es otro grupo, el foco va a su primera charla y no se pierde", () => {
+    savedChat("Hoy no doy más");
+    useChatStore.getState().setSessionPinned(savedChat("Recomendame una serie"), true);
+    openHistory();
+    options("Recomendame una serie");
+    choose("Borrar");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.getByRole("link", { name: /Hoy no doy más/ })).toHaveFocus();
+  });
+
+  it("en el celular, el aviso de borrar no se va con la hoja del menú", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(max-width: 40rem)",
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    savedChat("Hoy no doy más");
+    const id = savedChat("Recomendame una serie");
+    openHistory();
+    options("Recomendame una serie");
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    choose("Borrar");
+    // La hoja del menú se está yendo: la charla espera a que termine.
+    expect(useChatStore.getState().sessions[id]).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(useChatStore.getState().sessions[id]).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+    expect(useChatStore.getState().sessions[id]).toBeDefined();
   });
 });
 
