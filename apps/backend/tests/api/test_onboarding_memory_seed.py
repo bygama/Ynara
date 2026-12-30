@@ -21,6 +21,9 @@ Cobertura:
 5. Señales parciales (free-text de ánimo + un solo campo de "sobre vos", sin dedicación).
 6. Best-effort: si el embedder falla, lo semántico se saltea pero el onboarding y la
    dedicación procedural (no embeddea) persisten igual.
+7. Un hecho que falla no deja ninguno: el reintento los guarda enteros.
+8. Memoria en pausa: ni una fila en memoria ni en ``audit_log``.
+9. Después de borrar toda la memoria, reenviar la vuelve a sembrar.
 """
 
 from __future__ import annotations
@@ -31,8 +34,8 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from httpx import ASGITransport
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.deps import get_db, get_embedder, get_reranker
 from app.core.security import create_access_token
@@ -43,6 +46,7 @@ from app.main import app
 from app.memory.procedural import ProceduralMemoryStore
 from app.memory.semantic import SemanticMemoryStore
 from app.models.audit import AuditLog
+from app.models.memory import ProceduralMemory, SemanticMemory
 from app.models.user import User
 from app.services.onboarding_seed import DEDICATION_KEY, ONBOARDING_AUDIT_ORIGIN
 
@@ -59,6 +63,20 @@ class _FailingEmbedder:
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         raise RuntimeError("embedder caido")
+
+
+class _FailsOnce(FakeEmbeddingClient):
+    """Falla en el tercer hecho del primer envío; después anda."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls += 1
+        if self.calls == 3:
+            raise RuntimeError("embedder caido")
+        return await super().embed(texts)
 
 
 # ---------------------------------------------------------------------------
@@ -99,12 +117,9 @@ def _bearer(user_id: uuid.UUID) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(str(user_id))}"}
 
 
-async def _client(db_session: AsyncSession, *, failing_embedder: bool = False) -> httpx.AsyncClient:
-    """Overridea ``get_db`` + Fakes (el lifespan no corre bajo ASGITransport).
-
-    Con ``failing_embedder=True`` el embedder inyectado siempre falla (best-effort).
-    """
-    embedder: object = _FailingEmbedder() if failing_embedder else FakeEmbeddingClient()
+async def _client(db_session: AsyncSession, *, embedder: object = None) -> httpx.AsyncClient:
+    """Overridea ``get_db`` + Fakes (el lifespan no corre bajo ASGITransport)."""
+    embedder = embedder or FakeEmbeddingClient()
 
     async def _override_db() -> AsyncIterator[AsyncSession]:
         yield db_session
@@ -370,7 +385,7 @@ async def test_seed_partial_signals(db_session: AsyncSession) -> None:
 
 async def test_seed_best_effort_when_embedder_fails(db_session: AsyncSession) -> None:
     user = await _seed_user(db_session)
-    client = await _client(db_session, failing_embedder=True)
+    client = await _client(db_session, embedder=_FailingEmbedder())
     try:
         async with client:
             resp = await client.post("/v1/onboarding", headers=_bearer(user.id), json=_intake())
@@ -392,3 +407,111 @@ async def test_seed_best_effort_when_embedder_fails(db_session: AsyncSession) ->
         assert user.preferences["interested_modes"] == ["productividad", "estudio"]
     finally:
         app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# 7. Un hecho que falla no deja ninguno, y el reintento los guarda enteros
+# ---------------------------------------------------------------------------
+
+
+async def _counts(session: AsyncSession, user_id: uuid.UUID) -> tuple[int, int, int]:
+    """Filas del usuario en ``semantic_memory``, ``procedural_memory`` y ``audit_log``."""
+    counts = [
+        await session.scalar(
+            select(func.count()).select_from(model).where(model.user_id == user_id)
+        )
+        or 0
+        for model in (SemanticMemory, ProceduralMemory, AuditLog)
+    ]
+    return counts[0], counts[1], counts[2]
+
+
+async def test_seed_saves_all_the_facts_or_none(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    client = await _client(db_session, embedder=_FailsOnce())
+    try:
+        async with client:
+            first = await client.post("/v1/onboarding", headers=_bearer(user.id), json=_intake())
+            assert (first.json()["facts_saved"], first.json()["facts_failed"]) == (1, 5)
+            assert await _counts(db_session, user.id) == (0, 1, 1)
+
+            retry = await client.post("/v1/onboarding", headers=_bearer(user.id), json=_intake())
+        assert (retry.json()["facts_saved"], retry.json()["facts_failed"]) == (5, 0)
+        assert retry.json()["facts_skipped"] is None
+        assert await _counts(db_session, user.id) == (5, 1, 6)
+    finally:
+        app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# 8. Memoria en pausa: ni una fila
+# ---------------------------------------------------------------------------
+
+
+async def test_seed_with_memory_paused_writes_no_rows(db_session: AsyncSession) -> None:
+    user = await _seed_user(db_session)
+    user.preferences = {"memory_paused": True}
+    await db_session.flush()
+    client = await _client(db_session)
+    try:
+        async with client:
+            paused = await client.post("/v1/onboarding", headers=_bearer(user.id), json=_intake())
+            assert paused.status_code == 200
+            assert paused.json()["facts_skipped"] == "paused"
+            assert await _counts(db_session, user.id) == (0, 0, 0)
+    finally:
+        app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# 9. Después de borrar toda la memoria, reenviar la vuelve a sembrar
+# ---------------------------------------------------------------------------
+
+
+async def test_seed_again_after_a_full_wipe(db_engine: AsyncEngine) -> None:
+    """Cada pedido en su transacción: ``audit_log.created_at`` es la hora en que empezó."""
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        user = User()
+        session.add(user)
+        await session.commit()
+
+    async def _own_session() -> AsyncIterator[AsyncSession]:
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            yield session
+
+    async def _rows() -> tuple[int, int]:
+        async with AsyncSession(db_engine) as session:
+            semantic, procedural, _audit = await _counts(session, user.id)
+            return semantic, procedural
+
+    try:
+        async with AsyncSession(db_engine) as unused:
+            client = await _client(unused)
+        app.dependency_overrides[get_db] = _own_session
+        async with client:
+
+            async def send() -> object:
+                resp = await client.post("/v1/onboarding", headers=_bearer(user.id), json=_intake())
+                assert resp.status_code == 200
+                return resp.json()["facts_skipped"]
+
+            assert await send() is None
+            assert await _rows() == (5, 1)
+            wipe = await client.post(
+                "/v1/memory/wipe",
+                headers=_bearer(user.id),
+                json={"expected_semantic": 5, "expected_episodic": 0, "expected_procedural": 1},
+            )
+            assert wipe.status_code == 200
+            assert await _rows() == (0, 0)
+
+            assert await send() is None
+            assert await _rows() == (5, 1)
+            # Las marcas nuevas sí cuentan.
+            assert await send() == "already_saved"
+            assert await _rows() == (5, 1)
+    finally:
+        app.dependency_overrides.clear()
+        async with AsyncSession(db_engine) as session:
+            await session.execute(delete(User).where(User.id == user.id))
+            await session.commit()
