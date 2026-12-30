@@ -235,7 +235,6 @@
   .y-tabbar a,
   .y-seg button,
   .y-opt,
-  .y-menu button,
   .y-cmd,
   .y-row {
     transition:
@@ -256,13 +255,12 @@
       .y-tabbar a,
       .y-seg button,
       .y-opt,
-      .y-menu button,
       .y-cmd,
       .y-row
     ):active:not(:disabled, [aria-disabled="true"]) {
     scale: var(--press-scale);
   }
-  :is(.y-row, .y-opt, .y-menu button, .y-cmd, .y-rail-nav a) {
+  :is(.y-row, .y-opt, .y-cmd, .y-rail-nav a) {
     --press-scale: 0.985;
   }
 
@@ -1822,48 +1820,6 @@
     color: var(--ink-soft);
   }
 
-  /* Menú que nace de un botón (selector de modo en escritorio). */
-  .y-menu {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + var(--s2));
-    z-index: 30;
-    width: 300px;
-    padding: 6px;
-    display: grid;
-    gap: 2px;
-    background: var(--surface);
-    border-radius: 16px;
-    box-shadow: var(--elev-3);
-    transform-origin: 24px 100%;
-    animation:
-      y-pop-in var(--d-snappy) var(--spring-snappy) both,
-      y-rise-fade var(--d-fade) var(--ease-out) both;
-  }
-  .y-menu button {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 8px 10px;
-    border-radius: 10px;
-    text-align: left;
-  }
-  .y-menu button > span:last-child {
-    display: grid;
-  }
-  .y-menu b {
-    font-weight: 600;
-    color: var(--ink-deep);
-  }
-  .y-menu button > span:last-child span {
-    font-size: var(--fs-small);
-    color: var(--ink-soft);
-  }
-  .y-menu button[aria-checked="true"] {
-    background: var(--soft);
-  }
-
   /* Paleta ⌘K: no se anima (DESIGN.md §6.2, lo que se usa decenas de veces). */
   .y-palette {
     margin: 14vh auto auto;
@@ -2438,7 +2394,6 @@
     .y-icon-btn:hover,
     .y-chip:not([aria-pressed="true"], [aria-checked="true"], .is-removable, :disabled):hover,
     .y-mode-pick:hover,
-    .y-menu button:hover,
     .y-menuitem:not(:disabled, [aria-disabled="true"]):hover,
     .y-cal-day:not(.is-chosen, [aria-disabled="true"]):hover,
     .y-ask:hover::before {
@@ -3520,6 +3475,18 @@
     display: grid;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  /* Opciones con bajada (el selector de modo): nombre en firme, ancho parejo y la
+     elegida con fondo, además del tilde. */
+  .y-float-in > .y-menu-list:has([role="menuitemradio"] .y-row-sub) {
+    width: 288px;
+    max-width: 100%;
+  }
+  .y-menuitem:has(.y-row-sub) .y-menuitem-label {
+    font-weight: 600;
+  }
+  .y-menuitem[aria-checked="true"] {
+    background: var(--soft);
   }
   .y-menuitem.is-danger,
   .y-menuitem.is-danger > svg {
