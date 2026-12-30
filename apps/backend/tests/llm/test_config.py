@@ -90,14 +90,14 @@ def test_real_repo_config_memory_layers_per_mode() -> None:
     """Capas que lee cada modo (decisión del dueño del producto, 2026-12-08).
 
     Productividad suma procedural, Estudio suma semantic y Vida suma semantic (nota de
-    D4 en ADR-035). Bienestar y Memoria no cambian.
+    D4 en ADR-035). Bienestar y Memoria no cambian. Desde el 2026-12-30 Vida suma episodic.
     """
     cfg = load_llm_config()
     assert {name: set(mode.memory_layers) for name, mode in cfg.modes.items()} == {
         "productividad": {"semantic", "episodic", "procedural"},
         "estudio": {"semantic", "episodic", "procedural"},
         "bienestar": {"procedural", "semantic"},
-        "vida": {"semantic", "procedural"},
+        "vida": {"semantic", "episodic", "procedural"},
         "memoria": {"episodic", "semantic", "procedural"},
     }
 

@@ -15,7 +15,7 @@ proveedor de IA lo traduce a su modelo concreto
 | Productividad | `agente` | semantic, episodic, procedural | calendar, reminder, memory, task | neutro-eficaz |
 | Estudio | `conversacional` | semantic, episodic, procedural | — | encouragement |
 | Bienestar | `conversacional` | procedural, semantic | — | casual-empatico |
-| Vida | `conversacional` | semantic, procedural | — | casual-rioplatense |
+| Vida | `conversacional` | semantic, episodic (sin los resúmenes sensibles), procedural | — | casual-rioplatense |
 | Memoria | `agente` | episodic, semantic, procedural | memory | neutro-eficaz |
 
 ## Productividad
@@ -72,8 +72,9 @@ Reglas duras:
 > Charla cotidiana, recomendaciones livianas.
 
 - Alias de modelo: `conversacional`.
-- Lee memoria procedural + semántica. No escribe por su cuenta: ofrece recordar un dato que
-  dura, igual que Estudio.
+- Lee memoria semántica + episódica + procedural. De la episódica no lee los resúmenes
+  sensibles: los de Bienestar y los de una charla con una crisis. No escribe por su cuenta:
+  ofrece recordar un dato que dura, igual que Estudio.
 - Sin tools: el alias `conversacional` solo lee memoria; las acciones
   (calendar incluido) las maneja el alias `agente` en Productividad
   ([ADR-028](../architecture/adrs/ADR-028-inferencia-por-api.md),
