@@ -36,7 +36,10 @@ con un PR.
 - **Clave opcional de modelo** — un modelo propio para un modo o para
   una tarea interna (`clasificador`, `consolidacion`) en
   `LLM_PROVIDERS` (ADR-044). No cambia el rol, que lo da el alias. Un
-  mensaje de salud se contesta siempre con el alias.
+  mensaje delicado se contesta con el alias.
+- **Delicado / común** — la marca que pone el clasificador de
+  «Automático» cuando algún modo tiene modelo propio (ADR-044 D3). Sin
+  la marca «común», el mensaje es delicado. No se guarda ni se loguea.
 - **`conversacional`** — alias de estudio, bienestar y vida. Solo lee
   memoria y no llama tools.
 - **`agente`** — alias de productividad, memoria y la consolidación de

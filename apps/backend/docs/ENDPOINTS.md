@@ -334,7 +334,12 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     (`app/llm/mode_classifier.py`: sin razonamiento, 16 tokens, tope de 3 s) con el
     mensaje y, si el pedido trae `session_id`, el modo de esa sesión como pista. Si
     falla, se pasa del tope o responde algo que no es un modo, responde el modo de la
-    sesión o, sin sesión, `vida`: el turno nunca falla por el clasificador. Sus tokens
+    sesión o, sin sesión, `vida`: el turno nunca falla por el clasificador. Si algún modo
+    tiene un modelo propio en `LLM_PROVIDERS`
+    ([ADR-044](../../../docs/architecture/adrs/ADR-044-un-modelo-por-modo.md) D2 y D3), la
+    misma llamada recibe además los últimos 4 mensajes de la sesión abierta (500 caracteres
+    de cada uno; nada si es de Bienestar) y dice, con 24 tokens, si el mensaje es delicado:
+    lo delicado lo contesta el modelo base, que también cubre al propio si falla de entrada. Eso no sale en la respuesta. Sus tokens
     cuentan en el tope diario. Un modo explícito no se clasifica. Una sesión ajena o
     inexistente da 404 antes de clasificar. Si el `session_id` es una sesión abierta
     (de cualquier modo) que tuvo una respuesta a una crisis, no se clasifica: responde el
