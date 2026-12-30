@@ -51,6 +51,15 @@ describe("la grilla de la semana", () => {
     expect(blocks[2]?.lane).toEqual({ col: 0, cols: 1 });
   });
 
+  it("salen por hora aunque lleguen mezclados (los recordatorios vienen al final)", () => {
+    const list = [
+      ...events(ev("reunion", at(14, 16), 45)),
+      ...events(ev("pastilla", at(14, 7), 30)),
+    ];
+    const blocks = dayBlocks(list, monday);
+    expect(blocks.map((b) => b.event.id)).toEqual(["pastilla", "reunion"]);
+  });
+
   it("lo que cruza la medianoche se parte: la cola cae en el día siguiente", () => {
     const list = events(ev("cumple", at(19, 21), 240));
     const sat = dayBlocks(list, new Date(2026, 11, 19));

@@ -147,7 +147,7 @@ function buildRecap(now: Date): Recap {
       "Cerraste: Responder mail de Takeshi",
       "Tuviste: Clase de Sistemas",
       "Más tarde: Gimnasio, 21:00",
-      "Te quedan 2 prioridades por hacer",
+      "Te quedan 2 pendientes",
     ],
   };
 }

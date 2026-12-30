@@ -359,6 +359,7 @@
     min-height: 32px;
     color: var(--accent-text);
     font-weight: 600;
+    text-align: start;
   }
   .y-icon-btn {
     position: relative;
@@ -3569,7 +3570,8 @@
     }
   }
   @media (max-width: 56.2488rem), (pointer: coarse) {
-    .y-menuitem {
+    .y-menuitem,
+    .y-btn:not(.y-btn-sm) {
       min-height: 44px;
     }
   }

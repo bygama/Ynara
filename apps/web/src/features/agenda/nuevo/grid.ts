@@ -40,7 +40,11 @@ function slice(event: DayEvent, day: Date): AgendaEvent {
  */
 export function dayBlocks(events: readonly DayEvent[], day: Date): DayBlock[] {
   const next = addDays(day, 1);
-  const touching = events.filter((e) => !isSpanning(e) && e.start < next && e.end > day);
+  // Los recordatorios llegan detrás de los eventos: sin ordenar, la lista del celular y el
+  // lector los dirían después de algo más tarde.
+  const touching = events
+    .filter((e) => !isSpanning(e) && e.start < next && e.end > day)
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
   const slices = touching.map((e) => slice(e, day));
   const lanes = layoutColumns(slices.map(toLayoutInterval));
   return touching.map((event, i) => {
