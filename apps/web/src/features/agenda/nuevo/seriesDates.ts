@@ -23,7 +23,7 @@ export function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
 /** Cómo salió devolver una fecha. `changed`: la serie ya no la tiene. `unknown`: no se sabe. */
 type Returned = "yes" | "changed" | "no" | "unknown";
 
-const NOT_UNDONE: Record<Exclude<Returned, "yes">, string> = {
+export const NOT_UNDONE: Record<Exclude<Returned, "yes">, string> = {
   changed: "No pude deshacerlo: la serie cambió y esa fecha ya no es suya.",
   no: "No pude deshacerlo.",
   unknown: "No sé si se deshizo. Fijate en la agenda.",
