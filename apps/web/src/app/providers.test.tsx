@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "@/lib/features";
 
 const applyThemeColor = vi.hoisted(() => vi.fn());
@@ -11,7 +11,10 @@ vi.mock("@/lib/env", () => ({
   shouldEnableMocks: false,
 }));
 
-const { SessionChangedError } = await import("@/lib/api");
+const { api, SessionChangedError } = await import("@/lib/api");
+const { submitOnboarding } = await import("@ynara/core/features/onboarding");
+const { useOnboardingStore } = await import("@/features/onboarding/store");
+const { useUserStore } = await import("@/stores/user");
 const { Providers } = await import("./providers");
 
 afterEach(() => {
@@ -41,5 +44,100 @@ describe("Providers", () => {
     );
     await waitFor(() => expect(screen.getByText("error")).toBeInTheDocument());
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("un 401 cierra la sesión solo si es la suya", () => {
+  const unauthorized = () =>
+    new Response("{}", { status: 401, headers: { "Content-Type": "application/json" } });
+
+  /** Un pedido de la sesión y otro con el token escrito, como el de «Contame de vos». */
+  function Probe() {
+    const own = useMutation({ mutationFn: () => api.get("/v1/tasks") });
+    const explicit = useMutation({
+      mutationFn: (authedToken: string) =>
+        submitOnboarding({
+          draft: {
+            ...useOnboardingStore.getInitialState(),
+            displayName: "Ana",
+            interestedModes: ["vida"],
+            authedToken,
+          },
+          a11y: { textSize: "md", highContrast: false, motion: "auto" },
+        }),
+    });
+    return (
+      <>
+        <button type="button" onClick={() => own.mutate()}>
+          Propio
+        </button>
+        <button type="button" onClick={() => explicit.mutate("a1")}>
+          Con token
+        </button>
+      </>
+    );
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState(null, "", "/onboarding");
+    useUserStore.getState().setAuth({ userId: "a", token: "a1", refreshToken: "a-r1" });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useUserStore.getState().reset();
+  });
+
+  it.each([
+    ["Propio", true, /tasks|refresh/],
+    ["Propio", false, /tasks|refresh/],
+    ["Con token", true, /onboarding/],
+    ["Con token", false, /onboarding/],
+  ])("«%s», con el diseño nuevo en %s: la cierra", async (name, newDesign, rejected) => {
+    FEATURES.newDesign = newDesign;
+    // Solo el suyo: otro pedido de la app no puede ser el que la cierre.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        rejected.test(url) ? Promise.resolve(unauthorized()) : new Promise(() => {}),
+      ),
+    );
+    render(
+      <Providers>
+        <Probe />
+      </Providers>,
+    );
+    fireEvent.click(screen.getByRole("button", { name }));
+    await waitFor(() => expect(useUserStore.getState().token).toBeNull());
+  });
+
+  it("el de una cuenta que ya salió no cierra la de la que entró", async () => {
+    let answer: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = () => resolve(unauthorized());
+          }),
+      ),
+    );
+    render(
+      <Providers>
+        <Probe />
+      </Providers>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Con token" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await act(async () => {
+      useUserStore.getState().reset();
+      useUserStore.getState().setAuth({ userId: "b", token: "b1", refreshToken: "b-r1" });
+    });
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(useUserStore.getState()).toMatchObject({ userId: "b", token: "b1" });
+    expect(localStorage.getItem("ynara.session-ended")).toBeNull();
   });
 });

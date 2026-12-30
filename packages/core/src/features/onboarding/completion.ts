@@ -4,7 +4,7 @@ import {
   type OnboardingOut,
   OnboardingOutSchema,
 } from "@ynara/shared-schemas";
-import { api } from "../../api";
+import { ApiError, api, notifyUnauthorized } from "../../api";
 import type { OnboardingDraft } from "./store";
 
 /**
@@ -103,7 +103,7 @@ export async function submitOnboarding(params: {
   // wire. El backend persiste lo OPERATIVO (display_name + interested_modes +
   // a11y → users.preferences) y marca onboarding_completed; mood/about siembran la
   // memoria. El caller sigue con el intake local validado.
-  const raw = await api.post<unknown>(
+  const intake = api.post<unknown>(
     "/v1/onboarding",
     {
       display_name: d.displayName,
@@ -130,6 +130,14 @@ export async function submitOnboarding(params: {
     },
     auth,
   );
+  const raw = await intake.catch(async (error: unknown) => {
+    // Con el token explícito el cliente no avisa del 401. Va con el token que se mandó: si la
+    // sesión ya es otra, no se cierra.
+    if (error instanceof ApiError && error.status === 401) {
+      await notifyUnauthorized(draft.authedToken);
+    }
+    throw error;
+  });
   // time_zone: huso del browser (IANA), fuera del intake (ADR-026 §1 → vive en
   // PATCH /v1/users/me). Best-effort DESPUÉS del POST: el onboarding ya quedó
   // completo, así que un fallo acá NO debe romper el cierre (se traga el error;

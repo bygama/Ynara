@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/kit/ToastStack";
 import { useToggleReminder } from "@/features/agenda/nuevo/data";
 import type { DayReminder } from "@/features/agenda/nuevo/day";
@@ -60,7 +60,13 @@ function Others() {
 }
 
 beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = vi.fn();
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  };
 });
 beforeEach(() => {
   localStorage.clear();
@@ -171,4 +177,68 @@ it("cerrar las otras sesiones no se repite como la cuenta que entró en el medio
   });
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(useUserStore.getState()).toMatchObject({ userId: "b", token: "b1" });
+});
+
+describe("un cambio de sesión que no contesta", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Vos con la cuenta de Ana y un servidor que no contesta nunca. */
+  function openVos() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <VosAccountGroup me={ANA as unknown as UserOut} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  }
+  const marks = () =>
+    Object.keys(localStorage).filter((key) => key.startsWith("ynara.session-change."));
+
+  it("la contraseña: lo dice, suelta a las otras pestañas y la hoja se puede cerrar", async () => {
+    const user = openVos();
+    await user.click(screen.getByRole("button", { name: "Cambiar la contraseña" }));
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Cambiar la contraseña" });
+    await user.click(within(dialog).getByLabelText("Contraseña actual"));
+    await user.paste("la-de-antes-1");
+    await user.click(within(dialog).getByLabelText("Contraseña nueva"));
+    await user.paste("caballo-verde-42");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(marks()).toHaveLength(1));
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await within(dialog).findByText(/no sé si llegó a guardarse/)).toBeInTheDocument();
+    expect(marks()).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByLabelText("Contraseña nueva")).toBeNull());
+  });
+
+  it("cerrar las otras: lo dice y se puede volver a probar", async () => {
+    const user = openVos();
+    await user.click(screen.getByRole("button", { name: "Cerrar las de otros dispositivos" }));
+    const ask = screen.getByRole("alertdialog");
+    await user.click(
+      within(ask)
+        .getAllByRole("button", { name: /^Cerrar/ })
+        .at(-1) as HTMLElement,
+    );
+    await waitFor(() => expect(marks()).toHaveLength(1));
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect((await screen.findAllByText(/no sé si llegué a cerrarlas/)).length).toBeGreaterThan(0);
+    expect(marks()).toEqual([]);
+    expect(
+      screen.getByRole("button", { name: "Cerrar las de otros dispositivos" }),
+    ).not.toHaveAttribute("aria-disabled");
+  });
 });

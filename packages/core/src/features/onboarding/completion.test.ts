@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // de auth y el carácter best-effort del PATCH; no la red.
 const post = vi.fn();
 const patch = vi.fn();
-vi.mock("../../api", () => ({ api: { post, patch } }));
+vi.mock("../../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api")>()),
+  api: { post, patch },
+}));
 
 const { submitOnboarding } = await import("./completion");
 const { createOnboardingStore } = await import("./store");

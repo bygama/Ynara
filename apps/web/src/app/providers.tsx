@@ -1,6 +1,6 @@
 "use client";
 
-import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { applyThemeColor } from "@/config/themeColor";
 import { AutoModeFlag } from "@/features/chat/autoMode";
@@ -14,7 +14,7 @@ import { watchInstall } from "@/features/install/installStore";
 import { ApiError, SessionChangedError } from "@/lib/api";
 import { shouldEnableMocks } from "@/lib/env";
 import { FEATURES } from "@/lib/features";
-import { handleWebUnauthorized, registerWebQueryClient } from "@/lib/session";
+import { registerWebQueryClient } from "@/lib/session";
 import { applyA11yClasses, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, useThemeStore } from "@/stores/theme";
 import { AccountScope } from "./AccountScope";
@@ -26,15 +26,9 @@ import { refetchOnReturn } from "./focusRefetch";
 if (typeof window !== "undefined") watchInstall(window);
 
 function makeQueryClient() {
-  let client: QueryClient;
-  const onAuthError = (error: unknown): void => {
-    if (error instanceof ApiError && error.status === 401) {
-      handleWebUnauthorized(client);
-    }
-  };
-  client = new QueryClient({
-    queryCache: new QueryCache({ onError: onAuthError }),
-    mutationCache: new MutationCache({ onError: onAuthError }),
+  // Un 401 no cierra la sesión desde acá: no se sabe de qué cuenta era. La cierra
+  // `onUnauthorized` (lib/api.ts), que compara el token rechazado con el guardado.
+  const client: QueryClient = new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 30 * 1000,
