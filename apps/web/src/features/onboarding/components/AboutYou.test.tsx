@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@ynara/core/api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -124,6 +124,109 @@ describe("AboutYou", () => {
       "música",
     );
     expect(useAboutLaterStore.getState().pending).toContain("u1");
+  });
+
+  async function send(text = "música") {
+    const user = setup();
+    await user.click(screen.getByRole("textbox", { name: "¿Qué es lo que más te interesa?" }));
+    await user.paste(text);
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    return user;
+  }
+
+  it("si el servidor no pudo guardar todo, lo dice, conserva lo escrito y sigue pendiente", async () => {
+    http.post.mockResolvedValue({ facts_saved: 1, facts_failed: 1, facts_skipped: null });
+    await send();
+    expect(await screen.findByText(/No pude guardar todo/)).toHaveAttribute("role", "alert");
+    expect(screen.getByRole("textbox", { name: "¿Qué es lo que más te interesa?" })).toHaveValue(
+      "música",
+    );
+    expect(useAboutLaterStore.getState().pending).toContain("u1");
+    expect(screen.queryByText(/Gracias/)).toBeNull();
+    expect(nav.replace).not.toHaveBeenCalled();
+
+    // El servidor ya no toma el resto: no dice que ya lo tenía todo.
+    http.post.mockResolvedValue({
+      facts_saved: 0,
+      facts_failed: 0,
+      facts_skipped: "already_saved",
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    expect((await screen.findAllByText(/el resto no entró/)).length).toBeGreaterThan(0);
+  });
+
+  it("si entra otra cuenta antes de mandarlo, no se guarda en la de ella", async () => {
+    http.get.mockImplementation(async () => {
+      useUserStore.setState({ userId: "u2", token: "b1" });
+      return ME;
+    });
+    await send();
+    await waitFor(() => expect(http.get).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it("si solo guardó a qué se dedica, también cuenta como guardado", async () => {
+    http.post.mockResolvedValue({ facts_saved: 0, facts_failed: 0, facts_skipped: null });
+    await send();
+    expect((await screen.findAllByText(/Gracias/)).length).toBeGreaterThan(0);
+    expect(useAboutLaterStore.getState().pending).toEqual(["u2"]);
+  });
+
+  it("si ya lo había contado, no promete que guardó lo nuevo y no lo ofrece más", async () => {
+    http.post.mockResolvedValue({
+      facts_saved: 0,
+      facts_failed: 0,
+      facts_skipped: "already_saved",
+    });
+    await send();
+    expect((await screen.findAllByText(/Ya me habías contado/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Gracias/)).toBeNull();
+    expect(useAboutLaterStore.getState().pending).toEqual(["u2"]);
+  });
+
+  it("con la memoria en pausa no manda nada: lo explica y ofrece sacarla", async () => {
+    let paused = true;
+    const me = () => ({ ...ME, preferences: { ...ME.preferences, memory_paused: paused } });
+    http.get.mockImplementation(async () => me());
+    http.patch.mockImplementation(async (_url: string, body: { preferences?: object }) => {
+      if (body.preferences) paused = false;
+      return me();
+    });
+    const user = await send();
+    expect(await screen.findByText(/Tenés la memoria en pausa/)).toBeInTheDocument();
+    expect(http.post).not.toHaveBeenCalled();
+    expect(useAboutLaterStore.getState().pending).toContain("u1");
+
+    await user.click(screen.getByRole("button", { name: "Sacar la pausa y guardar" }));
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/tu"));
+    expect(http.patch).toHaveBeenCalledWith("/v1/users/me", {
+      preferences: { memory_paused: false },
+    });
+    expect(http.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("si la pausa se puso en el medio, el servidor avisa y tampoco se pierde", async () => {
+    http.post.mockResolvedValue({ facts_saved: 0, facts_failed: 0, facts_skipped: "paused" });
+    await send();
+    expect(await screen.findByText(/Tenés la memoria en pausa/)).toBeInTheDocument();
+    expect(useAboutLaterStore.getState().pending).toContain("u1");
+  });
+
+  it("si te fuiste antes de que termine, guarda igual y no te mueve de donde estás", async () => {
+    let answer: (value: object) => void = () => {};
+    http.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await send();
+    await waitFor(() => expect(http.post).toHaveBeenCalled());
+    cleanup();
+    answer({});
+    await waitFor(() => expect(useAboutLaterStore.getState().pending).toEqual(["u2"]));
+    expect(nav.replace).not.toHaveBeenCalled();
   });
 
   it("a quien ya lo contó no se le vuelve a preguntar", async () => {

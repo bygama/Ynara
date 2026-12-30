@@ -1,7 +1,11 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type Dedication, submitOnboarding } from "@ynara/core/features/onboarding";
+import {
+  type Dedication,
+  type FactsOutcome,
+  submitOnboarding,
+} from "@ynara/core/features/onboarding";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { VOS } from "@/components/frame/nav";
@@ -9,7 +13,8 @@ import { Button } from "@/components/kit/Button";
 import { ChipGroup } from "@/components/kit/Chip";
 import { Field, Input, Textarea } from "@/components/kit/Field";
 import { useToast } from "@/components/kit/ToastStack";
-import { useMe } from "@/features/profile/api";
+import { useMe, useUpdatePreferences } from "@/features/profile/api";
+import { SessionChangedError } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
 import { useA11yStore } from "@/stores/a11y";
 import { useUserStore } from "@/stores/user";
@@ -32,29 +37,31 @@ const MAX_ABOUT = 200;
 export function AboutYou() {
   const router = useRouter();
   const pending = useAboutPending();
-  const sent = useRef(false);
 
-  // Quien ya lo contó no tiene nada que hacer acá (un enlace viejo, volver atrás).
+  // Quien ya lo contó no tiene nada que hacer acá: recién enviado, un enlace viejo, volver
+  // atrás. Quien se fue antes de que termine de guardar no vuelve a esta pantalla.
   useEffect(() => {
     // react-doctor-disable-next-line react-doctor/nextjs-no-client-side-redirect
-    if (!pending && !sent.current) router.replace(VOS.href);
+    if (!pending) router.replace(VOS.href);
   }, [pending, router]);
 
-  if (!pending) return null;
-  return (
-    <AboutForm
-      onSent={() => {
-        sent.current = true;
-        router.replace(VOS.href);
-      }}
-    />
-  );
+  return pending ? <AboutForm /> : null;
 }
 
-function AboutForm({ onSent }: { onSent: () => void }) {
+/** El servidor puede contestar bien sin haber guardado: qué hay que decir en cada caso. */
+type Outcome = "saved" | "already" | "partial" | "paused";
+
+function outcomeOf(facts: FactsOutcome): Outcome {
+  if (facts.facts_skipped === "paused") return "paused";
+  if (facts.facts_failed) return "partial";
+  return facts.facts_skipped === "already_saved" ? "already" : "saved";
+}
+
+function AboutForm() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { refetch } = useMe({ enabled: false });
+  const preferences = useUpdatePreferences();
   const [mood, setMood] = useState<string[]>([]);
   const [moodFreeText, setMoodFreeText] = useState("");
   const [dedication, setDedication] = useState<Dedication | null>(null);
@@ -75,15 +82,22 @@ function AboutForm({ onSent }: { onSent: () => void }) {
   const freeText = moodFreeText.trim();
   const empty = !mood.length && !freeText && !Object.values(about).some(Boolean);
 
+  // El servidor no completa lo que quedó a medias: al reintentar puede contestar que ya está.
+  const partial = useRef(false);
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async ({ resume }: { resume: boolean }) => {
+      const owner = useUserStore.getState().userId;
+      if (resume) await preferences.mutateAsync({ memory_paused: false });
       // El envío repite nombre, modos y lectura: van los que tiene la cuenta ahora, que
       // pudieron cambiar en Vos o en otro dispositivo. Pedirlos también renueva la sesión.
       const { data: me } = await refetch({ throwOnError: true });
       const user = useUserStore.getState();
+      // Entró otra cuenta mientras tanto: lo escrito no es de ella.
+      if (user.userId !== owner) throw new SessionChangedError();
+      if (me?.preferences.memory_paused) return { outcome: "paused" as const, owner };
       const { textSize, highContrast, motion } = useA11yStore.getState();
       const saved = me?.preferences.a11y;
-      return submitOnboarding({
+      const result = await submitOnboarding({
         draft: {
           ...useOnboardingStore.getInitialState(),
           ...about,
@@ -101,21 +115,33 @@ function AboutForm({ onSent }: { onSent: () => void }) {
             }
           : { textSize, highContrast, motion },
       });
+      return { outcome: outcomeOf(result), owner };
     },
-    onSuccess: () => {
+    onSuccess: ({ outcome, owner }) => {
       const user = useUserStore.getState();
-      user.setMood(mood, freeText);
-      user.setProfileContext(about);
+      // Si en el medio entró otra cuenta, no hay nada que contarle.
+      if (user.userId === null || user.userId !== owner) return;
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
-      onSent();
-      if (user.userId) useAboutLaterStore.getState().remove(user.userId);
-      toast("Gracias. Lo voy a tener en cuenta.");
+      if (outcome === "partial") partial.current = true;
+      if (outcome === "paused" || outcome === "partial") return;
+      if (outcome === "saved") {
+        user.setMood(mood, freeText);
+        user.setProfileContext(about);
+      }
+      useAboutLaterStore.getState().remove(owner);
+      toast(
+        outcome === "saved"
+          ? "Gracias. Lo voy a tener en cuenta."
+          : partial.current
+            ? "Una parte ya la tengo y el resto no entró. Contámelo en una charla."
+            : "Ya me habías contado de vos, así que dejé lo de antes. Lo ves en Memoria.",
+      );
     },
   });
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!empty && !save.isPending) save.mutate();
+    if (!empty && !save.isPending) save.mutate({ resume: false });
   };
 
   return (
@@ -198,10 +224,25 @@ function AboutForm({ onSent }: { onSent: () => void }) {
           value={interests}
           onChange={(event) => setInterests(event.target.value)}
         />
-        {save.isError ? (
+        {save.isError || save.data?.outcome === "partial" ? (
           <p role="alert" className="y-field-error">
-            {saveErrorMessage(save.error)}
+            {save.isError
+              ? saveErrorMessage(save.error)
+              : "No pude guardar todo. Lo que escribiste sigue acá: probá de nuevo en un rato."}
           </p>
+        ) : null}
+        {save.data?.outcome === "paused" ? (
+          <div role="alert" className="y-head">
+            <p>
+              Tenés la memoria en pausa, así que no guardé nada de esto. Si sacás la pausa, lo
+              guardo y vuelvo a aprender de lo que charlemos.
+            </p>
+            <div>
+              <Button onClick={() => save.mutate({ resume: true })}>
+                Sacar la pausa y guardar
+              </Button>
+            </div>
+          </div>
         ) : null}
         <div className="y-onb-later-acts">
           <Button type="submit" variant="primary" disabled={empty || save.isPending}>

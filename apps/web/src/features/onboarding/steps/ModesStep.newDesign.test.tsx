@@ -137,8 +137,92 @@ describe("el primer logro", () => {
     expect(new Date(body?.remind_at ?? 0)).toEqual(new Date(2027, 0, 1, 18, 0));
     expect(bodiesOf("/v1/tasks")).toEqual([]);
 
-    vi.advanceTimersByTime(1500);
+    // Alcanza para leerla: no se va sola enseguida, y se puede seguir antes.
+    vi.advanceTimersByTime(3000);
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Recordatorio para el viernes 18 hs");
+    expect(screen.getByRole("button", { name: "Ir a Hoy" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Ir a Hoy" }));
     expect(nav.replace).toHaveBeenCalledWith("/hoy?welcome=true");
+  });
+
+  it.each([
+    [
+      "tomar la pastilla todos los días a las 9",
+      "«Tomar la pastilla», todos los días. El primero, mañana 9 hs.",
+      { text: "Tomar la pastilla", recurrence: "RRULE:FREQ=DAILY" },
+      new Date(2026, 11, 31, 9, 0),
+    ],
+    [
+      "sacar la basura los lunes y jueves a las 20",
+      "«Sacar la basura», los lunes y jueves. El primero, mañana 20 hs.",
+      { text: "Sacar la basura", recurrence: "RRULE:FREQ=WEEKLY;BYDAY=MO,TH" },
+      new Date(2026, 11, 31, 20, 0),
+    ],
+    [
+      "tomar agua todos los días",
+      "«Tomar agua», todos los días. El primero, mañana a las 9, porque no me dijiste la hora.",
+      { text: "Tomar agua", recurrence: "RRULE:FREQ=DAILY" },
+      new Date(2026, 11, 31, 9, 0),
+    ],
+  ])("«%s» se repite de verdad", async (text, plan, body, at) => {
+    const { user, field } = await reachFirstThing();
+    await user.click(field);
+    await user.paste(text);
+    const submit = screen.getByRole("button", { name: "Anotarlo" });
+    expect(submit).toHaveAccessibleDescription(`Te armo un recordatorio: ${plan}`);
+    await user.click(submit);
+    await waitFor(() => expect(bodiesOf("/v1/reminders")).toHaveLength(1));
+    const [sent] = bodiesOf("/v1/reminders") as { remind_at: string }[];
+    expect(sent).toMatchObject(body);
+    expect(new Date(sent?.remind_at ?? 0)).toEqual(at);
+  });
+
+  it("si dice que se repite y no lo entiendo, avisa que es una sola vez", async () => {
+    const { user, field } = await reachFirstThing();
+    await user.click(field);
+    await user.paste("pagar el alquiler cada 15 días a las 10");
+    expect(screen.getByRole("button", { name: "Anotarlo" })).toHaveAccessibleDescription(
+      /Te aviso esta sola vez/,
+    );
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    await waitFor(() => expect(bodiesOf("/v1/reminders")).toHaveLength(1));
+    expect(bodiesOf("/v1/reminders")[0]).not.toHaveProperty("recurrence");
+  });
+
+  it.each([
+    ["pagar la luz el viernes a las 18", "/v1/reminders", { ...REMINDER, remind_at: "FECHA" }],
+    ["pagar la luz", "/v1/tasks", TASK],
+  ])("«%s»: si se guardó y se perdió la respuesta, probar de nuevo no lo duplica", async (text, path, saved) => {
+    const { user, field } = await reachFirstThing();
+    const stored: object[] = [];
+    http.get.mockImplementation(async (url: string) =>
+      url.startsWith(path) ? { items: stored, total: stored.length } : { items: [], total: 0 },
+    );
+    http.post.mockImplementation(async (_url: string, body: { remind_at?: string }) => {
+      stored.push(body.remind_at ? { ...saved, remind_at: body.remind_at } : saved);
+      throw new TypeError("Failed to fetch");
+    });
+    await user.click(field);
+    await user.paste(text);
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pude anotarlo.");
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    expect(await screen.findByText("Listo, te estoy esperando.")).toBeInTheDocument();
+    expect(bodiesOf(path)).toHaveLength(1);
+  });
+
+  it("si de verdad no se había guardado, el reintento lo crea", async () => {
+    const { user, field } = await reachFirstThing();
+    http.get.mockResolvedValue({ items: [], total: 0 });
+    http.post.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await user.click(field);
+    await user.paste("pagar la luz");
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Anotarlo" }));
+    expect(await screen.findByText("Listo, te estoy esperando.")).toBeInTheDocument();
+    expect(bodiesOf("/v1/tasks")).toHaveLength(2);
   });
 
   it("con día y sin hora, dice que supone las 9", async () => {
