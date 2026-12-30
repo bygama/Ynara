@@ -72,6 +72,17 @@ describe("ChatRequestSchema", () => {
     }
   });
 
+  it("acepta new_session_id solo sin session_id", () => {
+    const base = { text: "x", mode: "auto" } as const;
+    const id = "3f2b8c1e-7a4d-4e9b-9c55-0d6f1a2b3c4d";
+    const accepts = (extra: object) => ChatRequestSchema.safeParse({ ...base, ...extra }).success;
+    expect(accepts({ new_session_id: id })).toBe(true);
+    expect(accepts({ new_session_id: id, session_id: null, replace_stopped: true })).toBe(true);
+    expect(accepts({ new_session_id: null, session_id: id })).toBe(true);
+    expect(accepts({ new_session_id: id, session_id: id })).toBe(false);
+    expect(accepts({ new_session_id: "charla-1" })).toBe(false);
+  });
+
   it("acepta replace_stopped solo, no junto con drop_last_turns", () => {
     const base = { text: "x", mode: "vida" } as const;
     expect(ChatRequestSchema.safeParse({ ...base, replace_stopped: true }).success).toBe(true);
