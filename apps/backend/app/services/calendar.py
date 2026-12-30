@@ -134,14 +134,18 @@ def _skip_line(event: CalendarEvent, at: datetime) -> str:
     return line
 
 
+# Cuántos eventos de día completo que empezaron antes de la ventana se miran por búsqueda.
+_MAX_WHOLE_DAYS = 200
+
+
 def _iso(at: datetime) -> str:
     """``at`` en UTC con el mismo formato que ``start_at`` en ``CalendarEventOut``."""
     return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-# Lo que hace falta de una serie para expandirla: comienzo, líneas, huso y duración. Sin la
-# fila del ORM, que no se puede tocar desde otro hilo.
-_Series = tuple[datetime, list[str], str | None, timedelta]
+# Lo que hace falta de una serie para expandirla: comienzo, líneas, huso, duración y si es de
+# día completo. Sin la fila del ORM, que no se puede tocar desde otro hilo.
+_Series = tuple[datetime, list[str], str | None, timedelta, bool]
 
 
 def _series_data(rows: list[CalendarEvent]) -> list[_Series]:
@@ -151,9 +155,25 @@ def _series_data(rows: list[CalendarEvent]) -> list[_Series]:
             list(row.recurrence or ()),
             row.time_zone,
             timedelta(minutes=row.duration_min),
+            row.all_day,
         )
         for row in rows
     ]
+
+
+def _in_progress(
+    start_at: datetime, duration: timedelta, zone: str | None, all_day: bool, at: datetime
+) -> bool:
+    """Si lo que arrancó en ``start_at``, antes de ``at``, todavía no terminó.
+
+    El de día completo ocupa días enteros de su huso, como en la web, aunque se haya guardado
+    con hora: termina a la medianoche.
+    """
+    if not all_day:
+        return at - start_at < duration
+    tz, day = ZoneInfo(tz_or_app(zone)), timedelta(days=1)
+    days = max(1, (duration + day / 2) // day)
+    return (at.astimezone(tz).date() - start_at.astimezone(tz).date()).days < days
 
 
 def _series_starts(
@@ -164,7 +184,7 @@ def _series_starts(
     Y si son todas: no lo son si la regla no se sabe evaluar (cuenta solo su primera fecha) ni
     si la ventana se acortó, salvo que ya haya más de las que se muestran (``more_dates``).
     """
-    start_at, lines, zone, _ = series
+    start_at, lines, zone, *_ = series
     first = max(from_dt, start_at)
     if first >= to_dt:
         return [], True
@@ -187,15 +207,17 @@ def _series_in_window(
 ) -> tuple[list[datetime], bool]:
     """``_series_starts`` y, si ninguna fecha arranca en la ventana, la que ya estaba en curso."""
     starts, complete = _series_starts(series, from_dt, to_dt)
-    start_at, *_, duration = series
+    start_at, _, zone, duration, all_day = series
     if starts or start_at >= from_dt:
         return starts, complete
-    # Un día de más, porque restar sigue el reloj del huso y puede errarle por una hora.
-    day = timedelta(days=1)
-    length = min(duration, _SERIES_SPAN - day)
-    since = start_at if from_dt - start_at < length + day else from_dt - length - day
+    # Dos días de más: el de día completo puede durar más que ``duration``, y restar sigue el
+    # reloj del huso y puede errarle por una hora.
+    margin = timedelta(days=2)
+    length = min(duration + margin, _SERIES_SPAN)
+    since = start_at if from_dt - start_at < length else from_dt - length
     before, _ = _series_starts(series, since, from_dt)
-    return [at for at in before if from_dt - at < length][-1:], complete
+    ongoing = [at for at in before if _in_progress(at, duration, zone, all_day, from_dt)]
+    return ongoing[-1:], complete
 
 
 def _all_in_window(
@@ -294,14 +316,20 @@ class CalendarEventStore:
         return {**self._to_result(event), "created": True}
 
     async def list_events(
-        self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
+        self,
+        from_dt: datetime,
+        to_dt: datetime,
+        *,
+        limit: int | None = None,
+        tz: str | None = None,
     ) -> tuple[list[dict[str, object]], bool]:
         """Lista los eventos del usuario que se cruzan con ``[from_dt, to_dt)``.
 
         Los que arrancan ahí y los que ya estaban en curso (un viaje de lunes a viernes, al
-        preguntar por el miércoles), con el mismo cruce que ``list_range``. Filtra por
-        ``user_id`` y ordena por ``start_at`` ASC, igual que ``GET /v1/events``. Read-only
-        (no muta nada).
+        preguntar por el miércoles), con el mismo cruce que ``list_range``, salvo que uno de
+        día completo termina a la medianoche de su huso (``tz``, el de la persona, si no trae).
+        Filtra por ``user_id`` y ordena por ``start_at`` ASC, igual que ``GET /v1/events``.
+        Read-only (no muta nada).
 
         Una serie (``recurrence`` no vacía) va en una sola fila si alguna de sus fechas cae
         en la ventana: ``start_at`` es la primera de esas fechas, no el comienzo de la serie,
@@ -318,22 +346,52 @@ class CalendarEventStore:
             Lista de dicts serializables (``CalendarEventOut``), uno por evento, y si puede
             faltar algo: había más filas que ``limit`` o series que no se miraron enteras.
         """
+        whole_day_before = and_(CalendarEvent.all_day.is_(True), CalendarEvent.start_at < from_dt)
         single = (
             select(CalendarEvent)
             .where(
                 CalendarEvent.user_id == self._user_id,
                 _overlaps(from_dt, to_dt),
                 ~_IS_SERIES,
+                ~whole_day_before,
             )
             .order_by((CalendarEvent.start_at < from_dt).asc(), CalendarEvent.start_at.asc())
         )
         if limit is not None:
             single = single.limit(limit + 1)
-        found = [
-            (row.start_at, self._to_result(row))
-            for row in (await self._session.execute(single)).scalars()
+        rows = list((await self._session.execute(single)).scalars())
+        # Los de día completo que empezaron antes van aparte, con su propio tope: cuándo terminan
+        # se sabe recién acá, y los que ya terminaron no tienen que ocupar lugar. Con dos días de
+        # margen.
+        ends_at = CalendarEvent.start_at + func.make_interval(
+            0, 0, 0, 2, 0, CalendarEvent.duration_min
+        )
+        whole_days = (
+            select(CalendarEvent)
+            .where(
+                CalendarEvent.user_id == self._user_id,
+                whole_day_before,
+                ends_at > from_dt,
+                ~_IS_SERIES,
+            )
+            .order_by(CalendarEvent.start_at.desc())
+            .limit(_MAX_WHOLE_DAYS + 1)
+        )
+        before = list((await self._session.execute(whole_days)).scalars())
+        rows += [
+            row
+            for row in before[:_MAX_WHOLE_DAYS]
+            if _in_progress(
+                row.start_at,
+                timedelta(minutes=row.duration_min),
+                row.time_zone or tz,
+                True,
+                from_dt,
+            )
         ]
+        found = [(row.start_at, self._to_result(row)) for row in rows]
         rows, cut = await self._series_before(from_dt, to_dt)
+        cut = cut or len(before) > _MAX_WHOLE_DAYS
         in_window = await asyncio.to_thread(_all_in_window, _series_data(rows), from_dt, to_dt)
         for row, (starts, complete) in zip(rows, in_window, strict=True):
             cut = cut or not complete

@@ -61,7 +61,7 @@ class FakeCalendarStore:
         return self._create_result
 
     async def list_events(
-        self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
+        self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None, tz: str | None = None
     ) -> tuple[list[dict[str, object]], bool]:
         self.list_calls.append({"from_dt": from_dt, "to_dt": to_dt, "limit": limit})
         return self._list_result, self._cut

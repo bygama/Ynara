@@ -292,7 +292,7 @@ class _CalendarStore:
         return _created(payload, status="confirmed")
 
     async def list_events(
-        self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
+        self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None, tz: str | None = None
     ) -> tuple[list[dict[str, object]], bool]:
         if self._agenda == "serie_con_cambios":
             return [{**_SERIES, "start_at": "2026-12-01T21:00:00Z"}], False
