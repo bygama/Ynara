@@ -456,7 +456,6 @@ export function EventSheet({
           <div className="y-chips">
             {link ? (
               <a className="y-chip" href={link} target="_blank" rel="noopener noreferrer">
-                <KitIcon name="flecha" size={16} />
                 Entrar a la reunión
               </a>
             ) : null}
