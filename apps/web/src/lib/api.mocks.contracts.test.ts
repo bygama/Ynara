@@ -1,5 +1,10 @@
 import { api, configureApi } from "@ynara/core/api";
-import { fetchEventById, fetchEvents } from "@ynara/core/features/agenda";
+import {
+  fetchEventById,
+  fetchEvents,
+  isOccurrenceNotFoundError,
+  moveOccurrence,
+} from "@ynara/core/features/agenda";
 import {
   changePassword,
   requestPasswordChallenge,
@@ -18,7 +23,7 @@ import {
 } from "@ynara/shared-schemas";
 import { getResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resetAgendaMocks } from "@/features/agenda/mocks";
+import { importGoogleEventsMock, resetAgendaMocks } from "@/features/agenda/mocks";
 import { resetMemoryMocks } from "@/features/memory/mocks";
 import { getCurrentUser, resetProfileMocks, setMockSignInMethods } from "@/features/profile/mocks";
 import { resetTodayMocks } from "@/features/today/mocks";
@@ -286,6 +291,80 @@ describe("notas y enlace de un evento", () => {
     await expect(
       api.patch(`/v1/events/${created.id}`, { meeting_url: "javascript:alert(1)" }),
     ).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe("mover una sola fecha de una serie", () => {
+  const start_at = "2026-12-02T19:00:00Z";
+  const move = {
+    occurrence_start: "2026-12-16T16:00:00-03:00",
+    start_at: "2026-12-17T10:00:00-03:00",
+  };
+  const create = async (fields: object) =>
+    AgendaEventSchema.parse(
+      await api.post<unknown>("/v1/events", {
+        title: "Inglés",
+        start_at,
+        duration_min: 60,
+        time_zone: "America/Argentina/Buenos_Aires",
+        recurrence: ["RRULE:FREQ=WEEKLY"],
+        location: "Aula 2",
+        ...fields,
+      }),
+    );
+
+  it("la serie saltea esa fecha y queda un evento suelto con sus datos", async () => {
+    const { id } = await create({});
+    const { series, event } = await moveOccurrence(id, { ...move, duration_min: 30 });
+    expect(series).toMatchObject({
+      id,
+      start_at,
+      recurrence: ["RRULE:FREQ=WEEKLY", "EXDATE:20261216T190000Z"],
+    });
+    expect(event).toMatchObject({
+      title: "Inglés",
+      location: "Aula 2",
+      start_at: move.start_at,
+      duration_min: 30,
+      recurrence: null,
+    });
+    expect(event.id).not.toBe(id);
+    expect(await fetchEventById(event.id)).toEqual(event);
+    // Otra vez la misma: ya no está.
+    await expect(moveOccurrence(id, move)).rejects.toSatisfy(isOccurrenceNotFoundError);
+  });
+
+  it("de día completo se saltea por día", async () => {
+    const { id } = await create({
+      start_at: "2026-12-02T03:00:00Z",
+      duration_min: 1440,
+      all_day: true,
+    });
+    const { series } = await moveOccurrence(id, {
+      ...move,
+      occurrence_start: "2026-12-16T03:00:00Z",
+    });
+    expect(series.recurrence).toEqual(["RRULE:FREQ=WEEKLY", "EXDATE;VALUE=DATE:20261216"]);
+  });
+
+  it("rechaza lo que no es de la serie, lo que no existe y lo de Google", async () => {
+    const { id } = await create({});
+    const other = { ...move, occurrence_start: "2026-12-16T16:30:00-03:00" };
+    await expect(moveOccurrence(id, other)).rejects.toSatisfy(isOccurrenceNotFoundError);
+    const single = await create({ recurrence: null });
+    await expect(
+      moveOccurrence(single.id, { ...move, occurrence_start: start_at }),
+    ).rejects.toSatisfy(isOccurrenceNotFoundError);
+    await expect(moveOccurrence(crypto.randomUUID(), move)).rejects.toMatchObject({ status: 404 });
+    await expect(
+      moveOccurrence(id, { ...move, start_at: "2026-12-17T10:00:00" }),
+    ).rejects.toMatchObject({ status: 422 });
+    importGoogleEventsMock();
+    const google = (await fetchEvents()).find((e) => e.source === "google");
+    await expect(moveOccurrence(google?.id ?? "", move)).rejects.toMatchObject({
+      status: 409,
+      body: { detail: { code: "event_read_only" } },
+    });
   });
 });
 

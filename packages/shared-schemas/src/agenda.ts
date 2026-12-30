@@ -133,9 +133,8 @@ export const AgendaEventSchema = z
     notes: z.string().nullable().optional(),
     /** Enlace de la reunión (`http`/`https`). Siempre `null` en un evento de Google. */
     meeting_url: z.string().nullable().optional(),
-    // Overrides de instancias ("solo este" de una serie: `recurrence_id` +
-    // `original_start`) se agregan cuando se construya la edición de recurrentes;
-    // hoy no tienen consumidor (ADR-023).
+    // Una fecha movida no es un override (`recurrence_id`): la serie la saltea y queda un
+    // evento suelto (`OccurrenceMoveSchema`).
   })
   .superRefine(recurrenceNeedsTimeZone);
 export type AgendaEvent = z.infer<typeof AgendaEventSchema>;
@@ -186,3 +185,21 @@ export const EventPatchSchema = z.object({
   meeting_url: MeetingUrlInSchema.nullable().optional(),
 });
 export type EventPatch = z.infer<typeof EventPatchSchema>;
+
+/**
+ * Body de `POST /v1/events/{id}/occurrences/move`: mueve una sola fecha de una serie.
+ * `occurrence_start` es su inicio, como lo da `expand`. Sin `duration_min` queda la de la serie.
+ */
+export const OccurrenceMoveSchema = z.object({
+  occurrence_start: z.string().datetime({ offset: true }),
+  start_at: z.string().datetime({ offset: true }),
+  duration_min: z.number().int().positive().nullable().optional(),
+});
+export type OccurrenceMove = z.infer<typeof OccurrenceMoveSchema>;
+
+/** La serie, con esa fecha salteada en su última línea, y el evento suelto que la reemplaza. */
+export const OccurrenceMovedSchema = z.object({
+  series: AgendaEventSchema,
+  event: AgendaEventSchema,
+});
+export type OccurrenceMoved = z.infer<typeof OccurrenceMovedSchema>;

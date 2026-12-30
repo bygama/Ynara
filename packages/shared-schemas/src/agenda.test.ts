@@ -5,6 +5,8 @@ import {
   EventCreateSchema,
   EventPatchSchema,
   EventsResponseSchema,
+  OccurrenceMovedSchema,
+  OccurrenceMoveSchema,
 } from "./agenda";
 
 const ISO = "2026-05-07T14:00:00+00:00";
@@ -248,5 +250,32 @@ describe("lo que entra de un evento, como en Pydantic", () => {
     ]) {
       expect(accepts({ recurrence })).toEqual([false, false]);
     }
+  });
+});
+
+describe("mover una sola fecha de una serie", () => {
+  const move = { occurrence_start: ISO, start_at: "2026-05-08T10:00:00-03:00" };
+
+  it("las dos fechas llevan huso y la duración es opcional", () => {
+    expect(OccurrenceMoveSchema.parse(move)).toEqual(move);
+    for (const duration_min of [30, null]) {
+      expect(OccurrenceMoveSchema.safeParse({ ...move, duration_min }).success).toBe(true);
+    }
+    for (const bad of [
+      { start_at: "2026-05-08T10:00:00" },
+      { occurrence_start: "2026-05-07T14:00:00" },
+      { occurrence_start: undefined },
+      { duration_min: 0 },
+      { duration_min: 1.5 },
+    ]) {
+      expect(OccurrenceMoveSchema.safeParse({ ...move, ...bad }).success).toBe(false);
+    }
+  });
+
+  it("vuelven la serie y el evento suelto", () => {
+    const series = { ...event, recurrence: ["RRULE:FREQ=WEEKLY"], time_zone: "UTC" };
+    const moved = { series, event: { ...event, recurrence: null } };
+    expect(OccurrenceMovedSchema.parse(moved)).toEqual(moved);
+    expect(OccurrenceMovedSchema.safeParse({ series }).success).toBe(false);
   });
 });

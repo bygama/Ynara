@@ -2,19 +2,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
 const del = vi.fn();
+const post = vi.fn();
 // El `ApiError` de verdad: `deleteEventById` lo distingue con `instanceof`.
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
-  api: { get, delete: del },
+  api: { get, delete: del, post },
 }));
 
-const { deleteEventById, eventsPath, fetchEventById, fetchEvents } = await import("./api");
+const {
+  deleteEventById,
+  eventsPath,
+  fetchEventById,
+  fetchEvents,
+  isOccurrenceNotFoundError,
+  moveOccurrence,
+} = await import("./api");
 const { ApiError } = await import("../../api");
 const { qk } = await import("../../query-keys");
 
 beforeEach(() => {
   get.mockReset();
   del.mockReset();
+  post.mockReset();
 });
 
 describe("deleteEventById", () => {
@@ -109,5 +118,41 @@ describe("qk.agenda.range", () => {
     const all = qk.agenda.all();
     const range = qk.agenda.range("a", "b");
     expect(range.slice(0, all.length)).toEqual([...all]);
+  });
+});
+
+describe("moveOccurrence", () => {
+  const ID = "00000000-0000-4000-8000-0000000000e1";
+  const move = {
+    occurrence_start: "2026-12-16T19:00:00.000Z",
+    start_at: "2026-12-17T10:00:00-03:00",
+  };
+  const event = {
+    id: ID,
+    title: "Gimnasio",
+    start_at: "2026-12-02T19:00:00Z",
+    duration_min: 60,
+    mode: null,
+    status: "confirmed",
+    location: null,
+    time_zone: "America/Argentina/Buenos_Aires",
+    recurrence: ["RRULE:FREQ=WEEKLY", "EXDATE:20261216T190000Z"],
+  };
+
+  it("manda la fecha y a dónde va, y devuelve la serie y el suelto", async () => {
+    const moved = { series: event, event: { ...event, recurrence: null } };
+    post.mockResolvedValue(moved);
+    await expect(moveOccurrence(ID, move)).resolves.toEqual(moved);
+    expect(post).toHaveBeenCalledWith(`/v1/events/${ID}/occurrences/move`, move);
+  });
+
+  it("distingue la fecha que ya no está del resto de los errores", () => {
+    const error = (status: number, code: string) => new ApiError(status, { detail: { code } });
+    expect(isOccurrenceNotFoundError(error(409, "occurrence_not_found"))).toBe(true);
+    expect(isOccurrenceNotFoundError(error(409, "event_read_only"))).toBe(false);
+    expect(isOccurrenceNotFoundError(new ApiError(404, { detail: "evento no encontrado" }))).toBe(
+      false,
+    );
+    expect(isOccurrenceNotFoundError(new TypeError("Failed to fetch"))).toBe(false);
   });
 });
