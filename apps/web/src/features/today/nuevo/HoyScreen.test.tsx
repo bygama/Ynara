@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ApiError } from "@ynara/core/api";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FrameSlotsContext } from "@/components/frame/FrameContext";
 import {
@@ -42,6 +43,7 @@ const chatMode = vi.hoisted(() => ({ value: "productividad" }));
 vi.mock("@/features/chat/autoMode", () => ({ useNewChatMode: () => chatMode.value }));
 
 const { HoyScreen } = await import("./HoyScreen");
+const { NoAnswerError } = await import("@ynara/core/features/today");
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -515,6 +517,49 @@ describe("Hoy (diseño nuevo)", () => {
       }),
     );
     expect(await screen.findAllByText("Lo sumé para mañana.")).not.toHaveLength(0);
+  });
+
+  describe("dos altas a la vez, y la primera falla", () => {
+    const addTwo = async (error: Error) => {
+      let fail = () => {};
+      const slow = new Promise<void>((_, reject) => {
+        fail = () => reject(error);
+      });
+      db.onAddTask = (title) => (title === "Uno" ? slow : Promise.resolve());
+      const user = userEvent.setup();
+      renderHoy();
+      await add(user, "uno");
+      await add(user, "dos");
+      expect(await screen.findByText("Dos")).toBeInTheDocument();
+      return { user, fail, field: screen.getByRole("textbox", { name: "Sumar un pendiente" }) };
+    };
+
+    it("con el campo vacío vuelve el texto y lo dice", async () => {
+      const { fail, field } = await addTwo(new ApiError(500, null));
+      fail();
+      expect(await screen.findAllByText(/^No pude sumarlo/)).not.toHaveLength(0);
+      expect(field).toHaveValue("uno");
+    });
+
+    it("con algo escrito no lo pisa: ofrece reintentar", async () => {
+      const { user, fail, field } = await addTwo(new ApiError(500, null));
+      await user.type(field, "tres");
+      fail();
+      const again = await screen.findByRole("button", { name: "Reintentar" });
+      expect(field).toHaveValue("tres");
+      db.onAddTask = undefined;
+      await user.click(again);
+      expect(await screen.findByText("Uno")).toBeInTheDocument();
+      expect(field).toHaveValue("tres");
+    });
+
+    it("si no contestó a tiempo no se sabe: lo dice y no ofrece reintentar", async () => {
+      const { user, fail, field } = await addTwo(new NoAnswerError());
+      await user.type(field, "tres");
+      fail();
+      expect(await screen.findAllByText(/^No sé si se sumó\./)).not.toHaveLength(0);
+      expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    });
   });
 
   it("sin un día dicho no se inventa una fecha ni se toca el texto", async () => {
