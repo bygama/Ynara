@@ -14,8 +14,8 @@ export function pendingToday(tasks: readonly Task[], now: Date): number {
 
 /**
  * El número de pendientes en el ícono de la app instalada, donde el navegador lo permite.
- * Lee lo que Hoy ya trajo: no pide nada. Al cerrar la sesión se borra: el ícono queda a la
- * vista de quien use el dispositivo.
+ * Lee lo que Hoy ya trajo: no pide nada. Al cerrar la sesión o cambiar de cuenta se borra: el
+ * ícono queda a la vista de quien use el dispositivo.
  */
 export function AppBadge(): null {
   const client = useQueryClient();
@@ -41,7 +41,11 @@ export function AppBadge(): null {
     const offCache = client.getQueryCache().subscribe(({ query }) => {
       if (query.queryKey[0] === domain && query.queryKey[1] === list) update();
     });
-    const offUser = useUserStore.subscribe(update);
+    const offUser = useUserStore.subscribe((now, before) => {
+      // Lo que hay en la caché todavía es de la cuenta anterior.
+      if (now.userId !== before.userId) show(0);
+      else update();
+    });
     return () => {
       offCache();
       offUser();

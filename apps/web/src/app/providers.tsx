@@ -11,11 +11,13 @@ import { watchInstall } from "@/features/install/installStore";
 // core, no `@/lib/api`) se carga con el cliente SIN configurar y las requests salen
 // sin Authorization (getToken default = () => null) → 401 en un load/reload directo.
 // El onboarding/chat/memoria ya lo importaban transitivamente; /hoy y otras no.
-import { ApiError } from "@/lib/api";
+import { ApiError, SessionChangedError } from "@/lib/api";
 import { shouldEnableMocks } from "@/lib/env";
+import { FEATURES } from "@/lib/features";
 import { handleWebUnauthorized, registerWebQueryClient } from "@/lib/session";
 import { applyA11yClasses, useA11yStore } from "@/stores/a11y";
 import { applyThemeClass, useThemeStore } from "@/stores/theme";
+import { AccountScope } from "./AccountScope";
 import { AppBadge } from "./AppBadge";
 import { refetchOnReturn } from "./focusRefetch";
 
@@ -38,7 +40,9 @@ function makeQueryClient() {
         staleTime: 30 * 1000,
         refetchOnWindowFocus: (query) => refetchOnReturn(client, query),
         retry: (failureCount, error) =>
-          !(error instanceof ApiError && error.status === 401) && failureCount < 1,
+          !(error instanceof ApiError && error.status === 401) &&
+          !(error instanceof SessionChangedError) &&
+          failureCount < 1,
       },
     },
   });
@@ -85,7 +89,8 @@ function ThemeApplier(): null {
   useEffect(() => {
     const apply = () => {
       applyThemeClass(useThemeStore.getState());
-      applyThemeColor();
+      // La app de siempre deja la barra con su color fijo (`viewport` en layout.tsx).
+      if (FEATURES.newDesign) applyThemeColor();
     };
     apply();
     const unsubscribe = useThemeStore.subscribe(apply);
@@ -145,7 +150,7 @@ export function Providers({ children }: { children: ReactNode }) {
         <>
           <AutoModeFlag />
           <AppBadge />
-          {children}
+          <AccountScope>{children}</AccountScope>
         </>
       ) : null}
     </QueryClientProvider>
