@@ -214,9 +214,12 @@ function SheetFor({
 
   // Recién con el recuerdo entero se sabe qué se corrige; una sola vez por hoja.
   const [pendingEdit, setPendingEdit] = useState(startEditing);
+  // Se pidió corregirlo, pero cambió desde que se trajo la lista.
+  const [noEdit, setNoEdit] = useState(false);
   if (pendingEdit && item) {
     setPendingEdit(false);
-    if (editable !== null) {
+    if (editable === null) setNoEdit(true);
+    else {
       setDraft(editable);
       setEditing(true);
     }
@@ -410,6 +413,9 @@ function SheetFor({
                   <p className="y-mem-saved" role="status">
                     Listo, lo corregí.
                   </p>
+                ) : null}
+                {noEdit && editable === null ? (
+                  <p role="status">Cambió hace poco y ya no se puede corregir.</p>
                 ) : null}
                 {presence ? <p>{presence.text}</p> : null}
                 {/* Los datos de una costumbre van acá solo si son varios y no entraron en la portada. */}

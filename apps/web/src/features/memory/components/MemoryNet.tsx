@@ -40,7 +40,7 @@ import {
   placeLabels,
   type Rect,
 } from "../net";
-import { LAYER_NODE_CLASS } from "../present";
+import { LAYER_NODE_CLASS, nodeMeta } from "../present";
 import {
   centerOn,
   durationFrom,
@@ -84,6 +84,8 @@ type Props = {
   matches?: ReadonlySet<string> | null;
   /** Llevar la vista a un grupo de puntos. */
   frame?: NetFrame | null;
+  /** Para decir cuándo fue lo sensible, que no muestra su texto. */
+  now: Date;
   /** El buscador, en la barra de la red junto a los controles de la vista. */
   search?: ReactNode;
   /** El foco pasó a un punto (con las flechas o con Tab): queda elegido. */
@@ -251,6 +253,7 @@ export function MemoryNet({
   box,
   matches = null,
   frame = null,
+  now,
   search,
   onSelect,
   onOpen,
@@ -543,9 +546,13 @@ export function MemoryNet({
       ? ({ transform: `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)` } as CSSProperties)
       : undefined;
 
-  // El rótulo de cada punto: las primeras palabras del recuerdo.
+  // El rótulo de cada punto: las primeras palabras del recuerdo. De lo sensible, solo que lo es:
+  // su texto se lee al abrirlo.
   const labels = useMemo(
-    () => new Map(nodes.map((n) => [n.key, nodeLabel(n.text, narrow ? 18 : 26)])),
+    () =>
+      new Map(
+        nodes.map((n) => [n.key, n.sensitive ? "Sensible" : nodeLabel(n.text, narrow ? 18 : 26)]),
+      ),
     [nodes, narrow],
   );
   // El ancho real de cada rótulo y de cada nombre de isla (se miden una vez
@@ -927,6 +934,7 @@ export function MemoryNet({
           {ready
             ? nodes.map((n, i) => {
                 const on = visible.has(n.key);
+                const name = n.sensitive ? `${nodeMeta(n, now)} · Sensible` : n.text;
                 const lit = hot
                   ? n.key === hot || nearHot.has(n.key)
                   : !finding || matches.has(n.key);
@@ -943,7 +951,7 @@ export function MemoryNet({
                     aria-hidden={on ? undefined : true}
                     aria-haspopup="dialog"
                     aria-current={n.key === selected ? "true" : undefined}
-                    aria-label={n.text}
+                    aria-label={name}
                     data-mem={n.key}
                     className={cn(
                       "y-mem-node",
@@ -976,7 +984,7 @@ export function MemoryNet({
                     }}
                     onPointerLeave={() => setHover((prev) => (prev === n.key ? null : prev))}
                   >
-                    <title>{n.text}</title>
+                    <title>{name}</title>
                     <g
                       className="y-mem-fixed"
                       style={{ "--s": scaleOf(n.key), "--i": i } as CSSProperties}
@@ -991,7 +999,7 @@ export function MemoryNet({
             : null}
           {/* Los rótulos van en una capa propia, arriba de todos los puntos: así
               ninguno queda tapado. Son para la vista; el nombre accesible de cada
-              punto es el recuerdo entero. */}
+              punto es el recuerdo entero (de lo sensible, qué es y cuándo). */}
           <g className="y-mem-tags" aria-hidden>
             {ready
               ? shown.map((n) => {

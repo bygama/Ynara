@@ -353,6 +353,12 @@ function withoutItem(list: MemoryList, layer: MemoryLayer, ref: string): MemoryL
   return { ...list, [layer]: { items, total: Math.max(0, page.total - 1) } } as MemoryList;
 }
 
+const EMPTY_LIST: MemoryList = {
+  semantic: { items: [], total: 0 },
+  episodic: { items: [], total: 0 },
+  procedural: { items: [], total: 0 },
+};
+
 /** El identificador de detalle de un ítem (UUID o key). `""` si no hay item. */
 function refOf(layer: MemoryLayer, item: MemoryItemOut | undefined): string {
   if (!item) return "";
@@ -388,6 +394,8 @@ export function usePatchMemory(layer: MemoryLayer, ref: string) {
         status: "found",
         item: updated,
       });
+      // Una búsqueda ya hecha tiene el texto anterior.
+      queryClient.removeQueries({ queryKey: qk.memory.searches() });
       queryClient.invalidateQueries({ queryKey: qk.memory.all() });
     },
   });
@@ -473,9 +481,11 @@ export function useMemoryWipeExecute() {
       return MemoryWipeResultSchema.parse(raw);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.memory.all() });
       // Privacidad: después de borrar todo, ningún recuerdo queda en el cache
-      // (ni por referencia, ni en un detalle abierto, ni en una búsqueda).
+      // (ni en la lista si la recarga no llega, ni por referencia, ni en un detalle
+      // abierto, ni en una búsqueda).
+      queryClient.setQueryData<MemoryList>(qk.memory.all(), (list) => list && EMPTY_LIST);
+      queryClient.invalidateQueries({ queryKey: qk.memory.all() });
       for (const layer of MemoryLayerSchema.options) {
         queryClient.removeQueries({ queryKey: restKey(layer) });
       }

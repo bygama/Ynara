@@ -137,9 +137,11 @@ export function topicOf(text: string): string | null {
 /**
  * Vínculos ralos, para que la red se lea con muchos recuerdos: dentro de cada
  * tema, un hilo por fecha (y un cierre si el tema es grande); entre temas, un
- * solo vínculo «Misma charla» por recuerdo, hacia el más cercano en fecha.
+ * solo vínculo «Misma charla» por recuerdo, hacia el más cercano en fecha. Lo
+ * sensible queda suelto: no se cruza con nada (DESIGN.md §12).
  */
-export function memoryLinks(nodes: readonly MemNode[]): MemLink[] {
+export function memoryLinks(all: readonly MemNode[]): MemLink[] {
+  const nodes = all.filter((n) => !n.sensitive);
   const out: MemLink[] = [];
   const seen = new Set<string>();
   const add = (a: MemNode, b: MemNode, why: string) => {
@@ -481,7 +483,8 @@ export function layoutNet(
   { width: W, height: H, rest, push }: LayoutBox,
 ): Map<string, Point> {
   const rank = (n: MemNode) => {
-    const t = topicOf(n.text);
+    // Lo sensible no tiene tema: ni siquiera el sector lo insinúa.
+    const t = n.sensitive ? null : topicOf(n.text);
     const i = TOPICS.findIndex(([name]) => name === t);
     return i === -1 ? TOPICS.length : i;
   };
@@ -561,9 +564,11 @@ export function layoutNet(
 
 /**
  * Islas de la red (recuerdos unidos por su tema) con el nombre del tema que más
- * se repite. Los vínculos «Misma charla» cruzan entre islas pero no las funden.
+ * se repite. Los vínculos «Misma charla» cruzan entre islas pero no las funden, y
+ * lo sensible no entra en ninguna.
  */
-export function islands(nodes: readonly MemNode[], links: readonly MemLink[]): MemIsland[] {
+export function islands(all: readonly MemNode[], links: readonly MemLink[]): MemIsland[] {
+  const nodes = all.filter((n) => !n.sensitive);
   const root = new Map(nodes.map((n) => [n.key, n.key]));
   const find = (key: string): string => {
     let k = key;
