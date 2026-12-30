@@ -142,6 +142,18 @@ async def test_stream_without_usage_is_unknown() -> None:
     }
 
 
+@pytest.mark.parametrize("asked", ["vida", "conversacional"])
+async def test_a_cut_stream_is_counted_under_the_base_alias(asked: str) -> None:
+    """Con un modelo propio del modo, la clave pedida diría si el turno era de salud."""
+    fake = FakeLlmClient(models=frozenset({"vida", "conversacional"}))
+    fake.queue_chunks([CompletionChunk(delta_text="ho"), LlmUnavailableError("corte")])
+    tally = UsageTally()
+    client = MeteredClient(fake, tally, base_alias="conversacional")
+    with pytest.raises(LlmUnavailableError):
+        _ = [chunk async for chunk in client.stream(model=asked, messages=_MESSAGES)]
+    assert tally.by_model() == {"conversacional": ModelUsage(calls=1, unknown_calls=1)}
+
+
 async def test_stream_failing_before_first_chunk_records_nothing() -> None:
     fake = _fake()
     fake.queue_stream_error(LlmUnavailableError("caído"))

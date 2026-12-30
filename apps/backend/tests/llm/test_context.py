@@ -1493,8 +1493,8 @@ def test_trim_history_logs_debug_when_most_recent_exceeds_budget(
     # Debe haber exactamente un mensaje de DEBUG con info de conteo.
     debug_msgs = [r for r in caplog.records if r.levelname == "DEBUG" and "budget" in r.message]
     assert len(debug_msgs) == 1
-    # El mensaje loguea conteos, no contenido (regla #4).
-    assert "budget=" in debug_msgs[0].message
+    # El mensaje loguea el conteo, no contenido (regla #4) ni el presupuesto (ADR-044 D6).
+    assert debug_msgs[0].args == (1,)
     assert "turnos_descartados=1" in debug_msgs[0].message
     # NUNCA loguea el contenido del mensaje.
     assert "x" * 20 not in debug_msgs[0].message

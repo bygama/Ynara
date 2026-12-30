@@ -529,7 +529,11 @@ class ChatService:
             domain_req,
             session=self._session,
             user_id=self._user_id,
-            llm_client=MeteredClient(self._llm_client, usage),
+            llm_client=MeteredClient(
+                self._llm_client,
+                usage,
+                base_alias=load_llm_config().model_for_mode(body.mode.value).alias,
+            ),
             embedder=self._embedder,
             reranker=self._reranker,
             history=history,

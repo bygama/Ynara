@@ -16,9 +16,13 @@ Qué se anota:
   primer chunk no se anota (el proveedor no respondió).
 
 Las claves son el modelo concreto que respondió (``model_name``): un respaldo puede
-cambiar de modelo a mitad del turno. De la entrada se anota además lo que se leyó y se
-escribió en la caché (ya incluido en ``prompt_tokens``), para estimar el costo con el
-precio de cada clase (``app/llm/pricing.py``).
+cambiar de modelo a mitad del turno. Un stream sin ``usage`` no lo dice: se anota con el
+alias base del modo (``base_alias``) y no con la clave pedida, que en un modo con modelo
+propio diría si el turno era de salud (ADR-044 D6).
+
+De la entrada se anota además lo que se leyó y se escribió en la caché (ya incluido en
+``prompt_tokens``), para estimar el costo con el precio de cada clase
+(``app/llm/pricing.py``).
 
 ``history_sent`` es cuántos mensajes del historial (``user`` / ``assistant`` antes del
 pedido actual) llevó la primera llamada del tally: con el historial cargado, da cuántos
@@ -119,9 +123,13 @@ class UsageTally:
 class MeteredClient:
     """``LLMClient`` que delega en otro y anota el uso de cada llamada en un tally."""
 
-    def __init__(self, inner: LLMClient, tally: UsageTally) -> None:
+    def __init__(
+        self, inner: LLMClient, tally: UsageTally, *, base_alias: str | None = None
+    ) -> None:
+        """``base_alias``: el alias base del modo del turno; ``None`` = el modelo pedido."""
         self._inner = inner
         self._tally = tally
+        self._base_alias = base_alias
 
     async def complete(
         self,
@@ -191,7 +199,7 @@ class MeteredClient:
             # También si el stream se corta o el consumidor lo abandona: lo que ya
             # respondió el proveedor se cobró.
             if emitted:
-                self._tally.add_stream(usage, model=model)
+                self._tally.add_stream(usage, model=self._base_alias or model)
 
     async def health(self) -> ModelHealth:
         return await self._inner.health()
