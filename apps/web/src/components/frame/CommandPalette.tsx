@@ -268,6 +268,15 @@ function PaletteBody({
             ? "Un momento · Sensible"
             : "Un momento",
         icon: "memoria",
+        // Sin el texto, la fecha es lo que distingue a uno de otro.
+        ...(hidden && hit.occurred_at
+          ? {
+              hint: new Date(hit.occurred_at).toLocaleDateString("es-AR", {
+                day: "numeric",
+                month: "long",
+              }),
+            }
+          : null),
         run: go(memoryHref(hit.ref, hit.layer)),
       });
     }

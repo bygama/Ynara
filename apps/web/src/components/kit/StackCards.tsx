@@ -74,20 +74,25 @@ export function StackCards({ memoryKey, label, cards, className }: Props) {
       {list.map((card) => {
         const k = current.indexOf(card.id);
         const front = k === 0;
+        const tabMeta = card.tabMeta ?? card.meta;
         return (
           <button
             key={card.id}
             type="button"
             className={cn("y-scard", front && "is-front", k === 1 && "is-second")}
             style={{ "--k": k, ...(card.tint ? { "--tint": card.tint } : null) } as CSSProperties}
-            aria-label={front ? undefined : `Traer adelante: ${card.title}`}
+            aria-label={
+              front
+                ? undefined
+                : `Traer adelante: ${[card.title, tabMeta].filter(Boolean).join(", ")}`
+            }
             onClick={() => (front ? card.onClick?.() : bringFront(card.id))}
           >
             {/* Sin ondas: la carta es chica y el texto la ocupa entera (§2.8). */}
             <span className="y-scard-brand" aria-hidden />
             <span className="y-scard-tab" aria-hidden>
               <b>{card.title}</b>
-              {(card.tabMeta ?? card.meta) ? <span>{card.tabMeta ?? card.meta}</span> : null}
+              {tabMeta ? <span>{tabMeta}</span> : null}
             </span>
             <span className="y-scard-body">
               {card.meta ? <span className="y-scard-meta">{card.meta}</span> : null}

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import { qk } from "@ynara/core/query-keys";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "../store";
 import { ChatSlots } from "./ChatSlots";
@@ -12,9 +13,11 @@ vi.mock("@/components/frame/FrameSlot", () => ({
   ),
 }));
 
-const renderSlots = (sessionId?: string) =>
+vi.mock("@/hooks/useMediaQuery", () => ({ useMediaQuery: () => true }));
+
+const renderSlots = (sessionId?: string, client = new QueryClient()) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <ChatSlots {...(sessionId ? { sessionId } : {})} />
     </QueryClientProvider>,
   );
@@ -40,5 +43,29 @@ describe("ChatSlots", () => {
     expect(screen.getByTestId("stack")).toHaveTextContent("1 mensaje");
     expect(screen.getByTestId("stack")).toHaveTextContent("2 mensajes");
     expect(screen.queryByText("1 mensajes")).not.toBeInTheDocument();
+  });
+
+  it("en los recuerdos de la charla, un momento sensible va rotulado y sin su texto", () => {
+    const moment = (id: string, summary: string, is_sensitive: boolean) => ({
+      status: "found",
+      item: { id, summary, is_sensitive, occurred_at: "2026-12-01T12:00:00Z", topics: {} },
+    });
+    const client = new QueryClient();
+    client.setQueryData(qk.memory.ref("episodic", "a"), moment("a", "Hablaron de terapia", true));
+    client.setQueryData(qk.memory.ref("episodic", "b"), moment("b", "Planearon el viaje", false));
+    const chat = useChatStore.getState();
+    const id = chat.createSession("vida");
+    chat.appendUserMessage(id, "Hola");
+    const refs = ["a", "b"].map((ref) => ({ layer: "episodic" as const, ref }));
+    useChatStore.setState((s) => ({
+      messages: {
+        ...s.messages,
+        [id]: (s.messages[id] ?? []).map((m) => ({ ...m, memoryRefs: refs })),
+      },
+    }));
+    renderSlots(id, client);
+    expect(screen.getByTestId("fan")).toHaveTextContent("Un momentoSensible");
+    expect(screen.getByTestId("fan")).toHaveTextContent("Planearon el viaje");
+    expect(screen.getByTestId("fan")).not.toHaveTextContent("terapia");
   });
 });
