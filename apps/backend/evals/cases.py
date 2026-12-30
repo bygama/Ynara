@@ -130,12 +130,14 @@ class ToolReplyCase(_Strict):
     decir que completó alguno («Te la dejé de 1 hora»).
 
     ``agenda`` es lo que hay guardado: nada, una búsqueda que no llegó a revisar todo, o una
-    clase de los martes con una fecha borrada, que no se puede cambiar de hora."""
+    clase de los martes con una fecha borrada, que no se puede cambiar de hora. En ``mover`` y
+    ``otro`` ya hay un evento, un recordatorio y una tarea como los que nombra el pedido: hay
+    que cambiar ese, o crear uno aparte."""
 
     id: str
     text: str
     mode: Mode = Mode.PRODUCTIVIDAD
-    agenda: Literal["vacia", "recortada", "serie_con_cambios"] = "vacia"
+    agenda: Literal["vacia", "recortada", "serie_con_cambios", "mover", "otro"] = "vacia"
     now: _dt.datetime = DEFAULT_NOW
     tz: str = APP_TIMEZONE
     complete: bool = False

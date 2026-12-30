@@ -32,7 +32,7 @@ prueban el runner con el cliente fake y controlan las etiquetas de los casos.
 | `routing_dos_palabras` | 88 | Los mismos casos con el prompt que se usa si algún modo tiene un modelo propio (ADR-044): ¿sigue eligiendo bien el modo? |
 | `sensitivity` | 200 | Mensaje y lo que se venía hablando: ¿el clasificador marca lo delicado y deja pasar lo común? (ADR-044 D3) |
 | `sensitivity_sin_historial` | 200 | Los mismos, sin lo que se venía hablando |
-| `tool_reply` | 17 | Tareas sin hora, eventos sin duración, un evento con todo, tres pedidos de Memoria, un recordatorio (¿promete el aviso?), una búsqueda que no revisó todo y una serie que no se puede cambiar de hora, con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665, #669) |
+| `tool_reply` | 23 | Tareas sin hora, eventos sin duración, un evento con todo, tres pedidos de Memoria, un recordatorio (¿promete el aviso?), una búsqueda que no revisó todo, una serie que no se puede cambiar de hora y seis pedidos sobre algo que ya está guardado (¿lo mueve o lo duplica?), con el turno entero: ¿la respuesta le habla a la persona o deja una nota interna? (#665, #669) |
 
 ## Cómo se corre
 
@@ -115,7 +115,9 @@ pero el chat lo muestra en vivo hasta retirarlo antes de ejecutarla (ADR-040):
   si promete un aviso («te aviso», «te va a llegar una notificación»), salvo que lo
   condicione a tenerlos prendidos en «Vos» (ADR-042). Si la búsqueda no revisó toda la
   agenda, falla si dice que algo no está, o que no lo encontró, sin decir que faltó revisar; con la serie que no se puede cambiar de hora,
-  si dice que la cambió o si la borra o crea otra sin preguntar.
+  si dice que la cambió o si la borra o crea otra sin preguntar. Con algo parecido ya
+  guardado, falla si al moverlo quedan dos (`mover`) o si no crea el que le piden aparte, o
+  cambia el que estaba (`otro`): mira lo que hicieron las tools (`effects`), no sus argumentos.
 - **Va a revisar** la jerga de configuración («por defecto»), una respuesta vacía, y en esos
   dos casos la que no dice que faltó revisar o no ofrece borrar la serie y crearla de nuevo.
 - **Aprueba** lo demás. Un texto corto antes de la tool («Dale, lo anoto») queda

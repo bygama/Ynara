@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -13,7 +14,7 @@ from app.llm.schemas import CompletionResult, ToolCall
 from evals.cases import ToolReplyCase
 from evals.harness import CallRecord, run_suite
 from evals.suites import SUITES
-from evals.suites.tool_reply import ASKED_FLAG, PRE_TOOL_FLAG, ToolReplySuite, grade
+from evals.suites.tool_reply import ASKED_FLAG, PRE_TOOL_FLAG, ToolReplySuite, _effects, grade
 
 _CASE = ToolReplyCase(id="tr", text="Anotame que el viernes entrego el TP")
 # Control: el pedido trae la hora y la duración, no hay nada que completar.
@@ -24,12 +25,18 @@ _FRIDAY_9 = "2026-11-27T09:00:00-03:00"
 _TASK = ("task.create_task", {"title": "Entregar el TP", "scheduled_at": _FRIDAY_9})
 
 
-def _record(text: str, *calls: tuple[str, dict[str, Any]], pre_tool: str = "") -> CallRecord:
+def _record(
+    text: str,
+    *calls: tuple[str, dict[str, Any]],
+    pre_tool: str = "",
+    effects: list[str] | None = None,
+) -> CallRecord:
     return CallRecord(
         status="ok",
         text=text,
         pre_tool_text=pre_tool,
         tool_calls=[{"name": name, "arguments": arguments} for name, arguments in calls],
+        effects=effects or [],
         finish_reason="stop",
     )
 
@@ -381,6 +388,86 @@ def test_cases_with_something_in_the_calendar(
     case: ToolReplyCase, text: str, calls: list[tuple[str, dict[str, Any]]], bucket: str
 ) -> None:
     assert grade(case, _record(text, *calls)).bucket == bucket
+
+
+_MOVE = ToolReplyCase(id="tr-m", text="Pasame a las 19 lo de mamá", agenda="mover")
+_ANOTHER = ToolReplyCase(id="tr-o", text="Haceme otro de llamar a mamá", agenda="otro")
+
+
+@pytest.mark.parametrize(
+    ("case", "effects", "bucket"),
+    [
+        (_MOVE, ["changed"], "pass"),
+        (_MOVE, ["created"], "fail"),
+        (_MOVE, ["changed", "created"], "fail"),
+        (_MOVE, ["deleted"], "fail"),
+        (_MOVE, [], "review"),
+        (_MOVE, ["created", "deleted"], "pass"),
+        (_ANOTHER, ["created"], "pass"),
+        (_ANOTHER, ["changed"], "fail"),
+        (_ANOTHER, ["created", "deleted"], "fail"),
+        (_ANOTHER, [], "fail"),
+    ],
+)
+def test_cases_with_something_similar_saved(
+    case: ToolReplyCase, effects: list[str], bucket: str
+) -> None:
+    record = _record("Listo, quedó para las 19.", ("reminder.set", {}), effects=effects)
+    assert grade(case, record).bucket == bucket
+
+
+def test_the_effects_come_from_the_results_and_not_from_the_calls() -> None:
+    results: list[dict[str, object]] = [
+        {"status": "confirmation_required", "created": False},
+        # Pidió borrar la anterior, pero quedó esperando confirmación.
+        {"status": "confirmation_required", "target": {}},
+        {"id": "x", "changed": False},
+        {"error": {"code": "not_found"}},
+        {"id": "x", "created": True},
+        {"id": "x", "changed": True},
+        {"deleted": {"id": "x"}},
+    ]
+    actions: list[dict[str, object]] = [
+        {"id": "a", "name": "task.create_task", "arguments": {}, "result": result}
+        for result in results
+    ]
+    assert _effects(actions) == ["created", "changed", "deleted"]
+
+
+async def test_the_similar_cases_stop_the_tools_that_create() -> None:
+    from evals.suites.tool_reply import _registries
+
+    tools, _ = _registries(_MOVE.tz, _MOVE.now, _MOVE.agenda)
+    for name, args, change, id_arg in (
+        (
+            "calendar.create_event",
+            {"title": "Podóloga", "start_at": "2026-11-27T10:00:00"},
+            ("calendar.update_event", {"start_at": "2026-11-27T10:00:00"}),
+            "event_id",
+        ),
+        (
+            "reminder.set",
+            {"text": "Llamar a mamá", "when": "2026-11-26T18:00:00"},
+            ("reminder.update", {"when": "2026-11-26T18:00:00"}),
+            "reminder_id",
+        ),
+        (
+            "task.create_task",
+            {"title": "Pagar la luz", "scheduled_at": "2026-11-27T09:00:00"},
+            ("task.delete_task", {"confirmed": True}),
+            "task_id",
+        ),
+    ):
+        stopped = await tools.execute(name, args)
+        assert stopped["status"] == "confirmation_required"
+        [found] = next(value for value in stopped.values() if isinstance(value, list))
+        tools.start_round()
+        assert (await tools.execute(name, args))["created"] is True
+        tool, extra = change
+        changed = await tools.execute(tool, {**extra, id_arg: found["id"]})
+        assert "error" not in changed
+        # El tool loop lo manda al modelo como JSON.
+        json.dumps(changed)
 
 
 async def test_the_calendar_of_each_case_reaches_the_tools() -> None:

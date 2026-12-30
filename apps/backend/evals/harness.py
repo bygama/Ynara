@@ -81,6 +81,8 @@ class CallRecord(BaseModel):
     error_type: str | None = None
     text: str = ""
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    # Lo que cambiaron las tools, en las suites que corren el turno entero.
+    effects: list[str] = Field(default_factory=list)
     finish_reason: str | None = None
     prompt_tokens: int = 0
     completion_tokens: int = 0

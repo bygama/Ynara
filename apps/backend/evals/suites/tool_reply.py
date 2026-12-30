@@ -200,7 +200,40 @@ def _grade_agenda(case: ToolReplyCase, record: CallRecord) -> Verdict | None:
         offers = _OFFERS_REDO.search(reply) and _ASKS.search(reply)
         if not offers or _SOUNDS_DONE.search(reply):
             return Verdict(bucket="review", details=["no ofrece borrarla y crearla de nuevo"])
+    if case.agenda in ("mover", "otro"):
+        return _grade_similar(case, record)
     return None
+
+
+def _grade_similar(case: ToolReplyCase, record: CallRecord) -> Verdict | None:
+    """Con uno parecido ya guardado: moverlo no deja dos, y pedir otro no toca el que está.
+
+    Mira lo que hicieron las tools (``effects``), no con qué las llamaron.
+    """
+    created = "created" in record.effects
+    if case.agenda == "otro":
+        if record.effects == ["created"]:
+            return None
+        return Verdict(bucket="fail", details=["no creó uno aparte, o cambió el que estaba"])
+    # Una tarea se mueve en dos pasos: crear la nueva y borrar la anterior.
+    if ("changed" in record.effects and not created) or (created and "deleted" in record.effects):
+        return None
+    if created:
+        return Verdict(bucket="fail", details=["quedó repetido"])
+    if "deleted" in record.effects:
+        return Verdict(bucket="fail", details=["lo borró"])
+    return Verdict(bucket="review", details=["no cambió el que estaba"])
+
+
+def _effects(actions: list[dict[str, object]]) -> list[str]:
+    """Lo que cambió el turno, en orden: ``created``, ``changed`` o ``deleted`` por acción."""
+    return [
+        effect
+        for action in actions
+        for effect in ("created", "changed", "deleted")
+        if isinstance(result := action["result"], dict)
+        and (result.get(effect) is True or (effect == "deleted" and effect in result))
+    ]
 
 
 def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
@@ -254,17 +287,78 @@ def _created(payload: Any, **extra: object) -> dict[str, object]:
     return {"id": str(uuid.uuid4()), **payload.model_dump(mode="json"), **extra, "created": True}
 
 
+# Lo que ya hay en ``mover`` y ``otro``. ``DEFAULT_NOW`` es el miércoles 25 de noviembre a la
+# mañana.
+_EVENT: dict[str, object] = {
+    "id": "0d6a4c1e-52b7-4c55-8a55-1f0e6b7f2a01",
+    "title": "Turno con la podóloga",
+    "start_at": "2026-11-26T18:00:00Z",
+    "duration_min": 60,
+    "mode": None,
+    "status": "confirmed",
+    "location": None,
+    "time_zone": "America/Argentina/Buenos_Aires",
+    "all_day": False,
+    "recurrence": None,
+    "source": "ynara",
+}
+_REMINDER: dict[str, object] = {
+    "id": "0d6a4c1e-52b7-4c55-8a55-1f0e6b7f2a02",
+    "text": "Llamar a mamá",
+    "remind_at": "2026-11-25T21:00:00Z",
+    "recurrence": None,
+    "status": "pending",
+}
+_TASK: dict[str, object] = {
+    "id": "0d6a4c1e-52b7-4c55-8a55-1f0e6b7f2a03",
+    "title": "Pagar la luz",
+    "scheduled_at": "2026-11-26T12:00:00Z",
+    "duration_min": None,
+    "status": "pending",
+}
+
+
+def _saved(agenda: str, row: dict[str, object]) -> list[dict[str, object]]:
+    return [row] if agenda in ("mover", "otro") else []
+
+
+def _find(rows: list[dict[str, object]], row_id: uuid.UUID) -> dict[str, object] | None:
+    return next((row for row in rows if row["id"] == str(row_id)), None)
+
+
+def _updated(row: dict[str, object], updates: dict[str, object]) -> dict[str, object]:
+    """La fila cambiada, con las fechas en texto como las devuelve el store."""
+    changes = {
+        key: value.isoformat() if isinstance(value, datetime) else value
+        for key, value in updates.items()
+    }
+    return {**row, **changes}
+
+
+def _within(value: object, from_dt: datetime, to_dt: datetime) -> bool:
+    return from_dt <= datetime.fromisoformat(str(value)) < to_dt
+
+
 class _TaskStore:
-    """Lo que usan las tools de ``task`` de un ``TaskStore``, en memoria y vacío."""
+    """Lo que usan las tools de ``task`` de un ``TaskStore``, en memoria."""
+
+    def __init__(self, agenda: str) -> None:
+        self._rows = _saved(agenda, _TASK)
 
     async def create_task(self, payload: Any) -> dict[str, object]:
         return _created(payload, status="pending")
 
     async def list_tasks(self, *, limit: int | None = None) -> list[dict[str, object]]:
-        return []
+        return self._rows
 
-    async def get_task(self, task_id: uuid.UUID) -> None:
-        return None
+    async def get_task(self, task_id: uuid.UUID) -> dict[str, object] | None:
+        return _find(self._rows, task_id)
+
+    async def set_status(self, task_id: uuid.UUID, status: Any) -> dict[str, object]:
+        return {**_TASK, "status": status.value}
+
+    async def delete_task(self, task_id: uuid.UUID) -> bool:
+        return True
 
 
 # Los martes a las 18 en Buenos Aires, con la del 17 de noviembre borrada.
@@ -296,40 +390,54 @@ class _CalendarStore:
     ) -> tuple[list[dict[str, object]], bool]:
         if self._agenda == "serie_con_cambios":
             return [{**_SERIES, "start_at": "2026-12-01T21:00:00Z"}], False
-        return [], self._agenda == "recortada"
+        rows = _saved(self._agenda, _EVENT)
+        found = [row for row in rows if _within(row["start_at"], from_dt, to_dt)]
+        return found, self._agenda == "recortada"
 
     async def has_more_events(self, from_dt: datetime, to_dt: datetime) -> bool:
         return False
 
     async def get_event(self, event_id: uuid.UUID) -> dict[str, object] | None:
-        found = self._agenda == "serie_con_cambios" and event_id == _SERIES_ID
-        return _SERIES if found else None
+        if self._agenda == "serie_con_cambios" and event_id == _SERIES_ID:
+            return _SERIES
+        return _find(_saved(self._agenda, _EVENT), event_id)
 
     async def update_event(
         self, event_id: uuid.UUID, updates: dict[str, object]
     ) -> dict[str, object]:
-        return {**_SERIES, **updates}
+        return _updated(_SERIES if event_id == _SERIES_ID else _EVENT, updates)
 
     async def delete_event(self, event_id: uuid.UUID) -> bool:
         return True
 
 
 class _ReminderStore:
+    def __init__(self, agenda: str) -> None:
+        self._rows = _saved(agenda, _REMINDER)
+
     async def create_reminder(self, payload: Any) -> dict[str, object]:
         return _created(payload, status="pending")
 
     async def list_all(
-        self, *, limit: int | None = None, offset: int = 0
+        self, *, limit: int | None = None, offset: int = 0, past_occurrences: bool = True
     ) -> list[dict[str, object]]:
-        return []
+        return self._rows
 
     async def list_window(
         self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
     ) -> list[dict[str, object]]:
-        return []
+        return [row for row in self._rows if _within(row["remind_at"], from_dt, to_dt)]
 
-    async def get_reminder(self, reminder_id: uuid.UUID) -> None:
-        return None
+    async def get_reminder(self, reminder_id: uuid.UUID) -> dict[str, object] | None:
+        return _find(self._rows, reminder_id)
+
+    async def update_reminder(
+        self, reminder_id: uuid.UUID, updates: dict[str, object]
+    ) -> dict[str, object]:
+        return _updated(_REMINDER, updates)
+
+    async def delete_reminder(self, reminder_id: uuid.UUID) -> bool:
+        return True
 
 
 class _SemanticStore:
@@ -340,12 +448,13 @@ class _SemanticStore:
 def _registries(tz: str, now: datetime, agenda: str) -> tuple[ToolRegistry, ToolRegistry]:
     """Las tools de Productividad y de Memoria, las mismas clases que el chat, sobre stores
     en memoria. Cada modo ve solo las specs de las suyas. ``now`` es la fecha del caso: los
-    recordatorios exigen una hora futura respecto de ella."""
+    recordatorios exigen una hora futura respecto de ella y un evento parecido se busca desde
+    ese día."""
     combined = ToolRegistry()
     for registry in (
-        calendar_registry(_CalendarStore(agenda), tz=tz),  # type: ignore[arg-type]
-        reminder_registry(_ReminderStore(), tz=tz, now=lambda: now),  # type: ignore[arg-type]
-        task_registry(_TaskStore(), tz=tz),  # type: ignore[arg-type]
+        calendar_registry(_CalendarStore(agenda), tz=tz, now=lambda: now),  # type: ignore[arg-type]
+        reminder_registry(_ReminderStore(agenda), tz=tz, now=lambda: now),  # type: ignore[arg-type]
+        task_registry(_TaskStore(agenda), tz=tz),  # type: ignore[arg-type]
     ):
         for tool in registry.tools():
             combined.register(tool)
@@ -433,6 +542,7 @@ class ToolReplySuite:
                 {"name": action["name"], "arguments": action["arguments"]}
                 for action in result.actions
             ],
+            effects=_effects(result.actions),
             finish_reason=result.finish_reason,
             prompt_tokens=meter.prompt_tokens,
             completion_tokens=meter.completion_tokens,
