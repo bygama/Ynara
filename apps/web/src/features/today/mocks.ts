@@ -231,9 +231,15 @@ export const todayHandlers = [
     return HttpResponse.json(created, { status: 201 });
   }),
 
-  // GET /v1/tasks — prioridades del día.
+  // GET /v1/tasks — los pendientes y después las hechas, la última completada primero (las
+  // que no tienen fecha, al final).
   http.get(apiUrl("/v1/tasks"), () => {
-    const items = getStore();
+    const tasks = getStore();
+    const doneAt = (t: Task) => (t.completed_at ? Date.parse(t.completed_at) : 0);
+    const items = [
+      ...tasks.filter((t) => t.status === "pending"),
+      ...tasks.filter((t) => t.status === "done").sort((a, b) => doneAt(b) - doneAt(a)),
+    ];
     const body: TasksResponse = { items, total: items.length };
     return HttpResponse.json(body);
   }),
