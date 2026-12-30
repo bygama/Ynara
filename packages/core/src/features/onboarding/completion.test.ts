@@ -137,6 +137,25 @@ describe("submitOnboarding", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it("devuelve cuánto de lo que contó se guardó, si el backend lo dice", async () => {
+    post.mockResolvedValueOnce({ facts_saved: 2, facts_failed: 1, facts_skipped: null, id: "x" });
+    const result = await submitOnboarding({ draft: makeDraft(), a11y });
+    expect(result).toMatchObject({ facts_saved: 2, facts_failed: 1, facts_skipped: null });
+    expect(result).not.toHaveProperty("id");
+  });
+
+  it.each([
+    [{}],
+    [""],
+    [{ facts_skipped: "otra-cosa" }],
+  ])("con una respuesta sin esos campos (%j), devuelve solo el intake", async (raw) => {
+    post.mockResolvedValueOnce(raw);
+    const result = await submitOnboarding({ draft: makeDraft(), a11y });
+    expect(result.displayName).toBe("Mateo");
+    expect(result.facts_failed).toBeUndefined();
+    expect(result.facts_skipped).toBeUndefined();
+  });
+
   it("el PATCH de huso es best-effort: si falla, NO rompe el cierre", async () => {
     // El POST cerró el onboarding; un fallo del PATCH de huso se traga.
     patch.mockRejectedValue(new Error("network"));
