@@ -85,6 +85,9 @@ class _RecordingClient:
         self.results: list[CompletionResult] = []
         self.error: Exception | None = None
 
+    def serves_model(self, model: str) -> bool:
+        return self._inner.serves_model(model)
+
     async def complete(self, **kwargs: Any) -> CompletionResult:  # kwargs: los de LLMClient
         try:
             result = await self._inner.complete(**kwargs)

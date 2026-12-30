@@ -1,15 +1,18 @@
 """Clasificador del modo de un mensaje para ``mode: "auto"`` (ADR-035).
 
 Elige con qué modo se responde un mensaje cuando el cliente no eligió uno. Una llamada
-corta al alias ``agente`` por el mismo cliente que el chat (regla 4b: el HTTP a los
-proveedores vive solo en ``clients/providers/``), sin razonamiento, con pocos tokens de
-salida y la respuesta estricta: solo el id del modo. Va por ``agente`` y no por
+corta al alias ``agente``, o a la clave ``clasificador`` si algún proveedor la declara
+(ADR-044; también con un mensaje de salud: no lo contesta, solo elige el modo), por el
+mismo cliente que el chat (regla 4b: el HTTP a los proveedores vive solo en
+``clients/providers/``), sin razonamiento, con pocos tokens de salida y la respuesta
+estricta: solo el id del modo. Va por ``agente`` y no por
 ``conversacional`` porque el ``off`` de ``conversacional`` es razonamiento adaptativo (el
 modelo a veces razona y se pasa del tope) y sube ``max_tokens`` al piso del alias; el
 ``off`` de ``agente`` es ``between_tools``: sin tools no razona y respeta el tope de 16.
 No manda tools, así que no actúa ni escribe memoria.
 
-Eso depende de la config del proveedor, no del alias: si el ``off`` de ``agente`` fuera
+Eso depende de la config del proveedor, no del alias (en ``clasificador``, el arranque
+rechaza un ``off`` ``adaptive``; en ``agente``, no): si el ``off`` de ``agente`` fuera
 ``adaptive``, volvería a razonar y a subir al piso; con el protocolo ``openai`` no hay
 ``off`` que mandar, y el modelo de ``agente`` tiene que contestar en 16 tokens sin
 razonar. Si no, el tope de tiempo o la respuesta inválida caen al respaldo (abajo).
@@ -34,17 +37,14 @@ import time
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.core.constants import MODEL_ALIAS_AGENT
+from app.core.constants import MODEL_ALIAS_AGENT, MODEL_KEY_CLASSIFIER
 from app.enums import Mode
 from app.llm.clients.base import LLMClient
 from app.llm.crisis import detect_crisis
+from app.llm.model_routing import resolve_model
 from app.llm.schemas import ChatMessage
 
 logger = logging.getLogger(__name__)
-
-# Alias de la llamada (ver la docstring del módulo). La suite ``routing`` de ``evals/`` usa el
-# mismo.
-CLASSIFIER_MODEL_ALIAS = MODEL_ALIAS_AGENT
 
 # Tope de toda la llamada, reintentos del cliente resiliente incluidos.
 CLASSIFIER_TIMEOUT_S = 3.0
@@ -135,6 +135,14 @@ def build_classifier_messages(text: str, previous_mode: Mode | None) -> list[Cha
     ]
 
 
+def classifier_model(client: LLMClient) -> str:
+    """El modelo de la llamada (ver la docstring del módulo). Lo usa también ``evals/``.
+
+    Sin textos a propósito: es el mismo para todos los mensajes y no delata nada.
+    """
+    return resolve_model(client, key=MODEL_KEY_CLASSIFIER, alias=MODEL_ALIAS_AGENT, texts=())
+
+
 async def classify_mode(
     text: str,
     *,
@@ -157,7 +165,7 @@ async def classify_mode(
     try:
         async with asyncio.timeout(timeout_s):
             result = await llm_client.complete(
-                model=CLASSIFIER_MODEL_ALIAS,
+                model=classifier_model(llm_client),
                 messages=build_classifier_messages(text, previous_mode),
                 max_tokens=CLASSIFIER_MAX_TOKENS,
                 temperature=0.0,

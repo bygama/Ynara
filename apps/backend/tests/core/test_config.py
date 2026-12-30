@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from app.core.config import Settings
+from app.core.constants import OPTIONAL_MODEL_KEYS
+from app.enums import Mode
 
 
 def _settings(**overrides: object) -> Settings:
@@ -411,10 +413,20 @@ def test_provider_entry_is_validated_at_startup(change: dict[str, object], messa
         _provider_settings([{**_PROVIDER, **change}])
 
 
-def test_provider_extra_alias_is_accepted() -> None:
-    provider = {**_PROVIDER, "models": {"conversacional": "a", "agente": "b", "otro": "c"}}
-    s = _provider_settings([provider])
-    assert s.llm_providers[0].models["otro"] == "c"
+def test_provider_optional_keys_are_accepted() -> None:
+    """Los cinco modos y las dos tareas internas (ADR-044)."""
+    optional = {*Mode, "clasificador", "consolidacion"}
+    assert set(OPTIONAL_MODEL_KEYS) == optional
+    models = {"conversacional": "a", "agente": "b"} | {key: f"m-{key}" for key in optional}
+    s = _provider_settings([{**_PROVIDER, "models": models}])
+    assert s.llm_providers[0].models == models
+
+
+@pytest.mark.parametrize("key", ["otro", "Estudio", "auto", "clasificacion"])
+def test_provider_unknown_key_is_rejected(key: str) -> None:
+    provider = {**_PROVIDER, "models": {"conversacional": "a", "agente": "b", key: "c"}}
+    with pytest.raises(ValueError, match=f"clave desconocida: {key} .*clasificador"):
+        _provider_settings([provider])
 
 
 def test_provider_base_url_with_credentials_is_rejected_without_echoing_it() -> None:
@@ -596,6 +608,24 @@ def test_adaptive_off_can_change_the_effort() -> None:
     provider = _provider_settings([_anthropic(thinking=_thinking(agente=alias))]).llm_providers[0]
     assert provider.thinking is not None
     assert provider.thinking["agente"].off.effort == "low"
+
+
+def test_optional_key_needs_its_thinking() -> None:
+    models = {"conversacional": "a", "agente": "b", "estudio": "c"}
+    with pytest.raises(ValueError, match="thinking no cubre el alias: estudio"):
+        _provider_settings([_anthropic(models=models)])
+
+
+@pytest.mark.parametrize("off_type", ["adaptive", "between_tools"])
+def test_classifier_off_cannot_be_adaptive(off_type: str) -> None:
+    """Contesta en 16 tokens: razonar se los gasta."""
+    models = {"conversacional": "a", "agente": "b", "clasificador": "c"}
+    entry = _anthropic(models=models, thinking=_thinking(clasificador=_off_alias(off_type, "low")))
+    if off_type == "adaptive":
+        with pytest.raises(ValueError, match="el off de clasificador no puede ser adaptive"):
+            _provider_settings([entry])
+    else:
+        assert _provider_settings([entry]).llm_providers[0].models == models
 
 
 def test_providers_reject_a_second_anthropic_entry() -> None:

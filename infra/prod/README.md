@@ -45,7 +45,8 @@ el compose (regla #2):
 
 - `LLM_BACKEND=api` y `LLM_PROVIDERS`: lista JSON en orden de prioridad
   (el primero es el principal y el resto, respaldo), con la credencial de
-  cada proveedor en `LLM_API_KEY_<NAME>`.
+  cada proveedor en `LLM_API_KEY_<NAME>`. Un modo puede tener su propio
+  modelo ([ADR-044](../../docs/architecture/adrs/ADR-044-un-modelo-por-modo.md)).
 - `EMBEDDING_BACKEND=api`, `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY` y
   `EMBEDDING_MODEL`.
 - Voz ([ADR-029](../../docs/architecture/adrs/ADR-029-voz-por-api.md)):

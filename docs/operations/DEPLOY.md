@@ -399,7 +399,9 @@ corto:
 
 - `LLM_BACKEND=api` y `LLM_PROVIDERS`: lista JSON en orden de prioridad (el
   primero es el principal y el resto, respaldo), con la credencial de cada
-  proveedor en `LLM_API_KEY_<NAME>`.
+  proveedor en `LLM_API_KEY_<NAME>`. Para darle a un modo su propio modelo, o
+  sacárselo, ver
+  [ADR-044](../architecture/adrs/ADR-044-un-modelo-por-modo.md).
 - `EMBEDDING_BACKEND=api`, `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY` y
   `EMBEDDING_MODEL` (default `BAAI/bge-m3`, 1024 dimensiones). Los
   embeddings tienen un solo proveedor, sin respaldo.

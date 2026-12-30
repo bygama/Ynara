@@ -30,6 +30,7 @@ from app.llm.errors import (
     LlmProviderRejectedError,
     ModelNotServedError,
 )
+from app.llm.model_routing import resolve_model
 from app.llm.prompts.datetime_context import build_now_preamble
 from app.llm.prompts.loader import load_prompt
 from app.llm.router import _thinking_for_role, build_turn_messages, build_turn_text
@@ -51,12 +52,22 @@ _REJECTION_ERRORS = frozenset({LlmProviderRejectedError.__name__, LlmBadRequestE
 
 
 class TurnRequest(BaseModel):
-    """Lo que se le manda al modelo en un turno: igual que arma ``route``."""
+    """Lo que se le manda al modelo en un turno: igual que arma ``route``.
 
+    ``alias`` es el del modo; el modelo que se pide lo da ``model_for`` con el cliente,
+    porque depende de las claves que sirve su proveedor (ADR-044).
+    """
+
+    mode: Mode
+    text: str
     alias: str
     messages: list[ChatMessage]
     tools: list[ToolSpec] | None
     thinking: bool | None
+
+    def model_for(self, client: LLMClient) -> str:
+        """El modelo que ``route`` pediría para este turno (sin historial)."""
+        return resolve_model(client, key=self.mode.value, alias=self.alias, texts=[self.text])
 
 
 class CallRecord(BaseModel):
@@ -152,6 +163,8 @@ def build_turn(
     )
     specs = memory_context.tool_specs(mode_cfg.tools_enabled)
     return TurnRequest(
+        mode=mode,
+        text=text,
         alias=model_cfg.alias,
         # Como el router: el prompt del modo en el system y la fecha en el mensaje actual.
         messages=build_turn_messages(
@@ -182,7 +195,7 @@ async def call_model(client: LLMClient, turn: TurnRequest) -> CallRecord:
     """
     try:
         result = await client.complete(
-            model=turn.alias,
+            model=turn.model_for(client),
             messages=turn.messages,
             tools=turn.tools,
             thinking=turn.thinking,

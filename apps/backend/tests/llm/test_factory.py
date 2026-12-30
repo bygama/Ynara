@@ -394,6 +394,26 @@ def test_llm_client_api_rejects_a_floor_above_the_history_reserve() -> None:
         build_llm_client(settings, _config())
 
 
+@pytest.mark.parametrize(("floor", "starts"), [(4096, True), (4097, False)])
+def test_llm_client_api_lets_a_mode_key_go_up_to_4096(floor: int, starts: bool) -> None:
+    """La clave de un modo conversacional admite más piso que su alias (ADR-044)."""
+    thinking = dict(_ANTHROPIC_ENTRY["thinking"])  # type: ignore[call-overload]
+    entry = {
+        **_ANTHROPIC_ENTRY,
+        "models": {**_ANTHROPIC_ENTRY["models"], "productividad": "propio"},  # type: ignore[dict-item]
+        "thinking": {
+            **thinking,
+            "productividad": {**thinking["conversacional"], "max_tokens_floor": floor},
+        },
+    }
+    settings = _settings_with([entry], {"claude": "sk-test-claude-0001"})
+    if starts:
+        assert build_llm_client(settings, _config()).serves_model("productividad")
+    else:
+        with pytest.raises(ValueError, match="max_tokens_floor"):
+            build_llm_client(settings, _config())
+
+
 # ---------- build_embedder ----------
 
 

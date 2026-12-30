@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
-from app.core.constants import MODEL_ALIASES
+from app.core.constants import MODEL_ALIASES, MODEL_KEY_CLASSIFIER, OPTIONAL_MODEL_KEYS
 from app.core.urls import validated_base_url
 
 # Prefijo de la credencial de cada proveedor de IA: ``LLM_API_KEY_<NAME>`` (ADR-028 D2).
@@ -113,14 +113,17 @@ class LlmProvider(BaseModel):
     - ``base_url``: URL base de su API, con el ``/v1`` (``https``; ver
       ``validated_base_url``).
     - ``models``: ``{alias: id del modelo en el proveedor}``. Tiene que cubrir los dos
-      alias de Ynara (``conversacional`` y ``agente``).
+      alias de Ynara (``conversacional`` y ``agente``). Suma, si hace falta, claves
+      opcionales con un modelo propio (ADR-044): los cinco modos, ``clasificador`` y
+      ``consolidacion``. Otra clave no se acepta.
     - ``supports_reasoning_effort``: si el proveedor acepta ``reasoning_effort``. Solo
       ``openai``.
     - ``stream_usage``: si el proveedor acepta ``stream_options.include_usage`` y
       devuelve el uso al final de un stream. Solo ``openai`` (la Messages API lo manda
       siempre). Sin él, el uso de un stream queda desconocido.
     - ``thinking``: ``{alias: AliasThinking}``. Obligatorio con ``anthropic``, para
-      cada alias de ``models``; no va con ``openai``.
+      cada clave de ``models``; no va con ``openai``. El ``off`` de ``clasificador`` no
+      puede ser ``adaptive``: contesta en 16 tokens.
     - ``timeout_s``: timeout de cada request a esta entrada; sin valor, el default del
       cliente.
 
@@ -156,12 +159,19 @@ class LlmProvider(BaseModel):
 
     @field_validator("models")
     @classmethod
-    def _require_both_aliases(cls, value: dict[str, str]) -> dict[str, str]:
+    def _check_model_keys(cls, value: dict[str, str]) -> dict[str, str]:
         if not all(alias.strip() and model_id.strip() for alias, model_id in value.items()):
             raise ValueError("models del proveedor tiene un alias o un id de modelo vacío")
         missing = [alias for alias in MODEL_ALIASES if alias not in value]
         if missing:
             raise ValueError(f"models del proveedor no cubre el alias: {', '.join(missing)}")
+        known = (*MODEL_ALIASES, *OPTIONAL_MODEL_KEYS)
+        unknown = sorted(set(value) - set(known))
+        if unknown:
+            raise ValueError(
+                f"models del proveedor tiene una clave desconocida: {', '.join(unknown)} "
+                f"(van {', '.join(known)})"
+            )
         return value
 
     @model_validator(mode="after")
@@ -183,6 +193,12 @@ class LlmProvider(BaseModel):
         extra = sorted(set(self.thinking) - set(self.models))
         if extra:
             raise ValueError(f"thinking nombra un alias que no está en models: {', '.join(extra)}")
+        classifier = self.thinking.get(MODEL_KEY_CLASSIFIER)
+        if classifier is not None and classifier.off.type == "adaptive":
+            raise ValueError(
+                f"el off de {MODEL_KEY_CLASSIFIER} no puede ser adaptive: contesta en 16 "
+                "tokens y el razonamiento se los gasta"
+            )
         return self
 
     @property

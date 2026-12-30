@@ -59,6 +59,9 @@ class _SlowClient:
     def __init__(self) -> None:
         self.kwargs: dict[str, Any] = {}
 
+    def serves_model(self, model: str) -> bool:
+        return model == "agente"
+
     async def complete(self, **kwargs: Any) -> CompletionResult:
         self.kwargs = kwargs
         await asyncio.sleep(5)

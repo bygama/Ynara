@@ -81,6 +81,7 @@ from app.llm.context import history_window_start
 from app.llm.crisis import CRISIS_RESPONSE, detect_crisis, is_crisis_reply
 from app.llm.memory_engine import memory_offer
 from app.llm.mode_classifier import ModeChoice, classify_mode
+from app.llm.model_routing import has_own_model
 from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -618,6 +619,8 @@ class ChatService:
                 first_token_ms=events.first_token_ms if events else None,
                 tool_ms=events.tool_ms if events else (),
             ),
+            # Con un modelo propio, el que respondió diría si el turno era de salud.
+            hide_model=has_own_model(self._llm_client, body.mode.value),
         )
         return resp
 

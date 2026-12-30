@@ -9,8 +9,8 @@ Componentes:
 - ``MemoryOp``: op atómica que describe qué escribir/borrar.
 - ``TurnExtraction``: las ops de un turno + el id del modelo que las extrajo.
 - ``MemoryEngine`` (Protocol): contrato de extraccion.
-- ``AgentMemoryEngine``: implementacion real via el alias ``agente`` (LLM call +
-  parseo defensivo).
+- ``AgentMemoryEngine``: implementacion real via el alias ``agente``, o la clave
+  ``consolidacion`` si algún proveedor la declara (LLM call + parseo defensivo).
 - ``FakeMemoryEngine``: implementacion para tests (sin LLM).
 - ``apply_ops()``: aplica una lista de ``MemoryOp`` contra los stores.
 
@@ -37,7 +37,9 @@ Decisiones (ADR-010 + critica adversarial M8, NO re-litigar):
    tambien el id del modelo que respondio, tal como lo informa el cliente
    (``CompletionResult.model_name``), normalizado para ``audit_log.origin_model_id``
    (o el alias, si el cliente no informa uno). Los escritores lo pasan a cada fila de
-   audit; ``origin_model`` (el enum de antes de ADR-028) queda en NULL.
+   audit; ``origin_model`` (el enum de antes de ADR-028) queda en NULL. Con la clave
+   ``consolidacion`` declarada (ADR-044) se audita el nombre de la clave y no el id: un
+   texto de salud lo responde el alias base, y el id diria cuales recuerdos son de salud.
 9. Un dato de salud se guarda solo si la persona pidio que se recuerde: lo que propone la
    extraccion pasa por otra llamada, el control (``AgentMemoryEngine._reviewed``). En los
    modos que no escriben memoria por su cuenta, eso vale para cualquier dato.
@@ -55,11 +57,12 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import MODEL_ALIAS_AGENT
+from app.core.constants import MODEL_ALIAS_AGENT, MODEL_KEY_CONSOLIDATION
 from app.enums import AuditOperation, MemoryLayer, Mode
 from app.llm.clients.base import LLMClient
 from app.llm.config import load_llm_config
 from app.llm.errors import LlmNoCreditError, LlmTransientError
+from app.llm.model_routing import has_own_model, resolve_model
 from app.llm.schemas import ChatMessage, CompletionResult
 from app.llm.text_utils import THINK_BLOCK_RE
 from app.memory.hashing import compute_record_hash, procedural_hash_payload
@@ -766,6 +769,8 @@ def _audit_model_id(reported: str, alias: str) -> str | None:
 class AgentMemoryEngine:
     """Extractor de memoria usando el alias ``agente`` via ``LLMClient``.
 
+    ``model`` es el alias base. Cada turno o resumen elige una vez entre ese alias y la
+    clave ``consolidacion`` (``resolve_model``, ADR-044), también para el control.
     Llama al modelo con un prompt de extraccion y parsea la respuesta JSON
     de forma defensiva (decision #6 M8): nunca propaga errores de parseo.
     Fuerza ``thinking=False`` en todas las llamadas (ADR-028 D3): la extraccion, el
@@ -788,6 +793,21 @@ class AgentMemoryEngine:
         self._model = model
         self._reraise = reraise
 
+    def _resolve(self, *texts: str | None) -> str:
+        """El modelo para estos textos: ``consolidacion`` o el alias base."""
+        return resolve_model(
+            self._client,
+            key=MODEL_KEY_CONSOLIDATION,
+            alias=self._model,
+            texts=[text for text in texts if text],
+        )
+
+    def _audited(self, reported: str) -> str | None:
+        """El id para ``audit_log``; con clave propia, su nombre (decision #8)."""
+        if has_own_model(self._client, MODEL_KEY_CONSOLIDATION):
+            return MODEL_KEY_CONSOLIDATION
+        return _audit_model_id(reported, self._model)
+
     async def consolidate(
         self,
         *,
@@ -806,6 +826,7 @@ class AgentMemoryEngine:
 
         Si propone guardar algo, otra llamada lo revisa (``_reviewed``).
         """
+        model = self._resolve(user_msg, model_response, previous_response)
         said_before = _all_offers(previous_response)
         previous_response = memory_offer(previous_response)
         previous = ""
@@ -827,7 +848,7 @@ class AgentMemoryEngine:
         ]
         try:
             result = await self._client.complete(
-                model=self._model,
+                model=model,
                 messages=messages,
                 temperature=0.1,  # baja temperatura para extraccion estructurada
                 # thinking OFF (ADR-028 D3): la extraccion quiere JSON puro. Si el alias
@@ -854,17 +875,19 @@ class AgentMemoryEngine:
             return TurnExtraction()
         ops = await self._reviewed(
             _parse_ops(result.text),
+            model=model,
             user_msg=user_msg,
             model_response=None if previous_response else model_response,
             previous_response=said_before,
             asked_only=not load_llm_config().model_for_mode(mode).writes_memory,
         )
-        return TurnExtraction(ops=ops, model_id=_audit_model_id(result.model_name, self._model))
+        return TurnExtraction(ops=ops, model_id=self._audited(result.model_name))
 
     async def _reviewed(
         self,
         ops: list[MemoryOp],
         *,
+        model: str,
         user_msg: str,
         model_response: str | None,
         previous_response: str | None,
@@ -894,13 +917,13 @@ class AgentMemoryEngine:
             "respuesta_de_ynara": model_response,
             "recuerdos": [{"i": i, "texto": _op_text(op)} for i, op in enumerate(proposed)],
         }
-        verdicts = await self._control(turn, len(proposed))
+        verdicts = await self._control(turn, len(proposed), model=model)
         kept = [
             _may_save(op, *v, asked_only=asked_only)
             for op, v in zip(proposed, verdicts, strict=True)
         ]
         if any(keep and health for keep, (health, _) in zip(kept, verdicts, strict=True)):
-            verdicts = await self._control(turn, len(proposed))
+            verdicts = await self._control(turn, len(proposed), model=model)
             again = [
                 _may_save(op, *v, asked_only=asked_only)
                 for op, v in zip(proposed, verdicts, strict=True)
@@ -909,7 +932,9 @@ class AgentMemoryEngine:
         keep = iter(kept)
         return [op for op in ops if op.op not in _SAVING_OPS or next(keep)]
 
-    async def _control(self, turn: dict[str, Any], count: int) -> list[tuple[bool, bool]]:
+    async def _control(
+        self, turn: dict[str, Any], count: int, *, model: str
+    ) -> list[tuple[bool, bool]]:
         """Una lectura del control: ``(salud, permiso)`` de cada uno de los ``count`` recuerdos.
 
         Sin una respuesta válida, todos son de salud y ninguno tiene permiso.
@@ -917,7 +942,7 @@ class AgentMemoryEngine:
         nothing = [(True, False)] * count
         try:
             result = await self._client.complete(
-                model=self._model,
+                model=model,
                 messages=[
                     ChatMessage(role="system", content=_CONTROL_SYSTEM),
                     ChatMessage(role="user", content=json.dumps(turn, ensure_ascii=False)),
@@ -959,7 +984,7 @@ class AgentMemoryEngine:
         ]
         try:
             result = await self._client.complete(
-                model=self._model,
+                model=self._resolve(transcript),
                 messages=messages,
                 temperature=0.2,  # baja temperatura para un resumen estable
                 # thinking OFF (ADR-028 D3): el resumen quiere JSON puro; un <think>
@@ -982,7 +1007,7 @@ class AgentMemoryEngine:
             return SessionSummary()
         return replace(
             _parse_summary(result.text),
-            model_id=_audit_model_id(result.model_name, self._model),
+            model_id=self._audited(result.model_name),
         )
 
 

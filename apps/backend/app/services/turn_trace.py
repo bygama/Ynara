@@ -30,6 +30,12 @@ turnos con SQL, se pasa a tabla con los mismos campos.
 Regla #4a: solo ids opacos (usuario, sesión), enums (modo, ``finish_reason``), nombres
 de tools del registry, códigos de error de ``tool_error`` y números. Ni el texto, ni los
 argumentos, ni el resultado de una tool.
+
+Con un modelo propio para el modo (ADR-044), el modelo que respondió, su costo, su caché
+y el recorte del historial dirían qué turnos hablaban de salud. Con ``hide_model`` esos
+campos van en ``None`` en todos los turnos de ese modo, sean o no de salud. El costo real
+sigue en ``llm_usage_daily``. El modelo del clasificador no delata nada: es siempre el
+mismo.
 """
 
 from __future__ import annotations
@@ -49,6 +55,16 @@ from app.services.usage import tally_cost_micros
 logger = logging.getLogger(__name__)
 
 _CODE_MAX = 64
+
+# Lo que depende del modelo elegido (ver ``hide_model`` en la docstring del módulo).
+_MODEL_FIELDS = (
+    "models",
+    "cost_micros",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "history_sent",
+    "history_trimmed",
+)
 
 
 @dataclass(frozen=True)
@@ -133,15 +149,19 @@ def build_turn_trace(
     actions: Sequence[Mapping[str, object]],
     history_loaded: int,
     timing: TurnTiming,
+    hide_model: bool = False,
 ) -> dict[str, object]:
-    """Los campos de la traza (el uso del clasificador suma a los totales)."""
+    """Los campos de la traza (el uso del clasificador suma a los totales).
+
+    ``hide_model`` deja en ``None`` lo que depende del modelo elegido.
+    """
     total = UsageTally()
     total.merge(usage)
     if classifier_usage is not None:
         total.merge(classifier_usage)
     by_model = total.by_model()
     history_sent = usage.history_sent
-    return {
+    trace: dict[str, object] = {
         "user_id": str(user_id),
         "session_id": session_id,
         "mode": mode,
@@ -182,6 +202,9 @@ def build_turn_trace(
             max(history_loaded - history_sent, 0) if history_sent is not None else None
         ),
     }
+    if hide_model:
+        trace.update(dict.fromkeys(_MODEL_FIELDS))
+    return trace
 
 
 def log_turn_trace(**fields: Any) -> None:
