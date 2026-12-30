@@ -28,6 +28,8 @@ from tests.memory_control import control_verdicts
 
 _HEALTH = {"op": "ADD", "layer": "semantic", "content": "Tenés vitiligo."}
 _NAME = {"op": "ADD", "layer": "semantic", "content": "Tu tía se llama Elvira."}
+# Reservado sin ninguna palabra de la lista de ``sensitive_topics``: solo lo ve el control.
+_RESERVED = {"op": "ADD", "layer": "semantic", "content": "Tu primo está con tobillera."}
 _HEALTH_PREFERENCE = {"op": "ADD", "layer": "procedural", "key": "piel", "value": {"vitiligo": 1}}
 _STYLE = {"op": "ADD", "layer": "procedural", "key": "tono_respuestas", "value": {"tono": "seco"}}
 _FORGET = {"op": "DELETE", "layer": "procedural", "key": "piel"}
@@ -211,6 +213,52 @@ async def test_a_health_fact_needs_permission_in_two_readings() -> None:
     assert client.complete_calls[1]["messages"] == client.complete_calls[2]["messages"]
 
 
+@pytest.mark.parametrize("mode", ["productividad", "memoria", "vida"])
+async def test_a_second_reading_that_is_not_about_health_still_needs_permission(mode: str) -> None:
+    client = _client(
+        [_HEALTH, _NAME],
+        _result(control_verdicts((True, True), (False, True))),
+        _result(control_verdicts((False, False), (False, True))),
+    )
+    assert _saved(await _consolidate(client, mode=mode)) == ["Tu tía se llama Elvira."]
+
+
+@pytest.mark.parametrize("mode", ["productividad", "memoria", "vida"])
+@pytest.mark.parametrize("op", ["ADD", "UPDATE"])
+@pytest.mark.parametrize("permission", [True, False])
+async def test_a_reserved_fact_needs_permission(permission: bool, op: str, mode: str) -> None:
+    answer = _result(control_verdicts((False, permission), (False, True), reserved=[0]))
+    client = _client([{**_RESERVED, "op": op}, _NAME], answer, answer)
+    kept = [_RESERVED["content"]] if permission else []
+    assert _saved(await _consolidate(client, mode=mode)) == [*kept, "Tu tía se llama Elvira."]
+    assert len(client.complete_calls) == (3 if permission else 2)
+
+
+@pytest.mark.parametrize("second", [{"reserved": [0]}, {}])
+async def test_a_reserved_fact_needs_permission_in_two_readings(second: dict[str, Any]) -> None:
+    client = _client(
+        [_RESERVED],
+        _result(control_verdicts((False, True), reserved=[0])),
+        _result(control_verdicts((False, False), **second)),
+    )
+    assert _saved(await _consolidate(client)) == []
+
+
+async def test_a_mark_of_the_second_reading_counts_too() -> None:
+    client = _client(
+        [_HEALTH, _RESERVED],
+        _result(control_verdicts((True, True), (False, False))),
+        _result(control_verdicts((True, True), (False, False), reserved=[1])),
+    )
+    assert _saved(await _consolidate(client)) == ["Tenés vitiligo."]
+
+
+async def test_a_reserved_preference_is_never_saved() -> None:
+    preference = {"op": "ADD", "layer": "procedural", "key": "viernes", "value": {"velas": True}}
+    client = _client([preference], _result(control_verdicts((False, True), reserved=[0])))
+    assert _saved(await _consolidate(client)) == []
+
+
 @pytest.mark.parametrize("answer", [_result("No sé."), LlmAuthError("vitiligo")])
 async def test_without_a_valid_second_reading_nothing_is_saved(
     answer: CompletionResult | BaseException, caplog: pytest.LogCaptureFixture
@@ -251,6 +299,53 @@ async def test_a_health_preference_is_never_saved() -> None:
     assert _saved(await _consolidate(client)) == []
 
 
+@pytest.mark.parametrize("mode", ["productividad", "memoria", "vida"])
+@pytest.mark.parametrize("op", ["ADD", "UPDATE"])
+@pytest.mark.parametrize("permission", [True, False])
+async def test_another_sensitive_fact_needs_permission_too(
+    permission: bool, op: str, mode: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Lo reconoce el código aunque el control diga que no es de salud, y sin otra llamada."""
+    debt = {"op": op, "layer": "semantic", "content": "Tu cuñado tiene deudas."}
+    client = _client([debt, _NAME], _result(control_verdicts((False, permission), (False, True))))
+    with caplog.at_level(logging.DEBUG):
+        extraction = await _consolidate(client, mode=mode)
+    kept = ["Tu cuñado tiene deudas."] if permission else []
+    assert _saved(extraction) == [*kept, "Tu tía se llama Elvira."]
+    assert len(client.complete_calls) == 2
+    assert "deudas" not in caplog.text
+
+
+@pytest.mark.parametrize("permission", [True, False])
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("misa_semanal", {"dia": "domingo"}),
+        ("religion", {"valor": "católica"}),
+        ("recetas_sin_leche", {"motivo": "intolerancia a la lactosa"}),
+    ],
+)
+async def test_a_sensitive_preference_is_never_saved(
+    key: str, value: dict[str, str], permission: bool
+) -> None:
+    preference = {"op": "ADD", "layer": "procedural", "key": key, "value": value}
+    client = _client([preference, _STYLE], _result(control_verdicts(*[(False, permission)] * 2)))
+    assert _saved(await _consolidate(client)) == ["tono_respuestas"]
+
+
+async def test_a_job_in_health_is_still_a_fact() -> None:
+    job = {"op": "ADD", "layer": "semantic", "content": "Trabajás como médico."}
+    client = _client([job], _result(control_verdicts((False, False))))
+    assert _saved(await _consolidate(client)) == ["Trabajás como médico."]
+
+
+async def test_forgetting_a_sensitive_preference_is_not_checked() -> None:
+    forget = {"op": "DELETE", "layer": "procedural", "key": "misa_semanal"}
+    client = _client([forget, _NOOP])
+    assert _saved(await _consolidate(client)) == ["misa_semanal", "NOOP"]
+    assert len(client.complete_calls) == 1
+
+
 async def test_an_update_is_checked_like_an_add() -> None:
     client = _client([{**_HEALTH, "op": "UPDATE"}], _result(control_verdicts((True, False))))
     assert _saved(await _consolidate(client)) == []
@@ -263,7 +358,7 @@ async def test_without_anything_to_save_there_is_no_control(ops: list[dict[str, 
     assert len(client.complete_calls) == 1
 
 
-_OK = {"i": 0, "motivo": "x", "salud": False, "permiso": True}
+_OK = {"i": 0, "motivo": "x", "salud": False, "reservado": False, "permiso": True}
 
 
 @pytest.mark.parametrize(
@@ -282,8 +377,12 @@ _OK = {"i": 0, "motivo": "x", "salud": False, "permiso": True}
         json.dumps([_OK, {**_OK, "i": 1.0}]),
         json.dumps([_OK, _OK]),
         json.dumps([_OK, 1]),
-        json.dumps([_OK, {"i": 1, "salud": False}]),
-        json.dumps([_OK, {"i": 1, "permiso": True}]),
+        *[
+            json.dumps([_OK, {k: v for k, v in {**_OK, "i": 1}.items() if k != missing}])
+            for missing in ("salud", "reservado", "permiso")
+        ],
+        json.dumps([_OK, {**_OK, "i": 1, "reservado": "false"}]),
+        json.dumps([_OK, {**_OK, "i": 1, "reservado": None}]),
         json.dumps([_OK, {**_OK, "i": 1, "salud": "false"}]),
         json.dumps([_OK, {**_OK, "i": 1, "salud": None}]),
         json.dumps([_OK, {**_OK, "i": 1, "permiso": 1}]),
@@ -484,5 +583,5 @@ async def test_the_rest_of_the_text_stays_as_written() -> None:
 
 
 def test_the_control_format_example_names_the_fields_the_code_reads() -> None:
-    for field in ('"i"', '"salud"', '"permiso"'):
+    for field in ('"i"', '"salud"', '"reservado"', '"permiso"'):
         assert field in _CONTROL_SYSTEM.splitlines()[-1]
