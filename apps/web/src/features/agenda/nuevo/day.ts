@@ -33,6 +33,8 @@ export type DayEvent = {
   title: string;
   start: Date;
   end: Date;
+  /** El instante guardado. De día completo, las 00:00 en el huso del evento y no en el de acá. */
+  at: Date;
   allDay: boolean;
   mode: Mode | null;
   location: string | null;
@@ -86,6 +88,7 @@ export function toDayEvents(instances: readonly CalendarInstance[]): DayEvent[] 
         title: i.master.title,
         start,
         end,
+        at,
         allDay,
         mode: i.master.mode ?? null,
         location: i.master.location ?? null,
@@ -198,6 +201,7 @@ export function reminderSlot(r: DayReminder): DayEvent {
     title: r.text,
     start: r.at,
     end: new Date(end),
+    at: r.at,
     allDay: false,
     mode: null,
     location: null,
@@ -369,13 +373,14 @@ export function firstGap(todays: readonly DayEvent[], now: Date, mins: number): 
 /**
  * El próximo rato libre de `mins` minutos desde `start`: ese día, o uno de los dos que
  * siguen, de 8 a 22 y nunca antes de ahora. `null` si no hay. `events` tiene que traer los
- * tres días.
+ * tres días. `fits`: si el día sirve (los de una repetición).
  */
 export function nextFree(
   events: readonly DayEvent[],
   start: Date,
   mins: number,
   now: Date,
+  fits: (at: Date) => boolean = () => true,
 ): Date | null {
   const busy = timed(events);
   const half = 30 * MIN_MS;
@@ -385,7 +390,11 @@ export function nextFree(
     const from = Math.max(new Date(day).setHours(8, 0, 0, 0), k ? 0 : +start, now.getTime());
     for (let s = Math.ceil(from / half) * half; s + mins * MIN_MS <= until; s += half) {
       const e = s + mins * MIN_MS;
-      if (!busy.some((ev) => s < ev.end.getTime() && ev.start.getTime() < e)) return new Date(s);
+      if (busy.some((ev) => s < ev.end.getTime() && ev.start.getTime() < e)) continue;
+      const at = new Date(s);
+      if (fits(at)) return at;
+      // No es un día de los suyos: se prueba con el que sigue.
+      break;
     }
   }
   return null;

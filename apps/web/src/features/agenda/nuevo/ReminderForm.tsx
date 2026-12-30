@@ -6,9 +6,9 @@ import { Button } from "@/components/kit/Button";
 import { focusFirstError, Input } from "@/components/kit/Field";
 import { RepeatField } from "@/components/kit/RepeatField";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { firstOfRule } from "./eventView";
+import { firstOfRule, NO_DATES } from "./eventView";
 import { formatWhen } from "./time";
-import { atWhen, WhenField, type WhenValue, whenOfDate } from "./WhenField";
+import { atWhen, UNCLEAR, WhenField, type WhenValue, whenOfDate } from "./WhenField";
 
 export type ReminderValues = { text: string; at: Date; rule: string | null };
 
@@ -39,7 +39,13 @@ export function ReminderForm({
   const [when, setWhen] = useState<WhenValue>(() => whenOfDate(initial.at));
   const [rule, setRule] = useState(initial.rule);
   const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<{ text?: string; time?: string; save?: string }>({});
+  const [errors, setErrors] = useState<{
+    text?: string;
+    when?: string;
+    time?: string;
+    rule?: string;
+    save?: string;
+  }>({});
 
   const first = whenOfDate(initial.at);
   const moved = when.time !== first.time || when.day.getTime() !== first.day.getTime();
@@ -55,6 +61,12 @@ export function ReminderForm({
     const picked = new Date(pickedTime);
     return rule ? firstOfRule(rule, picked, false) : picked;
   }, [pickedTime, rule]);
+  // Al cambiar cuándo es, tiene que quedarle alguna fecha por delante: si no, no avisa nunca.
+  const nowTime = now.getTime();
+  const noDates = useMemo(() => {
+    if (!rule || pickedTime === null || (editing && !moved && rule === initial.rule)) return false;
+    return !firstOfRule(rule, new Date(pickedTime), false, new Date(nowTime));
+  }, [rule, pickedTime, editing, moved, initial.rule, nowTime]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -62,7 +74,9 @@ export function ReminderForm({
     const late = at !== null && !rule && at <= new Date() && (moved || !editing);
     const found = {
       ...(text.trim() ? {} : { text: "Escribí qué querés recordar." }),
-      ...(at
+      ...(when.unclear ? { when: UNCLEAR } : {}),
+      ...(noDates ? { rule: NO_DATES } : {}),
+      ...(at || noDates
         ? late
           ? { time: "Esa hora ya pasó. Elegí otra." }
           : {}
@@ -85,13 +99,15 @@ export function ReminderForm({
   return (
     <form ref={formRef} className="y-agenda-form" onSubmit={submit} noValidate>
       <p className="y-agenda-preview" aria-live="polite">
-        {[
-          text.trim() || "Sin texto",
-          at ? formatWhen(at, now) : "elegí la hora",
-          rule && repeatLabel(rule),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
+        {noDates
+          ? NO_DATES
+          : [
+              text.trim() || "Sin texto",
+              at ? formatWhen(at, now) : "elegí la hora",
+              rule && repeatLabel(rule),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
       </p>
       <Input
         label="Qué"
@@ -101,8 +117,20 @@ export function ReminderForm({
         error={errors.text}
         onChange={(e) => setText(e.target.value)}
       />
-      <WhenField value={when} now={now} timeError={errors.time} onChange={setWhen} />
-      <RepeatField value={rule} onChange={setRule} start={at ?? when.day} now={now} />
+      <WhenField
+        value={when}
+        now={now}
+        error={errors.when}
+        timeError={errors.time}
+        onChange={setWhen}
+      />
+      <RepeatField
+        value={rule}
+        onChange={setRule}
+        start={at ?? when.day}
+        now={now}
+        error={noDates ? errors.rule : null}
+      />
       {errors.save ? (
         <p className="y-field-error" role="alert">
           {errors.save}

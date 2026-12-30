@@ -2,9 +2,10 @@
 
 import { type AgendaEvent, useCreateEvent } from "@ynara/core/features/agenda";
 import type { Mode } from "@ynara/shared-schemas";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DragSheet } from "@/components/kit/DragSheet";
-import { EventForm, toEventCreate } from "./EventForm";
+import { useToast } from "@/components/kit/ToastStack";
+import { EventForm, type EventValues, toEventCreate } from "./EventForm";
 
 /** Lo que entendió el alta en lenguaje natural (o el punto de partida para cargarlo a mano). */
 export type EventDraft = { title: string; start: Date; mins?: number };
@@ -15,10 +16,15 @@ type Props = {
   /** Modo con el que arranca (el activo). */
   defaultMode: Mode;
   onClose: () => void;
-  onCreated: (event: AgendaEvent) => void;
+  /** `here`: la hoja que lo creó sigue abierta (se cierra y se va a su día). */
+  onCreated: (event: AgendaEvent, here: boolean) => void;
   /** Lo escrito iba para un recordatorio. */
   onReminder: (title: string, at: Date) => void;
+  /** Los que se están borrando. */
+  hidden?: ReadonlySet<string>;
 };
+
+const CREATE_FAILED = "No pude agendarlo. Probá de nuevo en un rato.";
 
 /**
  * La vista previa antes de crear (plan del 12/12): lo que entendió la Agenda, para
@@ -31,12 +37,36 @@ export function NewEventSheet({
   onClose,
   onCreated,
   onReminder,
+  hidden,
 }: Props) {
   // Al cerrar, la hoja sale con lo último que mostró (no se vacía en la salida).
   const [last, setLast] = useState(open);
-  if (open && open !== last) setLast(open);
+  // Cada apertura es un formulario nuevo, aunque arranque igual que el anterior.
+  const [opened, setOpened] = useState(0);
+  if (open && open !== last) {
+    setLast(open);
+    setOpened(opened + 1);
+  }
   const draft = open ?? last;
   const create = useCreateEvent();
+  const toast = useToast();
+  // Un guardado lento no cierra la hoja de otro: solo la que lo mandó.
+  const shown = useRef<EventDraft | null>(null);
+  useEffect(() => {
+    shown.current = open;
+  }, [open]);
+  const save = async (v: EventValues) => {
+    const mine = shown.current;
+    const same = () => mine !== null && shown.current === mine;
+    try {
+      const event = await create.mutateAsync(toEventCreate(v));
+      onCreated(event, same());
+    } catch (error) {
+      // Con la hoja a la vista lo dice el formulario, que conserva lo escrito.
+      if (same()) throw error;
+      toast(CREATE_FAILED, { variant: "error" });
+    }
+  };
   return (
     <DragSheet
       open={open !== null}
@@ -46,7 +76,7 @@ export function NewEventSheet({
     >
       {draft ? (
         <EventForm
-          key={`${draft.title}@${draft.start.getTime()}`}
+          key={opened}
           initial={{
             title: draft.title,
             start: draft.start,
@@ -61,12 +91,11 @@ export function NewEventSheet({
           now={now}
           submit="Agendar"
           busy={create.isPending}
-          failed="No pude agendarlo. Probá de nuevo en un rato."
+          failed={CREATE_FAILED}
+          hidden={hidden}
           onCancel={onClose}
           onReminder={onReminder}
-          onSubmit={async (v) => {
-            onCreated(await create.mutateAsync(toEventCreate(v)));
-          }}
+          onSubmit={save}
         />
       ) : null}
     </DragSheet>

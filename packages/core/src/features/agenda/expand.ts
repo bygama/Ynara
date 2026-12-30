@@ -58,7 +58,7 @@ function parseStamp(stamp: string, tz: string): Temporal.Instant | Temporal.Plai
  * La regla con su `UNTIL` en UTC, que es como lo lee el motor. Sin huso es la hora del
  * evento, y una fecha sola incluye ese día entero: lo mismo que entiende el backend.
  */
-function untilInUtc(line: string, tz: string): string {
+export function untilInUtc(line: string, tz: string): string {
   return line.replace(/UNTIL=([^;]+)/i, (_part, raw: string) => {
     const until = parseStamp(raw.toUpperCase(), tz);
     const instant =
@@ -68,6 +68,9 @@ function untilInUtc(line: string, tz: string): string {
     return `UNTIL=${formatDtstart(instant.toZonedDateTimeISO("UTC"))}Z`;
   });
 }
+
+/** Un `EXDATE` no lleva milisegundos: se compara al segundo. */
+const toSecond = (at: { epochMilliseconds: number }) => Math.floor(at.epochMilliseconds / 1000);
 
 /** Las fechas que se saltean (`EXDATE`): por instante o, sin hora, el día entero. */
 function readExdates(lines: readonly string[], tz: string) {
@@ -79,7 +82,7 @@ function readExdates(lines: readonly string[], tz: string) {
     for (const stamp of line.slice(cut + 1).split(",")) {
       const when = parseStamp(stamp.trim().toUpperCase(), zone);
       if (when instanceof Temporal.PlainDate) days.add(when.toString());
-      else instants.add(when.epochMilliseconds);
+      else instants.add(toSecond(when));
     }
   }
   return { instants, days };
@@ -115,9 +118,7 @@ function seriesStarts(
       return ownTime ? at : at.withPlainTime(first.toPlainTime());
     })
     .filter(
-      (at) =>
-        !skipped.days.has(at.toPlainDate().toString()) &&
-        !skipped.instants.has(at.epochMilliseconds),
+      (at) => !skipped.days.has(at.toPlainDate().toString()) && !skipped.instants.has(toSecond(at)),
     )
     .map((at) => at.toString({ timeZoneName: "never" }));
 }

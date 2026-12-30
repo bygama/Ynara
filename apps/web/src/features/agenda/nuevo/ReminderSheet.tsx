@@ -18,6 +18,7 @@ import { useToggleReminder } from "./data";
 import { type DayReminder, type PostponeOption, postponeOptions, reminderKey } from "./day";
 import { parseWhen, titleFrom } from "./parseWhen";
 import { ReminderForm, type ReminderValues } from "./ReminderForm";
+import { refocus } from "./refocus";
 import { capitalize, dayDiff, formatWhen, hhmm, isoLocal, relativeDay } from "./time";
 import { useDeferredDelete } from "./useDeferredDelete";
 
@@ -70,24 +71,6 @@ const clock = (o: PostponeOption, r: DayReminder, now: Date) =>
     ? hhmm(o.at)
     : `${capitalize(relativeDay(o.at, now))}, ${hhmm(o.at)}`;
 
-/** Lo que tarda la hoja en salir: hasta ahí, el resto de la pantalla no recibe el foco. */
-const SHEET_EXIT_MS = 400;
-
-/**
- * La fila que abrió la hoja se movió o se fue: el foco, si quedó suelto, va a la nueva o a
- * la primera del hilo.
- */
-function refocus(row?: string) {
-  setTimeout(() => {
-    if (document.activeElement !== document.body) return;
-    const rows = [...document.querySelectorAll<HTMLElement>("[data-reminder]")];
-    const target =
-      rows.find((el) => el.dataset.reminder === row) ??
-      document.querySelector<HTMLElement>(".y-agenda-hilo button");
-    target?.focus({ preventScroll: true });
-  }, SHEET_EXIT_MS);
-}
-
 /** La fila que se edita: la serie entera si se repite, o ella misma. */
 const targetOf = (r: DayReminder, items: readonly ReminderOut[]) =>
   items.find((x) => x.id === r.series && x.recurrence) ?? items.find((x) => x.id === r.id) ?? null;
@@ -115,6 +98,8 @@ export function ReminderSheet({
   const [prev, setPrev] = useState({ open, draft });
   const [last, setLast] = useState({ r: open, draft });
   const [editing, setEditing] = useState(false);
+  // Cada apertura es un formulario nuevo, aunque arranque igual que el anterior.
+  const [opened, setOpened] = useState(0);
   const [backRef, armBack] = useReturnFocus<HTMLButtonElement>();
   if (open !== prev.open || draft !== prev.draft) {
     setPrev({ open, draft });
@@ -122,6 +107,7 @@ export function ReminderSheet({
     if (open || draft) {
       setLast({ r: open, draft });
       setEditing(false);
+      setOpened(opened + 1);
     }
   }
   const { r } = last;
@@ -139,7 +125,7 @@ export function ReminderSheet({
       >
         {last.draft ? (
           <ReminderForm
-            key={`${last.draft.text}@${last.draft.at.getTime()}`}
+            key={opened}
             initial={{ ...last.draft, rule: null }}
             now={now}
             submit="Guardar"
@@ -149,7 +135,7 @@ export function ReminderSheet({
           />
         ) : target ? (
           <ReminderForm
-            key={target.id}
+            key={`${target.id}@${opened}`}
             initial={{
               text: target.text,
               at: new Date(target.remind_at),
@@ -291,6 +277,22 @@ export function useReminderSheet(items: readonly ReminderOut[], now: Date) {
     });
   };
 
+  /**
+   * Volver a una hora que ya pasó no tiene que avisar de nuevo: eso lo hace `postpone`. Una
+   * serie no: movería un solo día, y el PATCH ya la lleva a su próxima fecha.
+   */
+  const undoEdit = async (target: ReminderOut, saved: ReminderOut, undo: ReminderPatch) => {
+    const { remind_at, ...others } = undo;
+    const silent = remind_at && target.status === "sent" && !target.recurrence;
+    const now = silent ? others : undo;
+    let at = saved.remind_at;
+    if (Object.keys(now).length) {
+      at = (await patch.mutateAsync({ id: target.id, patch: now })).remind_at;
+    }
+    if (silent)
+      await postpone.mutateAsync({ id: target.id, remindAt: remind_at, occurrenceAt: at });
+  };
+
   const onEdit = async (target: ReminderOut, v: ReminderValues) => {
     const change: ReminderPatch = {};
     const undo: ReminderPatch = {};
@@ -305,6 +307,17 @@ export function useReminderSheet(items: readonly ReminderOut[], now: Date) {
     if (v.rule !== (target.recurrence ?? null)) {
       change.recurrence = v.rule;
       undo.recurrence = target.recurrence ?? null;
+      // Con una regla nueva, el backend lo pasa a la próxima fecha.
+      if (v.rule) undo.remind_at = target.remind_at;
+    }
+    // El backend no reactiva solo uno que ya se dio por hecho: con la hora nueva por delante,
+    // sin esto no avisaría.
+    if (
+      target.status === "done" &&
+      (change.recurrence || (change.remind_at && v.at.getTime() > Date.now()))
+    ) {
+      change.status = "pending";
+      undo.status = "done";
     }
     if (!Object.keys(change).length) {
       close();
@@ -320,9 +333,8 @@ export function useReminderSheet(items: readonly ReminderOut[], now: Date) {
         action: {
           label: "Deshacer",
           run: () =>
-            patch.mutate(
-              { id: target.id, patch: undo },
-              { onError: () => toast("No pude deshacerlo.", { variant: "error" }) },
+            undoEdit(target, saved, undo).catch(() =>
+              toast("No pude deshacerlo.", { variant: "error" }),
             ),
         },
       },

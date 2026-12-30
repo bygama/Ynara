@@ -63,6 +63,7 @@ import { MonthGrid } from "./MonthGrid";
 import { type EventDraft, NewEventSheet } from "./NewEventSheet";
 import { parseWhen, titleFrom } from "./parseWhen";
 import { ReminderSheet, readReminder, useReminderSheet } from "./ReminderSheet";
+import { refocus } from "./refocus";
 import {
   addDays,
   capitalize,
@@ -215,8 +216,11 @@ export function AgendaScreen() {
     setOpenView(start);
     setOpen(event);
   };
-  const actionsFor = (event: DayEvent) =>
-    eventActions(event, now, openAs, (e) => removal.start({ id: e.id }));
+  const removeEvent = (e: DayEvent) => {
+    removal.start({ id: e.id });
+    refocus();
+  };
+  const actionsFor = (event: DayEvent) => eventActions(event, now, openAs, removeEvent);
 
   const show = (i: number) => {
     setDir(Math.sign(i - day));
@@ -312,13 +316,22 @@ export function AgendaScreen() {
     if (linked) router.replace(agendaHref(pathname, view));
   };
 
-  const created = (ev: AgendaEvent) => {
-    setDraft(null);
-    setQuick("");
+  const created = (ev: AgendaEvent, here: boolean) => {
     const start = new Date(ev.start_at);
-    show(dayDiff(start, today));
+    // Con otra hoja abierta (o ninguna) no se toca lo que se está haciendo: solo se avisa.
+    if (here) {
+      setDraft(null);
+      setQuick("");
+      show(dayDiff(start, today));
+    }
     toast(`Agendado ${formatWhen(start, now)}.`, {
-      action: { label: "Deshacer", run: () => removeNow.mutate(ev.id) },
+      action: {
+        label: "Deshacer",
+        run: () =>
+          removeNow
+            .mutateAsync(ev.id)
+            .catch(() => toast("No pude deshacerlo.", { variant: "error" })),
+      },
     });
   };
 
@@ -956,8 +969,9 @@ export function AgendaScreen() {
         onClose={closeSheet}
         onDelete={(e) => {
           closeSheet();
-          removal.start({ id: e.id });
+          removeEvent(e);
         }}
+        hidden={removal.hidden}
       />
       <ReminderSheet {...reminderSheet.sheet} />
       <NewEventSheet
@@ -966,6 +980,7 @@ export function AgendaScreen() {
         defaultMode={activeMode}
         onClose={() => setDraft(null)}
         onCreated={created}
+        hidden={removal.hidden}
         onReminder={(text, at) => {
           setDraft(null);
           reminderSheet.add({ text, at });
