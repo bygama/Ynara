@@ -207,6 +207,15 @@ describe("pendientes: cuándo se completan y su orden", () => {
   });
 });
 
+describe("la página de pendientes", () => {
+  it("respeta el tope que se pide, y uno pasado de 200 es un 422", async () => {
+    const one = TasksResponseSchema.parse(await api.get<unknown>("/v1/tasks?limit=1"));
+    expect(one.items).toHaveLength(1);
+    expect(one.total).toBeGreaterThan(1);
+    await expect(api.get("/v1/tasks?limit=201")).rejects.toMatchObject({ status: 422 });
+  });
+});
+
 describe("orden de las hechas", () => {
   it("van después de los pendientes, la última completada primero", async () => {
     const list = async () => TasksResponseSchema.parse(await api.get<unknown>("/v1/tasks")).items;

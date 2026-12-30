@@ -2,6 +2,7 @@
 
 import { useCreateEvent, useDeleteEventById } from "@ynara/core/features/agenda";
 import {
+  isTaskGone,
   type Suggestion,
   type Task,
   useCreateTask,
@@ -599,8 +600,10 @@ function HoyContent() {
     setClosedHere((prev) => new Set(prev).add(t.id));
     const saved = toggle.mutateAsync(t).then(
       () => true,
-      () => {
+      (error: unknown) => {
         notice?.close();
+        // Ya no está (lo borró el chat u otra sesión): sale de la lista y no hay qué avisar.
+        if (isTaskGone(error)) return false;
         toast(
           closing
             ? "No pude marcarlo como hecho. Volvió como estaba."

@@ -559,6 +559,20 @@ describe("Hoy (diseño nuevo)", () => {
     );
   });
 
+  it("si el pendiente ya no está, sale de la lista sin avisar una falla", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderHoy();
+    const check = await screen.findByRole("checkbox", { name: /Revisar briefs/ });
+    db.tasks = db.tasks.slice(1);
+    await user.click(check);
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: /Revisar briefs/ })).toBeNull(),
+    );
+    expect(screen.queryByText(/^No pude/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Listo, pendiente hecho.")).toBeNull());
+  });
+
   it("lo que se cerró hoy antes de entrar está en «Hechos hoy» y se puede reabrir", async () => {
     seed();
     const [task] = db.tasks;
@@ -949,6 +963,21 @@ describe("Hoy (diseño nuevo)", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Lo pasé para mañana."),
     );
     expect(replace).toHaveBeenCalledWith("/hoy");
+  });
+
+  it("guardar un pendiente que ya no está no avisa una falla ni que se guardó", async () => {
+    seed();
+    search.value = `pendiente=${taskId(1)}`;
+    const user = userEvent.setup();
+    renderHoy();
+    const sheet = await screen.findByRole("dialog", { name: "Pendiente" });
+    db.tasks = db.tasks.slice(1);
+    await user.click(within(sheet).getByRole("radio", { name: "Mañana" }));
+    await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: /Revisar briefs/ })).toBeNull(),
+    );
+    expect(screen.queryByText(/^No pude|^Lo pasé/)).toBeNull();
   });
 
   it("al borrar un evento el foco sigue en el hilo", async () => {
