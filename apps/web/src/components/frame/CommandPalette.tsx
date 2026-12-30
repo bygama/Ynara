@@ -1,7 +1,7 @@
 "use client";
 
 import { useEvents } from "@ynara/core/features/agenda";
-import { SEARCH_MIN_LENGTH, useMemorySearch } from "@ynara/core/features/memory";
+import { SEARCH_MIN_LENGTH, useMemoryHits, useMemorySearch } from "@ynara/core/features/memory";
 import { useTasks } from "@ynara/core/features/today";
 import { useRouter } from "next/navigation";
 import {
@@ -184,7 +184,9 @@ function PaletteBody({
   // Lo que llega de la memoria vale solo para la búsqueda que está escrita: durante
   // el debounce (o mientras llega la nueva) no se muestran resultados viejos.
   const settled = searching && debounced.trim() === q && memory.data?.query === q;
-  const memoryHits = settled ? (memory.data?.results ?? []) : [];
+  const memoryHits = settled ? (memory.data?.results ?? []).slice(0, LIMIT.memory) : [];
+  // La búsqueda no dice si un momento es sensible: su texto se muestra recién al saberlo.
+  const moments = useMemoryHits(memoryHits.filter((hit) => hit.layer === "episodic")).found;
 
   const go = useCallback((href: string) => () => router.push(href), [router]);
   const dark = resolveEffectiveTheme(theme) === "dark";
@@ -250,11 +252,21 @@ function PaletteBody({
     const list = base.filter((c) => !q || matches(c.label, q));
     if (!searching) return list;
 
-    for (const hit of memoryHits.slice(0, LIMIT.memory)) {
+    const sensitive = new Map(
+      moments.flatMap(({ item }) =>
+        "is_sensitive" in item ? [[item.id, item.is_sensitive] as const] : [],
+      ),
+    );
+    for (const hit of memoryHits) {
+      const hidden = hit.layer === "episodic" && sensitive.get(hit.ref) !== false;
       list.push({
         id: `mem-${hit.layer}-${hit.ref}`,
         group: "Memoria",
-        label: hit.snippet,
+        label: !hidden
+          ? hit.snippet
+          : sensitive.get(hit.ref)
+            ? "Un momento · Sensible"
+            : "Un momento",
         icon: "memoria",
         run: go(memoryHref(hit.ref, hit.layer)),
       });
@@ -319,6 +331,7 @@ function PaletteBody({
     q,
     searching,
     memoryHits,
+    moments,
     events.data,
     tasks.data,
     sessions,
