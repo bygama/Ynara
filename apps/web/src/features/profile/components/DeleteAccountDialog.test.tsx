@@ -112,7 +112,7 @@ function passwordInput() {
   return screen.getByLabelText("Tu contraseña") as HTMLInputElement;
 }
 function confirmButton() {
-  return screen.getByRole("button", { name: "Borrar tu cuenta" });
+  return screen.getByRole("button", { name: "Borrar mi cuenta" });
 }
 function dialogNode() {
   const node = document.querySelector("dialog");
@@ -135,9 +135,9 @@ describe("DeleteAccountDialog", () => {
     renderDialog();
     expect(screen.getByText(/no se puede deshacer/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/tu cuenta, tu memoria, tus charlas, tu agenda, tus tareas/i),
+      screen.getByText(/tu cuenta, tu memoria, tus conversaciones, tu agenda, tus tareas/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/descargá todos tus datos/i)).toBeInTheDocument();
+    expect(screen.getByText(/antes bajala con «Descargar todos mis datos»/i)).toBeInTheDocument();
     expect(passwordInput().type).toBe("password");
   });
 
@@ -368,7 +368,7 @@ describe("DeleteAccountDialog — cuenta de Google sin contraseña (ADR-032 D6)"
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Continuar con Google" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/No pude confirmar con Google/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No pudimos confirmar con Google/);
     expect(screen.queryByText("confirmacion con google invalida")).not.toBeInTheDocument();
     expect(clearWebSession).not.toHaveBeenCalled();
     expect(challenge.refetch).toHaveBeenCalled();
@@ -423,7 +423,7 @@ describe("DeleteAccountDialog — cuenta de Google sin contraseña (ADR-032 D6)"
     challenge.isError = true;
     renderDialog();
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/No pude preparar la confirmación/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/No pudimos preparar la confirmación/);
     await userEvent.setup().click(screen.getByRole("button", { name: "Reintentar" }));
     expect(challenge.refetch).toHaveBeenCalled();
   });
@@ -432,7 +432,7 @@ describe("DeleteAccountDialog — cuenta de Google sin contraseña (ADR-032 D6)"
     challenge.isError = true;
     renderDialog();
     expect(screen.queryByRole("button", { name: "Continuar con Google" })).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(/No pude preparar la confirmación/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/No pudimos preparar la confirmación/);
   });
 
   it("sin Client ID en la web avisa que no se puede confirmar con Google y no pide desafío", () => {
@@ -465,7 +465,7 @@ describe("DeleteAccountDialog — cuenta de Google sin contraseña (ADR-032 D6)"
     renderDialog();
 
     expect(screen.queryByLabelText("Tu contraseña")).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(/No pude cargar tu cuenta/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/No pudimos cargar tu cuenta/);
     await userEvent.setup().click(screen.getByRole("button", { name: "Reintentar" }));
     expect(me.refetch).toHaveBeenCalled();
   });
@@ -586,14 +586,14 @@ describe("deleteAccountErrorMessage", () => {
     const billing = new ApiError(503, {
       detail: { code: "billing_cancel_failed", message: "x" },
     });
-    const text = "No pude borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.";
+    const text = "No pudimos borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.";
     expect(deleteAccountErrorMessage(billing)).toBe(text);
     expect(deleteAccountErrorMessage(billing, "google")).toBe(text);
   });
 
   it("un 503 sin código sigue con su copy de siempre", () => {
     expect(deleteAccountErrorMessage(new ApiError(503, {}))).toBe(
-      "No pude borrar tu cuenta. Fijate si tenés conexión y probá de nuevo.",
+      "No se pudo borrar tu cuenta. Intentá de nuevo.",
     );
   });
 
@@ -605,10 +605,10 @@ describe("deleteAccountErrorMessage", () => {
 
   it("cualquier otro error da el mensaje genérico", () => {
     expect(deleteAccountErrorMessage(new ApiError(500, null))).toBe(
-      "No pude borrar tu cuenta. Fijate si tenés conexión y probá de nuevo.",
+      "No se pudo borrar tu cuenta. Intentá de nuevo.",
     );
     expect(deleteAccountErrorMessage(new Error("red"))).toBe(
-      "No pude borrar tu cuenta. Fijate si tenés conexión y probá de nuevo.",
+      "No se pudo borrar tu cuenta. Intentá de nuevo.",
     );
   });
 });

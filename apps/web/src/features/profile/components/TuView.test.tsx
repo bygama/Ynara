@@ -197,11 +197,11 @@ describe("TuView — smoke", () => {
     meQuery.data = { retention_sensitive_days: 365, has_password: true, has_google: false };
     renderTuView();
     // El dialog está cerrado: su botón de confirmar no está montado.
-    expect(screen.queryByRole("button", { name: "Borrar tu cuenta" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Borrar mi cuenta" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /borrar tu cuenta/i }));
+    fireEvent.click(screen.getByRole("button", { name: /borrar mi cuenta/i }));
 
-    expect(screen.getByRole("button", { name: "Borrar tu cuenta" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Borrar mi cuenta" })).toBeDisabled();
     expect(screen.getByLabelText("Tu contraseña")).toBeInTheDocument();
   });
 

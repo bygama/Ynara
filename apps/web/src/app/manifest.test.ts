@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { THEME_COLORS } from "@/config/themeColor";
 import manifest from "./manifest";
 
@@ -53,10 +53,15 @@ describe("manifest de la web instalable", () => {
     expect(data.theme_color).toBe(canvas);
   });
 
-  it("los accesos del ícono llevan a páginas que existen", () => {
-    const urls = (data.shortcuts ?? []).map((s) => s.url);
-    expect(urls).toEqual(["/hoy", "/recordar"]);
-    for (const url of [...urls, "/hablar"]) {
+  it("los accesos del ícono son del diseño nuevo, y llevan a páginas que existen", async () => {
+    expect(data).not.toHaveProperty("shortcuts");
+    vi.resetModules();
+    vi.doMock("@/lib/features", () => ({ FEATURES: { newDesign: true } }));
+    const { default: newManifest } = await import("./manifest");
+    vi.doUnmock("@/lib/features");
+    const urls = (newManifest().shortcuts ?? []).map((s) => s.url);
+    expect(urls).toEqual(["/hablar", "/hoy", "/recordar"]);
+    for (const url of urls) {
       expect(existsSync(join(here, "(app)", url, "page.tsx")), url).toBe(true);
     }
   });

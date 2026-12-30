@@ -30,13 +30,17 @@ export default function manifest(): MetadataRoute.Manifest {
     // manifest es uno solo para todos. Ya abierta, manda el tema que eligió la persona.
     background_color: THEME_COLORS[DEFAULT_THEME],
     theme_color: THEME_COLORS[DEFAULT_THEME],
-    // Al mantener apretado el ícono (Android y la compu; iPhone no los muestra).
-    shortcuts: [
-      // La voz se abre desde el marco del diseño nuevo.
-      ...(FEATURES.newDesign ? [{ name: "Hablar", url: "/hablar", icons: shortcutIcons }] : []),
-      { name: "Hoy", url: "/hoy", icons: shortcutIcons },
-      { name: "Nuevo recordatorio", url: "/recordar", icons: shortcutIcons },
-    ],
+    // Al mantener apretado el ícono (Android y la compu; iPhone no los muestra). Vienen con el
+    // diseño nuevo.
+    ...(FEATURES.newDesign
+      ? {
+          shortcuts: [
+            { name: "Hablar", url: "/hablar", icons: shortcutIcons },
+            { name: "Hoy", url: "/hoy", icons: shortcutIcons },
+            { name: "Nuevo recordatorio", url: "/recordar", icons: shortcutIcons },
+          ],
+        }
+      : {}),
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

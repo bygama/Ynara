@@ -54,6 +54,13 @@ function getConfirmButton() {
 }
 
 describe("WipeMemoryDialog", () => {
+  it("con el diseño de siempre queda con sus palabras", () => {
+    render(<WipeMemoryDialog open onClose={vi.fn()} />);
+    expect(screen.getByRole("dialog", { name: "Borrar toda mi memoria" })).toHaveTextContent(
+      "Esta acción es permanente e irreversible.",
+    );
+  });
+
   it("trae el preview al abrir y muestra los conteos por capa", async () => {
     render(<WipeMemoryDialog open onClose={vi.fn()} />);
     expect(previewMock.mutateAsync).toHaveBeenCalledTimes(1);
@@ -100,7 +107,7 @@ describe("WipeMemoryDialog", () => {
     fireEvent.change(getConfirmInput(), { target: { value: "BORRAR" } });
     fireEvent.click(getConfirmButton());
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/tu memoria cambió/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/conteos cambiaron/i);
     expect(onSuccess).not.toHaveBeenCalled();
     // Re-trajo el preview (1 al abrir + 1 tras el 409) y limpió el input.
     expect(previewMock.mutateAsync).toHaveBeenCalledTimes(2);
@@ -111,6 +118,6 @@ describe("WipeMemoryDialog", () => {
     executeMock.error = new Error("boom");
     render(<WipeMemoryDialog open onClose={vi.fn()} />);
     await screen.findByText(/7 recuerdos/i);
-    expect(screen.getByRole("alert")).toHaveTextContent(/no pude borrar tu memoria/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/ocurrió un error al borrar/i);
   });
 });
