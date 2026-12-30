@@ -27,3 +27,13 @@ class EventsResponse(YnaraBaseModel):
 
     items: list[CalendarEventOut]
     total: int
+
+
+class OccurrenceMoved(YnaraBaseModel):
+    """Respuesta de ``POST /v1/events/{id}/occurrences/move``.
+
+    ``series`` es la serie sin esa fecha; ``event``, el evento suelto que la reemplaza.
+    """
+
+    series: CalendarEventOut
+    event: CalendarEventOut

@@ -6,7 +6,7 @@ El front (web + mobile) ya consume estos endpoints contra mocks
 del wire vive en ``packages/shared-schemas/src/agenda.ts`` y lo espejan los
 schemas ``app/schemas/calendar_event.py`` ("Pydantic gana, Zod sigue").
 
-Las 5 rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del
+Las rutas comparten el MISMO aislamiento por usuario: el ``user_id`` sale del
 JWT (``CurrentUser``) y todo query filtra por él. Las mutaciones commitean.
 
 Decisiones de diseño (mismas que ``sessions.py``, NO re-litigar):
@@ -32,7 +32,7 @@ Decisiones de diseño (mismas que ``sessions.py``, NO re-litigar):
     NO se expande recurrencia server-side (fase posterior): se guarda como array de
     texto y se devuelve tal cual.
 
-(5) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las 5 rutas comparten
+(5) Rate-limit por user_id ANTES de tocar la DB (fail-open). Las rutas comparten
     UN bucket por ``user_id`` (mismo patrón que ``/v1/sessions``): el guard 429 corre
     ANTES de cualquier query, así un usuario throttleado no consume conexiones del
     pool. fail-OPEN si Redis cae (``incr_with_ttl`` => 0 => permite). 429 con
@@ -58,12 +58,14 @@ from app.core.config import get_settings
 from app.core.deps import CurrentUser, DbSession, TokenStoreDep
 from app.core.ratelimit import check_events_rate_limit
 from app.models.calendar_event import CalendarEvent
-from app.schemas.calendar_event import CalendarEventOut, EventCreate, EventPatch
-from app.schemas.calendar_event_api import EventsResponse
+from app.schemas.calendar_event import CalendarEventOut, EventCreate, EventPatch, OccurrenceMove
+from app.schemas.calendar_event_api import EventsResponse, OccurrenceMoved
 from app.services.calendar import (
     CalendarEventStore,
     EventReadOnlyError,
+    OccurrenceNotFoundError,
     RecurrenceNeedsTimeZoneError,
+    RecurrenceTooLongError,
 )
 
 router = APIRouter()
@@ -81,13 +83,16 @@ _NOT_FOUND_DETAIL = "evento no encontrado"
 # Detail del 422 de la invariante ADR-023 sobre el estado mergeado de un PATCH.
 _RECURRENCE_TZ_DETAIL = "time_zone es obligatorio en eventos con recurrence."
 
+# Detail del 422 de mover una fecha de una serie que ya no admite otra salteada.
+_RECURRENCE_TOO_LONG_DETAIL = "recurrence es demasiado larga."
+
 # Detail del 422 del rango de ``GET /v1/events`` (``from``/``to`` sueltos, sin huso o
 # al revés).
 _RANGE_DETAIL = "from y to van juntos, con huso horario, y from tiene que ser anterior a to."
 
 
 def _read_only() -> HTTPException:
-    """409 de PATCH/DELETE sobre un evento importado de Google (ADR-041 D4)."""
+    """409 al cambiar o borrar un evento importado de Google (ADR-041 D4)."""
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail={
@@ -129,7 +134,7 @@ async def list_events(
       El front no manda estos params y recibe el default (backward-compatible: el
       shape ``items``/``total`` no cambia).
     - Solo lectura: un SELECT + un COUNT, sin mutar nada.
-    - Rate-limit (decisión #5): bucket por ``user_id`` compartido con las 5 rutas,
+    - Rate-limit (decisión #5): bucket por ``user_id`` compartido con las demás rutas,
       ANTES de tocar la DB. fail-open si Redis cae. 429 + ``Retry-After`` al cruzar.
 
     Returns:
@@ -271,6 +276,58 @@ async def patch_event(
     await session.commit()
 
     return CalendarEventOut.model_validate(updated, strict=False)
+
+
+@router.post("/events/{event_id}/occurrences/move", response_model=OccurrenceMoved, status_code=200)
+async def move_occurrence(
+    event_id: UUID,
+    payload: OccurrenceMove,
+    session: DbSession,
+    user_id: CurrentUser,
+    store: TokenStoreDep,
+) -> OccurrenceMoved:
+    """Mueve una sola fecha de una serie: la serie la saltea y queda un evento suelto.
+
+    - Las dos escrituras van en una transacción, con la fila de la serie bloqueada: dos pedidos
+      a la vez por la misma fecha dejan un solo evento suelto, y el segundo da 409.
+    - Un evento inexistente o ajeno da el MISMO 404 (decisión #1); uno de Google, 409
+      ``event_read_only``; una fecha que no está en la serie, 409 ``occurrence_not_found``.
+    - Rate-limit (decisión #5): ANTES de tocar la DB. fail-open si Redis cae.
+    """
+    if not await check_events_rate_limit(store, user_id=str(user_id)):
+        raise too_many_requests(get_settings().events_window_seconds)
+    try:
+        moved = await CalendarEventStore(session, user_id).move_occurrence(
+            event_id,
+            payload.occurrence_start,
+            start_at=payload.start_at,
+            duration_min=payload.duration_min,
+        )
+    except EventReadOnlyError:
+        raise _read_only() from None
+    except OccurrenceNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "occurrence_not_found",
+                "message": "Esa fecha ya no está en este evento.",
+            },
+        ) from None
+    except RecurrenceTooLongError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=_RECURRENCE_TOO_LONG_DETAIL,
+        ) from None
+    if moved is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND_DETAIL)
+
+    await session.commit()
+
+    series, event = moved
+    return OccurrenceMoved(
+        series=CalendarEventOut.model_validate(series, strict=False),
+        event=CalendarEventOut.model_validate(event, strict=False),
+    )
 
 
 @router.delete("/events/{event_id}", status_code=204)

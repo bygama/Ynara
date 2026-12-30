@@ -906,6 +906,23 @@ Invariantes transversales:
   - **Borrar una sola fecha de una serie** es este mismo `PATCH`: `recurrence` con las líneas
     que ya tenía más `EXDATE;TZID=<time_zone>:<YYYYMMDDTHHMMSS>`, la hora local de esa fecha
     (`T000000` si es de día completo). El evento, su `start_at` y su regla no cambian.
+- **POST** `/v1/events/{event_id}/occurrences/move` — mueve **una sola fecha** de una serie: la
+  serie la saltea y queda un evento suelto en la hora nueva. Las dos cosas en una transacción.
+  - Request: `OccurrenceMove = { occurrence_start: datetime, start_at: datetime, duration_min?: int|null (>0) }`,
+    las dos fechas ISO 8601 **con huso**. `occurrence_start` es el inicio de esa fecha como se ve
+    en la agenda (se compara al segundo; si es de día completo, por día en el huso del evento).
+    Sin `duration_min` queda la de la serie.
+  - Response 200: `{ "series": CalendarEventOut, "event": CalendarEventOut }`. `series` suma una
+    línea `EXDATE` (`EXDATE:<UTC>Z`, o `EXDATE;VALUE=DATE:<día>` si es de día completo). `event`
+    copia `title`, `mode`, `status`, `location`, `notes`, `meeting_url`, `time_zone` y `all_day`;
+    no se repite.
+  - Response 404: evento inexistente **o** de otro usuario — **mismo** 404.
+  - Response **409** `{ "detail": { "code": "occurrence_not_found", "message": … } }`: la fecha no
+    es de la serie, ya está salteada, el evento no se repite o Ynara no sabe evaluar su regla.
+    Dos pedidos a la vez por la misma fecha: uno da 200 y el otro, este 409.
+  - Response **409** `event_read_only`: es de Google Calendar (igual que el `PATCH`).
+  - Response 422: una fecha sin huso, `duration_min` ≤ 0, un campo de más, o la serie ya está en
+    los topes de `recurrence` (`detail: "recurrence es demasiado larga."`). No se guarda nada.
 - **DELETE** `/v1/events/{event_id}` — borra un evento del usuario.
   - Path param: `event_id: UUID`.
   - Response **204** No Content (sin body).
@@ -916,8 +933,8 @@ Invariantes transversales:
   `detail: "demasiados intentos, intente mas tarde"` (neutro) + header
   `Retry-After` == `EVENTS_WINDOW_SECONDS`.
 - Permisos: **usuario autenticado** (solo sobre sus propios eventos).
-- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 5 rutas
-  (`list`/`get`/`create`/`patch`/`delete`), `EVENTS_MAX_REQUESTS` (120) por
+- Rate limit: por `user_id` (del JWT), **un solo bucket** compartido por las 6 rutas
+  (`list`/`get`/`create`/`patch`/`move`/`delete`), `EVENTS_MAX_REQUESTS` (120) por
   `EVENTS_WINDOW_SECONDS` (60s); 429 con `Retry-After` al cruzar el techo. fail-open si
   Redis cae. El check corre **antes** de tocar la DB.
 - Modos: todos.

@@ -15,6 +15,8 @@ Operaciones:
   agente con el mismo evento NO duplica filas.
 - ``list_events(from_dt, to_dt)``: lista los eventos del usuario que arrancan en
   ``[from_dt, to_dt)``, ordenados por ``start_at`` ASC, como dicts serializables.
+- ``move_occurrence(event_id, occurrence_start, ...)``: saca una fecha de una serie y la deja
+  como evento suelto en otra hora.
 - ``list_range(from_dt, to_dt)`` / ``count_range(from_dt, to_dt)``: el rango de
   ``GET /v1/events?from=&to=`` — lo que se cruza con ``[from_dt, to_dt)`` más toda serie
   con ``recurrence`` no vacía que arranca antes de ``to_dt`` (la expansión es del cliente).
@@ -37,16 +39,19 @@ en la misma transacción donde corre el tool loop.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.recurrence import MAX_SERIES, events_starts
+from app.core.recurrence import MAX_SERIES, events_starts, local_wall, occurrences_between
+from app.core.timezones import tz_or_app
 from app.enums import EventSource, EventStatus
 from app.models.calendar_event import CalendarEvent
-from app.schemas.calendar_event import CalendarEventOut, EventCreate
+from app.schemas.calendar_event import CalendarEventOut, EventCreate, EventPatch
 
 
 class RecurrenceNeedsTimeZoneError(ValueError):
@@ -62,9 +67,52 @@ class RecurrenceNeedsTimeZoneError(ValueError):
 class EventReadOnlyError(Exception):
     """El evento viene de Google Calendar (``source = google``) y en Ynara es de solo lectura.
 
-    Error de DOMINIO, NO HTTP (ADR-041 D4): lo lanzan ``update_event`` y ``delete_event`` y
-    el router lo mapea a 409 ``event_read_only``; las tools del agente, a un ``tool_error``.
+    Error de DOMINIO, NO HTTP (ADR-041 D4): lo lanzan ``update_event``, ``delete_event`` y
+    ``move_occurrence``; el router lo mapea a 409 ``event_read_only`` y las tools del agente, a
+    un ``tool_error``.
     """
+
+
+class OccurrenceNotFoundError(Exception):
+    """La fecha no es de la serie: no cae ahí, ya está salteada o el evento no se repite."""
+
+
+class RecurrenceTooLongError(Exception):
+    """Con una fecha salteada más, ``recurrence`` pasa los topes de crear y editar."""
+
+
+def _skip_line(event: CalendarEvent, at: datetime) -> str:
+    """El ``EXDATE`` que saltea la fecha de la serie que empieza en ``at``.
+
+    Mismo formato que el de la web al borrar una sola fecha. Uno de día completo se busca y se
+    saltea por día, en el huso del evento; los demás, al segundo.
+
+    Raises:
+        OccurrenceNotFoundError: esa fecha no está en la serie. También si la regla no se sabe
+            evaluar: un ``EXDATE`` no la sacaría de la agenda y quedaría repetida.
+    """
+    if not event.recurrence:
+        raise OccurrenceNotFoundError
+    zone = ZoneInfo(tz_or_app(event.time_zone))
+    try:
+        if event.all_day:
+            day = local_wall(at, zone.key).date()
+            from_dt = datetime.combine(day, time(), tzinfo=zone)
+            to_dt = datetime.combine(day + timedelta(days=1), time(), tzinfo=zone)
+            line = f"EXDATE;VALUE=DATE:{day:%Y%m%d}"
+        else:
+            from_dt = at.astimezone(UTC).replace(microsecond=0)
+            to_dt = from_dt + timedelta(seconds=1)
+            line = f"EXDATE:{from_dt:%Y%m%dT%H%M%SZ}"
+        found = occurrences_between(
+            event.recurrence, event.start_at, tz=zone.key, from_dt=from_dt, to_dt=to_dt
+        )
+    except (ValueError, OverflowError):
+        raise OccurrenceNotFoundError from None
+    # Un ``EXDATE`` va al segundo: no sacaría una primera fecha guardada con fracción.
+    if not found or (not event.all_day and any(date.microsecond for date in found)):
+        raise OccurrenceNotFoundError
+    return line
 
 
 class CalendarEventStore:
@@ -359,15 +407,69 @@ class CalendarEventStore:
         await self._session.flush()
         return True
 
-    async def _get_owned(self, event_id: UUID) -> CalendarEvent | None:
+    async def move_occurrence(
+        self,
+        event_id: UUID,
+        occurrence_start: datetime,
+        *,
+        start_at: datetime,
+        duration_min: int | None = None,
+    ) -> tuple[dict[str, object], dict[str, object]] | None:
+        """Pasa una fecha de una serie a un evento suelto; ``None`` si es ajeno/inexistente.
+
+        La serie suma un ``EXDATE`` y el evento copia sus datos, con la hora nueva. Con la fila
+        bloqueada hasta el commit: el segundo de dos pedidos iguales ya encuentra la fecha
+        salteada. Solo ``flush``.
+
+        Returns:
+            La serie y el evento suelto, como dicts serializables.
+
+        Raises:
+            EventReadOnlyError: es de Google Calendar.
+            OccurrenceNotFoundError: esa fecha no está en la serie.
+            RecurrenceTooLongError: la serie no admite otra fecha salteada.
+        """
+        series = await self._get_owned(event_id, lock=True)
+        if series is None:
+            return None
+        if series.source == EventSource.GOOGLE:
+            raise EventReadOnlyError
+        line = _skip_line(series, occurrence_start)
+        try:
+            series.recurrence = EventPatch(recurrence=[*(series.recurrence or []), line]).recurrence
+        except ValidationError:
+            raise RecurrenceTooLongError from None
+        event = CalendarEvent(
+            user_id=self._user_id,
+            title=series.title,
+            start_at=start_at,
+            duration_min=duration_min or series.duration_min,
+            mode=series.mode,
+            status=series.status,
+            location=series.location,
+            time_zone=series.time_zone,
+            all_day=series.all_day,
+            notes=series.notes,
+            meeting_url=series.meeting_url,
+        )
+        self._session.add(event)
+        await self._session.flush()
+        await self._session.refresh(series)
+        await self._session.refresh(event)
+        return self._to_result(series), self._to_result(event)
+
+    async def _get_owned(self, event_id: UUID, *, lock: bool = False) -> CalendarEvent | None:
         """Devuelve el evento del usuario por id, o ``None`` si no existe / es ajeno.
 
         Filtra por ``self._user_id`` (aislamiento estructural): un evento de otro usuario
-        es indistinguible de uno inexistente (sin oráculo de existencia ajena).
+        es indistinguible de uno inexistente (sin oráculo de existencia ajena). ``lock`` toma
+        la fila hasta el fin de la transacción.
         """
         stmt = select(CalendarEvent).where(
             CalendarEvent.id == event_id, CalendarEvent.user_id == self._user_id
         )
+        if lock:
+            stmt = stmt.with_for_update()
         return (await self._session.execute(stmt)).scalars().first()
 
     async def _find_duplicate(
