@@ -115,7 +115,8 @@ y Productividad, que llama tools y consolida memoria sobre una adivinanza.
 > una charla con una crisis. Lo que se cuenta en Vida no se guarda como hecho si no se pide,
 > así que sin los resúmenes Vida no recordaba lo que le habían contado. En una prueba con
 > datos inventados, sin nada a mano usó el dato en 0 de 9 respuestas y con el resumen, en
-> 12 de 12. No se guarda nada nuevo; al proveedor van hasta 3 resúmenes más por mensaje.
+> 12 de 12. No se guarda nada nuevo; al proveedor van hasta 8 resúmenes por mensaje, el mismo
+> tope que en los otros modos que los leen (antes, 3).
 
 ### D5 — Un cambio de modo abre otra conversación
 
