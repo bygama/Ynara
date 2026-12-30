@@ -1043,8 +1043,8 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
 /**
  * Lo que hace Ynara después de un `step`: `running` arranca la tool; `done` la
  * marca terminada (la cabecera sostiene su verbo un momento, `STEP_HOLD_MS`) y
- * `error` vuelve a pensar, sin sostener el verbo de algo que no se hizo. Un
- * `done` o `error` de otra tool que la que corre no cambia nada.
+ * `error` o `no_effect` vuelven a pensar, sin sostener el verbo de algo que no se hizo. Un
+ * cierre de otra tool que la que corre no cambia nada.
  */
 function afterStep(current: TurnActivity | undefined, step: StreamStep): TurnActivity | undefined {
   if (step.status === "running") return { kind: "step", tool: step.tool, at: Date.now() };
@@ -1053,7 +1053,7 @@ function afterStep(current: TurnActivity | undefined, step: StreamStep): TurnAct
 }
 
 /**
- * Los pasos después de un `step`: `running` agrega uno; `done` o `error`
+ * Los pasos después de un `step`: `running` agrega uno; los demás
  * cierran el último de esa tool que seguía corriendo.
  */
 function withStep(steps: TurnStep[] | undefined, step: StreamStep): TurnStep[] {
