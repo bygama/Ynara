@@ -179,6 +179,86 @@ describe("el primer logro", () => {
   });
 
   it.each([
+    [
+      "gym de lunes a viernes a las 7",
+      "«Gym», de lunes a viernes. El primero, ",
+      "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      new Date(2026, 11, 30, 19, 0),
+      "hoy a las 7 de la tarde.",
+      new Date(2026, 11, 31, 7, 0),
+      "mañana a las 7 de la mañana.",
+    ],
+    [
+      "dentista el viernes 6:30",
+      "«Dentista», ",
+      undefined,
+      new Date(2027, 0, 1, 18, 30),
+      "el viernes a las 6:30 de la tarde.",
+      new Date(2027, 0, 1, 6, 30),
+      "el viernes a las 6:30 de la mañana.",
+    ],
+  ])("«%s»: dice que supone la tarde, y se cambia con un toque", async (text, plan, recurrence, evening, eveningText, morning, morningText) => {
+    const { user, field } = await reachFirstThing();
+    await user.click(field);
+    await user.paste(text);
+    const submit = screen.getByRole("button", { name: "Anotarlo" });
+    expect(submit).toHaveAccessibleDescription(`Te armo un recordatorio: ${plan}${eveningText}`);
+    await user.click(screen.getByRole("button", { name: "Es a la mañana" }));
+    expect(submit).toHaveAccessibleDescription(`Te armo un recordatorio: ${plan}${morningText}`);
+    await user.click(screen.getByRole("button", { name: "Es a la tarde" }));
+    expect(submit).toHaveAccessibleDescription(`Te armo un recordatorio: ${plan}${eveningText}`);
+    await user.click(screen.getByRole("button", { name: "Es a la mañana" }));
+
+    // Al cambiar el texto vuelve a lo de siempre.
+    await user.clear(field);
+    await user.click(field);
+    await user.paste(text);
+    expect(submit).toHaveAccessibleDescription(`Te armo un recordatorio: ${plan}${eveningText}`);
+
+    // Falla, se cambia y se prueba de nuevo: va lo elegido ahora.
+    http.post.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await user.click(submit);
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Es a la mañana" }));
+    await user.click(submit);
+    await waitFor(() => expect(bodiesOf("/v1/reminders")).toHaveLength(2));
+    const sent = bodiesOf("/v1/reminders") as { remind_at: string; recurrence?: string }[];
+    expect(sent.map((b) => new Date(b.remind_at))).toEqual([evening, morning]);
+    expect(sent[1]?.recurrence).toBe(recurrence);
+  });
+
+  it("si la hora está clara, o a la mañana ya pasó, no ofrece cambiarla", async () => {
+    const { user, field } = await reachFirstThing();
+    for (const text of ["gym mañana 7 am", "gym mañana a las 9", "gym hoy a las 7"]) {
+      await user.clear(field);
+      await user.click(field);
+      await user.paste(text);
+      expect(screen.getByRole("button", { name: "Anotarlo" })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: /^Es a la/ })).toBeNull();
+    }
+  });
+
+  it.each([
+    [
+      "los lunes de 19 a 20 yoga",
+      "Te armo un recordatorio: «Yoga», los lunes. El primero, el lunes 19 hs.",
+    ],
+    [
+      "antibiótico todos los días a las 8 hasta el viernes",
+      "Te armo un recordatorio: «Antibiótico todos los días a las 8 hasta el viernes», mañana 8 hs. Te aviso esta sola vez: cómo se repite lo elegís en la Agenda.",
+    ],
+    [
+      "pagar la tarjeta todos los 10",
+      "Queda en tus pendientes: «Pagar la tarjeta todos los 10», sin fecha, porque no entendí cada cuánto se repite.",
+    ],
+  ])("«%s»", async (text, plan) => {
+    const { user, field } = await reachFirstThing();
+    await user.click(field);
+    await user.paste(text);
+    expect(screen.getByRole("button", { name: "Anotarlo" })).toHaveAccessibleDescription(plan);
+  });
+
+  it.each([
     "Pagar el alquiler cada 15 días a las 10",
     "Gimnasio lunes y jueves a las 19",
     "Pastilla todos los días a las 9 y a las 21",

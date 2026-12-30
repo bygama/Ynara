@@ -108,15 +108,24 @@ const FRACTION_AFTER =
   /^\s+(?:de\s+\D|(?:kilos?|kg|k|litros?|l|tazas?|docenas?|pulgadas?|cucharad\w*|vasos?|hora)\b)/;
 
 const CLOCK = `(${HOUR})(?:[:.](\\d{2})|\\s+y\\s+(media|cuarto))?`;
+/** «am», «p.m.»; pegado o no al número. */
+const AM_PM = "([ap])(?:m\\b|\\.\\s?m\\b\\.?)";
+const RANGE_PART = `(?:\\s+de\\s+la\\s+(${PART})|\\s*${AM_PM})?`;
 const RANGE = new RegExp(
-  `(?<![\\w/:.,-])(?:(?:de|desde|a)\\s+)?(?:las?\\s+)?${CLOCK}(?:\\s*hs?)?(?:\\s+de\\s+la\\s+(${PART}))?` +
+  `(?<![\\w/:.,-])(?:(?:de|desde|a)\\s+)?(?:las?\\s+)?${CLOCK}(?:\\s*hs?)?${RANGE_PART}` +
     `(?:\\s+(?:a|hasta)\\s+(?:las?\\s+)?|\\s*-\\s*)${CLOCK}(?:\\s*(?:hs|h|horas))?` +
-    `(?:\\s+de\\s+la\\s+(${PART}))?(?![\\w/:]|[.,]\\d)`,
+    `${RANGE_PART}(?![\\w/:]|[.,]\\d)`,
   "g",
 );
-const RANGE_SURE = new RegExp(`\\blas?\\s|:|\\d\\s*(?:hs?|horas)$|\\b(?:${PART})$`);
+const RANGE_SURE = new RegExp(
+  `\\blas?\\s|:|\\d\\s*(?:hs?|horas)$|\\b(?:${PART})$|\\d\\s*${AM_PM}(?:\\s|$)`,
+);
 const RANGE_FREE = new RegExp(`^${FREE}`);
 
+/** «8 am», «7am», «a las 7:30 p.m.», «7 y media am». */
+const HOUR_AM_PM = new RegExp(
+  `${START}(?:(?:${AT}|las?)\\s+)?(\\d{1,2})(?:[:.](\\d{2})|\\s+y\\s+(media|cuarto))?\\s*${AM_PM}`,
+);
 const DIGITAL = new RegExp(
   `${START}(?<!(?:\\$|\\busd)\\s*)(?:(${AT}|las?)\\s+)?(\\d{1,2})([:.])(\\d{2})(?:\\s*(?:hs|h|horas)\\b)?` +
     "(?![\\w%]|[.:,]\\d|\\s*(?:pesos|dolares|usd|euros|kg|kilos|km|litros)\\b)",
@@ -180,8 +189,22 @@ function fractionMin(word: string | undefined): number {
   return Number(word ?? 0);
 }
 
+/** ¿Hay que suponer si es de mañana o de tarde? */
+const isGuess = (hour: number, part: string | null) => !part && hour >= 1 && hour <= 7;
+
+/** La hora y la parte del día con «am» o «pm». «Mañana 12 am» son las 00:00 de mañana. */
+function halfDay(hour: number, half: string | undefined): { hour: number; part: string | null } {
+  if (!half) return { hour, part: null };
+  return half === "p" ? { hour, part: "tarde" } : { hour: hour % 12, part: "manana" };
+}
+
 /** Minutos desde las 00:00 del día nombrado; con 24 h o más, ya es el siguiente. */
-function minuteOfDay(hour: number, min: number, part: string | null): number {
+function minuteOfDay(
+  hour: number,
+  min: number,
+  part: string | null,
+  guess: "manana" | "tarde" = "tarde",
+): number {
   let h = hour;
   if (part === "noche" || part === "medianoche" || (part === "madrugada" && h === 12)) {
     // «las 12 de la noche» (o «las 2 de la noche») son del día siguiente.
@@ -190,7 +213,7 @@ function minuteOfDay(hour: number, min: number, part: string | null): number {
   } else if (part === "tarde" && h < 12) h += 12;
   else if (part === "mediodia" && h >= 1 && h <= 3) h += 12;
   // «a las 7» sin aclarar: se asume la tarde; la vista previa lo muestra en 24 h.
-  else if (!part && h >= 1 && h <= 7) h += 12;
+  else if (guess === "tarde" && isGuess(h, part)) h += 12;
   return h * 60 + min;
 }
 
@@ -203,11 +226,16 @@ function in24h(hour: string | undefined): "manana" | null {
 type RangeEnd = { hour: number; min: number; part: string | null };
 
 /** Las puntas de «de 10 a 12» en minutos del día. Lo que dice una punta aclara la otra. */
-function resolveRange(from: RangeEnd, to: RangeEnd, part: string | null): [number, number] {
+function resolveRange(
+  from: RangeEnd,
+  to: RangeEnd,
+  part: string | null,
+  guess: "manana" | "tarde",
+): [number, number] {
   const literal = from.hour * 60 + from.min;
   const toPart = to.part ?? (from.part ? null : part);
   if (from.part || !toPart) {
-    let start = minuteOfDay(from.hour, from.min, from.part);
+    let start = minuteOfDay(from.hour, from.min, from.part, guess);
     let end = to.part ? minuteOfDay(to.hour, to.min, to.part) : to.hour * 60 + to.min;
     // «de 7 a 15»: con el final en 24 h, el principio también.
     if (!from.part && to.hour >= 12 && literal < end) start = literal;
@@ -261,10 +289,18 @@ export type ParsedWhen = {
   hasDay: boolean;
   /** Cuánto dura, si lo dice («de 10 a 12», «por 2 horas»). */
   durationMin?: number;
+  /** La hora es de 1 a 7 y no dijo de qué parte del día: se supuso. */
+  guessedPart?: true;
 };
 
-/** Fecha y hora en rioplatense, relativas a `now`. */
-export function parseWhen(input: string, now: Date): ParsedWhen {
+/** Fecha y hora en rioplatense, relativas a `now`. `morning`: lo que se supone es la mañana. */
+export function parseWhen(
+  input: string,
+  now: Date,
+  { morning = false }: { morning?: boolean } = {},
+): ParsedWhen {
+  const guess = morning ? "manana" : "tarde";
+  let guessedPart = false;
   // Lo ya leído se tapa con «|»: no se lee dos veces ni junta lo que estaba separado.
   let rest = norm(input.normalize("NFC"));
   const used: [number, number][] = [];
@@ -290,6 +326,7 @@ export function parseWhen(input: string, now: Date): ParsedWhen {
     hasTime,
     hasDay,
     ...(durationMin === undefined ? {} : { durationMin }),
+    ...(guessedPart ? { guessedPart } : {}),
   });
 
   const inSpan = take(rest.match(SPAN_IN));
@@ -323,12 +360,15 @@ export function parseWhen(input: string, now: Date): ParsedWhen {
     const dash = !/\s(?:a|hasta)\s/.test(m[0]);
     if (!sure && (dash || !/^(?:de|desde)\s/.test(m[0]))) continue;
     if (!sure && (!RANGE_FREE.test(after) || NOT_DATE_BEFORE.test(before))) continue;
-    const end = (k: number): RangeEnd => ({
-      hour: toNum(m[k]),
-      min: Number(m[k + 1] ?? fractionMin(m[k + 2])),
-      part: m[k + 3] ?? in24h(m[k]),
-    });
-    const [from, to] = [end(1), end(5)];
+    const end = (k: number): RangeEnd => {
+      const said = halfDay(toNum(m[k]), m[k + 4]);
+      return {
+        hour: said.hour,
+        min: Number(m[k + 1] ?? fractionMin(m[k + 2])),
+        part: m[k + 3] ?? said.part ?? in24h(m[k]),
+      };
+    };
+    const [from, to] = [end(1), end(6)];
     if (from.hour > 23 || to.hour > 24 || from.min > 59 || to.min > 59) continue;
     range = [from, to];
     take(m);
@@ -374,7 +414,14 @@ export function parseWhen(input: string, now: Date): ParsedWhen {
   let hour: number | null = null;
   let min = 0;
   let exact: string | null = null;
-  const digital = range ? null : rest.match(DIGITAL);
+  const amPm = range ? null : rest.match(HOUR_AM_PM);
+  // «17 pm» no se adivina.
+  if (amPm && Number(amPm[1]) <= 12 && Number(amPm[2] ?? 0) <= 59) {
+    take(amPm);
+    ({ hour, part: exact } = halfDay(Number(amPm[1]), amPm[4]));
+    min = Number(amPm[2] ?? fractionMin(amPm[3]));
+  }
+  const digital = range || hour !== null ? null : rest.match(DIGITAL);
   if (digital) {
     const [, said, h, sep, mm] = digital;
     if (Number(h) <= 23 && Number(mm) <= 59) {
@@ -410,11 +457,16 @@ export function parseWhen(input: string, now: Date): ParsedWhen {
 
   let at: number | null = null;
   if (range) {
-    const [start, end] = resolveRange(range[0], range[1], part);
+    const [start, end] = resolveRange(range[0], range[1], part, guess);
     at = start;
+    // Con el final en 24 h («de 7 a 15») o aclarado, no hubo que suponer.
+    const [from, to] = range;
+    guessedPart = isGuess(from.hour, from.part ?? to.part ?? part) && to.hour < 12;
     durationMin = end - start;
-  } else if (hour !== null) at = minuteOfDay(hour, min, part ?? exact);
-  else if (part) at = PART_AT[part] ?? null;
+  } else if (hour !== null) {
+    at = minuteOfDay(hour, min, part ?? exact, guess);
+    guessedPart = isGuess(hour, part ?? exact);
+  } else if (part) at = PART_AT[part] ?? null;
 
   // ── El día relativo a hoy ──
   for (const [re, days] of NEAR_DAYS) {
