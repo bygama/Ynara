@@ -3541,6 +3541,25 @@
     padding: var(--s2) 10px;
   }
 
+  /* Lo que flota y los esqueletos nacen adentro de Noche profunda: heredan sus tintas
+     claras, así que su fondo también es de Noche. Con el del tema Marfil, el menú y la
+     ayuda quedaban en blanco sobre blanco. */
+  :is(.y-panel-noche, .y-surface-noche) .y-float {
+    --surface: var(--noche-profunda);
+    --bg: var(--noche-profunda);
+    --soft: color-mix(in srgb, var(--ink-deep) 10%, transparent);
+  }
+  :is(.y-panel-noche, .y-surface-noche) .y-float-in:not(.y-tip) {
+    outline: 1px solid var(--rule-strong);
+  }
+  :is(.y-panel-noche, .y-surface-noche) .y-menuitem.is-danger,
+  :is(.y-panel-noche, .y-surface-noche) .y-menuitem.is-danger > svg {
+    color: color-mix(in srgb, var(--error) 45%, var(--ink-deep));
+  }
+  :is(.y-panel-noche, .y-surface-noche) .y-skel {
+    background: color-mix(in srgb, var(--ink-deep) 10%, transparent);
+  }
+
   /* Apretar largo abre las acciones: sin la selección ni el menú del sistema encima. */
   @media (pointer: coarse) {
     .y-actionable {
