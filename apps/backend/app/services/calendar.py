@@ -36,14 +36,14 @@ en la misma transacción donde corre el tool loop.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.recurrence import event_starts
-from app.core.timezones import tz_or_app
+from app.core.recurrence import MAX_SERIES, events_starts
 from app.enums import EventSource, EventStatus
 from app.models.calendar_event import CalendarEvent
 from app.schemas.calendar_event import CalendarEventOut, EventCreate
@@ -215,15 +215,20 @@ class CalendarEventStore:
 
         Con cada fecha de una serie y sin los cancelados. ``tz`` es el huso de los eventos que
         no traen uno. Alimenta «Cómo te fue hoy» (``GET /v1/recap``). Read-only.
+
+        Mira hasta ``MAX_SERIES`` filas, primero las que arrancan en el rango y después las
+        series más nuevas, y las expande en otro hilo: evaluar reglas es puro cálculo y
+        frenaría a todas las cuentas.
         """
-        rows = await self._session.execute(
+        result = await self._session.execute(
             select(
                 CalendarEvent.start_at,
                 CalendarEvent.duration_min,
                 CalendarEvent.title,
                 CalendarEvent.recurrence,
                 CalendarEvent.time_zone,
-            ).where(
+            )
+            .where(
                 CalendarEvent.user_id == self._user_id,
                 CalendarEvent.start_at < to_dt,
                 or_(
@@ -232,13 +237,21 @@ class CalendarEventStore:
                 ),
                 CalendarEvent.status != EventStatus.CANCELLED,
             )
+            .order_by(CalendarEvent.start_at.desc(), CalendarEvent.id)
+            .limit(MAX_SERIES)
+        )
+        rows = list(result)
+        starts = await asyncio.to_thread(
+            events_starts,
+            [(start_at, recurrence, zone) for start_at, _, _, recurrence, zone in rows],
+            tz=tz,
+            from_dt=from_dt,
+            to_dt=to_dt,
         )
         return sorted(
             (start, start + timedelta(minutes=duration_min), title)
-            for start_at, duration_min, title, recurrence, zone in rows
-            for start in event_starts(
-                start_at, recurrence, tz=tz_or_app(zone or tz), from_dt=from_dt, to_dt=to_dt
-            )
+            for (_, duration_min, title, _, _), found in zip(rows, starts, strict=True)
+            for start in found
         )
 
     async def count_range(self, from_dt: datetime, to_dt: datetime) -> int:
