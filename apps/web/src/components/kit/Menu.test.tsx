@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 import { DragSheet } from "./DragSheet";
@@ -284,6 +284,16 @@ describe("ActionMenu", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(link).toHaveFocus();
+  });
+
+  // En desarrollo y en los e2e, React monta dos veces: el foco que vuelve solo no lo cierra.
+  it("en modo estricto también queda abierto", () => {
+    render(<Card />, { wrapper: StrictMode });
+    const link = screen.getByRole("link");
+    act(() => link.focus());
+    fireEvent.contextMenu(link, { button: 2, clientX: 40, clientY: 50 });
+    expect(screen.getByRole("menu", { name: "Acciones de Dentista" })).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem")[0]).toHaveFocus();
   });
 
   it("con Mayús queda el del navegador; con la tecla de menú abre el nuestro", () => {
