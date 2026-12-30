@@ -46,9 +46,11 @@ class FakeCalendarStore:
         *,
         create_result: dict[str, object] | None = None,
         list_result: list[dict[str, object]] | None = None,
+        more_after: bool = False,
     ) -> None:
         self._create_result = create_result or {"id": "ev-fake", "title": "stub"}
         self._list_result = list_result or []
+        self._more_after = more_after
         self.create_calls: list[EventCreate] = []
         self.list_calls: list[dict[str, Any]] = []
 
@@ -61,6 +63,9 @@ class FakeCalendarStore:
     ) -> list[dict[str, object]]:
         self.list_calls.append({"from_dt": from_dt, "to_dt": to_dt, "limit": limit})
         return self._list_result
+
+    async def has_more_events(self, from_dt: datetime, to_dt: datetime) -> bool:
+        return self._more_after
 
 
 # ---------------------------------------------------------------------------
@@ -568,6 +573,16 @@ class TestAgentListEvents:
         from app.llm.tools.base import AGENT_LIST_RESULT_LIMIT
 
         assert store.list_calls[0]["limit"] == AGENT_LIST_RESULT_LIMIT
+
+    async def test_says_when_there_are_events_after_the_window(self) -> None:
+        # Buscaba una semana y decía «no tenés ese turno» de uno de la siguiente.
+        store = FakeCalendarStore(list_result=[{"id": "ev-1"}], more_after=True)
+        tool = AgentListEventsTool(store)  # type: ignore[arg-type]
+
+        result = await tool.execute({"from_dt": _VALID_START, "to_dt": _VALID_END})
+
+        assert result["events"] == [{"id": "ev-1"}]
+        assert "buscalo hasta un año más adelante" in str(result["note"])
 
     async def test_missing_to_dt_returns_invalid_arguments(self) -> None:
         store = FakeCalendarStore()

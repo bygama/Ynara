@@ -159,8 +159,8 @@ class Action(YnaraBaseModel):
     - ``deleted``: en ``calendar.delete_event``, ``task.delete_task`` y ``reminder.cancel``
       es la fila borrada (dict); en ``memory.delete`` es ``True``, con el ``id`` aparte.
     - ``status == "confirmation_required"`` en ``calendar.delete_event``,
-      ``task.delete_task``, ``reminder.cancel``, ``memory.update`` y ``memory.delete``: no
-      se hizo nada.
+      ``calendar.update_event`` (un evento que se repite), ``task.delete_task``,
+      ``reminder.cancel``, ``memory.update`` y ``memory.delete``: no se hizo nada.
     - ``error`` en cualquiera, si la tool falló.
     """
 

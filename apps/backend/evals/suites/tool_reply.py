@@ -213,6 +213,9 @@ class _CalendarStore:
     ) -> list[dict[str, object]]:
         return []
 
+    async def has_more_events(self, from_dt: datetime, to_dt: datetime) -> bool:
+        return False
+
     async def get_event(self, event_id: uuid.UUID) -> None:
         return None
 

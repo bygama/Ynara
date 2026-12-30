@@ -102,6 +102,9 @@ class _FakeCalendarStore:
     async def list_events(self, *_args: Any, **_kwargs: Any) -> list[dict[str, object]]:
         return []
 
+    async def has_more_events(self, *_args: Any) -> bool:
+        return False
+
 
 async def _seed_user(session: AsyncSession) -> str:
     user = User()
