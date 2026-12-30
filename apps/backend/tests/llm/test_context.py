@@ -337,7 +337,7 @@ def test_truncate_no_op_if_fits() -> None:
 
 
 def test_truncate_episodic_first() -> None:
-    # 3 episodios -> 1 episodio cuando hay presion de budget
+    # De EPISODIC_LIMIT a menos episodios cuando hay presion de budget
     sem = ["- " + "x" * 50] * SEMANTIC_LIMIT
     epi = ["- [2025-01-01] " + "y" * 50] * EPISODIC_LIMIT
     proc = [f'- k{idx}: {{"v":{idx}}}' for idx in range(PROCEDURAL_LIMIT)]
@@ -370,13 +370,13 @@ def test_truncate_budget_zero_hits_lower_bounds_not_empty() -> None:
     en 0 tokens). NO se eliminan todas las entradas.
     """
     sem = ["- " + "S" * 80] * SEMANTIC_LIMIT  # 5
-    epi = ["- [2025-01-01] " + "E" * 80] * EPISODIC_LIMIT  # 3
+    epi = ["- [2025-01-01] " + "E" * 80] * EPISODIC_LIMIT  # 8
     proc = [f'- k{idx}: {{"v":{idx}}}' for idx in range(PROCEDURAL_LIMIT)]  # 10
 
     s, e, p = _truncate_to_budget(sem, epi, proc, budget_tokens=0)
 
     # Pisos de cada loop: el recorte para en el límite inferior, no en 0.
-    assert len(e) == 1  # episodic 3 -> 1 (no baja de 1)
+    assert len(e) == 1  # episodic 8 -> 1 (no baja de 1)
     assert len(s) == 3  # semantic 5 -> 3 (no baja de 3)
     assert len(p) == 5  # procedural 10 -> 5 (no baja de 5)
     # Ninguna lista queda vacía pese al budget 0.
@@ -517,8 +517,7 @@ async def test_render_without_sensitive_episodes_fills_with_the_next_ones() -> N
         _epi("zapatillas talle 42"),
         _epi("otra sensible", is_sensitive=True),
         _epi("pelicula de Sofi"),
-        _epi("mudanza de Caro"),
-        _epi("una de mas"),
+        *[_epi(f"charla {n}") for n in range(EPISODIC_LIMIT)],
     ]
     ctx = replace(_fake_ctx(episodic=epis), skip_sensitive_episodes=True)
 
@@ -526,7 +525,9 @@ async def test_render_without_sensitive_episodes_fills_with_the_next_ones() -> N
 
     ctx.episodic_store.search.assert_awaited_once_with("q", limit=EPISODIC_CANDIDATES)  # type: ignore[union-attr]
     assert "sensible" not in result and "bienestar" not in result
-    assert [r.ref for r in ctx.recalled] == [str(epis[i].id) for i in (1, 3, 4)]
+    assert [r.ref for r in ctx.recalled] == [
+        str(epis[i].id) for i in (1, 3, *range(4, EPISODIC_LIMIT + 2))
+    ]
 
 
 async def test_render_only_sensitive_episodes_leaves_no_block() -> None:

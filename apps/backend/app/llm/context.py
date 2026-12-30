@@ -12,7 +12,7 @@ Restricciones de diseno:
   todo, el router filtra stale=False y ordena por confidence desc).
 - El budget_tokens es una heuristica (len // 3): no se usa tiktoken para
   evitar dependencias pesadas en el path de respuesta.
-- La truncacion elimina ENTRADAS COMPLETAS en el orden episodic(3->1) ->
+- La truncacion elimina ENTRADAS COMPLETAS en el orden episodic(8->1) ->
   semantic(5->3) -> procedural(10->5). Nunca a mitad de linea.
 """
 
@@ -53,7 +53,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 SEMANTIC_LIMIT: int = 5
-EPISODIC_LIMIT: int = 3
+# Con 300 resumenes, el que hacia falta entra entre los 8 primeros en 20 de 24 preguntas y
+# entre los 3 primeros en 16; con 10 no mejora.
+EPISODIC_LIMIT: int = 8
 # Los resumenes que se piden cuando hay que sacar los sensibles antes de quedarse con
 # ``EPISODIC_LIMIT``: los mismos 50 que el store ya trae y descifra en cada busqueda.
 EPISODIC_CANDIDATES: int = 50
@@ -592,7 +594,7 @@ def _truncate_to_budget(
 ) -> tuple[list[str], list[str], list[str]]:
     """Recorta entradas completas hasta que el bloque cabe en budget_tokens.
 
-    Orden de recorte: episodic (3->1) -> semantic (5->3) -> procedural (10->5).
+    Orden de recorte: episodic (8->1) -> semantic (5->3) -> procedural (10->5).
     Nunca recorta a mitad de linea: siempre elimina entradas completas.
 
     Args:
@@ -615,7 +617,7 @@ def _truncate_to_budget(
     if _fits():
         return sem, epi, proc
 
-    # Paso 1: episodic 3 -> 1
+    # Paso 1: episodic 8 -> 1
     while len(epi) > 1:
         epi.pop()
         if _fits():
