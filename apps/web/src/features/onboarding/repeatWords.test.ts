@@ -69,6 +69,7 @@ describe("la repetición en palabras", () => {
     "pastilla todos los días 8 am y 8 pm",
     "pastilla todos los días 8 am, 8 pm",
     "pastilla todos los días 8am 2pm 10pm",
+    "pastilla todos los días 8 hs am y 8 hs pm",
     "pastilla todos los días a las 8 am y 20 hs",
     // Días sueltos, sin decir si es siempre.
     "gimnasio lunes y jueves a las 19",
@@ -128,6 +129,10 @@ describe("la repetición en palabras", () => {
     ["yoga los lunes de 19 a 20 en el club", "19:00", 60, "Yoga en el club"],
     ["trabajo de lunes a viernes de 9 a 6 pm", "09:00", 540, "Trabajo"],
     ["trabajo de lunes a viernes de 9 am a 6 pm", "09:00", 540, "Trabajo"],
+    ["estudiar todos los días a partir de las 8 pm", "20:00", undefined, "Estudiar"],
+    ["estudiar todos los días a partir de las 20", "20:00", undefined, "Estudiar"],
+    ["estudiar todos los días desde las 8 pm", "20:00", undefined, "Estudiar"],
+    ["pastilla todos los días a las 9 menos veinte pm", "20:40", undefined, "Pastilla"],
     ["yoga todos los días a partir de mañana a las 9", "09:00", undefined, "Yoga"],
     ["pastilla todos los días a las 9 empezando mañana", "09:00", undefined, "Pastilla"],
   ])("«%s»: %s, %s minutos, «%s»", (text, time, minutes, title) => {

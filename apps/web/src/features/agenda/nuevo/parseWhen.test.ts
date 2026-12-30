@@ -340,6 +340,22 @@ describe("am y pm, y la hora que se supone", () => {
     ["cena mañana a las 9 menos cuarto pm", at(2026, 12, 14, 20, 45), "Cena", "día y hora"],
     ["la reunión de las 8 pm con Ana", at(2026, 12, 13, 20), "La reunión con Ana", "hora"],
     ["cena el 15, 8 pm", at(2026, 12, 15, 20), "Cena", "día y hora"],
+    // Los minutos en palabras.
+    ["cena mañana a las ocho y diez pm", at(2026, 12, 14, 20, 10), "Cena", "día y hora"],
+    ["cena mañana a las 8 y veinte pm", at(2026, 12, 14, 20, 20), "Cena", "día y hora"],
+    ["cena mañana a las ocho y cinco p.m.", at(2026, 12, 14, 20, 5), "Cena", "día y hora"],
+    ["cena mañana a las 9 menos veinte pm", at(2026, 12, 14, 20, 40), "Cena", "día y hora"],
+    [
+      "cena mañana a las nueve menos veinticinco pm",
+      at(2026, 12, 14, 20, 35),
+      "Cena",
+      "día y hora",
+    ],
+    ["cena mañana a las 8 y nueve pm", at(2026, 12, 14), "Cena a las 8 y nueve pm", "día"],
+    ["cena mañana a las ocho o nueve pm", at(2026, 12, 14), "Cena a las ocho o nueve pm", "día"],
+    ["cena mañana a las 8 y Miriam", at(2026, 12, 14, 8), "Cena y Miriam", "día y hora"],
+    ["cena mañana cerca de las 9 pm", at(2026, 12, 14, 21), "Cena", "día y hora"],
+    ["alrededor de las 9 pm llamar a Ana", at(2026, 12, 13, 21), "Llamar a Ana", "hora"],
     // «am» y «pm» después de la hora en palabras o de «hs».
     ["cena mañana a las ocho pm", at(2026, 12, 14, 20), "Cena", "día y hora"],
     [
@@ -396,6 +412,7 @@ describe("am y pm, y la hora que se supone", () => {
     ["guardia mañana de 10 a 1 de la mañana", at(2026, 12, 14, 22), 180, "Guardia"],
     ["cena mañana entre 8 y 9 pm", at(2026, 12, 14, 20), 60, "Cena"],
     ["cena mañana entre las 8 y las 9 pm", at(2026, 12, 14, 20), 60, "Cena"],
+    ["cena mañana entre las 8 y las 9 de la noche", at(2026, 12, 14, 20), 60, "Cena"],
   ])("«%s»", (text, date, mins, title) => {
     const w = parseWhen(text, now);
     expect(w).toMatchObject({ date, durationMin: mins });
@@ -413,6 +430,8 @@ describe("am y pm, y la hora que se supone", () => {
     "Llamar después de las 9 pm",
     "Pastilla 8 am y 8 pm",
     "Pastilla 8am 2pm 10pm",
+    "Pastilla 8 hs am y 8 hs pm",
+    "Comprar 8 ham",
     "Cena a las 8 o 9 pm",
     "Cena a las 8 y media o 9 pm",
     "Reunión 7 y 10 pm",
