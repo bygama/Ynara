@@ -306,7 +306,7 @@
     margin-top: var(--s2);
   }
 
-  /* El selector de modo, como se abre desde el campo (`.y-menu`, quieto y en el flujo). */
+  /* El selector de modo, como se abre desde el campo (`Menu` del kit, quieto y en el flujo). */
   .y-guide-menu {
     display: grid;
     gap: 2px;
