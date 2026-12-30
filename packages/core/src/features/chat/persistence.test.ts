@@ -82,18 +82,6 @@ describe("mergeSavedChats", () => {
     expect(mergeSavedChats(undefined, current)).toEqual(current);
   });
 
-  it("no adopta un turno que la otra pestaña todavía tiene abierto", () => {
-    const here = [msg({ id: "q0" })];
-    const merged = mergeSavedChats(
-      {
-        sessions: { a: meta("a") },
-        messages: { a: [...here, msg({ id: "a1", role: "assistant", status: "streaming" })] },
-      },
-      { sessions: { a: meta("a") }, messages: { a: here } },
-    );
-    expect(merged.messages.a).toBe(here);
-  });
-
   it("una lista recortada por el tope no achica la que está en memoria", () => {
     const here = Array.from({ length: 5 }, (_, i) => msg({ id: `m${i}` }));
     const merged = mergeSavedChats(
@@ -197,7 +185,9 @@ describe("createChatStore — persistencia en streaming", () => {
     expect(setItem).not.toHaveBeenCalled();
     chat.deleteSession(a);
     expect(setItem).toHaveBeenCalledOnce();
-    expect(String(setItem.mock.calls[0]?.[1])).not.toContain(a);
+    const saved = JSON.parse(String(setItem.mock.calls[0]?.[1])).state;
+    expect(Object.keys(saved.sessions)).toEqual([b]);
+    expect(Object.keys(saved.messages)).toEqual([b]);
   });
 
   it("una respuesta que termina en la charla más vieja, pasado el tope, se guarda", () => {

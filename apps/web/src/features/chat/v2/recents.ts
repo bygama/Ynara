@@ -1,3 +1,4 @@
+import { CHAT_STOPPED_CODE, chatResendRejected } from "@ynara/shared-schemas";
 import { MODE_BY_ID } from "@/components/ui/modes";
 import { conversationTitle } from "../sessionTitle";
 import type { ChatSessionMeta, ChatUiMessage } from "../store";
@@ -6,7 +7,7 @@ import type { ChatSessionMeta, ChatUiMessage } from "../store";
 export type RecentConversation = {
   id: string;
   title: string;
-  /** «Vida · Ayer»: el modo y cuándo se tocó por última vez. */
+  /** «Vida · Ayer»: el modo y cuándo se tocó; antes, si el último turno quedó sin terminar. */
   sub: string;
   /** «Ayer»: solo el cuándo, para la franja de las cartas de atrás de la pila. */
   when: string;
@@ -39,6 +40,25 @@ export function relativeDay(then: number, now: number): string {
 }
 
 /**
+ * Lo que dice la fila de una charla si su último turno no terminó bien: puede fallar con la
+ * persona en otra pantalla. Lo que detuvo ella no cuenta.
+ */
+export function unfinishedMark(list: readonly ChatUiMessage[] | undefined): string | null {
+  const last = list?.at(-1);
+  if (!last) return null;
+  if (last.role === "user") {
+    const failed =
+      last.status === "error" &&
+      last.errorCode !== CHAT_STOPPED_CODE &&
+      !chatResendRejected(last.errorCode);
+    return failed ? "Sin respuesta" : null;
+  }
+  return last.status === "error" || (last.status === "canceled" && last.leftScreen)
+    ? "Respuesta incompleta"
+    : null;
+}
+
+/**
  * Las charlas con algo adentro, la más reciente primero. Las vacías (una
  * que se abrió y no se usó) no cuentan: el historial no acumula «Nueva
  * conversación».
@@ -54,7 +74,11 @@ export function recentConversations(
     .map((s) => ({
       id: s.id,
       title: conversationTitle(s, messages[s.id]) ?? "Charla",
-      sub: `${MODE_BY_ID[s.mode]?.label ?? s.mode} · ${relativeDay(s.updatedAt, now)}`,
+      sub: [
+        ...[unfinishedMark(messages[s.id])].filter(Boolean),
+        MODE_BY_ID[s.mode]?.label ?? s.mode,
+        relativeDay(s.updatedAt, now),
+      ].join(" · "),
       when: relativeDay(s.updatedAt, now),
       count: messages[s.id]?.length ?? 0,
       updatedAt: s.updatedAt,
