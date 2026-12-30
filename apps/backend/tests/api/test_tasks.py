@@ -52,6 +52,7 @@ _TASK_KEYS = {
     "mode",
     "priority",
     "completed_at",
+    "position",
 }
 
 
@@ -807,7 +808,12 @@ async def test_reorder_is_saved_and_new_ones_go_last(db_session: AsyncSession) -
                 db_session, user_id=user.id, title="nueva", scheduled_at="2026-12-29T07:00:00+00:00"
             )
             listed = await client.get("/v1/tasks", headers=_bearer(user.id))
-        assert [t["title"] for t in listed.json()["items"]] == ["c", "a", "b", "nueva"]
+        assert [(t["title"], t["position"]) for t in listed.json()["items"]] == [
+            ("c", 0),
+            ("a", 1),
+            ("b", 2),
+            ("nueva", None),
+        ]
     finally:
         app.dependency_overrides.clear()
 

@@ -198,12 +198,55 @@ describe("notas y enlace de la reunión", () => {
     "https:\\\\example.com",
     "",
     `https://example.com/${"a".repeat(2048)}`,
+    "https://ana:clave@example.com",
+    "https://banco.com@example.com/abc",
+    "https://example.com:0",
+    "https://example.com:65536",
+    "https://example.com:abc",
   ])("rechaza el enlace %s", (meeting_url) => {
     expect(EventPatchSchema.safeParse({ meeting_url }).success).toBe(false);
+  });
+
+  it.each([
+    "https://example.com:8443/a@b?hora=10:30",
+    "https://[::1]:3000/x",
+    "https://[::1]/x",
+    "https://example.com:",
+  ])("acepta el enlace %s", (meeting_url) => {
+    expect(EventPatchSchema.safeParse({ meeting_url }).success).toBe(true);
   });
 
   it("topa las notas en 4000 caracteres, por code point", () => {
     expect(EventPatchSchema.safeParse({ notes: "\u{1F4DA}".repeat(4000) }).success).toBe(true);
     expect(EventPatchSchema.safeParse({ notes: "a".repeat(4001) }).success).toBe(false);
+  });
+});
+
+describe("lo que entra de un evento, como en Pydantic", () => {
+  const base = { title: "Clase", start_at: ISO, duration_min: 60, time_zone: "UTC" };
+  const accepts = (fields: object) => [
+    EventCreateSchema.safeParse({ ...base, ...fields }).success,
+    EventPatchSchema.safeParse(fields).success,
+  ];
+
+  it.each(["title", "location", "time_zone", "notes"])("%s no admite el carácter nulo", (field) => {
+    expect(accepts({ [field]: "a\0" })).toEqual([false, false]);
+  });
+
+  it("topa las líneas de la serie, su largo y el total", () => {
+    const skipped = "EXDATE;TZID=America/Argentina/Buenos_Aires:20261230T120000";
+    expect(accepts({ recurrence: Array(400).fill(skipped) })).toEqual([true, true]);
+    expect(accepts({ recurrence: ["RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=2"] })).toEqual([
+      true,
+      true,
+    ]);
+    for (const recurrence of [
+      Array(401).fill("RRULE:FREQ=DAILY"),
+      ["X".repeat(501)],
+      Array(51).fill("X".repeat(500)),
+      ["RRULE:FREQ=DAILY\0"],
+    ]) {
+      expect(accepts({ recurrence })).toEqual([false, false]);
+    }
   });
 });

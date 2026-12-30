@@ -189,14 +189,16 @@ describe("pendientes: cuándo se completan y su orden", () => {
   });
 
   it("el orden a mano queda; con una que no está es un 404 y no cambia nada", async () => {
-    const ids = (await list()).map((t) => t.id);
+    const pending = async () => (await list()).filter((t) => t.status === "pending");
+    const ids = (await pending()).map((t) => t.id);
     const reversed = [...ids].reverse();
     await reorderTasks(reversed);
-    expect((await list()).map((t) => t.id)).toEqual(reversed);
+    expect((await pending()).map((t) => t.id)).toEqual(reversed);
+    expect((await pending()).map((t) => t.position)).toEqual(ids.map((_id, i) => i));
     await expect(
       reorderTasks([...ids, "00000000-0000-4000-8000-000000000999"]),
     ).rejects.toMatchObject({ status: 404 });
-    expect((await list()).map((t) => t.id)).toEqual(reversed);
+    expect((await pending()).map((t) => t.id)).toEqual(reversed);
   });
 });
 

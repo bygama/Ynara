@@ -282,7 +282,7 @@ async def test_recap_pending_with_real_highlights(db_session: AsyncSession) -> N
     assert recap.pending is True
     assert recap.date == _NOW
     assert "Cerraste: Mail" in recap.highlights
-    assert any("1 prioridad" in h for h in recap.highlights)
+    assert "Te queda 1 pendiente" in recap.highlights
     assert recap.headline  # frase derivada presente
 
 

@@ -140,6 +140,7 @@ describe("recordatorios cerrados (done)", () => {
       { text: "Llamar" },
       { ...body, text: "" },
       { ...body, text: "😀".repeat(1001) },
+      { ...body, text: "a\0" },
       { ...body, remind_at: "2026-12-14T11:00:00" },
       { ...body, recurrence: "" },
       { ...body, recurrence: "R".repeat(201) },

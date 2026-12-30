@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.enums import ReminderStatus
-from app.schemas.reminder import ReminderPatch
+from app.schemas.reminder import ReminderCreate, ReminderPatch
 
 
 @pytest.mark.parametrize("value", ["pending", "cancelled", "done"])
@@ -27,3 +27,10 @@ def test_sent_is_not_settable() -> None:
 
 def test_done_is_a_status_value() -> None:
     assert ReminderStatus.DONE.value == "done"
+
+
+def test_a_null_character_in_the_text_is_a_422() -> None:
+    body = {"text": "agua\x00", "remind_at": "2026-12-30T15:00:00Z"}
+    for model in (ReminderCreate, ReminderPatch):
+        with pytest.raises(ValidationError, match="text_nul"):
+            model.model_validate(body)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -21,14 +22,14 @@ from app.models.task import Task
 
 
 def _tasks(names: str, done: str = "") -> dict[str, Task]:
-    """Una tarea por letra, en el orden en que la consulta las trae."""
+    """Una tarea por letra, en orden de ``id``, como las trae la consulta."""
     return {
         name: Task(
-            id=uuid.uuid4(),
+            id=uuid.UUID(int=i),
             title=name,
             status=TaskStatus.DONE if name in done else TaskStatus.PENDING,
         )
-        for name in names
+        for i, name in enumerate(names, start=1)
     }
 
 
@@ -85,6 +86,16 @@ async def test_saves_the_order(asked: str, done: str, expected: str) -> None:
     assert "".join(placed[i] for i in range(len(placed))) == expected
 
 
+async def test_the_starting_order_is_the_one_on_screen() -> None:
+    """La consulta viene por ``id``: lo que no se mueve conserva su lugar de ``list_tasks``."""
+    tasks = _tasks("abcde")
+    tasks["d"].position, tasks["c"].position = 0, 1
+    tasks["e"].scheduled_at = datetime(2026, 12, 30, tzinfo=UTC)
+    # En pantalla: d c (con lugar), e (con horario), a b (por id).
+    assert (await _reorder(_db(tasks), [tasks["b"].id, tasks["d"].id])).status_code == 204
+    assert "".join(sorted(tasks, key=lambda n: tasks[n].position or 0)) == "bcead"
+
+
 async def test_locks_the_account_and_reads_only_their_tasks() -> None:
     tasks = _tasks("ab")
     db = _db(tasks)
@@ -96,6 +107,8 @@ async def test_locks_the_account_and_reads_only_their_tasks() -> None:
     assert _USER in lock.params.values()
     assert "tasks.user_id = " in str(read)
     assert _USER in read.params.values()
+    # Las filas quedan tomadas, siempre en el mismo orden: un borrado simultáneo espera.
+    assert str(read).endswith("ORDER BY tasks.id FOR NO KEY UPDATE")
 
 
 async def test_one_that_is_not_theirs_404_and_nothing_changes() -> None:

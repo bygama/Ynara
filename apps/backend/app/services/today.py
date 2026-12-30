@@ -267,9 +267,11 @@ async def build_recap(
         "Y {} más en la agenda",
     )
     if pending_count:
-        plural = "es" if pending_count > 1 else ""
-        verb = "n" if pending_count > 1 else ""
-        highlights.append(f"Te queda{verb} {pending_count} prioridad{plural} por hacer")
+        highlights.append(
+            "Te queda 1 pendiente"
+            if pending_count == 1
+            else f"Te quedan {pending_count} pendientes"
+        )
 
     has_content = bool(highlights)
     headline = (

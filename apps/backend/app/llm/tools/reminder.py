@@ -47,6 +47,7 @@ from app.llm.tools.base import (
     tool_schema,
     tz_context,
 )
+from app.schemas.base import NO_NUL
 from app.schemas.reminder import RecurrenceRule, ReminderCreate
 from app.services.reminders import RecurrenceEndedError
 
@@ -167,7 +168,7 @@ class _AgentSetReminderArgs(BaseModel):
 
     model_config = ConfigDict(strict=False, extra="forbid")
 
-    text: Annotated[str, Field(min_length=1, max_length=200)]
+    text: Annotated[str, Field(min_length=1, max_length=200), NO_NUL]
     when: IsoDatetime = Field(
         description="Cuándo avisar. Si se repite, la primera vez (da la hora de todas)."
     )
@@ -344,7 +345,7 @@ class _AgentUpdateReminderArgs(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 
     reminder_id: UUID = Field(description=_REMINDER_ID_DESCRIPTION)
-    text: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    text: Annotated[str, Field(min_length=1, max_length=200), NO_NUL] | None = None
     when: IsoDatetime | None = None
     recurrence: RecurrenceRule | None = Field(default=None, description=_RECURRENCE_DESCRIPTION)
     stop_repeating: bool = Field(

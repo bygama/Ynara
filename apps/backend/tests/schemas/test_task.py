@@ -64,6 +64,7 @@ class TestTaskOut:
             "mode",
             "priority",
             "completed_at",
+            "position",
         }
         assert "user_id" not in data
         assert "created_at" not in data
@@ -343,3 +344,9 @@ class TestTaskReorder:
         ):
             with pytest.raises(ValidationError):
                 TaskReorder.model_validate(body)
+
+
+def test_a_null_character_in_the_title_is_a_422() -> None:
+    for model in (TaskCreate, TaskPatch):
+        with pytest.raises(ValidationError, match="text_nul"):
+            model.model_validate({"title": "pan\x00"})

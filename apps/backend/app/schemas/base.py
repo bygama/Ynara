@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic_core import PydanticCustomError
+
+
+def _reject_nul(value: str) -> str:
+    if "\x00" in value:
+        raise PydanticCustomError("text_nul", "el texto no puede tener el carácter nulo.")
+    return value
+
+
+# Para los textos que entran: Postgres no guarda el carácter nulo, y sin esto es un 500.
+NO_NUL = AfterValidator(_reject_nul)
 
 
 class YnaraBaseModel(BaseModel):

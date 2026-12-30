@@ -55,6 +55,7 @@ from app.llm.tools.base import (
     tool_schema,
     tz_context,
 )
+from app.schemas.base import NO_NUL
 from app.schemas.calendar_event import EventCreate, _validate_recurrence_needs_time_zone
 from app.services.calendar import (
     CalendarEventStore,
@@ -227,7 +228,7 @@ class _AgentCreateEventArgs(BaseModel):
     # ``EventCreate`` (el dominio de #402) NO lleva estos caps (su contrato es el del
     # front, "Pydantic gana"); el cap vive SOLO en la superficie del agente, que es la
     # no confiable.
-    title: Annotated[str, Field(min_length=1, max_length=200)]
+    title: Annotated[str, Field(min_length=1, max_length=200), NO_NUL]
     start_at: IsoDatetime
     # 43200 = un mes en minutos (30 días * 24h * 60min): cota razonable para un único
     # bloque de evento; sigue ``gt=0`` (entero positivo, mismo piso que ``EventCreate``).
@@ -243,10 +244,10 @@ class _AgentCreateEventArgs(BaseModel):
     # Eventos de día completo (cumpleaños / feriados): el agente puede agendarlos.
     # Default ``False``, mismo piso que ``EventCreate.all_day``.
     all_day: bool = False
-    location: Annotated[str, Field(max_length=500)] | None = None
+    location: Annotated[str, Field(max_length=500), NO_NUL] | None = None
     time_zone: Annotated[str, Field(max_length=64)] | None = None
     # Lista de reglas RRULE acotada: como máximo 50 ítems, cada uno ≤ 500 chars.
-    recurrence: list[Annotated[str, Field(max_length=500)]] | None = Field(
+    recurrence: list[Annotated[str, Field(max_length=500), NO_NUL]] | None = Field(
         default=None,
         max_length=50,
         description=(
@@ -414,12 +415,12 @@ class _AgentUpdateEventArgs(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 
     event_id: UUID = Field(description=_EVENT_ID_DESCRIPTION)
-    title: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    title: Annotated[str, Field(min_length=1, max_length=200), NO_NUL] | None = None
     start_at: IsoDatetime | None = Field(
         default=None, description="Nuevo inicio, en ISO 8601. Solo si el evento se mueve."
     )
     duration_min: Annotated[int, Field(gt=0, le=43200)] | None = None
-    location: Annotated[str, Field(max_length=500)] | None = None
+    location: Annotated[str, Field(max_length=500), NO_NUL] | None = None
     time_zone: Annotated[str, Field(max_length=64)] | None = None
 
     @field_validator("time_zone", mode="before")

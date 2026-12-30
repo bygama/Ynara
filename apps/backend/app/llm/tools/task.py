@@ -49,6 +49,7 @@ from app.llm.tools.base import (
     tool_schema,
     tz_context,
 )
+from app.schemas.base import NO_NUL
 from app.schemas.task import TaskCreate
 from app.services.tasks import TaskStore
 
@@ -64,8 +65,8 @@ _DETAIL = "task backend pendiente"
 
 
 def _for_model(task: dict[str, object]) -> dict[str, object]:
-    """La tarea como la ve el modelo: cuándo se completó es de la pantalla, no del chat."""
-    return {key: value for key, value in task.items() if key != "completed_at"}
+    """La tarea como la ve el modelo: cuándo se completó y su lugar son de la pantalla."""
+    return {key: value for key, value in task.items() if key not in ("completed_at", "position")}
 
 
 class _CreateTaskArgs(BaseModel):
@@ -175,7 +176,7 @@ class _AgentCreateTaskArgs(BaseModel):
 
     model_config = ConfigDict(strict=False, extra="forbid")
 
-    title: Annotated[str, Field(min_length=1, max_length=200)]
+    title: Annotated[str, Field(min_length=1, max_length=200), NO_NUL]
     # Sin descripción, el modelo dejaba el día en el título («Entregar el TP (viernes
     # 27/11)») y la tarea quedaba sin fecha. La tarea no tiene un modo de día completo,
     # así que sin hora va a las 09:00, lo que el modelo ya elegía casi siempre. Si es
