@@ -3,6 +3,9 @@
    `@layer components`, sin gradientes propios: «Lo próximo» es la superficie de
    marca del kit y las texturas son las del kit. */
 
+@layer components`, sin gradientes propios: «Lo próximo» es la superficie de
+   marca del kit y las texturas son las del kit. */
+
 @keyframes y-hoy-late {
   to {
     opacity: 0.45;
@@ -56,7 +59,8 @@
   /* Con la columna derecha (≥ 1320 px) «Lo próximo» es la carta de adelante de la
      pila: no se repite en el panel. */
   @media (min-width: 82.5rem) {
-    .y-hoy-next {
+    .y-hoy-next,
+    .y-actionable:has(> .y-hoy-next) {
       display: none;
     }
   }
@@ -107,95 +111,42 @@
     }
   }
 
-  /* ───────── Pendientes cargando: el esqueleto con el alto de las filas ───────── */
-  .y-hoy-skel ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  /* El mismo alto que `.y-row` (48 px con su aire), con el tilde y el título vacíos. */
-  .y-hoy-skel li {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 48px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--rule);
-  }
-  .y-hoy-skel li:last-child {
-    border-bottom: 0;
-  }
-  .y-hoy-skel i {
-    display: block;
-    height: 12px;
-    border-radius: var(--r-pill);
-    background: var(--soft);
-  }
-  .y-hoy-skel i:first-child {
-    flex: none;
-    width: 20px;
-    height: 20px;
-  }
-  .y-hoy-skel li:nth-child(1) i:last-child {
-    width: 62%;
-  }
-  .y-hoy-skel li:nth-child(2) i:last-child {
-    width: 48%;
-  }
-  .y-hoy-skel li:nth-child(3) i:last-child {
-    width: 55%;
-  }
-  /* Late solo con movimiento: el sistema no pide menos y Vos no dice «Menos», o Vos
-     dice «Siempre». Quieto, el esqueleto alcanza. */
-  @media (prefers-reduced-motion: no-preference) {
-    html:not(.motion-off) .y-hoy-skel ul {
-      animation: y-hoy-late 1.4s var(--ease-out) infinite alternate;
-    }
-  }
-  html.motion-on .y-hoy-skel ul {
-    animation: y-hoy-late 1.4s var(--ease-out) infinite alternate;
-  }
-
-  /* ───────── Pendientes: la fila y su lápiz; la fila nunca agranda la columna ───────── */
-  .y-hoy-tasks {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .y-hoy-task-line {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-    min-width: 0;
-    border-bottom: 1px solid var(--rule);
-  }
-  .y-hoy-tasks > .y-hoy-task-line:last-child {
-    border-bottom: 0;
-  }
-  .y-hoy-task {
-    flex: 1;
-    min-width: 0;
-    border-bottom: 0;
-  }
-  .y-hoy-task .y-row-title {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .y-hoy-task[aria-pressed="true"] .y-row-title {
+  /* ───────── Pendientes: la fila, su lápiz y su tirador; la fila nunca agranda la columna ───────── */
+  .y-hoy-task.is-done .y-row-title {
     color: var(--ink-soft);
     text-decoration: line-through;
     text-decoration-color: var(--ink-muted);
   }
-  .y-hoy-task-edit {
+  .y-hoy-task-act {
     color: var(--ink-soft);
   }
+  /* El tirador: dos renglones. El dedo que lo agarra no desliza la pantalla. */
+  .y-hoy-grip {
+    cursor: grab;
+    touch-action: none;
+  }
+  .y-hoy-grip > i {
+    width: 14px;
+    height: 9px;
+    border-block: 1.5px solid currentColor;
+  }
+  .y-hoy-tasks > li.is-held {
+    position: relative;
+    z-index: 1;
+    background: var(--bg);
+    box-shadow: var(--elev-2);
+  }
+  .y-hoy-tasks > li.is-held .y-hoy-grip {
+    cursor: grabbing;
+  }
   @media (hover: hover) and (pointer: fine) {
-    .y-hoy-task-edit {
+    .y-hoy-task-act {
       opacity: 0;
       transition: opacity var(--d-fast) var(--ease-out);
     }
-    .y-hoy-task-line:hover .y-hoy-task-edit,
-    .y-hoy-task-edit:focus-visible {
+    .y-hoy-task:hover .y-hoy-task-act,
+    .is-held .y-hoy-task-act,
+    .y-hoy-task-act:focus-visible {
       opacity: 1;
     }
   }
@@ -231,11 +182,6 @@
   .y-hoy-fin:empty {
     display: none;
   }
-  .y-hoy-later ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
   /* Con la columna derecha, «Para después» lo dice el abanico y, a la noche, «Cómo te
      fue hoy» la carta de adelante de la pila. Si el cierre queda sin nada, no deja aire. */
   @media (min-width: 82.5rem) {
@@ -250,17 +196,6 @@
   .y-hoy-form {
     display: grid;
     gap: var(--s4);
-  }
-  .y-hoy-fieldset {
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .y-hoy-fieldset legend {
-    margin-bottom: 6px;
-    padding: 0;
-    font-size: var(--fs-small);
-    color: var(--ink-soft);
   }
   .y-hoy-switch-row {
     display: flex;

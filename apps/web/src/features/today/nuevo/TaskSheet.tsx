@@ -2,12 +2,18 @@
 
 import { usePatchTask } from "@ynara/core/features/today";
 import type { Mode, Task, TaskUpdate } from "@ynara/shared-schemas";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
+import { Button } from "@/components/kit/Button";
+import { ChipGroup } from "@/components/kit/Chip";
 import { DragSheet } from "@/components/kit/DragSheet";
+import { Field, focusFirstError, Input } from "@/components/kit/Field";
 import { useToast } from "@/components/kit/ToastStack";
+import { Switch } from "@/components/kit/Toggle";
 import { MODES } from "@/components/ui/modes";
-import { isoLocal, relativeDay } from "@/features/agenda/nuevo/time";
-import { scheduleFor, type When, whenOf } from "./tasks";
+import { dayDiff, isoLocal, relativeDay } from "@/features/agenda/nuevo/time";
+import { WhenField } from "@/features/agenda/nuevo/WhenField";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { scheduledAt, whenOf } from "./tasks";
 
 type Props = {
   task: Task | null;
@@ -17,16 +23,14 @@ type Props = {
   onDelete: (task: Task) => void;
 };
 
-const WHEN: [When, string][] = [
-  ["hoy", "Hoy"],
-  ["manana", "Mañana"],
-  ["semana", "La semana que viene"],
+const PICK_MODES: readonly { value: Mode | "ninguno"; label: string }[] = [
+  { value: "ninguno", label: "Ninguno" },
+  ...MODES.filter((m) => m.id !== "memoria").map((m) => ({ value: m.id, label: m.label })),
 ];
-const PICK_MODES = MODES.filter((m) => m.id !== "memoria");
 
 /**
  * La hoja de un pendiente (plan del 12/12; demo `views.js → taskSheet`): corregir el
- * texto, pasarlo a otro día, su modo (el tinte) y si es lo importante. También
+ * texto, el día y la hora, su modo (el tinte) y si es lo importante. También
  * borrarlo, con deshacer.
  */
 export function TaskSheet({ task: open, now, onClose, onDelete }: Props) {
@@ -45,11 +49,13 @@ export function TaskSheet({ task: open, now, onClose, onDelete }: Props) {
 
 function TaskForm({ task, now, onClose, onDelete }: Omit<Props, "task"> & { task: Task }) {
   const id = useId();
+  const reduced = useReducedMotion();
+  const formRef = useRef<HTMLFormElement>(null);
   const patch = usePatchTask();
   const toast = useToast();
-  const initialWhen = whenOf(task, now);
+  const [initialWhen] = useState(() => whenOf(task, now));
   const [title, setTitle] = useState(task.title);
-  const [when, setWhen] = useState<When | null>(initialWhen);
+  const [when, setWhen] = useState(initialWhen);
   const [mode, setMode] = useState<Mode | null>(task.mode ?? null);
   const [important, setImportant] = useState(task.priority === "alta");
   const [error, setError] = useState<string | null>(null);
@@ -59,12 +65,13 @@ function TaskForm({ task, now, onClose, onDelete }: Omit<Props, "task"> & { task
     const v = title.trim();
     if (!v) {
       setError("Escribí qué tenés que hacer.");
+      focusFirstError(formRef.current, { reduced });
       return;
     }
     const changes: TaskUpdate = {};
     if (v !== task.title) changes.title = v;
-    if (when && when !== initialWhen) {
-      const at = scheduleFor(when, task, now);
+    if (when.time !== initialWhen.time || dayDiff(when.day, initialWhen.day) !== 0) {
+      const at = scheduledAt(when, now);
       changes.scheduled_at = at ? isoLocal(at) : null;
     }
     if (mode !== (task.mode ?? null)) changes.mode = mode;
@@ -78,7 +85,7 @@ function TaskForm({ task, now, onClose, onDelete }: Omit<Props, "task"> & { task
       .mutateAsync({ id: task.id, patch: changes })
       .then(() =>
         toast(
-          moved && when !== "hoy"
+          moved && dayDiff(moved, now) !== 0
             ? `Lo pasé para ${relativeDay(moved, now)}.`
             : "Pendiente actualizado.",
         ),
@@ -86,97 +93,49 @@ function TaskForm({ task, now, onClose, onDelete }: Omit<Props, "task"> & { task
       .catch(() => toast("No pude guardar el cambio. Volvió como estaba.", { variant: "error" }));
   };
 
-  const errId = `${id}-err`;
   return (
-    <form className="y-hoy-form" onSubmit={save} noValidate>
-      <div className="y-field">
-        <label htmlFor={`${id}-t`}>Qué</label>
-        <input
-          id={`${id}-t`}
-          className="y-input"
-          value={title}
-          autoComplete="off"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errId : undefined}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            if (error) setError(null);
-          }}
-        />
-        {error ? (
-          <p id={errId} className="y-field-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
-      <fieldset className="y-hoy-fieldset">
-        <legend>Para</legend>
-        <div className="y-chips">
-          {WHEN.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className="y-chip"
-              aria-pressed={when === value}
-              onClick={() => setWhen(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset className="y-hoy-fieldset">
-        <legend>Modo</legend>
-        <div className="y-chips">
-          <button
-            type="button"
-            className="y-chip"
-            aria-pressed={mode === null}
-            onClick={() => setMode(null)}
-          >
-            Ninguno
-          </button>
-          {PICK_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className="y-chip"
-              aria-pressed={mode === m.id}
-              onClick={() => setMode(m.id)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+    <form ref={formRef} className="y-hoy-form" onSubmit={save} noValidate>
+      <Input
+        label="Qué"
+        value={title}
+        maxLength={200}
+        autoComplete="off"
+        error={error}
+        onChange={(e) => {
+          setTitle(e.target.value);
+          if (error) setError(null);
+        }}
+      />
+      <WhenField value={when} now={now} onChange={setWhen} />
+      <Field group label="Modo">
+        {(control) => (
+          <ChipGroup
+            aria-labelledby={control["aria-labelledby"]}
+            options={PICK_MODES}
+            value={mode ?? "ninguno"}
+            onChange={(next) => setMode(next === "ninguno" ? null : next)}
+          />
+        )}
+      </Field>
       <div className="y-hoy-switch-row">
         <span id={`${id}-imp`}>Es lo importante de hoy</span>
-        <button
-          type="button"
-          role="switch"
-          className="y-switch"
-          aria-checked={important}
-          aria-labelledby={`${id}-imp`}
-          onClick={() => setImportant((v) => !v)}
-        />
+        <Switch checked={important} onChange={setImportant} aria-labelledby={`${id}-imp`} />
       </div>
       <div className="y-hoy-form-foot">
-        <button
-          type="button"
-          className="y-btn y-btn-quiet y-hoy-delete"
+        <Button
+          variant="quiet"
+          className="y-hoy-delete"
           onClick={() => {
             onClose();
             onDelete(task);
           }}
         >
           Borrar
-        </button>
-        <button type="button" className="y-btn y-btn-ghost" onClick={onClose}>
-          Cancelar
-        </button>
-        <button type="submit" className="y-btn y-btn-primary">
+        </Button>
+        <Button onClick={onClose}>Cancelar</Button>
+        <Button type="submit" variant="primary">
           Guardar
-        </button>
+        </Button>
       </div>
     </form>
   );

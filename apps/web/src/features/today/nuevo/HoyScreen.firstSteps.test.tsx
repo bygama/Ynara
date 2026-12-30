@@ -241,6 +241,9 @@ describe("Hoy — primeros pasos de una cuenta nueva", () => {
     const user = userEvent.setup();
     renderHoy();
     expect(await screen.findByText("Traé tu Google Calendar")).toBeInTheDocument();
+    // Antes de conectar se dice para qué se usan los eventos, también en la charla.
+    expect(screen.getByText(/tenerlos en cuenta cuando charlamos/)).toBeInTheDocument();
+    expect(screen.getByText(/la app no está verificada/)).toBeInTheDocument();
     await waitFor(() => expect(memo()).toEqual({ charlar: "done", agendar: "done" }));
     await user.click(screen.getByRole("button", { name: "Conectar Google" }));
     expect(connect).toHaveBeenCalled();
