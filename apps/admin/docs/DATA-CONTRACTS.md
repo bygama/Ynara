@@ -249,6 +249,10 @@ y el resto, el respaldo. Con backend `fake` no se sondea a nadie y el estado es
 health. De cada URL base llega solo el host (`null` en embeddings si no hay URL):
 nunca la URL entera, el path ni la credencial.
 
+`models` lleva los alias `agente` y `conversacional` y, si el proveedor las declara, las
+claves opcionales de ADR-044 (un modo, `clasificador` o `consolidacion`): por eso `alias`
+es un `string` libre.
+
 `status` dice si el proveedor responde, no si queda saldo: eso sale de `last_call`, el
 resultado de las últimas llamadas reales.
 

@@ -46,6 +46,21 @@ describe("SystemStatus", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("usa la base real");
   });
 
+  it("nombra los modelos propios de un modo y de las tareas internas", () => {
+    const base = withMain(null);
+    const [main] = base.ai.llm.providers;
+    if (!main) throw new Error("el fixture trae un proveedor");
+    const aliases = ["agente", "estudio", "clasificador", "consolidacion", "otra"];
+    const models = aliases.map((alias) => ({ alias, model_id: `m-${alias}` }));
+    const llm = { ...base.ai.llm, providers: [{ ...main, models }] };
+    render(<SystemStatus data={{ ...base, ai: { ...base.ai, llm } }} />);
+    for (const label of ["Usar herramientas", "Responder en Estudio", "Elegir el modo"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    expect(screen.getByText("Guardar recuerdos")).toBeInTheDocument();
+    expect(screen.getByText("otra")).toBeInTheDocument();
+  });
+
   it("nunca pinta una URL completa", () => {
     const { container } = render(<SystemStatus data={systemFixture()} />);
     expect(container.textContent).not.toContain("://");
