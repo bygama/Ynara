@@ -877,12 +877,7 @@ function HoyContent() {
           </section>
         ) : null}
         {aboutPending ? (
-          <Row
-            href={ABOUT_PATH}
-            title="Contame de vos"
-            sub="Así te conozco mejor."
-            trailing={<KitIcon name="flecha" size={18} />}
-          />
+          <Row href={ABOUT_PATH} title="Contame de vos" sub="Así te conozco mejor." />
         ) : null}
       </div>
 

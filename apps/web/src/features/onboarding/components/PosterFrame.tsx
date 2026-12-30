@@ -20,8 +20,7 @@ type Props = {
    */
   short: boolean;
   /**
-   * El perfil ya se guardó (la guía de uso y el cierre): sin «Paso N de N». La guía
-   * trae su propio indicador y dos posiciones en pantalla serían ruido.
+   * El perfil ya se guardó (lo primero que anota y el cierre): sin «Paso N de N».
    */
   done?: boolean;
   children: ReactNode;
