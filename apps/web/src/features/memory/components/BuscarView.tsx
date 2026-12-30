@@ -52,7 +52,7 @@ export function BuscarView({ initialQuery = "" }: { initialQuery?: string }) {
     : search.isLoading
       ? "Buscando…"
       : search.isError
-        ? "No pude completar la búsqueda."
+        ? "No pudimos completar la búsqueda."
         : search.data && search.data.total === 0
           ? `Sin resultados para «${search.data.query}».`
           : search.data
@@ -119,7 +119,7 @@ export function BuscarView({ initialQuery = "" }: { initialQuery?: string }) {
           <MemoryTimelineSkeleton rows={3} />
         ) : search.isError ? (
           <EmptyStateCard
-            title="No pude buscar"
+            title="No pudimos buscar"
             hint="Puede ser un problema de conexión. Probá de nuevo en un momento."
           />
         ) : search.data && search.data.total === 0 ? (
