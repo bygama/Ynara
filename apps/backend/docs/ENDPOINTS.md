@@ -505,8 +505,9 @@ Dos endpoints: uno no-streaming (JSON) y uno SSE. Contrato + justificación en
     vista. Sale cuando la llamada cierra con tools que se van a ejecutar, antes del primer
     `step`, y solo si se mostró texto. El texto siguiente arranca sin separador. Un
     cliente que no lo conoce lo ignora y sigue mostrando ese texto hasta recargar.
-  - `step`: una tool del registry que arranca (`running`) y termina (`done`, o `error` si
-    devolvió `{ error: … }`). Lleva **solo el nombre** (`calendar.create_event`,
+  - `step`: una tool del registry que arranca (`running`) y termina (`done`, `error` si
+    devolvió `{ error: … }`, o `no_effect` si no falló pero no cambió nada: un alta frenada,
+    un borrado que espera confirmación). Lleva **solo el nombre** (`calendar.create_event`,
     `task.create_task`…), nunca los argumentos ni el resultado (regla 4a). Una tool que
     el modelo inventó no emite `step`. Display-only: los clientes que no lo conocen lo
     ignoran.

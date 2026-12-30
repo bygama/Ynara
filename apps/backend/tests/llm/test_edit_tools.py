@@ -79,6 +79,10 @@ class FakeEventStore:
     async def delete_event(self, event_id: UUID) -> bool:
         return self.rows.pop(str(event_id), None) is not None
 
+    async def list_events(self, *_window: object, **_options: object) -> tuple[list[object], bool]:
+        # Sin otros eventos parecidos: elegir cuál se prueba en ``test_similar_events.py``.
+        return [], False
+
 
 class FakeTaskStore:
     def __init__(self, statuses: dict[str, str] | None = None) -> None:
@@ -122,9 +126,14 @@ class FakeReminderStore:
     async def delete_reminder(self, reminder_id: UUID) -> bool:
         return self.rows.pop(str(reminder_id), None) is not None
 
+    async def list_all(self, **_options: object) -> list[object]:
+        # Sin otros parecidos: elegir cuál se prueba en ``test_similar_reminders.py``.
+        return []
+
 
 def _event(**fields: Any) -> dict[str, object]:
-    return {"id": _ID, "title": "Dentista", "time_zone": None, **fields}
+    start_at = "2026-06-12T13:00:00Z"
+    return {"id": _ID, "title": "Dentista", "start_at": start_at, "time_zone": None, **fields}
 
 
 def _series(**fields: Any) -> dict[str, object]:

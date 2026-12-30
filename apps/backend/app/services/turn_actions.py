@@ -39,7 +39,7 @@ _LASTING_EFFECTS = frozenset({"created", "changed", "deleted"})
 # estas deja algo por hacer aunque no sea un efecto de fila (``keeps_turn``).
 _CONSOLIDATED_WRITES = frozenset({"memory.add"})
 # Tope del registro que arrastra un turno que reemplaza intercambios: las entradas netas
-# más recientes. Cada turno tiene a lo sumo 8 llamadas a tools (ADR-039 D3), así que solo
+# más recientes. Cada turno tiene a lo sumo 8 llamadas con efecto (ADR-039 D3), así que solo
 # se llega editando un mensaje viejo de una conversación con muchas acciones.
 CARRIED_ACTIONS_MAX = 16
 

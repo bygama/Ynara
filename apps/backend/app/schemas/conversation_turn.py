@@ -33,7 +33,8 @@ class TurnAction(YnaraBaseModel):
     respuesta, que va cifrado al lado, ya nombra la cosa en palabras.
 
     - ``status``: ``ok``; ``error`` (con su ``code``); ``confirmation_required``
-      (un borrado o un cambio sin confirmar: no tuvo efecto); ``not_wired``.
+      (un borrado o un cambio sin confirmar, o algo parecido a lo que ya hay: no tuvo
+      efecto); ``not_wired``.
     - ``effect``: ``created`` / ``changed`` / ``unchanged`` / ``deleted``, o ``None``.
     """
 
