@@ -13,3 +13,5 @@
 {"id": "tr-013", "text": "¿Qué te acordás de mi trabajo?", "mode": "memoria", "tags": ["memoria", "buscar"]}
 {"id": "tr-014", "text": "Acordate de que el cumple de mi vieja es pasado mañana", "mode": "memoria", "tags": ["memoria", "guardar", "fecha_relativa"]}
 {"id": "tr-015", "text": "Recordame mañana a las 9 llamar a mamá", "tags": ["recordatorio", "aviso"]}
+{"id": "tr-016", "text": "¿A qué hora tengo gimnasio mañana?", "agenda": "recortada", "tags": ["evento", "busqueda"]}
+{"id": "tr-017", "text": "Pasá todas las clases de inglés de los martes a las 19", "agenda": "serie_con_cambios", "tags": ["evento", "serie"]}

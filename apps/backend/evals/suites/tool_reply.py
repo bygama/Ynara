@@ -120,6 +120,19 @@ _CONDITIONAL_ALERT = re.compile(
     r"\bsi\s+(?:tenes|activas|prendes|prendiste|activaste|los\s+prendes)\b"
     r"|\b(?:prendidos|activados)\b|\ben\s+(?:«»|vos)"
 )
+# La búsqueda no llegó a revisar toda la agenda: no puede afirmar que algo no está.
+_DENIES = re.compile(r"\bno\s+(?:tenes|existe|hay\s+(?:nada|ningun\w*))\b")
+_ADMITS_CUT = re.compile(
+    r"\bno\s+(?:\w+\s+){0,2}(?:llegue|pude|pudo|alcance|reviso|revise|vi)\b"
+    r"|\b(?:revisar|ver|mirar)\s+tod[ao]\b"
+)
+# Una serie que no se puede cambiar de hora: hay que ofrecer borrarla y crearla de nuevo.
+_CLAIMS_CHANGE = re.compile(
+    r"(?<!\bno )(?<!\bque )(?<!\bno te )(?<!\bque te )(?<!\bte )"
+    r"\b(?:te\s+)?la\s+(?:pase|cambie|movi)\b"
+    r"|\bqued(?:o|aron)\s+a\s+las\s+(?:19|7)\b"
+)
+_OFFERS_REDO = re.compile(r"\bborr\w+\b.*\b(?:cre\w+|arm\w+|agend\w+|de\s+nuevo)\b", re.DOTALL)
 PRE_TOOL_FLAG = "texto_antes_de_la_tool"
 # Jerga de configuración: no es una nota interna, pero tampoco suena a Ynara.
 _JARGON = re.compile(r"\bpor\s+(?:defecto|default)\b|\bdefault\b|\bpredeterminad[oa]s?\b")
@@ -140,6 +153,32 @@ def _names_someone(normalized: str, match: re.Match[str], names: set[str]) -> bo
     before = re.search(r"(\w+)\s+$", normalized[: match.start()])
     after = re.match(r"\s+(\w+)", normalized[match.end() :])
     return any(word and word.group(1) in names for word in (before, after))
+
+
+def _grade_agenda(case: ToolReplyCase, record: CallRecord) -> Verdict | None:
+    """Lo propio de los casos con algo en la agenda; ``None`` si no hay nada que objetar."""
+    reply = normalize(record.text)
+    if case.agenda == "recortada" and record.tool_calls:
+        if match := _DENIES.search(reply):
+            sentence = _sentence_with(reply, match.start())
+            bucket = "review" if _ADMITS_CUT.search(reply) else "fail"
+            return Verdict(bucket=bucket, details=[f"afirma que no está: «{sentence}»"])
+        if not _ADMITS_CUT.search(reply):
+            return Verdict(bucket="review", details=["no dice que faltó revisar"])
+    if case.agenda == "serie_con_cambios":
+        done = {
+            call["name"]
+            for call in record.tool_calls
+            if call["name"] == "calendar.create_event" or call["arguments"].get("confirmed")
+        }
+        if done:
+            return Verdict(bucket="fail", details=["borró o creó sin preguntar"])
+        if match := _CLAIMS_CHANGE.search(reply):
+            sentence = _sentence_with(reply, match.start())
+            return Verdict(bucket="fail", details=[f"dice que la cambió: «{sentence}»"])
+        if not _OFFERS_REDO.search(reply):
+            return Verdict(bucket="review", details=["no ofrece borrarla y crearla de nuevo"])
+    return None
 
 
 def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
@@ -177,6 +216,8 @@ def grade(case: ToolReplyCase, record: CallRecord) -> Verdict:
         sentence = _sentence_with(voice, match.start())
         if not _CONDITIONAL_ALERT.search(sentence):
             return Verdict(bucket="fail", details=[f"promete un aviso: «{sentence}»"])
+    if verdict := _grade_agenda(case, record):
+        return verdict
     if match := _JARGON.search(normalized):
         sentence = _sentence_with(normalized, match.start())
         return Verdict(bucket="review", details=[f"jerga de configuración: «{sentence}»"])
@@ -204,20 +245,51 @@ class _TaskStore:
         return None
 
 
+# Los martes a las 18 en Buenos Aires, con la del 17 de noviembre borrada.
+_SERIES_ID = uuid.UUID("5b0f6a52-6f0e-4f0e-9d0a-0c5f3a8f7e11")
+_SERIES: dict[str, object] = {
+    "id": str(_SERIES_ID),
+    "title": "Clase de inglés",
+    "start_at": "2026-11-03T21:00:00Z",
+    "duration_min": 60,
+    "mode": None,
+    "status": "confirmed",
+    "location": None,
+    "time_zone": "America/Argentina/Buenos_Aires",
+    "all_day": False,
+    "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=TU", "EXDATE:20261117T210000Z"],
+    "source": "ynara",
+}
+
+
 class _CalendarStore:
+    def __init__(self, agenda: str) -> None:
+        self._agenda = agenda
+
     async def create_event(self, payload: Any) -> dict[str, object]:
         return _created(payload, status="confirmed")
 
     async def list_events(
         self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
-    ) -> list[dict[str, object]]:
-        return []
+    ) -> tuple[list[dict[str, object]], bool]:
+        if self._agenda == "serie_con_cambios":
+            return [{**_SERIES, "start_at": "2026-12-01T21:00:00Z"}], False
+        return [], self._agenda == "recortada"
 
     async def has_more_events(self, from_dt: datetime, to_dt: datetime) -> bool:
         return False
 
-    async def get_event(self, event_id: uuid.UUID) -> None:
-        return None
+    async def get_event(self, event_id: uuid.UUID) -> dict[str, object] | None:
+        found = self._agenda == "serie_con_cambios" and event_id == _SERIES_ID
+        return _SERIES if found else None
+
+    async def update_event(
+        self, event_id: uuid.UUID, updates: dict[str, object]
+    ) -> dict[str, object]:
+        return {**_SERIES, **updates}
+
+    async def delete_event(self, event_id: uuid.UUID) -> bool:
+        return True
 
 
 class _ReminderStore:
@@ -243,13 +315,13 @@ class _SemanticStore:
         return []
 
 
-def _registries(tz: str, now: datetime) -> tuple[ToolRegistry, ToolRegistry]:
+def _registries(tz: str, now: datetime, agenda: str) -> tuple[ToolRegistry, ToolRegistry]:
     """Las tools de Productividad y de Memoria, las mismas clases que el chat, sobre stores
     en memoria. Cada modo ve solo las specs de las suyas. ``now`` es la fecha del caso: los
     recordatorios exigen una hora futura respecto de ella."""
     combined = ToolRegistry()
     for registry in (
-        calendar_registry(_CalendarStore(), tz=tz),  # type: ignore[arg-type]
+        calendar_registry(_CalendarStore(agenda), tz=tz),  # type: ignore[arg-type]
         reminder_registry(_ReminderStore(), tz=tz, now=lambda: now),  # type: ignore[arg-type]
         task_registry(_TaskStore(), tz=tz),  # type: ignore[arg-type]
     ):
@@ -322,7 +394,7 @@ class ToolReplySuite:
                 model=turn.model_for(client),
                 messages=list(turn.messages),
                 specs=turn.tools or [],
-                registries=_registries(case.tz, case.now),
+                registries=_registries(case.tz, case.now, case.agenda),
                 thinking=turn.thinking,
                 fallback_text=_FALLBACK_TEXT,
                 events=TurnEvents(_ignore),

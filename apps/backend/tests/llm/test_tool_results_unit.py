@@ -37,7 +37,8 @@ def _store(row: dict[str, object]) -> MagicMock:
     for name in ("create_event", "update_event", "get_event", "create_task", "get_task"):
         setattr(store, name, AsyncMock(return_value=row))
     store.set_status = AsyncMock(return_value=row)
-    store.list_events = store.list_tasks = AsyncMock(return_value=[row])
+    store.list_events = AsyncMock(return_value=([row], False))
+    store.list_tasks = AsyncMock(return_value=[row])
     store.has_more_events = AsyncMock(return_value=False)
     store.delete_event = store.delete_task = AsyncMock(return_value=True)
     return store

@@ -174,7 +174,7 @@ async def test_list_events_filters_window_and_orders_asc(db_session: AsyncSessio
         EventCreate(title="Otro día", start_at=_dt("2026-06-23T08:00:00+00:00"), duration_min=30)
     )
 
-    events = await store.list_events(
+    events, _ = await store.list_events(
         _dt("2026-06-22T00:00:00+00:00"), _dt("2026-06-23T00:00:00+00:00")
     )
 
@@ -210,10 +210,10 @@ async def test_list_events_includes_a_series_that_started_before(db_session: Asy
         _weekly("De otro", "2026-11-03T21:00:00+00:00")
     )
 
-    tuesday = await store.list_events(
+    tuesday, _ = await store.list_events(
         _dt("2026-12-29T00:00:00-03:00"), _dt("2026-12-30T00:00:00-03:00")
     )
-    wednesday = await store.list_events(
+    wednesday, _ = await store.list_events(
         _dt("2026-12-30T00:00:00-03:00"), _dt("2026-12-31T00:00:00-03:00")
     )
 
@@ -236,14 +236,44 @@ async def test_list_events_gives_the_dates_of_a_series_and_respects_the_limit(
     )
     window = _dt("2026-12-28T00:00:00-03:00"), _dt("2027-01-06T00:00:00-03:00")
 
-    events = await store.list_events(*window)
+    events, cut = await store.list_events(*window)
 
     assert [e["title"] for e in events] == ["Dentista", "Inglés"]
     assert events[1]["dates"] == ["2026-12-29T21:00:00Z", "2027-01-05T21:00:00Z"]
-    assert [e["title"] for e in await store.list_events(*window, limit=1)] == ["Dentista"]
-    long = await store.list_events(window[0], _dt("9999-01-01T00:00:00+00:00"))
+    assert cut is False
+    first, cut = await store.list_events(*window, limit=1)
+    assert [e["title"] for e in first] == ["Dentista"]
+    assert cut is True
+    long, _ = await store.list_events(window[0], _dt("9999-01-01T00:00:00+00:00"))
     assert len(long[1]["dates"]) == 14
     assert long[1]["more_dates"] is True
+
+
+async def test_ended_series_do_not_push_out_a_live_one(db_session: AsyncSession) -> None:
+    """Un final ya pasado no ocupa lugar; uno del día anterior, o con una fecha suelta, sí."""
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    await store.create_event(_weekly("Gimnasio", "2026-01-06T21:00:00+00:00"))
+    kept = _weekly("Con fecha suelta", "2026-01-06T22:00:00+00:00")
+    kept.recurrence = ["RRULE:FREQ=WEEKLY;UNTIL=20260301", "RDATE:20261229T220000Z"]
+    await store.create_event(kept)
+    # Honolulu: su martes 28 termina el miércoles 29 en UTC, dentro de la ventana.
+    west = _weekly("Oeste", "2026-01-06T20:00:00+00:00")
+    west.time_zone = "Pacific/Honolulu"
+    west.recurrence = ["RRULE:FREQ=DAILY;UNTIL=20261228"]
+    west.start_at = _dt("2026-01-06T20:00:00-10:00")
+    await store.create_event(west)
+    for n in range(60):
+        ended = _weekly(f"Cursada {n}", "2026-03-03T13:00:00+00:00")
+        ended.recurrence = [f"RRULE:FREQ=WEEKLY;UNTIL=2026{'0701' if n % 2 else '0701T130000Z'}"]
+        await store.create_event(ended)
+
+    events, cut = await store.list_events(
+        _dt("2026-12-29T00:00:00+00:00"), _dt("2026-12-30T00:00:00+00:00")
+    )
+
+    assert [e["title"] for e in events] == ["Oeste", "Gimnasio", "Con fecha suelta"]
+    assert cut is False
 
 
 async def test_has_more_events_only_counts_own_events(db_session: AsyncSession) -> None:
@@ -285,7 +315,7 @@ async def test_list_events_isolated_by_user(db_session: AsyncSession) -> None:
         EventCreate(title="De B", start_at=_dt("2026-06-22T10:00:00+00:00"), duration_min=30)
     )
 
-    events = await CalendarEventStore(db_session, user_a.id).list_events(
+    events, _ = await CalendarEventStore(db_session, user_a.id).list_events(
         _dt("2026-06-22T00:00:00+00:00"), _dt("2026-06-23T00:00:00+00:00")
     )
     assert events == []
