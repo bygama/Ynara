@@ -49,8 +49,11 @@ export const metadata: Metadata = {
 /**
  * El teclado del celular achica la página en vez de taparla: el campo del chat queda a la
  * vista. Next completa el ancho y la escala. Sin `themeColor`: lo pone el pre-paint de abajo.
+ * El diseño de siempre queda como estaba: el color fijo de Noche y nada más.
  */
-export const viewport: Viewport = { interactiveWidget: "resizes-content" };
+export const viewport: Viewport = FEATURES.newDesign
+  ? { interactiveWidget: "resizes-content" }
+  : { themeColor: THEME_COLORS.dark };
 
 /**
  * El pre-paint de a11y y tema, con el tema por defecto del interruptor. El color de la
@@ -60,8 +63,7 @@ export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 const prePaintScript =
   a11yInitScript +
   buildThemeInitScript(DEFAULT_THEME) +
-  buildThemeColorScript(THEME_COLORS) +
-  (FEATURES.newDesign ? modeInitScript : "");
+  (FEATURES.newDesign ? buildThemeColorScript(THEME_COLORS) + modeInitScript : "");
 
 /**
  * El origen de la API, para abrir la conexión (DNS, TCP y TLS) mientras baja el JS:
