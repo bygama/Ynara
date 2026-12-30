@@ -30,7 +30,7 @@ test.describe("chat nuevo", () => {
     await seedOnboarded(page);
   });
 
-  test("cuenta nueva: Ynara saluda primero, con sugerencias y sin «Seguir una conversación»", async ({
+  test("cuenta nueva: Ynara saluda primero, con sugerencias y sin «Seguir una charla»", async ({
     page,
   }) => {
     // Sin charlas en la cuenta (`lib/mockAccount.ts`): el mock de `/v1/sessions` da 0.
@@ -42,7 +42,7 @@ test.describe("chat nuevo", () => {
       .getByRole("list", { name: "Sugerencias para arrancar" })
       .getByRole("button");
     await expect(prompts.first()).toBeVisible();
-    await expect(page.getByText("Seguir una conversación")).toHaveCount(0);
+    await expect(page.getByText("Seguir una charla")).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Escribí tu mensaje" })).toBeVisible();
     // Después de la primera charla, el saludo no vuelve. Una cuenta nueva no tiene
     // recuerdos, así que la respuesta no cierra con «Tenía a mano…»: alcanza con
@@ -51,7 +51,7 @@ test.describe("chat nuevo", () => {
     await expect(page).toHaveURL(/\/chat\/[^/]+$/);
     await expect(page.getByRole("button", { name: "Copiar la pregunta" })).toBeVisible();
     await expect(
-      page.getByRole("region", { name: "Conversación" }).getByText(/^Dale, me ocupo de/),
+      page.getByRole("region", { name: "Charla", exact: true }).getByText(/^Dale, me ocupo de/),
     ).toBeVisible();
     await page.goto("/chat");
     await expect(page.getByRole("heading", { level: 1, name: "¿De qué hablamos?" })).toBeVisible();
@@ -92,12 +92,12 @@ test.describe("chat nuevo", () => {
   test("borrar una charla del historial se puede deshacer", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 900 });
     await startFromSuggestion(page);
-    await page.getByRole("button", { name: "Conversaciones" }).click();
-    const sheet = page.getByRole("dialog", { name: "Conversaciones" });
+    await page.getByRole("button", { name: "Charlas", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Charlas" });
     await sheet.getByRole("button", { name: /^Borrar «/ }).click();
     // Era la abierta: se vuelve al inicio del chat, que ya no la ofrece.
     await expect(page).toHaveURL(/\/chat$/);
-    await expect(page.getByText("Seguir una conversación")).toHaveCount(0);
+    await expect(page.getByText("Seguir una charla")).toHaveCount(0);
     await page.getByRole("button", { name: "Deshacer" }).click();
     await expect(page).toHaveURL(/\/chat\/[^/]+$/);
     await expect(page.getByRole("button", { name: WHY })).toBeVisible();
@@ -178,7 +178,7 @@ test.describe("voz nueva", () => {
     await expect(voice).toBeHidden();
     // Sin hablar, la charla que abrió la voz no queda en el historial.
     await page.goto("/chat");
-    await expect(page.getByText("Seguir una conversación")).toHaveCount(0);
+    await expect(page.getByText("Seguir una charla")).toHaveCount(0);
   });
 
   test("en el celular, el diamante de la barra abre la voz", async ({ page }) => {
