@@ -9,12 +9,24 @@ import {
   useRef,
   useState,
 } from "react";
+import { ActionMenu, type MenuEntry } from "@/components/kit/Menu";
 import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
 import { cn } from "@/lib/cn";
 import { weekDays } from "../format";
-import { type DayEvent, isGoogleEvent, onDay, plural, spanLabel } from "./day";
+import {
+  type DayEvent,
+  type DayReminder,
+  lastDay,
+  onDay,
+  plural,
+  reminderKey,
+  reminderSlot,
+  spanLabel,
+} from "./day";
+import { GoogleMark, type OpenEvent } from "./EventItem";
+import { describeEvent } from "./eventView";
 import { blockRows, dayBlocks, firstHour, weekBars } from "./grid";
-import { daysRange, hhmm, longDate, weekdayShort } from "./time";
+import { capitalize, dayDiff, daysRange, hhmm, longDate, weekdayName, weekdayShort } from "./time";
 import { useFillHeight } from "./useFillHeight";
 
 type Props = {
@@ -24,9 +36,12 @@ type Props = {
   today: Date;
   now: Date;
   events: readonly DayEvent[];
+  reminders: readonly DayReminder[];
   /** Primera carga: la grilla con bloques vacíos donde irían los eventos. */
   loading?: boolean;
-  onOpenEvent: (event: DayEvent) => void;
+  onOpenEvent: OpenEvent;
+  actionsFor: (event: DayEvent) => MenuEntry[];
+  onOpenReminder: (reminder: DayReminder) => void;
   /** Tocar la cabecera de un día lo abre en la vista Día. */
   onOpenDay: (day: Date) => void;
   /** Tocar un hueco propone un evento ahí (el día y la media hora más cercana). */
@@ -45,20 +60,11 @@ const SKELETON: readonly (readonly [number, number, number])[] = [
   [5, 11, 1.5],
 ];
 
-const tint = (e: DayEvent) =>
-  ({
-    "--c": e.mode ? `var(--m-${e.mode})` : undefined,
-    "--t": e.mode ? `var(--tint-${e.mode})` : undefined,
-  }) as CSSProperties;
-
-function GoogleMark() {
-  return (
-    <span className="y-agenda-gmark">
-      <span aria-hidden>G</span>
-      <span className="sr-only">, de Google Calendar</span>
-    </span>
-  );
-}
+/** De qué día es lo de todo el día: en el celular la lista no lo pone bajo una columna. */
+const allDayLabel = (e: DayEvent) =>
+  dayDiff(lastDay(e), e.start) === 0
+    ? `${capitalize(weekdayName(e.start))} ${e.start.getDate()}, todo el día`
+    : spanLabel(e);
 
 /**
  * La semana en grilla (DESIGN.md §8): de lunes a domingo, las horas a la izquierda, lo
@@ -74,8 +80,11 @@ export function WeekGrid({
   today,
   now,
   events,
+  reminders,
   loading,
   onOpenEvent,
+  actionsFor,
+  onOpenReminder,
   onOpenDay,
   onAdd,
 }: Props) {
@@ -85,10 +94,13 @@ export function WeekGrid({
   const first = days[0] ?? sel;
   const last = days[days.length - 1] ?? sel;
   const bars = weekBars(events, days);
-  const columns = days.map((day) => dayBlocks(events, day));
+  // Un recordatorio comparte la grilla con los eventos: a su hora y repartiéndose el ancho.
+  const byKey = new Map(reminders.map((r) => [reminderKey(r), r]));
+  const timedItems = [...events, ...reminders.map(reminderSlot)];
+  const columns = days.map((day) => dayBlocks(timedItems, day));
   const todayCol = days.findIndex((d) => d.getTime() === today.getTime());
   const nowHour = now.getHours() + now.getMinutes() / 60;
-  const startHour = firstHour(events, days);
+  const startHour = firstHour(timedItems, days);
   // En el celular la lista de la semana de hoy arranca en hoy: si de hoy al domingo no
   // queda nada, lo dice (lo anterior está en las cabeceras). Con la semana entera vacía
   // ya lo dice la línea de estado («Nada agendado esta semana.»): no se repite.
@@ -252,13 +264,16 @@ export function WeekGrid({
         <div className="y-agenda-wk-heads">
           {days.map((d, c) => {
             const count = onDay(events, d).length;
+            const rems = onDay(reminders, d).length;
             return (
               <button
                 key={d.getTime()}
                 type="button"
                 className={cn("y-agenda-wk-head y-press", c === todayCol && "is-today")}
                 aria-current={c === todayCol ? "date" : undefined}
-                aria-label={`${longDate(d)}${count ? `, ${plural(count, "evento", "eventos")}` : ""}`}
+                aria-label={`${longDate(d)}${count ? `, ${plural(count, "evento", "eventos")}` : ""}${
+                  rems ? `, ${plural(rems, "recordatorio", "recordatorios")}` : ""
+                }`}
                 onClick={() => onOpenDay(d)}
                 {...nav(`h${c}`, c, -2)}
               >
@@ -276,28 +291,30 @@ export function WeekGrid({
                 className={cn(col + span <= todayCol && "is-before")}
                 style={{ "--col": col, "--span": span, "--row": row } as CSSProperties}
               >
-                <button
-                  type="button"
-                  className={cn(
-                    "y-agenda-blk is-allday y-press",
-                    e.end <= now && "is-past",
-                    before && "is-cut-l",
-                    after && "is-cut-r",
-                  )}
-                  style={tint(e)}
-                  data-ev={e.id}
-                  data-mode={e.mode ?? undefined}
-                  onClick={() => onOpenEvent(e)}
-                  {...nav(`b${e.key}`, col, -1)}
-                >
-                  <i aria-hidden />
-                  <span className="y-agenda-blk-title">
-                    {e.title}
-                    {isGoogleEvent(e.master) ? <GoogleMark /> : null}
-                  </span>
-                  {/* Los espacios separan las partes del nombre accesible; la grilla los ignora. */}{" "}
-                  <span className="y-agenda-blk-when">{spanLabel(e)}</span>
-                </button>
+                <ActionMenu label={`Acciones de ${e.title}`} items={actionsFor(e)}>
+                  <button
+                    type="button"
+                    className={cn(
+                      "y-agenda-blk is-allday y-press",
+                      e.end <= now && "is-past",
+                      before && "is-cut-l",
+                      after && "is-cut-r",
+                    )}
+                    style={describeEvent(e, now).style}
+                    data-ev={e.id}
+                    data-mode={e.mode ?? undefined}
+                    onClick={() => onOpenEvent(e)}
+                    {...nav(`b${e.key}`, col, -1)}
+                  >
+                    <i aria-hidden />
+                    <span className="y-agenda-blk-title">
+                      {e.title}
+                      {describeEvent(e, now).google ? <GoogleMark /> : null}
+                    </span>
+                    {/* Los espacios separan las partes del nombre accesible; la grilla los ignora. */}{" "}
+                    <span className="y-agenda-blk-when">{allDayLabel(e)}</span>
+                  </button>
+                </ActionMenu>
               </li>
             ))}
           </ul>
@@ -350,46 +367,59 @@ export function WeekGrid({
                   <ul>
                     {blocks.map(({ event: e, from, len, lane }) => {
                       const rows = blockRows(len);
-                      return (
-                        <li key={e.key}>
-                          <button
-                            type="button"
-                            className={cn(
-                              "y-agenda-blk y-press",
-                              rows < 2 && "is-short",
-                              lane.cols > 1 && "is-narrow",
-                              e.end <= now && "is-past",
-                            )}
-                            style={
-                              {
-                                ...tint(e),
-                                "--from": from,
-                                "--len": len,
-                                "--lane": lane.col,
-                                "--lanes": lane.cols,
-                                "--lines": rows,
-                              } as CSSProperties
-                            }
-                            data-ev={e.id}
-                            data-mode={e.mode ?? undefined}
-                            onClick={() => onOpenEvent(e)}
-                            {...nav(`${c}:${e.key}`, c, from)}
-                          >
-                            <i aria-hidden />
-                            {/* En el celular el texto se reparte en la fila del hilo
+                      const rem = byKey.get(e.key);
+                      const view = describeEvent(e, now);
+                      const block = (
+                        <button
+                          type="button"
+                          className={cn(
+                            "y-agenda-blk y-press",
+                            rows < 2 && "is-short",
+                            lane.cols > 1 && "is-narrow",
+                            rem ? cn("is-rem", rem.done && "is-done") : view.past && "is-past",
+                          )}
+                          style={
+                            {
+                              ...view.style,
+                              "--from": from,
+                              "--len": len,
+                              "--lane": lane.col,
+                              "--lanes": lane.cols,
+                              "--lines": rows,
+                            } as CSSProperties
+                          }
+                          data-ev={e.id}
+                          data-mode={e.mode ?? undefined}
+                          onClick={() => (rem ? onOpenReminder(rem) : onOpenEvent(e))}
+                          {...nav(`${c}:${e.key}`, c, from)}
+                        >
+                          <i aria-hidden />
+                          {/* En el celular el texto se reparte en la fila del hilo
                                 (hora, nodo, título); en la grilla es un solo texto, la
                                 hora primero, como en el hilo. */}
-                            <span className="y-agenda-blk-text">
-                              <time dateTime={e.start.toISOString()}>
-                                {hhmm(e.start)}
-                                <span className="sr-only"> a {hhmm(e.end)}</span>
-                              </time>{" "}
-                              <span className="y-agenda-blk-title">
-                                {e.title}
-                                {isGoogleEvent(e.master) ? <GoogleMark /> : null}
+                          <span className="y-agenda-blk-text">
+                            <time dateTime={e.start.toISOString()}>
+                              {hhmm(e.start)}
+                              <span className="sr-only">
+                                {rem ? ", recordatorio" : ` a ${hhmm(e.end)}`}
                               </span>
+                            </time>{" "}
+                            <span className="y-agenda-blk-title">
+                              {e.title}
+                              {view.google ? <GoogleMark /> : null}
                             </span>
-                          </button>
+                          </span>
+                        </button>
+                      );
+                      return (
+                        <li key={e.key}>
+                          {rem ? (
+                            block
+                          ) : (
+                            <ActionMenu label={`Acciones de ${e.title}`} items={actionsFor(e)}>
+                              {block}
+                            </ActionMenu>
+                          )}
                         </li>
                       );
                     })}

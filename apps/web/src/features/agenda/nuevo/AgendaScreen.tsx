@@ -4,8 +4,9 @@ import {
   type AgendaEvent,
   EVENTS_RANGE_LIMIT,
   useDeleteEventById,
+  useEvent,
 } from "@ynara/core/features/agenda";
-import { AUTO_MODE, type ReminderOut } from "@ynara/shared-schemas";
+import type { ReminderOut } from "@ynara/shared-schemas";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type CSSProperties,
@@ -19,27 +20,33 @@ import {
 import { FrameSlot } from "@/components/frame/FrameSlot";
 import { ITEM_PARAMS } from "@/components/frame/links";
 import { RailActions } from "@/components/frame/RailActions";
+import { reminderMode } from "@/components/frame/reminderMode";
+import { Button } from "@/components/kit/Button";
 import { CornerChips } from "@/components/kit/CornerChips";
 import { FanCards } from "@/components/kit/FanCards";
 import { KitIcon } from "@/components/kit/KitIcon";
+import { Row, RowList } from "@/components/kit/Row";
 import { Segmented } from "@/components/kit/Segmented";
 import { StackCards } from "@/components/kit/StackCards";
+import { EmptyState, LoadError, Skeleton } from "@/components/kit/States";
 import { Trama } from "@/components/kit/Textures";
 import { useToast } from "@/components/kit/ToastStack";
+import { Tooltip } from "@/components/kit/Tooltip";
 import { MODE_BY_ID } from "@/components/ui/modes";
 import { useNewChatMode } from "@/features/chat/autoMode";
 import { useStartChat } from "@/features/chat/useStartChat";
+import { InstallOffer } from "@/features/install/components/InstallOffer";
 import { useWillNotify } from "@/features/push/useWillNotify";
 import { useActiveMode } from "@/hooks/useActiveMode";
 import { useLocalDay } from "@/hooks/useLocalDay";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
 import "../agenda.css";
 import { CalendarInvite, useCalendarInvite } from "./CalendarInvite";
-import { useDayEvents, useDayReminders, useEventById } from "./data";
+import { useDayEvents, useDayReminders } from "./data";
 import {
   type DayEvent,
   daysAhead,
-  isSpanning,
   longestFree,
   modeCounts,
   occurrenceToShow,
@@ -48,13 +55,14 @@ import {
   repeatsOn,
   timed,
 } from "./day";
-import { EventSheet } from "./EventSheet";
-import { eventsNear } from "./eventView";
+import { eventActions, type OpenEvent } from "./EventItem";
+import { EventSheet, type EventSheetView } from "./EventSheet";
+import { describeEvent, eventsNear } from "./eventView";
 import { Hilo } from "./Hilo";
 import { MonthGrid } from "./MonthGrid";
 import { type EventDraft, NewEventSheet } from "./NewEventSheet";
 import { parseWhen, titleFrom } from "./parseWhen";
-import { ReminderSheet, useReminderSheet } from "./ReminderSheet";
+import { ReminderSheet, readReminder, useReminderSheet } from "./ReminderSheet";
 import {
   addDays,
   capitalize,
@@ -92,8 +100,6 @@ import { WeekGrid } from "./WeekGrid";
 /** Sin la lista todavía: siempre la misma, para no rehacer las cuentas en cada dibujo. */
 const NO_REMINDERS: readonly ReminderOut[] = [];
 
-/** La hora de un evento en una línea de «lo que viene»; lo de días enteros no tiene. */
-const aheadWhen = (e: DayEvent) => (isSpanning(e) ? "Todo el día" : hhmm(e.start));
 /** «Lo de hoy», «Lo del viernes», «Lo del 28 de diciembre» (de + el = del). */
 const ofDay = (rel: string) => (rel.startsWith("el ") ? `Lo del ${rel.slice(3)}` : `Lo de ${rel}`);
 
@@ -120,7 +126,9 @@ export function AgendaScreen() {
   const chatMode = useNewChatMode();
   // Agendar y recordar son de Productividad: lo que se le pide a Ynara desde acá va
   // en ese modo (o en Automático, que lo elige solo), no en el modo en que se esté.
-  const agendaMode = chatMode === AUTO_MODE ? AUTO_MODE : "productividad";
+  const agendaMode = reminderMode(chatMode);
+  // En el celular la celda del mes es chica: tocar un día lo elige y lo suyo va debajo.
+  const phone = useMediaQuery("(max-width: 56.24rem)");
   const calendarInvite = useCalendarInvite();
   const quickRef = useRef<HTMLInputElement>(null);
   const weekRef = useRef<HTMLFieldSetElement>(null);
@@ -140,6 +148,8 @@ export function AgendaScreen() {
   const [day, setDay] = useState(0);
   const [dir, setDir] = useState(0);
   const [open, setOpen] = useState<DayEvent | null>(null);
+  /** En qué vista abre la hoja: su menú la abre directo en editar, mover o duplicar. */
+  const [openView, setOpenView] = useState<EventSheetView>("read");
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [quick, setQuick] = useState("");
   const [quickError, setQuickError] = useState<string | null>(null);
@@ -164,7 +174,16 @@ export function AgendaScreen() {
   // El backend corta en `EVENTS_RANGE_LIMIT` y no hay forma de saber si quedó algo
   // afuera: con el tope justo, se avisa.
   const truncated = !isPlaceholderData && (rangeData?.length ?? 0) >= EVENTS_RANGE_LIMIT;
-  const { reminders: loadedReminders, data: reminderRows = NO_REMINDERS } = useDayReminders(now);
+  const {
+    reminders: loadedReminders,
+    data: reminderRows = NO_REMINDERS,
+    isPending: remindersPending,
+    isError: remindersError,
+    refetch: refetchReminders,
+  } = useDayReminders(now);
+  // Sin la lista no se sabe si hay: no se puede decir «nada agendado».
+  const remindersFailed = remindersPending ? false : remindersError && !loadedReminders.length;
+  const remindersUnknown = remindersPending || remindersFailed;
   const reminderSheet = useReminderSheet(reminderRows, now);
   const allReminders = reminderSheet.visible(loadedReminders);
   const removeNow = useDeleteEventById();
@@ -183,13 +202,21 @@ export function AgendaScreen() {
   const dayAt = (i: number) => addDays(today, i);
   const sel = dayAt(day);
   const list = onDay(events, sel);
-  const selTime = sel.getTime();
+  // Los del rango que se ve: cada serie con todas sus fechas, no solo la próxima.
   const repeats = useMemo(
-    () => repeatsOn(reminderRows, new Date(selTime)),
-    [reminderRows, selTime],
+    () => repeatsOn(reminderRows, from, range.days),
+    [reminderRows, from, range.days],
   );
-  const rems = [...onDay(allReminders, sel), ...reminderSheet.visible(repeats)];
-  const dayEmpty = !list.length && !rems.length && !isPlaceholderData;
+  const reminders = [...allReminders, ...reminderSheet.visible(repeats)];
+  const rems = onDay(reminders, sel);
+  const dayEmpty = !list.length && !rems.length && !isPlaceholderData && !remindersUnknown;
+
+  const openAs: OpenEvent = (event, start = "read") => {
+    setOpenView(start);
+    setOpen(event);
+  };
+  const actionsFor = (event: DayEvent) =>
+    eventActions(event, now, openAs, (e) => removal.start({ id: e.id }));
 
   const show = (i: number) => {
     setDir(Math.sign(i - day));
@@ -227,27 +254,42 @@ export function AgendaScreen() {
 
   // ── Enlace profundo: /agenda?evento=<id> abre su hoja, en su día. ──
   const linked = params.get(ITEM_PARAMS.event);
-  const linkedQuery = useEventById(linked);
+  const linkedQuery = useEvent(linked);
   const [handled, setHandled] = useState<string | null>(null);
   // Sin el parámetro, se olvida: el mismo enlace otra vez vuelve a abrir la hoja.
   if (!linked && handled !== null) setHandled(null);
   useEffect(() => {
     if (!linked || handled === linked) return;
-    if (!linkedQuery.isSuccess && !linkedQuery.isError) return;
+    // Con uno guardado de antes, se espera a saber si sigue ahí.
+    if (linkedQuery.isFetching || linkedQuery.isPending) return;
     setHandled(linked);
+    if (linkedQuery.isError && !linkedQuery.data) {
+      // No llegó: no se sabe si existe, así que no se dice que no está.
+      toast("No pude abrir ese evento. Fijate si tenés conexión.", {
+        variant: "error",
+        action: {
+          label: "Reintentar",
+          run: () => router.replace(agendaHref(pathname, view, linked)),
+        },
+      });
+      router.replace(agendaHref(pathname, view));
+      return;
+    }
     const instance = linkedQuery.data ? occurrenceToShow(linkedQuery.data, new Date()) : null;
     if (!instance) {
-      // Ya no está (o no llegó): se dice y se limpia el enlace, como con `?pendiente=`.
+      // Ya no está: se dice y se limpia el enlace, como con `?pendiente=`.
       toast("No encontré ese evento.");
       router.replace(agendaHref(pathname, view));
       return;
     }
     setDay(dayDiff(instance.start, today));
+    setOpenView("read");
     setOpen(instance);
   }, [
     linked,
     handled,
-    linkedQuery.isSuccess,
+    linkedQuery.isFetching,
+    linkedQuery.isPending,
     linkedQuery.isError,
     linkedQuery.data,
     today,
@@ -284,23 +326,34 @@ export function AgendaScreen() {
     e.preventDefault();
     const v = quick.trim();
     if (!v) return;
+    const asked = readReminder(v, new Date());
+    if (asked) {
+      setQuickError(null);
+      setQuick("");
+      reminderSheet.add({ text: asked.text, at: asked.at ?? nextSlot() });
+      return;
+    }
     const w = parseWhen(v, new Date());
     if (!w.date) {
       setQuickError("No entendí cuándo. Probá «mañana 19 hs» o cargalo a mano.");
       return;
     }
     setQuickError(null);
-    setDraft({ title: titleFrom(v, w.used) || "Evento", start: w.date });
+    setDraft({ title: titleFrom(v, w.used) || "Evento", start: w.date, mins: w.durationMin });
   };
-  const byHand = () => {
-    // Nunca una hora que ya pasó: hoy, la hora que viene; tarde a la noche, mañana a las 9.
+  /** Nunca una hora que ya pasó: hoy, la hora que viene; tarde a la noche, mañana a las 9. */
+  const nextSlot = () => {
     const late = day === 0 && now.getHours() >= 22;
     const at = dayAt(late ? 1 : day);
     if (day === 0 && !late) at.setHours(now.getHours() + 1, 0, 0, 0);
     else at.setHours(9, 0, 0, 0);
-    setQuickError(null);
-    setDraft({ title: capitalize(quick.trim()), start: at });
+    return at;
   };
+  const byHand = () => {
+    setQuickError(null);
+    setDraft({ title: capitalize(quick.trim()), start: nextSlot() });
+  };
+  const newReminder = () => reminderSheet.add({ text: "", at: nextSlot() });
   /** Un hueco de la grilla: ese día y esa hora; el qué se escribe en la hoja. */
   const addAt = (at: Date) => setDraft({ title: "", start: at });
 
@@ -329,6 +382,8 @@ export function AgendaScreen() {
     return true;
   });
   const remindersNotify = useWillNotify("notify_reminders");
+  // Sin nada hoy ni por venir, la columna del costado propone por dónde empezar.
+  const bare = dayEmpty && !failed && !isPending && !ahead.length && !pendingReminders.length;
 
   // Las horas del día salen de lo que tiene hora; lo de días enteros cuenta como evento.
   const hours = timed(list);
@@ -344,7 +399,9 @@ export function AgendaScreen() {
   const [monday, sunday] = weekEnds(sel);
   const seenFrom = view === "mes" ? from : monday;
   const seenTo = addDays(seenFrom, view === "mes" ? range.days : 7);
-  const anySeen = events.some((e) => e.start < seenTo && e.end > seenFrom);
+  const anySeen =
+    events.some((e) => e.start < seenTo && e.end > seenFrom) ||
+    reminders.some((r) => r.at >= seenFrom && r.at < seenTo);
   const period =
     view === "mes"
       ? `en ${monthName(sel)}`
@@ -361,16 +418,17 @@ export function AgendaScreen() {
       <form className="y-agenda-add" onSubmit={submitQuick}>
         {/* El «+» abre la hoja de carga a mano (con lo escrito como título), en todos
             los anchos: sin él, la hoja solo se alcanzaba desde el riel o un error. */}
-        <button
-          type="button"
-          className="y-agenda-hand y-press"
-          aria-label="Cargar a mano"
-          title="Cargar a mano"
-          aria-haspopup="dialog"
-          onClick={byHand}
-        >
-          <KitIcon name="nuevo" />
-        </button>
+        <Tooltip text="Cargar a mano">
+          <button
+            type="button"
+            className="y-agenda-hand y-press"
+            aria-label="Cargar a mano"
+            aria-haspopup="dialog"
+            onClick={byHand}
+          >
+            <KitIcon name="nuevo" />
+          </button>
+        </Tooltip>
         <input
           ref={quickRef}
           type="text"
@@ -421,14 +479,14 @@ export function AgendaScreen() {
           <div className="y-agenda-nav">
             {/* Al aparecer no corre nada: en el marco ya ocupaba su lugar; en el celular va
                 arriba, en el renglón de la fecha, para no quitarle ancho al título. */}
-            <button
-              type="button"
-              className="y-btn y-btn-ghost y-btn-sm y-agenda-today"
+            <Button
+              size="sm"
+              className="y-agenda-today"
               disabled={showsToday(view, sel, today)}
               onClick={jump(0)}
             >
               Hoy
-            </button>
+            </Button>
             <button type="button" className="y-icon-btn" aria-label={steps.prev} onClick={step(-1)}>
               <KitIcon name="atras" />
             </button>
@@ -448,6 +506,16 @@ export function AgendaScreen() {
             value={view}
             onChange={changeView}
           />
+          {/* En el marco está en el riel. */}
+          <button
+            type="button"
+            className="y-icon-btn y-agenda-plus"
+            aria-label="Nuevo evento"
+            aria-haspopup="dialog"
+            onClick={byHand}
+          >
+            <KitIcon name="nuevo" />
+          </button>
         </div>
         {view === "dia" ? (
           <fieldset
@@ -485,6 +553,11 @@ export function AgendaScreen() {
         ) : null}
       </div>
 
+      {/* Recién creado el primero: el momento en que importa que el aviso llegue. */}
+      <div className="y-duo-full y-agenda-install">
+        <InstallOffer moment={reminderSheet.created} />
+      </div>
+
       {view === "dia" ? (
         <>
           <div className={cn("y-duo-main", switched && "y-fade-in")}>
@@ -508,16 +581,9 @@ export function AgendaScreen() {
                   </p>
                 ) : null}
                 {isPending ? (
-                  <p className="y-empty" aria-busy="true">
-                    Trayendo tu agenda…
-                  </p>
+                  <Skeleton kind="row" count={3} label="Trayendo tu agenda…" />
                 ) : failed ? (
-                  <div className="y-empty" role="alert">
-                    <b>No pude traer tu agenda.</b>
-                    <button type="button" className="y-link-btn" onClick={() => refetch()}>
-                      Reintentar
-                    </button>
-                  </div>
+                  <LoadError title="No pude traer tu agenda." onRetry={refetch} />
                 ) : (
                   <>
                     {list.length || rems.length || day === 0 ? (
@@ -528,29 +594,46 @@ export function AgendaScreen() {
                         now={now}
                         here={day === 0 ? null : undefined}
                         weave={dir === 0 && !switched}
-                        onOpenEvent={setOpen}
+                        onOpenEvent={openAs}
+                        actionsFor={actionsFor}
                         onToggleReminder={reminderSheet.toggle}
                         onOpenReminder={reminderSheet.open}
                       />
                     ) : null}
-                    {list.length || rems.length || isPlaceholderData ? null : (
-                      <div className="y-empty">
-                        <b>Nada agendado {relativeDay(sel, now)}.</b>
+                    {remindersFailed ? (
+                      <LoadError
+                        title="No pude traer tus recordatorios."
+                        onRetry={refetchReminders}
+                      />
+                    ) : remindersPending ? (
+                      <p className="y-row-sub" role="status">
+                        Trayendo tus recordatorios…
+                      </p>
+                    ) : null}
+                    {dayEmpty ? (
+                      <EmptyState
+                        title={`Nada agendado ${relativeDay(sel, now)}.`}
+                        action={
+                          <Button size="sm" icon="nuevo" onClick={byHand}>
+                            Agendar algo
+                          </Button>
+                        }
+                      >
                         {/* Una agenda entera vacía y Google sin conectar: también se
                             ofrece traer los eventos de ahí. */}
                         {inviteHere ? (
-                          <span>
+                          <>
                             Escribilo acá abajo o{" "}
                             <CalendarInvite
                               suffix="."
                               onConnected={() => quickRef.current?.focus()}
                             />
-                          </span>
+                          </>
                         ) : (
-                          <span>Escribilo acá abajo y lo sumo.</span>
+                          "Escribilo acá abajo y lo sumo."
                         )}
-                      </div>
-                    )}
+                      </EmptyState>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -611,22 +694,54 @@ export function AgendaScreen() {
                 <h2 id={`${errId}-ahead`} className="y-section-title">
                   Lo que viene
                 </h2>
-                <div className="y-rows">
+                <RowList aria-labelledby={`${errId}-ahead`}>
                   {ahead.map(({ i, list: l }) => (
-                    <button
+                    <Row
                       key={i}
-                      type="button"
-                      className="y-row y-agenda-ahead-row"
+                      className="y-agenda-ahead-row"
+                      leading={
+                        <span className="y-row-sub">{capitalize(relativeDay(dayAt(i), now))}</span>
+                      }
+                      title={l[0]?.title}
+                      trailing={
+                        <span className="y-row-sub y-tnum">
+                          {l.length > 1
+                            ? `y ${l.length - 1} más`
+                            : l[0]
+                              ? describeEvent(l[0], now).hour
+                              : ""}
+                        </span>
+                      }
                       onClick={jump(i)}
-                    >
-                      <span className="y-row-sub">{capitalize(relativeDay(dayAt(i), now))}</span>
-                      <span className="y-row-title">{l[0]?.title}</span>
-                      <span className="y-row-sub y-tnum">
-                        {l.length > 1 ? `y ${l.length - 1} más` : l[0] ? aheadWhen(l[0]) : ""}
-                      </span>
-                    </button>
+                    />
                   ))}
-                </div>
+                </RowList>
+              </section>
+            ) : null}
+            {bare ? (
+              <section className="y-section y-agenda-ahead" aria-labelledby={`${errId}-ideas`}>
+                <h2 id={`${errId}-ideas`} className="y-section-title">
+                  Para empezar
+                </h2>
+                <RowList aria-labelledby={`${errId}-ideas`}>
+                  <Row
+                    title="Un rato de foco"
+                    sub="Una hora mañana a las 9."
+                    onClick={() =>
+                      startChat(agendaMode, "Bloqueame una hora de foco mañana a las 9")
+                    }
+                  />
+                  <Row
+                    title="Algo de todas las semanas"
+                    sub="Una clase, el gimnasio, una reunión."
+                    onClick={() => startChat(agendaMode, "Agendame todas las semanas ")}
+                  />
+                  <Row
+                    title="Un recordatorio"
+                    sub="Para lo que no te querés olvidar."
+                    onClick={newReminder}
+                  />
+                </RowList>
               </section>
             ) : null}
           </div>
@@ -649,32 +764,37 @@ export function AgendaScreen() {
               <p className="y-row-sub">
                 Son muchos eventos para traerlos de una vez: puede que falten los últimos.
               </p>
-            ) : anySeen ? null : (
+            ) : remindersFailed ? (
+              <p className="y-row-sub">
+                <span role="alert">No pude traer tus recordatorios.</span>{" "}
+                <button type="button" className="y-link-btn" onClick={() => refetchReminders()}>
+                  Reintentar
+                </button>
+              </p>
+            ) : anySeen || remindersPending ? null : (
               <p className="y-row-sub">
                 <b>Nada agendado {period}.</b>{" "}
                 {/* En el celular la semana es una lista: no hay huecos que tocar. */}
-                {/* Con nada a la vista y Google sin conectar, la misma frase ofrece traerlo. */}
                 {view === "semana" ? (
-                  <span className="y-agenda-frame-only">
-                    {inviteHere
-                      ? "Tocá un hueco, pedímelo o "
-                      : "Tocá un hueco o pedímelo y lo sumo."}
-                  </span>
+                  <span className="y-agenda-frame-only">Tocá un hueco o </span>
                 ) : null}
-                <span className={cn(view === "semana" && "y-agenda-phone-only")}>
-                  {inviteHere ? "Pedímelo o " : "Pedímelo y lo sumo."}
-                </span>
-                {inviteHere ? <CalendarInvite suffix="." /> : null}
+                <button type="button" className="y-link-btn" onClick={byHand}>
+                  Agendá algo
+                </button>
+                {/* Con nada a la vista y Google sin conectar, la misma frase ofrece traerlo. */}
+                {inviteHere ? (
+                  <>
+                    {" "}
+                    o <CalendarInvite suffix="." />
+                  </>
+                ) : (
+                  "."
+                )}
               </p>
             )}
           </div>
           {failed ? (
-            <div className="y-empty" role="alert">
-              <b>No pude traer tu agenda.</b>
-              <button type="button" className="y-link-btn" onClick={() => refetch()}>
-                Reintentar
-              </button>
-            </div>
+            <LoadError title="No pude traer tu agenda." onRetry={refetch} />
           ) : (
             <div className={cn("y-agenda-view-grid", isPlaceholderData && "is-loading")}>
               {view === "semana" ? (
@@ -683,8 +803,11 @@ export function AgendaScreen() {
                   today={today}
                   now={now}
                   events={events}
+                  reminders={reminders}
                   loading={isPending}
-                  onOpenEvent={setOpen}
+                  onOpenEvent={openAs}
+                  actionsFor={actionsFor}
+                  onOpenReminder={reminderSheet.open}
                   onOpenDay={openDay}
                   onAdd={addAt}
                 />
@@ -694,14 +817,48 @@ export function AgendaScreen() {
                   today={today}
                   now={now}
                   events={events}
+                  reminders={reminders}
                   loading={isPending}
-                  onOpenEvent={setOpen}
-                  onOpenDay={openDay}
+                  onOpenEvent={openAs}
+                  actionsFor={actionsFor}
+                  onOpenReminder={reminderSheet.open}
+                  picking={phone}
+                  onOpenDay={phone ? (d) => show(dayDiff(d, today)) : openDay}
                   onMove={(d) => show(dayDiff(d, today))}
                 />
               )}
             </div>
           )}
+          {view === "mes" && phone && anySeen && !failed && !isPending ? (
+            <section className="y-section y-agenda-mo-sel" aria-labelledby={`${errId}-sel`}>
+              <h2 id={`${errId}-sel`} className="y-section-title">
+                {longDate(sel)}
+              </h2>
+              {list.length || rems.length ? (
+                <Hilo
+                  key={day}
+                  label={ofDay(relativeDay(sel, now))}
+                  events={list}
+                  reminders={rems}
+                  now={now}
+                  here={day === 0 ? null : undefined}
+                  onOpenEvent={openAs}
+                  actionsFor={actionsFor}
+                  onToggleReminder={reminderSheet.toggle}
+                  onOpenReminder={reminderSheet.open}
+                />
+              ) : dayEmpty ? (
+                <EmptyState
+                  title={`Nada agendado ${relativeDay(sel, now)}.`}
+                  action={
+                    <Button size="sm" icon="nuevo" onClick={byHand}>
+                      Agendar algo
+                    </Button>
+                  }
+                />
+              ) : null}
+            </section>
+          ) : null}
         </div>
       )}
 
@@ -709,6 +866,13 @@ export function AgendaScreen() {
       <RailActions
         actions={[
           { id: "evento", label: "Nuevo evento", icon: "nuevo", dialog: true, onClick: byHand },
+          {
+            id: "recordatorio",
+            label: "Nuevo recordatorio",
+            icon: "recordatorio",
+            dialog: true,
+            onClick: newReminder,
+          },
         ]}
       />
       {/* En grilla el panel queda entero (sin rincón): la semana y el mes llegan hasta el
@@ -748,7 +912,7 @@ export function AgendaScreen() {
                   : `${capitalize(weekdayName(dayAt(i)))} ${dayAt(i).getDate()}`,
               title: l[0]?.title ?? "",
               sub: l[0]
-                ? `${aheadWhen(l[0])}${l.length > 1 ? ` · y ${l.length - 1} más` : l[0].location ? ` · ${l[0].location}` : ""}`
+                ? `${describeEvent(l[0], now).hour}${l.length > 1 ? ` · y ${l.length - 1} más` : l[0].location ? ` · ${l[0].location}` : ""}`
                 : undefined,
               onClick: jump(i),
             }))}
@@ -759,9 +923,9 @@ export function AgendaScreen() {
         <FanCards
           title="Recordatorios"
           action={{
-            label: "Pedirle un recordatorio a Ynara",
+            label: "Nuevo recordatorio",
             icon: "nuevo",
-            onClick: () => startChat(agendaMode, "Recordame "),
+            onClick: newReminder,
           }}
           cards={
             pendingReminders.length
@@ -776,7 +940,8 @@ export function AgendaScreen() {
                     id: "nada",
                     title: "Nada para recordar",
                     // «Te aviso» solo si el aviso de verdad llega a este dispositivo.
-                    sub: remindersNotify ? "Pedímelo y te aviso." : "Pedímelo y lo anoto.",
+                    sub: remindersNotify ? "Sumá uno y te aviso." : "Sumá uno y lo anoto.",
+                    onClick: newReminder,
                   },
                 ]
           }
@@ -785,6 +950,7 @@ export function AgendaScreen() {
 
       <EventSheet
         event={open}
+        start={openView}
         now={now}
         day={openDayEvents}
         onClose={closeSheet}
@@ -800,6 +966,10 @@ export function AgendaScreen() {
         defaultMode={activeMode}
         onClose={() => setDraft(null)}
         onCreated={created}
+        onReminder={(text, at) => {
+          setDraft(null);
+          reminderSheet.add({ text, at });
+        }}
       />
     </div>
   );

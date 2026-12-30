@@ -41,6 +41,10 @@ vi.mock("./CalendarInvite", () => ({
   ),
 }));
 
+vi.mock("@/features/install/components/InstallOffer", () => ({
+  InstallOffer: ({ moment }: { moment: boolean }) => (moment ? <p>Oferta de instalar</p> : null),
+}));
+
 const { AgendaScreen } = await import("./AgendaScreen");
 
 beforeAll(() => {
@@ -305,8 +309,207 @@ describe("Agenda (diseño nuevo)", () => {
     );
     await user.click(screen.getByRole("button", { name: "Cargarlo a mano" }));
     const sheet = await screen.findByRole("dialog", { name: "Revisá antes de agendar" });
-    expect(within(sheet).getByLabelText("Cuándo")).toHaveValue("2026-12-14T09:00");
+    expect(within(sheet).getByRole("radio", { name: "Mañana" })).toBeChecked();
+    expect(within(sheet).getByLabelText("Hora")).toHaveValue("9:00");
     expect(within(sheet).queryByText("Eso ya pasó, ¿lo agendo igual?")).not.toBeInTheDocument();
+  });
+
+  it("lo escrito con principio y fin conserva cuánto dura", async () => {
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    await user.paste("taller mañana de 10 a 12");
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Agendar" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
+        title: "Taller",
+        duration_min: 120,
+      }),
+    );
+  });
+
+  it("al crear a una hora ocupada avisa, ofrece el rato libre y deja agendar igual", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderAgenda();
+    await screen.findByRole("button", { name: /Clase de Sistemas/ });
+    await user.click(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    await user.paste("dentista hoy 12 hs");
+    await user.keyboard("{Enter}");
+    const sheet = await screen.findByRole("dialog", { name: "Revisá antes de agendar" });
+    expect(await within(sheet).findByText(/^Se pisa .+ con «Clase de Sistemas»/)).toBeVisible();
+    expect(within(sheet).getByRole("button", { name: "Agendar" })).toBeEnabled();
+    await user.click(within(sheet).getByRole("button", { name: /^Pasarlo a las/ }));
+    expect(within(sheet).queryByText(/^Se pisa/)).not.toBeInTheDocument();
+  });
+
+  it("?evento=<id> lejos de lo que se trajo: lo pide solo y abre su hoja, en su día", async () => {
+    db.events = [
+      {
+        id: CLASE,
+        title: "Congreso",
+        start_at: new Date(2027, 5, 10, 9, 0).toISOString(),
+        duration_min: 60,
+        mode: null,
+        status: "confirmed",
+        location: null,
+      },
+    ];
+    search.value = `evento=${CLASE}`;
+    renderAgenda();
+    expect(await screen.findByRole("dialog", { name: "Congreso" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Jueves 10");
+    expect(calls).toContainEqual({ method: "GET", path: `/v1/events/${CLASE}` });
+  });
+
+  it("?evento=<id> sin conexión no dice que no está: avisa y deja reintentar", async () => {
+    seed();
+    db.eventDown = true;
+    search.value = `evento=${CLASE}`;
+    const user = userEvent.setup();
+    renderAgenda();
+    expect((await screen.findAllByText(/^No pude abrir ese evento/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText("No encontré ese evento.")).not.toBeInTheDocument();
+    expect(replace).toHaveBeenCalledWith("/agenda");
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(replace).toHaveBeenLastCalledWith(`/agenda?evento=${CLASE}`);
+  });
+
+  it("si los recordatorios no llegan, lo dice en vez de «nada agendado», y reintenta", async () => {
+    db.remindersDown = true;
+    const user = userEvent.setup();
+    renderAgenda();
+    expect(await screen.findByText("No pude traer tus recordatorios.")).toBeInTheDocument();
+    expect(screen.queryByText(/Nada agendado/)).not.toBeInTheDocument();
+    db.remindersDown = false;
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Nada agendado hoy.")).toBeInTheDocument();
+  });
+
+  const pill = {
+    id: "0193f040-0000-7000-8000-000000000001",
+    text: "Tomar la pastilla",
+    remind_at: at(13, 20),
+    status: "pending" as const,
+    recurrence: "RRULE:FREQ=DAILY",
+  };
+
+  it("los recordatorios están en Semana y en Mes, y entonces no dice «nada agendado»", async () => {
+    db.reminders = [pill];
+    search.value = "vista=semana";
+    const user = userEvent.setup();
+    renderAgenda();
+    const block = await screen.findByRole("button", { name: /Tomar la pastilla/ });
+    expect(block).toHaveTextContent("20:00, recordatorio");
+    expect(screen.queryByText(/Nada agendado/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Mes" }));
+    // Uno por día desde el 13 hasta el final de la grilla, el 3 de enero.
+    expect(
+      await screen.findAllByRole("button", { name: /^Tomar la pastilla, recordatorio/ }),
+    ).toHaveLength(22);
+    expect(
+      screen.getByRole("button", { name: "Lunes 14 de diciembre, 1 recordatorio" }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getAllByRole("button", { name: /^Tomar la pastilla, recordatorio/ })[0] as HTMLElement,
+    );
+    expect(await screen.findByRole("dialog", { name: "Tomar la pastilla" })).toBeInTheDocument();
+  });
+
+  it("«Recordame…» en el campo abre el formulario de un recordatorio y lo crea", async () => {
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    await user.paste("recordame pagar la luz mañana a las 10");
+    await user.keyboard("{Enter}");
+    const sheet = await screen.findByRole("dialog", { name: "Nuevo recordatorio" });
+    expect(within(sheet).getByLabelText("Qué")).toHaveValue("Pagar la luz");
+    expect(screen.queryByText("Oferta de instalar")).not.toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "POST")).toMatchObject({
+        path: "/v1/reminders",
+        body: { text: "Pagar la luz", remind_at: expect.stringMatching(/^2026-12-14T10:00:00/) },
+      }),
+    );
+    expect(await screen.findAllByText("Recordatorio para mañana 10 hs.")).not.toHaveLength(0);
+    expect(screen.getByText("Oferta de instalar")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Nuevo recordatorio" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("editar un recordatorio que se repite cambia la serie, solo con lo que cambió", async () => {
+    db.reminders = [pill];
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(await screen.findByRole("button", { name: /^Tomar la pastilla/ }));
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    const sheet = screen.getByRole("dialog", { name: "Editar recordatorio" });
+    expect(within(sheet).getByText(/todas las fechas de la serie/)).toBeInTheDocument();
+    const text = within(sheet).getByLabelText("Qué");
+    await user.clear(text);
+    await user.click(text);
+    await user.paste("Tomar la vitamina");
+    await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: "PATCH",
+        path: `/v1/reminders/${pill.id}`,
+        body: { text: "Tomar la vitamina" },
+      }),
+    );
+  });
+
+  it("un recordatorio a una hora que ya pasó no se guarda", async () => {
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(screen.getByRole("textbox", { name: "Sumar un evento: qué y cuándo" }));
+    await user.paste("recordame el gas hoy a las 8 de la mañana");
+    await user.keyboard("{Enter}");
+    const sheet = await screen.findByRole("dialog", { name: "Nuevo recordatorio" });
+    await user.click(within(sheet).getByRole("button", { name: "Guardar" }));
+    expect(within(sheet).getByText("Esa hora ya pasó. Elegí otra.")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("clic derecho en un evento: lo abre directo en editar", async () => {
+    seed();
+    const user = userEvent.setup();
+    renderAgenda();
+    const row = await screen.findByRole("button", { name: /Clase de Sistemas/ });
+    await user.pointer({ keys: "[MouseRight]", target: row });
+    const menu = await screen.findByRole("menu", { name: "Acciones de Clase de Sistemas" });
+    await user.click(within(menu).getByRole("menuitem", { name: "Editar" }));
+    expect(await screen.findByRole("dialog", { name: "Editar evento" })).toBeInTheDocument();
+  });
+
+  it("en el celular, tocar un día del mes muestra lo suyo debajo sin salir del mes", async () => {
+    seed();
+    search.value = "vista=mes";
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...real(query),
+      matches: query === "(max-width: 56.24rem)",
+    })) as typeof window.matchMedia;
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(
+      await screen.findByRole("button", { name: /^Lunes 14 de diciembre, 1 evento/ }),
+    );
+    const hilo = await screen.findByRole("list", { name: "Lo de mañana" });
+    expect(within(hilo).getByText("Gym")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Mes" })).toBeChecked();
+    window.matchMedia = real;
+  });
+
+  it("«Nuevo evento» está también en Semana y Mes", async () => {
+    search.value = "vista=mes";
+    const user = userEvent.setup();
+    renderAgenda();
+    await user.click(screen.getByRole("button", { name: "Nuevo evento" }));
+    expect(await screen.findByRole("dialog", { name: "Revisá antes de agendar" })).toBeVisible();
   });
 
   it("cuenta nueva: el día vacío se dice una vez, con el hilo y el «Ahora»", async () => {
@@ -315,6 +518,25 @@ describe("Agenda (diseño nuevo)", () => {
     // El resumen no repite el vacío.
     expect(screen.queryByText("Un día libre")).not.toBeInTheDocument();
     expect(screen.getByText("Ahora")).toBeInTheDocument();
+    // La columna del costado no queda vacía: algo para tocar.
+    const ideas = screen.getByRole("list", { name: "Para empezar" });
+    await userEvent.click(within(ideas).getByRole("button", { name: /Un recordatorio/ }));
+    expect(await screen.findByRole("dialog", { name: "Nuevo recordatorio" })).toBeInTheDocument();
+  });
+
+  it("con algo por venir, el costado no propone por dónde empezar", async () => {
+    db.reminders = [
+      {
+        id: "0193f040-0000-7000-8000-000000000009",
+        text: "Pagar la luz",
+        remind_at: at(20, 10),
+        status: "pending",
+        recurrence: null,
+      },
+    ];
+    renderAgenda();
+    expect(await screen.findByText("Nada agendado hoy.")).toBeInTheDocument();
+    expect(screen.queryByText("Para empezar")).not.toBeInTheDocument();
   });
 
   it("agenda vacía y Google sin conectar: ofrece traerlo, sin quitarle el lugar al campo", async () => {
@@ -578,7 +800,8 @@ describe("Agenda en grilla: Día, Semana y Mes", () => {
     );
     const sheet = await screen.findByRole("dialog", { name: "Revisá antes de agendar" });
     // Sin puntero que diga la hora (un lector de pantalla), las 9.
-    expect(within(sheet).getByLabelText("Cuándo")).toHaveValue("2026-12-09T09:00");
+    expect(within(sheet).getByRole("button", { name: "El 9 de diciembre" })).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Hora")).toHaveValue("9:00");
   });
 
   it("vacío, error y reintentar, también en grilla", async () => {
@@ -587,8 +810,9 @@ describe("Agenda en grilla: Día, Semana y Mes", () => {
     const { unmount } = renderAgenda();
     expect(await screen.findByText("Nada agendado esta semana.")).toBeInTheDocument();
     // En el marco invita a tocar un hueco; en el celular (una lista, sin huecos), no.
-    expect(screen.getByText(/Tocá un hueco o pedímelo/)).toHaveClass("y-agenda-frame-only");
-    expect(screen.getByText("Pedímelo y lo sumo.")).toHaveClass("y-agenda-phone-only");
+    expect(screen.getByText(/Tocá un hueco o/)).toHaveClass("y-agenda-frame-only");
+    // La acción se puede tocar en los dos.
+    expect(screen.getByRole("button", { name: "Agendá algo" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "traé tu Google Calendar" })).toBeNull();
     unmount();
     // Google sin conectar: la línea de estado también lo ofrece.
@@ -607,7 +831,7 @@ describe("Agenda en grilla: Día, Semana y Mes", () => {
     expect(screen.queryByRole("grid")).not.toBeInTheDocument();
     db.eventsDown = false;
     seed();
-    await user.click(within(alert).getByRole("button", { name: "Reintentar" }));
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("grid", { name: "Diciembre 2026" })).toBeInTheDocument();
     expect(await screen.findByText("Clase de Sistemas")).toBeInTheDocument();
   });

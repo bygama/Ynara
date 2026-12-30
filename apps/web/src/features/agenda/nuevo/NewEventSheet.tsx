@@ -4,11 +4,10 @@ import { type AgendaEvent, useCreateEvent } from "@ynara/core/features/agenda";
 import type { Mode } from "@ynara/shared-schemas";
 import { useState } from "react";
 import { DragSheet } from "@/components/kit/DragSheet";
-import { EventForm } from "./EventForm";
-import { isoLocal } from "./time";
+import { EventForm, toEventCreate } from "./EventForm";
 
 /** Lo que entendió el alta en lenguaje natural (o el punto de partida para cargarlo a mano). */
-export type EventDraft = { title: string; start: Date };
+export type EventDraft = { title: string; start: Date; mins?: number };
 
 type Props = {
   draft: EventDraft | null;
@@ -17,13 +16,22 @@ type Props = {
   defaultMode: Mode;
   onClose: () => void;
   onCreated: (event: AgendaEvent) => void;
+  /** Lo escrito iba para un recordatorio. */
+  onReminder: (title: string, at: Date) => void;
 };
 
 /**
  * La vista previa antes de crear (plan del 12/12): lo que entendió la Agenda, para
  * corregir antes de agendar. También es «cargalo a mano» cuando no entendió cuándo.
  */
-export function NewEventSheet({ draft: open, now, defaultMode, onClose, onCreated }: Props) {
+export function NewEventSheet({
+  draft: open,
+  now,
+  defaultMode,
+  onClose,
+  onCreated,
+  onReminder,
+}: Props) {
   // Al cerrar, la hoja sale con lo último que mostró (no se vacía en la salida).
   const [last, setLast] = useState(open);
   if (open && open !== last) setLast(open);
@@ -42,24 +50,22 @@ export function NewEventSheet({ draft: open, now, defaultMode, onClose, onCreate
           initial={{
             title: draft.title,
             start: draft.start,
-            mins: 60,
+            mins: draft.mins ?? 60,
+            allDay: false,
             mode: defaultMode === "memoria" ? "productividad" : defaultMode,
             location: null,
+            recurrence: null,
+            notes: null,
+            url: null,
           }}
           now={now}
           submit="Agendar"
           busy={create.isPending}
           failed="No pude agendarlo. Probá de nuevo en un rato."
           onCancel={onClose}
+          onReminder={onReminder}
           onSubmit={async (v) => {
-            const created = await create.mutateAsync({
-              title: v.title,
-              start_at: isoLocal(v.start),
-              duration_min: v.mins,
-              mode: v.mode,
-              ...(v.location ? { location: v.location } : {}),
-            });
-            onCreated(created);
+            onCreated(await create.mutateAsync(toEventCreate(v)));
           }}
         />
       ) : null}

@@ -135,7 +135,7 @@
     background: var(--ink-muted);
   }
   @media (hover: hover) and (pointer: fine) {
-    .y-agenda-knot:not(.is-ahead) > button.y-agenda-knot-btn:hover > i {
+    .y-agenda-knot:not(.is-ahead) button.y-agenda-knot-btn:hover > i {
       transform: scale(1.35);
     }
     .y-agenda-knot-tick[aria-pressed="false"]:hover > .y-check {
@@ -275,7 +275,13 @@
   }
   .y-agenda-head > .y-agenda-views {
     display: grid;
-    flex: 1 0 100%;
+    flex: 1 1 calc(100% - 44px - var(--s2));
+    min-width: 0;
+  }
+  /* En el celular el alta a mano va al lado del selector: ahí no le quita ancho al título. */
+  .y-agenda-plus {
+    flex: none;
+    color: var(--ink-deep);
   }
   @media (min-width: 56.25rem) {
     .y-agenda-head {
@@ -297,6 +303,9 @@
       display: inline-grid;
       flex: none;
       margin-bottom: var(--s1);
+    }
+    .y-agenda-head > .y-agenda-plus {
+      display: none;
     }
   }
   .y-agenda-next-wk svg {
@@ -580,7 +589,7 @@
   .y-agenda-view-note:empty {
     display: none;
   }
-  /* Lo que se dice distinto en el celular (lista) y en el marco (grilla). */
+  /* Lo que solo se dice en el marco (la grilla tiene huecos; la lista del celular, no). */
   .y-agenda-frame-only {
     display: none;
   }
@@ -593,9 +602,6 @@
     }
     .y-agenda-frame-only {
       display: inline;
-    }
-    .y-agenda-phone-only {
-      display: none;
     }
     .y-agenda-view-note {
       order: 0;
@@ -760,6 +766,12 @@
   .y-agenda-blk.is-past .y-agenda-blk-title,
   .y-agenda-mo-ev.is-past {
     color: var(--ink-soft);
+  }
+  /* Un recordatorio no ocupa un rato: sin relleno, solo su contorno. */
+  :is(.y-agenda-blk, .y-agenda-mo-ev).is-rem.is-done :is(span, .y-agenda-blk-title) {
+    color: var(--ink-soft);
+    text-decoration: line-through;
+    text-decoration-color: var(--ink-muted);
   }
   .y-agenda-wk-col > .y-agenda-skel {
     height: 28px;
@@ -959,6 +971,10 @@
       overflow: hidden;
       --press-scale: 0.97;
     }
+    .y-agenda-wk .y-agenda-blk.is-rem {
+      --fill: var(--bg);
+      box-shadow: inset 0 0 0 1px var(--rule-strong);
+    }
     .y-agenda-wk .y-agenda-blk[data-mode] {
       --fill: color-mix(in srgb, var(--t) var(--mix), var(--surface));
       box-shadow: none;
@@ -1154,6 +1170,13 @@
   .y-agenda-mo-cell.is-today .y-agenda-mo-day b {
     background: var(--tint);
     color: var(--on-brand);
+    font-weight: 600;
+  }
+  /* En el celular, el día elegido: lo suyo va debajo de la grilla. */
+  .y-agenda-mo-day[aria-pressed="true"] b {
+    box-shadow:
+      0 0 0 2px var(--bg),
+      0 0 0 3.5px var(--ink-deep);
     font-weight: 600;
   }
   .y-agenda-mo-dots {
@@ -1397,9 +1420,6 @@
     font-size: var(--fs-small);
     font-weight: 400;
   }
-  .y-agenda-postpone-row {
-    justify-content: space-between;
-  }
   .y-agenda-delete {
     margin-right: auto;
     color: var(--error);
@@ -1422,27 +1442,56 @@
     color: var(--error);
     font-size: var(--fs-small);
   }
-  .y-agenda-form-pair {
+  .y-agenda-when {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s4);
+    gap: var(--s2);
   }
-  @media (min-width: 56.25rem) {
-    .y-agenda-form-pair {
-      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-      gap: var(--s3);
-    }
+  .y-agenda-when-days {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
   }
-  .y-agenda-modes {
+  .y-agenda-until {
+    justify-self: start;
+  }
+  /* Con qué se pisa y el próximo rato libre. Vacío (el aviso para el lector), sin aire. */
+  .y-agenda-clash-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s3);
+  }
+  .y-agenda-clash-note:empty {
+    margin-top: calc(-1 * var(--s4));
+  }
+  .y-agenda-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    min-height: 44px;
+    color: var(--ink-deep);
+  }
+  /* Las notas, con los renglones como se escribieron. */
+  .y-agenda-own-notes {
+    display: grid;
+    gap: var(--s1);
+  }
+  .y-agenda-own-notes > h3 {
     margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .y-agenda-modes legend {
-    margin-bottom: 6px;
-    padding: 0;
-    font-size: var(--fs-small);
     color: var(--ink-soft);
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
+  .y-agenda-own-notes > p {
+    margin: 0;
+    color: var(--ink-deep);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .y-agenda-install:empty {
+    display: none;
   }
   .y-agenda-form-foot {
     display: flex;
