@@ -1,7 +1,7 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { ApiError } from "@ynara/core/api";
-import { usePatchTask, useReorderTasks, useTasks } from "@ynara/core/features/today";
+import { useCreateTask, usePatchTask, useReorderTasks, useTasks } from "@ynara/core/features/today";
 import type { Task } from "@ynara/shared-schemas";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -221,6 +221,7 @@ describe("un cambio espera solo a los suyos", () => {
         edit: usePatchTask(),
         reorder: useReorderTasks(),
         remove: useDeleteTask(),
+        create: useCreateTask(),
       }),
       { wrapper },
     );
@@ -399,6 +400,75 @@ describe("un cambio espera solo a los suyos", () => {
     await act(async () => waiting[0]?.fail(new Error("boom")));
     await soon();
     expect(read(client)).toEqual([]);
+  });
+
+  it("si cambia la cuenta, un alta que contesta tarde no entra en la lista de la otra", async () => {
+    const { client, result, waiting } = setupMany();
+    act(() => result.current.create.mutate({ title: "Nuevo" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    client.clear();
+    client.setQueryData(qk.today.tasks(), []);
+    await act(async () => waiting[0]?.ok({ ...task, title: "Nuevo" }));
+    await soon();
+    expect(result.current.create.isSuccess).toBe(true);
+    expect(read(client)).toEqual([]);
+  });
+
+  it("si cambia la cuenta sin conexión, no quedan restos de los cambios de la otra", async () => {
+    const { client, result, waiting, asked } = setupMany();
+    const a = "0193c001-0000-4000-8000-00000000000a";
+    const b = "0193c001-0000-4000-8000-00000000000b";
+    const ids = () => read(client)?.map((t) => t.id);
+    onlineManager.setOnline(false);
+    try {
+      act(() => result.current.reorder.mutate([other.id, task.id]));
+      await waitFor(() => expect(ids()).toEqual([other.id, task.id]));
+      client.clear();
+      client.setQueryData(qk.today.tasks(), [
+        { ...task, id: a },
+        { ...task, id: b },
+      ]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    act(() => result.current.reorder.mutate([b, a]));
+    await waitFor(() => expect(ids()).toEqual([b, a]));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    await act(async () => waiting[0]?.fail(new Error("boom")));
+    await waitFor(() => expect(ids()).toEqual([a, b]));
+    expect(asked()).toBe(1);
+  });
+
+  it("al quedar oculta la página, lo que esperaba su turno sale igual", async () => {
+    const { result } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    act(() => result.current.remove.mutate(task));
+    await soon();
+    expect(del).not.toHaveBeenCalled();
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    state.mockRestore();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(del).toHaveBeenCalledTimes(1);
+  });
+
+  it("al volver a una página dormida, el plazo vencido no le gana a la respuesta que ya llegó", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, result, waiting } = setupMany();
+      act(() => result.current.toggle.mutate(task));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+      expect(patch).toHaveBeenCalledTimes(1);
+      // El reloj vence primero, y la respuesta se lee después.
+      await act(async () => void (await vi.advanceTimersToNextTimerAsync()));
+      await act(async () => waiting[0]?.ok({ ...task, status: "done" }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+      expect(result.current.toggle.isSuccess).toBe(true);
+      expect(read(client)?.[0]?.status).toBe("done");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("pide todos los pendientes que entran en un orden a mano", async () => {

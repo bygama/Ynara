@@ -31,6 +31,8 @@ export type FakeDb = {
   eventDown?: boolean;
   /** `GET /v1/reminders` responde 500. */
   remindersDown?: boolean;
+  /** Corre antes de guardar un pendiente nuevo: puede esperar o fallar. */
+  onAddTask?: (title: string) => Promise<void>;
   /** Los `PATCH` de pendientes responden 500. */
   tasksDown?: boolean;
   /** `POST /v1/tasks/reorder` responde 500. */
@@ -102,6 +104,7 @@ export function fakeApi(db: FakeDb, calls: Call[]) {
         return r;
       }
       if (path(p) === "/v1/tasks") {
+        await db.onAddTask?.((body as { title: string }).title);
         const t: Task = {
           id,
           status: "pending",
