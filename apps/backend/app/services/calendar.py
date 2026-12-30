@@ -14,9 +14,9 @@ Operaciones:
   los campos del wire. IDEMPOTENTE (ver abajo): un re-run de la pasada async del
   agente con el mismo evento NO duplica filas.
 - ``list_events(from_dt, to_dt)``: lista los eventos del usuario que arrancan en
-  ``[from_dt, to_dt)``, ordenados por ``start_at`` ASC, como dicts serializables. Una serie
-  cuenta si alguna de sus fechas cae ahí, aunque haya empezado antes. Avisa si algún tope dejó
-  algo afuera.
+  ``[from_dt, to_dt)`` o ya estaban en curso, ordenados por ``start_at`` ASC, como dicts
+  serializables. Una serie cuenta si alguna de sus fechas cae ahí, aunque haya empezado antes.
+  Avisa si puede faltar algo.
 - ``has_more_events(from_dt, to_dt)``: si después de esa ventana hay algo que no salió en ella.
 - ``move_occurrence(event_id, occurrence_start, ...)``: saca una fecha de una serie y la deja
   como evento suelto en otra hora.
@@ -53,7 +53,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.recurrence import (
     MAX_SERIES,
     MAX_SERIES_COST,
-    event_starts,
     events_starts,
     local_wall,
     occurrences_between,
@@ -140,54 +139,103 @@ def _iso(at: datetime) -> str:
     return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-# Lo que hace falta de una serie para expandirla: comienzo, líneas y huso. Sin la fila del ORM,
-# que no se puede tocar desde otro hilo.
-_Series = tuple[datetime, list[str], str | None]
+# Lo que hace falta de una serie para expandirla: comienzo, líneas, huso y duración. Sin la
+# fila del ORM, que no se puede tocar desde otro hilo.
+_Series = tuple[datetime, list[str], str | None, timedelta]
 
 
 def _series_data(rows: list[CalendarEvent]) -> list[_Series]:
-    return [(row.start_at, list(row.recurrence or ()), row.time_zone) for row in rows]
+    return [
+        (
+            row.start_at,
+            list(row.recurrence or ()),
+            row.time_zone,
+            timedelta(minutes=row.duration_min),
+        )
+        for row in rows
+    ]
 
 
-def _series_starts(series: _Series, from_dt: datetime, to_dt: datetime) -> list[datetime]:
-    """Las fechas de una serie en la ventana, hasta ``_SERIES_SPAN`` desde la primera posible."""
-    start_at, lines, zone = series
+def _series_starts(
+    series: _Series, from_dt: datetime, to_dt: datetime
+) -> tuple[list[datetime], bool]:
+    """Las fechas de una serie en la ventana, hasta ``_SERIES_SPAN`` desde la primera posible.
+
+    Y si son todas: no lo son si la regla no se sabe evaluar (cuenta solo su primera fecha) ni
+    si la ventana se acortó, salvo que ya haya más de las que se muestran (``more_dates``).
+    """
+    start_at, lines, zone, _ = series
     first = max(from_dt, start_at)
     if first >= to_dt:
-        return []
-    return event_starts(
-        start_at,
-        lines,
-        tz=tz_or_app(zone),
-        from_dt=first,
-        to_dt=to_dt if to_dt - first <= _SERIES_SPAN else first + _SERIES_SPAN,
-    )
+        return [], True
+    short = to_dt - first > _SERIES_SPAN
+    try:
+        found = occurrences_between(
+            lines,
+            start_at,
+            tz=tz_or_app(zone),
+            from_dt=first,
+            to_dt=first + _SERIES_SPAN if short else to_dt,
+        )
+    except (ValueError, OverflowError):
+        return [start_at] if start_at >= from_dt else [], False
+    return found, not short or len(found) > _MAX_SERIES_DATES
 
 
-def _all_starts(series: list[_Series], from_dt: datetime, to_dt: datetime) -> list[list[datetime]]:
-    return [_series_starts(one, from_dt, to_dt) for one in series]
+def _series_in_window(
+    series: _Series, from_dt: datetime, to_dt: datetime
+) -> tuple[list[datetime], bool]:
+    """``_series_starts`` y, si ninguna fecha arranca en la ventana, la que ya estaba en curso."""
+    starts, complete = _series_starts(series, from_dt, to_dt)
+    start_at, *_, duration = series
+    if starts or start_at >= from_dt:
+        return starts, complete
+    # Un día de más, porque restar sigue el reloj del huso y puede errarle por una hora.
+    day = timedelta(days=1)
+    length = min(duration, _SERIES_SPAN - day)
+    since = start_at if from_dt - start_at < length + day else from_dt - length - day
+    before, _ = _series_starts(series, since, from_dt)
+    return [at for at in before if from_dt - at < length][-1:], complete
+
+
+def _all_in_window(
+    series: list[_Series], from_dt: datetime, to_dt: datetime
+) -> list[tuple[list[datetime], bool]]:
+    return [_series_in_window(one, from_dt, to_dt) for one in series]
 
 
 def _some_only_later(series: list[_Series], from_dt: datetime, to_dt: datetime) -> bool:
-    """Si alguna serie no cae en la ventana pero sí después."""
+    """Si alguna serie no sale en la ventana pero sí después."""
     return any(
-        not _series_starts(one, from_dt, to_dt)
-        and _series_starts(one, to_dt, datetime.max.replace(tzinfo=UTC))
+        not _series_in_window(one, from_dt, to_dt)[0]
+        and _series_starts(one, to_dt, datetime.max.replace(tzinfo=UTC))[0]
         for one in series
     )
+
+
+def _overlaps(from_dt: datetime, to_dt: datetime) -> ColumnElement[bool]:
+    """Arranca antes de ``to_dt`` y termina (``start_at + duration_min``) después de ``from_dt``."""
+    ends_at = CalendarEvent.start_at + func.make_interval(0, 0, 0, 0, 0, CalendarEvent.duration_min)
+    return and_(CalendarEvent.start_at < to_dt, ends_at > from_dt)
 
 
 def _not_ended_before(at: datetime) -> ColumnElement[bool]:
     """Deja afuera la serie cuyo ``UNTIL`` ya pasó: no ocupa lugar en los topes.
 
-    Con un día de margen, porque el final puede estar en otro huso. Una fecha suelta
-    (``RDATE``) puede caer después del final, y con esa la serie se mira igual.
+    Con dos días de margen, por el huso y porque la última fecha puede seguir en curso. La que
+    dura más de un día se mira igual, y también la que tiene una fecha suelta (``RDATE``), que
+    puede caer después del final.
     """
     lines = func.upper(func.array_to_string(CalendarEvent.recurrence, " "))
     until = func.substring(lines, "UNTIL=([0-9]{8})")
-    # El año mil evita restarle un día a la primera fecha posible.
-    day = (max(at, datetime(1000, 1, 2, tzinfo=UTC)) - timedelta(days=1)).astimezone(UTC)
-    return or_(until.is_(None), until >= f"{day:%Y%m%d}", lines.contains("RDATE"))
+    # El año mil evita restarle días a la primera fecha posible.
+    day = (max(at, datetime(1000, 1, 3, tzinfo=UTC)) - timedelta(days=2)).astimezone(UTC)
+    return or_(
+        until.is_(None),
+        until >= f"{day:%Y%m%d}",
+        lines.contains("RDATE"),
+        CalendarEvent.duration_min > 24 * 60,
+    )
 
 
 class CalendarEventStore:
@@ -248,36 +296,36 @@ class CalendarEventStore:
     async def list_events(
         self, from_dt: datetime, to_dt: datetime, *, limit: int | None = None
     ) -> tuple[list[dict[str, object]], bool]:
-        """Lista los eventos del usuario que arrancan en ``[from_dt, to_dt)``.
+        """Lista los eventos del usuario que se cruzan con ``[from_dt, to_dt)``.
 
-        Filtra por ``user_id`` **y** la ventana de tiempo sobre ``start_at``,
-        ordenado por ``start_at`` ASC (el más próximo primero, igual que
-        ``GET /v1/events``). Read-only (no muta nada).
+        Los que arrancan ahí y los que ya estaban en curso (un viaje de lunes a viernes, al
+        preguntar por el miércoles), con el mismo cruce que ``list_range``. Filtra por
+        ``user_id`` y ordena por ``start_at`` ASC, igual que ``GET /v1/events``. Read-only
+        (no muta nada).
 
         Una serie (``recurrence`` no vacía) va en una sola fila si alguna de sus fechas cae
         en la ventana: ``start_at`` es la primera de esas fechas, no el comienzo de la serie,
         y ``dates`` las trae si son más de una (con ``more_dates`` si hay más que
-        ``_MAX_SERIES_DATES``).
+        ``_MAX_SERIES_DATES``). Si ninguna arranca ahí, va la que estaba en curso.
 
         ``limit`` es un tope opcional de filas. ``None`` (default) preserva el
         comportamiento del CRUD HTTP (sin tope). La superficie del agente
         (``AgentListEventsTool``) pasa un cap acotado (``AGENT_LIST_RESULT_LIMIT``) para no
         volcar miles de eventos (ventana de tiempo ancha) al context window del LLM ni al
-        payload del turno.
+        payload del turno. Los que estaban en curso entran solo si queda lugar.
 
         Returns:
             Lista de dicts serializables (``CalendarEventOut``), uno por evento, y si puede
-            faltar alguno: había más filas que ``limit`` o series que no se llegaron a mirar.
+            faltar algo: había más filas que ``limit`` o series que no se miraron enteras.
         """
         single = (
             select(CalendarEvent)
             .where(
                 CalendarEvent.user_id == self._user_id,
-                CalendarEvent.start_at >= from_dt,
-                CalendarEvent.start_at < to_dt,
+                _overlaps(from_dt, to_dt),
                 ~_IS_SERIES,
             )
-            .order_by(CalendarEvent.start_at.asc())
+            .order_by((CalendarEvent.start_at < from_dt).asc(), CalendarEvent.start_at.asc())
         )
         if limit is not None:
             single = single.limit(limit + 1)
@@ -286,8 +334,9 @@ class CalendarEventStore:
             for row in (await self._session.execute(single)).scalars()
         ]
         rows, cut = await self._series_before(from_dt, to_dt)
-        found_starts = await asyncio.to_thread(_all_starts, _series_data(rows), from_dt, to_dt)
-        for row, starts in zip(rows, found_starts, strict=True):
+        in_window = await asyncio.to_thread(_all_in_window, _series_data(rows), from_dt, to_dt)
+        for row, (starts, complete) in zip(rows, in_window, strict=True):
+            cut = cut or not complete
             if not starts:
                 continue
             dates = [_iso(at) for at in starts[:_MAX_SERIES_DATES]]
@@ -297,16 +346,18 @@ class CalendarEventStore:
             if len(starts) > len(dates):
                 result["more_dates"] = True
             found.append((starts[0], result))
-        found.sort(key=lambda pair: pair[0])
         if limit is not None and len(found) > limit:
             cut = True
-        return [result for _, result in found[:limit]], cut
+            found.sort(key=lambda pair: (pair[0] < from_dt, pair[0]))
+            found = found[:limit]
+        found.sort(key=lambda pair: pair[0])
+        return [result for _, result in found], cut
 
     async def has_more_events(self, from_dt: datetime, to_dt: datetime) -> bool:
         """Si después de la ventana hay algún evento que no salió en ``list_events``.
 
-        Una serie que ya salió en la ventana no cuenta, aunque siga; una que recién vuelve a
-        caer después (el control de todos los 20), sí.
+        Una serie que ya salió, también si estaba en curso, no cuenta aunque siga; una que recién
+        vuelve a caer después (el control de todos los 20), sí.
         """
         later = exists().where(
             CalendarEvent.user_id == self._user_id, CalendarEvent.start_at >= to_dt
@@ -467,16 +518,14 @@ class CalendarEventStore:
         "Serie" es ``recurrence`` con al menos una regla: un array vacío (``{}``) no es
         una serie, igual que en la invariante ADR-023 (``if event.recurrence``).
         """
-        ends_at = CalendarEvent.start_at + func.make_interval(
-            0, 0, 0, 0, 0, CalendarEvent.duration_min
-        )
-        in_window = and_(CalendarEvent.start_at < to_dt, ends_at > from_dt)
         is_series = and_(
             CalendarEvent.recurrence.is_not(None),
             func.cardinality(CalendarEvent.recurrence) > 0,
             CalendarEvent.start_at < to_dt,
         )
-        return and_(CalendarEvent.user_id == self._user_id, or_(in_window, is_series))
+        return and_(
+            CalendarEvent.user_id == self._user_id, or_(_overlaps(from_dt, to_dt), is_series)
+        )
 
     async def add_event(self, payload: EventCreate) -> dict[str, object]:
         """Inserta SIEMPRE un evento nuevo (NO deduplica) — el alta de ``POST /v1/events``.

@@ -434,7 +434,8 @@ _SERIES_DAY_CHANGE = (
 _SERIES_OWN_TIMES = (
     "No se cambió nada. Esta serie tiene fechas que se movieron o se borraron, o un final con "
     "hora, y con otra hora esas fechas cambiarían. Para otra hora hay que borrarla y crearla de "
-    "nuevo: ofrecéselo al usuario."
+    "nuevo: ofrecéselo al usuario y avisale que, si hay fechas borradas, vuelven a aparecer, y "
+    "que las movidas quedan aparte en la agenda."
 )
 
 _SERIES_OTHER_ZONE = (
