@@ -419,6 +419,7 @@ describe("useChatStream", () => {
 
     const { sessionId, userMessageId } = setupSession();
     useBackendSessionStore.getState().setBackendSessionId(sessionId, "b-revertida");
+    const { firstBackendId } = useChatStore.getState().sessions[sessionId] ?? {};
     const { result } = renderHook(() => useChatStream(sessionId));
     let outcome: unknown;
     await act(async () => {
@@ -430,7 +431,13 @@ describe("useChatStream", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const retried = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
-    expect(retried).toEqual({ text: "hola", mode: "auto", session_id: null });
+    // La primera respuesta no llegó: la sesión que abre lleva el id de la charla.
+    expect(retried).toEqual({
+      text: "hola",
+      mode: "auto",
+      session_id: null,
+      new_session_id: firstBackendId,
+    });
     expect(outcome).toEqual({ started: true, finishReason: "stop" });
     expect(assistantOf(sessionId)).toMatchObject({ text: "Hola", status: "done" });
     expect(useBackendSessionStore.getState().getBackendSessionId(sessionId)).toBe("b-nueva");
@@ -453,7 +460,7 @@ describe("useChatStream", () => {
     expect(user?.status).toBe("error");
   });
 
-  it("un 404 sin sesión en el pedido, o el segundo 404, no se reintenta", async () => {
+  it("el segundo 404 no se reintenta, con o sin sesión en el pedido", async () => {
     const fetchMock = vi.fn().mockResolvedValue(errorResponse(404, SESSION_NOT_FOUND));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -462,14 +469,14 @@ describe("useChatStream", () => {
     await act(async () => {
       await result.current.send({ text: "hola", mode: "vida", session_id: null }, userMessageId);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     const second = useChatStore.getState().appendUserMessage(sessionId, "otra");
     await act(async () => {
       await result.current.send({ text: "otra", mode: "vida", session_id: "b-x" }, second);
     });
     // Una sola vuelta más: el segundo 404 deja la pregunta en error.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     const user = useChatStore.getState().messages[sessionId]?.find((m) => m.id === second);
     expect(user?.status).toBe("error");
   });

@@ -179,6 +179,13 @@ export type ChatSessionMeta = {
   title?: string;
   /** La persona la fijó: va arriba de todo y la poda del historial no la toca. */
   pinned?: boolean;
+  /**
+   * El id con que se le pide al backend crear la primera sesión de esta charla
+   * (`new_session_id`): si el pedido se corta antes de la respuesta, el reintento sabe a
+   * cuál volver. Se va con la primera respuesta entera; las sesiones que abra después
+   * («Automático») las nombra el backend. Las charlas de antes no lo tienen.
+   */
+  firstBackendId?: string;
 };
 
 /** Cuántas conversaciones se pueden fijar a la vez. */
@@ -398,6 +405,8 @@ type ChatActions = {
    * porque ya hay `MAX_PINNED_SESSIONS` fijadas (o la sesión no existe).
    */
   setSessionPinned: (sessionId: string, pinned: boolean) => boolean;
+  /** Otro `firstBackendId`, si el backend no pudo usar el que había. */
+  renewFirstBackendId: (sessionId: string) => string;
   /** Borra la conversación y sus mensajes de este dispositivo. */
   deleteSession: (sessionId: string) => void;
   reset: () => void;
@@ -470,7 +479,13 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
         createSession: (mode, opts) => {
           const id = newId();
           const now = Date.now();
-          const meta: ChatSessionMeta = { id, mode, createdAt: now, updatedAt: now };
+          const meta: ChatSessionMeta = {
+            id,
+            mode,
+            createdAt: now,
+            updatedAt: now,
+            firstBackendId: newId(),
+          };
           if (opts?.auto) meta.requestMode = AUTO_MODE;
           set((s) => ({
             sessions: { ...s.sessions, [id]: meta },
@@ -781,11 +796,11 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
               return done;
             });
             const session = s.sessions[sessionId];
+            const followed = session && followMode(session, opts?.mode);
+            if (opts?.backendSessionId) delete followed?.firstBackendId;
             return {
               messages: { ...s.messages, [sessionId]: closed },
-              sessions: session
-                ? { ...s.sessions, [sessionId]: followMode(session, opts?.mode) }
-                : s.sessions,
+              sessions: followed ? { ...s.sessions, [sessionId]: followed } : s.sessions,
               streamStatus: "idle",
             };
           }),
@@ -963,6 +978,16 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
           if (pinned && count >= MAX_PINNED_SESSIONS) return false;
           set((s) => ({ sessions: { ...s.sessions, [sessionId]: { ...session, pinned } } }));
           return true;
+        },
+
+        renewFirstBackendId: (sessionId) => {
+          const firstBackendId = newId();
+          set((s) => {
+            const session = s.sessions[sessionId];
+            if (!session) return s;
+            return { sessions: { ...s.sessions, [sessionId]: { ...session, firstBackendId } } };
+          });
+          return firstBackendId;
         },
 
         deleteSession: (sessionId) =>

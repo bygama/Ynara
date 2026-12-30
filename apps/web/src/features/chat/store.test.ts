@@ -431,6 +431,7 @@ describe("useChatStore — streaming (W3)", () => {
             { id: "u2", role: "user", text: "otra", status: "sending" },
           ],
         },
+        owner: null,
       },
       version: 0,
     };
@@ -456,6 +457,7 @@ describe("useChatStore — streaming (W3)", () => {
             { id: "a", role: "assistant", text: "", status: "streaming" },
           ],
         },
+        owner: null,
       },
       version: 0,
     };
@@ -477,6 +479,7 @@ describe("useChatStore — streaming (W3)", () => {
             { id: "a", role: "assistant", text: "", status: "degraded" },
           ],
         },
+        owner: null,
       },
       version: 0,
     };

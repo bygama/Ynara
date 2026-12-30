@@ -1,4 +1,4 @@
-import { createChatStore } from "@ynara/core/features/chat";
+import { type ChatAccount, createChatStore } from "@ynara/core/features/chat";
 import { clientStorage } from "@/lib/clientStorage";
 import { useUserStore } from "@/stores/user";
 
@@ -7,10 +7,11 @@ import { useUserStore } from "@/stores/user";
 // `@/features/chat/store` (y los `../store` relativos) como superficie estable.
 // Las charlas llevan dueño: la cuenta de esta pestaña, contra la que quedó guardada (otra
 // pestaña pudo cambiarla sin que el aviso haya llegado).
-export const useChatStore = createChatStore(clientStorage, {
+export const chatAccount: ChatAccount = {
   current: () => useUserStore.getState().userId,
   saved: savedUserId,
-});
+};
+export const useChatStore = createChatStore(clientStorage, chatAccount);
 
 function savedUserId(): string | null {
   try {

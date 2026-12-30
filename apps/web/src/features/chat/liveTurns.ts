@@ -6,6 +6,7 @@ import {
   CHAT_SESSION_ENDED_CODE,
   CHAT_SESSION_HEADER,
   CHAT_SESSION_NOT_FOUND_CODE,
+  CHAT_TURN_NOT_REPLACEABLE_CODE,
   type ChatRequest,
   createSseParser,
   SseParseError,
@@ -63,7 +64,7 @@ const NOT_STARTED: ChatStreamOutcome = { started: false, finishReason: null };
  * sesión y en un chat nuevo todavía no hay: si se corta antes del `done`,
  * es lo único que dice dónde quedó. `null` si el backend no la mandó.
  * Antes del 200, mientras no se sabe si el backend recibió el pedido, es la
- * sesión a la que salió: `null` en un chat nuevo, que todavía no tiene.
+ * sesión a la que salió, o la que pidió crear (`new_session_id`).
  */
 type LiveTurn = {
   controller: AbortController;
@@ -173,6 +174,15 @@ function settleOnLeave(event: PageTransitionEvent): void {
 }
 if (typeof window !== "undefined") window.addEventListener("pagehide", settleOnLeave);
 
+/**
+ * El id con que sale la primera sesión del backend de una charla (`new_session_id`), o nada
+ * si ya tiene una o es de antes de que hubiera id.
+ */
+export function firstBackendIdOf(sessionId: string): string | undefined {
+  if (useBackendSessionStore.getState().getBackendSessionId(sessionId) !== null) return undefined;
+  return useChatStore.getState().sessions[sessionId]?.firstBackendId;
+}
+
 /** Headers del request de streaming, espejo de `lib/api.ts`. */
 function buildStreamHeaders(url: string): Headers {
   const headers = new Headers({
@@ -222,11 +232,12 @@ export async function startTurn(
   let finishReason: string | null = null;
   const outcome = (): ChatStreamOutcome => ({ started: true, finishReason });
   /**
-   * Manda el pedido. Si se corta sin respuesta (o contesta el proxy por el backend, un 5xx),
-   * el turno pudo correr igual: queda anotado en qué sesión (`savedIn`).
+   * Manda el pedido. Si se corta sin respuesta, o contesta el proxy porque el backend tarda
+   * (502 y 504), el turno pudo correr igual: queda anotado en qué sesión (`savedIn`). Un error
+   * del propio backend antes del 200 revierte todo.
    */
   const post = async (body: ChatRequest, token?: string): Promise<Response> => {
-    turn.savedIn = body.session_id ?? null;
+    turn.savedIn = body.session_id ?? body.new_session_id ?? null;
     const headers = buildStreamHeaders(url);
     if (token) headers.set("Authorization", `Bearer ${token}`);
     const response = await fetch(url, {
@@ -235,12 +246,19 @@ export async function startTurn(
       body: JSON.stringify(body),
       signal,
     });
-    if (response.status < 500) turn.savedIn = null;
+    if (response.status !== 502 && response.status !== 504) turn.savedIn = null;
     return response;
   };
 
+  /** El pedido con el id de la sesión que va a crear, si es la primera de la charla. */
+  const named = (body: ChatRequest): ChatRequest => {
+    const first = body.session_id ? undefined : firstBackendIdOf(sessionId);
+    return first ? { ...body, new_session_id: first } : body;
+  };
+
   try {
-    let response = await post(req);
+    const sent = named(req);
+    let response = await post(sent);
 
     // Después de cada espera: si se cortó mientras tanto (se detuvo, se borró
     // la charla, cambió la cuenta), ni se reintenta ni se escribe nada.
@@ -249,7 +267,7 @@ export async function startTurn(
     if (response.status === 401) {
       const refreshedToken = await tryRefreshSession();
       signal.throwIfAborted();
-      if (refreshedToken) response = await post(req, refreshedToken);
+      if (refreshedToken) response = await post(sent, refreshedToken);
       if (response.status === 401) {
         notifyUnauthorized();
       }
@@ -275,13 +293,30 @@ export async function startTurn(
         errorBody = null;
         useBackendSessionStore.getState().forgetBackendSessionId(sessionId);
         const { drop_last_turns: _drop, replace_stopped: _replace, ...fresh } = req;
-        response = await post({ ...fresh, session_id: null });
+        response = await post(named({ ...fresh, session_id: null }));
+      }
+    }
+    // Lo mismo con el id que eligió la charla: es de otra persona (404), o esa
+    // sesión existe por un intento que se cortó y ya cerró o está en otro modo
+    // (409). Con otro id, el pedido sale una vez más como un mensaje cualquiera.
+    if (sent.new_session_id && (response.status === 404 || response.status === 409)) {
+      errorBody = response.json().catch(() => null);
+      const code = extractErrorCode(await errorBody);
+      signal.throwIfAborted();
+      const unusable =
+        response.status === 409
+          ? code !== CHAT_TURN_NOT_REPLACEABLE_CODE
+          : code === CHAT_SESSION_NOT_FOUND_CODE;
+      if (unusable) {
+        errorBody = null;
+        const { replace_stopped: _replace, ...fresh } = sent;
+        response = await post({ ...fresh, new_session_id: chat.renewFirstBackendId(sessionId) });
       }
     }
     // 409 `session_ended` al reemplazar un turno que no se sabe si llegó
     // (`resendUnsure`): esa sesión ya cerró, así que no hay nada que cambiar
     // ahí. Sale como un mensaje cualquiera, y el backend abre otra.
-    if (response.status === 409 && req.replace_stopped && unsure) {
+    if (response.status === 409 && req.session_id && req.replace_stopped && unsure) {
       errorBody = response.json().catch(() => null);
       const ended = extractErrorCode(await errorBody) === CHAT_SESSION_ENDED_CODE;
       signal.throwIfAborted();

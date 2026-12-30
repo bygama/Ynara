@@ -2,6 +2,7 @@ export * from "./api";
 export * from "./backendSessions";
 export * from "./constants";
 export {
+  type ChatAccount,
   isInFlight,
   MAX_PERSISTED_MESSAGES_PER_SESSION,
   MAX_PERSISTED_SESSIONS,
