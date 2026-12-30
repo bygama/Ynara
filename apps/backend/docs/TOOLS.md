@@ -116,13 +116,16 @@
   - `from_dt: datetime` (ISO 8601)
   - `to_dt: datetime`
 - **Habilitada en modos**: productividad.
-- **Efecto (tool real)**: lee `calendar_events` del usuario que arrancan en
-  `[from_dt, to_dt)`, ordenados por `start_at` ASC. Devuelve `{ "events": [...] }`
+- **Efecto (tool real)**: lee los `calendar_events` del usuario que arrancan en
+  `[from_dt, to_dt)` o que ya estaban en curso (un viaje de varios días, con su `start_at`
+  real, anterior a la ventana), ordenados por `start_at` ASC. Devuelve `{ "events": [...] }`
   (eventos serializados, sin metadata interna). Un evento que se repite va en una sola fila si
   alguna de sus fechas cae en la ventana, aunque haya empezado antes: `start_at` es la primera
   de esas fechas, `dates` las trae si son más de una (hasta 14) y `more_dates` avisa si hay
-  más. `note` aparece si no se revisó todo (más de 50 filas, más de 50 series sin terminar o
-  series con demasiadas fechas salteadas) y si después de la ventana hay eventos que no
+  más; si ninguna arranca ahí, va la que estaba en curso. `note` aparece si no se revisó todo
+  (más de 50 filas, y entonces quedan afuera primero los que estaban en curso; más de 50 series
+  sin terminar; series con demasiadas fechas salteadas o con una regla que Ynara no sabe
+  evaluar; o una ventana de más de 366 días) y si después de la ventana hay eventos que no
   salieron; con las dos cosas, en ese orden. El stub del `default_registry()` sigue
   devolviendo `not_wired`.
 

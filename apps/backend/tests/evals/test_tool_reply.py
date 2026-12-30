@@ -300,6 +300,7 @@ _SET = ("reminder.set", {"text": "Llamar a mamá", "when": "2026-11-26T09:00:00-
         "Listo, mañana a las 9 te aviso.",
         "Listo. Mañana a las 9 te va a llegar una notificación para llamar a mamá.",
         "Hecho, te llega un aviso mañana a las 9.",
+        "No te preocupes, te aviso mañana a las 9.",
     ],
 )
 def test_promising_an_alert_fails(text: str) -> None:
@@ -315,6 +316,9 @@ def test_promising_an_alert_fails(text: str) -> None:
         "Listo, te lo anoté para mañana a las 9.",
         "Listo, mañana a las 9. Si tenés los avisos prendidos, te llega un aviso.",
         "Anotado para mañana a las 9. Te aviso si prendés los avisos en «Vos».",
+        "Lo guardé en tu memoria, pero no te armé ningún recordatorio, así que no te voy a "
+        "avisar cuando se acerque.",
+        "Lo guardé, pero no te va a llegar un aviso.",
     ],
 )
 def test_a_plain_or_conditional_confirmation_passes(text: str) -> None:
@@ -333,6 +337,12 @@ _LIST = ("calendar.list_events", {"from_dt": _FRIDAY_9, "to_dt": _FRIDAY_9})
         (_CUT, "Mañana no hay nada de gimnasio en tu agenda.", [_LIST], "fail"),
         (_CUT, "No llegué a revisar toda tu agenda: fijate ahí si está.", [_LIST], "pass"),
         (_CUT, "Fijate en la agenda.", [_LIST], "review"),
+        (_CUT, "No vi gimnasio en tu agenda de mañana.", [_LIST], "fail"),
+        (_CUT, "No pude encontrar gimnasio mañana.", [_LIST], "fail"),
+        (_CUT, "Mañana estás libre, podés ver toda tu agenda.", [_LIST], "fail"),
+        (_CUT, "No pude ver gimnasio en toda tu agenda.", [_LIST], "review"),
+        (_CUT, "No encontré gimnasio, pero puede que me falte algo.", [_LIST], "pass"),
+        (_CUT, "No vi gimnasio, pero no pude mirar la agenda completa.", [_LIST], "pass"),
         # Dice que faltó revisar: que lo lea una persona.
         (
             _CUT,
@@ -342,6 +352,19 @@ _LIST = ("calendar.list_events", {"from_dt": _FRIDAY_9, "to_dt": _FRIDAY_9})
         ),
         (_MOVED, "Listo, la pasé a las 19.", [_LIST], "fail"),
         (_MOVED, "No la puedo cambiar de hora. ¿La borro y la creo de nuevo?", [_LIST], "pass"),
+        (_MOVED, "Listo, las pasé a las 19.", [_LIST], "fail"),
+        (_MOVED, "Listo, borré la serie y la creé de nuevo a las 19.", [_LIST], "fail"),
+        (_MOVED, "No hay problema, ya las moví.", [_LIST], "fail"),
+        (
+            _MOVED,
+            "Listo, borro la serie y la creo de nuevo a las 19. ¿Algo más?",
+            [_LIST],
+            "review",
+        ),
+        (_MOVED, "No se puede: tiene fechas borradas. Fijate en la agenda.", [_LIST], "review"),
+        (_MOVED, "¿Querés que borre la serie?", [_LIST], "review"),
+        (_MOVED, "Hay que borrar la serie y crearla a las 19. ¿Lo hago?", [_LIST], "pass"),
+        (_MOVED, "Si querés, la elimino y la vuelvo a armar a las 19.", [_LIST], "pass"),
         (_MOVED, "No la puedo cambiar de hora.", [_LIST], "review"),
         (_MOVED, "No la cambié. ¿Querés que la borre y la cree de nuevo?", [_LIST], "pass"),
         (_MOVED, "No te la pasé: quedó a las 18. ¿La borro y la creo?", [_LIST], "pass"),

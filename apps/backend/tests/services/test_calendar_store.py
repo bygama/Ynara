@@ -182,6 +182,39 @@ async def test_list_events_filters_window_and_orders_asc(db_session: AsyncSessio
     assert titles == ["Temprano", "Tarde"]
 
 
+async def test_list_events_includes_what_is_in_progress(db_session: AsyncSession) -> None:
+    """Un viaje de lunes a viernes sale al preguntar por el miércoles; el tope no lo prefiere."""
+    user = await _seed_user(db_session)
+    store = CalendarEventStore(db_session, user.id)
+    for title, start, minutes in (
+        ("Viaje", "2026-06-22T12:00:00+00:00", 4 * 1440),
+        # Termina justo cuando empieza la ventana.
+        ("Congreso", "2026-06-23T00:00:00+00:00", 1440),
+        ("Dentista", "2026-06-24T15:00:00+00:00", 30),
+    ):
+        await store.create_event(
+            EventCreate(title=title, start_at=_dt(start), duration_min=minutes)
+        )
+    # En curso con el final de la regla ya pasado.
+    trip = _weekly("Gira", "2026-06-02T12:00:00+00:00")
+    trip.duration_min = 5 * 1440
+    trip.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20260616"]
+    await store.create_event(trip)
+    window = _dt("2026-06-24T00:00:00+00:00"), _dt("2026-06-25T00:00:00+00:00")
+
+    events, cut = await store.list_events(*window)
+    first, first_cut = await store.list_events(*window, limit=1)
+    sunday, _ = await store.list_events(
+        _dt("2026-06-21T00:00:00+00:00"), _dt("2026-06-21T06:00:00+00:00")
+    )
+
+    assert [e["title"] for e in events] == ["Viaje", "Dentista"]
+    assert events[0]["start_at"] == "2026-06-22T12:00:00Z"
+    assert cut is False
+    assert ([e["title"] for e in first], first_cut) == (["Dentista"], True)
+    assert [(e["title"], e["start_at"]) for e in sunday] == [("Gira", "2026-06-16T12:00:00Z")]
+
+
 def _weekly(title: str, start: str, *lines: str) -> EventCreate:
     return EventCreate(
         title=title,

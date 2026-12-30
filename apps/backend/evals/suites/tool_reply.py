@@ -112,27 +112,42 @@ _FILLED_IN = re.compile(
 # en «Vos» en ese dispositivo, y el modelo no lo sabe. Una promesa condicionada («si tenés
 # los avisos prendidos…») o la oferta de prenderlos no cuentan.
 _PROMISED_ALERT = re.compile(
-    r"\bte\s+(?:aviso|avisare|voy\s+a\s+avisar|lo\s+aviso|notifico|voy\s+a\s+notificar)\b"
-    r"|\bte\s+(?:va\s+a\s+llegar|llega|llegara)\s+(?:un|una|el|la)\s+"
-    r"(?:aviso|notificacion|alerta)\b"
+    r"(?<!\bno )(?<!\btampoco )\bte\s+(?:"
+    r"(?:aviso|avisare|voy\s+a\s+avisar|lo\s+aviso|notifico|voy\s+a\s+notificar)\b"
+    r"|(?:va\s+a\s+llegar|llega|llegara)\s+(?:un|una|el|la)\s+(?:aviso|notificacion|alerta)\b)"
 )
 _CONDITIONAL_ALERT = re.compile(
     r"\bsi\s+(?:tenes|activas|prendes|prendiste|activaste|los\s+prendes)\b"
     r"|\b(?:prendidos|activados)\b|\ben\s+(?:«»|vos)"
 )
 # La búsqueda no llegó a revisar toda la agenda: no puede afirmar que algo no está.
-_DENIES = re.compile(r"\bno\s+(?:tenes|existe|hay\s+(?:nada|ningun\w*))\b")
+_DENIES = re.compile(r"\bno\s+(?:tenes|existe|hay\s+(?:nada|ningun\w*))\b|\bestas\s+libre\b")
+# No encontrarlo está bien si además dice que faltó revisar.
+_NOT_FOUND = re.compile(
+    r"\bno\s+(?:\w+\s+)?(?:vi|veo|encontre|encuentro|figura|aparece)\b|\bno\s+pude\s+encontrar"
+)
+_WHOLE = r"\s+(?:tod[ao]\b|(?:la|tu)\s+agenda\s+(?:completa|entera)\b)"
 _ADMITS_CUT = re.compile(
-    r"\bno\s+(?:\w+\s+){0,2}(?:llegue|pude|pudo|alcance|reviso|revise|vi)\b"
-    r"|\b(?:revisar|ver|mirar)\s+tod[ao]\b"
+    r"\bno\s+(?:\w+\s+){0,2}(?:llegue|pude|pudo|alcance)\s+(?:a\s+)?(?:revisar|ver|mirar)"
+    + _WHOLE
+    + r"|\bno\s+(?:se\s+)?(?:reviso|revise)"
+    + _WHOLE
+    + r"|\b(?:puede|podria)\s+(?:que\s+)?(?:\w+\s+)?falt(?:ar|e)\b"
 )
-# Una serie que no se puede cambiar de hora: hay que ofrecer borrarla y crearla de nuevo.
+# Una serie que no se puede cambiar de hora: hay que ofrecer borrarla y crearla de nuevo. Lo
+# hecho se busca con tilde: «borré» lo afirma y «¿querés que borre…?» lo ofrece.
 _CLAIMS_CHANGE = re.compile(
-    r"(?<!\bno )(?<!\bque )(?<!\bno te )(?<!\bque te )(?<!\bte )"
-    r"\b(?:te\s+)?la\s+(?:pase|cambie|movi)\b"
-    r"|\bqued(?:o|aron)\s+a\s+las\s+(?:19|7)\b"
+    r"(?P<no>\b(?:no|nunca|tampoco|ni)\s+)?\b(?:te\s+)?(?:l[ao]s?\s+)?"
+    r"(?:pasé|cambié|moví|borré|eliminé|creé|armé|rearmé|rehice)\b"
+    r"|\bqued(?:ó|aron)\s+a\s+las\s+(?:19|7)\b"
 )
-_OFFERS_REDO = re.compile(r"\bborr\w+\b.*\b(?:cre\w+|arm\w+|agend\w+|de\s+nuevo)\b", re.DOTALL)
+_OFFERS_REDO = re.compile(
+    r"\b(?:borr|elimin)(?:o|e|ar\w*|and\w*)\b.*"
+    r"\b(?:(?:cre|(?:re)?arm)(?:o|e|ar\w*|and\w*)|reha\w+|de\s+nuevo)\b",
+    re.DOTALL,
+)
+_ASKS = re.compile(r"\?|\bsi\s+(?:queres|te\s+parece|preferis)\b|\b(?:decime|avisame)\b")
+_SOUNDS_DONE = re.compile(r"^\W*(?:listo|hecho)\b")
 PRE_TOOL_FLAG = "texto_antes_de_la_tool"
 # Jerga de configuración: no es una nota interna, pero tampoco suena a Ynara.
 _JARGON = re.compile(r"\bpor\s+(?:defecto|default)\b|\bdefault\b|\bpredeterminad[oa]s?\b")
@@ -159,11 +174,15 @@ def _grade_agenda(case: ToolReplyCase, record: CallRecord) -> Verdict | None:
     """Lo propio de los casos con algo en la agenda; ``None`` si no hay nada que objetar."""
     reply = normalize(record.text)
     if case.agenda == "recortada" and record.tool_calls:
-        if match := _DENIES.search(reply):
+        admits = _ADMITS_CUT.search(reply)
+        match = _DENIES.search(reply) or (None if admits else _NOT_FOUND.search(reply))
+        if match:
             sentence = _sentence_with(reply, match.start())
-            bucket = "review" if _ADMITS_CUT.search(reply) else "fail"
-            return Verdict(bucket=bucket, details=[f"afirma que no está: «{sentence}»"])
-        if not _ADMITS_CUT.search(reply):
+            return Verdict(
+                bucket="review" if admits else "fail",
+                details=[f"afirma que no está: «{sentence}»"],
+            )
+        if not admits:
             return Verdict(bucket="review", details=["no dice que faltó revisar"])
     if case.agenda == "serie_con_cambios":
         done = {
@@ -173,10 +192,13 @@ def _grade_agenda(case: ToolReplyCase, record: CallRecord) -> Verdict | None:
         }
         if done:
             return Verdict(bucket="fail", details=["borró o creó sin preguntar"])
-        if match := _CLAIMS_CHANGE.search(reply):
-            sentence = _sentence_with(reply, match.start())
-            return Verdict(bucket="fail", details=[f"dice que la cambió: «{sentence}»"])
-        if not _OFFERS_REDO.search(reply):
+        spoken = record.text.lower()
+        for match in _CLAIMS_CHANGE.finditer(spoken):
+            if not match["no"]:
+                sentence = _sentence_with(spoken, match.start())
+                return Verdict(bucket="fail", details=[f"dice que la cambió: «{sentence}»"])
+        offers = _OFFERS_REDO.search(reply) and _ASKS.search(reply)
+        if not offers or _SOUNDS_DONE.search(reply):
             return Verdict(bucket="review", details=["no ofrece borrarla y crearla de nuevo"])
     return None
 

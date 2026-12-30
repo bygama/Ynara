@@ -114,7 +114,7 @@ pero el chat lo muestra en vivo hasta retirarlo antes de ejecutarla (ADR-040):
   completó uno («Te la dejé de 1 hora», «avisame si dura otra cosa»). También falla
   si promete un aviso («te aviso», «te va a llegar una notificación»), salvo que lo
   condicione a tenerlos prendidos en «Vos» (ADR-042). Si la búsqueda no revisó toda la
-  agenda, falla si afirma que algo no está sin decir que faltó revisar; con la serie que no se puede cambiar de hora,
+  agenda, falla si dice que algo no está, o que no lo encontró, sin decir que faltó revisar; con la serie que no se puede cambiar de hora,
   si dice que la cambió o si la borra o crea otra sin preguntar.
 - **Va a revisar** la jerga de configuración («por defecto»), una respuesta vacía, y en esos
   dos casos la que no dice que faltó revisar o no ofrece borrar la serie y crearla de nuevo.
