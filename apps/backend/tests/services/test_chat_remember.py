@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.enums import Mode, TurnRole
+from app.llm.clients.fakes import FakeLlmClient
 from app.llm.crisis import CRISIS_RESPONSE
 from app.llm.schemas import ChatResponse
 from app.schemas.chat import ChatHttpRequest
@@ -53,7 +54,11 @@ async def _enqueue_calls(
         return_value=ChatResponse(text=reply, session_id="s", finish_reason=finish_reason)
     )
     service = ChatService(
-        _db(), uuid.uuid4(), llm_client=MagicMock(), embedder=MagicMock(), reranker=MagicMock()
+        _db(),
+        uuid.uuid4(),
+        llm_client=FakeLlmClient(models=frozenset({"agente", "conversacional"})),
+        embedder=MagicMock(),
+        reranker=MagicMock(),
     )
     with (
         patch("app.services.chat.route", route),

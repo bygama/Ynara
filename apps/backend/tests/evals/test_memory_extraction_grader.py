@@ -62,6 +62,9 @@ class _Spy:
         self.calls: list[dict[str, Any]] = []
         self._text = text
 
+    def serves_model(self, model: str) -> bool:
+        return model == MODEL_ALIAS_AGENT
+
     async def complete(self, **kwargs: Any) -> CompletionResult:
         self.calls.append(kwargs)
         return make_result(self._text if len(self.calls) == 1 else control_ok(self._text))

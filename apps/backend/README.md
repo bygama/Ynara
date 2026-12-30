@@ -18,7 +18,8 @@ proveedores aprobados y solo para la inferencia (regla #4).
 - **Inferencia**: `LLM_BACKEND=api` arma un cliente por proveedor de `LLM_PROVIDERS`
   según su `protocol` (`OpenAICompatClient` o `AnthropicClient`, ADR-031), en orden de
   prioridad, detrás de un `ResilientClient` con respaldo (ADR-028). El código pide un alias (`conversacional` o `agente`) y cada proveedor lo
-  traduce a su id de modelo. Default `LLM_BACKEND=fake` (`FakeLlmClient` determinista,
+  traduce a su id de modelo. Un modo o una tarea interna puede tener además un modelo
+  propio (ADR-044). Los mensajes de salud se contestan siempre con el alias. Default `LLM_BACKEND=fake` (`FakeLlmClient` determinista,
   sin red); production no arranca con el fake. `EMBEDDING_BACKEND=api` arma el
   `ApiEmbeddingClient` contra el proveedor de embeddings (`EMBEDDING_BASE_URL`,
   `EMBEDDING_API_KEY`, `EMBEDDING_MODEL`, default `BAAI/bge-m3`); el default es `fake`
@@ -76,7 +77,7 @@ Copiar `.env.example` a `.env` (gitignored). Críticas:
 | `REDIS_URL` | Broker + result backend de Celery. |
 | `JWT_SECRET` | Firma de tokens (auth). |
 | `LLM_BACKEND` | `fake` (default, `FakeLlmClient` sin red) o `api` (proveedores de `LLM_PROVIDERS`). Production exige `api`. |
-| `LLM_PROVIDERS` | Lista JSON de proveedores en orden de prioridad: `name`, `protocol` (`openai` por default o `anthropic`), `base_url`, `models` (`{alias: model_id}` con `conversacional` y `agente`), `supports_reasoning_effort` (solo `openai`), `thinking` por alias (solo `anthropic`, obligatorio) y `timeout_s` opcional (ADR-028, ADR-031). |
+| `LLM_PROVIDERS` | Lista JSON de proveedores en orden de prioridad: `name`, `protocol` (`openai` por default o `anthropic`), `base_url`, `models` (`{alias: model_id}` con `conversacional` y `agente` y, opcionales, los cinco modos, `clasificador` y `consolidacion`), `supports_reasoning_effort` (solo `openai`), `thinking` por alias (solo `anthropic`, obligatorio) y `timeout_s` opcional (ADR-028, ADR-031, ADR-044). |
 | `LLM_API_KEY_<NAME>` | Credencial de cada proveedor (`<NAME>` es su `name` en mayúsculas). Secreto: solo en el entorno, nunca en el JSON, la config ni los logs. |
 | `EMBEDDING_BACKEND` | `fake` (default, `FakeEmbeddingClient` sin red) o `api` (el proveedor de `EMBEDDING_BASE_URL`). Production exige `api`. |
 | `EMBEDDING_BASE_URL` | URL base de la API del proveedor de embeddings, con el `/v1` (https). |

@@ -36,6 +36,7 @@ from dataclasses import dataclass
 import httpx
 
 from app.core.config import LlmProvider, Settings
+from app.core.constants import MODE_MODEL_KEYS, MODEL_ALIAS_AGENT, MODEL_ALIASES
 from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient, FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
@@ -164,6 +165,34 @@ def _check_max_tokens_floors(providers: list[LlmProvider]) -> None:
                 )
 
 
+def _with_optional_keys(
+    providers: list[LlmProvider], config: LlmRuntimeConfig
+) -> list[LlmProvider]:
+    """Los proveedores con las claves opcionales que declara cualquiera de ellos (ADR-044).
+
+    El que no declara una la sirve con el modelo y el razonamiento de su alias base (el
+    del modo, o ``agente`` para las tareas internas): así sigue en la cadena de respaldo,
+    en su lugar. Sin claves opcionales, la lista vuelve igual.
+    """
+    declared = sorted({key for p in providers for key in p.models} - set(MODEL_ALIASES))
+    base = {
+        key: config.modes[key].model if key in MODE_MODEL_KEYS else MODEL_ALIAS_AGENT
+        for key in declared
+    }
+    completed: list[LlmProvider] = []
+    for provider in providers:
+        missing = {key: alias for key, alias in base.items() if key not in provider.models}
+        update: dict[str, object] = {
+            "models": provider.models | {k: provider.models[a] for k, a in missing.items()}
+        }
+        if provider.thinking is not None:
+            update["thinking"] = provider.thinking | {
+                k: provider.thinking[a] for k, a in missing.items()
+            }
+        completed.append(provider.model_copy(update=update) if missing else provider)
+    return completed
+
+
 def _provider_http_client() -> httpx.AsyncClient:
     """El ``httpx.AsyncClient`` de un proveedor de IA, con el keepalive largo."""
     return httpx.AsyncClient(limits=_PROVIDER_HTTP_LIMITS)
@@ -228,7 +257,8 @@ def build_llm_client(
     ``api``: un cliente por proveedor (segun su ``protocol``), en el orden de ``LLM_PROVIDERS``
     (el primero es el principal), en un pool con respaldo y envuelto en un
     ``ResilientClient``. ``Settings`` ya valido que haya proveedores y que cada uno
-    tenga su credencial.
+    tenga su credencial. Una clave opcional (ADR-044) que declara uno la sirven todos
+    (``_with_optional_keys``).
 
     ``degrade`` pasa al ``ResilientClient``: ``True`` (el default: el chat y el
     playground) devuelve una respuesta degradada si se agota la cadena; ``False`` (los
@@ -252,11 +282,12 @@ def build_llm_client(
         )
 
     _check_providers_budget(settings.llm_providers)
-    _check_max_tokens_floors(settings.llm_providers)
+    providers = _with_optional_keys(settings.llm_providers, config)
+    _check_max_tokens_floors(providers)
     _quiet_httpx_request_logs()
     parser = OpenAIToolCallParser()
     clients: list[LLMClient] = [
-        _build_provider_client(provider, settings, parser) for provider in settings.llm_providers
+        _build_provider_client(provider, settings, parser) for provider in providers
     ]
     return ResilientClient(
         build_provider_pool(clients),

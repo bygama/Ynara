@@ -114,8 +114,9 @@ EMBEDDING_MODEL=BAAI/bge-m3
 ```
 
 - Los valores son de ejemplo: la URL base va por https e incluye el `/v1`, y
-  los ids de modelo son los del proveedor. El código solo conoce los alias
-  `conversacional` y `agente`.
+  los ids de modelo son los del proveedor. Los alias `conversacional` y
+  `agente` son obligatorios; un modo puede tener además su propio modelo
+  ([ADR-044](../architecture/adrs/ADR-044-un-modelo-por-modo.md)).
 - `.env.example` trae dos proveedores de ejemplo, `principal` y `respaldo`:
   si dejás los dos, cada uno necesita su credencial. Con uno solo, la
   `LLM_API_KEY_RESPALDO` que sobra no molesta.

@@ -1653,3 +1653,5 @@ def test_completion_reserve_covers_the_max_tokens_floor_per_alias() -> None:
     """Lo que se reserva para la respuesta cubre el piso de ``max_tokens`` de cada alias."""
     assert completion_reserve_tokens("conversacional") == 2048
     assert completion_reserve_tokens("agente") == 4096
+    # La clave propia de un modo (ADR-044), también en los conversacionales.
+    assert {completion_reserve_tokens(mode) for mode in Mode} == {4096}

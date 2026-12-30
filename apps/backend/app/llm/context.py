@@ -29,7 +29,12 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import APP_TIMEZONE, MODEL_ALIAS_AGENT, MODEL_ALIAS_CONVERSATIONAL
+from app.core.constants import (
+    APP_TIMEZONE,
+    MODE_MODEL_KEYS,
+    MODEL_ALIAS_AGENT,
+    MODEL_ALIAS_CONVERSATIONAL,
+)
 from app.enums import MemoryLayer, Mode
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
@@ -67,10 +72,12 @@ COMPLETION_RESERVE_TOKENS: int = 512
 # ``max_tokens`` de la Messages API con razonamiento adaptativo (``max_tokens_floor`` de
 # ``LLM_PROVIDERS``, ADR-031 D4): con un proveedor cuyo límite es ``context_tokens``, el
 # pedido entero (historial + respuesta) tiene que entrar. ``build_llm_client`` rechaza un
-# piso más alto que esta reserva.
+# piso más alto que esta reserva. La clave propia de un modo (ADR-044) reserva 4096 también
+# en los conversacionales: con razonamiento alto, 2048 cortaba la respuesta.
 _COMPLETION_RESERVE_BY_ALIAS: dict[str, int] = {
     MODEL_ALIAS_CONVERSATIONAL: 2048,
     MODEL_ALIAS_AGENT: 4096,
+    **dict.fromkeys(MODE_MODEL_KEYS, 4096),
 }
 
 # Tope fijo del bloque de memoria, en tokens (estimados con ``estimate_tokens``). Sin él, el
@@ -103,7 +110,7 @@ def estimate_tokens(text: str) -> int:
 
 
 def completion_reserve_tokens(alias: str) -> int:
-    """Tokens que el recorte del historial le reserva a la respuesta del alias.
+    """Tokens que el recorte del historial le reserva a la respuesta del alias o la clave.
 
     Un alias desconocido recibe la reserva más grande (conservadora).
     """

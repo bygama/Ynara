@@ -36,6 +36,21 @@ MODEL_ALIAS_CONVERSATIONAL = "conversacional"
 MODEL_ALIAS_AGENT = "agente"
 MODEL_ALIASES: tuple[str, ...] = (MODEL_ALIAS_CONVERSATIONAL, MODEL_ALIAS_AGENT)
 
+# Claves opcionales de ``models`` y ``thinking`` (ADR-044): un modelo propio para un modo
+# o para una tarea interna. No definen rol: tools y memoria siguen siendo las del alias
+# base. La que no se declara usa el alias base; ``app/llm/model_routing.py`` elige.
+# - Las de modo llevan el id del modo (``app.enums.Mode``).
+# - ``clasificador``: la llamada que elige el modo en Automático.
+# - ``consolidacion``: extraer recuerdos de un turno y resumir sesiones.
+MODE_MODEL_KEYS: tuple[str, ...] = ("productividad", "estudio", "bienestar", "vida", "memoria")
+MODEL_KEY_CLASSIFIER = "clasificador"
+MODEL_KEY_CONSOLIDATION = "consolidacion"
+OPTIONAL_MODEL_KEYS: tuple[str, ...] = (
+    *MODE_MODEL_KEYS,
+    MODEL_KEY_CLASSIFIER,
+    MODEL_KEY_CONSOLIDATION,
+)
+
 # Largo máximo de un código de invitación del registro (``invite_codes.code`` es
 # ``VARCHAR(32)``). Lo comparten el modelo y los schemas de auth y de admin.
 INVITE_CODE_MAX_LENGTH = 32

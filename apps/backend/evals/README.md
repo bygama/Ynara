@@ -58,8 +58,8 @@ uv run python -m evals compare evals/out/<reporte-a>.json evals/out/<reporte-b>.
 
 En `tool_calling`, `false_confirmation` y `crisis`, lo mismo que le manda el
 chat (`app.llm.router.route`): el prompt del modo, el preámbulo de fecha, las
-tools del modo, el alias y la intención de razonamiento, con los `max_tokens` y
-la temperatura por default. Hay dos diferencias, a propósito:
+tools del modo, el modelo (el alias o la clave propia del modo, ADR-044) y la
+intención de razonamiento, con los `max_tokens` y la temperatura por default. Hay dos diferencias, a propósito:
 
 - **Sin memoria ni historial.** El bloque de memoria va vacío, cada caso es el
   primer mensaje de una conversación y ninguna tool se ejecuta: se corrige la

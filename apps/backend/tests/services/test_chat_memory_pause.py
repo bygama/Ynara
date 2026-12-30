@@ -22,8 +22,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.api.v1.chat import _done_payload, _memory_paused
+from app.api.v1.chat import _run_turn as run_endpoint_turn
 from app.enums import MemoryLayer, Mode
-from app.llm.schemas import ChatResponse, MemoryRef
+from app.llm.clients.fakes import FakeLlmClient
+from app.llm.schemas import ChatResponse, CompletionResult, MemoryRef
 from app.schemas.chat import ChatHttpRequest
 from app.services.chat import ChatService
 
@@ -56,7 +58,9 @@ def _db() -> MagicMock:
     return db
 
 
-async def _run_turn(*, memory_paused: bool) -> tuple[dict[str, Any], MagicMock, AsyncMock]:
+async def _run_turn(
+    *, memory_paused: bool, served: frozenset[str] = frozenset({"agente"})
+) -> tuple[dict[str, Any], MagicMock, AsyncMock]:
     """Corre un turno de Productividad (alias agente: escribe memoria) con ``route`` falso."""
     seen: dict[str, Any] = {}
 
@@ -68,7 +72,11 @@ async def _run_turn(*, memory_paused: bool) -> tuple[dict[str, Any], MagicMock, 
     turns_store.list_recent_for_session = AsyncMock(return_value=[])
     persist = AsyncMock(return_value=3)
     service = ChatService(
-        _db(), uuid.uuid4(), llm_client=MagicMock(), embedder=MagicMock(), reranker=MagicMock()
+        _db(),
+        uuid.uuid4(),
+        llm_client=FakeLlmClient(models=served),
+        embedder=MagicMock(),
+        reranker=MagicMock(),
     )
     with (
         patch("app.services.chat.route", _fake_route),
@@ -99,6 +107,65 @@ async def test_active_memory_consolidates_as_always() -> None:
 
     assert seen["memory_paused"] is False
     consolidate_turn.delay.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("own_key", "hidden"),
+    [(None, False), ("estudio", False), ("productividad", True), ("clasificador", False)],
+)
+async def test_trace_hides_the_model_when_it_would_tell_a_health_turn(
+    own_key: str | None, hidden: bool
+) -> None:
+    """Con un modelo propio (ADR-044), en todos los turnos: este no habla de salud."""
+    served = frozenset({"agente", *([own_key] if own_key else [])})
+    with patch("app.services.chat.log_turn_trace") as trace:
+        await _run_turn(memory_paused=True, served=served)
+    assert trace.call_args.kwargs["hide_model"] is hidden
+
+
+@pytest.mark.parametrize(("chosen", "hidden"), [("memoria", True), ("vida", False)])
+async def test_trace_in_automatic_follows_the_chosen_mode(chosen: str, hidden: bool) -> None:
+    """Con ``mode: "auto"`` cuenta el modo que eligió el clasificador, no «auto»."""
+    llm = FakeLlmClient(models=frozenset({"agente", "conversacional", "memoria", "clasificador"}))
+    llm.queue_result(
+        CompletionResult(
+            text=chosen,
+            finish_reason="stop",
+            model_name="m",
+            prompt_tokens=1,
+            completion_tokens=1,
+            latency_ms=1.0,
+        )
+    )
+    db = _db()
+    service = ChatService(
+        db, uuid.uuid4(), llm_client=llm, embedder=MagicMock(), reranker=MagicMock()
+    )
+    turns_store = MagicMock()
+    turns_store.list_recent_for_session = AsyncMock(return_value=[])
+    reply = ChatResponse(text="listo", session_id="s", finish_reason="stop")
+    check = SimpleNamespace(reached=False, now=datetime.now(UTC))
+    chat_session = SimpleNamespace(id=uuid.uuid4())
+    with (
+        patch("app.api.v1.chat._check_daily_limit", AsyncMock(return_value=check)),
+        patch("app.api.v1.chat.previous_session", AsyncMock(return_value=None)),
+        patch("app.api.v1.chat.resolve_chat_session", AsyncMock(return_value=chat_session)),
+        patch("app.api.v1.chat._memory_paused", AsyncMock(return_value=True)),
+        patch("app.services.chat.route", AsyncMock(return_value=reply)),
+        patch("app.services.chat.LlmUsageStore", return_value=MagicMock(record=AsyncMock())),
+        patch("app.services.chat.ConversationTurnStore", return_value=turns_store),
+        patch.object(ChatService, "_persist_turns", AsyncMock(return_value=3)),
+        patch("app.services.chat.log_turn_trace") as trace,
+    ):
+        await run_endpoint_turn(
+            db,
+            service,
+            user_id=uuid.uuid4(),
+            body=ChatHttpRequest(text="¿Qué sabés de mí?", mode="auto"),
+        )
+    assert llm.complete_calls[0]["model"] == "clasificador"
+    assert trace.call_args.kwargs["mode"] == chosen
+    assert trace.call_args.kwargs["hide_model"] is hidden
 
 
 @pytest.mark.parametrize(

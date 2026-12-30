@@ -23,7 +23,8 @@ Reglas (M8 Ola 1 + Ola 2; enqueue movido en M10 Ola 0):
 
 Flujo de ``route()``:
 1. Carga la config del modo (``mode_cfg``), su alias de modelo (``model_cfg``) y
-   el ``context_tokens`` del alias desde ``ynara.config.json``.
+   el ``context_tokens`` del alias desde ``ynara.config.json``. Elige una sola vez el
+   modelo del turno: la clave propia del modo o su alias (``resolve_model``, ADR-044).
 2. Carga el system prompt estatico del modo (``load_prompt``, cacheado).
 3. Construye el ``MemoryContext`` con SOLO los stores de las layers del modo
    y renderiza el bloque de contexto de memoria respetando un presupuesto de
@@ -37,7 +38,7 @@ Flujo de ``route()``:
 5. Arma ``messages = [system, *historial, user]`` con cortes de caché en el system y
    en el ultimo mensaje del historial (``build_turn_messages``): el prompt del modo,
    las tools y el historial forman un prefijo que el turno siguiente repite igual. Corre
-   ``run_tool_loop`` con el alias del modelo; el cliente de cada proveedor lo
+   ``run_tool_loop`` con el modelo elegido en 1; el cliente de cada proveedor lo
    traduce a su id de modelo.
 6. Devuelve un ``ChatResponse`` con el texto final, las ``actions`` ejecutadas
    y el ``session_id``. ``route()`` NO encola consolidacion: eso lo hace el
@@ -117,6 +118,7 @@ from app.llm.context import (
     trim_history_to_budget,
 )
 from app.llm.errors import LlmError, ModelNotServedError
+from app.llm.model_routing import resolve_model, turn_texts
 from app.llm.prompts.datetime_context import APP_TIMEZONE, build_now_preamble, current_now
 from app.llm.prompts.loader import load_prompt
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -302,7 +304,7 @@ async def route(
             tiene). ChatRequest no lo trae: lo provee el endpoint (M9) desde la
             sesion autenticada.
         llm_client: Cliente de inferencia (real ``ResilientClient`` o
-            ``FakeLlmClient``). Se le pasa el alias del modelo del modo.
+            ``FakeLlmClient``). Se le pasa la clave propia del modo o su alias.
         embedder: Cliente de embeddings para semantic/episodic.
         reranker: Cliente de reranking para semantic/episodic.
         config: Config de runtime ya cargada; si es ``None`` usa
@@ -338,6 +340,14 @@ async def route(
     mode_cfg = cfg.modes[mode_key]
     model_cfg = cfg.model_for_mode(mode_key)
     context_tokens = model_cfg.context_tokens
+    # El modelo del turno (ADR-044): se elige acá y es el mismo en todas las vueltas del
+    # tool loop. No se loguea: delataría un mensaje de salud (regla #4a).
+    model = resolve_model(
+        llm_client,
+        key=mode_key,
+        alias=model_cfg.alias,
+        texts=turn_texts(request.text, history or []),
+    )
 
     # Intencion de razonamiento por rol (ADR-028 D3): conversacional no razona, agente
     # si (planifica tool calls). Se hila por el tool loop hasta el cliente, que la
@@ -411,14 +421,14 @@ async def route(
     # turnos completos, orden cronológico) para no desbordar ``context_tokens``
     # (``conversacional``, 32768). El recorte reserva el prompt del modo, el
     # mensaje actual (que ya lleva el preámbulo y el bloque de memoria), las specs de las
-    # tools y la reserva de la respuesta del alias (cubre el piso de ``max_tokens``).
+    # tools y la reserva de la respuesta del modelo (cubre el piso de ``max_tokens``).
     budgeted_history = trim_history_to_budget(
         history or [],
         context_tokens=context_tokens,
         system_prompt=system_prompt,
         current_user=turn_text,
         tools=specs,
-        completion_reserve=completion_reserve_tokens(model_cfg.alias),
+        completion_reserve=completion_reserve_tokens(model),
     )
     messages = build_turn_messages(system_prompt, budgeted_history, turn_text)
 
@@ -437,7 +447,7 @@ async def route(
     try:
         loop_result = await run_tool_loop(
             llm_client=llm_client,
-            model=model_cfg.alias,
+            model=model,
             messages=messages,
             specs=specs,
             registries=mem_ctx.registries,

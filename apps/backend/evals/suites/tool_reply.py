@@ -316,7 +316,7 @@ class ToolReplySuite:
         try:
             result = await run_tool_loop(
                 llm_client=meter,
-                model=turn.alias,
+                model=turn.model_for(client),
                 messages=list(turn.messages),
                 specs=turn.tools or [],
                 registries=_registries(case.tz, case.now),
