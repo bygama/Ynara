@@ -136,6 +136,7 @@ export function ChatHead({ title, sessionId, onShortcuts }: Props) {
             icon: "nuevo",
             href: "/chat",
             current: !sessionId,
+            shortcut: keyCaps(NEW_CHAT_COMBO, apple).join(" "),
           },
           {
             id: "historial",
