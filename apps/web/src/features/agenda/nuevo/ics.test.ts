@@ -74,6 +74,18 @@ describe("el archivo .ics", () => {
     );
   });
 
+  it("una serie vieja lleva los cambios de hora que vienen, no solo los de sus primeros años", () => {
+    const old = lines(
+      ev({
+        start_at: "2010-01-06T14:00:00.000Z",
+        time_zone: "America/New_York",
+        recurrence: ["RRULE:FREQ=WEEKLY"],
+      }),
+    );
+    expect(old).toContain("DTSTART:20270314T020000");
+    expect(old).toContain("DTSTART:20351104T020000");
+  });
+
   it("arranca en la primera fecha de la regla, no en una que ya no es de la serie", () => {
     // La serie pasó de los miércoles a los lunes: `start_at` sigue siendo un miércoles.
     const out = newYork(["RRULE:FREQ=WEEKLY;BYDAY=MO"]);

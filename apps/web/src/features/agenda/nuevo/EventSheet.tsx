@@ -9,7 +9,7 @@ import {
   useDeleteEventById,
   usePatchEventById,
 } from "@ynara/core/features/agenda";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { afterDialogs } from "@/components/kit/afterDialogs";
 import { Button } from "@/components/kit/Button";
@@ -222,6 +222,12 @@ export function EventSheet({
   const readOnly = event ? isGoogleEvent(event.master) : false;
   const whole = event ? isSpanning(event) : false;
 
+  // Mira las fechas de la serie: una vez, y solo para borrar.
+  const cut = useMemo(() => {
+    if (view !== "delete" || !event) return null;
+    return { only: isOnlyDate(event), one: canSkip(event) };
+  }, [view, event]);
+
   const save = async (v: EventValues) => {
     if (!event) return;
     const { patch, undo } = changes(event, v);
@@ -232,8 +238,14 @@ export function EventSheet({
     const { id } = event;
     const before = event.master.recurrence ?? [];
     const saved = await settle(async () => {
-      if (!patch.recurrence) return patchEvent.mutateAsync({ id, patch });
-      const recurrence = keepSkips(patch.recurrence, before, await currentLines(id));
+      if (patch.recurrence === undefined) return patchEvent.mutateAsync({ id, patch });
+      const lines = await currentLines(id);
+      if (!patch.recurrence) {
+        // Deja de repetirse: lo que se salteó en el medio vuelve al deshacer.
+        undo.recurrence = keepSkips(undo.recurrence ?? [], before, lines);
+        return patchEvent.mutateAsync({ id, patch });
+      }
+      const recurrence = keepSkips(patch.recurrence, before, lines);
       return patchEvent.mutateAsync({ id, patch: { ...patch, recurrence } });
     }, SAVE_FAILED);
     if (!saved) return;
@@ -493,10 +505,10 @@ export function EventSheet({
             google={readOnly}
           />
         </>
-      ) : view === "delete" ? (
+      ) : cut ? (
         <>
           <RowList label="Qué borrar">
-            {canSkip(event) && !isOnlyDate(event) ? (
+            {cut.one && !cut.only ? (
               <Row
                 title="Solo esta fecha"
                 sub={eventWhen(event, now)}
@@ -505,8 +517,8 @@ export function EventSheet({
               />
             ) : null}
             <Row
-              title={isOnlyDate(event) ? "El evento entero" : "Toda la serie"}
-              sub={isOnlyDate(event) ? "Es la única fecha que le queda." : eventRepeats(event, now)}
+              title={cut.only ? "El evento entero" : "Toda la serie"}
+              sub={cut.only ? "Es la única fecha que le queda." : eventRepeats(event, now)}
               disabled={skipping}
               onClick={() => onDelete(event)}
             />
