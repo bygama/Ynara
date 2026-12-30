@@ -188,30 +188,48 @@ describe("HistorySheet: opciones de una charla", () => {
 
   it("fijarla la sube a «Fijadas» y se puede soltar", () => {
     const id = savedChat("Recomendame una serie");
+    // Otra más reciente: al fijar y al soltar, la fila cambia de lugar.
+    vi.advanceTimersByTime(1000);
+    savedChat("Hoy no doy más");
+    const options = (title: string) => {
+      const button = screen.getByRole("button", { name: `Opciones de «${title}»` });
+      act(() => button.focus());
+      fireEvent.click(button);
+    };
+    const keepsFocus = () => {
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(
+        screen.getByRole("button", { name: "Opciones de «Recomendame una serie»" }),
+      ).toHaveFocus();
+    };
     openHistory();
     options("Recomendame una serie");
     choose("Fijar arriba");
     expect(useChatStore.getState().sessions[id]?.pinned).toBe(true);
     expect(screen.getByRole("heading", { name: "Fijadas" })).toBeInTheDocument();
-    // La fila cambió de lugar y el foco sigue en su botón.
-    expect(
-      screen.getByRole("button", { name: "Opciones de «Recomendame una serie»" }),
-    ).toHaveFocus();
+    keepsFocus();
     options("Recomendame una serie");
     choose("Dejar de fijar");
     expect(useChatStore.getState().sessions[id]?.pinned).toBeFalsy();
+    keepsFocus();
   });
 
   it("con cinco fijadas dice por qué no se puede otra", () => {
     for (let i = 0; i < 5; i += 1) {
       useChatStore.getState().setSessionPinned(savedChat(`Fijada ${i}`), true);
     }
-    savedChat("Una más");
+    const id = savedChat("Una más");
     openHistory();
     options("Una más");
     const pin = screen.getByRole("menuitem", { name: /^Fijar arriba/ });
-    expect(pin).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(pin).toHaveFocus();
+    expect(pin).toHaveAttribute("aria-disabled", "true");
     expect(pin).toHaveTextContent("Ya tenés 5 fijadas. Sacá una para fijar esta.");
+    fireEvent.click(pin);
+    expect(useChatStore.getState().sessions[id]?.pinned).toBeFalsy();
   });
 
   it("con el clic derecho en la fila salen las mismas", () => {

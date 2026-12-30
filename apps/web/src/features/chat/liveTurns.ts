@@ -175,11 +175,11 @@ function settleOnLeave(event: PageTransitionEvent): void {
 if (typeof window !== "undefined") window.addEventListener("pagehide", settleOnLeave);
 
 /**
- * El id con que sale la primera sesión del backend de una charla (`new_session_id`), o nada
- * si ya tiene una o es de antes de que hubiera id.
+ * El id con que un pedido sin `session_id` abre una sesión del backend (`new_session_id`): la
+ * primera de la charla, o la de otro modo elegido a mano. Nada si la charla es de antes de
+ * que hubiera id, o si ese modo todavía no salió (`startTurn` se lo pone).
  */
 export function firstBackendIdOf(sessionId: string): string | undefined {
-  if (useBackendSessionStore.getState().getBackendSessionId(sessionId) !== null) return undefined;
   return useChatStore.getState().sessions[sessionId]?.firstBackendId;
 }
 
@@ -256,10 +256,14 @@ export async function startTurn(
     return response;
   };
 
-  /** El pedido con el id de la sesión que va a crear, si es la primera de la charla. */
+  /** El pedido con el id de la sesión que va a abrir. */
   const named = (body: ChatRequest): ChatRequest => {
-    const first = body.session_id ? undefined : firstBackendIdOf(sessionId);
-    return first ? { ...body, new_session_id: first } : body;
+    if (body.session_id) return body;
+    // Con sesión y sin `session_id`: se eligió otro modo a mano, y el backend abre una más.
+    const another = useBackendSessionStore.getState().getBackendSessionId(sessionId) !== null;
+    const id =
+      firstBackendIdOf(sessionId) ?? (another ? chat.renewFirstBackendId(sessionId) : undefined);
+    return id ? { ...body, new_session_id: id } : body;
   };
 
   try {

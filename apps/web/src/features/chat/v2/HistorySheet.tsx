@@ -121,6 +121,16 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
       listRef.current?.querySelector<HTMLElement>(`[data-row="${id}"] a`)?.focus(),
     );
 
+  /** Fijar cambia la fila de lugar, y al moverla el navegador le saca el foco. */
+  const pin = (id: string, pinned: boolean) => {
+    setSessionPinned(id, pinned);
+    requestAnimationFrame(() =>
+      listRef.current
+        ?.querySelector<HTMLElement>(`[data-row="${id}"] [aria-haspopup="menu"]`)
+        ?.focus(),
+    );
+  };
+
   /**
    * En el celular el menú es otra hoja y tarda en irse: hasta entonces el foco no puede
    * salir de ella, y un aviso se dibujaría adentro y se iría con la fila.
@@ -173,7 +183,7 @@ function History({ onClose, currentId }: { onClose: () => void; currentId?: stri
         hint: full
           ? `Ya tenés ${MAX_PINNED_SESSIONS} fijadas. Sacá una para fijar esta.`
           : undefined,
-        onSelect: () => afterMenu(() => setSessionPinned(id, !pinned)),
+        onSelect: () => afterMenu(() => pin(id, !pinned)),
       },
       { label: "Compartir", onSelect: () => afterMenu(() => setSharing({ id, open: true })) },
       "separator",

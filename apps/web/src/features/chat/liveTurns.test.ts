@@ -387,12 +387,32 @@ describe("se corta antes de que el backend conteste", () => {
       expect(answerOf(id)).toMatchObject({ status: "done", text: "dale" });
       expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBe("b-1");
       expect(chosen(id)).toBeUndefined();
+    });
 
-      // Otra sesión de la misma charla (otro modo) la nombra el backend.
-      const next = useChatStore.getState().appendUserMessage(id, "otra");
-      void startTurn(id, { text: "otra", mode: "estudio", session_id: null }, next);
-      await waitFor(() => expect(bodies).toHaveLength(2));
-      expect(bodies[1]).not.toHaveProperty("new_session_id");
+    it("al elegir otro modo a mano, la sesión que se abre también lleva su id, y vuelve a ella", async () => {
+      const { id, turn } = ask();
+      await waitFor(() => expect(wires).toHaveLength(1));
+      wire(0).done("b-1");
+      await turn;
+      const other = { text: "otra", mode: "estudio", session_id: null } as const;
+      const question = useChatStore.getState().appendUserMessage(id, "otra");
+      vi.stubGlobal("fetch", silent);
+      const cutTurn = startTurn(id, other, question);
+      cut(new TypeError("Failed to fetch"));
+      await cutTurn;
+      const newId = chosen(id);
+      expect(newId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(messagesOf(id).at(-1)).toMatchObject({ replaceOnResend: newId, resendUnsure: true });
+      expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBe("b-1");
+
+      const bodies = answerWith();
+      const again = startTurn(id, { ...other, replace_stopped: true }, question);
+      await waitFor(() => expect(wires).toHaveLength(2));
+      wire(1).done("b-2");
+      await again;
+      expect(bodies).toEqual([{ ...other, replace_stopped: true, new_session_id: newId }]);
+      expect(useBackendSessionStore.getState().getBackendSessionId(id)).toBe("b-2");
+      expect(chosen(id)).toBeUndefined();
     });
 
     it("en «Automático», el id es solo de la primera sesión: la que abre otro modo es la que vale", async () => {
