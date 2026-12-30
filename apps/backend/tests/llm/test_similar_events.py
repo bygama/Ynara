@@ -147,6 +147,8 @@ def test_the_identical_title_ignores_accents_case_and_spaces() -> None:
         ("Actividades del jardín", "Evento jardín"),
         # De más, pero es la misma forma que la del dentista.
         ("Reunión con Juli", "Cena con Juli"),
+        ("Reunión", "La reunión"),
+        ("Mi turno", "Turno"),
         # Se parecen, pero no son el mismo: se destraban repitiendo.
         ("Reunión con Ana", "Reunión sin Ana"),
         ("Tomar vitamina", "Tomar vitamina A"),
@@ -663,3 +665,31 @@ async def test_a_delete_stopped_twice_and_then_done_is_done() -> None:
     )
     assert text == _ACTIONS_DONE_TEXT
     assert len(store.rows) == 1
+
+
+async def test_creating_something_else_does_not_solve_a_stop() -> None:
+    dentist = _call("create_event", title="Dentista", start_at="2026-12-31T10:00:00-03:00")
+    text, _ = await _turn(
+        _Store(_class()),
+        _completion("", _call("create_event", **_AT_19)),
+        _completion("", dentist),
+        _completion(),
+        _completion(),
+    )
+    assert text == _PARTLY_DONE_TEXT
+
+
+@pytest.mark.parametrize("deleted", [1, 2])
+async def test_deleting_one_of_two_similar_events_leaves_the_other_pending(deleted: int) -> None:
+    store = _two_classes()
+    calls = [_call("delete_event", event_id=row["id"], confirmed=True) for row in store.rows]
+    text, _ = await _turn(
+        store,
+        _completion("", *calls),
+        # En el orden inverso: cada borrado resuelve su freno, no el primero que lo nombra.
+        _completion("", *calls[::-1][:deleted]),
+        _completion(),
+        _completion(),
+    )
+    assert text == (_PARTLY_DONE_TEXT if deleted == 1 else _ACTIONS_DONE_TEXT)
+    assert len(store.rows) == 2 - deleted
