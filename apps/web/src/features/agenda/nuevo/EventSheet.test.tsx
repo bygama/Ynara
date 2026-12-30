@@ -317,9 +317,15 @@ describe("EventSheet: editar, mover y duplicar", () => {
     db.patchGate = slow.wait;
     const { rerender } = render(sheetFor(occurrence(base)));
     await editAndLeave(rerender);
-    // Mientras ese guardado sigue, no se manda otro.
-    await user.click(screen.getByRole("button", { name: "Duplicar" }));
-    expect(screen.getByRole("button", { name: "Agendar" })).toBeDisabled();
+    // Mientras ese guardado sigue, no se manda otro del mismo; los demás se guardan igual.
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
+    rerender(sheetFor(null));
+    rerender(sheetFor(occurrence(base)));
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    rerender(sheetFor(null));
+    rerender(sheetFor(occurrence(other)));
     slow.open();
     expect((await screen.findAllByText("Guardado.")).length).toBeGreaterThan(0);
     expect(onClose).not.toHaveBeenCalled();
