@@ -174,15 +174,16 @@ async function authedFetch(
 ): Promise<Response> {
   const url = `${env.NEXT_PUBLIC_API_URL}${path}`;
   const owner = useUserStore.getState().userId;
-  // El audio de una cuenta no se manda con el token de otra, ni le cierra la sesión.
+  // El audio de una cuenta no se manda con el token de otra, ni le cierra la sesión, ni le
+  // llega su respuesta.
   const assertOwner = () => {
     if (useUserStore.getState().userId !== owner) throw new SessionChangedError();
   };
   const headers = new Headers(init.headers);
   applyAuthHeader(headers, url);
   let response = await fetch(url, { ...init, headers });
-  if (response.status !== 401) return response;
   assertOwner();
+  if (response.status !== 401) return response;
 
   // Si rechaza (sin red, 429, 5xx), falla la voz y la sesión queda.
   const refreshed = await tryRefreshSession();
@@ -191,10 +192,11 @@ async function authedFetch(
     const retry = new Headers(init.headers);
     retry.set("Authorization", `Bearer ${refreshed}`);
     response = await fetch(url, { ...init, headers: retry });
+    assertOwner();
   }
   if (response.status === 401) {
-    assertOwner();
-    notifyUnauthorized();
+    const sent = headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
+    await notifyUnauthorized(refreshed ?? sent);
   }
   return response;
 }

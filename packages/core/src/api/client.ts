@@ -20,15 +20,21 @@ type ApiConfig = {
   /**
    * De quién es la sesión de ahora (un id opaco), si la app puede cambiar de cuenta con
    * pedidos en vuelo. Con esto, el pedido de una cuenta no se repite con el token de
-   * otra: falla con `SessionChangedError`.
+   * otra, ni se le entrega su respuesta: falla con `SessionChangedError`.
    */
   getSessionOwner?: () => string | null;
   /**
    * Callback disparado cuando una request autenticada contra nuestra API recibe
    * 401 y no se pudo recuperar la sesión. Cada app limpia sus stores y navega
-   * al login/onboarding.
+   * al login/onboarding. `rejected` es el token que no sirvió: si la sesión ya tiene
+   * otro, no se perdió (el cliente prueba una vez con ese).
    */
-  onUnauthorized?: () => void;
+  onUnauthorized?: (rejected?: string | null) => void | Promise<void>;
+  /**
+   * Un pedido con `changesSession` está por salir (`true`) o volvió con 401 (`false`): ese
+   * no cambió nada, y si se repite avisa otra vez. El final lo sabe quien lo pidió.
+   */
+  onSessionChange?: (sending: boolean) => void;
   /**
    * Transporte HTTP. Default: el `fetch` global, resuelto en cada llamada (no la
    * referencia capturada) para que un parche posterior —MSW sobre el fetch global
@@ -95,9 +101,12 @@ export function tryRefreshSession(): Promise<string | null> {
   return mine.result;
 }
 
-/** Notifica a la app que la sesión ya no es válida (p. ej. 401 en streaming). */
-export function notifyUnauthorized(): void {
-  config.onUnauthorized?.();
+/**
+ * Notifica a la app que la sesión ya no es válida (p. ej. 401 en streaming). Con el token
+ * rechazado, la app puede ver si la sesión ya tiene otro y no cerrarla.
+ */
+export async function notifyUnauthorized(rejected?: string | null): Promise<void> {
+  await config.onUnauthorized?.(rejected);
 }
 
 /** Base URL configurada. Útil para el cliente de streaming (SSE). */
@@ -175,12 +184,20 @@ type FetchInit = Omit<RequestInit, "body"> & {
    * explícita).
    */
   skipAuth?: boolean;
+  /**
+   * Corta las sesiones y devuelve tokens nuevos. La respuesta buena se entrega aunque haya
+   * cambiado la cuenta: quien los pidió los tiene que revocar.
+   */
+  changesSession?: boolean;
 };
+
+const bearerOf = (headers: Headers): string | null =>
+  headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
 
 async function request<T>(
   path: string,
   init: FetchInit = {},
-  retry?: { token: string; owner: string | null },
+  retry?: { token: string; owner: string | null; last?: boolean },
 ): Promise<T> {
   // De quién es el pedido: se mira al armarlo, no al repetirlo.
   const owner = retry ? retry.owner : sessionOwner();
@@ -205,23 +222,38 @@ async function request<T>(
     }
   }
 
+  const ownSession = !init.skipAuth && !hadExplicitAuth && isApiOrigin(url);
+  if (init.changesSession) config.onSessionChange?.(true);
   const response = await config.fetchImpl(url, {
     ...init,
     headers,
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
 
-  if (response.status === 401 && !init.skipAuth && !hadExplicitAuth && isApiOrigin(url)) {
+  if (response.status === 401 && ownSession) {
+    if (init.changesSession) config.onSessionChange?.(false);
     assertOwner(owner);
     if (!retry) {
       const token = await tryRefreshSession();
       if (token) return request<T>(path, init, { token, owner });
     }
-    config.onUnauthorized?.();
+    const rejected = bearerOf(headers);
+    await config.onUnauthorized?.(rejected);
+    // Si la cerró, ya no hay dueño y el pedido falla con su 401.
+    if (sessionOwner() !== null) assertOwner(owner);
+    const token = config.getToken();
+    if (token && token !== rejected && !retry?.last) {
+      return request<T>(path, init, { token, owner, last: true });
+    }
   }
 
   const isJson = response.headers.get("Content-Type")?.toLowerCase().includes("application/json");
   const payload = isJson ? await response.json() : await response.text();
+
+  // Después de leer el cuerpo: la cuenta también puede cambiar mientras llega.
+  if (ownSession && response.status !== 401 && !(init.changesSession && response.ok)) {
+    assertOwner(owner);
+  }
 
   if (!response.ok) {
     throw new ApiError(response.status, payload, undefined, response.headers);

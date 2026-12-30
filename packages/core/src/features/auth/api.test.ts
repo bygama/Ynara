@@ -62,6 +62,7 @@ describe("contraseña y sesiones con la sesión iniciada", () => {
       [
         "/v1/auth/password/change",
         { current_password: "vieja-clave-11", new_password: "nueva-clave-77" },
+        { changesSession: true },
       ],
     ]);
     expect(tokens).toEqual(TOKENS);
@@ -76,14 +77,22 @@ describe("contraseña y sesiones con la sesión iniciada", () => {
     ).toEqual(TOKENS);
     expect(post.mock.calls).toEqual([
       ["/v1/auth/password/set/challenge", {}],
-      ["/v1/auth/password/set", { google_credential: "id-token", new_password: "nueva-clave-77" }],
+      [
+        "/v1/auth/password/set",
+        { google_credential: "id-token", new_password: "nueva-clave-77" },
+        { changesSession: true },
+      ],
     ]);
   });
 
   it("cerrar las otras sesiones devuelve los tokens nuevos; sin refresh no los acepta", async () => {
     post.mockResolvedValueOnce(TOKENS);
     expect(await revokeOtherSessions("r1")).toEqual(TOKENS);
-    expect(post).toHaveBeenCalledWith("/v1/auth/sessions/revoke-others", { refresh_token: "r1" });
+    expect(post).toHaveBeenCalledWith(
+      "/v1/auth/sessions/revoke-others",
+      { refresh_token: "r1" },
+      { changesSession: true },
+    );
 
     post.mockResolvedValueOnce({ access_token: "a2", token_type: "bearer", refresh_token: null });
     await expect(revokeOtherSessions("r1")).rejects.toThrow();
