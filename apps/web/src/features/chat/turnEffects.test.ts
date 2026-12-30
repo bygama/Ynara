@@ -1,6 +1,6 @@
 import type { Action } from "@ynara/shared-schemas";
 import { describe, expect, it } from "vitest";
-import { actionWrote, touchedIds, touchedLaterById, turnWrote } from "./turnEffects";
+import { actionWrote, countedSteps, touchedIds, touchedLaterById, turnWrote } from "./turnEffects";
 
 function action(name: string, result: Action["result"], args: Action["arguments"] = {}): Action {
   return { id: name, name, arguments: args, result };
@@ -40,6 +40,44 @@ describe("turnWrote", () => {
         actions: [action("calendar.delete_event", { status: "confirmation_required" })],
       }),
     ).toBe(false);
+  });
+});
+
+describe("countedSteps", () => {
+  const done = (tool: string) => ({ tool, status: "done" as const });
+  const stopped = action("calendar.create_event", {
+    status: "confirmation_required",
+    created: false,
+  });
+
+  it("un alta frenada no cuenta, y la que se hizo después sí", () => {
+    const steps = [done("calendar.create_event"), done("calendar.create_event")];
+    const created = action("calendar.create_event", { id: "e1", created: true });
+    expect(countedSteps({ steps, actions: [stopped, created] })).toEqual([steps[1]]);
+  });
+
+  it("en una respuesta detenida, sin acciones, un alta frenada no cuenta ni escribió", () => {
+    const steps = [
+      { tool: "calendar.create_event", status: "no_effect" as const },
+      done("calendar.list_events"),
+    ];
+    expect(countedSteps({ steps })).toEqual([steps[1]]);
+    expect(turnWrote({ steps })).toBe(false);
+  });
+
+  it("quedan las que miran, las que fallaron y las que no traen su acción", () => {
+    const steps = [
+      done("calendar.list_events"),
+      { tool: "reminder.set", status: "error" as const },
+      done("task.create_task"),
+    ];
+    const actions = [
+      action("calendar.list_events", { events: [] }),
+      action("reminder.set", { error: { code: "e", message: "m" } }),
+    ];
+    expect(countedSteps({ steps, actions })).toEqual(steps);
+    expect(countedSteps({ steps })).toEqual(steps);
+    expect(countedSteps({ actions })).toBeUndefined();
   });
 });
 
