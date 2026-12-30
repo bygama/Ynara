@@ -12,11 +12,12 @@ const DAY_RANGE = new RegExp(
   `\\b(?:todos\\s+los\\s+dias,?\\s+)?de\\s+(${DAY})\\s+a\\s+(${DAY})\\b`,
 );
 const WORKDAYS = /\b(?:todos\s+)?los\s+dias\s+(?:habiles|de\s+semana)\b/;
-const WEEKENDS = /\b(?:(?:todos\s+)?los\s+fines|cada\s+fin)\s+de\s+semana\b/;
+const WEEKENDS =
+  /\b(?:(?:todos\s+)?los\s+(?:fines\s+de\s+semana|findes)|cada\s+(?:fin\s+de\s+semana|finde))\b/;
 const DAY_LIST = new RegExp(
   `\\b(?:(?:todos\\s+)?los|cada)\\s+(${DAY}(?:(?:\\s*,\\s*|\\s+y\\s+)(?:los\\s+|cada\\s+)?${DAY})*)\\b`,
 );
-const DAILY = /\b(?:todos\s+los\s+dias|cada\s+dia|diariamente|a\s+diario)\b/;
+const DAILY = /\b(?:todos\s+los\s+(?:santos\s+)?dias|cada\s+dia|diariamente|a\s+diario)\b/;
 
 const PART = "(?:manana|tarde|noche|madrugada|mediodia|medianoche)";
 const NUMBER =
@@ -31,14 +32,18 @@ const SOME_REPEAT = new RegExp(
     `|\\btod[oa]s\\s+l[oa]s\\s+(?:${PERIOD}|${DAY}|${PART}s?|fines|horas)\\b` +
     `|\\bpor\\s+(?:medio|${PERIOD})\\b|\\bfines\\s+de\\s+semana\\b` +
     "|\\b(?:seman|quincen|mensu|anu)almente\\b|\\bdiariamente\\b|\\ba\\s+diario\\b" +
+    // «un martes sí y uno no», «día sí, día no».
+    `|\\bsi(?:\\s*,\\s*|\\s+y\\s+)(?:un[oa]?|otr[oa]|${DAY}|${PERIOD})(?:\\s+${DAY})?\\s+no\\b` +
+    // «todos los 10», «los días 5»; no «todos los 10 finalistas».
+    "|\\b(?:todos\\s+los|los\\s+dias)\\s+\\d{1,2}(?=\\s*$|\\s*[^\\w\\s]|\\s+(?:al?|de|del|por|en)\\b)" +
     // «lunes y jueves», «lunes a viernes», «domingos»: no dice si es siempre.
     `|\\b${DAY}(?:\\s*,\\s*|\\s+(?:y|a)\\s+)(?:el\\s+)?${DAY}\\b|\\b(?:sabados|domingos)\\b`,
 );
 
 /** Lo que, en el resto del texto, dice que la regla sola no alcanza. */
 const NOT_WHOLE = [
-  // Un salto, una excepción o un final.
-  /\b(?:menos(?!\s+cuarto)|excepto|salvo|hasta|durante|veces)\b/,
+  // Un salto, una excepción, un comienzo o un final.
+  /\b(?:menos(?!\s+cuarto)|excepto|salvo|empezando|a\s+partir|hasta|durante|veces)\b/,
   new RegExp(`\\bpor\\s+(?:medio|${NUMBER}|${PERIOD})\\b`),
   new RegExp(`\\b(?:est[ea]\\s+${PERIOD}|${PERIOD}\\s+que\\s+viene|${MONTH})\\b`),
   // Otros días.
@@ -60,6 +65,14 @@ const AFTER_DAYS = new RegExp(
 );
 /** «los lunes de cine», «todos los días de enero»; no «de 10 a 12» ni «de la noche». */
 const OF_SOMETHING = new RegExp(`^\\s+del?\\b(?!\\s+(?:las?\\s+)?(?:\\d|${PART}\\b))`);
+
+/** «menos el domingo», «hasta el 15 de marzo»: ese día no es cuándo. La hora que sigue, sí. */
+const EXCEPTION = new RegExp(
+  "\\b(?:menos(?!\\s+cuarto)|excepto|salvo|hasta)\\b.*?" +
+    `(?=\\s+(?:a\\s+las?|al\\s+mediodia|tipo|\\d{1,2}(?::\\d{2}|\\s*(?:hs?|[ap]\\.?m)))\\b|$)`,
+);
+/** «los lunes de 19 a 20 yoga»: sin la coma, «19 a 20 yoga» se lee como una cantidad. */
+const HOURS_FIRST = /^(\s+de\s+\d{1,2}\s+a\s+\d{1,2})(?=\s+[^\W\d])/;
 
 /** ¿Lo que rodea a la regla la deja como está? */
 function isWhole(rule: string, before: string, after: string): boolean {
@@ -103,7 +116,7 @@ export type RepeatRead = {
   rule: string | null;
   /** Dice que se repite, pero no se entendió cómo. */
   unread: boolean;
-  /** El texto sin la parte entendida, para leerle el día y la hora. */
+  /** El texto para leerle el día y la hora: sin la parte entendida ni las excepciones. */
   rest: string;
 };
 
@@ -115,11 +128,17 @@ export function readRepeat(input: string): RepeatRead {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
   const read = ruleOf(plain);
-  if (!read) return { rule: null, unread: SOME_REPEAT.test(plain), rest: text };
+  const unreadable = (): RepeatRead => {
+    const not = EXCEPTION.exec(plain);
+    const rest = not ? text.slice(0, not.index) + text.slice(not.index + not[0].length) : text;
+    return { rule: null, unread: true, rest };
+  };
+  if (!read) {
+    return SOME_REPEAT.test(plain) ? unreadable() : { rule: null, unread: false, rest: text };
+  }
   const { index } = read.found;
   const end = index + read.found[0].length;
-  if (!isWhole(read.rule, plain.slice(0, index), plain.slice(end))) {
-    return { rule: null, unread: true, rest: text };
-  }
-  return { rule: read.rule, unread: false, rest: `${text.slice(0, index)} ${text.slice(end)}` };
+  if (!isWhole(read.rule, plain.slice(0, index), plain.slice(end))) return unreadable();
+  const after = text.slice(end).replace(HOURS_FIRST, "$1,");
+  return { rule: read.rule, unread: false, rest: `${text.slice(0, index)} ${after}` };
 }

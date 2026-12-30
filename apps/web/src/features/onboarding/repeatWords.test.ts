@@ -22,6 +22,11 @@ describe("la repetición en palabras", () => {
     ["pastilla todos los días a las 9 y media", "RRULE:FREQ=DAILY"],
     ["pastilla todos los días a las 9 menos cuarto", "RRULE:FREQ=DAILY"],
     ["pastilla todos los días a las 8 y 30", "RRULE:FREQ=DAILY"],
+    ["todos los santos días tomar la pastilla a las 9", "RRULE:FREQ=DAILY"],
+    ["los findes salir a correr", "RRULE:FREQ=WEEKLY;BYDAY=SA,SU"],
+    ["cada finde llamar a la abuela", "RRULE:FREQ=WEEKLY;BYDAY=SA,SU"],
+    ["correr todos los findes a las 9", "RRULE:FREQ=WEEKLY;BYDAY=SA,SU"],
+    ["pilates los lunes 8 am", "RRULE:FREQ=WEEKLY;BYDAY=MO"],
   ])("«%s»", (text, rule) => {
     expect(readRepeat(text)).toMatchObject({ rule, unread: false });
   });
@@ -29,10 +34,15 @@ describe("la repetición en palabras", () => {
   it.each([
     "pagar cada 15 días",
     "pagar el alquiler todos los meses",
-    "yoga todos los lunes menos feriados",
     "tomar el antibiótico todos los días por 7 días",
     "regar día por medio",
+    "terapia un martes sí y uno no a las 18",
+    "regar día sí, día no",
+    "pagar la tarjeta todos los 10",
+    "pagar la luz los días 5",
     // Un salto, un final o una excepción.
+    "tomar la pastilla todos los días a las 9 empezando mañana",
+    "yoga todos los días a partir de mañana",
     "pagar la luz cada lunes por medio a las 9",
     "yoga cada dos lunes",
     "yoga los lunes de marzo a las 9",
@@ -70,7 +80,21 @@ describe("la repetición en palabras", () => {
     "llamar a mamá",
     "dejar una nota a cada uno mañana a las 9",
     "llevar todas las cosas mañana a las 9",
+    "invitar a todos los 10 finalistas",
+    "ir a lo de Ana este finde",
+    "decirle que sí y no olvidarme",
   ])("«%s» no se repite", (text) => {
     expect(readRepeat(text)).toEqual({ rule: null, unread: false, rest: text });
+  });
+
+  it.each([
+    ["yoga todos los lunes menos feriados", "yoga todos los lunes"],
+    ["antibiótico todos los días a las 8 hasta el viernes", "antibiótico todos los días a las 8"],
+    ["llamar todos los días menos el domingo a las 9", "llamar todos los días a las 9"],
+    ["caminar todos los días hasta el 15 de marzo 8 am", "caminar todos los días 8 am"],
+  ])("«%s»: la excepción o el final no son la fecha", (text, rest) => {
+    const read = readRepeat(text);
+    expect(read).toMatchObject({ rule: null, unread: true });
+    expect(read.rest.replace(/\s+/g, " ").trim()).toBe(rest);
   });
 });
