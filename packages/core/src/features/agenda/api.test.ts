@@ -11,6 +11,7 @@ vi.mock("../../api", async (importOriginal) => ({
 
 const {
   deleteEventById,
+  EVENT_TIMEOUT_MS,
   eventsPath,
   fetchEventById,
   fetchEvents,
@@ -29,10 +30,13 @@ beforeEach(() => {
 describe("deleteEventById", () => {
   const ID = "00000000-0000-4000-8000-0000000000e1";
 
-  it("DELETE /v1/events/{id} con keepalive (sale aunque se cierre la pestaña)", async () => {
+  it("DELETE /v1/events/{id} con keepalive (sale aunque se cierre la pestaña) y plazo", async () => {
     del.mockResolvedValue("");
     await deleteEventById(ID);
-    expect(del).toHaveBeenCalledWith(`/v1/events/${ID}`, { keepalive: true });
+    expect(del).toHaveBeenCalledWith(`/v1/events/${ID}`, {
+      keepalive: true,
+      timeoutMs: EVENT_TIMEOUT_MS,
+    });
   });
 
   it("un 404 cuenta como borrado (ya no estaba)", async () => {
@@ -62,7 +66,7 @@ describe("fetchEventById", () => {
   it("GET /v1/events/{id}, validado", async () => {
     get.mockResolvedValue(event);
     expect(await fetchEventById(event.id)).toEqual(event);
-    expect(get).toHaveBeenCalledWith(`/v1/events/${event.id}`);
+    expect(get).toHaveBeenCalledWith(`/v1/events/${event.id}`, { timeoutMs: EVENT_TIMEOUT_MS });
   });
 
   it("un 404 es que ya no está; otro error se propaga", async () => {
@@ -143,7 +147,9 @@ describe("moveOccurrence", () => {
     const moved = { series: event, event: { ...event, recurrence: null } };
     post.mockResolvedValue(moved);
     await expect(moveOccurrence(ID, move)).resolves.toEqual(moved);
-    expect(post).toHaveBeenCalledWith(`/v1/events/${ID}/occurrences/move`, move);
+    expect(post).toHaveBeenCalledWith(`/v1/events/${ID}/occurrences/move`, move, {
+      timeoutMs: EVENT_TIMEOUT_MS,
+    });
   });
 
   it("distingue la fecha que ya no está del resto de los errores", () => {
