@@ -29,6 +29,12 @@ Aceptado — **enmendado por [ADR-030](./ADR-030-el-modo-se-decide-por-mensaje.m
 >   dato de salud. Lo demás que diga en ese mensaje no se guarda: en Productividad y
 >   Memoria sí, salvo la salud.
 
+**Enmienda a D3, propuesta el 2026-12-30** ([ADR-044](./ADR-044-un-modelo-por-modo.md)): un modelo por modo
+
+> - Los dos alias siguen siendo obligatorios y definen el rol. `LLM_PROVIDERS` acepta además
+>   claves opcionales con un modelo propio: los cinco modos, `clasificador` y `consolidacion`.
+> - Un mensaje de salud se contesta siempre con el alias. Sin claves opcionales, nada cambia.
+
 ## Fecha
 
 2026-11-16
