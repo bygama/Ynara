@@ -255,7 +255,9 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
        sesión; sin el claim cuenta como 0) no coincide con `users.session_epoch` de
        la fila que leyó la rama 0-bis → **401**, sin rotar ni consumir el `jti`.
        Compara contra la base, así que corta aunque Redis esté caído. Los tokens que
-       emiten las ramas 1 y 2 llevan la época de la fila.
+       emiten las ramas 1 y 2 llevan la época de la fila. Si coincide pero la copia de la
+       época en Redis quedó más alta que la fila (un corte que no se guardó), la baja: si no,
+       el access nuevo daría 401. `/token` y `/google` hacen lo mismo.
     1. **first-use**: el gate atómico `revoke_if_absent` (SET NX EX) gana el
        claim → mintea un par nuevo (propaga el mismo `sid`) + setea un **grace
        marker** apuntando al `jti` del sucesor → **200**.

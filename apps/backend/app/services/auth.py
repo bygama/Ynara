@@ -46,7 +46,7 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
-# Cuánto se espera para saber si un commit que dio error entró igual.
+# Cuánto se espera la fila para comparar la copia de la época con la base.
 _EPOCH_RECHECK_SECONDS = 5.0
 
 # Hash dummy precomputado UNA vez a import-time (no por request): el password en
@@ -255,8 +255,8 @@ async def _undo_epoch_copy(
 
     Un commit puede entrar y perderse la respuesta: por eso se relee la época de la base, con
     la fila bloqueada para esperar a un commit todavía en curso y para que otro corte no se
-    meta antes de reponer. Si no se puede saber, la copia queda alta: la cuenta puede tener que
-    esperar a que venza, pero no revive ningún token cortado.
+    meta antes de reponer. Si no se puede saber, la copia queda alta, que no revive ningún
+    token cortado; la corrige ``heal_epoch_copy`` cuando la persona vuelve a entrar.
     """
     try:
         async with asyncio.timeout(_EPOCH_RECHECK_SECONDS):
@@ -270,6 +270,35 @@ async def _undo_epoch_copy(
     except Exception as exc:
         logger.error(
             "bump_session_epoch: no se pudo confirmar el corte: %s user_id=%s",
+            type(exc).__name__,
+            user_id,
+        )
+
+
+async def heal_epoch_copy(
+    session: AsyncSession, store: TokenStore, user_id: UUID, *, epoch: int
+) -> None:
+    """Baja la copia de la época si quedó por delante de la fila (un corte que no entró).
+
+    Sin esto, los tokens nuevos dan 401 hasta que la copia venza. ``epoch`` es la que ya se leyó
+    de la fila: solo sirve para no bloquearla en cada ingreso. La que vale se relee con la fila
+    bloqueada, que espera a un corte en curso: si entra, la copia no baja. Best-effort, y termina
+    con ``rollback``: los objetos de la sesión quedan vencidos.
+    """
+    copy = (await store.session_status(None, None, str(user_id))).user_epoch
+    if copy is None or copy <= epoch:
+        return
+    try:
+        async with asyncio.timeout(_EPOCH_RECHECK_SECONDS):
+            current = await session.scalar(
+                select(User.session_epoch).where(User.id == user_id).with_for_update(key_share=True)
+            )
+            if current is not None:
+                await store.lower_user_epoch(str(user_id), current)
+            await session.rollback()
+    except Exception as exc:
+        logger.error(
+            "heal_epoch_copy: no se pudo corregir la copia: %s user_id=%s",
             type(exc).__name__,
             user_id,
         )
