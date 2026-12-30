@@ -1,5 +1,6 @@
 "use client";
 
+import { ApiError } from "@ynara/core/api";
 import { type MemoryLayer, MemoryLayerSchema } from "@ynara/shared-schemas";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,13 +16,14 @@ import { FanCards } from "@/components/kit/FanCards";
 import { KitIcon } from "@/components/kit/KitIcon";
 import { Segmented } from "@/components/kit/Segmented";
 import { StackCards } from "@/components/kit/StackCards";
+import { EmptyState, LoadError, Skeleton } from "@/components/kit/States";
 import { RedPattern } from "@/components/kit/Textures";
 import { useMe } from "@/features/profile/api";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { cn } from "@/lib/cn";
 import { useUserStore } from "@/stores/user";
-import { useMemoryList } from "../api";
+import { SEARCH_MIN_LENGTH, useMemoryHits, useMemoryPages, useMemorySearch } from "../api";
 import {
   islands,
   type LayoutBox,
@@ -30,19 +32,23 @@ import {
   memoryLinks,
   NET_MAX_NODES,
   neighborNodes,
+  nodeFromItem,
   nodeKey,
   norm,
   toNodes,
 } from "../net";
 import {
-  LAYER_NODE_CLASS,
+  countLabel,
   MEM_FILTERS,
   type MemFilter,
   nodeMeta,
   nodeWhen,
   sensitiveLabel,
+  talkAbout,
 } from "../present";
+import { ForgetMemory } from "./ForgetMemory";
 import { canFly, type Flight, flyToSheet } from "./flyToSheet";
+import { MemoryAll } from "./MemoryAll";
 import { MemoryNet, type NetFrame } from "./MemoryNet";
 import { MemoryQuote } from "./MemoryQuote";
 import { MAX_NEAR, MemorySheet, type SheetTarget } from "./MemorySheet";
@@ -57,6 +63,10 @@ import "../memory.css";
 const BOX_NARROW: LayoutBox = { width: 340, height: 340, rest: 64, push: 2400 };
 const BOX_MID: LayoutBox = { width: 560, height: 400, rest: 96, push: 6400 };
 const BOX_WIDE: LayoutBox = { width: 540, height: 500, rest: 104, push: 7600 };
+
+/** Cuánto espera la búsqueda en lo que no se trajo, y cuántos muestra como mucho. */
+const FARTHER_DEBOUNCE_MS = 500;
+const FARTHER_MAX = 5;
 
 type UrlTarget = { layer: MemoryLayer; param: string };
 
@@ -98,10 +108,9 @@ export function MemoriaView() {
   const token = useUserStore((s) => s.token);
   const me = useMe({ enabled: Boolean(token) });
   const paused = me.data?.preferences?.memory_paused === true;
-  // La lista cruda de core (`qk.memory.all()`, con charla, lo sensible y la
-  // retención); acá se aplana a nodos. Olvidar, corregir y borrar todo la
-  // invalidan desde core.
-  const nodesQuery = useMemoryList();
+  // La lista cruda de core, de a páginas (con charla, lo sensible y la retención); acá se
+  // aplana a nodos. Olvidar, corregir y borrar todo la invalidan desde core.
+  const nodesQuery = useMemoryPages();
   const [filter, setFilter] = useState<MemFilter>("all");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -118,6 +127,10 @@ export function MemoriaView() {
   // La hoja que se abrió desde la red mientras la URL todavía no la trae.
   const [opening, setOpening] = useState<UrlTarget | null>(null);
 
+  // El recuerdo cuya hoja se abrió para corregirlo, y el que se está por olvidar desde su fila.
+  const [editKey, setEditKey] = useState<string | null>(null);
+  const [forgetting, setForgetting] = useState<{ node: MemNode; open: boolean } | null>(null);
+
   // Quién abrió la hoja, y si desde ella se pasó a otro recuerdo.
   const opener = useRef<HTMLElement | null>(null);
   const hopped = useRef(false);
@@ -131,7 +144,42 @@ export function MemoriaView() {
     [netNodes, filter],
   );
   const box = narrow ? BOX_NARROW : duo ? BOX_WIDE : BOX_MID;
-  const byKey = useMemo(() => new Map(all.map((n) => [n.key, n])), [all]);
+  // Buscar filtra lo que ya se trajo; lo que falta de los hechos y los momentos lo busca el
+  // backend, cuando se deja de escribir. Con todo a la vista no se le pide nada.
+  const term = norm(search.trim());
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    const id = window.setTimeout(() => setSettled(search.trim()), FARTHER_DEBOUNCE_MS);
+    return () => window.clearTimeout(id);
+  }, [search]);
+  const layers = filter === "all" ? MemoryLayerSchema.options : [filter];
+  const missing = layers.filter((layer) => {
+    const page = nodesQuery.data?.[layer];
+    return page !== undefined && page.items.length < page.total;
+  });
+  // Las costumbres que faltan se traen solas.
+  const pageable = missing.filter((layer) => layer !== "procedural");
+  const searchFarther = pageable.length > 0 && term.length >= SEARCH_MIN_LENGTH;
+  const settling = search.trim() !== settled;
+  const found = useMemorySearch(searchFarther ? settled : "");
+  const hits = useMemo(() => {
+    if (!searchFarther || settling || found.isPlaceholderData || !found.data) return [];
+    const here = new Set(all.map((n) => n.key));
+    return found.data.results
+      .filter((h) => filter === "all" || h.layer === filter)
+      .filter((h) => !here.has(nodeKey(h.layer, h.ref)))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, FARTHER_MAX);
+  }, [searchFarther, settling, found.isPlaceholderData, found.data, all, filter]);
+  const farther = useMemoryHits(hits);
+  const fartherNodes = useMemo(
+    () => farther.found.map(({ layer, item }) => nodeFromItem(layer, item)),
+    [farther.found],
+  );
+  const byKey = useMemo(
+    () => new Map([...all, ...fartherNodes].map((n) => [n.key, n])),
+    [all, fartherNodes],
+  );
 
   // El elegido: el último que tocaste si sigue a la vista; si no, el más nuevo.
   const shown = all.filter(passes);
@@ -163,7 +211,7 @@ export function MemoriaView() {
           id: fallback?.id ?? urlTarget.param,
           // El path de la API pide la `key`: sale de la lista, nunca de la URL.
           ref: fallback?.ref ?? null,
-          missing: !fallback && nodesQuery.isSuccess,
+          missing: !fallback && nodesQuery.habitsReady,
         }
       : { layer: urlTarget.layer, id: urlTarget.param, ref: urlTarget.param, missing: false }
     : null;
@@ -176,9 +224,10 @@ export function MemoriaView() {
    * Abre la hoja de un recuerdo. Desde la red, con el puntero (`from`), el punto
    * viaja a la hoja; desde la lista, la pila o el teclado, la hoja entra sola.
    */
-  function open(key: string, from: Flight | null = null, pick = true) {
+  function open(key: string, from: Flight | null = null, pick = true, edit = false) {
     const node = byKey.get(key);
     if (!node) return;
+    setEditKey(edit ? key : null);
     // Lo que tenía el foco antes de la primera hoja: es adonde vuelve si se pasó de un
     // recuerdo a otro (la hoja nueva solo sabe devolverlo a la anterior, que ya no está).
     if (target) hopped.current = true;
@@ -203,6 +252,7 @@ export function MemoriaView() {
   }
   const close = () => {
     setOpening(null);
+    setEditKey(null);
     if (hopped.current) {
       // Si quien abrió ya no está (o se llegó por un enlace), el buscador.
       const from = opener.current;
@@ -226,8 +276,10 @@ export function MemoriaView() {
     cancelFocus.current = afterDialogs(() => to()?.focus());
   }
 
-  const term = norm(search.trim());
-  const few = isFewMemories(all.length);
+  const total = nodesQuery.data
+    ? MemoryLayerSchema.options.reduce((sum, l) => sum + (nodesQuery.data?.[l].total ?? 0), 0)
+    : 0;
+  const few = isFewMemories(total);
   const listed = term ? shown.filter((n) => norm(n.text).includes(term)) : shown;
   // Buscar también filtra la red: lo que no coincide baja, sin reordenar nada.
   const matches = useMemo(() => matchKeys(netNodes, search), [netNodes, search]);
@@ -278,6 +330,14 @@ export function MemoriaView() {
       viaKey={via?.key ?? null}
       fallback={fallback}
       now={now}
+      editing={editKey !== null && editKey === (target && nodeKey(target.layer, target.id))}
+      onRetryRef={
+        nodesQuery.isError
+          ? nodesQuery.refetch
+          : nodesQuery.habitsFailed
+            ? () => nodesQuery.loadMore(["procedural"])
+            : null
+      }
       onClose={close}
       onForgotten={() => focusAfterDialogs(() => searchRef.current)}
     />
@@ -327,37 +387,24 @@ export function MemoriaView() {
           </FrameSlot>
           {head}
           {nodesQuery.isPending ? (
-            <p className="y-muted" aria-busy="true">
-              Trayendo tus recuerdos…
-            </p>
+            <Skeleton kind="row" count={6} label="Trayendo tus recuerdos…" />
           ) : nodesQuery.isError ? (
-            <div className="y-empty" role="alert">
-              <b>No pude traer tus recuerdos</b>
-              <span>Puede ser la conexión.</span>
-              <button
-                type="button"
-                className="y-btn y-btn-ghost y-btn-sm y-mem-retry"
-                onClick={() => nodesQuery.refetch()}
-              >
-                Reintentar
-              </button>
+            <LoadError title="No pude traer tus recuerdos." onRetry={() => nodesQuery.refetch()} />
+          ) : paused ? (
+            // En pausa no se invita a contar nada (no se guardaría) y la línea de arriba del
+            // título ya dice por qué: acá no se repite.
+            <div className="y-empty">
+              <b>Todavía no hay nada acá.</b>
             </div>
           ) : (
-            <div className="y-mem-empty">
-              <div className="y-empty">
-                <b>Todavía no hay nada acá.</b>
-                {/* En pausa, la línea de arriba del título ya lo dice: acá no se repite. */}
-                {paused ? null : (
-                  <span>
-                    Lo que me contás en Productividad o en Memoria lo voy guardando, conectado por
-                    tema y por charla.
-                  </span>
-                )}
-              </div>
-              {/* Algo concreto para contar, en vez de un botón al chat en blanco. En
-                  pausa no se invita: no se guardaría. */}
-              {paused ? null : <MemoryStarters lead="Para arrancar, contame:" />}
-            </div>
+            // Algo concreto para contar, en vez de un botón al chat en blanco.
+            <EmptyState
+              title="Todavía no hay nada acá."
+              action={<MemoryStarters lead="Para arrancar, contame:" />}
+            >
+              Lo que me contás en Productividad o en Memoria lo voy guardando, conectado por tema y
+              por charla.
+            </EmptyState>
           )}
         </div>
         {sheet}
@@ -466,6 +513,11 @@ export function MemoriaView() {
               onSelect={setPicked}
               onOpen={open}
             />
+            {total > netNodes.length ? (
+              <p className="y-note y-mem-net-note">
+                La red dibuja {netNodes.length} de {countLabel(total)}.
+              </p>
+            ) : null}
           </section>
 
           {current ? (
@@ -499,47 +551,45 @@ export function MemoriaView() {
                 aria-haspopup="dialog"
                 onClick={() => open(current.key)}
               >
-                Corregir u olvidar
+                {current.editable === null ? "Ver u olvidar" : "Corregir u olvidar"}
               </button>
             </article>
           ) : null}
 
-          <section className="y-section y-mem-all" aria-labelledby="y-mem-all-t">
-            <h2 id="y-mem-all-t" className="y-section-title">
-              Todos tus recuerdos
-            </h2>
-            {listed.length === 0 ? (
-              <p className="y-row-sub" role="status">
-                {term ? "No encontré nada con eso." : "No hay recuerdos de este tipo."}
-              </p>
-            ) : (
-              <ul className="y-mem-list" aria-labelledby="y-mem-all-t">
-                {listed.map((n) => (
-                  <li key={n.key}>
-                    <button
-                      type="button"
-                      className="y-mem-row"
-                      aria-haspopup="dialog"
-                      aria-current={n.key === selected ? "true" : undefined}
-                      onClick={() => open(n.key)}
-                    >
-                      <i
-                        className={cn("y-mem-mark is-sm", LAYER_NODE_CLASS[n.layer])}
-                        aria-hidden
-                      />
-                      <span className="y-mem-row-main">
-                        <span className="y-mem-row-title">{n.text}</span>
-                        <span className="y-row-sub">
-                          {nodeMeta(n, now)}
-                          {n.sensitive ? " · Sensible" : ""}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <MemoryAll
+            nodes={listed}
+            loaded={shown.length}
+            total={layers.reduce((sum, l) => sum + (nodesQuery.data?.[l].total ?? 0), 0)}
+            view={`${filter}|${term}`}
+            searching={term !== ""}
+            farther={
+              searchFarther
+                ? {
+                    nodes: fartherNodes,
+                    isPending: settling || found.isFetching || farther.isPending,
+                    isError: !settling && (found.isError || farther.isError),
+                    tooMany: found.error instanceof ApiError && found.error.status === 429,
+                    refetch: found.isError ? found.refetch : farther.refetch,
+                  }
+                : null
+            }
+            onMore={pageable.length > 0 ? () => nodesQuery.loadMore(pageable) : null}
+            moreFailed={nodesQuery.restFailed(missing)}
+            onRetryMore={() =>
+              nodesQuery.loadMore(missing.filter((layer) => nodesQuery.restFailed([layer])))
+            }
+            onShowAll={() => {
+              setSearch("");
+              setFilter("all");
+            }}
+            selected={selected}
+            now={now}
+            dark={framed}
+            onOpen={open}
+            onTalk={(node) => fillField(talkAbout(node.text))}
+            onEdit={(key) => open(key, null, true, true)}
+            onForget={(node) => setForgetting({ node, open: true })}
+          />
 
           {/* Casi vacía (lo que dejó la bienvenida y poco más): invita a contar más,
               debajo de la lista y fuera de ella (no son recuerdos). Buscando o en
@@ -552,6 +602,21 @@ export function MemoriaView() {
         </div>
       </div>
       {sheet}
+      {forgetting ? (
+        <ForgetMemory
+          // Uno por recuerdo: el que tarda en olvidarse no se confunde con el siguiente.
+          key={forgetting.node.key}
+          node={forgetting.node}
+          open={forgetting.open}
+          onClose={() => setForgetting({ ...forgetting, open: false })}
+          // La lista pasa el foco a la fila de al lado; si no pudo, el buscador.
+          onForgotten={() =>
+            focusAfterDialogs(() =>
+              document.activeElement === document.body ? searchRef.current : null,
+            )
+          }
+        />
+      ) : null}
     </>
   );
 }

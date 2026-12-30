@@ -114,7 +114,7 @@ export function MemoryView() {
           <MemoryTimelineSkeleton />
         ) : isError ? (
           <EmptyStateCard
-            title="No pudimos traer tu memoria"
+            title="No pude traer tu memoria"
             hint="Puede ser un problema de conexión. Probá de nuevo."
             action={
               <button

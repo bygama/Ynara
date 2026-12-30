@@ -1,4 +1,4 @@
-import { formatEntryDate, isFromOnboarding } from "@ynara/core/features/memory";
+import { formatEntryDate, groupByBucket, isFromOnboarding } from "@ynara/core/features/memory";
 import { MODE_BY_ID } from "@ynara/core/features/modes";
 import type {
   EpisodicMemoryOut,
@@ -6,7 +6,7 @@ import type {
   Mode,
   ProceduralMemoryOut,
 } from "@ynara/shared-schemas";
-import type { MemNode } from "./net";
+import { type MemNode, TOPICS, topicOf } from "./net";
 
 /** Cómo se llama un recuerdo de cada capa, en singular (rótulos de la tarjeta y la lista). */
 export const LAYER_SINGULAR: Record<MemoryLayer, string> = {
@@ -121,6 +121,39 @@ const LONG_QUOTE_CHARS = 100;
 /** Si el recuerdo es un resumen largo (va en la letra de lectura, no de título). */
 export function isLongQuote(text: string): boolean {
   return text.length > LONG_QUOTE_CHARS;
+}
+
+/** El comienzo de una charla sobre un recuerdo: citado, sin pasarse de largo. */
+export function talkAbout(text: string): string {
+  const quote = isLongQuote(text) ? `${text.slice(0, LONG_QUOTE_CHARS).trimEnd()}…` : text;
+  return `Sobre esto que recordás: «${quote}». `;
+}
+
+/** «1 recuerdo», «230 recuerdos». */
+export const countLabel = (n: number) => `${n} ${n === 1 ? "recuerdo" : "recuerdos"}`;
+
+export type MemGrouping = "date" | "topic";
+export type MemGroup = { name: string; nodes: MemNode[] };
+
+/** Lo sensible no lleva tema (DESIGN.md §12): va junto, con su propio rótulo. */
+const SENSITIVE_GROUP = "Sensibles";
+const NO_TOPIC_GROUP = "Sin tema";
+const TOPIC_ORDER = [...TOPICS.map(([name]) => name), NO_TOPIC_GROUP, SENSITIVE_GROUP];
+
+/** La lista en grupos, por cuándo o por tema, sin grupos vacíos y en un orden fijo. */
+export function groupNodes(nodes: readonly MemNode[], by: MemGrouping, now: Date): MemGroup[] {
+  if (by === "date") {
+    return groupByBucket(nodes, now).map((g) => ({ name: g.bucket, nodes: g.entries }));
+  }
+  const groups = new Map<string, MemNode[]>();
+  for (const node of nodes) {
+    const name = node.sensitive ? SENSITIVE_GROUP : (topicOf(node.text) ?? NO_TOPIC_GROUP);
+    groups.set(name, [...(groups.get(name) ?? []), node]);
+  }
+  return TOPIC_ORDER.flatMap((name) => {
+    const inGroup = groups.get(name);
+    return inGroup ? [{ name, nodes: inGroup }] : [];
+  });
 }
 
 /** La forma y el color de cada capa en la red (sobre Noche profunda). */

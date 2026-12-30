@@ -40,7 +40,7 @@ export const GUIDE_SLIDES: readonly GuideSlide[] = [
   {
     id: "memoria",
     title: "Me acuerdo de vos",
-    sub: "En Productividad aprendo de lo que charlamos; en Memoria ves lo que guardo y lo podés corregir u olvidar.",
+    sub: "En Productividad aprendo de lo que charlamos; en Memoria ves lo que guardo y podés olvidarlo cuando quieras.",
     example: "Acordate de que los martes tengo fútbol.",
     more: ["¿Qué sabés de mí?", "¿Qué te conté de la facu?"],
   },

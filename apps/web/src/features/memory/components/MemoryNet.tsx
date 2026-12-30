@@ -556,6 +556,20 @@ export function MemoryNet({
   // El alto de un renglón de rótulo (la letra chica crece en pantallas grandes).
   const [lineH, setLineH] = useState(18);
   const islandTexts = useRef(new Map<string, SVGTextElement>());
+  // Medido con la letra de reserva, un nombre ocupa más de lo que se guardó cuando llega la
+  // de la casa, y pisa un punto: se mide de nuevo.
+  const [fonts, setFonts] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    document.fonts?.ready
+      .then(() => {
+        if (alive) setFonts(true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: se vuelve a medir cuando cambian los rótulos dibujados.
   useLayoutEffect(() => {
     if (!ready) return;
@@ -593,7 +607,7 @@ export function MemoryNet({
       };
       setBar((prev) => (prev && sameRect(prev, r) ? prev : t.width > 0 ? r : null));
     }
-  }, [ready, shown, narrow, groups, world]);
+  }, [ready, shown, narrow, groups, world, fonts]);
 
   const scaleOf = useCallback((key: string) => nodeScale(degree.get(key) ?? 0), [degree]);
 
@@ -637,6 +651,8 @@ export function MemoryNet({
       // Lo que ocupa ese punto como obstáculo (su radio y el aire de las islas), más 1 px.
       const reach = (p: { key: string }) =>
         dotRadius(scaleOf(p.key), p.key === selected) + ISLAND_DOT_AIR + 1;
+      const above = (p: Point & { key: string }) => p.y - (reach(p) + lineH * 0.3) / k;
+      const below = (p: Point & { key: string }) => p.y + (reach(p) + lineH * 0.75) / k;
       // Lo que la ventana a la vista deja para el centro del nombre (del mundo),
       // con su diamante: el nombre no se corta en el borde.
       const x0 = (view.x0 + half + ISLAND_LEAD + 1) / k;
@@ -659,11 +675,18 @@ export function MemoryNet({
           size: g.keys.length,
           width,
           // Arriba del punto más alto o debajo del más bajo (justo afuera de su
-          // aire), centrado y, si ahí pisa algo, corrido a un lado o al otro.
+          // aire), centrado y, si ahí pisa algo, corrido a un lado o al otro. Si no
+          // entra, arriba o abajo de cualquiera de sus puntos.
           at: [
-            highest.y - (reach(highest) + lineH * 0.3) / k,
-            lowest.y + (reach(lowest) + lineH * 0.75) / k,
-          ].flatMap((y) => [0, -1, 1].flatMap((dir) => inView(cx + (dir * (half + 12)) / k, y))),
+            ...[above(highest), below(lowest)].flatMap((y) =>
+              [0, -1, 1].flatMap((dir) => inView(cx + (dir * (half + 12)) / k, y)),
+            ),
+            ...pts.flatMap((p) =>
+              [above(p), below(p)].flatMap((y) =>
+                [0, -1, 1].flatMap((dir) => inView(p.x + (dir * half) / k, y)),
+              ),
+            ),
+          ],
         },
       ];
     });

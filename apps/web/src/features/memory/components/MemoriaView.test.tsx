@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ApiError } from "@ynara/core/api";
 import type { MemoryList } from "@ynara/shared-schemas";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FrameSlotsContext } from "@/components/frame/FrameContext";
@@ -20,6 +21,24 @@ const nodesQuery = vi.hoisted(() => ({
   isError: false,
   isSuccess: true,
   refetch: vi.fn(),
+  habitsReady: true,
+  habitsFailed: false,
+  loadMore: vi.fn(async (_layers: readonly string[]) => {}),
+  failed: false,
+  restFailed: () => nodesQuery.failed,
+}));
+/** Lo que encuentra el backend entre lo que no se trajo, y lo que se le pidió. */
+const farther = vi.hoisted(() => ({
+  asked: [] as string[],
+  search: {
+    data: undefined as { results: unknown[] } | undefined,
+    isFetching: false,
+    isError: false,
+    isPlaceholderData: false,
+    error: null as unknown,
+    refetch: vi.fn(),
+  },
+  items: {} as Record<string, unknown>,
 }));
 
 const me = vi.hoisted(() => ({ paused: false }));
@@ -46,7 +65,18 @@ const remove = vi.hoisted(() => ({
   refs: [] as string[],
 }));
 vi.mock("../api", () => ({
-  useMemoryList: () => nodesQuery,
+  SEARCH_MIN_LENGTH: 2,
+  useMemoryPages: () => nodesQuery,
+  useMemorySearch: (query: string) => {
+    farther.asked.push(query);
+    return farther.search;
+  },
+  useMemoryHits: (hits: readonly { layer: string; ref: string }[]) => ({
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+    found: hits.map((h) => ({ layer: h.layer, item: farther.items[h.ref] })),
+  }),
   useMemoryRef: (target: unknown, options?: { enabled?: boolean }) => {
     lookup.calls.push({ target, enabled: options?.enabled ?? true });
     return lookup;
@@ -92,6 +122,7 @@ const FACT: MemNode = {
   sessionId: SESSION,
   sensitive: false,
   retentionDays: null,
+  editable: "Arrancás la tesis por el capítulo 3.",
 };
 const MOMENT: MemNode = {
   key: `episodic:${MOMENT_ID}`,
@@ -103,6 +134,7 @@ const MOMENT: MemNode = {
   sessionId: SESSION,
   sensitive: true,
   retentionDays: 30,
+  editable: null,
 };
 const HABIT: MemNode = {
   key: `procedural:${HABIT_ID}`,
@@ -114,6 +146,7 @@ const HABIT: MemNode = {
   sessionId: null,
   sensitive: false,
   retentionDays: null,
+  editable: null,
 };
 
 const FACT_OUT = {
@@ -163,6 +196,12 @@ function listOf(nodes: MemNode[]): MemoryList {
   };
 }
 
+/** Las filas de la lista (sin los botones de alrededor). */
+const rowsIn = (list: HTMLElement) =>
+  within(list)
+    .queryAllByRole("listitem")
+    .map((li) => within(li).getByRole("button"));
+
 let replaceState: ReturnType<typeof vi.spyOn>;
 
 const tree = () => (
@@ -196,6 +235,15 @@ beforeEach(() => {
   nodesQuery.isPending = false;
   nodesQuery.isError = false;
   nodesQuery.isSuccess = true;
+  nodesQuery.habitsReady = true;
+  nodesQuery.habitsFailed = false;
+  nodesQuery.failed = false;
+  nodesQuery.loadMore.mockReset();
+  farther.asked = [];
+  farther.search.data = undefined;
+  farther.search.isError = false;
+  farther.search.error = null;
+  farther.items = {};
   lookup.data = undefined;
   lookup.isError = false;
   lookup.calls = [];
@@ -345,7 +393,7 @@ describe("MemoriaView — diseño nuevo", () => {
     nodesQuery.isError = true;
     nodesQuery.isSuccess = false;
     renderView();
-    expect(screen.getByText("No pude traer tus recuerdos").closest("[role=alert]")).not.toBeNull();
+    expect(screen.getByText("No pude traer tus recuerdos.").closest("[role=alert]")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(nodesQuery.refetch).toHaveBeenCalled();
   });
@@ -353,8 +401,8 @@ describe("MemoriaView — diseño nuevo", () => {
   it("la red y la lista: tocar un recuerdo abre su hoja sin ir al servidor", async () => {
     renderView();
     expect(screen.getByRole("group", { name: /Red de recuerdos/ })).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: "Todos tus recuerdos" });
-    expect(within(list).getAllByRole("button")).toHaveLength(3);
+    const list = screen.getByRole("region", { name: "Todos tus recuerdos" });
+    expect(rowsIn(list)).toHaveLength(3);
     // Lo sensible se rotula también en la lista.
     expect(within(list).getByText(/Momento · .* · Sensible/)).toBeInTheDocument();
     await userEvent.click(within(list).getByRole("button", { name: /capítulo 3/ }));
@@ -369,7 +417,7 @@ describe("MemoriaView — diseño nuevo", () => {
   it("una costumbre va a la URL con su UUID, nunca con su `key`", async () => {
     renderView();
     await userEvent.click(
-      within(screen.getByRole("list", { name: "Todos tus recuerdos" })).getByRole("button", {
+      within(screen.getByRole("region", { name: "Todos tus recuerdos" })).getByRole("button", {
         name: /Foco horario/,
       }),
     );
@@ -406,8 +454,8 @@ describe("MemoriaView — diseño nuevo", () => {
   it("los filtros dejan solo una capa", async () => {
     renderView();
     await userEvent.click(screen.getByRole("radio", { name: "Momentos" }));
-    const list = screen.getByRole("list", { name: "Todos tus recuerdos" });
-    expect(within(list).getAllByRole("button")).toHaveLength(1);
+    const list = screen.getByRole("region", { name: "Todos tus recuerdos" });
+    expect(rowsIn(list)).toHaveLength(1);
     expect(within(list).getByRole("button", { name: /durmiendo/ })).toBeInTheDocument();
   });
 
@@ -424,12 +472,15 @@ describe("MemoriaView — diseño nuevo", () => {
     renderView();
     const search = screen.getByRole("searchbox");
     await userEvent.type(search, "capitulo");
-    expect(
-      within(screen.getByRole("list", { name: "Todos tus recuerdos" })).getAllByRole("button"),
-    ).toHaveLength(1);
+    expect(rowsIn(screen.getByRole("region", { name: "Todos tus recuerdos" }))).toHaveLength(1);
     await userEvent.clear(search);
     await userEvent.type(search, "zzz");
-    expect(screen.getByText("No encontré nada con eso.")).toHaveAttribute("role", "status");
+    expect(screen.getByText("No encontré nada con eso.")).toBeInTheDocument();
+    // Lo dice también la cuenta, que se anuncia; y se sale tocando.
+    expect(screen.getByText("0 coinciden")).toHaveAttribute("role", "status");
+    await userEvent.click(screen.getByRole("button", { name: "Ver todos" }));
+    expect(search).toHaveValue("");
+    expect(screen.getByText("3 recuerdos")).toHaveFocus();
   });
 
   it("buscar también baja en la red lo que no coincide; Enter elige el primero", async () => {
@@ -644,6 +695,235 @@ describe("MemoriaView — diseño nuevo", () => {
     nav.search = `recuerdo=${FACT_ID}&capa=otra`;
     renderView();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+/** Una memoria con más hechos de los que se trajeron. */
+function partial(total: number): MemoryList {
+  const list = listOf([FACT, MOMENT, HABIT]);
+  list.semantic.total = total;
+  return list;
+}
+const OLD_ID = "00000000-0000-4000-8000-0000000000aa";
+const OLD_MOMENT_ID = "00000000-0000-4000-8000-0000000000ab";
+const LONG_AGO = "2025-02-03T10:00:00.000Z";
+
+describe("Todos los recuerdos", () => {
+  const all = () => screen.getByRole("region", { name: "Todos tus recuerdos" });
+
+  it("con todo a la vista dice cuántos son, sin «Ver más» ni nota en la red", () => {
+    renderView();
+    expect(within(all()).getByText("3 recuerdos")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver más" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/La red dibuja/)).not.toBeInTheDocument();
+  });
+
+  it("si faltan, dice cuántos hay de verdad y «Ver más» trae los de las capas que faltan", async () => {
+    nodesQuery.data = partial(81);
+    renderView();
+    expect(within(all()).getByText("Viendo 3 de 83")).toBeInTheDocument();
+    expect(screen.getByText("La red dibuja 3 de 83 recuerdos.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Ver más" }));
+    expect(nodesQuery.loadMore).toHaveBeenCalledWith(["semantic"]);
+  });
+
+  it("«Ver más» y la cuenta siguen al filtro", async () => {
+    nodesQuery.data = partial(81);
+    renderView();
+    await userEvent.click(screen.getByRole("radio", { name: "Momentos" }));
+    expect(within(all()).getByText("1 recuerdo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver más" })).not.toBeInTheDocument();
+  });
+
+  it("con la última tanda «Ver más» se va y el foco queda en la cuenta", async () => {
+    nodesQuery.data = partial(2);
+    nodesQuery.loadMore.mockImplementation(async () => {
+      const list = partial(2);
+      list.semantic.items.push({ ...FACT_OUT, id: OLD_ID, content: "Un dato viejo." });
+      nodesQuery.data = list;
+    });
+    const { rerender } = renderView();
+    await userEvent.click(screen.getByRole("button", { name: "Ver más" }));
+    rerender(tree());
+    expect(within(all()).getByRole("button", { name: /Un dato viejo/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Ver más" })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByText("4 recuerdos")).toHaveFocus());
+  });
+
+  it("si los que siguen no llegaron, lo dice y deja reintentar", async () => {
+    nodesQuery.data = partial(81);
+    nodesQuery.failed = true;
+    renderView();
+    expect(within(all()).getByRole("alert")).toHaveTextContent("No pude traer los que siguen.");
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(nodesQuery.loadMore).toHaveBeenCalledWith(["semantic"]);
+  });
+
+  it("buscar con todo a la vista no le pide nada al servidor", async () => {
+    renderView();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tesis" } });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(farther.asked.every((q) => q === "")).toBe(true);
+  });
+
+  it("si faltan, buscar también busca entre los que no se trajeron, y se pueden abrir", async () => {
+    nodesQuery.data = partial(81);
+    farther.items = {
+      [OLD_ID]: { ...FACT_OUT, id: OLD_ID, content: "Un dato viejo.", created_at: LONG_AGO },
+      [OLD_MOMENT_ID]: { ...MOMENT_OUT, id: OLD_MOMENT_ID, summary: "Un momento viejo." },
+    };
+    const hit = { snippet: "", occurred_at: LONG_AGO };
+    farther.search.data = {
+      results: [
+        { ...hit, layer: "semantic", ref: OLD_ID, score: 0.9 },
+        { ...hit, layer: "semantic", ref: FACT_ID, score: 0.8 },
+        { ...hit, layer: "episodic", ref: OLD_MOMENT_ID, score: 0.7 },
+      ],
+    };
+    renderView();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "viejo" } });
+    const list = await screen.findByRole("list", { name: "De más atrás, lo que más se parece" });
+    expect(farther.asked).toContain("viejo");
+    // El que ya está a la vista no se repite acá.
+    expect(rowsIn(list)).toHaveLength(2);
+    // Lo sensible se rotula también acá, aunque el resultado de la búsqueda no lo diga.
+    expect(within(list).getByRole("button", { name: /Un momento viejo.*Sensible/ })).toBeVisible();
+    await userEvent.click(within(list).getByRole("button", { name: /Un dato viejo/ }));
+    expect(replaceState).toHaveBeenLastCalledWith(
+      null,
+      "",
+      `/memoria?recuerdo=${OLD_ID}&capa=semantic`,
+    );
+    // Lo escrito nunca va a la URL.
+    expect(replaceState.mock.calls.every((c: unknown[]) => !String(c[2]).includes("viejo"))).toBe(
+      true,
+    );
+  });
+
+  it("si esa búsqueda falla lo dice, y si fueron muchas seguidas, también", async () => {
+    nodesQuery.data = partial(81);
+    farther.search.isError = true;
+    farther.search.error = new ApiError(429, "despacio");
+    renderView();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "viejo" } });
+    expect(await within(all()).findByRole("alert")).toHaveTextContent(
+      /No pude buscar en los de más atrás\. ?Buscaste muchas veces seguidas\. Esperá un minuto\./,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(farther.search.refetch).toHaveBeenCalled();
+  });
+
+  it("una costumbre de un enlace no se da por perdida hasta tener todas", () => {
+    nodesQuery.habitsReady = false;
+    nav.search = "recuerdo=00000000-0000-4000-8000-0000000000ff&capa=procedural";
+    const { rerender } = renderView();
+    const sheet = screen.getByRole("dialog", { name: "Recuerdo" });
+    expect(within(sheet).queryByText("Ya no está")).not.toBeInTheDocument();
+    expect(within(sheet).getByText("Buscando el recuerdo…")).toBeInTheDocument();
+    nodesQuery.habitsFailed = true;
+    rerender(tree());
+    expect(within(sheet).getByText("No pude abrir este recuerdo.")).toBeInTheDocument();
+  });
+
+  it("se agrupa por fecha o por tema, con cuántos hay; lo sensible va aparte, sin tema", async () => {
+    renderView();
+    expect(within(all()).getByRole("heading", { name: "Hoy 3" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Por tema" }));
+    const names = within(all())
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent);
+    expect(names).toEqual(["Estudio 1", "Sin tema 1", "Sensibles 1"]);
+    expect(
+      within(screen.getByRole("list", { name: "Sensibles 1" })).getByRole("button", {
+        name: /durmiendo/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("la tarjeta dice lo que se puede hacer con cada recuerdo", async () => {
+    renderView();
+    const card = () => screen.getByRole("article");
+    expect(within(card()).getByRole("button", { name: "Corregir u olvidar" })).toBeVisible();
+    await userEvent.click(screen.getByRole("radio", { name: "Momentos" }));
+    expect(within(card()).getByRole("button", { name: "Ver u olvidar" })).toBeVisible();
+  });
+});
+
+describe("Las acciones de una fila", () => {
+  const row = (name: RegExp) =>
+    within(screen.getByRole("region", { name: "Todos tus recuerdos" })).getByRole("button", {
+      name,
+    });
+  const menuOf = (name: RegExp) => {
+    fireEvent.contextMenu(row(name), { button: 2 });
+    return screen.getByRole("menu", { name: "Acciones del recuerdo" });
+  };
+  const labels = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent?.trim());
+
+  it("ofrece lo que se puede en cada tipo", () => {
+    renderView();
+    expect(labels(menuOf(/capítulo 3/))).toEqual(["Ver", "Charlar", "Corregir", "Olvidar"]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    // Un momento sensible: ni se corrige ni se charla.
+    expect(labels(menuOf(/durmiendo/))).toEqual(["Ver", "Olvidar"]);
+  });
+
+  it("«Corregir» abre la hoja ya para escribir", async () => {
+    lookup.data = { status: "found", item: FACT_OUT };
+    const { rerender } = renderView();
+    await userEvent.click(within(menuOf(/capítulo 3/)).getByRole("menuitem", { name: "Corregir" }));
+    nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
+    rerender(tree());
+    expect(screen.getByRole("textbox", { name: "Texto del recuerdo" })).toHaveValue(FACT.text);
+    // Cerrada y abierta de nuevo por un enlace, se lee como siempre.
+    fireEvent(
+      screen.getByRole("dialog", { name: "Corregir recuerdo" }),
+      new Event("cancel", { cancelable: true }),
+    );
+    nav.search = "";
+    rerender(tree());
+    nav.search = `recuerdo=${FACT_ID}&capa=semantic`;
+    rerender(tree());
+    expect(screen.queryByRole("textbox", { name: "Texto del recuerdo" })).not.toBeInTheDocument();
+  });
+
+  it("«Olvidar» confirma sin abrir la hoja, y el foco pasa a la fila de al lado", async () => {
+    nodesQuery.data = listOf([FACT, MOMENT]);
+    let done = () => {};
+    remove.mutateAsync.mockImplementation(
+      () =>
+        new Promise<void>((ok) => {
+          done = ok;
+        }),
+    );
+    const { rerender } = renderView();
+    row(/capítulo 3/).focus();
+    await userEvent.click(within(menuOf(/capítulo 3/)).getByRole("menuitem", { name: "Olvidar" }));
+    expect(remove.mutateAsync).not.toHaveBeenCalled();
+    const confirm = screen.getByRole("alertdialog", { name: "¿Olvidar este recuerdo?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Olvidar" }));
+    expect(remove.refs).toContain(FACT_ID);
+    // Cerrada la confirmación, el navegador devuelve el foco a la fila.
+    act(() => row(/capítulo 3/).focus());
+    nodesQuery.data = listOf([MOMENT]);
+    await act(async () => done());
+    rerender(tree());
+    expect(screen.getAllByText("Olvidado.").length).toBeGreaterThan(0);
+    expect(row(/durmiendo/)).toHaveFocus();
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("si no se pudo olvidar desde la fila, lo avisa y el recuerdo sigue", async () => {
+    remove.mutateAsync.mockRejectedValue(new Error("sin red"));
+    renderView();
+    await userEvent.click(within(menuOf(/capítulo 3/)).getByRole("menuitem", { name: "Olvidar" }));
+    const confirm = screen.getByRole("alertdialog", { name: "¿Olvidar este recuerdo?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Olvidar" }));
+    expect(screen.getAllByText(/No pude olvidarlo/).length).toBeGreaterThan(0);
+    expect(row(/capítulo 3/)).toBeInTheDocument();
   });
 });
 
