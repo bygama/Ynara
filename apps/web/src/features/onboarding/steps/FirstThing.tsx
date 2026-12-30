@@ -1,11 +1,14 @@
 "use client";
 
-import { useCreateReminder } from "@ynara/core/features/reminders";
+import { useMutation } from "@tanstack/react-query";
+import { fetchReminders, repeatLabel, useCreateReminder } from "@ynara/core/features/reminders";
 import { useCreateTask } from "@ynara/core/features/today";
+import { TasksResponseSchema } from "@ynara/shared-schemas";
 import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { Chip } from "@/components/kit/Chip";
 import { Input } from "@/components/kit/Field";
 import { Button } from "@/components/ui/Button";
+import { firstOfRule } from "@/features/agenda/nuevo/eventView";
 import { parseWhen, titleFrom } from "@/features/agenda/nuevo/parseWhen";
 import {
   capitalize,
@@ -14,15 +17,19 @@ import {
   isoLocal,
   relativeDay,
 } from "@/features/agenda/nuevo/time";
+import { api } from "@/lib/api";
 import { StepFooter } from "../components/StepFooter";
 import { StepShell } from "../components/StepShell";
 import { FIRST_THING_COPY, FIRST_THING_EXAMPLES } from "../constants";
+import { readRepeat } from "../repeatWords";
 
 /** El tope del título de un pendiente en el backend. */
 const TITLE_MAX = 200;
 
 type Plan = {
   title: string;
+  /** Cómo se repite (la línea `RRULE:…`), si se repite. */
+  rule?: string;
   /** Con fecha es un recordatorio; sin fecha, un pendiente. */
   at: Date | null;
   when: string;
@@ -37,12 +44,57 @@ const toDo = (title: string, when: string): Plan => ({
   done: `«${title}» ya está en tus pendientes.`,
 });
 
+const momentText = (date: Date, hasTime: boolean, now: Date) =>
+  hasTime
+    ? formatWhen(date, now)
+    : `${relativeDay(date, now)} a las 9, porque no me dijiste la hora`;
+
+/** `rest`: el texto sin la repetición, para leerle la hora y sacar el título. */
+function repeating(rule: string, text: string, rest: string, now: Date): Plan {
+  const { date, hasTime, used } = parseWhen(rest, now);
+  const start = date ?? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9);
+  const first = firstOfRule(rule, start, false, now) ?? start;
+  const title = titleFrom(rest, used) || capitalize(text);
+  const label = repeatLabel(rule);
+  return {
+    title,
+    rule,
+    at: first,
+    when: `${label}. El primero, ${momentText(first, hasTime, now)}`,
+    done: `Recordatorio ${label}: «${title}». El primero, ${formatWhen(first, now)}.`,
+  };
+}
+
+/** Lo que se mandó: si falla y se prueba de nuevo con el mismo texto, es lo mismo otra vez. */
+type Attempt = { text: string; plan: Plan; again: boolean };
+
+/** ¿Ya está en la cuenta? Un pedido que falló pudo haberse guardado sin que llegue la respuesta. */
+async function alreadySaved({
+  title,
+  at,
+  rule,
+}: Pick<Plan, "title" | "at" | "rule">): Promise<boolean> {
+  if (!at) {
+    const { items } = TasksResponseSchema.parse(await api.get<unknown>("/v1/tasks"));
+    return items.some((t) => t.title === title && t.status === "pending");
+  }
+  return (await fetchReminders()).some(
+    (r) =>
+      r.text === title &&
+      (r.recurrence ?? undefined) === rule &&
+      new Date(r.remind_at).getTime() === at.getTime(),
+  );
+}
+
 /**
  * Qué se va a anotar. Con día u hora, un recordatorio; lo que falta se supone (las 9, o la
  * próxima vez que llega esa hora) y queda a la vista. Sin nada de eso, o si ese momento ya
- * pasó, un pendiente: un recordatorio para atrás no recuerda nada.
+ * pasó, un pendiente: un recordatorio para atrás no recuerda nada. Lo que se repite, se
+ * repite; si no se entiende cómo, dice que avisa una vez.
  */
 function understand(text: string, now: Date): Plan {
+  const { rule, unread, rest } = readRepeat(text);
+  if (rule) return repeating(rule, text, rest, now);
   const { date, hasTime, used } = parseWhen(text, now);
   const whole = capitalize(text);
   if (!date) return toDo(whole, "sin fecha");
@@ -52,13 +104,11 @@ function understand(text: string, now: Date): Plan {
       ? toDo(title, "para hoy. Con una hora, es un recordatorio")
       : toDo(whole, "porque ese momento ya pasó");
   }
-  const when = hasTime
-    ? formatWhen(date, now)
-    : `${relativeDay(date, now)} a las 9, porque no me dijiste la hora`;
+  const once = unread ? ". Te aviso esta sola vez: cómo se repite lo elegís en la Agenda" : "";
   return {
     title,
     at: date,
-    when,
+    when: `${momentText(date, hasTime, now)}${once}`,
     done: `Recordatorio para ${formatWhen(date, now)}: «${title}».`,
   };
 }
@@ -76,18 +126,30 @@ export function FirstThing({ onDone }: { onDone: (noted: string | null) => void 
   const planId = useId();
   const clean = text.trim();
   const plan = useMemo(() => (clean ? understand(clean, new Date()) : null), [clean]);
-  const saving = reminder.isPending || task.isPending;
-  // El fallo del que se está por mandar: el otro pudo fallar antes de cambiar el texto.
-  const failed = (plan?.at ? reminder : task).isError;
+  const save = useMutation({
+    mutationFn: async ({ plan: { title, at, rule }, again }: Attempt) => {
+      if (again && (await alreadySaved({ title, at, rule }))) return;
+      if (!at) await task.mutateAsync({ title });
+      else {
+        await reminder.mutateAsync({
+          text: title,
+          remind_at: isoLocal(at),
+          ...(rule ? { recurrence: rule } : {}),
+        });
+      }
+    },
+  });
+  const saving = save.isPending;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!plan || saving) return;
     // De nuevo, con la hora de ahora: entre escribirlo y mandarlo pudo pasar el momento.
-    const { title, at, done } = understand(clean, new Date());
-    const after = { onSuccess: () => onDone(done) };
-    if (at) reminder.mutate({ text: title, remind_at: isoLocal(at) }, after);
-    else task.mutate({ title }, after);
+    const now = new Date();
+    const failed = save.isError && save.variables.text === clean ? save.variables.plan : null;
+    const again = failed !== null && (failed.at === null || failed.at > now);
+    const attempt = { text: clean, plan: again ? failed : understand(clean, now), again };
+    save.mutate(attempt, { onSuccess: () => onDone(attempt.plan.done) });
   };
 
   return (
@@ -123,7 +185,9 @@ export function FirstThing({ onDone }: { onDone: (noted: string | null) => void 
           maxLength={TITLE_MAX}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          error={failed ? "No pude anotarlo. Probá de nuevo, o seguí y lo sumás desde Hoy." : null}
+          error={
+            save.isError ? "No pude anotarlo. Probá de nuevo, o seguí y lo sumás desde Hoy." : null
+          }
         />
       </form>
       {plan ? null : (

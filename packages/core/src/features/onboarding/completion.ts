@@ -1,4 +1,9 @@
-import { type OnboardingIntake, OnboardingIntakeSchema } from "@ynara/shared-schemas";
+import {
+  type OnboardingIntake,
+  OnboardingIntakeSchema,
+  type OnboardingOut,
+  OnboardingOutSchema,
+} from "@ynara/shared-schemas";
 import { api } from "../../api";
 import type { OnboardingDraft } from "./store";
 
@@ -12,11 +17,10 @@ import type { OnboardingDraft } from "./store";
  * Contrato (ADR-026, G6): el intake completo viaja a `POST /v1/onboarding`
  * (snake_case en el wire). El backend persiste lo **OPERATIVO** (`display_name`
  * + `interested_modes` + `a11y` → `users.preferences`) y marca
- * `onboarding_completed`. `mood`/`mood_free_text`/`about` (sobre-vos) viajan en el
- * body pero son **memory-bound**: el backend los acepta/valida pero NO los
- * persiste todavía (seed de memoria = G4, SAGRADO). La response (`UserOut`) no se
- * consume: el caller sigue con el draft local validado que devolvemos acá y
- * commitea al user store en su `onSuccess`.
+ * `onboarding_completed`. `mood`/`mood_free_text`/`about` (sobre-vos) van a la
+ * memoria, y eso puede fallar con un 200: de la response se devuelve solo cuánto se
+ * guardó (`FactsOutcome`). El caller sigue con el draft local validado que
+ * devolvemos acá y commitea al user store en su `onSuccess`.
  *
  * `time_zone` NO va en el intake (ADR-026 §1: el contrato no lo incluye; queda en
  * `PATCH /v1/users/me`). Se captura con un PATCH **best-effort** DESPUÉS del POST:
@@ -41,11 +45,20 @@ export type OnboardingA11yPrefs = {
   motion: "auto" | "reduce" | "normal";
 };
 
+/** Qué pasó con lo que contó de sí. Sin los campos, un backend anterior: no se sabe. */
+export type FactsOutcome = Pick<OnboardingOut, "facts_saved" | "facts_failed" | "facts_skipped">;
+
+const FactsOutcomeSchema = OnboardingOutSchema.pick({
+  facts_saved: true,
+  facts_failed: true,
+  facts_skipped: true,
+});
+
 /**
  * Arma el intake del onboarding desde el draft + a11y, lo valida localmente y lo
  * persiste con `POST /v1/onboarding`. Captura el huso del browser con un PATCH
  * best-effort aparte. Devuelve el intake validado (camelCase) para que el caller
- * lo commitee al user store en su `onSuccess`.
+ * lo commitee al user store en su `onSuccess`, y cuánto se guardó en la memoria.
  *
  * @throws si la validación falla (primer issue del schema) o si el draft no
  * tiene token de sesión. Un fallo del PATCH de huso NO hace throw (best-effort).
@@ -53,7 +66,7 @@ export type OnboardingA11yPrefs = {
 export async function submitOnboarding(params: {
   draft: OnboardingDraft;
   a11y: OnboardingA11yPrefs;
-}): Promise<OnboardingIntake> {
+}): Promise<OnboardingIntake & FactsOutcome> {
   const { draft, a11y } = params;
   const payload = {
     displayName: draft.displayName,
@@ -88,10 +101,9 @@ export async function submitOnboarding(params: {
   const d = parsed.data;
   // POST /v1/onboarding (ADR-026): intake completo, camelCase→snake_case en el
   // wire. El backend persiste lo OPERATIVO (display_name + interested_modes +
-  // a11y → users.preferences) y marca onboarding_completed; mood/about viajan
-  // pero se descartan hasta G4 (seed de memoria, SAGRADO). La response (UserOut)
-  // no se consume: el caller sigue con el intake local validado.
-  await api.post<unknown>(
+  // a11y → users.preferences) y marca onboarding_completed; mood/about siembran la
+  // memoria. El caller sigue con el intake local validado.
+  const raw = await api.post<unknown>(
     "/v1/onboarding",
     {
       display_name: d.displayName,
@@ -131,5 +143,6 @@ export async function submitOnboarding(params: {
       // Best-effort: el huso es secundario al cierre del onboarding (ver arriba).
     }
   }
-  return parsed.data;
+  const facts = FactsOutcomeSchema.safeParse(raw);
+  return { ...parsed.data, ...(facts.success ? facts.data : {}) };
 }
