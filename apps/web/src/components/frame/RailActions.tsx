@@ -9,6 +9,8 @@ export type RailAction = {
   /** El nombre del acceso: lo lee el lector y aparece al pasar el puntero. */
   label: string;
   icon: KitIconName;
+  /** El atajo de teclado, escrito como se ve: «Ctrl Shift X». */
+  shortcut?: string;
 } & (
   | {
       /** Un lugar: se dibuja como enlace. */
@@ -29,10 +31,11 @@ export type RailAction = {
  * el foco del teclado (sin animar). Es solo para la vista: el nombre ya está en
  * el `aria-label` del control, y por eso el riel no lleva `title` (serían dos).
  */
-export function RailTip({ children }: { children: string }) {
+export function RailTip({ children, shortcut }: { children: string; shortcut?: string }) {
   return (
     <span className="y-rail-tip" aria-hidden>
       {children}
+      {shortcut ? <kbd className="y-kbd">{shortcut}</kbd> : null}
     </span>
   );
 }
@@ -64,7 +67,7 @@ export function RailActions({ actions }: { actions: readonly RailAction[] }) {
             aria-current={action.current ? "page" : undefined}
           >
             <KitIcon name={action.icon} size={22} />
-            <RailTip>{action.label}</RailTip>
+            <RailTip shortcut={action.shortcut}>{action.label}</RailTip>
           </Link>
         ) : (
           <button
@@ -76,7 +79,7 @@ export function RailActions({ actions }: { actions: readonly RailAction[] }) {
             onClick={action.onClick}
           >
             <KitIcon name={action.icon} size={22} />
-            <RailTip>{action.label}</RailTip>
+            <RailTip shortcut={action.shortcut}>{action.label}</RailTip>
           </button>
         ),
       )}

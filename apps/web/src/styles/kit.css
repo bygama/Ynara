@@ -2635,6 +2635,9 @@
     :is(.y-rail-nav a, .y-rail-find, .y-rail-me, .y-rail-act):focus-visible > .y-rail-tip {
       opacity: 1;
     }
+    .y-rail-tip .y-kbd {
+      margin-left: var(--s2);
+    }
     @media (hover: hover) and (pointer: fine) {
       .y-rail-tip {
         transition: opacity var(--d-fast) var(--ease-out);
