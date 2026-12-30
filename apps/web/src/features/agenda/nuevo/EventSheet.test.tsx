@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AgendaEvent } from "@ynara/shared-schemas";
 import type { ReactElement } from "react";
@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { FrameActionsContext } from "@/components/frame/FrameContext";
 import { type DayEvent, toDayEvents } from "./day";
 import { type Call, emptyDb, type FakeDb, fakeApi, Providers } from "./testing";
-import { toLocalInput } from "./time";
 
 let db: FakeDb = emptyDb();
 const calls: Call[] = [];
@@ -21,6 +20,11 @@ vi.mock("@ynara/core/api", async (importOriginal) => ({
 }));
 const notifies = vi.hoisted(() => ({ value: false }));
 vi.mock("@/features/push/useWillNotify", () => ({ useWillNotify: () => notifies.value }));
+
+const prefs = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+vi.mock("@/features/profile/api", () => ({
+  useMe: () => ({ data: { preferences: prefs.value } }),
+}));
 
 const { EventSheet } = await import("./EventSheet");
 
@@ -81,6 +85,7 @@ beforeEach(() => {
   db = emptyDb();
   calls.length = 0;
   notifies.value = false;
+  prefs.value = {};
   onClose.mockReset();
   fillField.mockReset();
 });
@@ -131,6 +136,20 @@ describe("EventSheet en lectura", () => {
   it("promete el aviso solo si va a llegar", () => {
     notifies.value = true;
     expect(within(show(base)).getByText(/Te aviso/)).toBeInTheDocument();
+    expect(screen.getByText("Te aviso unos 10 minutos antes.")).toBeInTheDocument();
+  });
+
+  it("con los avisos de eventos apagados no dice nada", () => {
+    expect(within(show(base)).queryByText(/Te aviso/)).not.toBeInTheDocument();
+  });
+
+  it("dice la anticipación elegida, y no la promete si ya no llega a tiempo", () => {
+    notifies.value = true;
+    prefs.value = { notify_events_lead_min: 60 };
+    expect(within(show(base)).getByText("Te aviso una hora antes.")).toBeInTheDocument();
+    cleanup();
+    const near = { ...base, start_at: at(14, 12, 40).toISOString() };
+    expect(within(show(near)).queryByText(/Te aviso/)).not.toBeInTheDocument();
   });
 
   it("no lo promete si ya empieza", () => {
@@ -213,7 +232,7 @@ describe("EventSheet: editar, mover y duplicar", () => {
     await user.click(within(sheet).getByRole("button", { name: "Editar" }));
     expect(screen.queryByLabelText("Cuándo")).not.toBeInTheDocument();
     expect(screen.getByText(/todas las fechas de la serie/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Vida" }));
+    await user.click(screen.getByRole("radio", { name: "Vida" }));
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() =>
       expect(calls).toContainEqual({
@@ -227,7 +246,8 @@ describe("EventSheet: editar, mover y duplicar", () => {
   it("«Duplicar» propone la semana que viene y crea otro", async () => {
     const user = userEvent.setup();
     await user.click(within(show(base)).getByRole("button", { name: "Duplicar" }));
-    expect(screen.getByLabelText("Cuándo")).toHaveValue(toLocalInput(at(23, 16)));
+    expect(screen.getByRole("button", { name: "El 23 de diciembre" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Hora")).toHaveValue("16:00");
     await user.click(screen.getByRole("button", { name: "Agendar" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
     expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
@@ -244,9 +264,9 @@ describe("EventSheet: editar, mover y duplicar", () => {
   it("«Mover» cambia solo cuándo es, y «Deshacer» lo devuelve", async () => {
     const user = userEvent.setup();
     await user.click(within(show(base)).getByRole("button", { name: "Mover" }));
-    fireEvent.change(screen.getByLabelText("Cuándo"), {
-      target: { value: toLocalInput(at(17, 10)) },
-    });
+    await user.click(screen.getByLabelText("Cuándo"));
+    await user.paste("el jueves a las 10");
+    expect(screen.getByText("Entendí el jueves 10 hs.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     const sent = () =>
       calls.filter((c) => c.method === "PATCH").map((c) => c.body as Partial<AgendaEvent>);
@@ -316,5 +336,119 @@ describe("EventSheet: editar, mover y duplicar", () => {
     expect(await screen.findByText(/No pude guardarlo/)).toHaveAttribute("role", "alert");
     expect(screen.getByRole("textbox", { name: "Qué" })).toHaveValue("Reunión con cátedra!");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  const weekly: AgendaEvent = {
+    ...base,
+    recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+
+  it("de una serie se borra solo esta fecha, y «Deshacer» la devuelve", async () => {
+    const user = userEvent.setup();
+    await user.click(within(show(weekly)).getByRole("button", { name: "Borrar" }));
+    await user.click(screen.getByRole("button", { name: /Solo esta fecha/ }));
+    const line = `EXDATE:${at(16, 16)
+      .toISOString()
+      .replace(/[-:]|\.\d+/g, "")}`;
+    const sent = () => calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+    await waitFor(() =>
+      expect(sent()).toEqual([{ recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE", line] }]),
+    );
+    await user.click(await screen.findByRole("button", { name: "Deshacer" }));
+    await waitFor(() => expect(sent()[1]).toEqual({ recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"] }));
+  });
+
+  it("borrar toda la serie pide elegirla; uno solo se borra de un toque", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const e = occurrence(weekly);
+    render(
+      <Providers>
+        <EventSheet event={e} now={NOW} onClose={onClose} onDelete={onDelete} />
+      </Providers>,
+    );
+    await user.click(screen.getByRole("button", { name: "Borrar" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Toda la serie/ }));
+    expect(onDelete).toHaveBeenCalledWith(e);
+  });
+
+  it("las notas se leen y el enlace se abre aparte; uno que no es web no se ofrece", () => {
+    const sheet = show({ ...base, notes: "Llevar el DNI", meeting_url: "https://meet.test/abc" });
+    expect(within(sheet).getByText("Llevar el DNI")).toBeInTheDocument();
+    const link = within(sheet).getByRole("link", { name: "Entrar a la reunión" });
+    expect(link).toHaveAttribute("href", "https://meet.test/abc");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("un enlace que no es http ni https no se ofrece", () => {
+    const sheet = show({ ...base, meeting_url: "javascript:alert(1)" });
+    expect(within(sheet).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("editar las notas y el enlace: un enlace raro no se guarda, y vaciarlo lo borra", async () => {
+    const user = userEvent.setup();
+    show({ ...base, notes: "Vieja", meeting_url: "https://meet.test/abc" });
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    const url = screen.getByLabelText("Enlace de la reunión");
+    await user.clear(url);
+    await user.click(url);
+    await user.paste("javascript:alert(1)");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getByText("Pegá un enlace que empiece con https://.")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    await user.clear(url);
+    await user.clear(screen.getByLabelText("Notas"));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+        notes: null,
+        meeting_url: null,
+      }),
+    );
+  });
+
+  it("se copia como texto y la dirección sola, sin abrir ningún mapa", async () => {
+    const user = userEvent.setup();
+    const sheet = show(base);
+    const pick = async (name: string) => {
+      await user.click(within(sheet).getByRole("button", { name: "Copiar o descargar" }));
+      await user.click(await screen.findByRole("menuitem", { name }));
+    };
+    await pick("Copiar la dirección");
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("Aula 3"));
+    await pick("Copiar como texto");
+    await waitFor(async () =>
+      expect(await navigator.clipboard.readText()).toBe(
+        "Reunión con cátedra\nMiércoles 16 de diciembre, 16:00 a 16:45\nAula 3",
+      ),
+    );
+  });
+
+  it("sin lugar no ofrece copiar la dirección", async () => {
+    const user = userEvent.setup();
+    const sheet = show({ ...base, location: null });
+    await user.click(within(sheet).getByRole("button", { name: "Copiar o descargar" }));
+    expect(await screen.findByRole("menuitem", { name: "Copiar como texto" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Copiar la dirección" })).toBeNull();
+  });
+
+  it("al mover a una hora ocupada dice con qué se pisa y ofrece el próximo rato libre", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(sheetFor(null));
+    db.events = [
+      { ...base },
+      { ...base, id: `${ID.slice(0, -1)}2`, title: "Dentista", start_at: at(17, 10).toISOString() },
+    ];
+    rerender(sheetFor(occurrence(base)));
+    await user.click(screen.getByRole("button", { name: "Mover" }));
+    await user.click(screen.getByLabelText("Cuándo"));
+    await user.paste("el jueves a las 10");
+    expect(await screen.findByText(/Se pisa 45 min con «Dentista»\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pasarlo a las 11" }));
+    expect(screen.queryByText(/Se pisa/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Hora")).toHaveValue("11:00");
   });
 });

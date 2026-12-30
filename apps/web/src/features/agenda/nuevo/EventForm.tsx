@@ -1,24 +1,54 @@
 "use client";
 
-import type { Mode } from "@ynara/shared-schemas";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { repeatLabel } from "@ynara/core/features/reminders";
+import type { AgendaEvent, EventCreate, Mode } from "@ynara/shared-schemas";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/kit/Button";
+import { CalendarPicker } from "@/components/kit/CalendarPicker";
+import { ChipGroup } from "@/components/kit/Chip";
+import { Field, focusFirstError, Input, Textarea } from "@/components/kit/Field";
+import { Popover } from "@/components/kit/Popover";
+import { RepeatField } from "@/components/kit/RepeatField";
+import { Disclosure } from "@/components/kit/Tabs";
+import { DurationField } from "@/components/kit/TimePicker";
+import { Switch } from "@/components/kit/Toggle";
 import { MODES } from "@/components/ui/modes";
-import { formatDuration, formatWhen, toLocalInput } from "./time";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { useDayEvents } from "./data";
+import { nextFree } from "./day";
+import { clashAt, firstOfRule, isRule, toDay } from "./eventView";
+import {
+  addDays,
+  dayDiff,
+  formatDuration,
+  formatWhen,
+  isoLocal,
+  MIN_MS,
+  relativeDay,
+  shortHour,
+  startOfDay,
+} from "./time";
+import { atWhen, WhenField, type WhenValue, whenOfDate } from "./WhenField";
 
 export type EventValues = {
   title: string;
   start: Date;
-  /** Duración en minutos. */
+  /** Duración en minutos (de día completo, días enteros). */
   mins: number;
+  allDay: boolean;
   mode: Mode | null;
   location: string | null;
+  /** Las líneas de la repetición, o `null` si es una sola vez. */
+  recurrence: string[] | null;
+  notes: string | null;
+  url: string | null;
 };
 
 type Props = {
   initial: EventValues;
   now: Date;
-  /** Ya existe: no se avisa que pasó si no se le cambió la fecha. */
-  existing?: boolean;
+  /** El evento que se edita: no se avisa que pasó si no se le cambió la fecha. */
+  existing?: AgendaEvent;
   /** Por qué no se puede cambiar cuándo es (una serie, algo de días enteros). */
   fixedWhen?: string;
   /** El campo que recibe el foco al aparecer. Sin él, no se mueve. */
@@ -30,16 +60,52 @@ type Props = {
   failed: string;
   onSubmit: (values: EventValues) => Promise<void>;
   onCancel: () => void;
+  /** Lo escrito iba para un recordatorio: no dura nada, solo avisa. */
+  onReminder?: (title: string, at: Date) => void;
 };
 
-const DURATIONS = [15, 30, 45, 60, 90, 120, 180];
-const PICK_MODES = MODES.filter((m) => m.id !== "memoria");
+const DAY_MIN = 24 * 60;
+const PICK_MODES = MODES.filter((m) => m.id !== "memoria").map((m) => ({
+  value: m.id,
+  label: m.label,
+}));
+
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Lo que se manda al crear: solo lo que tiene algo. */
+export function toEventCreate(v: EventValues): EventCreate {
+  return {
+    title: v.title,
+    start_at: isoLocal(v.start),
+    duration_min: v.mins,
+    mode: v.mode,
+    ...(v.location ? { location: v.location } : {}),
+    ...(v.allDay ? { all_day: true } : {}),
+    ...(v.recurrence ? { recurrence: v.recurrence } : {}),
+    ...(v.allDay || v.recurrence ? { time_zone: localZone() } : {}),
+    ...(v.notes ? { notes: v.notes } : {}),
+    ...(v.url ? { meeting_url: v.url } : {}),
+  };
+}
+
+/** El enlace con `https://` si se escribió sin él, o `null` si no es un enlace. */
+function readUrl(text: string): string | null {
+  const url = /^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`;
+  try {
+    const { protocol, hostname } = new URL(url);
+    return /^https?:$/.test(protocol) && hostname.includes(".") && !/\s/.test(url) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+type Errors = Partial<Record<"title" | "time" | "mins" | "url" | "save", string>>;
 
 /** Los campos de un evento, con la vista previa de lo que va a quedar: crear, editar y duplicar. */
 export function EventForm({
   initial,
   now,
-  existing = false,
+  existing,
   fixedWhen,
   focus,
   submit: submitLabel,
@@ -47,166 +113,309 @@ export function EventForm({
   failed,
   onSubmit,
   onCancel,
+  onReminder,
 }: Props) {
   const id = useId();
+  const reduced = useReducedMotion();
+  const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const whenRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(initial.title);
-  const [when, setWhen] = useState(toLocalInput(initial.start));
-  const [mins, setMins] = useState(initial.mins);
+  const [when, setWhen] = useState<WhenValue>(() => whenOfDate(initial.start));
+  const [mins, setMins] = useState<number | null>(initial.allDay ? 60 : initial.mins);
   const [mode, setMode] = useState<Mode | null>(initial.mode);
   const [location, setLocation] = useState(initial.location ?? "");
+  const [allDay, setAllDay] = useState(initial.allDay);
+  const [lastDay, setLastDay] = useState<Date | null>(null);
+  const [rule, setRule] = useState(() => initial.recurrence?.find(isRule) ?? null);
+  const [notes, setNotes] = useState(initial.notes ?? "");
+  const [url, setUrl] = useState(initial.url ?? "");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<{ field: "title" | "when" | null; text: string } | null>(null);
+  const [errors, setErrors] = useState<Errors>({});
 
   useEffect(() => {
     (focus === "when" ? whenRef : focus === "title" ? titleRef : null)?.current?.focus();
   }, [focus]);
 
+  const series = Boolean(initial.recurrence?.length);
+  // Con varias reglas (o ninguna que se entienda) la repetición no se toca desde acá.
+  const canRepeat = !series || initial.recurrence?.filter(isRule).length === 1;
+  const rest = initial.recurrence?.filter((line) => !isRule(line)) ?? [];
+  const recurrence = !canRepeat ? initial.recurrence : rule ? [rule, ...rest] : null;
+
   // Sin tocar la fecha queda la de siempre, con sus segundos.
-  const moved = when !== toLocalInput(initial.start);
-  const start = moved ? new Date(when) : initial.start;
-  const valid = !Number.isNaN(start.getTime());
+  const first = whenOfDate(initial.start);
+  const moved =
+    !fixedWhen && (when.time !== first.time || when.day.getTime() !== first.day.getTime());
+  const picked =
+    allDay && !fixedWhen ? when.day : moved ? (when.time ? atWhen(when) : null) : initial.start;
+  // «Los lunes» desde un miércoles empieza el lunes: se muestra y se guarda esa fecha.
+  const pickedTime = picked?.getTime() ?? null;
+  const start = useMemo(() => {
+    if (pickedTime === null) return null;
+    const at = new Date(pickedTime);
+    return rule && !series ? firstOfRule(rule, at, allDay) : at;
+  }, [pickedTime, rule, series, allDay]);
+  const last = lastDay && lastDay > when.day ? lastDay : when.day;
+  const length = fixedWhen ? initial.mins : allDay ? (dayDiff(last, when.day) + 1) * DAY_MIN : mins;
   // Se puede agendar algo pasado (para dejarlo anotado), pero se avisa.
-  const past = valid && start < now && !fixedWhen && (!existing || moved);
-  const durations = DURATIONS.includes(initial.mins)
-    ? DURATIONS
-    : [...DURATIONS, initial.mins].sort((a, b) => a - b);
+  const past =
+    start !== null &&
+    start < (allDay ? startOfDay(now) : now) &&
+    !fixedWhen &&
+    (!existing || moved);
+
+  const preview = () => {
+    if (series && fixedWhen && !recurrence) return `Queda solo ${formatWhen(initial.start, now)}.`;
+    if (fixedWhen) return fixedWhen;
+    if (!start || !length) return "Elegí el día y la hora.";
+    const says = allDay
+      ? `${relativeDay(start, now)}${length > DAY_MIN ? ` ${toDay(relativeDay(addDays(start, length / DAY_MIN - 1), now))}` : ""}, todo el día`
+      : `${formatWhen(start, now)} · ${formatDuration(length)}`;
+    return [title.trim() || "Sin título", says, rule && repeatLabel(rule)]
+      .filter(Boolean)
+      .join(" · ");
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (saving || busy) return;
-    if (!title.trim()) {
-      setError({ field: "title", text: "Ponele un título." });
+    const link = url.trim() ? readUrl(url.trim()) : null;
+    const found: Errors = {
+      ...(title.trim() ? {} : { title: "Ponele un título." }),
+      ...(start ? {} : { time: "Falta la hora." }),
+      ...(length ? {} : { mins: "Falta cuánto dura." }),
+      ...(url.trim() && !link ? { url: "Pegá un enlace que empiece con https://." } : {}),
+    };
+    setErrors(found);
+    if (Object.keys(found).length || !start || !length) {
+      focusFirstError(formRef.current, { reduced });
       return;
     }
-    if (!valid) {
-      setError({ field: "when", text: "Falta el día y la hora." });
-      return;
-    }
-    setError(null);
     setSaving(true);
     try {
       await onSubmit({
         title: title.trim(),
         start,
-        mins,
+        mins: length,
+        allDay,
         mode,
         location: location.trim() || null,
+        recurrence,
+        notes: notes.trim() || null,
+        url: link,
       });
     } catch {
-      setError({ field: null, text: failed });
+      setErrors({ save: failed });
       setSaving(false);
     }
   };
 
-  const errId = `${id}-err`;
   return (
-    <form className="y-agenda-form" onSubmit={submit} noValidate>
+    <form ref={formRef} className="y-agenda-form" onSubmit={submit} noValidate>
       <p className="y-agenda-preview" aria-live="polite">
-        {fixedWhen ??
-          (valid
-            ? `${title.trim() || "Sin título"} · ${formatWhen(start, now)} · ${formatDuration(mins)}`
-            : "Elegí el día y la hora.")}
+        {preview()}
         {past ? (
           <span className="y-agenda-past">
             {existing ? "Eso ya pasó, ¿lo dejo igual?" : "Eso ya pasó, ¿lo agendo igual?"}
           </span>
         ) : null}
       </p>
-      <div className="y-field">
-        <label htmlFor={`${id}-t`}>Qué</label>
-        <input
-          ref={titleRef}
-          id={`${id}-t`}
-          className="y-input"
-          value={title}
-          autoComplete="off"
-          aria-invalid={error?.field === "title" || undefined}
-          aria-describedby={error?.field === "title" ? errId : undefined}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </div>
+      <Input
+        ref={titleRef}
+        label="Qué"
+        value={title}
+        autoComplete="off"
+        error={errors.title}
+        onChange={(e) => setTitle(e.target.value)}
+      />
       {fixedWhen ? null : (
-        <div className="y-agenda-form-pair">
-          <div className="y-field">
-            <label htmlFor={`${id}-w`}>Cuándo</label>
-            <input
-              ref={whenRef}
-              id={`${id}-w`}
-              className="y-input"
-              type="datetime-local"
-              value={when}
-              aria-invalid={error?.field === "when" || undefined}
-              aria-describedby={error?.field === "when" ? errId : undefined}
-              onChange={(e) => setWhen(e.target.value)}
-            />
-          </div>
-          <div className="y-field">
-            <label htmlFor={`${id}-d`}>Duración</label>
-            <select
-              id={`${id}-d`}
-              className="y-input"
+        <>
+          <WhenField
+            ref={whenRef}
+            value={when}
+            now={now}
+            wholeDay={allDay}
+            timeError={errors.time}
+            onChange={(next, dura) => {
+              setWhen(next);
+              if (dura) setMins(dura);
+            }}
+          />
+          {allDay ? (
+            <Field group label="Hasta">
+              {() => (
+                <Popover
+                  label="Hasta qué día"
+                  trigger={(props) => (
+                    <Button {...props} size="sm" icon="agenda" className="y-agenda-until">
+                      {last > when.day ? `Hasta ${relativeDay(last, now)}` : "Es un solo día"}
+                    </Button>
+                  )}
+                >
+                  {(close) => (
+                    <CalendarPicker
+                      value={last}
+                      min={when.day}
+                      now={now}
+                      onChange={(day) => {
+                        setLastDay(day);
+                        close();
+                      }}
+                    />
+                  )}
+                </Popover>
+              )}
+            </Field>
+          ) : (
+            <DurationField
+              label="Duración"
               value={mins}
-              onChange={(e) => setMins(Number(e.target.value))}
-            >
-              {durations.map((m) => (
-                <option key={m} value={m}>
-                  {formatDuration(m)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+              start={start}
+              error={errors.mins}
+              onChange={setMins}
+            />
+          )}
+          {start && length && !allDay && !past ? (
+            <Clash
+              start={start}
+              mins={length}
+              now={now}
+              skip={existing?.id}
+              onMove={(to) => setWhen(whenOfDate(to))}
+            />
+          ) : null}
+        </>
       )}
-      <div className="y-field">
-        <label htmlFor={`${id}-l`}>Dónde (opcional)</label>
-        <input
-          id={`${id}-l`}
-          className="y-input"
+      <Field group label="Modo">
+        {(control) => (
+          <ChipGroup
+            aria-labelledby={control["aria-labelledby"]}
+            options={PICK_MODES}
+            value={mode}
+            onChange={setMode}
+          />
+        )}
+      </Field>
+      <Disclosure
+        summary="Más opciones"
+        defaultOpen={Boolean(
+          initial.location || initial.notes || initial.url || initial.allDay || series,
+        )}
+      >
+        {existing ? null : (
+          <div className="y-agenda-switch-row">
+            <span id={`${id}-dia`}>Todo el día</span>
+            <Switch checked={allDay} onChange={setAllDay} aria-labelledby={`${id}-dia`} />
+          </div>
+        )}
+        {canRepeat && (series || !fixedWhen) ? (
+          <RepeatField value={rule} onChange={setRule} start={picked ?? when.day} now={now} />
+        ) : null}
+        <Input
+          label="Dónde"
           value={location}
           autoComplete="off"
           onChange={(e) => setLocation(e.target.value)}
         />
-      </div>
-      <fieldset className="y-field y-agenda-modes">
-        <legend>Modo</legend>
-        <div className="y-chips">
-          {PICK_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className="y-chip"
-              aria-pressed={mode === m.id}
-              onClick={() => setMode(m.id)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      {error ? (
-        <p id={errId} className="y-field-error" role="alert">
-          {error.text}
+        <Input
+          label="Enlace de la reunión"
+          type="url"
+          inputMode="url"
+          value={url}
+          placeholder="https://"
+          autoComplete="off"
+          error={errors.url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <Textarea
+          label="Notas"
+          rows={3}
+          maxLength={4000}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+        />
+      </Disclosure>
+      {onReminder ? (
+        <p className="y-small">
+          ¿Solo querés que te avise?{" "}
+          <button
+            type="button"
+            className="y-link-btn"
+            disabled={saving}
+            onClick={() => onReminder(title.trim(), start ?? initial.start)}
+          >
+            Hacelo un recordatorio
+          </button>
+        </p>
+      ) : null}
+      {errors.save ? (
+        <p className="y-field-error" role="alert">
+          {errors.save}
         </p>
       ) : null}
       {busy && !saving ? (
         <p className="y-small">Todavía estoy guardando el cambio anterior.</p>
       ) : null}
       <div className="y-agenda-form-foot">
-        <button
-          type="button"
-          className="y-btn y-btn-ghost"
-          // Con el guardado en camino no hay qué cancelar, y si falla se dice acá.
-          disabled={saving}
-          onClick={onCancel}
-        >
+        {/* Con el guardado en camino no hay qué cancelar, y si falla se dice acá. */}
+        <Button disabled={saving} onClick={onCancel}>
           Cancelar
-        </button>
-        <button type="submit" className="y-btn y-btn-primary" disabled={saving || busy}>
+        </Button>
+        <Button
+          type="submit"
+          variant="primary"
+          state={saving ? "loading" : "idle"}
+          loadingText="Guardando…"
+          disabled={busy && !saving}
+        >
           {submitLabel}
-        </button>
+        </Button>
       </div>
     </form>
+  );
+}
+
+/** Con qué se pisa a esa hora, y el próximo rato libre. Pide lo de ese día si no está. */
+function Clash({
+  start,
+  mins,
+  now,
+  skip,
+  onMove,
+}: {
+  start: Date;
+  mins: number;
+  now: Date;
+  /** El evento que se mueve: con él mismo no se pisa. */
+  skip?: string;
+  onMove: (to: Date) => void;
+}) {
+  const dayTime = startOfDay(start).getTime();
+  const from = useMemo(() => new Date(dayTime), [dayTime]);
+  const { events, isSuccess, isPlaceholderData } = useDayEvents(from, 3);
+  const others = events.filter((e) => e.id !== skip);
+  const clash =
+    isSuccess && !isPlaceholderData
+      ? clashAt(others, start, new Date(start.getTime() + mins * MIN_MS))
+      : null;
+  const free = clash ? nextFree(others, start, mins, now) : null;
+  return (
+    <div role="status" className="y-agenda-clash-note">
+      {clash ? (
+        <>
+          <p className="y-agenda-clash">
+            Se pisa {formatDuration(clash.minutes)} con «{clash.event.title}».
+          </p>
+          {free ? (
+            <Button size="sm" onClick={() => onMove(free)}>
+              {dayDiff(free, start) === 0
+                ? `Pasarlo a las ${shortHour(free)}`
+                : `Pasarlo ${toDay(relativeDay(free, now))} ${shortHour(free)} hs`}
+            </Button>
+          ) : null}
+        </>
+      ) : null}
+    </div>
   );
 }

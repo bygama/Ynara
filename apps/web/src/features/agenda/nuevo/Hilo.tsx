@@ -1,17 +1,22 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
-import { KitIcon } from "@/components/kit/KitIcon";
-import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
-import { cn } from "@/lib/cn";
 import {
-  type DayEvent,
-  type DayReminder,
-  isGoogleEvent,
-  isSpanning,
-  reminderKey,
-  spanLabel,
-} from "./day";
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { KitIcon } from "@/components/kit/KitIcon";
+import type { MenuEntry } from "@/components/kit/Menu";
+import { appear } from "@/components/kit/micro";
+import { YnaraDiamond } from "@/components/kit/YnaraDiamond";
+import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { cn } from "@/lib/cn";
+import { type DayEvent, type DayReminder, reminderKey } from "./day";
+import { EventItem, type OpenEvent } from "./EventItem";
+import { describeEvent } from "./eventView";
 import { capitalize, dayDiff, hhmm } from "./time";
 
 type Props = {
@@ -20,7 +25,9 @@ type Props = {
   now: Date;
   /** Lo que dice el «Ahora» (el diamante donde cae este momento). Sin esto, no hay «Ahora». */
   here?: ReactNode;
-  onOpenEvent: (event: DayEvent) => void;
+  onOpenEvent: OpenEvent;
+  /** Las acciones de un evento con clic derecho o apretando largo. */
+  actionsFor?: (event: DayEvent) => MenuEntry[];
   /** El círculo: lo da por hecho o lo reabre. */
   onToggleReminder: (reminder: DayReminder) => void;
   /** El texto: abre su hoja. */
@@ -47,7 +54,13 @@ const WEAVE_MS = 1500;
 const doneLabel = (r: DayReminder, now: Date) =>
   !r.repeats ? "Hecho" : dayDiff(r.at, now) === 0 ? "Hecho por hoy" : "Hecho ese día";
 
-type Row = { at: number; key: string; className: string; mode?: string | null; content: ReactNode };
+type Row = {
+  at: number;
+  key: string;
+  className: string;
+  style?: CSSProperties;
+  content: ReactNode;
+};
 
 /**
  * El hilo (DESIGN.md §8, demo `views.js → hilo`): el día como un vínculo vertical
@@ -61,6 +74,7 @@ export function Hilo({
   now,
   here,
   onOpenEvent,
+  actionsFor,
   onToggleReminder,
   onOpenReminder,
   weave,
@@ -75,42 +89,21 @@ export function Hilo({
   }, []);
   const rows: Row[] = [
     ...events.map((e): Row => {
-      const whole = isSpanning(e);
+      const view = describeEvent(e, now);
       return {
         // Lo de días enteros no tiene hora: va primero y nunca está «en curso».
-        at: whole ? Number.NEGATIVE_INFINITY : e.start.getTime(),
+        at: view.whole ? Number.NEGATIVE_INFINITY : e.start.getTime(),
         key: `e-${e.key}`,
-        className: cn(
-          whole && "is-allday",
-          e.end.getTime() <= t ? "is-past" : !whole && e.start.getTime() <= t && "is-live",
-        ),
-        mode: e.mode,
+        className: cn(view.whole && "is-allday", view.past && "is-past", view.live && "is-live"),
+        style: view.style,
         content: (
-          <button
-            type="button"
-            className="y-agenda-knot-btn"
-            data-ev={e.id}
-            onClick={() => onOpenEvent(e)}
-          >
-            {whole ? (
-              <span aria-hidden />
-            ) : (
-              <time dateTime={e.start.toISOString()}>{hhmm(e.start)}</time>
-            )}
-            <i aria-hidden />
-            <span className="y-agenda-what">
-              <span className="y-agenda-knot-title">
-                {e.title}
-                {isGoogleEvent(e.master) ? (
-                  <span className="y-agenda-gmark">
-                    <span aria-hidden>G</span>
-                    <span className="sr-only"> De Google Calendar</span>
-                  </span>
-                ) : null}
-              </span>
-              {whole ? <span>{spanLabel(e)}</span> : e.location ? <span>{e.location}</span> : null}
-            </span>
-          </button>
+          <EventItem
+            event={e}
+            now={now}
+            size="row"
+            onOpen={onOpenEvent}
+            actions={actionsFor?.(e)}
+          />
         ),
       };
     }),
@@ -176,8 +169,24 @@ export function Hilo({
     });
   }
 
+  // Lo que se suma con la pantalla abierta entra con movimiento; lo del comienzo, no.
+  const listRef = useRef<HTMLOListElement>(null);
+  const reduced = useReducedMotion();
+  const seen = useRef<ReadonlySet<string> | null>(null);
+  const keys = rows.map((r) => r.key).join("\n");
+  useLayoutEffect(() => {
+    const before = seen.current;
+    const now = keys.split("\n");
+    seen.current = new Set(now);
+    // De nada a algo es la primera carga: ahí ya se teje el hilo.
+    if (!before || before.size < 2) return;
+    now.forEach((key, i) => {
+      if (!before.has(key)) appear(listRef.current?.children[i] ?? null, { reduced });
+    });
+  }, [keys, reduced]);
+
   return (
-    <ol className={cn("y-agenda-hilo", weaving && "is-weave")} aria-label={label}>
+    <ol ref={listRef} className={cn("y-agenda-hilo", weaving && "is-weave")} aria-label={label}>
       {rows.map((r, i) => (
         <li
           key={r.key}
@@ -185,7 +194,7 @@ export function Hilo({
           style={
             {
               "--i": Math.min(i, 6),
-              "--c": r.mode ? `var(--m-${r.mode})` : undefined,
+              ...r.style,
             } as CSSProperties
           }
         >

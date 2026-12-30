@@ -3,13 +3,18 @@ import { describe, expect, it } from "vitest";
 import { type DayEvent, toDayEvents } from "./day";
 import {
   aroundEvent,
+  canSkip,
+  clashAt,
+  describeEvent,
   eventCountdown,
   eventLength,
   eventRepeats,
   eventsNear,
   eventWhen,
+  firstOfRule,
   freeLabel,
   nextDates,
+  skipLine,
 } from "./eventView";
 
 // Lunes 14 de diciembre de 2026, 12:00.
@@ -150,12 +155,76 @@ describe("cada cuánto se repite", () => {
     expect(eventRepeats(weekdays, NOW)).toBe("Se repite");
   });
 
-  it("las próximas fechas, sin las sacadas, y vacío si la regla está mal escrita", () => {
+  it("las próximas fechas, sin las sacadas; con la regla mal escrita, solo la primera", () => {
     // El miércoles 23 a la misma hora, en la zona en que corra el test.
     const skipped = new Date(2026, 11, 23, 9, 0).toISOString().replace(/[-:]|\.\d+/g, "");
     const e = series(["RRULE:FREQ=WEEKLY;BYDAY=WE", `EXDATE:${skipped}`]);
     expect(nextDates(e, NOW, 2).map((d) => d.getDate())).toEqual([16, 30]);
-    expect(nextDates(series(["RRULE:FREQ=NUNCA"]), NOW)).toEqual([]);
+    expect(nextDates(series(["RRULE:FREQ=NUNCA"]), NOW).map((d) => d.getDate())).toEqual([16]);
     expect(nextDates(ev(16, 9, 0, 60), NOW)).toEqual([]);
+  });
+});
+
+describe("sacar una fecha de una serie", () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const weekly = (over: Partial<AgendaEvent> = {}) =>
+    ev(16, 9, 0, 60, { time_zone: tz, recurrence: ["RRULE:FREQ=WEEKLY"], ...over });
+
+  it("con hora va el instante; de día completo, el día", () => {
+    const e = weekly();
+    expect(skipLine(e)).toBe(`EXDATE:${e.start.toISOString().replace(/[-:]|\.\d+/g, "")}`);
+    expect(
+      skipLine(weekly({ start_at: new Date(2026, 11, 16).toISOString(), all_day: true })),
+    ).toBe("EXDATE;VALUE=DATE:20261216");
+  });
+
+  it("se ofrece solo si de verdad la saca", () => {
+    expect(canSkip(weekly())).toBe(true);
+    expect(canSkip(weekly({ recurrence: ["RRULE:FREQ=NUNCA"] }))).toBe(false);
+    expect(canSkip(ev(16, 9, 0, 60))).toBe(false);
+  });
+});
+
+describe("al crear o mover", () => {
+  it("con qué se pisa y cuánto", () => {
+    const list = [ev(15, 16, 0, 60, { title: "Clase" }), ev(15, 0, 0, DAY, { all_day: true })];
+    const clash = clashAt(list, new Date(2026, 11, 15, 16, 30), new Date(2026, 11, 15, 17, 30));
+    expect(clash).toMatchObject({ minutes: 30, event: { title: "Clase" } });
+    // Pegados no se pisan, y lo de todo el día no ocupa horas.
+    expect(clashAt(list, new Date(2026, 11, 15, 17, 0), new Date(2026, 11, 15, 18, 0))).toBeNull();
+  });
+
+  it("«los lunes» desde un miércoles arranca el lunes", () => {
+    const wed = new Date(2026, 11, 16, 9, 0);
+    expect(firstOfRule("RRULE:FREQ=WEEKLY;BYDAY=MO", wed, false)).toEqual(
+      new Date(2026, 11, 21, 9, 0),
+    );
+    expect(firstOfRule("RRULE:FREQ=DAILY", wed, false)).toEqual(wed);
+  });
+});
+
+describe("la descripción que comparten todas las vistas", () => {
+  it("la hora, lo de abajo y si ya pasó o está en curso", () => {
+    expect(describeEvent(ev(14, 11, 30, 60, { location: "Aula 3" }), NOW)).toMatchObject({
+      hour: "11:30",
+      detail: "Aula 3",
+      live: true,
+      past: false,
+      google: false,
+    });
+    expect(describeEvent(ev(14, 9, 0, 60), NOW)).toMatchObject({ past: true, live: false });
+    expect(describeEvent(ev(14, 0, 0, DAY, { all_day: true }), NOW)).toMatchObject({
+      whole: true,
+      hour: "Todo el día",
+      live: false,
+    });
+  });
+
+  it("el color es el del modo; sin modo, ninguno", () => {
+    expect(describeEvent(ev(14, 9, 0, 60, { mode: "vida" }), NOW).style).toMatchObject({
+      "--c": "var(--m-vida)",
+      "--t": "var(--tint-vida)",
+    });
+    expect(describeEvent(ev(14, 9, 0, 60), NOW).style).toEqual({});
   });
 });

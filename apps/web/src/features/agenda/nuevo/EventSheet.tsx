@@ -2,6 +2,7 @@
 
 import {
   type EventPatch,
+  fetchEventById,
   useCreateEvent,
   useDeleteEventById,
   usePatchEventById,
@@ -9,24 +10,33 @@ import {
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useFrameActions } from "@/components/frame/FrameContext";
 import { afterDialogs } from "@/components/kit/afterDialogs";
+import { Button } from "@/components/kit/Button";
+import { Chip } from "@/components/kit/Chip";
 import { DragSheet } from "@/components/kit/DragSheet";
 import { KitIcon } from "@/components/kit/KitIcon";
+import { Menu, type MenuEntry } from "@/components/kit/Menu";
+import { Row, RowList } from "@/components/kit/Row";
+import { Disclosure } from "@/components/kit/Tabs";
 import { useToast } from "@/components/kit/ToastStack";
 import { useReturnFocus } from "@/components/kit/useReturnFocus";
 import { MODE_BY_ID } from "@/components/ui/modes";
+import { useMe } from "@/features/profile/api";
 import { useWillNotify } from "@/features/push/useWillNotify";
 import { cn } from "@/lib/cn";
 import { type DayEvent, isGoogleEvent, isSpanning } from "./day";
-import { EventForm, type EventValues } from "./EventForm";
+import { EventForm, type EventValues, localZone, toEventCreate } from "./EventForm";
 import {
   aroundEvent,
+  canSkip,
   eventCountdown,
   eventLength,
   eventRepeats,
   eventWhen,
   freeLabel,
   nextDates,
+  skipLine,
 } from "./eventView";
+import { downloadIcs, toText } from "./ics";
 import {
   addDays,
   capitalize,
@@ -41,6 +51,8 @@ import {
 
 type Props = {
   event: DayEvent | null;
+  /** Con qué abre: leerlo, o directo a una de sus acciones (el menú de una fila). */
+  start?: EventSheetView;
   now: Date;
   /** Lo de ese día y lo que se cruza (`eventsNear`), o `null` si todavía no se sabe. */
   day?: readonly DayEvent[] | null;
@@ -49,26 +61,33 @@ type Props = {
   onDelete: (event: DayEvent) => void;
 };
 
-type View = "read" | "edit" | "move" | "copy";
+export type EventSheetView = "read" | "edit" | "move" | "copy" | "delete";
+type View = EventSheetView;
 
 const TITLES: Record<Exclude<View, "read">, string> = {
   edit: "Editar evento",
   move: "Mover evento",
   copy: "Duplicar evento",
+  delete: "Borrar evento",
 };
 
 const SAVE_FAILED = "No pude guardarlo. Probá de nuevo en un rato.";
+const SKIP_FAILED = "No pude borrar esa fecha. Probá de nuevo en un rato.";
 const COPY_FAILED = "No pude agendarlo. Probá de nuevo en un rato.";
 
-/** El aviso sale unos 10 minutos antes (`event_alerts.py`): más cerca, ya no se promete. */
-const ALERT_MS = 11 * MIN_MS;
+/** La anticipación del aviso si la persona no la cambió (`event_alerts.py`). */
+const LEAD_DEFAULT = 10;
 
 const valuesOf = (event: DayEvent): EventValues => ({
   title: event.title,
   start: event.start,
   mins: event.master.duration_min,
+  allDay: event.allDay,
   mode: event.mode,
   location: event.location,
+  recurrence: event.master.recurrence?.length ? event.master.recurrence : null,
+  notes: event.master.notes ?? null,
+  url: event.master.meeting_url ?? null,
 });
 
 /** Solo lo que cambió, y lo mismo al revés para «Deshacer». */
@@ -96,6 +115,26 @@ function changes(event: DayEvent, v: EventValues): { patch: EventPatch; undo: Ev
     patch.location = v.location;
     undo.location = event.location;
   }
+  if (v.notes !== (master.notes ?? null)) {
+    patch.notes = v.notes;
+    undo.notes = master.notes ?? null;
+  }
+  if (v.url !== (master.meeting_url ?? null)) {
+    patch.meeting_url = v.url;
+    undo.meeting_url = master.meeting_url ?? null;
+  }
+  const lines = master.recurrence?.length ? master.recurrence : null;
+  if (v.recurrence?.join("\n") !== lines?.join("\n")) {
+    patch.recurrence = v.recurrence;
+    undo.recurrence = lines;
+    // Sin huso no hay repetición; el que ya tiene no se toca.
+    if (v.recurrence && !master.time_zone) patch.time_zone = localZone();
+    // Al dejar de repetirse queda la fecha que se ve, no la primera de la serie.
+    if (!v.recurrence) {
+      patch.start_at = isoLocal(event.start);
+      undo.start_at = master.start_at;
+    }
+  }
   return { patch, undo };
 }
 
@@ -105,24 +144,33 @@ function changes(event: DayEvent, v: EventValues): { patch: EventPatch; undo: Ev
  * avisa. Un toque lo edita, lo mueve o lo duplica ahí mismo. Una serie se edita entera, sin
  * tocar la fecha; un evento de Google es de solo lectura (ADR-041 D4).
  */
-export function EventSheet({ event: open, now, day = null, onClose, onDelete }: Props) {
+export function EventSheet({
+  event: open,
+  start: firstView = "read",
+  now,
+  day = null,
+  onClose,
+  onDelete,
+}: Props) {
   const toast = useToast();
   const { fillField } = useFrameActions();
   const patchEvent = usePatchEventById();
   const createEvent = useCreateEvent();
   const removeEvent = useDeleteEventById();
   const notifies = useWillNotify("notify_events");
+  const me = useMe({ enabled: notifies });
+  const lead = me.data?.preferences.notify_events_lead_min ?? LEAD_DEFAULT;
   // Al cerrar, la hoja sale con lo último que mostró (no se vacía en la salida).
   const [prev, setPrev] = useState(open);
   const [last, setLast] = useState({ event: open, day });
-  const [view, setView] = useState<View>("read");
+  const [view, setView] = useState<View>(firstView);
   // De qué vista se vuelve a la lectura: el foco va al botón que la abrió.
   const [from, setFrom] = useState<View>("edit");
   const [backRef, armBack] = useReturnFocus<HTMLButtonElement>();
   if (open !== prev) {
     setPrev(open);
-    // Cada apertura arranca en lectura; un refetch con la hoja abierta no la saca de editar.
-    if (open && open.key !== prev?.key) setView("read");
+    // Cada apertura arranca en su vista; un refetch con la hoja abierta no la saca de editar.
+    if (open && open.key !== prev?.key) setView(firstView);
   }
   if (open && (open !== last.event || day !== last.day)) setLast({ event: open, day });
   const event = open ?? last.event;
@@ -174,30 +222,23 @@ export function EventSheet({ event: open, now, day = null, onClose, onDelete }: 
     const { id } = event;
     const saved = await settle(() => patchEvent.mutateAsync({ id, patch }), SAVE_FAILED);
     if (!saved) return;
-    toast(patch.start_at ? `Quedó para ${formatWhen(v.start, now)}.` : "Guardado.", {
-      action: {
-        label: "Deshacer",
-        run: () =>
-          patchEvent.mutate(
-            { id, patch: undo },
-            { onError: () => toast("No pude deshacerlo.", { variant: "error" }) },
-          ),
+    toast(
+      patch.start_at && !undo.recurrence ? `Quedó para ${formatWhen(v.start, now)}.` : "Guardado.",
+      {
+        action: {
+          label: "Deshacer",
+          run: () =>
+            patchEvent.mutate(
+              { id, patch: undo },
+              { onError: () => toast("No pude deshacerlo.", { variant: "error" }) },
+            ),
+        },
       },
-    });
+    );
   };
 
   const copy = async (v: EventValues) => {
-    const created = await settle(
-      () =>
-        createEvent.mutateAsync({
-          title: v.title,
-          start_at: isoLocal(v.start),
-          duration_min: v.mins,
-          mode: v.mode,
-          ...(v.location ? { location: v.location } : {}),
-        }),
-      COPY_FAILED,
-    );
+    const created = await settle(() => createEvent.mutateAsync(toEventCreate(v)), COPY_FAILED);
     if (!created) return;
     toast(`Agendado ${formatWhen(v.start, now)}.`, {
       action: {
@@ -210,6 +251,74 @@ export function EventSheet({ event: open, now, day = null, onClose, onDelete }: 
     });
   };
 
+  /** Saltea solo la fecha que se ve; las demás de la serie quedan. */
+  const [skipping, setSkipping] = useState(false);
+  const skipDate = async () => {
+    if (!event || skipping || patchEvent.isPending) return;
+    const { id } = event;
+    const line = skipLine(event);
+    const lines = event.master.recurrence ?? [];
+    setSkipping(true);
+    const saved = await settle(
+      () => patchEvent.mutateAsync({ id, patch: { recurrence: [...lines, line] } }),
+      SKIP_FAILED,
+    )
+      .catch(() => {
+        toast(SKIP_FAILED, { variant: "error" });
+        return null;
+      })
+      .finally(() => setSkipping(false));
+    if (!saved) return;
+    toast(`Borré solo ${relativeDay(event.start, now).replace(/^(?!el )/, "el de ")}.`, {
+      action: {
+        label: "Deshacer",
+        run: async () => {
+          try {
+            // Con lo que hay ahora: en el medio se pudo sacar otra fecha.
+            const current = await fetchEventById(id);
+            if (!current?.recurrence) throw new Error("sin serie");
+            const recurrence = current.recurrence.filter((l) => l !== line);
+            await patchEvent.mutateAsync({ id, patch: { recurrence } });
+          } catch {
+            toast("No pude deshacerlo.", { variant: "error" });
+          }
+        },
+      },
+    });
+  };
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Copiado.");
+    } catch {
+      toast("No pude copiarlo. Probá de nuevo.", { variant: "error" });
+    }
+  };
+  const takeOut: MenuEntry[] = event
+    ? [
+        {
+          label: "Copiar como texto",
+          icon: "copiar",
+          onSelect: () => void copyText(toText(event, now)),
+        },
+        ...(event.location
+          ? [
+              {
+                label: "Copiar la dirección",
+                icon: "copiar" as const,
+                onSelect: () => void copyText(event.location ?? ""),
+              },
+            ]
+          : []),
+        {
+          label: "Descargar para otro calendario",
+          icon: "descargar",
+          onSelect: () => downloadIcs(event, now),
+        },
+      ]
+    : [];
+
   /** Deja el pedido escrito en el campo global, sin mandarlo. */
   const prepare = () => {
     if (!event) return;
@@ -218,6 +327,10 @@ export function EventSheet({ event: open, now, day = null, onClose, onDelete }: 
     afterDialogs(() => fillField(`Ayudame a preparar «${event.title}», ${when}. `));
   };
 
+  // El backend ya lo valida; un enlace que no es de la web nunca llega a un `href`.
+  const link = /^https?:\/\//i.test(event?.master.meeting_url ?? "")
+    ? event?.master.meeting_url
+    : null;
   const reading = view === "read";
   const countdown = event ? eventCountdown(event, now) : null;
   const facts = event
@@ -248,26 +361,26 @@ export function EventSheet({ event: open, now, day = null, onClose, onDelete }: 
       footer={
         event && reading ? (
           readOnly ? (
-            <button type="button" className="y-btn y-btn-primary" onClick={onClose}>
+            <Button variant="primary" onClick={onClose}>
               Listo
-            </button>
+            </Button>
           ) : (
             <>
-              <button
-                type="button"
-                className="y-btn y-btn-quiet y-agenda-delete"
-                onClick={() => onDelete(event)}
+              <Button
+                ref={from === "delete" ? backRef : undefined}
+                variant="quiet"
+                className="y-agenda-delete"
+                onClick={() => (event.recurring ? go("delete") : onDelete(event))}
               >
-                {event.recurring ? "Borrar la serie" : "Borrar"}
-              </button>
-              <button
+                Borrar
+              </Button>
+              <Button
                 ref={from === "edit" ? backRef : undefined}
-                type="button"
-                className="y-btn y-btn-primary"
+                variant="primary"
                 onClick={() => go("edit")}
               >
                 Editar
-              </button>
+              </Button>
             </>
           )
         ) : null
@@ -275,46 +388,93 @@ export function EventSheet({ event: open, now, day = null, onClose, onDelete }: 
     >
       {!event ? null : view === "read" ? (
         <>
-          {readOnly ? null : (
-            <div className="y-chips">
-              {event.recurring || whole ? null : (
-                <>
-                  <button
-                    ref={from === "move" ? backRef : undefined}
-                    type="button"
-                    className="y-chip"
-                    onClick={() => go("move")}
-                  >
-                    <KitIcon name="agenda" size={16} />
-                    Mover
-                  </button>
-                  <button
-                    ref={from === "copy" ? backRef : undefined}
-                    type="button"
-                    className="y-chip"
-                    onClick={() => go("copy")}
-                  >
-                    <KitIcon name="copiar" size={16} />
-                    Duplicar
-                  </button>
-                </>
-              )}
-              {event.start > now ? (
-                <button type="button" className="y-chip" onClick={prepare}>
-                  <KitIcon name="dialogo" size={16} />
-                  Prepararme
+          <div className="y-chips">
+            {link ? (
+              <a className="y-chip" href={link} target="_blank" rel="noopener noreferrer">
+                <KitIcon name="flecha" size={16} />
+                Entrar a la reunión
+              </a>
+            ) : null}
+            {readOnly || event.recurring || whole ? null : (
+              <>
+                <button
+                  ref={from === "move" ? backRef : undefined}
+                  type="button"
+                  className="y-chip"
+                  onClick={() => go("move")}
+                >
+                  <KitIcon name="agenda" size={16} />
+                  Mover
                 </button>
-              ) : null}
-            </div>
-          )}
+                <button
+                  ref={from === "copy" ? backRef : undefined}
+                  type="button"
+                  className="y-chip"
+                  onClick={() => go("copy")}
+                >
+                  <KitIcon name="copiar" size={16} />
+                  Duplicar
+                </button>
+              </>
+            )}
+            {!readOnly && event.start > now ? (
+              <Chip onClick={prepare}>
+                <KitIcon name="dialogo" size={16} />
+                Prepararme
+              </Chip>
+            ) : null}
+            <Menu
+              label="Copiar o descargar"
+              items={takeOut}
+              trigger={(props) => (
+                <button {...props} type="button" className="y-chip">
+                  <KitIcon name="copiar" size={16} />
+                  Copiar o descargar
+                </button>
+              )}
+            />
+          </div>
+          {event.master.notes ? (
+            <section className="y-agenda-own-notes">
+              <h3>Notas</h3>
+              <p>{event.master.notes}</p>
+            </section>
+          ) : null}
           {shownDay && !whole ? <DayAround event={event} day={shownDay} /> : null}
           <EventNotes
             key={event.key}
             event={event}
             now={now}
-            notifies={notifies && !whole && event.start.getTime() - now.getTime() > ALERT_MS}
+            lead={
+              // Más cerca que eso el aviso ya salió o está por salir: no se promete.
+              notifies && !whole && event.start.getTime() - now.getTime() > (lead + 1) * MIN_MS
+                ? lead
+                : null
+            }
             google={readOnly}
           />
+        </>
+      ) : view === "delete" ? (
+        <>
+          <RowList label="Qué borrar">
+            {canSkip(event) ? (
+              <Row
+                title="Solo esta fecha"
+                sub={eventWhen(event, now)}
+                disabled={skipping}
+                onClick={() => void skipDate()}
+              />
+            ) : null}
+            <Row
+              title="Toda la serie"
+              sub={eventRepeats(event, now)}
+              disabled={skipping}
+              onClick={() => onDelete(event)}
+            />
+          </RowList>
+          <div className="y-agenda-form-foot">
+            <Button onClick={back}>Cancelar</Button>
+          </div>
         </>
       ) : (
         <EventForm
@@ -325,7 +485,7 @@ export function EventSheet({ event: open, now, day = null, onClose, onDelete }: 
               : valuesOf(event)
           }
           now={now}
-          existing={view !== "copy"}
+          existing={view === "copy" ? undefined : event.master}
           fixedWhen={
             view === "copy"
               ? undefined
@@ -402,32 +562,24 @@ function DayAround({ event, day }: { event: DayEvent; day: readonly DayEvent[] }
 function EventNotes({
   event,
   now,
-  notifies,
+  lead,
   google,
 }: {
   event: DayEvent;
   now: Date;
-  notifies: boolean;
+  /** Cuántos minutos antes llega el aviso; `null` si no va a llegar. */
+  lead: number | null;
   google: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const repeats = eventRepeats(event, now);
-  const dates = open ? nextDates(event, now) : [];
-  if (!repeats && !notifies && !google) return null;
+  const dates = nextDates(event, now);
+  if (!repeats && lead === null && !google) return null;
   return (
     <ul className="y-agenda-notes">
       {repeats ? (
         <li>
           <span>{repeats}</span>
-          <button
-            type="button"
-            className="y-link-btn"
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-          >
-            {open ? "Ocultar fechas" : "Ver fechas"}
-          </button>
-          {open ? (
+          <Disclosure summary="Ver fechas">
             <ul className="y-agenda-dates">
               {dates.length ? (
                 dates.map((d) => <li key={d.getTime()}>{capitalize(longDate(d))}</li>)
@@ -435,10 +587,12 @@ function EventNotes({
                 <li>No quedan fechas en el próximo año.</li>
               )}
             </ul>
-          ) : null}
+          </Disclosure>
         </li>
       ) : null}
-      {notifies ? <li>Te aviso unos 10 minutos antes.</li> : null}
+      {lead !== null ? (
+        <li>Te aviso {lead === 60 ? "una hora" : `unos ${lead} minutos`} antes.</li>
+      ) : null}
       {google ? (
         <li>Viene de Google Calendar. Acá es de solo lectura: se cambia en Google.</li>
       ) : null}

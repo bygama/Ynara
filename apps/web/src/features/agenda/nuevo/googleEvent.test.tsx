@@ -47,7 +47,7 @@ describe("eventos importados de Google (ADR-041 D4)", () => {
         label="Hilo"
       />,
     );
-    expect(screen.getAllByText(/De Google Calendar/)).toHaveLength(1);
+    expect(screen.getAllByText(/, de Google Calendar/)).toHaveLength(1);
   });
 
   it("la hoja de un evento de Google no ofrece borrar y dice que es de solo lectura", () => {

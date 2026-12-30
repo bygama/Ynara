@@ -1,11 +1,11 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueryClient } from "@tanstack/react-query";
 import { qk } from "@ynara/core";
-import { fetchEvents, useEvents } from "@ynara/core/features/agenda";
+import { useEvents } from "@ynara/core/features/agenda";
 import { expandAll } from "@ynara/core/features/agenda/expand";
 import { patchReminder, useReminders } from "@ynara/core/features/reminders";
-import type { AgendaEvent, ReminderOut } from "@ynara/shared-schemas";
+import type { ReminderOut } from "@ynara/shared-schemas";
 import { useMemo, useRef } from "react";
 import { useToast } from "@/components/kit/ToastStack";
 import { type DayEvent, type DayReminder, reminderKey, toDayEvents, toDayReminders } from "./day";
@@ -35,16 +35,6 @@ export function useDayEvents(from: Date, days: number) {
     [query.data, range],
   );
   return { ...query, events };
-}
-
-/** Todos los eventos, sin rango: solo para encontrar el de un enlace (`?evento=`). */
-export function useEventById(id: string | null) {
-  return useQuery({
-    queryKey: qk.agenda.all(),
-    queryFn: () => fetchEvents(),
-    enabled: id !== null,
-    select: (items: AgendaEvent[]) => items.find((e) => e.id === id) ?? null,
-  });
 }
 
 /** Los recordatorios de `useReminders` (core), en la forma del hilo. */

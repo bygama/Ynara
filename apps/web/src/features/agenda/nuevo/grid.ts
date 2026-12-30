@@ -1,7 +1,7 @@
 import { type ColumnPlacement, layoutColumns } from "@ynara/core/features/agenda";
 import type { AgendaEvent } from "@ynara/shared-schemas";
 import { gridHeight, gridTop, hourBounds, toLayoutInterval } from "../format";
-import { coversDay, type DayEvent, isSpanning, lastDay, onDay } from "./day";
+import { coversDay, type DayEvent, type DayReminder, isSpanning, lastDay, onDay } from "./day";
 import { addDays, dayDiff, MIN_MS } from "./time";
 
 /**
@@ -132,15 +132,16 @@ export function monthRows(rowPx: number): number {
 }
 
 /**
- * Lo de un día en la celda del mes: lo de días enteros primero. Entran hasta `rows`
+ * Lo de un día en la celda del mes: lo de días enteros primero y los recordatorios al final. Entran hasta `rows`
  * renglones; si hay más, uno menos y `more` cuenta el resto.
  */
 export function monthCell(
   events: readonly DayEvent[],
   day: Date,
   rows = MONTH_ROWS,
-): { all: DayEvent[]; shown: DayEvent[]; more: number } {
-  const all = onDay(events, day);
+  reminders: readonly DayReminder[] = [],
+): { all: (DayEvent | DayReminder)[]; shown: (DayEvent | DayReminder)[]; more: number } {
+  const all = [...onDay(events, day), ...onDay(reminders, day)];
   const shown = all.length > rows ? all.slice(0, rows - 1) : all;
   return { all, shown, more: all.length - shown.length };
 }

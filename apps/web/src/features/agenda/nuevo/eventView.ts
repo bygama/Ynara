@@ -1,6 +1,16 @@
 import { expand } from "@ynara/core/features/agenda/expand";
 import { repeatLabel, repeatUntil } from "@ynara/core/features/reminders";
-import { type DayEvent, isSpanning, lastDay, plural, timed, toDayEvents } from "./day";
+import type { CSSProperties } from "react";
+import {
+  type DayEvent,
+  isGoogleEvent,
+  isSpanning,
+  lastDay,
+  plural,
+  spanLabel,
+  timed,
+  toDayEvents,
+} from "./day";
 import {
   addDays,
   capitalize,
@@ -20,13 +30,46 @@ import {
  * alrededor ese día. Todo puro y con `now` por parámetro.
  */
 
+/** Un evento como lo dibuja cualquier vista: todas dicen lo mismo de la misma forma. */
+export type EventView = {
+  /** Ocupa días enteros: no tiene hora. */
+  whole: boolean;
+  /** «16:00» o «Todo el día». */
+  hour: string;
+  /** Debajo del título: los días que toma, o el lugar. */
+  detail: string | null;
+  past: boolean;
+  live: boolean;
+  /** Importado de Google: solo lectura. */
+  google: boolean;
+  /** El color del modo (`--c`) y su tinte (`--t`); sin modo, los de la tinta. */
+  style: CSSProperties;
+};
+
+export function describeEvent(event: DayEvent, now: Date): EventView {
+  const whole = isSpanning(event);
+  const past = event.end <= now;
+  return {
+    whole,
+    hour: whole ? "Todo el día" : hhmm(event.start),
+    detail: whole ? spanLabel(event) : event.location,
+    past,
+    live: !whole && !past && event.start <= now,
+    google: isGoogleEvent(event.master),
+    style: {
+      "--c": event.mode ? `var(--m-${event.mode})` : undefined,
+      "--t": event.mode ? `var(--tint-${event.mode})` : undefined,
+    } as CSSProperties,
+  };
+}
+
 /** Desde cuántos minutos un hueco se cuenta como un rato libre. */
 const FREE_MIN = 30;
 
 /** «De hoy», «Del viernes» (de + el = del). */
 const fromDay = (rel: string) => (rel.startsWith("el ") ? `Del ${rel.slice(3)}` : `De ${rel}`);
 /** «a mañana», «al domingo» (a + el = al). */
-const toDay = (rel: string) => (rel.startsWith("el ") ? `al ${rel.slice(3)}` : `a ${rel}`);
+export const toDay = (rel: string) => (rel.startsWith("el ") ? `al ${rel.slice(3)}` : `a ${rel}`);
 
 /**
  * Cuándo es: «Hoy, 10:00 a 11:30»; de día completo, «Hoy, todo el día» o «Del viernes al
@@ -91,22 +134,27 @@ export function eventsNear(
 
 const minutes = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / MIN_MS);
 
+/** Con quién se pisa más un rato, y cuántos minutos. Lo de días enteros no cuenta. */
+export function clashAt(list: readonly DayEvent[], start: Date, end: Date): Around["clash"] {
+  let clash: Around["clash"] = null;
+  for (const e of timed(list)) {
+    if (e.end <= start || e.start >= end) continue;
+    const shared = minutes(e.start > start ? e.start : start, e.end < end ? e.end : end);
+    if (!clash || shared > clash.minutes) clash = { event: e, minutes: shared };
+  }
+  return clash;
+}
+
 /** Lo que hay antes y después de un evento en la lista de su día. Lo de días enteros no cuenta. */
 export function aroundEvent(list: readonly DayEvent[], event: DayEvent): Around {
   const others = timed(list).filter((e) => e.key !== event.key);
   let before: DayEvent | null = null;
   let after: DayEvent | null = null;
-  let clash: Around["clash"] = null;
   for (const e of others) {
     if (e.end <= event.start) {
       if (!before || e.end > before.end) before = e;
     } else if (e.start >= event.end) {
       if (!after || e.start < after.start) after = e;
-    } else {
-      const from = e.start > event.start ? e.start : event.start;
-      const to = e.end < event.end ? e.end : event.end;
-      const shared = minutes(from, to);
-      if (!clash || shared > clash.minutes) clash = { event: e, minutes: shared };
     }
   }
   // Un hueco es libre si nada más lo toca: el que se pisa puede ocuparlo.
@@ -117,7 +165,7 @@ export function aroundEvent(list: readonly DayEvent[], event: DayEvent): Around 
   return {
     before,
     after,
-    clash,
+    clash: clashAt(others, event.start, event.end),
     freeBefore: freeBefore >= FREE_MIN ? freeBefore : 0,
     freeAfter: freeAfter >= FREE_MIN ? freeAfter : 0,
   };
@@ -127,6 +175,9 @@ export function aroundEvent(list: readonly DayEvent[], event: DayEvent): Around 
 export function freeLabel(mins: number): string {
   return `${formatDuration(mins)} ${mins === 60 ? "libre" : "libres"}`;
 }
+
+/** ¿Es la línea de la regla (y no una fecha sumada o salteada)? */
+export const isRule = (line: string) => /^(RRULE:)?FREQ=/i.test(line);
 
 /**
  * ¿La regla nombra días que acá son otros? Está en la zona del evento: un martes 22:30 de
@@ -144,7 +195,7 @@ function namesOtherDays(rule: string, event: DayEvent): boolean {
  */
 export function eventRepeats(event: DayEvent, now: Date): string | null {
   if (!event.recurring) return null;
-  const rules = (event.master.recurrence ?? []).filter((line) => /^(RRULE:)?FREQ=/i.test(line));
+  const rules = (event.master.recurrence ?? []).filter(isRule);
   const [rule] = rules;
   if (!rule || rules.length > 1 || namesOtherDays(rule, event)) return "Se repite";
   const until = repeatUntil(rule);
@@ -155,6 +206,49 @@ export function eventRepeats(event: DayEvent, now: Date): string | null {
         }`
       : ""
   }`;
+}
+
+/** La primera fecha de una regla desde `start`: «los lunes» desde un miércoles es el lunes. */
+export function firstOfRule(rule: string, start: Date, allDay: boolean): Date {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  const [first] = expand(
+    {
+      id: "",
+      title: "",
+      start_at: isoLocal(start),
+      duration_min: 1,
+      mode: null,
+      status: "confirmed",
+      location: null,
+      time_zone: timeZone,
+      all_day: allDay,
+      recurrence: [rule],
+    },
+    { from: isoLocal(start), to: isoLocal(addDays(start, 366)) },
+  );
+  return first ? new Date(first.start_at) : start;
+}
+
+/** La línea que saltea esta fecha de su serie. De día completo, el día; si no, el instante. */
+export function skipLine(event: DayEvent): string {
+  if (event.allDay) {
+    return `EXDATE;VALUE=DATE:${isoLocal(event.start).slice(0, 10).replaceAll("-", "")}`;
+  }
+  return `EXDATE:${event.start.toISOString().replace(/[-:]|\.\d+/g, "")}`;
+}
+
+/**
+ * ¿Se puede sacar solo esta fecha? No, si la regla no se entiende (la serie se ve con su
+ * primera fecha y saltearla no cambia nada).
+ */
+export function canSkip(event: DayEvent): boolean {
+  if (!event.recurring) return false;
+  const master = {
+    ...event.master,
+    recurrence: [...(event.master.recurrence ?? []), skipLine(event)],
+  };
+  const range = { from: isoLocal(event.start), to: isoLocal(event.end) };
+  return !toDayEvents(expand(master, range)).some((e) => e.key === event.key);
 }
 
 /** Las próximas fechas de una serie desde `now`. Vacío si no se entiende la regla. */

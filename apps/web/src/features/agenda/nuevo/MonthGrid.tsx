@@ -8,8 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
+import type { MenuEntry } from "@/components/kit/Menu";
 import { cn } from "@/lib/cn";
-import { type DayEvent, isGoogleEvent, isSpanning, plural } from "./day";
+import { type DayEvent, type DayReminder, onDay, plural, reminderKey } from "./day";
+import { EventItem, type OpenEvent } from "./EventItem";
+import { describeEvent } from "./eventView";
 import { MONTH_ROWS, monthCell, monthRows } from "./grid";
 import { addDays, capitalize, longDate, monthName, weekdayName, weekdayShort } from "./time";
 import { useFillHeight } from "./useFillHeight";
@@ -22,20 +25,26 @@ type Props = {
   today: Date;
   now: Date;
   events: readonly DayEvent[];
+  reminders: readonly DayReminder[];
   /** Primera carga: la grilla con renglones vacíos donde irían los eventos. */
   loading?: boolean;
-  onOpenEvent: (event: DayEvent) => void;
+  onOpenEvent: OpenEvent;
+  actionsFor: (event: DayEvent) => MenuEntry[];
+  onOpenReminder: (reminder: DayReminder) => void;
+  /** En el celular tocar un día lo elige (lo suyo va debajo de la grilla): se ve cuál es. */
+  picking?: boolean;
   /** Tocar un día (o Enter) lo abre en la vista Día. */
   onOpenDay: (day: Date) => void;
   /** Las flechas mueven el día elegido; si sale del mes, el mes lo sigue. */
   onMove: (day: Date) => void;
 };
 
-const tint = (e: DayEvent) =>
-  ({
-    "--c": e.mode ? `var(--m-${e.mode})` : undefined,
-    "--t": e.mode ? `var(--tint-${e.mode})` : undefined,
-  }) as CSSProperties;
+/** «2 eventos, 1 recordatorio», o nada. */
+const countLabel = (events: number, reminders: number) =>
+  [
+    events ? plural(events, "evento", "eventos") : null,
+    reminders ? plural(reminders, "recordatorio", "recordatorios") : null,
+  ].filter(Boolean);
 
 /**
  * El mes en grilla (DESIGN.md §8): las semanas que tocan el mes (cuatro a seis), de lunes
@@ -54,8 +63,12 @@ export function MonthGrid({
   today,
   now,
   events,
+  reminders,
   loading,
   onOpenEvent,
+  actionsFor,
+  onOpenReminder,
+  picking,
   onOpenDay,
   onMove,
 }: Props) {
@@ -129,7 +142,8 @@ export function MonthGrid({
         {weeks.map((week, w) => (
           <tr key={week[0]?.getTime() ?? w}>
             {week.map((d, i) => {
-              const { all, shown, more } = monthCell(events, d, rows);
+              const { all, shown, more } = monthCell(events, d, rows, reminders);
+              const count = countLabel(onDay(events, d).length, onDay(reminders, d).length);
               const isToday = d.getTime() === today.getTime();
               const ghost = loading && (w * 7 + i) % 3 === 0;
               return (
@@ -147,7 +161,8 @@ export function MonthGrid({
                     data-day={d.getTime()}
                     tabIndex={d.getTime() === sel.getTime() ? 0 : -1}
                     aria-current={isToday ? "date" : undefined}
-                    aria-label={`${longDate(d)}${all.length ? `, ${plural(all.length, "evento", "eventos")}` : ""}`}
+                    aria-pressed={picking ? d.getTime() === sel.getTime() : undefined}
+                    aria-label={[longDate(d), ...count].join(", ")}
                     onClick={() => onOpenDay(d)}
                     onKeyDown={onKeyDown(d)}
                   >
@@ -155,49 +170,55 @@ export function MonthGrid({
                     {all.length ? (
                       <span className="y-agenda-mo-dots" aria-hidden>
                         {all.slice(0, 3).map((e) => (
-                          <i key={e.key} style={tint(e)} />
+                          <i
+                            key={"key" in e ? e.key : reminderKey(e)}
+                            style={"key" in e ? describeEvent(e, now).style : undefined}
+                          />
                         ))}
                       </span>
                     ) : null}
                   </button>
                   {shown.length || more ? (
                     <ul className="y-agenda-mo-list">
-                      {shown.map((e) => (
-                        <li key={e.key}>
-                          <button
-                            type="button"
-                            className={cn(
-                              "y-agenda-mo-ev",
-                              isSpanning(e) && "is-allday",
-                              e.end <= now && "is-past",
-                            )}
-                            style={tint(e)}
-                            tabIndex={-1}
-                            data-ev={e.id}
-                            data-mode={e.mode ?? undefined}
-                            onClick={() => onOpenEvent(e)}
-                          >
-                            <i aria-hidden />
-                            <span>
-                              {e.title}
-                              {isGoogleEvent(e.master) ? (
-                                <span className="sr-only">, de Google Calendar</span>
-                              ) : null}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
+                      {shown.map((e) =>
+                        "key" in e ? (
+                          <li key={e.key}>
+                            <EventItem
+                              event={e}
+                              now={now}
+                              size="min"
+                              onOpen={onOpenEvent}
+                              actions={actionsFor(e)}
+                            />
+                          </li>
+                        ) : (
+                          <li key={reminderKey(e)}>
+                            <button
+                              type="button"
+                              className={cn("y-agenda-mo-ev is-rem", e.done && "is-done")}
+                              tabIndex={-1}
+                              onClick={() => onOpenReminder(e)}
+                            >
+                              <i aria-hidden />
+                              <span>
+                                {e.text}
+                                <span className="sr-only">, recordatorio</span>
+                              </span>
+                            </button>
+                          </li>
+                        ),
+                      )}
                       {more > 0 ? (
                         <li>
                           <button
                             type="button"
                             className="y-agenda-mo-more"
                             tabIndex={-1}
-                            aria-label={`${shown.length ? `${more} más` : plural(more, "evento", "eventos")} el ${longDate(d).toLowerCase()}`}
+                            aria-label={`${shown.length ? `${more} más` : count.join(" y ")} el ${longDate(d).toLowerCase()}`}
                             onClick={() => onOpenDay(d)}
                           >
                             {/* Sin nada arriba, «+2 más» no dice de qué: «2 eventos». */}
-                            {shown.length ? `+${more} más` : plural(more, "evento", "eventos")}
+                            {shown.length ? `+${more} más` : count.join(" y ")}
                           </button>
                         </li>
                       ) : null}

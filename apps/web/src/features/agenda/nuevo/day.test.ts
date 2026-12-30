@@ -8,9 +8,11 @@ import {
   lastDay,
   longestFree,
   modeCounts,
+  nextFree,
   nowLine,
   onDay,
   postponeOptions,
+  reminderSlot,
   repeatsOn,
   spanLabel,
   toDayEvents,
@@ -284,5 +286,43 @@ describe("lo de días enteros", () => {
     // Si del día no queda nada nuevo, no entra: sigue buscando hasta llenar la pila.
     const trip = day([allDay("viaje", 2), ev("dentista", 9, 0, 30, { start_at: iso(15, 9) })]);
     expect(daysAhead(trip, from, 7, 3, true).map(({ at }) => at)).toEqual([0, 2]);
+  });
+});
+
+describe("el próximo rato libre para mover algo que se pisa", () => {
+  const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);
+
+  it("ese día, después de lo que ocupa; nunca antes de ahora", () => {
+    const list = day([ev("a", 11, 0, 60), ev("b", 12, 0, 60)]);
+    expect(nextFree(list, at(13, 11), 60, now)).toEqual(at(13, 13));
+    expect(nextFree([], at(13, 8), 60, now)).toEqual(at(13, 10));
+  });
+
+  it("sin lugar hasta las 22, a la mañana siguiente; sin nada en tres días, no ofrece", () => {
+    expect(nextFree([], at(13, 21, 30), 60, now)).toEqual(at(14, 8));
+    expect(nextFree([], at(13, 11), 15 * 60, now)).toBeNull();
+  });
+});
+
+describe("recordatorios en la semana y el mes", () => {
+  const daily: ReminderOut = {
+    id: "r1",
+    text: "Tomar la pastilla",
+    remind_at: new Date(2026, 11, 13, 23, 45).toISOString(),
+    status: "pending",
+    recurrence: "RRULE:FREQ=DAILY",
+  };
+
+  it("todas las fechas del rango, sin repetir la próxima", () => {
+    const days = repeatsOn([daily], new Date(2026, 11, 12), 5).map((r) => r.at.getDate());
+    expect(days).toEqual([14, 15, 16]);
+  });
+
+  it("su lugar en la grilla no pasa a otro día", () => {
+    const [r] = toDayReminders([daily], now);
+    if (!r) throw new Error("sin recordatorio");
+    const slot = reminderSlot(r);
+    expect(slot.start).toEqual(r.at);
+    expect(onDay([slot], new Date(2026, 11, 14))).toEqual([]);
   });
 });
