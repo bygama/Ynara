@@ -11,12 +11,7 @@ import {
 } from "@ynara/shared-schemas";
 import { create } from "zustand";
 import { persist, type StateStorage } from "zustand/middleware";
-import {
-  type ChatHistory,
-  createChatPersistStorage,
-  mergeSavedChats,
-  pruneChatHistory,
-} from "./persistence";
+import { type ChatAccount, createChatPersistence } from "./persistence";
 import { TURN_SEGMENT_SEPARATOR, type TurnActivity, type TurnStep } from "./turnActivity";
 
 /**
@@ -125,7 +120,9 @@ export type ChatUiMessage = {
    * aceptado por el backend: el turno sigue allá y se guarda (`_chat_stream.py`,
    * decisión 3). Es el id de la sesión del backend donde queda (la cabecera
    * `X-Chat-Session-Id` del 200). Mandarla de nuevo a esa sesión tiene que
-   * reemplazarlo (`drop_last_turns: 1`) en vez de duplicarlo.
+   * reemplazarlo (`drop_last_turns: 1`) en vez de duplicarlo. Se anota apenas
+   * llega el 200 y se borra al cerrar la respuesta: si el turno se corta en el medio (la
+   * red, la app que se cierra), también hay que reemplazarlo.
    */
   replaceOnResend?: string;
   /**
@@ -236,6 +233,19 @@ type ChatActions = {
    * Devuelve el id del mensaje de assistant nuevo (el destino de los deltas).
    */
   startAssistantStream: (sessionId: string, userMessageId: string) => string;
+  /**
+   * El backend aceptó el pedido (el 200): desde acá termina el turno y lo guarda en la
+   * sesión `savedIn` pase lo que pase con el cliente. Queda en la pregunta como
+   * `replaceOnResend` y se escribe ya, con el turno abierto, para que otra pestaña (o
+   * esta, si se cierra) sepa que se está respondiendo y dónde. El parcial de un intento
+   * anterior de la misma pregunta se va: esta respuesta lo reemplaza.
+   */
+  acceptAssistantStream: (
+    sessionId: string,
+    userMessageId: string,
+    assistantId: string,
+    savedIn: string | null,
+  ) => void;
   /** Concatena un delta al texto del mensaje de assistant en curso (corre por token). */
   appendStreamDelta: (sessionId: string, assistantId: string, delta: string) => void;
   /**
@@ -301,12 +311,14 @@ type ChatActions = {
    * `accepted`: el backend había aceptado el pedido (falló después del 200).
    * Ese pedido ya olvidó lo que tenía que olvidar, así que la pregunta pierde
    * `replaceOnResend`; si falló antes (un 429, la red), lo conserva.
+   * `savedIn`: se cortó la conexión con el pedido aceptado. El backend sigue y
+   * guarda el turno en esa sesión: la pregunta queda con `replaceOnResend`.
    */
   failAssistantStream: (
     sessionId: string,
     assistantId: string,
     errorCode?: string,
-    opts?: { retryAfterSeconds?: number | null; accepted?: boolean },
+    opts?: { retryAfterSeconds?: number | null; accepted?: boolean; savedIn?: string | null },
   ) => void;
   /**
    * Cancela el stream (path del AbortController): si llegó texto parcial, el
@@ -418,9 +430,10 @@ function newId(): string {
 
 /**
  * Crea el store de chat sobre el `storage` provisto. Cada app lo instancia una
- * vez con el storage de su plataforma.
+ * vez con el storage de su plataforma. `account`: de quién son las charlas, si el
+ * storage lo comparten varias pestañas (ver `createChatPersistence`).
  */
-export function createChatStore(storage: StateStorage) {
+export function createChatStore(storage: StateStorage, account?: ChatAccount) {
   // Prendido solo mientras se aplica un cambio del stream: esos no se escriben
   // (serían todo el historial en cada token). No mira `streamStatus`: puede
   // haber dos conversaciones respondiendo a la vez, y borrar o renombrar otra
@@ -434,7 +447,7 @@ export function createChatStore(storage: StateStorage) {
       applyingStream = false;
     }
   };
-  const persistStorage = createChatPersistStorage<ChatHistory>(storage, () => applyingStream);
+  const saved = createChatPersistence(storage, () => applyingStream, account);
   return create<ChatState & ChatActions>()(
     persist(
       (set, get) => ({
@@ -494,6 +507,15 @@ export function createChatStore(storage: StateStorage) {
                   m.id === messageId ? { ...m, status, errorCode } : m,
                 ),
               },
+              // Reintentar es usarla: otra pestaña ve que esa pregunta acaba de salir.
+              ...(status === "sending" && s.sessions[sessionId]
+                ? {
+                    sessions: {
+                      ...s.sessions,
+                      [sessionId]: { ...s.sessions[sessionId], updatedAt: Date.now() },
+                    },
+                  }
+                : {}),
             };
           }),
 
@@ -537,6 +559,7 @@ export function createChatStore(storage: StateStorage) {
 
         startAssistantStream: (sessionId, userMessageId) => {
           const assistantId = newId();
+          saved.own.add(userMessageId).add(assistantId);
           setUnsaved(set, (s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
@@ -573,6 +596,27 @@ export function createChatStore(storage: StateStorage) {
           });
           return assistantId;
         },
+
+        acceptAssistantStream: (sessionId, userMessageId, assistantId, savedIn) =>
+          set((s) => {
+            const list = s.messages[sessionId];
+            if (!list) return s;
+            const from = list.findIndex((m) => m.id === userMessageId);
+            const at = list.findIndex((m) => m.id === assistantId);
+            const retried = from !== -1 && !list.slice(from + 1, at).some((m) => m.role === "user");
+            return {
+              messages: {
+                ...s.messages,
+                [sessionId]: list
+                  .filter((_, i) => !(retried && i > from && i < at))
+                  .map((m) => {
+                    if (m.id !== userMessageId) return m;
+                    const question = withoutResendMark(m);
+                    return savedIn ? { ...question, replaceOnResend: savedIn } : question;
+                  }),
+              },
+            };
+          }),
 
         appendStreamDelta: (sessionId, assistantId, delta) =>
           setUnsaved(set, (s) => {
@@ -679,7 +723,7 @@ export function createChatStore(storage: StateStorage) {
             // pintar hasta el done) queda para una fase posterior.
             const degraded = opts?.finishReason === "degraded";
             const closed = list.map((m) => {
-              if (m.id !== assistantId) return m;
+              if (m.id !== assistantId) return m.status === "done" ? withoutResendMark(m) : m;
               const rest = withoutActivity(m);
               if (degraded) {
                 return { ...rest, status: "degraded" as const, text: "", actions: undefined };
@@ -754,6 +798,7 @@ export function createChatStore(storage: StateStorage) {
                     return {
                       ...failed,
                       ...(replaceOnResend && !opts?.accepted ? { replaceOnResend } : {}),
+                      ...(opts?.savedIn ? { replaceOnResend: opts.savedIn } : {}),
                       status: "error" as const,
                       errorCode,
                       ...(seconds ? { retryAt: Date.now() + seconds * 1000 } : {}),
@@ -790,7 +835,9 @@ export function createChatStore(storage: StateStorage) {
                         status: "canceled" as const,
                         ...(opts?.left ? { leftScreen: true as const } : {}),
                       }
-                    : m,
+                    : m.status === "done"
+                      ? withoutResendMark(m)
+                      : m,
                 )
               : list
                   .filter((m) => m.id !== assistantId)
@@ -892,24 +939,22 @@ export function createChatStore(storage: StateStorage) {
             return { sessions, messages };
           }),
 
-        reset: () => set(initialState),
+        reset: () => {
+          saved.wipe();
+          set(initialState);
+        },
       }),
       {
         name: "ynara.chat",
-        storage: persistStorage,
-        // streamStatus es efímero: se omite de la persistencia. `pruneChatHistory`
-        // acota sesiones/mensajes recientes y excluye `reasoning` para no inflar
-        // el storage local.
-        partialize: (s) => pruneChatHistory(s.sessions, s.messages),
+        storage: saved.storage,
+        // streamStatus es efímero: se omite de la persistencia. Los topes y lo que no se
+        // guarda de cada mensaje los aplica la escritura (`pruneChatHistory`).
+        partialize: ({ sessions, messages }) => ({ sessions, messages }),
         // Si la app se cerró con un turno abierto, el status del mensaje (que sí se
         // guarda) quedó en "streaming" o "sending" sin nadie que lo siga: la
-        // burbuja quedaría colgada y sin «Reintentar». `mergeSavedChats` lo baja a
-        // uno terminal, sin tocar los turnos que esta pestaña tiene abiertos si lo
-        // que se vuelve a leer es lo que escribió otra.
-        merge: (saved, current) => ({
-          ...current,
-          ...mergeSavedChats(saved as ChatHistory | undefined, current),
-        }),
+        // burbuja quedaría colgada y sin «Reintentar». `read` lo baja a uno terminal,
+        // sin tocar los turnos que esta pestaña, u otra, tiene abiertos.
+        merge: (stored, current) => ({ ...current, ...saved.read(stored, current) }),
       },
     ),
   );
@@ -958,6 +1003,13 @@ function settleWork(message: ChatUiMessage): ChatUiMessage {
 /** El mensaje sin lo que hacía Ynara: el stream ya cerró (y el trabajo queda sumado). */
 function withoutActivity(message: ChatUiMessage): ChatUiMessage {
   const { activity: _gone, ...rest } = settleWork(message);
+  return rest;
+}
+
+/** La pregunta sin `replaceOnResend`: su turno cerró y no hay qué reemplazar. */
+function withoutResendMark(message: ChatUiMessage): ChatUiMessage {
+  if (message.replaceOnResend === undefined) return message;
+  const { replaceOnResend: _gone, ...rest } = message;
   return rest;
 }
 

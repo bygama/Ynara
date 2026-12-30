@@ -1,5 +1,5 @@
 import { parseRetryAfter } from "@ynara/core/api";
-import { savedTextAfterRefusal } from "@ynara/core/features/chat";
+import { isInFlight, savedTextAfterRefusal } from "@ynara/core/features/chat";
 import {
   AUTO_MODE,
   CHAT_RATE_LIMITED_CODE,
@@ -14,6 +14,7 @@ import { extractErrorCode } from "@/lib/chat";
 import { env } from "@/lib/env";
 import { useUserStore } from "@/stores/user";
 import { useBackendSessionStore } from "./backendSessions";
+import { OTHER_TURN_CODE } from "./constants";
 import { useChatStore } from "./store";
 
 /**
@@ -33,9 +34,10 @@ import { useChatStore } from "./store";
  *    previo a una tool, ADR-040); done → `finishAssistantStream({actions})`;
  *    error (SSE o no-ok) → `failAssistantStream(code)`.
  *
- * Un turno se corta solo por tres cosas: la persona lo detiene (`stopTurn`), su
- * conversación deja de existir (se borró, o se cerró la sesión) o la cuenta
- * cambia. En las dos últimas no se guarda nada de lo que llegó.
+ * Un turno se corta solo por cuatro cosas: la persona lo detiene (`stopTurn`), la
+ * página se va (`settleOnLeave`), su conversación deja de existir (se borró, o se
+ * cerró la sesión) o la cuenta cambia. En las dos últimas no se guarda nada de lo
+ * que llegó.
  */
 
 /**
@@ -113,6 +115,51 @@ function watchOwner(sessionId: string, turn: LiveTurn): () => void {
     unwatchUser();
   };
 }
+
+/** Saca el turno de los que están en curso, si sigue siendo ese. */
+function release(sessionId: string, turn: LiveTurn): void {
+  if (turns.get(sessionId) !== turn) return;
+  turns.delete(sessionId);
+  notify();
+}
+
+/** Si la respuesta del turno todavía está abierta en el hilo. */
+function isOpen(sessionId: string, { assistantId }: LiveTurn): boolean {
+  const list = useChatStore.getState().messages[sessionId];
+  return list?.find((m) => m.id === assistantId)?.status === "streaming";
+}
+
+/** Si otra charla tiene un turno en curso, acá o en otra pestaña: el backend va de a uno. */
+function respondingElsewhere(sessionId: string): boolean {
+  return Object.entries(useChatStore.getState().messages).some(
+    ([id, list]) => id !== sessionId && list.some(isInFlight),
+  );
+}
+
+/**
+ * La respuesta se cortó acá, pero el backend la termina y la guarda. Con texto queda
+ * incompleta, para seguirla; sin texto, la pregunta queda para mandarla de nuevo.
+ */
+function leaveCut(sessionId: string, { assistantId, accepted, savedIn }: LiveTurn): void {
+  const chat = useChatStore.getState();
+  const shown = chat.messages[sessionId]?.find((m) => m.id === assistantId)?.text;
+  if (shown) chat.cancelAssistantStream(sessionId, assistantId, { left: true });
+  else chat.failAssistantStream(sessionId, assistantId, undefined, { accepted, savedIn });
+}
+
+/**
+ * La página se va: los turnos en curso quedan asentados en lo guardado, así ni esta
+ * pestaña al recargar ni otra los muestran respondiendo sin que nadie los siga. Una que
+ * el navegador guarda para volver (`persisted`) no se va.
+ */
+function settleOnLeave(event: PageTransitionEvent): void {
+  if (event.persisted) return;
+  for (const [sessionId, turn] of turns) {
+    leaveCut(sessionId, turn);
+    turn.controller.abort();
+  }
+}
+if (typeof window !== "undefined") window.addEventListener("pagehide", settleOnLeave);
 
 /** Headers del request de streaming, espejo de `lib/api.ts`. */
 function buildStreamHeaders(url: string): Headers {
@@ -228,7 +275,8 @@ export async function startTurn(
       const body = await (errorBody ?? response.json().catch(() => null));
       signal.throwIfAborted();
       const limited = response.status === 429;
-      const code = extractErrorCode(body) ?? (limited ? CHAT_RATE_LIMITED_CODE : undefined);
+      const unnamed = respondingElsewhere(sessionId) ? OTHER_TURN_CODE : CHAT_RATE_LIMITED_CODE;
+      const code = extractErrorCode(body) ?? (limited ? unnamed : undefined);
       chat.failAssistantStream(sessionId, assistantId, code, {
         retryAfterSeconds: limited ? parseRetryAfter(response.headers.get("Retry-After")) : null,
       });
@@ -238,9 +286,15 @@ export async function startTurn(
     signal.throwIfAborted();
     turn.accepted = true;
     turn.savedIn = response.headers.get(CHAT_SESSION_HEADER) || null;
+    chat.acceptAssistantStream(sessionId, userMessageId, assistantId, turn.savedIn);
+    // Lo que hace el `done`, ya: si el turno se corta antes, la conversación sigue en la
+    // sesión donde quedó (la nueva de un chat nuevo o de un cambio de modo en
+    // «Automático»), así mandar la pregunta de nuevo va ahí y lo reemplaza.
+    const backend = useBackendSessionStore.getState();
+    const savedBefore = backend.getBackendSessionId(sessionId);
+    if (turn.savedIn !== null) backend.setBackendSessionId(sessionId, turn.savedIn);
     reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let failed = false;
     // Para un turno rechazado (`content_filter`): cuánto texto había al
     // llegar el último `step` (la llamada rechazada viene después de la
     // última tool) y el último `token` (el acuse o el respaldo, que sale
@@ -320,8 +374,10 @@ export async function startTurn(
           });
           return true;
         } else {
+          // El backend revierte el turno entero, también la sesión si era nueva.
           chat.failAssistantStream(sessionId, assistantId, event.data.code, { accepted: true });
-          failed = true;
+          if (savedBefore === null) backend.forgetBackendSessionId(sessionId);
+          else backend.setBackendSessionId(sessionId, savedBefore);
           return true;
         }
       }
@@ -352,21 +408,18 @@ export async function startTurn(
     if (!stopped) {
       handle(parser.flush());
     }
-    // Si el loop terminó (EOF) sin done ni error explícito, el placeholder
-    // queda en "streaming"; lo cerramos para no dejarlo colgado.
-    if (!failed) {
-      const last = useChatStore.getState().messages[sessionId]?.find((m) => m.id === assistantId);
-      if (last?.status === "streaming") {
-        chat.finishAssistantStream(sessionId, assistantId);
-      }
-    }
+    // EOF sin done ni error: la conexión se cerró a mitad de la respuesta.
+    if (isOpen(sessionId, turn)) leaveCut(sessionId, turn);
   } catch (error) {
     // Se cortó a propósito: si lo detuvo la persona, `stopTurn` ya marcó el
     // mensaje; si la charla o la cuenta ya no están, no hay nada que marcar.
     if (signal.aborted) return outcome();
     // SseParseError u otro fallo del transporte: cerramos en error.
     const code = error instanceof SseParseError ? "stream_parse_error" : undefined;
-    chat.failAssistantStream(sessionId, assistantId, code, { accepted: turn.accepted });
+    chat.failAssistantStream(sessionId, assistantId, code, {
+      accepted: turn.accepted,
+      savedIn: turn.savedIn,
+    });
   } finally {
     // Teardown en TODOS los paths de salida (incluido el happy path tras el
     // `done`): cancelamos el reader para liberar el body y devolver la
@@ -380,8 +433,7 @@ export async function startTurn(
     }
     turn.controller.abort();
     unwatch();
-    turns.delete(sessionId);
-    notify();
+    release(sessionId, turn);
   }
   return outcome();
 }
@@ -399,9 +451,8 @@ export function stopTurn(sessionId: string): void {
   // y lo que quede por llegar ya no lo toca.
   const savedIn = turn.accepted ? turn.savedIn : null;
   useChatStore.getState().cancelAssistantStream(sessionId, turn.assistantId, { savedIn });
-  // Lo que haría el `done` que no va a llegar: la conversación sigue en la
-  // sesión donde quedó el turno (la nueva de un chat nuevo o de un cambio
-  // de modo en «Automático»), así mandarla de nuevo va ahí y lo reemplaza.
-  if (savedIn !== null) useBackendSessionStore.getState().setBackendSessionId(sessionId, savedIn);
   turn.controller.abort();
+  // Ya no hay turno, aunque `startTurn` siga esperando algo que no se puede abortar (la
+  // renovación del token): la charla queda libre para otro.
+  release(sessionId, turn);
 }

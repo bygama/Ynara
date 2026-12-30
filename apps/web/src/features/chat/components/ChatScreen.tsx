@@ -583,9 +583,10 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     if (speakRepliesRef.current) voice.unlock();
     // Detenida con el pedido aceptado (`replaceOnResend`): el backend guardó
     // ese turno en la sesión que dice la marca (la cabecera del 200, #634), en
-    // cualquier modo y también en un chat nuevo. Mandarla de nuevo lo
-    // reemplaza (`replace_stopped`) solo si sale a esa misma sesión y nada
-    // vino después: si la persona mandó otra cosa, olvidar el último turno
+    // cualquier modo y también en un chat nuevo. Lo mismo si se cortó la red a
+    // mitad de la respuesta. Mandarla de nuevo lo reemplaza (`replace_stopped`)
+    // solo si sale a esa misma sesión y nada vino después (fuera de lo que se
+    // llegó a leer de esa respuesta): si la persona mandó otra cosa, olvidar el último turno
     // borraría ese. Se mira la marca y no el `errorCode`: un reintento que
     // chocó con el 429 del lock cambia el código, pero el turno guardado sigue
     // ahí. Si el backend rechaza el reemplazo (409), el hilo vuelve como estaba
@@ -601,16 +602,15 @@ export function ChatScreen({ sessionId }: { sessionId: string }) {
     // instrucción pero dicen lo mismo) se confunden, y mandar de nuevo la
     // segunda, si no se guardó, reemplaza la primera.
     const list = messages ?? [];
+    const at = list.indexOf(msg);
     const replace =
       msg.replaceOnResend !== undefined &&
-      list.at(-1)?.id === messageId &&
+      list.slice(at + 1).every((m) => m.role === "assistant" && m.status === "error") &&
       turnTarget().session_id === msg.replaceOnResend;
     setMessageStatus(sessionId, messageId, "sending");
     // Una variante de «Repetir» o un «Seguir» se reintenta con su instrucción.
     sendTurn(msg.text, messageId, {
-      ...(replace
-        ? { replaceStopped: true, previous: list.filter((m) => m.id !== messageId) }
-        : {}),
+      ...(replace ? { replaceStopped: true, previous: list.slice(0, at) } : {}),
       instruction: msg.instruction,
     });
   };

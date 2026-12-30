@@ -45,9 +45,11 @@ export function clearWebSession(
     getToken: () => useUserStore.getState().token,
     revokeRemote: options?.revokeRemote ?? true,
     resetStores: () => {
-      useUserStore.getState().reset();
+      // Las charlas antes que la cuenta: vaciarlas se escribe con su dueño todavía
+      // adentro, y ninguna pestaña las encuentra sin sesión.
       useChatStore.getState().reset();
       useBackendSessionStore.getState().reset();
+      useUserStore.getState().reset();
       useActiveModeStore.getState().reset();
       useAvisosStore.getState().reset();
       useOnboardingStore.getState().reset();

@@ -698,9 +698,9 @@ describe("useChatStream", () => {
     expect(useChatStore.getState().streamStatus).toBe("error");
   });
 
-  it("EOF sin evento done cierra el placeholder colgado en done", async () => {
+  it("EOF sin evento done deja la respuesta incompleta, no terminada", async () => {
     // El stream emite un token y corta (reader done) sin `done` ni `error`:
-    // el hook fuerza el cierre del placeholder que quedó en "streaming".
+    // lo que se ve puede no ser la respuesta entera.
     const fetchMock = vi
       .fn()
       .mockResolvedValue(okResponse(['event: token\ndata: {"delta":"hola"}\n\n']));
@@ -718,9 +718,8 @@ describe("useChatStream", () => {
 
     const assistant = assistantOf(sessionId);
     expect(assistant?.text).toBe("hola");
-    expect(assistant?.status).toBe("done");
-    // El store lo cierra en done, pero sin done real no hay finish_reason: la
-    // voz no lee un texto que pudo quedar cortado.
+    expect(assistant).toMatchObject({ status: "canceled", leftScreen: true });
+    // Sin done real no hay finish_reason: la voz no lee un texto cortado.
     expect(outcome).toEqual({ started: true, finishReason: null });
     expect(useChatStore.getState().streamStatus).toBe("idle");
   });
