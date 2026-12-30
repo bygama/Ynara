@@ -104,10 +104,13 @@ async def test_el_tablero_trae_primero_lo_ultimo_que_se_completo() -> None:
     finally:
         app.dependency_overrides.clear()
     assert resp.status_code == 200
-    assert _order_by(session).endswith(
-        "tasks.completed_at DESC NULLS LAST, tasks.position ASC NULLS LAST, "
+    order = _order_by(session)
+    assert order.endswith(
+        "THEN tasks.completed_at END DESC NULLS LAST, tasks.position ASC NULLS LAST, "
         "tasks.scheduled_at ASC NULLS LAST, tasks.id ASC"
     )
+    # Solo entre las hechas: la fecha de una pendiente no cuenta.
+    assert "CASE WHEN (tasks.status = " in order
 
 
 @pytest.mark.asyncio
