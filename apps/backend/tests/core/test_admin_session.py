@@ -68,6 +68,33 @@ async def test_admin_rejects_missing_or_malformed_iat(bad_iat: Any) -> None:
     assert exc_info.value.status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("auth_time_age", "iat_age", "passes"),
+    [
+        (60, 60, True),
+        # Rotó recién, pero entró hace tres días.
+        (3 * 24 * 3600, 60, False),
+        # Un token de antes del claim cuenta desde que se emitió.
+        (None, 60, True),
+        (None, 5 * 3600, False),
+    ],
+)
+async def test_admin_measures_from_the_real_sign_in(
+    auth_time_age: int | None, iat_age: int, passes: bool
+) -> None:
+    uid, now = uuid.uuid4(), int(time.time())
+    claims = {"sub": str(uid), "iat": now - iat_age}
+    if auth_time_age is not None:
+        claims["auth_time"] = now - auth_time_age
+    call = get_current_admin(claims, uid, _fake_session(uid), _fake_request())
+    if passes:
+        assert await call == uid
+    else:
+        with pytest.raises(HTTPException) as exc_info:
+            await call
+        assert exc_info.value.status_code == 401
+
+
 async def test_admin_enforces_allowed_ips_when_configured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

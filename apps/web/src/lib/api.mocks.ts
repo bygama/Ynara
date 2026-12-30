@@ -10,6 +10,7 @@ import {
   type Mode,
   PasswordChangeRequestSchema,
   PasswordSetRequestSchema,
+  RevokeOtherSessionsRequestSchema,
   SignupRequestSchema,
 } from "@ynara/shared-schemas";
 import { HttpResponse, http } from "msw";
@@ -274,8 +275,14 @@ export const handlers = [
     return newSessionTokens();
   }),
 
-  // POST /v1/auth/sessions/revoke-others -> TokenOut para esta sesión.
-  http.post(apiUrl("/v1/auth/sessions/revoke-others"), () => newSessionTokens()),
+  // POST /v1/auth/sessions/revoke-others -> TokenOut para esta sesión. Pide su refresh token.
+  http.post(apiUrl("/v1/auth/sessions/revoke-others"), async ({ request }) => {
+    const json = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = RevokeOtherSessionsRequestSchema.safeParse({
+      refreshToken: json?.refresh_token,
+    });
+    return parsed.success ? newSessionTokens() : fieldError("refresh_token");
+  }),
 
   // GET /v1/auth/me -> UserOut. logIn de core lo llama (con el Bearer del
   // token recién emitido) para resolver el userId. Sin este handler el login

@@ -58,7 +58,10 @@ describe("tokens nuevos de la sesión", () => {
   it("cambiarla y cerrar las otras sesiones también los guardan, y no los devuelven", async () => {
     const { wrapper, saveTokens } = setup();
     const change = renderHook(() => useChangePassword({ saveTokens }), { wrapper });
-    const revoke = renderHook(() => useRevokeOtherSessions({ saveTokens }), { wrapper });
+    const revoke = renderHook(
+      () => useRevokeOtherSessions({ saveTokens, getRefreshToken: () => "r1" }),
+      { wrapper },
+    );
 
     await act(() =>
       change.result.current.mutateAsync({ currentPassword: "vieja-clave-11", newPassword }),
@@ -67,6 +70,44 @@ describe("tokens nuevos de la sesión", () => {
 
     expect(saveTokens.mock.calls).toEqual([[TOKENS], [TOKENS]]);
     expect(change.result.current.data).toBeUndefined();
+  });
+
+  it("si la sesión se renovó en el medio, cerrar las otras reintenta con el refresh nuevo", async () => {
+    let stored = "r1";
+    post.mockImplementationOnce(async () => {
+      stored = "r1-rotado";
+      throw new ApiError(403, null);
+    });
+    const { wrapper, saveTokens } = setup();
+    const { result } = renderHook(
+      () => useRevokeOtherSessions({ saveTokens, getRefreshToken: () => stored }),
+      { wrapper },
+    );
+
+    await act(() => result.current.mutateAsync());
+
+    expect(post.mock.calls.map(([, body]) => body)).toEqual([
+      { refresh_token: "r1" },
+      { refresh_token: "r1-rotado" },
+    ]);
+    expect(saveTokens).toHaveBeenCalledExactlyOnceWith(TOKENS);
+  });
+
+  it("un 403 con el mismo refresh no se repite, y sin refresh no sale ningún pedido", async () => {
+    post.mockRejectedValue(new ApiError(403, null));
+    const { wrapper, saveTokens } = setup();
+    let stored: string | null = "r1";
+    const { result } = renderHook(
+      () => useRevokeOtherSessions({ saveTokens, getRefreshToken: () => stored }),
+      { wrapper },
+    );
+
+    await act(() => expect(result.current.mutateAsync()).rejects.toMatchObject({ status: 403 }));
+    expect(post).toHaveBeenCalledTimes(1);
+    stored = null;
+    await act(() => expect(result.current.mutateAsync()).rejects.toMatchObject({ status: 403 }));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(saveTokens).not.toHaveBeenCalled();
   });
 
   it("si el backend no lo hace, no guarda nada y el error llega con su status", async () => {

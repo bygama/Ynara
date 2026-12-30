@@ -41,7 +41,7 @@ from __future__ import annotations
 import hashlib
 
 from app.core.config import get_settings
-from app.core.token_store import TokenStore
+from app.core.token_store import TokenStore, TokenStoreUnavailableError
 
 # Prefijos de keys. El email va hasheado (regla #4), nunca crudo.
 _LOGIN_COUNTER_PREFIX = "auth:ratelimit:login:"
@@ -471,29 +471,66 @@ async def check_account_delete_rate_limit(store: TokenStore, *, user_id: str) ->
 # Cambiar y crear la contraseña comparten el bucket y cuentan CADA intento, acertado o no:
 # con un access robado, el techo frena el brute force de la contraseña actual. Cerrar las
 # otras sesiones va aparte: quedarse sin intentos de contraseña no puede impedir cortar una
-# sesión ajena. fail-open si Redis cae.
+# sesión ajena.
+#
+# Se cuenta primero por sesión (``sid``) y después por cuenta, con más margen: una sesión que
+# se pasó deja de sumar en la cuenta, así que quien robó una no bloquea a la dueña en otra, y
+# el techo de la cuenta vale aunque cada éxito estrene ``sid``. Fallan CERRADO: sin Redis no
+# habría límite para probar contraseñas, y cortar las sesiones tampoco se podría.
 _PASSWORD_CHANGE_COUNTER_PREFIX = "auth:ratelimit:password_change:"  # noqa: S105
 PASSWORD_CHANGE_MAX_REQUESTS = 5
+PASSWORD_CHANGE_MAX_PER_USER = 15
 PASSWORD_CHANGE_WINDOW_SECONDS = 900
 _REVOKE_SESSIONS_COUNTER_PREFIX = "auth:ratelimit:revoke_sessions:"
 REVOKE_SESSIONS_MAX_REQUESTS = 10
+REVOKE_SESSIONS_MAX_PER_USER = 30
 REVOKE_SESSIONS_WINDOW_SECONDS = 3600
 
 
-async def check_password_change_rate_limit(store: TokenStore, *, user_id: str) -> bool:
-    """``True`` si puede probar otro cambio de contraseña; ``False`` si excede."""
-    count = await store.incr_with_ttl(
-        f"{_PASSWORD_CHANGE_COUNTER_PREFIX}{user_id}", ttl_seconds=PASSWORD_CHANGE_WINDOW_SECONDS
-    )
-    return count <= PASSWORD_CHANGE_MAX_REQUESTS
+async def _within_session_and_user(
+    store: TokenStore, key: str, sid: str | None, *, per_session: int, per_user: int, window: int
+) -> bool:
+    for bucket, limit in ((f"{key}:{sid or 'sin-sid'}", per_session), (key, per_user)):
+        count = await store.incr_with_ttl(bucket, ttl_seconds=window)
+        if count == 0:
+            raise TokenStoreUnavailableError("token store no disponible")
+        if count > limit:
+            return False
+    return True
 
 
-async def check_revoke_sessions_rate_limit(store: TokenStore, *, user_id: str) -> bool:
-    """``True`` si puede cerrar las otras sesiones; ``False`` si excede."""
-    count = await store.incr_with_ttl(
-        f"{_REVOKE_SESSIONS_COUNTER_PREFIX}{user_id}", ttl_seconds=REVOKE_SESSIONS_WINDOW_SECONDS
+async def check_password_change_rate_limit(
+    store: TokenStore, *, user_id: str, sid: str | None
+) -> bool:
+    """``True`` si puede probar otro cambio de contraseña; ``False`` si excede.
+
+    Sin Redis levanta ``TokenStoreUnavailableError``.
+    """
+    return await _within_session_and_user(
+        store,
+        f"{_PASSWORD_CHANGE_COUNTER_PREFIX}{user_id}",
+        sid,
+        per_session=PASSWORD_CHANGE_MAX_REQUESTS,
+        per_user=PASSWORD_CHANGE_MAX_PER_USER,
+        window=PASSWORD_CHANGE_WINDOW_SECONDS,
     )
-    return count <= REVOKE_SESSIONS_MAX_REQUESTS
+
+
+async def check_revoke_sessions_rate_limit(
+    store: TokenStore, *, user_id: str, sid: str | None
+) -> bool:
+    """``True`` si puede cerrar las otras sesiones; ``False`` si excede.
+
+    Sin Redis levanta ``TokenStoreUnavailableError``.
+    """
+    return await _within_session_and_user(
+        store,
+        f"{_REVOKE_SESSIONS_COUNTER_PREFIX}{user_id}",
+        sid,
+        per_session=REVOKE_SESSIONS_MAX_REQUESTS,
+        per_user=REVOKE_SESSIONS_MAX_PER_USER,
+        window=REVOKE_SESSIONS_WINDOW_SECONDS,
+    )
 
 
 # ---------------------------------------------------------------------------

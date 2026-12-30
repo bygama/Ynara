@@ -9,8 +9,9 @@ de la fila. Dos cambios a la vez se ordenan, y el segundo encuentra la época su
 primero: no pasa (``StaleSessionError``), aunque Redis no haya avisado.
 
 Los dispositivos con avisos se dan de baja junto con las sesiones: si no, un teléfono
-perdido seguiría recibiendo el contenido de los avisos. Este se vuelve a dar de alta solo,
-porque la web re-manda su suscripción.
+perdido seguiría recibiendo el contenido de los avisos. Se borra también el de quien lo pide:
+el servidor no sabe cuál es, y pedir su token de push acá sería mandar una credencial más. La
+pantalla lo vuelve a dar de alta después de que esto sale bien.
 
 Regla #4: ni las contraseñas ni el mail van a logs ni a excepciones.
 """
@@ -28,7 +29,7 @@ from app.core.token_store import TokenStore
 from app.models.device_token import DeviceToken
 from app.models.user import User
 from app.schemas.auth import password_includes_email
-from app.services.auth import bump_session_epoch
+from app.services.auth import bump_session_epoch, log_security_event
 
 
 class StaleSessionError(Exception):
@@ -67,6 +68,7 @@ async def change_password(
     ):
         raise PasswordNotConfirmedError
     await _save_password(session, store, user, new_password, epoch_ttl_seconds)
+    log_security_event("password_changed", user_id)
     return user
 
 
@@ -92,6 +94,7 @@ async def set_first_password(
     if user.password_hash is not None or user.google_sub != google_sub:
         raise PasswordNotConfirmedError
     await _save_password(session, store, user, new_password, epoch_ttl_seconds)
+    log_security_event("password_set", user_id)
     return user
 
 
@@ -111,6 +114,7 @@ async def revoke_other_sessions(
     """
     user = await _lock_account(session, user_id, epoch)
     await _cut_sessions(session, store, user, epoch_ttl_seconds)
+    log_security_event("sessions_cut", user_id)
     return user
 
 

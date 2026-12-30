@@ -12,14 +12,17 @@ Todo con datos sintéticos.
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
+import jwt
 import pytest
 from httpx import ASGITransport
 
+from app.core.config import get_settings
 from app.core.deps import UNAUTHORIZED_DETAIL, get_db, get_token_store
 from app.core.security import SID_CLAIM, create_refresh_token, verify_token
 from app.core.token_store import InMemoryTokenStore
@@ -84,6 +87,31 @@ async def test_refresh_de_user_con_fila_sigue_rotando() -> None:
     assert body["refresh_token"] != token
     assert verify_token(body["refresh_token"], expected_type="refresh")["sub"] == str(user_id)
     assert await store.is_revoked(old_jti) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_claim", [True, False])
+async def test_rotar_no_es_volver_a_entrar(with_claim: bool) -> None:
+    """``auth_time`` se copia, también en el reintento; sin el claim, sale del ``iat`` viejo."""
+    user_id, signed_in = uuid.uuid4(), int(time.time()) - 7200
+    settings = get_settings()
+    payload = {
+        "sub": str(user_id),
+        "type": "refresh",
+        "jti": uuid.uuid4().hex,
+        "exp": int(time.time()) + 3600,
+        "iat": int(time.time()) - 600 if with_claim else signed_in,
+        SID_CLAIM: uuid.uuid4().hex,
+        **({"auth_time": signed_in} if with_claim else {}),
+    }
+    token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    db, store = _db_with_user(User(id=user_id)), InMemoryTokenStore()
+
+    for _ in range(2):  # el primero rota; el segundo es el reintento de red
+        body = (await _refresh(db, store, token)).json()
+        access = verify_token(body["access_token"], expected_type="access")
+        rotated = verify_token(body["refresh_token"], expected_type="refresh")
+        assert access["auth_time"] == rotated["auth_time"] == signed_in
 
 
 @pytest.mark.asyncio

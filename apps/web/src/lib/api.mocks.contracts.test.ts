@@ -293,7 +293,8 @@ describe("contraseña y sesiones", () => {
   });
 
   it("cerrar las otras sesiones devuelve los tokens de esta", async () => {
-    expect((await revokeOtherSessions()).access_token).toMatch(/^mock-token-/);
+    expect((await revokeOtherSessions("mock-refresh-1")).access_token).toMatch(/^mock-token-/);
+    await expect(revokeOtherSessions("")).rejects.toMatchObject({ status: 422 });
   });
 });
 

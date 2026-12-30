@@ -19,6 +19,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport
+from sqlalchemy.dialects import postgresql
 
 from app.core.deps import UNAUTHORIZED_DETAIL, get_current_claims, get_db, get_token_store
 from app.core.security import (
@@ -307,15 +308,37 @@ async def test_bump_sin_redis_falla_cerrado_sin_commitear() -> None:
 
 
 @pytest.mark.asyncio
-async def test_bump_con_commit_fallido_deshace_la_copia() -> None:
-    """Si el commit falla, la copia no queda por delante de la base (bloquearía la cuenta)."""
+@pytest.mark.parametrize(
+    ("in_db", "left"),
+    [
+        # No entró: vuelve la copia de antes, que sigue cortando los tokens más viejos.
+        (1, 1),
+        # Entró y se perdió la respuesta: deshacerla reviviría lo que se cortó.
+        (2, 2),
+        # No se puede saber: la que corta.
+        (OSError("sin base"), 2),
+    ],
+)
+async def test_bump_con_commit_fallido(in_db: int | Exception, left: int) -> None:
     user_id = uuid.uuid4()
     session = _session(2)
+    session.scalar = AsyncMock(side_effect=[2, in_db])
     session.commit = AsyncMock(side_effect=RuntimeError("commit falló"))
+    session.rollback = AsyncMock()
     store = InMemoryTokenStore()
     await store.raise_user_epoch(str(user_id), 1, ttl_seconds=60)
+    store.advance(20)
 
     with pytest.raises(RuntimeError, match="commit falló"):
-        await bump_session_epoch(session, store, user_id, ttl_seconds=60)
-    # La copia de la época 2 se borró; no quedó nada por delante de la base.
-    assert (await store.session_status(None, None, str(user_id))).user_epoch is None
+        await bump_session_epoch(session, store, user_id, ttl_seconds=600)
+
+    async def copy() -> int | None:
+        return (await store.session_status(None, None, str(user_id))).user_epoch
+
+    assert await copy() == left
+    # La repuesta conserva la vida que le quedaba.
+    store.advance(41)
+    assert await copy() == (None if left == 1 else 2)
+    # Con la fila tomada: un corte simultáneo no se puede meter entre leer y reponer.
+    recheck = session.scalar.await_args_list[1].args[0]
+    assert "FOR NO KEY UPDATE" in str(recheck.compile(dialect=postgresql.dialect()))

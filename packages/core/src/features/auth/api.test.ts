@@ -82,11 +82,11 @@ describe("contraseña y sesiones con la sesión iniciada", () => {
 
   it("cerrar las otras sesiones devuelve los tokens nuevos; sin refresh no los acepta", async () => {
     post.mockResolvedValueOnce(TOKENS);
-    expect(await revokeOtherSessions()).toEqual(TOKENS);
-    expect(post).toHaveBeenCalledWith("/v1/auth/sessions/revoke-others", {});
+    expect(await revokeOtherSessions("r1")).toEqual(TOKENS);
+    expect(post).toHaveBeenCalledWith("/v1/auth/sessions/revoke-others", { refresh_token: "r1" });
 
     post.mockResolvedValueOnce({ access_token: "a2", token_type: "bearer", refresh_token: null });
-    await expect(revokeOtherSessions()).rejects.toThrow();
+    await expect(revokeOtherSessions("r1")).rejects.toThrow();
   });
 });
 
