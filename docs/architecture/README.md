@@ -26,7 +26,7 @@ Acá vive el "porqué" detrás de las decisiones técnicas del proyecto.
 | 007 | Políticas operacionales de memoria (decay, retention diferenciada, encriptación a nivel campo) | Aceptado — enmendado por ADR-030 (D2, la marca de sensible) |
 | 008 | Modelo de embedding — BAAI bge-m3 (1024-dim, on-prem) | Aceptado — ratificado por ADR-028 (serving por API) |
 | 009 | Topología de serving vLLM y parsers de tool-calling | Reemplazado por ADR-028 |
-| 010 | Arquitectura de memoria v2 — engine in-house sobre storage cifrado propio (supersede ADR-003) | Aceptado — enmendado por ADR-028 (D2, D3, D4 y D6); enmienda a D4 (qué extrae y control de datos de salud), aprobada |
+| 010 | Arquitectura de memoria v2 — engine in-house sobre storage cifrado propio (supersede ADR-003) | Aceptado — enmendado por ADR-028 (D2, D3, D4 y D6); enmienda a D4 (qué extrae y control de datos de salud), aprobada; otra enmienda a D4 (los demás datos sensibles), propuesta |
 | 011 | Auth permanece layer-split — criterio de feature-packages vs dominios ordinarios | Aceptado — refinado por ADR-015 |
 | 012 | Modelo conversacional Gemma 4 12B y topología single_process co-residente en 16 GB | Reemplazado por ADR-028 |
 | 013 | Config de serving LLM explícita (endpoints → served models) | Reemplazado por ADR-028 (el esquema) |
