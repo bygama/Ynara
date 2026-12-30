@@ -313,7 +313,7 @@ test.describe("vos — ajustes con la cuenta", () => {
   test("borrar la cuenta y cerrar sesión piden confirmación", async ({ page }) => {
     await page.goto("/tu");
     await page.getByRole("button", { name: "Borrar cuenta" }).click();
-    const account = page.getByRole("dialog", { name: "Borrar mi cuenta" });
+    const account = page.getByRole("dialog", { name: "Borrar tu cuenta" });
     await expect(account).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(account).toBeHidden();
