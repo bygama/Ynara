@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 
 from app.llm.memory_engine import _SAVING_OPS, _parse_ops
 
 
-def control_verdicts(*verdicts: tuple[bool, bool]) -> str:
-    """La respuesta del control: un ``(salud, permiso)`` por recuerdo propuesto."""
+def control_verdicts(*verdicts: tuple[bool, bool], reserved: Collection[int] = ()) -> str:
+    """La respuesta del control: un ``(salud, permiso)`` por recuerdo propuesto.
+
+    ``reserved``: las posiciones de los que marca como reservados.
+    """
     return json.dumps(
         [
-            {"i": i, "motivo": "de prueba", "salud": health, "permiso": permission}
+            {
+                "i": i,
+                "motivo": "de prueba",
+                "salud": health,
+                "reservado": i in reserved,
+                "permiso": permission,
+            }
             for i, (health, permission) in enumerate(verdicts)
         ]
     )
