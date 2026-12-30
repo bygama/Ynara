@@ -4,7 +4,7 @@ import { gatedViolations } from "../axe-utils";
 /**
  * ADR-041 en el onboarding del diseño nuevo. El servidor de este config no tiene
  * `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, así que el paso «Traé tu calendario» NO se ofrece: acá
- * se prueba que el recorrido sigue en 6 pasos sin él, y el arreglo del alta en el celular
+ * se prueba que el recorrido sigue en 3 pasos sin él, y el arreglo del alta en el celular
  * (la acción principal a la vista sin scrollear). El paso conectado, con la API de Google
  * simulada, está cubierto por Vitest (`CalendarStep.test.tsx`).
  */
@@ -33,10 +33,10 @@ test.describe("alta en escritorio (1280×800)", () => {
     const nameTop = (await nameTitle.boundingBox())?.y ?? 0;
     await page.getByLabel("Tu nombre").fill("Mateo");
     await page.getByRole("button", { name: "Seguir" }).click();
-    const dayTitle = page.getByRole("heading", { level: 1, name: "¿Cómo viene tu día, Mateo?" });
-    await expect(dayTitle).toBeVisible();
-    const dayTop = (await dayTitle.boundingBox())?.y ?? 0;
-    expect(Math.abs(nameTop - dayTop)).toBeLessThanOrEqual(2);
+    const modesTitle = page.getByRole("heading", { level: 1, name: "¿Con qué te puedo ayudar?" });
+    await expect(modesTitle).toBeVisible();
+    const modesTop = (await modesTitle.boundingBox())?.y ?? 0;
+    expect(Math.abs(nameTop - modesTop)).toBeLessThanOrEqual(2);
   });
 });
 
@@ -73,11 +73,11 @@ test.describe("alta en el celular (375×812)", () => {
     await expect(page.locator(".y-onb-veil")).toBeHidden();
   });
 
-  test("sin Client ID, el alta y el nombre siguen siendo 1 y 2 de 6, y axe no gatea", async ({
+  test("sin Client ID, el alta y el nombre siguen siendo 1 y 2 de 3, y axe no gatea", async ({
     page,
   }) => {
     await page.goto("/onboarding/auth");
-    await expect(page.getByText("Paso 1 de 6")).toBeVisible();
+    await expect(page.getByText("Paso 1 de 3")).toBeVisible();
     await expect(page.getByRole("button", { name: "Conectar Google Calendar" })).toHaveCount(0);
     const violations = await gatedViolations(page);
     expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);

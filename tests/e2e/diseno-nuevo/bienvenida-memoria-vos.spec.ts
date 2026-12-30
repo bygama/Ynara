@@ -18,7 +18,7 @@ test.describe("bienvenida — el póster", () => {
   test("el recorrido entero sigue andando dentro del póster", async ({ page }) => {
     await page.goto("/onboarding/auth");
     await expect(page.locator(".y-poster")).toBeVisible();
-    await expect(page.getByText("Paso 1 de 6")).toBeVisible();
+    await expect(page.getByText("Paso 1 de 3")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Creá tu cuenta" })).toBeVisible();
     await page.getByLabel("Email").fill("vos@ejemplo.com");
     await page.getByLabel("Contraseña", { exact: true }).fill("supersecreta1");
@@ -26,33 +26,21 @@ test.describe("bienvenida — el póster", () => {
     await page.getByRole("button", { name: "Crear cuenta" }).click();
 
     await expect(page.getByRole("heading", { name: "¿Cómo te llamo?" })).toBeVisible();
-    await expect(page.getByText("Paso 2 de 6")).toBeVisible();
+    await expect(page.getByText("Paso 2 de 3")).toBeVisible();
     await page.getByLabel("Tu nombre").fill("Mateo");
     await page.getByRole("button", { name: "Seguir" }).click();
 
-    await expect(page.getByRole("heading", { name: "¿Cómo viene tu día, Mateo?" })).toBeVisible();
-    await page.getByRole("button", { name: "Seguir" }).click();
-
     await expect(page.getByRole("heading", { name: "¿Con qué te puedo ayudar?" })).toBeVisible();
-    await page.getByRole("button", { name: /^Productividad/ }).click();
-    await page.getByRole("button", { name: "Seguir" }).click();
-
-    await expect(
-      page.getByRole("heading", { name: "Mateo, contame un poco de vos" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Seguir" }).click();
-
-    await expect(page.getByRole("heading", { name: "Ajustemos cómo se lee." })).toBeVisible();
+    await expect(page.getByText("Paso 3 de 3")).toBeVisible();
+    await page.getByRole("checkbox", { name: /^Productividad/ }).click();
     await page.getByRole("button", { name: "Listo" }).click();
 
-    // Con el perfil guardado, la guía de uso: cuatro pantallas y «Empezar».
-    await expect(page.getByRole("heading", { name: "Hablame como quieras" })).toBeVisible();
+    // Con el perfil guardado, lo primero que no se quiere olvidar: se puede saltar.
+    await expect(
+      page.getByRole("heading", { name: "¿Qué no te podés olvidar esta semana?" }),
+    ).toBeVisible();
     await expect(page.getByText(/Paso \d de \d/)).toHaveCount(0);
-    for (let i = 0; i < 3; i += 1) {
-      await page.getByRole("button", { name: "Siguiente" }).click();
-    }
-    await expect(page.getByRole("heading", { name: "Tenés modos" })).toBeVisible();
-    await page.getByRole("button", { name: "Empezar" }).click();
+    await page.getByRole("button", { name: "Ahora no" }).click();
 
     // El cierre, en la tarjeta del póster, y después Hoy.
     await expect(page.getByText("Listo, te estoy esperando.")).toBeVisible();
