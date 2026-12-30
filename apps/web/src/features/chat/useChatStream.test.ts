@@ -500,7 +500,7 @@ describe("useChatStream", () => {
     expect(user?.retryAt).toBeGreaterThanOrEqual(before + 12_000);
   });
 
-  it("detenida antes de que el backend conteste, la pregunta queda detenida sin reemplazar nada", async () => {
+  it("detenida antes de que el backend conteste, la pregunta queda detenida y con la sesión a la que salió", async () => {
     // Un fetch que no contesta hasta el abort: la persona detiene antes de todo.
     const fetchMock = vi.fn().mockImplementation(
       (_url: string, init: RequestInit) =>
@@ -528,8 +528,13 @@ describe("useChatStream", () => {
 
     const list = useChatStore.getState().messages[sessionId] ?? [];
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ text: "hola", status: "error", errorCode: "stopped" });
-    expect(list[0]?.replaceOnResend).toBeUndefined();
+    expect(list[0]).toMatchObject({
+      text: "hola",
+      status: "error",
+      errorCode: "stopped",
+      replaceOnResend: sessionId,
+      resendUnsure: true,
+    });
     expect(result.current.isStreaming).toBe(false);
   });
 

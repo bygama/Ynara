@@ -11,7 +11,7 @@ import {
 } from "@ynara/shared-schemas";
 import { create } from "zustand";
 import { persist, type StateStorage } from "zustand/middleware";
-import { type ChatAccount, createChatPersistence } from "./persistence";
+import { CHATS_KEY, type ChatAccount, createChatPersistence, OWNED_CHATS_KEY } from "./persistence";
 import { TURN_SEGMENT_SEPARATOR, type TurnActivity, type TurnStep } from "./turnActivity";
 
 /**
@@ -126,6 +126,12 @@ export type ChatUiMessage = {
    */
   replaceOnResend?: string;
   /**
+   * `replaceOnResend` sin la confirmación del 200: el pedido salió y se cortó antes de saber
+   * si llegó. Mandarla de nuevo reemplaza el turno si el backend lo guardó; si esa sesión ya
+   * cerró, sale como cualquier mensaje.
+   */
+  resendUnsure?: true;
+  /**
    * Una respuesta que se cortó porque la persona se fue de la pantalla (no la
    * detuvo): el backend la termina igual. Va con `status: "canceled"`.
    */
@@ -141,6 +147,8 @@ export type ChatUiMessage = {
    * mensajes. Los mensajes guardados antes de esto no lo tienen.
    */
   at?: number;
+  /** La última señal de la pestaña que sigue esta respuesta (`keepStreamAlive`), mientras llega. */
+  aliveAt?: number;
 };
 
 /**
@@ -246,6 +254,11 @@ type ChatActions = {
     assistantId: string,
     savedIn: string | null,
   ) => void;
+  /**
+   * El turno sigue: lo anota en la respuesta y lo guarda (con lo que llegó hasta acá), para
+   * que otra pestaña no lo dé por muerto (`TURN_GRACE_MS`).
+   */
+  keepStreamAlive: (sessionId: string, assistantId: string) => void;
   /** Concatena un delta al texto del mensaje de assistant en curso (corre por token). */
   appendStreamDelta: (sessionId: string, assistantId: string, delta: string) => void;
   /**
@@ -311,8 +324,9 @@ type ChatActions = {
    * `accepted`: el backend había aceptado el pedido (falló después del 200).
    * Ese pedido ya olvidó lo que tenía que olvidar, así que la pregunta pierde
    * `replaceOnResend`; si falló antes (un 429, la red), lo conserva.
-   * `savedIn`: se cortó la conexión con el pedido aceptado. El backend sigue y
-   * guarda el turno en esa sesión: la pregunta queda con `replaceOnResend`.
+   * `savedIn`: se cortó la conexión con el pedido aceptado, o antes de saberlo (sin
+   * `accepted`: `resendUnsure`). El backend sigue y guarda el turno en esa sesión: la
+   * pregunta queda con `replaceOnResend`.
    */
   failAssistantStream: (
     sessionId: string,
@@ -330,13 +344,13 @@ type ChatActions = {
    * Sin texto, la pregunta del turno queda en el hilo como detenida (error
    * `stopped`, para mandarla de nuevo), no huérfana. `savedIn`: el backend ya
    * aceptó el pedido y guarda el turno igual, en esa sesión; la pregunta queda
-   * con `replaceOnResend`. `left`: se cortó porque la persona se fue de la
+   * con `replaceOnResend` (`unsure`: no se sabe si lo aceptó). `left`: se cortó porque la persona se fue de la
    * pantalla; el parcial queda con `leftScreen`.
    */
   cancelAssistantStream: (
     sessionId: string,
     assistantId: string,
-    opts?: { savedIn?: string | null; left?: boolean },
+    opts?: { savedIn?: string | null; unsure?: boolean; left?: boolean },
   ) => void;
   /**
    * Vuelve a preguntar desde un mensaje del usuario: descarta todo lo que vino
@@ -597,7 +611,8 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
           return assistantId;
         },
 
-        acceptAssistantStream: (sessionId, userMessageId, assistantId, savedIn) =>
+        acceptAssistantStream: (sessionId, userMessageId, assistantId, savedIn) => {
+          saved.supersede(userMessageId);
           set((s) => {
             const list = s.messages[sessionId];
             if (!list) return s;
@@ -614,6 +629,23 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
                     const question = withoutResendMark(m);
                     return savedIn ? { ...question, replaceOnResend: savedIn } : question;
                   }),
+              },
+            };
+          });
+        },
+
+        keepStreamAlive: (sessionId, assistantId) =>
+          set((s) => {
+            const list = s.messages[sessionId];
+            if (!list) return s;
+            return {
+              messages: {
+                ...s.messages,
+                [sessionId]: list.map((m) =>
+                  m.id === assistantId && m.status === "streaming"
+                    ? { ...m, aliveAt: Date.now() }
+                    : m,
+                ),
               },
             };
           }),
@@ -722,7 +754,10 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
             // enlatado antes de que este descarte lo borre. El buffering fino (no
             // pintar hasta el done) queda para una fase posterior.
             const degraded = opts?.finishReason === "degraded";
+            const questionId = questionOf(list, assistantId)?.id;
             const closed = list.map((m) => {
+              // Otra pestaña pudo darlo por muerto y fallar al reintentar: ya está contestada.
+              if (m.id === questionId) return answered(m);
               if (m.id !== assistantId) return m.status === "done" ? withoutResendMark(m) : m;
               const rest = withoutActivity(m);
               if (degraded) {
@@ -768,13 +803,10 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
             // anclar al assistant del stream lo vuelve correcto. Lo resolvemos a un
             // id (no a un índice) porque `trimmed` puede descartar el placeholder y
             // correr los índices.
-            let turnUserId: string | undefined;
-            for (let i = assistantIdx - 1; i >= 0; i--) {
-              if (list[i]?.role === "user") {
-                turnUserId = list[i]?.id;
-                break;
-              }
-            }
+            const turnUserId = questionOf(list, assistantId)?.id;
+            // Un reintento que falla cuando la respuesta ya llegó en otra pestaña.
+            const from = list.findIndex((m) => m.id === turnUserId);
+            const isAnswered = list.slice(from + 1, assistantIdx).some((m) => m.status === "done");
             // Si NO llegó texto, descartamos el placeholder vacío del assistant
             // (no tiene nada que mostrar). Si llegó parcial, lo conservamos
             // marcado "error" (no se pierde lo que el usuario alcanzó a leer).
@@ -793,12 +825,15 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
                 ? trimmed
                 : trimmed.map((m) => {
                     if (m.id !== turnUserId) return m;
-                    const { retryAt: _old, replaceOnResend, ...failed } = m;
+                    if (isAnswered) return answered(m);
+                    const { retryAt: _old, ...failed } = withResendMark(
+                      opts?.accepted ? withoutResendMark(m) : m,
+                      opts?.savedIn,
+                      !opts?.accepted,
+                    );
                     const seconds = opts?.retryAfterSeconds;
                     return {
                       ...failed,
-                      ...(replaceOnResend && !opts?.accepted ? { replaceOnResend } : {}),
-                      ...(opts?.savedIn ? { replaceOnResend: opts.savedIn } : {}),
                       status: "error" as const,
                       errorCode,
                       ...(seconds ? { retryAt: Date.now() + seconds * 1000 } : {}),
@@ -844,11 +879,10 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
                   .map((m) =>
                     m.id === questionId && m.role === "user"
                       ? {
-                          ...m,
+                          ...withResendMark(m, opts?.savedIn, opts?.unsure),
                           status: "error" as const,
                           errorCode: CHAT_STOPPED_CODE,
                           retryAt: undefined,
-                          ...(opts?.savedIn ? { replaceOnResend: opts.savedIn } : {}),
                         }
                       : m,
                   );
@@ -945,7 +979,7 @@ export function createChatStore(storage: StateStorage, account?: ChatAccount) {
         },
       }),
       {
-        name: "ynara.chat",
+        name: account ? OWNED_CHATS_KEY : CHATS_KEY,
         storage: saved.storage,
         // streamStatus es efímero: se omite de la persistencia. Los topes y lo que no se
         // guarda de cada mensaje los aplica la escritura (`pruneChatHistory`).
@@ -1002,15 +1036,42 @@ function settleWork(message: ChatUiMessage): ChatUiMessage {
 
 /** El mensaje sin lo que hacía Ynara: el stream ya cerró (y el trabajo queda sumado). */
 function withoutActivity(message: ChatUiMessage): ChatUiMessage {
-  const { activity: _gone, ...rest } = settleWork(message);
+  const { activity: _gone, aliveAt: _alive, ...rest } = settleWork(message);
   return rest;
 }
 
 /** La pregunta sin `replaceOnResend`: su turno cerró y no hay qué reemplazar. */
 function withoutResendMark(message: ChatUiMessage): ChatUiMessage {
   if (message.replaceOnResend === undefined) return message;
-  const { replaceOnResend: _gone, ...rest } = message;
+  const { replaceOnResend: _gone, resendUnsure: _unsure, ...rest } = message;
   return rest;
+}
+
+/** La pregunta con la sesión donde quedó su turno; una marca confirmada no baja a dudosa. */
+function withResendMark(
+  message: ChatUiMessage,
+  savedIn: string | null | undefined,
+  unsure = false,
+): ChatUiMessage {
+  if (!savedIn || (unsure && message.replaceOnResend === savedIn)) return message;
+  const marked = { ...withoutResendMark(message), replaceOnResend: savedIn };
+  return unsure ? { ...marked, resendUnsure: true } : marked;
+}
+
+/** La pregunta con su respuesta entera: sin fallo ni nada que reemplazar. */
+function answered(message: ChatUiMessage): ChatUiMessage {
+  if (message.status === "done") return withoutResendMark(message);
+  const { errorCode: _code, retryAt: _retry, ...rest } = withoutResendMark(message);
+  return { ...rest, status: "done" };
+}
+
+/** La pregunta que contesta `assistantId`: la más cercana antes de esa respuesta. */
+function questionOf(list: ChatUiMessage[], assistantId: string): ChatUiMessage | undefined {
+  const at = list.findIndex((m) => m.id === assistantId);
+  return list
+    .slice(0, Math.max(0, at))
+    .filter((m) => m.role === "user")
+    .at(-1);
 }
 
 /**

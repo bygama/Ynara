@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OTHER_TURN_CODE } from "../constants";
+import { OTHER_TAB_CODE, OTHER_TURN_CODE } from "../constants";
 import { TurnFailure } from "./TurnFailure";
 
 describe("TurnFailure — esperas", () => {
@@ -44,6 +44,13 @@ describe("TurnFailure — esperas", () => {
     expect(screen.getByRole("button", { name: "Reintentar (5 s)" })).toBeDisabled();
     for (let i = 0; i < 5; i += 1) act(() => void vi.advanceTimersByTime(1000));
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
+  });
+
+  it("con esta charla respondiendo en otra pestaña, lo dice", () => {
+    render(<TurnFailure errorCode={OTHER_TAB_CODE} onRetry={vi.fn()} />);
+    expect(
+      screen.getByText("Ynara está respondiendo esta charla en otra pestaña."),
+    ).toBeInTheDocument();
   });
 
   it("una espera corta cuenta los segundos", () => {

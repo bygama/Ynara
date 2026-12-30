@@ -7,6 +7,7 @@ import { groupConversations } from "@/features/chat/conversationGroups";
 import { conversationTitle } from "@/features/chat/sessionTitle";
 import { useChatStore } from "@/features/chat/store";
 import { ROW_ATTRIBUTE, useConversationActions } from "@/features/chat/useConversationActions";
+import { unfinishedMark } from "@/features/chat/v2/recents";
 import { ConversationTitleField } from "./ConversationTitleField";
 import { DraftMark } from "./DraftMark";
 import { RowOptionsButton } from "./RowOptionsButton";
@@ -88,7 +89,7 @@ export function SessionsList() {
                         <DraftMark />
                       ) : (
                         <span className="shrink-0 text-body-sm tabular-nums text-[var(--color-ink-soft)]">
-                          {when}
+                          {unfinishedMark(messages[session.id]) ?? when}
                         </span>
                       )}
                     </button>

@@ -3,7 +3,7 @@
 import { CHAT_DAILY_LIMIT_CODE, chatDailyLimitCopy, chatErrorCopy } from "@ynara/shared-schemas";
 import { PREMIUM_UPSELL, PremiumLimitLink } from "@/features/billing/PremiumLimitLink";
 import { cn } from "@/lib/cn";
-import { OTHER_TURN_CODE } from "../constants";
+import { OTHER_TAB_CODE, OTHER_TURN_CODE } from "../constants";
 import {
   clockTime,
   LONG_WAIT_SECONDS,
@@ -25,6 +25,12 @@ type Props = {
   retryLabel?: string;
 };
 
+/** Los 429 a los que `liveTurns` les pone el motivo. */
+const BUSY_COPY: Record<string, string> = {
+  [OTHER_TURN_CODE]: "Ynara está respondiendo en otra charla.",
+  [OTHER_TAB_CODE]: "Ynara está respondiendo esta charla en otra pestaña.",
+};
+
 /**
  * Lo que dice la línea: el copy del código y, en una espera larga, a qué hora.
  * El anuncio del fallo (`MessageList`) dice lo mismo.
@@ -37,10 +43,7 @@ export function failureText(
   if (errorCode === CHAT_DAILY_LIMIT_CODE) {
     return chatDailyLimitCopy(retryAt === undefined ? null : clockTime(retryAt));
   }
-  const copy =
-    errorCode === OTHER_TURN_CODE
-      ? "Ynara está respondiendo en otra charla."
-      : chatErrorCopy(errorCode);
+  const copy = BUSY_COPY[errorCode ?? ""] ?? chatErrorCopy(errorCode);
   return long && retryAt !== undefined
     ? `${copy} Probá de nuevo a las ${clockTime(retryAt)}.`
     : copy;
