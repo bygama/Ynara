@@ -88,7 +88,7 @@ describe("useToggleTask", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(read(client)?.[0]?.status).toBe("done");
-    expect(patch).toHaveBeenCalledWith(`/v1/tasks/${task.id}`, { status: "done" });
+    expect(patch.mock.calls[0]?.slice(0, 2)).toEqual([`/v1/tasks/${task.id}`, { status: "done" }]);
   });
 });
 
@@ -206,6 +206,213 @@ describe("varios cambios de pendientes a la vez", () => {
   });
 });
 
+describe("un cambio espera solo a los suyos", () => {
+  const other: Task = { ...task, id: "0193c001-0000-4000-8000-000000000003", title: "Otro" };
+
+  function setupMany() {
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    client.setQueryData(qk.today.tasks(), [task, other]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => ({
+        toggle: useToggleTask(),
+        edit: usePatchTask(),
+        reorder: useReorderTasks(),
+        remove: useDeleteTask(),
+      }),
+      { wrapper },
+    );
+    const waiting: { ok: (value: unknown) => void; fail: (error: Error) => void }[] = [];
+    const wait = () => new Promise((ok, fail) => waiting.push({ ok, fail }));
+    patch.mockImplementation(wait);
+    post.mockImplementation(wait);
+    del.mockImplementation(wait);
+    const lists = vi.spyOn(client, "invalidateQueries");
+    const asked = () =>
+      lists.mock.calls.filter(([f]) => f?.queryKey?.join() === qk.today.tasks().join()).length;
+    return { client, result, waiting, asked };
+  }
+  const soon = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+
+  it("uno que no contesta nunca no frena a los otros", async () => {
+    const { client, result, waiting } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    act(() => result.current.edit.mutate({ id: other.id, patch: { title: "Corregido" } }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    await act(async () => waiting[1]?.ok({ ...other, title: "Corregido" }));
+    await waitFor(() => expect(result.current.edit.isSuccess).toBe(true));
+    expect(read(client)?.map((t) => [t.title, t.status])).toEqual([
+      [task.title, "done"],
+      ["Corregido", "pending"],
+    ]);
+  });
+
+  it("a los 15 segundos sin respuesta falla: vuelve atrás, sale el que esperaba y se pide la lista", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { client, result, waiting, asked } = setupMany();
+      act(() => result.current.toggle.mutate(task));
+      await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+      act(() => result.current.edit.mutate({ id: task.id, patch: { title: "Corregido" } }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+      expect(patch).toHaveBeenCalledTimes(1);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(6_000)));
+      expect(result.current.toggle.isError).toBe(true);
+      expect((patch.mock.calls[0]?.[2] as RequestInit).signal?.aborted).toBe(true);
+      expect(read(client)?.[0]).toMatchObject({ status: "pending", title: "Corregido" });
+      expect(patch).toHaveBeenCalledTimes(2);
+      expect(asked()).toBe(0);
+      await act(async () => waiting[1]?.ok({ ...task, title: "Corregido" }));
+      await waitFor(() => expect(asked()).toBe(1));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("el orden espera a los que mueve", async () => {
+    const { result, waiting } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    act(() => result.current.reorder.mutate([other.id, task.id]));
+    await soon();
+    expect(post).not.toHaveBeenCalled();
+    await act(async () => waiting[0]?.ok({ ...task, status: "done" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+
+  it("si fallan dos cambios sobre lo mismo, vuelve lo último confirmado", async () => {
+    const { client, result, waiting } = setupMany();
+    for (const title of ["Uno", "Dos"]) {
+      act(() => result.current.edit.mutate({ id: task.id, patch: { title } }));
+      await waitFor(() => expect(read(client)?.[0]?.title).toBe(title));
+    }
+    await act(async () => waiting[0]?.fail(new Error("boom")));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    await act(async () => waiting[1]?.fail(new Error("boom")));
+    await waitFor(() => expect(read(client)?.[0]?.title).toBe(task.title));
+  });
+
+  it("si se guardó el primero y falla el segundo, queda el primero", async () => {
+    const { client, result, waiting } = setupMany();
+    for (const title of ["Uno", "Dos", "Tres"]) {
+      act(() => result.current.edit.mutate({ id: task.id, patch: { title } }));
+      await waitFor(() => expect(read(client)?.[0]?.title).toBe(title));
+    }
+    await act(async () => waiting[0]?.ok({ ...task, title: "Uno" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    await act(async () => waiting[1]?.fail(new Error("boom")));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(3));
+    await act(async () => waiting[2]?.fail(new Error("boom")));
+    await waitFor(() => expect(read(client)?.[0]?.title).toBe("Uno"));
+  });
+
+  it("si fallan dos órdenes seguidos, vuelve el de antes del primero", async () => {
+    const { client, result, waiting } = setupMany();
+    const third = { ...task, id: "0193c001-0000-4000-8000-000000000004", title: "Tercero" };
+    client.setQueryData(qk.today.tasks(), [task, other, third]);
+    const ids = () => read(client)?.map((t) => t.id);
+    for (const order of [
+      [other.id, task.id, third.id],
+      [third.id, other.id, task.id],
+    ]) {
+      act(() => result.current.reorder.mutate(order));
+      await waitFor(() => expect(ids()).toEqual(order));
+    }
+    await act(async () => waiting[0]?.fail(new Error("boom")));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(ids()).toEqual([third.id, other.id, task.id]);
+    await act(async () => waiting[1]?.fail(new Error("boom")));
+    await waitFor(() => expect(ids()).toEqual([task.id, other.id, third.id]));
+  });
+
+  it("borrar espera al cambio en camino de ese pendiente; si los dos fallan, vuelve lo guardado", async () => {
+    const { client, result, waiting } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    await waitFor(() => expect(read(client)?.[0]?.status).toBe("done"));
+    act(() => result.current.remove.mutate(task));
+    await waitFor(() => expect(read(client)).toHaveLength(1));
+    await soon();
+    expect(del).not.toHaveBeenCalled();
+    await act(async () => waiting[0]?.fail(new Error("boom")));
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(1));
+    await act(async () => waiting[1]?.fail(new ApiError(500, "boom")));
+    await waitFor(() => expect(read(client)?.map((t) => t.status)).toEqual(["pending", "pending"]));
+  });
+
+  it("un 404 al cambiarlo es que ya no está: sale de la lista", async () => {
+    const { client, result, waiting } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    await act(async () => waiting[0]?.fail(new ApiError(404, "not_found")));
+    await waitFor(() => expect(read(client)?.map((t) => t.id)).toEqual([other.id]));
+  });
+
+  it("si dos fallan en el mismo instante, la lista se pide igual", async () => {
+    const { result, waiting, asked } = setupMany();
+    act(() => {
+      result.current.toggle.mutate(task);
+      result.current.remove.mutate(other);
+    });
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    await act(async () => {
+      for (const w of waiting) w.fail(new ApiError(500, "boom"));
+    });
+    await waitFor(() => expect(asked()).toBe(1));
+  });
+
+  it("al cerrarse la página, lo que esperaba su turno sale igual", async () => {
+    const { result } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    act(() => result.current.remove.mutate(task));
+    await soon();
+    expect(del).not.toHaveBeenCalled();
+    await act(async () => void window.dispatchEvent(new Event("pagehide")));
+    window.dispatchEvent(new Event("pageshow"));
+    expect(del).toHaveBeenCalledTimes(1);
+    expect(del.mock.calls[0]?.[1]).toMatchObject({ keepalive: true });
+  });
+
+  it("si cambia la cuenta, lo que esperaba no sale con la sesión de la otra", async () => {
+    const { client, result, waiting } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    act(() => result.current.edit.mutate({ id: task.id, patch: { title: "Corregido" } }));
+    await soon();
+    client.clear();
+    client.setQueryData(qk.today.tasks(), []);
+    await act(async () => waiting[0]?.fail(new Error("boom")));
+    await soon();
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(read(client)).toEqual([]);
+  });
+
+  it("si cambia la cuenta, un borrado que falla no pone la fila en la lista de la otra", async () => {
+    const { client, result, waiting } = setupMany();
+    act(() => result.current.remove.mutate(task));
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(1));
+    client.clear();
+    client.setQueryData(qk.today.tasks(), []);
+    await act(async () => waiting[0]?.fail(new Error("boom")));
+    await soon();
+    expect(read(client)).toEqual([]);
+  });
+
+  it("pide todos los pendientes que entran en un orden a mano", async () => {
+    get.mockResolvedValue({ items: [task], total: 1 });
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    renderHook(() => useTasks(), { wrapper });
+    await waitFor(() => expect(read(client)).toHaveLength(1));
+    expect(get).toHaveBeenCalledWith("/v1/tasks?limit=200");
+  });
+});
+
 describe("useDeleteTask", () => {
   function setupDelete() {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -226,7 +433,10 @@ describe("useDeleteTask", () => {
     });
 
     await waitFor(() => expect(read(client)).toEqual([]));
-    expect(del).toHaveBeenCalledWith(`/v1/tasks/${task.id}`, { keepalive: true });
+    expect(del).toHaveBeenCalledWith(
+      `/v1/tasks/${task.id}`,
+      expect.objectContaining({ keepalive: true }),
+    );
   });
 
   it("devuelve la tarea al cache si el DELETE falla", async () => {

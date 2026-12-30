@@ -34,11 +34,10 @@ describe("createTask", () => {
       mode: "vida",
       priority: "alta",
     });
-    expect(post).toHaveBeenCalledWith("/v1/tasks", {
-      title: "Comprar el regalo de Sofi",
-      mode: "vida",
-      priority: "alta",
-    });
+    expect(post.mock.calls[0]?.slice(0, 2)).toEqual([
+      "/v1/tasks",
+      { title: "Comprar el regalo de Sofi", mode: "vida", priority: "alta" },
+    ]);
     expect(task.priority).toBe("alta");
   });
 
@@ -62,7 +61,7 @@ describe("reorderTasks", () => {
   it("POST /v1/tasks/reorder con los ids en orden", async () => {
     post.mockResolvedValue("");
     await reorderTasks([OTHER, ID]);
-    expect(post).toHaveBeenCalledWith("/v1/tasks/reorder", { ids: [OTHER, ID] });
+    expect(post.mock.calls[0]?.slice(0, 2)).toEqual(["/v1/tasks/reorder", { ids: [OTHER, ID] }]);
   });
 
   it("no sale vacío ni con repetidos", async () => {
@@ -112,13 +111,16 @@ describe("patchTask", () => {
   it("PATCH parcial a /v1/tasks/{id} con solo lo que cambia (null limpia)", async () => {
     patch.mockResolvedValue({ ...TASK, scheduled_at: null, mode: null });
     await patchTask(ID, { scheduled_at: null, mode: null });
-    expect(patch).toHaveBeenCalledWith(`/v1/tasks/${ID}`, { scheduled_at: null, mode: null });
+    expect(patch.mock.calls[0]?.slice(0, 2)).toEqual([
+      `/v1/tasks/${ID}`,
+      { scheduled_at: null, mode: null },
+    ]);
   });
 
   it("sigue sirviendo para el toggle de siempre ({ status })", async () => {
     patch.mockResolvedValue({ ...TASK, status: "done" });
     const task = await patchTask(ID, { status: "done" });
-    expect(patch).toHaveBeenCalledWith(`/v1/tasks/${ID}`, { status: "done" });
+    expect(patch.mock.calls[0]?.slice(0, 2)).toEqual([`/v1/tasks/${ID}`, { status: "done" }]);
     expect(task.status).toBe("done");
   });
 
