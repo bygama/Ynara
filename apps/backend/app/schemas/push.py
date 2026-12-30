@@ -19,7 +19,7 @@ from app.integrations.web_push_crypto import (
     is_push_endpoint,
     validate_subscription_keys,
 )
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 
 _WIRE_REQUEST_CONFIG = ConfigDict(
     strict=False,
@@ -31,7 +31,7 @@ _WIRE_REQUEST_CONFIG = ConfigDict(
 
 # Mismo tope que ``device_tokens.token``: un endpoint de WNS (Edge en Windows) puede pasar
 # los 512 caracteres.
-_Endpoint = Annotated[str, Field(min_length=1, max_length=2048)]
+_Endpoint = Annotated[str, Field(min_length=1, max_length=2048), NO_NUL]
 
 
 def _check_endpoint(value: str) -> str:
@@ -48,8 +48,8 @@ class PushKeys(YnaraBaseModel):
 
     model_config = _WIRE_REQUEST_CONFIG
 
-    p256dh: Annotated[str, Field(min_length=1, max_length=128)]
-    auth: Annotated[str, Field(min_length=1, max_length=64)]
+    p256dh: Annotated[str, Field(min_length=1, max_length=128), NO_NUL]
+    auth: Annotated[str, Field(min_length=1, max_length=64), NO_NUL]
 
 
 class PushSubscriptionIn(YnaraBaseModel):

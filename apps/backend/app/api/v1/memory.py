@@ -57,6 +57,7 @@ from app.enums import MemoryLayer
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.errors import LlmError, LlmRateLimitError
+from app.schemas.base import NO_NUL
 from app.schemas.memory import (
     EpisodicMemoryOut,
     ProceduralMemoryOut,
@@ -322,7 +323,7 @@ async def search_memory(
 @router.get("/memory/{layer}/{ref}", response_model=None, status_code=200)
 async def get_memory(
     layer: MemoryLayer,
-    ref: str,
+    ref: Annotated[str, NO_NUL],
     session: DbSession,
     user_id: CurrentUser,
     embedder: EmbedderDep,
@@ -348,7 +349,7 @@ async def get_memory(
 @router.patch("/memory/{layer}/{ref}", response_model=None, status_code=200)
 async def update_memory(
     layer: MemoryLayer,
-    ref: str,
+    ref: Annotated[str, NO_NUL],
     body: MemoryPatchRequest,
     session: DbSession,
     user_id: CurrentUser,
@@ -389,7 +390,7 @@ async def update_memory(
 @router.delete("/memory/{layer}/{ref}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_memory(
     layer: MemoryLayer,
-    ref: str,
+    ref: Annotated[str, NO_NUL],
     session: DbSession,
     user_id: CurrentUser,
     embedder: EmbedderDep,

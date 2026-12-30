@@ -94,3 +94,16 @@ describe("RevokeOtherSessionsRequestSchema", () => {
     expect(parse({})).toBe(false);
   });
 });
+
+describe("código de invitación", () => {
+  it("no admite el carácter nulo", () => {
+    const accepts = (inviteCode: string) =>
+      SignupRequestSchema.safeParse({
+        email: "ana@example.com",
+        password: "clave-sintetica-123",
+        inviteCode,
+      }).success;
+    expect(accepts("ABC-123")).toBe(true);
+    expect(accepts("ABC\0-1")).toBe(false);
+  });
+});

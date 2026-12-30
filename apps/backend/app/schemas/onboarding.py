@@ -24,7 +24,7 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field
 
 from app.enums import Mode
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 from app.schemas.user import UserOut
 
 # Los bodies de request reciben tipos del wire como strings JSON (``interested_modes``
@@ -92,7 +92,7 @@ class OnboardingIntake(YnaraBaseModel):
 
     model_config = _WIRE_REQUEST_CONFIG
 
-    display_name: str = Field(max_length=40)
+    display_name: Annotated[str, Field(max_length=40), NO_NUL]
     # ``>= 1``: el onboarding exige al menos un modo de interés (gate del step "modos").
     interested_modes: list[Mode] = Field(min_length=1)
     a11y: A11yPrefs

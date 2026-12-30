@@ -23,12 +23,12 @@ Nota de strict mode + el body de FastAPI (mismo caso que ``ChatHttpRequest``):
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, EmailStr, Field, ValidationInfo, field_validator
 
 from app.core.constants import INVITE_CODE_MAX_LENGTH
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 
 PASSWORD_MIN_LENGTH = 10
 PASSWORD_MAX_LENGTH = 128
@@ -76,12 +76,12 @@ class RegisterRequest(YnaraBaseModel):
 
     email: EmailStr
     password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
-    display_name: str | None = Field(default=None, max_length=40)
+    display_name: Annotated[str, Field(max_length=40), NO_NUL] | None = None
     # Opcional en el wire: lo exige el handler solo si ``AUTH_INVITE_REQUIRED`` está
     # prendido; apagado (el default), se ignora. Un 422 por largo no ecoa el código
     # porque ningún 422 devuelve el ``input`` (``app/core/validation_errors.py``);
     # ``hide_input_in_errors`` solo cubre el ``str()`` del ``ValidationError``.
-    invite_code: str | None = Field(default=None, max_length=INVITE_CODE_MAX_LENGTH)
+    invite_code: Annotated[str, Field(max_length=INVITE_CODE_MAX_LENGTH), NO_NUL] | None = None
 
     @field_validator("password")
     @classmethod
