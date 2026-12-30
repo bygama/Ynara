@@ -292,6 +292,9 @@ async def _run_turn(
         # Si el modo lo eligió el clasificador: un pedido repetido se vuelve a clasificar
         # y los modos sin agenda pueden pedir que lo repitan (ADR-038 D3).
         auto_routed = False
+        # Solo el clasificador puede decir que el mensaje es común; todo lo demás es
+        # delicado y lo contesta el modelo base (ADR-044 D2). Vive solo en este turno.
+        sensitive = True
         if isinstance(body.mode, Mode):
             mode = body.mode
         else:
@@ -316,10 +319,14 @@ async def _run_turn(
                 mode = previous.mode
             elif get_settings().mode_classifier_enabled:
                 choice = await service.choose_mode(
-                    body.text, previous_mode=previous_mode, now=limit_check.now
+                    body.text,
+                    previous=previous,
+                    previous_open=previous_open,
+                    now=limit_check.now,
                 )
                 mode = choice.mode
                 auto_routed = True
+                sensitive = choice.sensitive
             else:
                 # Clasificador apagado (ADR-035 D7): sin llamar al modelo, sigue el modo
                 # de la sesión o, sin sesión, el default.
@@ -352,6 +359,7 @@ async def _run_turn(
                 events=events,
                 carry_from=carry_from,
                 auto_routed=auto_routed,
+                sensitive=sensitive,
                 memory_paused=await _memory_paused(session, user_id),
             )
         except TurnNotReplaceableError:

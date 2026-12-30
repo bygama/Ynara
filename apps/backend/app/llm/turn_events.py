@@ -24,13 +24,15 @@ acciones de su historial, esa línea no sale (ni a medias).
 
 from __future__ import annotations
 
+import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Literal
 
 from app.llm.actions_line import ActionsLineFilter
 from app.llm.clients.parsers import OpenAIToolCallParser
-from app.llm.schemas import CompletionResult, ProviderBlocks, TokenUsage
+from app.llm.errors import LlmTimeoutError
+from app.llm.schemas import CompletionChunk, CompletionResult, ProviderBlocks, TokenUsage
 
 StepStatus = Literal["running", "done", "error"]
 
@@ -112,6 +114,16 @@ class TurnEvents:
         self._shown_text = False
         await self._send("discard", {})
 
+    def restart_text(self) -> bool:
+        """``True`` si no hay texto a la vista: otro modelo puede contestar de cero.
+
+        Olvida lo que quedó retenido de un comienzo cortado.
+        """
+        if self._shown_text:
+            return False
+        self._filter.flush()
+        return True
+
     async def reasoning(self, delta: str) -> None:
         """Un fragmento del razonamiento del modelo (``delta`` vacío no se manda)."""
         if delta:
@@ -127,8 +139,23 @@ class TurnEvents:
         await self._send("step", {"tool": tool, "status": status})
 
 
+async def _started_within(
+    chunks: AsyncIterator[CompletionChunk], limit_s: float
+) -> AsyncIterator[CompletionChunk]:
+    """``chunks``, o ``LlmTimeoutError`` si el primero no llega en ``limit_s``."""
+    try:
+        async with asyncio.timeout(limit_s):
+            first = await anext(chunks, None)
+    except TimeoutError:
+        raise LlmTimeoutError("presupuesto agotado") from None
+    if first is not None:
+        yield first
+        async for chunk in chunks:
+            yield chunk
+
+
 async def stream_completion(
-    llm_client: Any, events: TurnEvents, **request: Any
+    llm_client: Any, events: TurnEvents, *, start_within_s: float | None = None, **request: Any
 ) -> CompletionResult:
     """Una llamada al modelo por ``stream``, emitiendo el texto y el razonamiento en vivo.
 
@@ -142,6 +169,7 @@ async def stream_completion(
     propaga tal cual: antes del primer chunk, el ``ResilientClient`` ya probó el
     respaldo; después, el turno degrada en ``route()``. Un stream que cierra sin
     ``finish_reason`` termina en ``stop`` (o ``tool_calls`` si trajo llamadas).
+    ``start_within_s`` acota la espera del primer chunk, reintentos incluidos.
     """
     started = time.perf_counter()
     text_parts: list[str] = []
@@ -150,7 +178,10 @@ async def stream_completion(
     finish_reason: str | None = None
     usage: TokenUsage | None = None
     blocks: ProviderBlocks | None = None
-    async for chunk in llm_client.stream(**request):
+    chunks = llm_client.stream(**request)
+    if start_within_s is not None:
+        chunks = _started_within(chunks, start_within_s)
+    async for chunk in chunks:
         if chunk.reasoning_delta:
             reasoning_parts.append(chunk.reasoning_delta)
             await events.reasoning(chunk.reasoning_delta)

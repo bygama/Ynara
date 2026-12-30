@@ -58,6 +58,7 @@ class LLMClient(Protocol):
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        budget_s: float | None = None,
     ) -> CompletionResult:
         """Genera una completion no-streaming.
 
@@ -74,6 +75,10 @@ class LLMClient(Protocol):
         ``tool_choice`` (ADR-031 D5): ``"auto"`` deja que el modelo llame una de
         ``tools``; ``"none"`` se las manda igual pero no le deja llamarlas. Sin
         ``tools`` no tiene efecto.
+
+        ``budget_s`` acorta el tiempo de la llamada entera, con sus reintentos y su
+        respaldo; ``timeout_s`` es el de cada request. Lo aplica el ``ResilientClient``
+        (los clientes de un proveedor no reintentan y no lo reciben).
         """
         ...
 

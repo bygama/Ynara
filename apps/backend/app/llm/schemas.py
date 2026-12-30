@@ -40,6 +40,9 @@ class ChatRequest(BaseModel):
     # pedido repetido se vuelve a clasificar. Elige la variante del prompt de los modos
     # sin agenda (``load_prompt``, ADR-038 D3).
     auto_routed: bool = False
+    # ``False`` solo si el clasificador marcó el mensaje como común: sin esa marca contesta
+    # el modelo base (ADR-044 D2). Dice algo de la persona: fuera del ``repr`` y de todo dump.
+    sensitive: bool = Field(default=True, repr=False, exclude=True)
     # El pedido de un botón del chat ya redactado (``instruction_text``, #633). Va en el
     # contexto del turno actual, no en ``text``: no son palabras de la persona.
     instruction: str | None = None

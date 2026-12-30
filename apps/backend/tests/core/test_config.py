@@ -628,6 +628,29 @@ def test_classifier_off_cannot_be_adaptive(off_type: str) -> None:
         assert _provider_settings([entry]).llm_providers[0].models == models
 
 
+def test_a_mode_key_needs_a_classifier_that_does_not_reason() -> None:
+    """La marca sale en 24 tokens: con ``agente`` adaptive no llegaría nunca (ADR-044 D3)."""
+    bases = {"conversacional": "a", "agente": "b"}
+    adaptive = _off_alias("adaptive", "low")
+    quiet = _off_alias("between_tools", "low")
+
+    def _load(models: dict[str, str], *others: dict[str, object], **thinking: object) -> None:
+        extra = {key: quiet for key in models if key not in bases}
+        entry = _anthropic(models=models, thinking=_thinking(**{**extra, **thinking}))
+        _provider_settings([entry, *others])
+
+    with pytest.raises(ValueError, match="necesita clasificador o un off de agente"):
+        _load({**bases, "vida": "c"}, agente=adaptive)
+    # También si la clave es de otro proveedor: este le sirve de respaldo al clasificador.
+    other = {**_PROVIDER, "models": {**bases, "vida": "c", "clasificador": "d"}}
+    with pytest.raises(ValueError, match="necesita clasificador o un off de agente"):
+        _load(bases, other, agente=adaptive)
+
+    _load({**bases, "vida": "c"}, agente=quiet)
+    _load({**bases, "vida": "c", "clasificador": "d"}, agente=adaptive)
+    _load(bases, agente=adaptive)
+
+
 def test_providers_reject_a_second_anthropic_entry() -> None:
     """Una segunda cuenta espera a que se confirmen los términos (ADR-031 D10)."""
     second = _anthropic(name="claude_respaldo")

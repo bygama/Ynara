@@ -92,7 +92,8 @@ def _is_term(word: str) -> bool:
 
 
 # «500mg» y «covid19»: separados antes de normalizar, que si no lee los números como letras.
-_GLUED = re.compile(r"(?<=\d)(?=[^\W\d_])|(?<=[^\W\d_])(?=\d)")
+# También las claves de las preferencias guardadas («hora_medicacion»).
+_GLUED = re.compile(r"(?<=\d)(?=[^\W\d_])|(?<=[^\W\d_])(?=\d)|_")
 
 
 def mentions_health(text: str) -> bool:

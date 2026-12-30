@@ -165,11 +165,14 @@ class BreakerTally:
     def __init__(self) -> None:
         self._breaker: CircuitBreaker | None = None
         self._failed = False
+        # Si el breaker es el que comparten los alias base, y no el de un modelo propio.
+        self.shared = True
         # Etiqueta del proveedor con un request en curso, o ``None`` si no hay ninguno.
         self.in_flight: str | None = None
 
-    def start(self, breaker: CircuitBreaker) -> None:
+    def start(self, breaker: CircuitBreaker, *, shared: bool = True) -> None:
         self._breaker = breaker
+        self.shared = shared
         self._failed = False
         self.in_flight = None
 

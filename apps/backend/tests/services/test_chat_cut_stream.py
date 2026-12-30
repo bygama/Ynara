@@ -49,6 +49,7 @@ async def test_a_cut_stream_is_recorded_under_the_base_alias(text: str, asked: s
             MagicMock(id=uuid.uuid4()),
             ChatHttpRequest(text=text, mode=Mode.VIDA),
             events=TurnEvents(AsyncMock()),
+            sensitive=False,
         )
 
     assert [call["model"] for call in llm.stream_calls] == [asked]

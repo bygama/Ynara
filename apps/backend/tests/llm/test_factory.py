@@ -400,10 +400,15 @@ def test_llm_client_api_lets_a_mode_key_go_up_to_4096(floor: int, starts: bool) 
     thinking = dict(_ANTHROPIC_ENTRY["thinking"])  # type: ignore[call-overload]
     entry = {
         **_ANTHROPIC_ENTRY,
-        "models": {**_ANTHROPIC_ENTRY["models"], "productividad": "propio"},  # type: ignore[dict-item]
+        "models": {  # type: ignore[dict-item]
+            **_ANTHROPIC_ENTRY["models"],
+            "productividad": "propio",
+            "clasificador": "propio",
+        },
         "thinking": {
             **thinking,
             "productividad": {**thinking["conversacional"], "max_tokens_floor": floor},
+            "clasificador": {"on": {"type": "disabled"}, "off": {"type": "disabled"}},
         },
     }
     settings = _settings_with([entry], {"claude": "sk-test-claude-0001"})

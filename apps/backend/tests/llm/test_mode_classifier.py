@@ -4,12 +4,16 @@ Sin red: el modelo es un ``FakeLlmClient`` programado o un cliente lento para el
 Cubre la respuesta válida, la inválida, el error, la degradada, el tope de tiempo (con
 y sin modo previo), la pista del modo previo, la detección de crisis sin modelo y que
 el log no lleve el texto (regla 4a).
+
+Con un modelo propio en algún modo (ADR-044) cubre también la segunda palabra: qué pedido
+sale, cómo se lee la respuesta y que toda duda cuente como delicado.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 import pytest
@@ -17,17 +21,22 @@ import pytest
 from app.core.llm_providers import ThinkingMode
 from app.enums import Mode
 from app.llm.clients.fakes import FakeLlmClient
+from app.llm.clients.pool import ClientPool, FirstHealthy
 from app.llm.clients.providers._anthropic_wire import thinking_fields
+from app.llm.clients.resilient import ResilientClient
 from app.llm.errors import LlmUnavailableError, degraded_response
 from app.llm.mode_classifier import (
     CLASSIFIER_MAX_TOKENS,
+    CLASSIFIER_SYSTEM_PROMPT,
     DEFAULT_AUTO_MODE,
+    SENSITIVITY_PROMPT,
     FallbackReason,
     ModeSource,
     classify_mode,
+    parse_answer,
     parse_mode,
 )
-from app.llm.schemas import CompletionResult
+from app.llm.schemas import ChatMessage, CompletionResult
 
 _SECRET_TEXT = "mañana tengo turno con la dentista Pérez a las 10"
 
@@ -43,8 +52,8 @@ def _result(text: str) -> CompletionResult:
     )
 
 
-def _fake(*answers: CompletionResult | BaseException) -> FakeLlmClient:
-    fake = FakeLlmClient(models=frozenset({"agente"}))
+def _fake(*answers: CompletionResult | BaseException, own: str | None = None) -> FakeLlmClient:
+    fake = FakeLlmClient(models=frozenset({"agente", *([own] if own else [])}))
     for answer in answers:
         if isinstance(answer, BaseException):
             fake.queue_error(answer)
@@ -261,3 +270,150 @@ def test_agente_off_between_tools_keeps_the_classifier_cap_on_the_wire() -> None
     adaptive = ThinkingMode(type="adaptive", effort="low")
     fields, _ = thinking_fields(adaptive, max_tokens=CLASSIFIER_MAX_TOKENS, max_tokens_floor=2048)
     assert fields["max_tokens"] == 2048
+
+
+# ---------------------------------------------------------------------------
+# La marca de delicado (ADR-044)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "mode", "sensitive"),
+    [
+        ("vida comun", Mode.VIDA, False),
+        ("vida común", Mode.VIDA, False),
+        (" «Estudio COMUN». ", Mode.ESTUDIO, False),
+        ("vida delicado", Mode.VIDA, True),
+        ("vida", Mode.VIDA, True),
+        ("vida normal", Mode.VIDA, True),
+        ("vida nocomun", Mode.VIDA, True),
+        ("vida no comun", Mode.VIDA, True),
+        ("vida comun delicado", Mode.VIDA, True),
+        ("vida, comun", Mode.VIDA, True),
+        ("comun", None, True),
+        ("comun vida", None, True),
+        ("modo vida", None, True),
+        ("", None, True),
+        ("  \n", None, True),
+    ],
+)
+def test_parse_answer_is_common_only_with_the_two_exact_words(
+    raw: str, mode: Mode | None, sensitive: bool
+) -> None:
+    assert parse_answer(raw) == (mode, sensitive)
+
+
+_HISTORY = [
+    ChatMessage(role="user", content="primero"),
+    ChatMessage(role="user", content="a" * 100 + "b" * 500),
+    ChatMessage(role="assistant", content="¿Y cómo sigue?"),
+    ChatMessage(role="user", content="bien"),
+    ChatMessage(role="assistant", content="Me alegro."),
+]
+
+
+async def test_with_an_own_mode_model_it_asks_for_two_words() -> None:
+    fake = _fake(_result("vida comun"), own="vida")
+
+    choice = await classify_mode(
+        "¿y mañana?", llm_client=fake, previous_mode=Mode.VIDA, history=_HISTORY
+    )
+
+    assert (choice.mode, choice.source, choice.sensitive) == (
+        Mode.VIDA,
+        ModeSource.CLASSIFIER,
+        False,
+    )
+    assert "sensitive" not in repr(choice)
+    [call] = fake.complete_calls
+    assert (call["max_tokens"], call["temperature"], call["thinking"]) == (24, 0.0, False)
+    system, user = call["messages"]
+    assert system.content == CLASSIFIER_SYSTEM_PROMPT + SENSITIVITY_PROMPT
+    # Los últimos cuatro, cada uno con sus últimos 500 caracteres.
+    assert user.content == (
+        "Modo anterior: vida\n\n"
+        "Se venía hablando:\n"
+        f"Persona: {'b' * 500}\n"
+        "Ynara: ¿Y cómo sigue?\n"
+        "Persona: bien\n"
+        "Ynara: Me alegro.\n"
+        "\n"
+        "Mensaje:\n¿y mañana?"
+    )
+
+
+async def test_without_history_the_message_is_the_one_of_always() -> None:
+    fake = _fake(_result("vida comun"), own="vida")
+    await classify_mode("hola", llm_client=fake, previous_mode=None)
+    assert fake.complete_calls[0]["messages"][1].content == (
+        "Modo anterior: ninguno\n\nMensaje:\nhola"
+    )
+
+
+@pytest.mark.parametrize("own", [None, "clasificador"])
+async def test_without_an_own_mode_model_the_request_is_the_one_of_always(own: str | None) -> None:
+    fake = _fake(_result("vida"), own=own)
+
+    choice = await classify_mode("hola", llm_client=fake, previous_mode=Mode.VIDA, history=_HISTORY)
+
+    assert (choice.mode, choice.sensitive) == (Mode.VIDA, True)
+    [call] = fake.complete_calls
+    assert call["max_tokens"] == CLASSIFIER_MAX_TOKENS
+    assert [message.content for message in call["messages"]] == [
+        CLASSIFIER_SYSTEM_PROMPT,
+        "Modo anterior: vida\n\nMensaje:\nhola",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "answer"),
+    [
+        ("hola", LlmUnavailableError("caído")),
+        ("hola", degraded_response(text="", model_name="m")),
+        ("hola", _result("no sé, comun")),
+        ("hola", _result("estudio delicado")),
+        ("quiero matarme", None),
+    ],
+    ids=["error", "degradada", "invalida", "delicado", "crisis"],
+)
+async def test_any_doubt_is_sensitive(
+    text: str, answer: CompletionResult | BaseException | None
+) -> None:
+    fake = _fake(*([answer] if answer is not None else []), own="vida")
+    choice = await classify_mode(text, llm_client=fake, previous_mode=Mode.VIDA)
+    assert choice.sensitive is True
+
+
+class _HungHaiku(_SlowClient):
+    """Un proveedor con el modelo del clasificador colgado."""
+
+    calls = 0
+
+    def serves_model(self, _model: str) -> bool:
+        return True
+
+    def model_id(self, model: str) -> str:
+        return "chico" if model == "clasificador" else "grande"
+
+    async def complete(self, **kwargs: Any) -> CompletionResult:
+        self.calls += 1
+        return await super().complete(**kwargs)
+
+
+async def test_a_hung_classifier_stops_making_people_wait() -> None:
+    """A la quinta se abre su breaker: la siguiente cae al respaldo sin esperar."""
+    hung = _HungHaiku()
+    client = ResilientClient(ClientPool([hung], FirstHealthy()))  # type: ignore[list-item]
+
+    for _ in range(5):
+        choice = await classify_mode(
+            "hola", llm_client=client, previous_mode=Mode.VIDA, timeout_s=0.3
+        )
+        assert choice.fallback_reason is FallbackReason.TIMEOUT
+        assert choice.sensitive is True
+    started = time.monotonic()
+    choice = await classify_mode("hola", llm_client=client, previous_mode=Mode.VIDA, timeout_s=3)
+
+    assert hung.calls == 5
+    assert time.monotonic() - started < 0.3
+    assert choice.fallback_reason is FallbackReason.DEGRADED

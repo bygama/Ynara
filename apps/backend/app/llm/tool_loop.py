@@ -27,14 +27,20 @@ Con ``events`` o sin ellos (``/v1/chat``), el texto final es el de la ultima vue
 from __future__ import annotations
 
 import json
+import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 
 from app.llm.actions_line import strip_actions_lines
+from app.llm.clients.factory import PROVIDER_TOTAL_BUDGET_S
+from app.llm.errors import LlmError, ModelNotServedError
 from app.llm.schemas import ChatMessage, CompletionResult, ToolCall, ToolChoice, ToolSpec
 from app.llm.tools.base import tool_error
 from app.llm.tools.registry import ToolRegistry
 from app.llm.turn_events import TurnEvents, stream_completion
+
+logger = logging.getLogger(__name__)
 
 MAX_TOOL_ITERATIONS: int = 5
 
@@ -154,12 +160,14 @@ async def _call_model(
     tools: list[ToolSpec] | None,
     thinking: bool | None,
     tool_choice: ToolChoice | None = None,
+    budget_s: float | None = None,
 ) -> CompletionResult:
     """Una llamada al modelo: ``complete`` sin ``events``, ``stream`` con ellos.
 
     ``tool_choice`` viaja solo si se pide (la confirmación forzada): el resto de las
     llamadas mandan los mismos argumentos que antes del streaming real, que es lo que
-    compara el runner de evaluación (``tests/evals/test_route_drift.py``).
+    compara el runner de evaluación (``tests/evals/test_route_drift.py``). Lo mismo
+    ``budget_s``, lo que le queda al turno para que el modelo base empiece a contestar.
     """
     request: dict[str, Any] = {
         "model": model,
@@ -170,13 +178,56 @@ async def _call_model(
     if tool_choice is not None:
         request["tool_choice"] = tool_choice
     if events is None:
+        if budget_s is not None:
+            request["budget_s"] = budget_s
         result = await llm_client.complete(**request)
     else:
-        result = await stream_completion(llm_client, events, **request)
+        result = await stream_completion(llm_client, events, start_within_s=budget_s, **request)
     # Si el modelo imitó la línea del registro de acciones, se saca acá: un texto que era
     # solo esa línea queda vacío y cae al rescate o al acuse, como cualquier texto vacío.
     text = strip_actions_lines(result.text)
     return result if text == result.text else result.model_copy(update={"text": text})
+
+
+async def _call_with_backup(
+    llm_client: object,
+    events: TurnEvents | None,
+    *,
+    model: str,
+    backup_model: str,
+    **request: Any,
+) -> tuple[CompletionResult, str]:
+    """La primera llamada del turno con un modelo propio (ADR-044 D4) y el modelo que sigue.
+
+    Si falla, degrada o rechaza sin haber mostrado texto, se pide una sola vez a
+    ``backup_model`` con lo que queda del presupuesto. Por una falla queda un warning con
+    la clave y el tipo de error: una clave mal configurada no puede pasar inadvertida. Un
+    rechazo no se loguea: depende de lo que escribió la persona (regla #4a).
+    """
+    started = time.monotonic()
+    error: LlmError | None = None
+    result: CompletionResult | None = None
+    try:
+        result = await _call_model(llm_client, events, model=model, **request)
+    except ModelNotServedError:
+        raise
+    except LlmError as exc:
+        error = exc
+    if result is not None and result.finish_reason not in {"degraded", _REFUSAL_REASON}:
+        return result, model
+    remaining_s = PROVIDER_TOTAL_BUDGET_S - (time.monotonic() - started)
+    if remaining_s > 0 and (events is None or events.restart_text()):
+        if result is None or result.finish_reason == "degraded":
+            reason = "degraded" if error is None else type(error).__name__
+            logger.warning("tool_loop: falló el modelo de %s, sigue el base (%s)", model, reason)
+        backup = await _call_model(
+            llm_client, events, model=backup_model, budget_s=remaining_s, **request
+        )
+        return backup, backup_model
+    if result is None:
+        assert error is not None
+        raise error
+    return result, model
 
 
 async def _run_call(
@@ -300,6 +351,7 @@ async def run_tool_loop(
     thinking: bool | None = None,
     fallback_text: str,
     events: TurnEvents | None = None,
+    backup_model: str | None = None,
 ) -> ToolLoopResult:
     """Loop principal de inferencia + ejecucion de tools.
 
@@ -345,6 +397,9 @@ async def run_tool_loop(
             llegan; el texto de una vuelta que pide tools se retira (``discard``) antes
             de ejecutarlas, y cada tool emite su ``step``; el acuse o el fallback del
             final salen como un tramo mas. ``None`` (default): ``complete``, sin eventos.
+        backup_model: El alias base, si ``model`` es el propio del modo (ADR-044 D4):
+            contesta si la primera llamada falla sin haber mostrado texto, y sigue hasta el
+            final del turno. Despues de una tool no se cambia de modelo.
 
     Returns:
         Un ``ToolLoopResult`` (inmutable) con ``text``, ``actions``, ``finish_reason``
@@ -366,14 +421,26 @@ async def run_tool_loop(
     remaining_calls = MAX_TOOL_CALLS_PER_TURN
 
     for _ in range(max_iterations):
-        result = await _call_model(
-            llm_client,
-            events,
-            model=model,
-            messages=messages,
-            tools=tool_specs,
-            thinking=thinking,
-        )
+        if backup_model is not None:
+            result, model = await _call_with_backup(
+                llm_client,
+                events,
+                model=model,
+                backup_model=backup_model,
+                messages=messages,
+                tools=tool_specs,
+                thinking=thinking,
+            )
+            backup_model = None
+        else:
+            result = await _call_model(
+                llm_client,
+                events,
+                model=model,
+                messages=messages,
+                tools=tool_specs,
+                thinking=thinking,
+            )
         last_finish_reason = result.finish_reason
         if result.finish_reason == _REFUSAL_REASON:
             # Rechazo: ni el texto parcial ni el razonamiento de esta llamada se usan.

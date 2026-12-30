@@ -92,16 +92,17 @@ def test_trace_has_numbers_and_ids_only() -> None:
 def test_hidden_model_leaves_nothing_that_depends_on_it() -> None:
     """Con un modelo propio del modo, dos modelos distintos dan la misma traza (ADR-044)."""
 
-    def _trace(model: str, *, history_sent: int, read: int) -> dict[str, object]:
-        usage = _tally(model, 3000, 200, read=read)
+    def _trace(model: str, *, history_sent: int, read: int, out: int) -> dict[str, object]:
+        usage = _tally(model, 3000, out, read=read)
         usage.history_sent = history_sent
         fields = _fields(usage=usage, classifier_usage=None, hide_model=True)
         return build_turn_trace(**fields)  # type: ignore[arg-type]
 
-    own = _trace("claude-haiku-5-5", history_sent=6, read=0)
-    base = _trace(_SONNET, history_sent=8, read=2000)
+    own = _trace("claude-haiku-5-5", history_sent=6, read=0, out=900)
+    base = _trace(_SONNET, history_sent=8, read=2000, out=200)
     assert own == base
     assert own["models"] is None
+    assert own["completion_tokens"] is None
     assert (own["calls"], own["prompt_tokens"]) == (1, 3000)
 
 

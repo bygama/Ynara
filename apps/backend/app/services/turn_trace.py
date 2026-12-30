@@ -31,11 +31,11 @@ Regla #4a: solo ids opacos (usuario, sesión), enums (modo, ``finish_reason``), 
 de tools del registry, códigos de error de ``tool_error`` y números. Ni el texto, ni los
 argumentos, ni el resultado de una tool.
 
-Con un modelo propio para el modo (ADR-044), el modelo que respondió, su costo, su caché
-y el recorte del historial dirían qué turnos hablaban de salud. Con ``hide_model`` esos
-campos van en ``None`` en todos los turnos de ese modo, sean o no de salud. El costo real
-sigue en ``llm_usage_daily``. El modelo del clasificador no delata nada: es siempre el
-mismo.
+Con un modelo propio para el modo (ADR-044), el modelo que respondió, su costo, su salida
+(cada modelo razona con su esfuerzo), su caché y el recorte del historial dirían qué turnos
+eran delicados. Con ``hide_model`` esos campos van en ``None`` en todos los turnos de ese
+modo. El costo real sigue en ``llm_usage_daily``. El modelo del clasificador no delata nada:
+es siempre el mismo, y su salida se anota con un mínimo que tapa la diferencia.
 """
 
 from __future__ import annotations
@@ -60,6 +60,7 @@ _CODE_MAX = 64
 _MODEL_FIELDS = (
     "models",
     "cost_micros",
+    "completion_tokens",
     "cache_read_tokens",
     "cache_write_tokens",
     "history_sent",
