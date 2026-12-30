@@ -103,7 +103,10 @@ export function WipeMemoryDialog({ open, onClose, onSuccess }: Props) {
       // 409: los conteos cambiaron desde el preview; re-trae y avisa.
       if (err instanceof ApiError && err.status === 409) {
         setConflictMessage(
-          "Tu memoria cambió mientras tanto y no borré nada. Mirá los números y confirmá de nuevo.",
+          FEATURES.newDesign
+            ? "Tu memoria cambió mientras tanto y no borré nada. Mirá los números y confirmá de nuevo."
+            : ((err.body as { message?: string } | null)?.message ??
+                "Los conteos cambiaron, revisá de nuevo."),
         );
         // Re-trae el preview con los conteos actuales para re-confirmar.
         try {
@@ -135,12 +138,18 @@ export function WipeMemoryDialog({ open, onClose, onSuccess }: Props) {
     <AccountSheet
       open={open}
       onClose={handleClose}
-      title="Borrar tu memoria"
-      description="Esta acción es permanente y no se puede deshacer."
+      title={nuevo ? "Borrar tu memoria" : "Borrar toda mi memoria"}
+      description={
+        nuevo
+          ? "Esta acción es permanente y no se puede deshacer."
+          : "Esta acción es permanente e irreversible."
+      }
     >
       {/* Conteos del preview */}
       {loadingPreview ? (
-        <AccountText tone="soft">Contando lo que hay…</AccountText>
+        <AccountText tone="soft">
+          {nuevo ? "Contando lo que hay…" : "Calculando conteos…"}
+        </AccountText>
       ) : preview ? (
         <div
           className={
@@ -190,7 +199,9 @@ export function WipeMemoryDialog({ open, onClose, onSuccess }: Props) {
       {wipeExecute.error &&
       !(wipeExecute.error instanceof ApiError && wipeExecute.error.status === 409) ? (
         <AccountText tone="error" role="alert">
-          No pude borrar tu memoria. Fijate si tenés conexión y probá de nuevo.
+          {nuevo
+            ? "No pude borrar tu memoria. Fijate si tenés conexión y probá de nuevo."
+            : "Ocurrió un error al borrar. Intentá de nuevo."}
         </AccountText>
       ) : null}
 

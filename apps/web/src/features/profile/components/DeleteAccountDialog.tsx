@@ -23,6 +23,10 @@ import { AccountAction, AccountActions, AccountSheet, AccountText } from "./acco
 import { GoogleConfirm, type GoogleConfirmProps } from "./GoogleConfirm";
 import { ChevronRight, SettingsRow } from "./settings-rows";
 
+/** El diseño de siempre queda con sus palabras. */
+const DELETE_TITLE = FEATURES.newDesign ? "Borrar tu cuenta" : "Borrar mi cuenta";
+const COULD_NOT = FEATURES.newDesign ? "No pude" : "No pudimos";
+
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -54,7 +58,7 @@ export function deleteAccountErrorMessage(
 ): string {
   if (error instanceof ApiError && error.status === 403) {
     return method === "google"
-      ? "No pude confirmar con Google. Probá de nuevo con la cuenta de Google con la que entrás."
+      ? `${COULD_NOT} confirmar con Google. Probá de nuevo con la cuenta de Google con la que entrás.`
       : "La contraseña no es correcta.";
   }
   if (
@@ -62,10 +66,10 @@ export function deleteAccountErrorMessage(
     error.status === 503 &&
     billingErrorCode(error) === "billing_cancel_failed"
   ) {
-    return "No pude borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.";
+    return `${COULD_NOT} borrar tu cuenta ahora y no se borró nada. Probá de nuevo en un rato.`;
   }
   if (error instanceof ApiError && error.status === 503 && method === "google") {
-    return "No pude confirmar con Google ahora. Probá de nuevo en un rato.";
+    return `${COULD_NOT} confirmar con Google ahora. Probá de nuevo en un rato.`;
   }
   if (error instanceof ApiError && error.status === 429) {
     const seconds = parseRetryAfter(error.headers?.get("Retry-After"));
@@ -73,7 +77,9 @@ export function deleteAccountErrorMessage(
       ? "Hubo varios intentos hace poco. Probá de nuevo en un rato."
       : `Hubo varios intentos hace poco. Probá de nuevo en ${formatWait(seconds)}, como mucho.`;
   }
-  return "No pude borrar tu cuenta. Fijate si tenés conexión y probá de nuevo.";
+  return FEATURES.newDesign
+    ? "No pude borrar tu cuenta. Fijate si tenés conexión y probá de nuevo."
+    : "No se pudo borrar tu cuenta. Intentá de nuevo.";
 }
 
 /**
@@ -152,16 +158,19 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
     <AccountSheet
       open={open}
       onClose={handleClose}
-      title="Borrar tu cuenta"
+      title={DELETE_TITLE}
       description="Esta acción es permanente y no se puede deshacer."
     >
       <div className={FEATURES.newDesign ? "y-head" : "flex flex-col gap-2"}>
         <AccountText>
-          Se borra todo: tu cuenta, tu memoria, tus charlas, tu agenda, tus tareas y tus
+          Se borra todo: tu cuenta, tu memoria, tus{" "}
+          {FEATURES.newDesign ? "charlas" : "conversaciones"}, tu agenda, tus tareas y tus
           recordatorios. No hay forma de recuperarlo.
         </AccountText>
         <AccountText tone="soft">
-          Si querés guardar una copia, antes descargá todos tus datos.
+          {FEATURES.newDesign
+            ? "Si querés guardar una copia, antes descargá todos tus datos."
+            : "Si querés guardar una copia, antes bajala con «Descargar todos mis datos»."}
         </AccountText>
       </div>
 
@@ -193,7 +202,9 @@ export function DeleteAccountDialog({ open, onClose }: Props) {
         // trabada a una cuenta de Google, que no tiene.
         <>
           <AccountText tone="error" role="alert">
-            No pude cargar tu cuenta. Fijate si tenés conexión y probá de nuevo.
+            {FEATURES.newDesign
+              ? "No pude cargar tu cuenta. Fijate si tenés conexión y probá de nuevo."
+              : "No pudimos cargar tu cuenta. Probá de nuevo."}
           </AccountText>
           <AccountAction onClick={() => void meQuery.refetch()}>Reintentar</AccountAction>
         </>
@@ -265,7 +276,7 @@ function PasswordConfirm({
           pending={pending}
           pendingText="Borrando…"
         >
-          Borrar tu cuenta
+          {DELETE_TITLE}
         </AccountAction>
         <AccountAction onClick={onCancel} disabled={pending}>
           Cancelar
@@ -303,7 +314,7 @@ export function DeleteAccountRow() {
   return (
     <>
       <SettingsRow
-        title="Borrar tu cuenta"
+        title={DELETE_TITLE}
         sub="Se borra todo y no se puede deshacer"
         as="button"
         onClick={() => setOpen(true)}
