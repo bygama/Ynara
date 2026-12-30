@@ -11,7 +11,8 @@ turno concurrente que entra durante la llamada al modelo no se borra.
 
 ``replace_stopped`` (#634, «Mandar de nuevo» una pregunta detenida): reemplaza el último
 intercambio solo si su pregunta es el texto que se manda; si el turno detenido no se
-guardó (degradó), no borra el intercambio anterior. También en el turno de crisis.
+guardó (degradó), no borra el intercambio anterior. También en el turno de crisis. Con
+``mode: "auto"`` y nada que reemplazar, es un mensaje nuevo: se clasifica.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -33,20 +34,26 @@ from app.api.v1._chat_stream import CHAT_SESSION_HEADER
 from app.core.config import get_settings
 from app.core.deps import get_db, get_embedder, get_llm_client, get_reranker
 from app.core.security import create_access_token
-from app.enums import TurnRole
+from app.enums import Mode, TurnRole
 from app.llm.clients.embedding import FakeEmbeddingClient
 from app.llm.clients.fakes import FakeLlmClient
 from app.llm.clients.reranker import FakeReranker
 from app.llm.crisis import CRISIS_RESPONSE
 from app.llm.errors import degraded_response
 from app.llm.router import route as real_route
-from app.llm.schemas import CompletionResult
+from app.llm.schemas import ChatResponse, CompletionResult
 from app.main import app
 from app.memory.conversation_turns import ConversationTurnStore
 from app.models.session import ChatSession
 from app.models.user import User
 from app.schemas.conversation_turn import ConversationTurnCreate, ConversationTurnOut, TurnAction
-from app.services.chat import ReplacedTurns, split_last_exchanges, split_stopped_exchange
+from app.services.chat import (
+    ChatService,
+    ReplacedTurns,
+    split_last_exchanges,
+    split_stopped_exchange,
+)
+from app.services.usage import DailyLimitCheck
 from app.workflows._turn_marker import TurnClaim, claim_turn, load_turn_pair
 
 _ENDPOINTS = ["/v1/chat", "/v1/chat/stream"]
@@ -924,5 +931,115 @@ async def test_auto_mode_rewrite_stays_in_the_session_mode(
         assert resp.json()["session_id"] == str(sid)
         assert len(_model_calls(llm)) == 1
         assert await _contents(db_session, user.id, sid) == ["q1", "r1", "q2", "r2 nueva"]
+    finally:
+        await _delete_user(db_session, user.id)
+
+
+# ---------------------------------------------------------------------------
+# ``mode: "auto"``: mandar de nuevo una pregunta que no llegó a guardarse
+# ---------------------------------------------------------------------------
+
+_AGENDA = "agendame dentista mañana"
+
+
+@pytest.mark.parametrize(
+    ("replace", "last", "held", "ended", "classified", "resume_only"),
+    [
+        ({"replace_stopped": True}, "me siento cansado", False, False, True, False),
+        ({"replace_stopped": True}, None, False, False, True, False),
+        ({"replace_stopped": True}, _AGENDA, False, False, False, True),
+        ({"replace_stopped": True}, "me siento cansado", False, True, True, False),
+        ({"replace_stopped": True}, _AGENDA, False, True, False, True),
+        # Después de una crisis la conversación sigue en su modo, como con un mensaje nuevo.
+        ({"replace_stopped": True}, "me siento cansado", True, False, False, False),
+        ({"drop_last_turns": 1}, "me siento cansado", False, False, False, True),
+    ],
+    ids=["otra", "vacia", "guardada", "otra-fin", "guardada-fin", "crisis", "drop"],
+)
+@pytest.mark.parametrize("id_field", ["session_id", "new_session_id"])
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_an_auto_resend_with_nothing_to_replace_is_classified(
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+    id_field: str,
+    replace: dict[str, object],
+    last: str | None,
+    held: bool,
+    ended: bool,
+    classified: bool,
+    resume_only: bool,
+) -> None:
+    user_id, sid = uuid.uuid4(), uuid.uuid4()
+    current = ChatSession(id=sid, user_id=user_id, mode=Mode.BIENESTAR)
+    choose = AsyncMock(return_value=MagicMock(mode=Mode.PRODUCTIVIDAD))
+    resolve = AsyncMock(return_value=current)
+    answer = ChatResponse(text="r", actions=[], session_id=str(sid), finish_reason="stop")
+    run_turn = AsyncMock(return_value=answer)
+    settings = get_settings().model_copy(update={"mode_classifier_enabled": True})
+    monkeypatch.setattr(chat_router, "get_settings", lambda: settings)
+    under = DailyLimitCheck(reached=False, now=datetime.now(UTC))
+    monkeypatch.setattr(chat_router, "over_daily_limit", AsyncMock(return_value=under))
+    monkeypatch.setattr(chat_router, "find_or_reserve_session", AsyncMock(return_value=sid))
+    monkeypatch.setattr(chat_router, "previous_session", AsyncMock(return_value=current))
+    monkeypatch.setattr(chat_router, "has_ended", AsyncMock(return_value=ended))
+    monkeypatch.setattr(chat_router, "resolve_chat_session", resolve)
+    monkeypatch.setattr(ChatService, "choose_mode", choose)
+    monkeypatch.setattr(ChatService, "crisis_holds", AsyncMock(return_value=held))
+    monkeypatch.setattr(ChatService, "run_turn", run_turn)
+    monkeypatch.setattr(
+        ConversationTurnStore,
+        "list_recent_for_session",
+        AsyncMock(return_value=_turns(last, "r") if last else []),
+    )
+
+    resp = await _post(
+        MagicMock(get=AsyncMock(return_value=None)),
+        _turn_llm("no se usa"),
+        endpoint,
+        user_id,
+        {"text": _AGENDA, "mode": "auto", id_field: str(sid), **replace},
+    )
+
+    assert resp.status_code == 200
+    assert choose.await_count == int(classified)
+    mode = Mode.PRODUCTIVIDAD if classified else Mode.BIENESTAR
+    kwargs = resolve.await_args.kwargs
+    assert (kwargs["session_id"], kwargs["mode"], kwargs["resume_only"]) == (sid, mode, resume_only)
+    assert run_turn.await_args.args[1].mode == mode
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("id_field", ["session_id", "new_session_id"])
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_an_auto_resend_that_was_not_saved_can_change_the_mode(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, endpoint: str, id_field: str
+) -> None:
+    """La sesión de antes queda intacta y la pregunta se responde en el modo elegido."""
+    settings = get_settings().model_copy(update={"mode_classifier_enabled": True})
+    monkeypatch.setattr(chat_router, "get_settings", lambda: settings)
+    user = await _seed_user(db_session)
+    try:
+        sid = await _conversation(db_session, user.id, 1)
+        llm = FakeLlmClient(models=frozenset({"conversacional", "agente"}))
+        # La primera respuesta es la del clasificador.
+        llm.queue_result(_completion("estudio"))
+        llm.queue_result(_completion("r nueva"))
+
+        resp = await _post(
+            db_session,
+            llm,
+            endpoint,
+            user.id,
+            {"text": "explicame q2", "mode": "auto", id_field: str(sid), "replace_stopped": True},
+        )
+
+        assert resp.status_code == 200
+        assert '"mode":"estudio"' in resp.text.replace('": ', '":')
+        new_id = await db_session.scalar(
+            select(ChatSession.id).where(ChatSession.user_id == user.id, ChatSession.id != sid)
+        )
+        assert new_id is not None
+        assert await _contents(db_session, user.id, new_id) == ["explicame q2", "r nueva"]
+        assert await _contents(db_session, user.id, sid) == ["q1", "r1"]
     finally:
         await _delete_user(db_session, user.id)

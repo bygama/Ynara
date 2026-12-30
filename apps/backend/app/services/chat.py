@@ -775,15 +775,23 @@ class ChatService:
         except Exception as exc:
             logger.warning("usage record failed: %s", type(exc).__name__)
 
+    async def has_stopped_question(self, chat_session: ChatSession, text: str) -> bool:
+        """``True`` si ``replace_stopped`` con ``text`` tiene qué reemplazar en la sesión.
+
+        Lo usa el endpoint con ``mode: "auto"``: si la pregunta detenida no llegó a guardarse,
+        mandarla de nuevo es un mensaje nuevo y se clasifica.
+        """
+        return await self._replaced_turns(chat_session, 0, stopped=text) is not None
+
     async def _replaced_turns(
         self, chat_session: ChatSession, count: int, *, stopped: str | None = None
     ) -> ReplacedTurns | None:
         """El rango de turnos que reemplaza ``drop_last_turns`` en un turno sin historial.
 
-        Lo usa el turno de crisis, que no carga el historial: lee solo los últimos
-        ``2 * count`` turnos (cada intercambio son dos filas) y los corta igual que
-        ``_load_history``. ``stopped`` (``replace_stopped``): el último intercambio, solo
-        si su pregunta es ese texto (``split_stopped_exchange``).
+        Lo usan el turno de crisis, que no carga el historial, y ``has_stopped_question``:
+        lee solo los últimos ``2 * count`` turnos (cada intercambio son dos filas) y los
+        corta igual que ``_load_history``. ``stopped`` (``replace_stopped``): el último
+        intercambio, solo si su pregunta es ese texto (``split_stopped_exchange``).
         """
         if stopped is None and count <= 0:
             return None

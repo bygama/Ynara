@@ -9,6 +9,7 @@ vez, cada uno en su transacción.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -56,6 +57,14 @@ async def _post(endpoint: str, user_id: uuid.UUID, **payload: object) -> httpx.R
             json={"text": "q1", "mode": "vida", **payload},
             headers={"Authorization": f"Bearer {create_access_token(str(user_id))}"},
         )
+
+
+def _text(endpoint: str, resp: httpx.Response) -> str:
+    """Lo que lee la persona: el ``text`` del JSON o los ``token`` del stream juntos."""
+    if endpoint == "/v1/chat":
+        return resp.json()["text"]
+    data = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
+    return "".join(d.get("delta", "") for d in data)
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +160,22 @@ async def test_a_crisis_does_not_wait_for_the_first_turn(
     assert resp.status_code == 200
     kwargs = busy.await_args.kwargs
     assert (kwargs["session_id"], kwargs["new_session_id"]) == (None, None)
+
+
+@pytest.mark.parametrize("mode", ["vida", "auto"])
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+async def test_a_crisis_with_the_id_of_someone_else_still_gets_the_help_lines(
+    busy: AsyncMock, endpoint: str, mode: str
+) -> None:
+    """Ni el 404 ni el id ajeno: la respuesta es la del protocolo."""
+    not_yours = AsyncMock(side_effect=HTTPException(status_code=404))
+    with patch("app.api.v1.chat.find_or_reserve_session", not_yours):
+        resp = await _post(endpoint, _USER, new_session_id=str(_ID), mode=mode, text=_CRISIS_TEXT)
+    assert resp.status_code == 200
+    not_yours.assert_awaited_once()
+    busy.assert_not_awaited()
+    assert _text(endpoint, resp) == CRISIS_RESPONSE
+    assert str(_ID) not in resp.text
 
 
 @pytest.mark.parametrize("endpoint", _ENDPOINTS)
@@ -285,6 +310,11 @@ async def test_two_requests_at_once_with_the_same_id(
     stranger = await _post("/v1/chat", other_id, new_session_id=new_id)
     assert stranger.status_code == 404
     assert stranger.json()["detail"]["code"] == SESSION_NOT_FOUND_CODE
+    assert await _talks(db_engine, other_id) == {}
+    in_crisis = await _post("/v1/chat", other_id, new_session_id=new_id, text=_CRISIS_TEXT)
+    assert in_crisis.status_code == 200
+    assert in_crisis.json()["text"] == CRISIS_RESPONSE
+    assert in_crisis.json()["session_id"] != new_id
     assert await _talks(db_engine, other_id) == {}
 
     retry = await _post("/v1/chat", user_id, new_session_id=new_id, replace_stopped=True)
