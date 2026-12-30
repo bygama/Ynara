@@ -35,6 +35,7 @@ Solo hace ``flush`` (NO ``commit``): el commit lo da el caller (router HTTP / fi
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
@@ -42,7 +43,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.recurrence import local_wall, next_occurrence
+from app.core.recurrence import MAX_SERIES, local_wall, next_occurrence
 from app.core.timezones import tz_or_app
 from app.enums import ReminderStatus
 from app.models.reminder import Reminder
@@ -108,21 +109,26 @@ async def move_series_to_zone(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    for row in (await session.execute(stmt)).scalars():
-        start = _start_of(row)
-        try:
-            current = local_wall(row.remind_at, old)
-            if current.time() == start.time().replace(microsecond=0):
-                at = datetime.combine(
-                    current.date(), current.time(), tzinfo=ZoneInfo(tz_or_app(new))
-                ).astimezone(UTC)
-            else:
-                at = next_occurrence(row.recurrence or "", start, tz=new, after=now)
-        except (OverflowError, ValueError):  # el año 9999, o una regla que no se lee
-            continue
+    rows = list((await session.execute(stmt)).scalars())
+    # Sin tope, porque hay que moverlas todas; en otro hilo, para no frenar al resto.
+    moved = await asyncio.to_thread(lambda: [_in_zone(r, old=old, new=new, now=now) for r in rows])
+    for row, at in zip(rows, moved, strict=True):
         if at is not None and at > now:
             row.remind_at = at
     await session.flush()
+
+
+def _in_zone(row: Reminder, *, old: str, new: str, now: datetime) -> datetime | None:
+    start = _start_of(row)
+    try:
+        current = local_wall(row.remind_at, old)
+        if current.time() == start.time().replace(microsecond=0):
+            return datetime.combine(
+                current.date(), current.time(), tzinfo=ZoneInfo(tz_or_app(new))
+            ).astimezone(UTC)
+        return next_occurrence(row.recurrence or "", start, tz=new, after=now)
+    except (OverflowError, ValueError):  # el año 9999, o una regla que no se lee
+        return None
 
 
 def occurrence_id(reminder: Reminder, next_at: datetime | None) -> UUID:
@@ -268,6 +274,7 @@ class ReminderStore:
 
         Una serie guarda solo su próxima fecha: si cae antes de la ventana, sale igual con su
         primera fecha adentro. Sin eso, «¿qué tengo el viernes?» no vería lo de todos los días.
+        Se miran hasta ``MAX_SERIES``, las de próxima fecha más cercana, y en otro hilo.
         """
         stmt = (
             select(Reminder)
@@ -282,19 +289,29 @@ class ReminderStore:
         if limit is not None:
             stmt = stmt.limit(limit)
         found = [self._to_result(row) for row in (await self._session.execute(stmt)).scalars()]
-        series = select(Reminder).where(
-            Reminder.user_id == self._user_id,
-            Reminder.status == ReminderStatus.PENDING,
-            Reminder.recurrence.is_not(None),
-            Reminder.remind_at < from_dt,
+        series = (
+            select(Reminder)
+            .where(
+                Reminder.user_id == self._user_id,
+                Reminder.status == ReminderStatus.PENDING,
+                Reminder.recurrence.is_not(None),
+                Reminder.remind_at < from_dt,
+            )
+            .order_by(Reminder.remind_at.desc(), Reminder.id)
+            .limit(MAX_SERIES)
         )
         rows = list((await self._session.execute(series)).scalars())
         if rows:
             tz = await self._user_tz()
-            for row in rows:
-                first = next_occurrence(
-                    row.recurrence or "", _start_of(row), tz=tz, after=from_dt, inclusive=True
-                )
+            firsts = await asyncio.to_thread(
+                lambda: [
+                    next_occurrence(
+                        r.recurrence or "", _start_of(r), tz=tz, after=from_dt, inclusive=True
+                    )
+                    for r in rows
+                ]
+            )
+            for row, first in zip(rows, firsts, strict=True):
                 if first is not None and first < to_dt:
                     found.append(self._to_result(row, remind_at=first))
             found.sort(key=lambda item: datetime.fromisoformat(str(item["remind_at"])))

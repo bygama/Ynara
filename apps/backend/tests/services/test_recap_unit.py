@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -14,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 from app.enums import TaskPriority, TaskStatus
 from app.models.task import Task
 from app.schemas.today import RecapOut
-from app.services import today
+from app.services import calendar, today
 from app.services.calendar import CalendarEventStore
 from app.services.tasks import TaskStore
 
@@ -86,6 +87,21 @@ async def test_day_events_expand_series_in_order() -> None:
     ]
 
 
+async def test_series_are_expanded_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    threads: list[int] = []
+    real = calendar.events_starts
+
+    def spy(*args: Any, **kwargs: Any) -> list[list[datetime]]:
+        threads.append(threading.get_ident())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(calendar, "events_starts", spy)
+    rows = [(_NOW, 90, "Cena", None, None)]
+    store = CalendarEventStore(_session(rows), uuid.uuid4())
+    assert len(await store.list_starts(_NOW, _NOW + timedelta(hours=2), tz=_BA)) == 1
+    assert threads and threads[0] != threading.get_ident()
+
+
 def _where(session: MagicMock) -> str:
     """La consulta con los valores puestos, en una sola línea."""
     [call] = session.execute.await_args_list
@@ -113,7 +129,8 @@ async def test_the_queries_ask_only_for_their_own_day() -> None:
         "AND calendar_events.start_at < '2026-06-22 03:00:00+00:00' "
         "AND (calendar_events.start_at >= '2026-06-21 03:00:00+00:00' "
         "OR cardinality(calendar_events.recurrence) > 0) "
-        "AND calendar_events.status != 'cancelled'"
+        "AND calendar_events.status != 'cancelled' "
+        "ORDER BY calendar_events.start_at DESC, calendar_events.id LIMIT 100"
     )
 
 
@@ -173,8 +190,13 @@ async def test_a_long_day_says_how_much_is_left_out(monkeypatch: pytest.MonkeyPa
         "Y 2 más que cerraste",
         *(f"Tuviste: e{i}" for i in range(5)),
         "Y 1 más en la agenda",
-        "Te quedan 2 prioridades por hacer",
+        "Te quedan 2 pendientes",
     ]
+
+
+async def test_a_single_pending_goes_in_singular(monkeypatch: pytest.MonkeyPatch) -> None:
+    recap, _ = await _recap(monkeypatch, pending=1)
+    assert recap.highlights == ["Te queda 1 pendiente"]
 
 
 async def test_an_empty_day_has_nothing_to_tell(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from calendar import isleap, monthrange
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from zoneinfo import ZoneInfo
@@ -24,12 +24,17 @@ from zoneinfo import ZoneInfo
 from app.core.timezones import tz_or_app
 
 __all__ = [
+    "EVENT_RECURRENCE_MAX_CHARS",
+    "MAX_SERIES",
+    "MAX_SERIES_COST",
     "RECURRENCE_MAX_LENGTH",
     "clean_rrule",
     "event_starts",
+    "events_starts",
     "local_wall",
     "next_occurrence",
     "occurrences_between",
+    "series_cost",
 ]
 
 RECURRENCE_MAX_LENGTH = 200
@@ -65,7 +70,12 @@ _MAX_YEARS = 10
 # Con ``COUNT`` hay que contar desde el principio en cada corrida: pasados 10 años, terminó.
 _COUNT_DAYS = 366 * 10
 # Tope del texto de ``recurrence`` de un evento: lo que acepta la tool (50 líneas de 500).
-_MAX_EVENT_CHARS = 25_000
+EVENT_RECURRENCE_MAX_CHARS = 25_000
+# Lo que se expande de una cuenta por consulta. Cada evento ya tiene techo, pero cientos de
+# ellos armados a propósito suman segundos: van las filas que se leen y el ``series_cost`` entre
+# todas.
+MAX_SERIES = 100
+MAX_SERIES_COST = 100_000
 
 
 @dataclass(frozen=True)
@@ -272,7 +282,7 @@ def occurrences_between(
     found: set[datetime] = set()
     excluded: set[datetime] = set()
     excluded_days: set[date] = set()
-    budget = _MAX_EVENT_CHARS
+    budget = EVENT_RECURRENCE_MAX_CHARS
     for line in lines:
         budget -= len(line)
         name, _, value = line.strip().upper().rpartition(":")
@@ -327,3 +337,42 @@ def event_starts(
         except (ValueError, OverflowError):
             pass
     return [start_at] if from_dt <= start_at < to_dt else []
+
+
+def series_cost(start_at: datetime, lines: Sequence[str], from_dt: datetime) -> int:
+    """Lo que cuesta expandirlo: su texto y, con ``COUNT``, los días que hay que contar.
+
+    Un día cuesta como dos caracteres.
+    """
+    cost = sum(map(len, lines))
+    if any("COUNT" in line.upper() for line in lines):
+        cost += 2 * min(max((from_dt - start_at).days, 0), _COUNT_DAYS)
+    return cost
+
+
+def events_starts(
+    events: Iterable[tuple[datetime, Sequence[str] | None, str | None]],
+    *,
+    tz: str,
+    from_dt: datetime,
+    to_dt: datetime,
+) -> list[list[datetime]]:
+    """``event_starts`` de varios eventos de una cuenta: ``(primera fecha, líneas, huso)``.
+
+    ``tz`` es el huso de los que no traen uno. Pasado el ``MAX_SERIES_COST`` entre todos, los
+    que siguen cuentan solo su primera fecha, como los que no se pueden evaluar.
+    """
+    found = []
+    budget = MAX_SERIES_COST
+    for start_at, lines, zone in events:
+        budget -= series_cost(start_at, lines or (), from_dt)
+        found.append(
+            event_starts(
+                start_at,
+                lines if budget >= 0 else None,
+                tz=tz_or_app(zone or tz),
+                from_dt=from_dt,
+                to_dt=to_dt,
+            )
+        )
+    return found

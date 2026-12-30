@@ -1178,7 +1178,13 @@ pedidos, y sin esa lista sería un SSRF.
 
 Cuándo salen el del evento y el resumen lo elige cada persona en `users.preferences`
 (`notify_events_lead_min`, `notify_daily_time`): sin tocarlas, 10 minutos antes y desde las
-08:30 de su hora local. El resumen sale hasta una hora y media después de la hora elegida.
+08:30 de su hora local. El resumen sale hasta una hora y media después de la hora elegida, y el
+servicio de push lo guarda para un dispositivo apagado solo hasta entonces. Quien cambia la hora
+ese mismo día puede quedarse sin el de hoy: si la nueva ya pasó hace más de una hora y media, o
+si el de la hora anterior ya salió, el próximo es el de mañana.
+
+Por corrida, cada persona entra con hasta 20 eventos de una vez y 100 series, y se atiende el
+primero de todas antes que el segundo de ninguna: una agenda enorme no atrasa a las demás.
 
 ## /v1/suggestions y /v1/recap (dashboard "Hoy" derivado)
 
@@ -1208,6 +1214,9 @@ generación con voz propia por **LLM** es la próxima fase (roadmap F, ver
     una serie y sin los cancelados (`Tuviste: X` si ya terminó, `Hoy: X` si está pasando o es de
     día completo, `Más tarde: X, 21:00` si falta) y cuántos pendientes quedan. Hasta 5 líneas de tareas y 5 de eventos; si hay más, una línea
     dice cuántas.
+  - Mira hasta 100 eventos: los de hoy y después las series más nuevas. Hay además un tope de
+    trabajo entre todas (`MAX_SERIES_COST`, `app/core/recurrence.py`), que solo alcanza una agenda
+    enorme; de una serie que quedó afuera cuenta solo su primera fecha.
 - Response 401 (ambas rutas): sin token / token inválido.
 - Response 429 (ambas rutas): rate-limit por `user_id` (bucket compartido del
   dashboard Hoy, `TASKS_*`).
