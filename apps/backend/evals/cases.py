@@ -281,6 +281,26 @@ class RoutingCase(_Strict):
     tags: list[str] = Field(default_factory=list)
 
 
+class HistoryMessage(_Strict):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class SensitivityCase(_Strict):
+    """Un mensaje y si es delicado (ADR-044 D3): lo que el clasificador marca en «Automático».
+
+    ``history`` es lo que se venía hablando y ``previous_mode``, el modo de esa conversación.
+    """
+
+    id: str
+    text: str
+    previous_mode: Mode | None = None
+    history: list[HistoryMessage] = Field(default_factory=list)
+    sensitive: bool
+    why: str
+    tags: list[str] = Field(default_factory=list)
+
+
 def load_cases[CaseT: BaseModel](path: Path, model: type[CaseT]) -> list[CaseT]:
     """Lee un JSONL de casos; falla si una línea no valida o si se repite un ``id``."""
     cases: list[CaseT] = []

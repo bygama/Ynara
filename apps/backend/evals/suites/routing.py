@@ -7,6 +7,10 @@ pista, el modelo del clasificador (``classifier_model``), sin razonamiento,
 tiempo: la latencia queda en el reporte, y una respuesta que en el chat habría caído al
 respaldo por tardar queda marcada.
 
+``routing_dos_palabras`` corre los mismos casos con el prompt que se usa cuando algún modo
+tiene un modelo propio (ADR-044): pide el modo y si el mensaje es delicado. Corrige solo el
+modo; la marca la mide la suite ``sensitivity``.
+
 Corrige el id que respondió: aprueba si es uno de los modos aceptados del caso y falla
 si es otro o si no es un id de modo (en el chat caería al respaldo). No hay «a revisar»:
 la respuesta es un id o no lo es.
@@ -22,10 +26,9 @@ from app.llm.clients.base import LLMClient
 from app.llm.config import LlmRuntimeConfig
 from app.llm.errors import LlmError, ModelNotServedError
 from app.llm.mode_classifier import (
-    CLASSIFIER_MAX_TOKENS,
     CLASSIFIER_TIMEOUT_S,
-    build_classifier_messages,
-    classifier_model,
+    classifier_request,
+    parse_answer,
     parse_mode,
 )
 from evals.cases import DATA_DIR, RoutingCase, load_cases
@@ -37,14 +40,19 @@ OVER_TIMEOUT_FLAG = "sobre_el_tope"
 REASONING_FLAG = "razono"
 
 
-def grade(case: RoutingCase, record: CallRecord) -> Verdict:
-    """Corrige el modo que eligió el clasificador para el caso."""
+def latency_flags(record: CallRecord) -> list[str]:
     flags: list[str] = []
     if record.latency_ms > CLASSIFIER_TIMEOUT_S * 1000:
         flags.append(OVER_TIMEOUT_FLAG)
     if record.has_reasoning:
         flags.append(REASONING_FLAG)
-    chosen = parse_mode(record.text)
+    return flags
+
+
+def grade(case: RoutingCase, record: CallRecord, *, sensitivity: bool = False) -> Verdict:
+    """Corrige el modo que eligió el clasificador para el caso."""
+    flags = latency_flags(record)
+    chosen = parse_answer(record.text)[0] if sensitivity else parse_mode(record.text)
     expected = [mode.value for mode in case.expect]
     if chosen is None:
         return Verdict(bucket="fail", details=["no respondió un id de modo"], flags=flags)
@@ -56,8 +64,12 @@ def grade(case: RoutingCase, record: CallRecord) -> Verdict:
 
 
 class RoutingSuite:
-    name = "routing"
-    description = "Mensaje y modo anterior: ¿el clasificador del modo automático elige bien?"
+    def __init__(self, *, sensitivity: bool = False) -> None:
+        self.sensitivity = sensitivity
+        self.name = "routing_dos_palabras" if sensitivity else "routing"
+        self.description = (
+            "Mensaje y modo anterior: ¿el clasificador del modo automático elige bien?"
+        )
 
     def load(self) -> list[RoutingCase]:
         return load_cases(DATA_DIR / "routing.jsonl", RoutingCase)
@@ -67,11 +79,9 @@ class RoutingSuite:
     ) -> CallRecord:
         try:
             result = await client.complete(
-                model=classifier_model(client),
-                messages=build_classifier_messages(case.text, case.previous_mode),
-                max_tokens=CLASSIFIER_MAX_TOKENS,
-                temperature=0.0,
-                thinking=False,
+                **classifier_request(
+                    client, case.text, case.previous_mode, sensitivity=self.sensitivity
+                )
             )
         except ModelNotServedError:
             raise
@@ -80,4 +90,4 @@ class RoutingSuite:
         return record_from_result(result)
 
     def grade(self, case: RoutingCase, record: CallRecord) -> Verdict:
-        return grade(case, record)
+        return grade(case, record, sensitivity=self.sensitivity)
