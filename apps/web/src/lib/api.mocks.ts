@@ -341,12 +341,12 @@ export const handlers = [
       );
     }
 
-    const { text, session_id } = parsed.data;
+    const { text, session_id, new_session_id } = parsed.data;
     const mode = answeredMode(parsed.data.mode);
     const response: ChatResponse = {
       text: cannedReply(mode, text),
       actions: isAgentMode(mode) ? cannedActions(mode) : [],
-      session_id: session_id ?? crypto.randomUUID(),
+      session_id: session_id ?? new_session_id ?? crypto.randomUUID(),
       finish_reason: "stop",
       mode,
     };
@@ -387,10 +387,10 @@ export const handlers = [
       );
     }
 
-    const { text, session_id } = parsed.data;
+    const { text, session_id, new_session_id } = parsed.data;
     const mode = answeredMode(parsed.data.mode);
     const reply = cannedReply(mode, text);
-    const sessionId = session_id ?? crypto.randomUUID();
+    const sessionId = session_id ?? new_session_id ?? crypto.randomUUID();
     const actions = isAgentMode(mode) ? cannedActions(mode) : [];
 
     const encoder = new TextEncoder();

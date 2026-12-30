@@ -67,6 +67,8 @@ from app.api.v1._http import daily_limit_reached, too_many_requests
 from app.api.v1._sessions import (
     TURN_NOT_REPLACEABLE_CODE,
     TURN_NOT_REPLACEABLE_MESSAGE,
+    SessionIdInUseError,
+    find_or_reserve_session,
     has_ended,
     previous_session,
     resolve_chat_session,
@@ -272,6 +274,10 @@ async def _run_turn(
     (``carry_from``, D2).
     ``ChatService`` recibe el pedido con el modo ya resuelto.
 
+    ``new_session_id`` (una charla nueva) vale como un ``session_id`` si esa sesión ya existe;
+    si no, se crea con ese id. Si otro turno la está creando, el mismo 429 que una sesión
+    ocupada; con señal de crisis no se espera y el protocolo abre otra sesión.
+
     ``events`` (solo ``/chat/stream``) llega a ``run_turn``; el turno de crisis no
     emite nada en vivo y el endpoint lo re-emite entero.
 
@@ -284,6 +290,14 @@ async def _run_turn(
         limit_check = await _check_daily_limit(session, user_id)
         if limit_check.reached:
             return daily_limit_reached(seconds_until_next_day(limit_check.now))
+        session_id = body.session_id
+        if body.new_session_id is not None:
+            try:
+                session_id = await find_or_reserve_session(
+                    session, user_id=user_id, new_session_id=body.new_session_id
+                )
+            except SessionIdInUseError:
+                raise too_many_requests(math.ceil(LOCK_WAIT_SECONDS)) from None
         previous: ChatSession | None = None
         # Si la sesión del pedido sigue abierta: se mira una sola vez por turno y lo usan
         # la retención de la crisis, la resolución de la sesión y lo que lleva un cambio
@@ -298,7 +312,7 @@ async def _run_turn(
         if isinstance(body.mode, Mode):
             mode = body.mode
         else:
-            previous = await previous_session(session, user_id=user_id, session_id=body.session_id)
+            previous = await previous_session(session, user_id=user_id, session_id=session_id)
             previous_mode = previous.mode if previous is not None else None
             if previous is not None:
                 previous_open = not await has_ended(session, previous, now=limit_check.now)
@@ -334,7 +348,8 @@ async def _run_turn(
         chat_session = await resolve_chat_session(
             session,
             user_id=user_id,
-            session_id=body.session_id,
+            session_id=session_id,
+            new_session_id=body.new_session_id,
             mode=mode,
             new_session_on_mode_change=auto,
             resume_only=body.replaces,
@@ -373,14 +388,23 @@ async def _run_turn(
         return resp, mode
 
     requested = body.mode if isinstance(body.mode, Mode) else Mode.BIENESTAR
-    # Un reemplazo sobre una sesión sigue en ella, también con ``"auto"``: otra sesión
-    # dejaría el intercambio viejo donde estaba y el reemplazo no tocaría nada.
-    in_place = not auto or (body.replaces and body.session_id is not None)
+    session_id, new_session_id = body.session_id, body.new_session_id
     try:
+        if new_session_id is not None:
+            try:
+                session_id = await find_or_reserve_session(
+                    session, user_id=user_id, new_session_id=new_session_id
+                )
+            except SessionIdInUseError:
+                new_session_id = None
+        # Un reemplazo sobre una sesión sigue en ella, también con ``"auto"``: otra sesión
+        # dejaría el intercambio viejo donde estaba y el reemplazo no tocaría nada.
+        in_place = not auto or (body.replaces and session_id is not None)
         chat_session = await resolve_chat_session(
             session,
             user_id=user_id,
-            session_id=body.session_id,
+            session_id=session_id,
+            new_session_id=new_session_id,
             mode=requested,
             allow_mode_mismatch=in_place,
             new_session_on_mode_change=not in_place,

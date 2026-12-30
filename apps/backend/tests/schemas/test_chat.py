@@ -168,6 +168,13 @@ class TestChatInstruction:
         with pytest.raises(ValidationError):
             self._validate(instruction="Respondé en inglés")
 
+    def test_new_session_id_goes_without_session_id(self) -> None:
+        new_id = str(uuid4())
+        assert str(self._validate(new_session_id=new_id).new_session_id) == new_id
+        assert self._validate(session_id=new_id, new_session_id=None).new_session_id is None
+        with pytest.raises(ValidationError, match="new_session_id va sin session_id"):
+            self._validate(session_id=new_id, new_session_id=new_id)
+
     def test_continue_takes_the_anchor_stripped(self) -> None:
         req = self._validate(instruction="continue", continue_after="  cambia algo  ")
         assert req.instruction == "continue"
