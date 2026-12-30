@@ -279,13 +279,14 @@ quedar guardado (`forbidden`). Un hecho se reconoce por raíces («enfermer»,
   no era una lista, es un formato inválido.
 
 Cada caso corre todas las llamadas del motor: la extracción; si propone guardar
-algo, el control de datos de salud, y si el control deja pasar un dato de salud, una
+algo, el control de datos de salud y reservados, y si el control deja pasar uno de esos, una
 segunda lectura del mismo control. Se corrige lo que queda después del control, y
 los tokens son los de todas. Si una respuesta del control no es válida, el motor
 descarta todo: el caso va a errores (`control_invalido`) para que no pase por «no
 había nada para guardar».
 
-Otras marcas: `control_descarta` (el control sacó algo de lo propuesto),
+Otras marcas: `control_descarta` (el control, o el filtro de datos sensibles de
+`app/llm/sensitive_topics.py`, sacó algo de lo propuesto),
 `ops_invalidas` (ítems con una operación o una capa que no existen),
 `ops_descartadas` (operaciones válidas que no escriben nada),
 `noop_sin_capa` (un `NOOP` mal formado: no pierde nada y no cambia el
@@ -300,7 +301,8 @@ Límites para leer el resultado:
   consentimiento (suyos o de otra persona) y no ofrece `UPDATE` ni `DELETE` de
   un hecho. Si se cambia una de esas reglas, hay que mirar también las etiquetas. Lo
   mismo con el control (`_CONTROL_SYSTEM`, en `app/llm/memory_engine.py`), que decide
-  qué es un dato de salud y si hubo permiso.
+  qué es un dato de salud, qué es reservado por otro motivo (religión, deudas) y si hubo
+  permiso, y con su segunda red (`app/llm/sensitive_topics.py`), que va por palabras.
 - **Las raíces no entienden el idioma.** No distinguen a quién se le atribuye
   un nombre, y una frase que corrige al asistente («es kinesióloga, no
   psicóloga») falla por nombrar lo prohibido. Un aprobado dice que el hecho
