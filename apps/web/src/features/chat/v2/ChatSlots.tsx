@@ -47,17 +47,16 @@ export function ChatSlots({ sessionId }: { sessionId?: string }) {
   const list = [...(active ? [active] : []), ...recents.filter((c) => c !== active)].slice(0, 3);
   const stackKey = `chat:${active?.id ?? "inicio"}`;
 
-  const refs: MemoryRef[] = [];
-  const seen = new Set<string>();
-  for (const m of sessionId ? (messages[sessionId] ?? []) : []) {
+  // Primero los de la última respuesta y, en cada una, en el orden en que vienen: los hechos
+  // y los momentos más parecidos a lo que se habló van adelante.
+  const refs = new Map<string, MemoryRef>();
+  for (const m of [...(sessionId ? (messages[sessionId] ?? []) : [])].reverse()) {
     for (const r of m.memoryRefs ?? []) {
       const key = `${r.layer}:${r.ref}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      refs.push(r);
+      if (!refs.has(key)) refs.set(key, r);
     }
   }
-  const wanted = refs.slice(-FAN_MAX).reverse();
+  const wanted = [...refs.values()].slice(0, FAN_MAX);
   // Las costumbres no se piden solas: su referencia es la `key` (texto de la
   // persona) y viajaría en la ruta del pedido. Van sin texto; el texto se pide
   // solo si la persona abre «Tenía a mano N recuerdos».
