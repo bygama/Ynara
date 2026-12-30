@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 import app.core.token_store as token_store_module
 from app.core.token_store import (
+    EpochCopy,
     InMemoryTokenStore,
     RedisTokenStore,
     SessionStatus,
@@ -593,17 +595,35 @@ async def test_raise_user_epoch_redis_ttl_no_positivo_levanta() -> None:
         await store.raise_user_epoch("user-A", 1, ttl_seconds=-1)
 
 
-async def test_drop_user_epoch_inmemory_solo_si_sigue_valiendo() -> None:
-    """La compensación borra la copia de esa época, no la de un corte posterior."""
+async def test_restore_user_epoch_inmemory_repone_la_anterior_con_su_vida() -> None:
+    """La compensación deja lo que había, y no toca la copia de un corte posterior."""
     store = InMemoryTokenStore()
-    await store.raise_user_epoch("user-A", 3, ttl_seconds=60)
-    await store.drop_user_epoch("user-A", 2)
-    assert (await store.session_status(None, None, "user-A")).user_epoch == 3
-    await store.drop_user_epoch("user-A", 3)
-    assert (await store.session_status(None, None, "user-A")).user_epoch is None
+
+    async def copy() -> int | None:
+        return (await store.session_status(None, None, "user-A")).user_epoch
+
+    assert await store.raise_user_epoch("user-A", 3, ttl_seconds=60) is None
+    store.advance(20)
+    previous = await store.raise_user_epoch("user-A", 4, ttl_seconds=600)
+    assert previous is not None
+    assert previous.epoch == 3
+    assert 39_000 < previous.ttl_ms <= 40_000
+
+    await store.restore_user_epoch("user-A", 5, previous)
+    assert await copy() == 4
+    await store.restore_user_epoch("user-A", 4, previous)
+    assert await copy() == 3
+    store.advance(41)
+    assert await copy() is None
+
+    # Si no había ninguna, no queda ninguna.
+    await store.restore_user_epoch(
+        "user-A", 5, await store.raise_user_epoch("user-A", 5, ttl_seconds=60)
+    )
+    assert await copy() is None
 
 
-async def test_drop_user_epoch_redis_usa_el_lua_y_falla_abierto() -> None:
+async def test_restore_user_epoch_redis_usa_el_lua_y_falla_abierto() -> None:
     redis = MagicMock()
     calls: list[tuple[object, ...]] = []
 
@@ -612,10 +632,12 @@ async def test_drop_user_epoch_redis_usa_el_lua_y_falla_abierto() -> None:
         return 1
 
     redis.eval = _eval
-    await RedisTokenStore(redis).drop_user_epoch("user-A", 4)
-    assert calls == [(token_store_module._DEL_IF_EQUALS_LUA, 1, "auth:user_epoch:user-A", 4)]
+    await RedisTokenStore(redis).restore_user_epoch("user-A", 4, EpochCopy(3, 9_000))
+    await RedisTokenStore(redis).restore_user_epoch("user-A", 4, None)
+    script, key = token_store_module._RESTORE_EPOCH_LUA, "auth:user_epoch:user-A"
+    assert calls == [(script, 1, key, 4, 3, 9_000), (script, 1, key, 4, 0, 0)]
     # Sin Redis no propaga: la copia vence sola con su TTL.
-    await RedisTokenStore(_BoomRedisClient()).drop_user_epoch("user-A", 4)
+    await RedisTokenStore(_BoomRedisClient()).restore_user_epoch("user-A", 4, None)
 
 
 async def test_session_status_redis_epoca_en_el_mismo_mget() -> None:
@@ -680,14 +702,17 @@ async def test_raise_user_epoch_redis_usa_el_lua_con_ttl() -> None:
     redis = MagicMock()
     calls: list[tuple[object, ...]] = []
 
-    async def _eval(*args: object) -> int:
+    results = iter([[5, 40_000], [-1, -2]])
+
+    async def _eval(*args: object) -> list[int]:
         calls.append(args)
-        return 1
+        return next(results)
 
     redis.eval = _eval
     store = RedisTokenStore(redis)
-    await store.raise_user_epoch("user-A", 7, ttl_seconds=90)
-    assert len(calls) == 1
+    # Devuelve lo que había; -1 es que no había nada.
+    assert await store.raise_user_epoch("user-A", 7, ttl_seconds=90) == EpochCopy(5, 40_000)
+    assert await store.raise_user_epoch("user-A", 7, ttl_seconds=90) is None
     script, numkeys, key, epoch, ttl = calls[0]
     assert script == token_store_module._RAISE_EPOCH_LUA
     assert (numkeys, key, epoch, ttl) == (1, "auth:user_epoch:user-A", 7, 90)
@@ -837,7 +862,7 @@ async def test_delete_challenge_redis_falla_cerrado(monkeypatch: pytest.MonkeyPa
 
 async def test_reset_code_inmemory_sirve_una_sola_vez_y_solo_a_su_usuario() -> None:
     store = InMemoryTokenStore()
-    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800, requested_at_ms=1)
     assert await store.consume_password_reset_code("user-B", "ABCD2345", max_attempts=5) is False
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is True
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
@@ -845,13 +870,13 @@ async def test_reset_code_inmemory_sirve_una_sola_vez_y_solo_a_su_usuario() -> N
 
 async def test_reset_code_inmemory_se_borra_al_quinto_intento_errado() -> None:
     store = InMemoryTokenStore()
-    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800, requested_at_ms=1)
     for _ in range(4):
         assert not await store.consume_password_reset_code("user-A", "ZZZZ9999", max_attempts=5)
     # Cuatro errados no lo queman: el correcto todavía sirve.
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is True
 
-    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800, requested_at_ms=1)
     for _ in range(5):
         assert not await store.consume_password_reset_code("user-A", "ZZZZ9999", max_attempts=5)
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
@@ -859,10 +884,10 @@ async def test_reset_code_inmemory_se_borra_al_quinto_intento_errado() -> None:
 
 async def test_reset_code_inmemory_el_nuevo_reemplaza_y_reinicia_los_intentos() -> None:
     store = InMemoryTokenStore()
-    await store.put_password_reset_code("user-A", "VIEJO234", ttl_seconds=1800)
+    await store.put_password_reset_code("user-A", "VIEJO234", ttl_seconds=1800, requested_at_ms=1)
     for _ in range(4):
         await store.consume_password_reset_code("user-A", "ZZZZ9999", max_attempts=5)
-    await store.put_password_reset_code("user-A", "NUEVO234", ttl_seconds=1800)
+    await store.put_password_reset_code("user-A", "NUEVO234", ttl_seconds=1800, requested_at_ms=1)
     assert await store.consume_password_reset_code("user-A", "VIEJO234", max_attempts=5) is False
     # Con el viejo eran 4 errados; el nuevo arrancó de cero y aguanta este quinto.
     assert await store.consume_password_reset_code("user-A", "NUEVO234", max_attempts=5) is True
@@ -870,48 +895,71 @@ async def test_reset_code_inmemory_el_nuevo_reemplaza_y_reinicia_los_intentos() 
 
 async def test_reset_code_inmemory_vence_y_se_puede_borrar() -> None:
     store = InMemoryTokenStore()
-    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800, requested_at_ms=1)
     store.advance(1801)
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
 
-    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800, requested_at_ms=1)
     await store.drop_password_reset_code("user-A")
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
+
+
+async def test_reset_code_inmemory_descarta_el_que_se_pidio_antes_del_corte() -> None:
+    store = InMemoryTokenStore()
+    before = int(time.time() * 1000)
+    await store.drop_password_reset_code("user-A")
+
+    async def put(requested_at_ms: int, user: str = "user-A") -> bool:
+        return await store.put_password_reset_code(
+            user, "ABCD2345", ttl_seconds=1800, requested_at_ms=requested_at_ms
+        )
+
+    assert await put(before) is False
+    assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
+    # Uno pedido después sirve, y el corte de una cuenta no toca a otra.
+    assert await put(before + 60_000) is True
+    assert await put(before, "user-B") is True
 
 
 async def test_reset_code_ttl_no_positivo_levanta() -> None:
     for store in (InMemoryTokenStore(), RedisTokenStore(MagicMock())):
         with pytest.raises(ValueError, match="ttl_seconds"):
-            await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=0)
+            await store.put_password_reset_code(
+                "user-A", "ABCD2345", ttl_seconds=0, requested_at_ms=1
+            )
 
 
 async def test_reset_code_redis_guarda_solo_el_hash_y_usa_los_lua() -> None:
     redis = MagicMock()
     evals: list[tuple[object, ...]] = []
-    deletes: list[tuple[object, ...]] = []
-    results = iter([1, 1, 0])
+    results = iter([1, 1, 0, 1, 0])
 
     async def _eval(*args: object) -> int:
         evals.append(args)
         return next(results)
 
-    async def _delete(*args: object) -> int:
-        deletes.append(args)
-        return 1
+    async def put() -> bool:
+        return await store.put_password_reset_code(
+            "user-A", "ABCD2345", ttl_seconds=1800, requested_at_ms=1
+        )
 
     redis.eval = _eval
-    redis.delete = _delete
     store = RedisTokenStore(redis)
-    await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+    assert await put() is True
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is True
     assert await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5) is False
     await store.drop_password_reset_code("user-A")
+    # El script dijo que se pidió antes del corte.
+    assert await put() is False
 
     digest = hashlib.sha256(b"ABCD2345").hexdigest()
     key = "auth:password_reset:user-A"
-    assert evals[0] == (token_store_module._PUT_RESET_CODE_LUA, 1, key, digest, 1800)
+    cut = "auth:password_reset_cut:user-A"
+    assert evals[0] == (token_store_module._PUT_RESET_CODE_LUA, 2, key, cut, digest, 1800, 1)
     assert evals[1] == (token_store_module._CONSUME_RESET_CODE_LUA, 1, key, digest, 5)
-    assert deletes == [(key,)]
+    script, *keys, now_ms, ttl = evals[3]
+    assert (script, keys, ttl) == (token_store_module._CUT_RESET_CODES_LUA, [2, key, cut], 3600)
+    assert abs(int(str(now_ms)) - time.time() * 1000) < 60_000
     # El código en claro no viaja a Redis.
     assert all("ABCD2345" not in str(arg) for call in evals for arg in call[2:])
 
@@ -919,7 +967,9 @@ async def test_reset_code_redis_guarda_solo_el_hash_y_usa_los_lua() -> None:
 async def test_reset_code_redis_falla_cerrado() -> None:
     store = RedisTokenStore(_BoomRedisClient())
     with pytest.raises(TokenStoreUnavailableError):
-        await store.put_password_reset_code("user-A", "ABCD2345", ttl_seconds=1800)
+        await store.put_password_reset_code(
+            "user-A", "ABCD2345", ttl_seconds=1800, requested_at_ms=1
+        )
     with pytest.raises(TokenStoreUnavailableError):
         await store.consume_password_reset_code("user-A", "ABCD2345", max_attempts=5)
     with pytest.raises(TokenStoreUnavailableError):

@@ -67,6 +67,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+import time
+from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -110,6 +112,7 @@ from app.core.ratelimit import (
     reset_login_rate_limit,
 )
 from app.core.security import (
+    AUTH_TIME_CLAIM,
     SEP_CLAIM,
     SID_CLAIM,
     InvalidTokenError,
@@ -117,11 +120,12 @@ from app.core.security import (
     create_refresh_token,
     refresh_ttl_seconds,
     session_epoch_ttl_seconds,
+    token_auth_time,
     token_epoch,
     ttl_from_exp,
     verify_token,
 )
-from app.core.token_store import TokenStoreUnavailableError
+from app.core.token_store import TokenStore, TokenStoreUnavailableError
 from app.models.user import User
 from app.schemas.auth import (
     PASSWORD_INCLUDES_EMAIL_MESSAGE,
@@ -136,6 +140,7 @@ from app.schemas.auth import (
     PasswordSetRequest,
     RefreshRequest,
     RegisterRequest,
+    RevokeOtherSessionsRequest,
     TokenOut,
     password_includes_email,
 )
@@ -168,6 +173,9 @@ _RESET_INVALID_DETAIL = "codigo invalido o vencido"
 # La contraseña actual mal, o una cuenta que no tiene. 403 y no 401: el front trata el 401
 # como sesión vencida y cerraría la sesión.
 _CURRENT_PASSWORD_DETAIL = "contrasena incorrecta"  # noqa: S105 (texto, no una credencial)
+# El refresh que confirma la sesión no sirve. También 403: con un 401 el cliente renovaría la
+# sesión, repetiría el pedido con el mismo refresh (ya gastado) y terminaría cerrándola.
+_SESSION_NOT_CONFIRMED_DETAIL = "sesion no confirmada"
 
 # Vida del desafío para crear la contraseña: lo que tarda la persona en elegir su cuenta en
 # la ventana de Google (la misma que el del borrado).
@@ -200,14 +208,22 @@ _GOOGLE_CONFLICT_MESSAGES = {
 }
 
 
-def _session_tokens(user: User) -> tuple[str, str]:
-    """Access y refresh de una sesión nueva (``sid`` nuevo), con la época de la cuenta."""
+def _session_tokens(user: User, *, auth_time: int | None = None) -> tuple[str, str]:
+    """Access y refresh de una sesión nueva (``sid`` nuevo), con la época de la cuenta.
+
+    ``auth_time`` es cuándo se entró: ahora en un login; lo que cambia los tokens de una sesión
+    que ya estaba pasa el de esa sesión.
+    """
     # Cada login nace una sesión nueva (sid uuid4) que va en AMBOS tokens: agrupa
     # el access + todos los refresh rotados bajo una única unidad de revocación
     # (familia). El logout-de-sesión y la reuse-detection del refresh la matan de
     # una (item 1 de #142). La época de sesión (ADR-032 D5) va en los dos tokens:
     # subirla los corta.
-    claims = {SID_CLAIM: uuid4().hex, SEP_CLAIM: user.session_epoch or 0}
+    claims = {
+        SID_CLAIM: uuid4().hex,
+        SEP_CLAIM: user.session_epoch or 0,
+        AUTH_TIME_CLAIM: int(time.time()) if auth_time is None else auth_time,
+    }
     return (
         create_access_token(str(user.id), claims),
         create_refresh_token(str(user.id), claims),
@@ -487,6 +503,20 @@ def _password_includes_email() -> RequestValidationError:
     )
 
 
+async def _limit_password_attempts(
+    store: TokenStore, user_id: UUID, claims: dict[str, Any]
+) -> None:
+    """429 si ya probó demasiadas veces; 503 si no hay Redis para contarlo."""
+    try:
+        allowed = await check_password_change_rate_limit(
+            store, user_id=str(user_id), sid=claims.get(SID_CLAIM)
+        )
+    except TokenStoreUnavailableError as exc:
+        raise service_unavailable() from exc
+    if not allowed:
+        raise too_many_requests(PASSWORD_CHANGE_WINDOW_SECONDS)
+
+
 @router.post("/auth/password/change", response_model=TokenOut, status_code=status.HTTP_200_OK)
 async def password_change(
     body: PasswordChangeRequest,
@@ -504,16 +534,16 @@ async def password_change(
 
     1. Pydantic valida la contraseña nueva con las reglas del register: 422, que no cuenta
        en el rate-limit.
-    2. Rate-limit por usuario, compartido con ``/auth/password/set``: 429. Cuenta cada
-       intento, acertado o no. fail-open.
+    2. Rate-limit por sesión y por usuario, compartido con ``/auth/password/set``: 429.
+       Cuenta cada intento, acertado o no. Falla cerrado: sin Redis, 503 antes de mirar la
+       contraseña (la respuesta no puede decir si estaba bien).
     3. ``change_password``: 401 si otra sesión ya cortó a esta; el mismo 403 si la actual no
        coincide o la cuenta no tiene contraseña; 422 si la nueva incluye el mail; 503 si no
        se pudieron cortar las sesiones (Redis), y ahí la contraseña no cambia.
 
     Regla #4: ninguna de las dos contraseñas va a logs ni a respuestas.
     """
-    if not await check_password_change_rate_limit(store, user_id=str(user_id)):
-        raise too_many_requests(PASSWORD_CHANGE_WINDOW_SECONDS)
+    await _limit_password_attempts(store, user_id, claims)
     try:
         user = await change_password(
             session,
@@ -535,7 +565,7 @@ async def password_change(
     except TokenStoreUnavailableError as exc:
         await session.rollback()
         raise service_unavailable() from exc
-    access_token, refresh_token = _session_tokens(user)
+    access_token, refresh_token = _session_tokens(user, auth_time=token_auth_time(claims) or 0)
     return TokenOut(access_token=access_token, refresh_token=refresh_token)
 
 
@@ -592,8 +622,7 @@ async def password_set(
     más el 403 si la confirmación no sirve o la cuenta ya tiene contraseña, y el 503 sin
     verificador o sin las claves de Google. La cuenta sigue unida a Google.
     """
-    if not await check_password_change_rate_limit(store, user_id=str(user_id)):
-        raise too_many_requests(PASSWORD_CHANGE_WINDOW_SECONDS)
+    await _limit_password_attempts(store, user_id, claims)
     user = await session.get(User, user_id)
     if user is None:
         raise _unauthorized()
@@ -627,14 +656,39 @@ async def password_set(
     except TokenStoreUnavailableError as exc:
         await session.rollback()
         raise service_unavailable() from exc
-    access_token, refresh_token = _session_tokens(user)
+    access_token, refresh_token = _session_tokens(user, auth_time=token_auth_time(claims) or 0)
     return TokenOut(access_token=access_token, refresh_token=refresh_token)
+
+
+async def _is_live_refresh_of(
+    claims: dict[str, Any], refresh_token: str, store: TokenStore
+) -> bool:
+    """¿``refresh_token`` es el refresh vigente de la sesión del access (``claims``)?
+
+    Los chequeos de ``/auth/refresh``. La familia y la cuenta revocadas ya las miró el access,
+    que tiene el mismo ``sid`` y ``sub``, y la época se compara contra la fila más adelante. No
+    lo consume: si el corte falla, la sesión tiene que poder seguir.
+    """
+    try:
+        payload = verify_token(refresh_token, expected_type="refresh")
+    except InvalidTokenError:
+        return False
+    jti, sid = payload.get("jti"), payload.get(SID_CLAIM)
+    return (
+        jti is not None
+        and sid is not None
+        and sid == claims.get(SID_CLAIM)
+        and payload.get("sub") == claims.get("sub")
+        and token_epoch(payload) == token_epoch(claims)
+        and not await store.is_revoked(jti)
+    )
 
 
 @router.post(
     "/auth/sessions/revoke-others", response_model=TokenOut, status_code=status.HTTP_200_OK
 )
 async def sessions_revoke_others(
+    body: RevokeOtherSessionsRequest,
     session: DbSession,
     user_id: CurrentUser,
     claims: CurrentClaims,
@@ -643,12 +697,24 @@ async def sessions_revoke_others(
     """Cierra la sesión en los otros dispositivos. 200 con tokens nuevos para esta.
 
     Sube la época de sesión, que corta todas: esta sigue con los tokens de la respuesta.
-    También da de baja los dispositivos con avisos. Rate-limit por usuario, en su propio
-    bucket: 429. 401 si otra sesión ya cortó a esta; 503 sin Redis, y ahí no se cerró nada.
+    También da de baja los dispositivos con avisos.
+
+    Pide el refresh vigente de esta sesión: con un access robado solo, quien lo tiene se
+    quedaría con una sesión renovable y echaría a la dueña. Si no sirve, 403. Se mira antes de
+    contar el intento, así el access robado tampoco le gasta el cupo.
+
+    Rate-limit por sesión y por usuario, en su propio bucket: 429. 401 si otra sesión ya cortó
+    a esta; 503 sin Redis, y ahí no se cerró nada.
     """
-    if not await check_revoke_sessions_rate_limit(store, user_id=str(user_id)):
-        raise too_many_requests(REVOKE_SESSIONS_WINDOW_SECONDS)
+    if not await _is_live_refresh_of(claims, body.refresh_token, store):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=_SESSION_NOT_CONFIRMED_DETAIL
+        )
     try:
+        if not await check_revoke_sessions_rate_limit(
+            store, user_id=str(user_id), sid=claims.get(SID_CLAIM)
+        ):
+            raise too_many_requests(REVOKE_SESSIONS_WINDOW_SECONDS)
         user = await revoke_other_sessions(
             session,
             store,
@@ -661,7 +727,7 @@ async def sessions_revoke_others(
     except TokenStoreUnavailableError as exc:
         await session.rollback()
         raise service_unavailable() from exc
-    access_token, refresh_token = _session_tokens(user)
+    access_token, refresh_token = _session_tokens(user, auth_time=token_auth_time(claims) or 0)
     return TokenOut(access_token=access_token, refresh_token=refresh_token)
 
 
@@ -789,6 +855,9 @@ async def refresh(
     if token_epoch(payload) != epoch:
         raise _unauthorized()
 
+    # Rotar no es volver a entrar: el par nuevo lleva la hora del login que trae el viejo.
+    auth_time = token_auth_time(payload) or 0
+
     # --- RAMA 1: first-use (gate atómico gana el claim) ---
     if await store.revoke_if_absent(old_jti, ttl_seconds=ttl_from_exp(payload)):
         new_refresh_jti = uuid4().hex
@@ -803,7 +872,7 @@ async def refresh(
             )
         # Propaga el sid; si faltaba (token pre-item 1), arranca una familia nueva.
         new_sid = sid if sid is not None else uuid4().hex
-        new_claims = {SID_CLAIM: new_sid, SEP_CLAIM: epoch}
+        new_claims = {SID_CLAIM: new_sid, SEP_CLAIM: epoch, AUTH_TIME_CLAIM: auth_time}
         return TokenOut(
             access_token=create_access_token(sub, new_claims),
             refresh_token=create_refresh_token(sub, new_claims, jti=new_refresh_jti),
@@ -821,7 +890,7 @@ async def refresh(
         # sigue blocklisteado (no se des-revoca); un reuse posterior del sucesor
         # fuera de SU propio grace vuelve a caer en la rama 3 (breach) y la familia
         # se revoca. El access es nuevo (independiente, vida corta propia).
-        retry_claims = {SID_CLAIM: sid, SEP_CLAIM: epoch}
+        retry_claims = {SID_CLAIM: sid, SEP_CLAIM: epoch, AUTH_TIME_CLAIM: auth_time}
         return TokenOut(
             access_token=create_access_token(sub, retry_claims),
             refresh_token=create_refresh_token(sub, retry_claims, jti=successor_jti),

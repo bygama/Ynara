@@ -195,6 +195,23 @@ class PasswordSetRequest(_NewPasswordRequest):
     google_credential: str = Field(min_length=1, max_length=8192)
 
 
+class RevokeOtherSessionsRequest(YnaraBaseModel):
+    """Payload de ``POST /v1/auth/sessions/revoke-others``: el refresh vigente de esta sesión.
+
+    Un access robado solo no alcanza para quedarse con la cuenta y echar a la dueña.
+    """
+
+    model_config = ConfigDict(
+        strict=False,
+        from_attributes=True,
+        populate_by_name=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    refresh_token: str = Field(min_length=1, max_length=8192)
+
+
 class PasswordChallengeOut(YnaraBaseModel):
     """Respuesta de ``POST /v1/auth/password/set/challenge``.
 

@@ -213,9 +213,14 @@ export async function setPassword(input: PasswordSetRequest): Promise<TokenRespo
   return TokenResponseSchema.parse(raw);
 }
 
-/** `POST /v1/auth/sessions/revoke-others` — cierra la sesión en los otros dispositivos. */
-export async function revokeOtherSessions(): Promise<TokenResponse> {
-  const raw = await api.post<unknown>("/v1/auth/sessions/revoke-others", {});
+/**
+ * `POST /v1/auth/sessions/revoke-others` — cierra la sesión en los otros dispositivos. Pide el
+ * refresh vigente de esta sesión; si no sirve (ya rotó, es de otra), 403.
+ */
+export async function revokeOtherSessions(refreshToken: string): Promise<TokenResponse> {
+  const raw = await api.post<unknown>("/v1/auth/sessions/revoke-others", {
+    refresh_token: refreshToken,
+  });
   return TokenResponseSchema.parse(raw);
 }
 

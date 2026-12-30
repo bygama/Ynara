@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.core.token_store import InMemoryTokenStore
+from app.core.token_store import PASSWORD_RESET_CUT_TTL_SECONDS, InMemoryTokenStore
 from app.models.user import User
 from app.services.mail import FakeMailer, MailMessage, MailSendError
 from app.services.password_reset import (
@@ -76,7 +77,12 @@ async def _send(
     mailer = FakeMailer()
     store = InMemoryTokenStore()
     outcome = await _async_send_password_reset_mail(
-        email, mailer=mailer, session=_session(user), store=store, admin_ids=admin_ids
+        email,
+        mailer=mailer,
+        session=_session(user),
+        store=store,
+        admin_ids=admin_ids,
+        requested_at_ms=1,
     )
     return outcome, mailer, store
 
@@ -101,13 +107,43 @@ async def test_cada_pedido_reemplaza_el_codigo_anterior() -> None:
     store = InMemoryTokenStore()
     for _ in range(2):
         await _async_send_password_reset_mail(
-            _EMAIL, mailer=mailer, session=_session(user), store=store, admin_ids=frozenset()
+            _EMAIL,
+            mailer=mailer,
+            session=_session(user),
+            store=store,
+            admin_ids=frozenset(),
+            requested_at_ms=1,
         )
 
     first, second = (_code_in(m.body) for m in mailer.sent)
     assert first != second
     assert not await store.consume_password_reset_code(str(user.id), first, max_attempts=5)
     assert await store.consume_password_reset_code(str(user.id), second, max_attempts=5)
+
+
+async def test_uno_pedido_antes_de_cambiar_la_contrasena_no_se_manda() -> None:
+    user, mailer, store = _user(), FakeMailer(), InMemoryTokenStore()
+    before = int(time.time() * 1000)
+    await store.drop_password_reset_code(str(user.id))  # cambió la contraseña
+
+    async def send(requested_at_ms: int) -> ResetMailOutcome:
+        return await _async_send_password_reset_mail(
+            _EMAIL,
+            mailer=mailer,
+            session=_session(user),
+            store=store,
+            admin_ids=frozenset(),
+            requested_at_ms=requested_at_ms,
+        )
+
+    assert await send(before) is ResetMailOutcome.NOTHING_SENT
+    assert mailer.sent == []
+    assert store._reset_codes == {}
+    assert await send(before + 60_000) is ResetMailOutcome.CODE_SENT
+
+
+def test_el_corte_dura_mas_que_un_pedido_en_la_cola() -> None:
+    assert PASSWORD_RESET_CUT_TTL_SECONDS > RESET_CODE_TTL_SECONDS
 
 
 async def test_sin_contrasena_y_con_google_avisa_que_entra_con_google() -> None:
@@ -148,10 +184,13 @@ def test_se_encola_sin_el_mail_en_los_repr(monkeypatch: pytest.MonkeyPatch) -> N
     apply_async = MagicMock()
     monkeypatch.setattr(send_password_reset_mail, "apply_async", apply_async)
 
+    before = int(time.time() * 1000)
     enqueue_password_reset_mail(_EMAIL)
 
     options = apply_async.call_args.kwargs
-    assert options["args"] == [_EMAIL]
+    email, requested_at_ms = options["args"]
+    assert email == _EMAIL
+    assert before <= requested_at_ms <= time.time() * 1000
     assert options["expires"] == RESET_CODE_TTL_SECONDS
     # El mensaje que llega al broker, armado por Celery con esas opciones.
     message = celery_app.amqp.as_task_v2("id-de-prueba", send_password_reset_mail.name, **options)
@@ -172,7 +211,7 @@ def test_la_task_no_guarda_resultado() -> None:
 def test_una_falla_se_loguea_sin_el_mail(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    async def _boom(email: str, settings: object) -> ResetMailOutcome:
+    async def _boom(email: str, requested_at_ms: int, settings: object) -> ResetMailOutcome:
         raise RuntimeError(f"no se pudo mandar a {email}")
 
     monkeypatch.setattr(task_module, "_run", _boom)
@@ -200,6 +239,7 @@ async def test_si_no_sale_el_mail_loguea_el_id_sin_la_direccion(
             session=_session(user),
             store=InMemoryTokenStore(),
             admin_ids=frozenset(),
+            requested_at_ms=1,
         )
 
     assert outcome is ResetMailOutcome.MAIL_FAILED
@@ -230,7 +270,7 @@ async def test_la_sesion_se_cierra_antes_de_mandar(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(task_module, "RedisTokenStore", lambda _r: InMemoryTokenStore())
     settings = MagicMock(admin_bootstrap_ids=[], redis_url="redis://sin-red")
 
-    outcome = await task_module._run(_EMAIL, settings)
+    outcome = await task_module._run(_EMAIL, 1, settings)
 
     assert outcome is ResetMailOutcome.CODE_SENT
     assert events == ["abre", "cierra", "manda"]
@@ -245,7 +285,7 @@ async def test_con_el_mail_apagado_avisa_y_no_busca_la_cuenta(
     monkeypatch.setattr(task_module, "build_mailer", lambda _s: None)
 
     with caplog.at_level(logging.WARNING, logger=task_module.__name__):
-        outcome = await task_module._run(_EMAIL, MagicMock())
+        outcome = await task_module._run(_EMAIL, 1, MagicMock())
 
     assert outcome is ResetMailOutcome.NOTHING_SENT
     assert "MAIL_BACKEND=off" in caplog.text
@@ -266,7 +306,7 @@ async def test_un_admin_de_arranque_no_recibe_nada_por_el_camino_real(
     monkeypatch.setattr(task_module, "build_mailer", lambda _s: mailer)
     settings = MagicMock(admin_bootstrap_ids=[str(user.id)], redis_url="redis://sin-red")
 
-    outcome = await task_module._run(_EMAIL, settings)
+    outcome = await task_module._run(_EMAIL, 1, settings)
 
     assert outcome is ResetMailOutcome.NOTHING_SENT
     assert mailer.sent == []

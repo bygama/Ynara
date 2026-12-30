@@ -128,13 +128,17 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     - cuenta con contraseña, no admin ni efímera: genera el código, guarda su hash y manda
       el mail con el código (vale 30 minutos; pedir otro reemplaza al anterior);
     - cuenta sin contraseña y con Google: manda un mail que dice que entra con Google;
-    - admin, efímera o mail desconocido: no manda nada.
+    - admin, efímera o mail desconocido: no manda nada;
+    - la contraseña cambió después del pedido: no manda nada. El mensaje lleva la hora del
+      pedido y se compara con la del último cambio (`auth:password_reset_cut:<user_id>`).
   - Response 503: `MAIL_BACKEND=off`, o el broker no responde. El broker es el mismo Redis
     del rate-limit: si Redis cae, el rate-limit deja pasar (fail-open) pero no se puede
     encolar, así que la respuesta es 503 y no sale ningún mail. Un 503 por el broker igual
     gasta uno de los 3 pedidos del mail (límite aceptado).
   - Deploy: el worker con esta task sube antes de prender `MAIL_BACKEND=smtp` en la api. Un
-    worker que no la conoce loguea el mensaje entero, con el mail. Por lo mismo, nunca
+    worker que no la conoce loguea el mensaje entero, con el mail. Igual con la hora del pedido
+    en el mensaje: un worker anterior no la acepta y no sale ningún código hasta que se
+    actualice. Por lo mismo, nunca
     `DEBUG` en el logger `celery` en prod, y `celery inspect active` muestra el mail.
   - El mail sale por SMTP con STARTTLS (`MAIL_*`, `app/services/mail.py`), desde el worker,
     con la sesión de DB ya cerrada. Ni el mail ni el código van a logs: un error de SMTP se
@@ -166,8 +170,11 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     se cortan **todas** las sesiones, también los tokens de la que lo pide, que sigue con los
     de la respuesta. El cliente tiene que guardarlos antes de hacer otro pedido.
   - También da de baja los dispositivos con avisos (`device_tokens`) y borra el código de
-    recuperación pendiente. Este navegador se vuelve a suscribir solo, porque la web re-manda
-    su suscripción.
+    recuperación pendiente, también uno que esté en la cola. El servidor no sabe cuál es el
+    dispositivo que lo pide, así que da de baja también el suyo: la pantalla tiene que volver a
+    mandar su suscripción (`POST /v1/push/subscriptions`) después del 200.
+  - No cuenta como volver a entrar: los tokens nuevos conservan el `auth_time` de la sesión (ver
+    `/refresh`).
   - Response 401: sin token, token inválido o vencido, o una sesión que otra ya cortó. Se
     compara contra la fila bajo lock: de dos cambios a la vez, el segundo no pasa, aunque
     Redis no haya avisado.
@@ -176,7 +183,8 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     vencida.
   - Response 422: la nueva no cumple las reglas o incluye el mail (`loc` =
     `["body", "new_password"]`), sin devolver el valor.
-  - Response 503: no se pudieron cortar las sesiones (Redis); la contraseña no cambia.
+  - Response 503: sin Redis; la contraseña no cambia. Si ya no respondía al contar el intento,
+    el 503 sale antes de mirar la contraseña actual: no dice si estaba bien.
   - Permisos: **usuario autenticado** (su propia identidad).
 - **POST** `/v1/auth/password/set/challenge` — desafío para crear una contraseña en una
   cuenta que entra con Google.
@@ -199,8 +207,14 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     sin verificador, sin las claves de Google o sin Redis.
   - Permisos: **usuario autenticado** (su propia identidad).
 - **POST** `/v1/auth/sessions/revoke-others` — cierra la sesión en los otros dispositivos.
-  - Request: sin body. Response 200: `TokenOut` para esta sesión, con el mismo corte (y la
-    misma obligación de guardar los tokens) que `/password/change`.
+  - Request: `RevokeOtherSessionsRequest = { refresh_token: string (1..8192) }`, `extra: forbid`:
+    el refresh vigente de **esta** sesión. Con un access robado solo, quien lo tiene se quedaría
+    con una sesión renovable y echaría a la dueña.
+  - Response 200: `TokenOut` para esta sesión, con el mismo corte (y la misma obligación de
+    guardar los tokens) que `/password/change`.
+  - Response 403: `{ "detail": "sesion no confirmada" }` si el refresh no es válido, ya rotó o es
+    de otra sesión, de otra cuenta o de antes de un corte. No gasta un intento. No es 401: el
+    cliente renovaría la sesión y repetiría el pedido con el refresh recién gastado.
   - Response 401: sin token, inválido, o una sesión ya cortada. Response 503: sin Redis; no se
     cerró ninguna.
   - Permisos: **usuario autenticado** (su propia identidad).
@@ -220,6 +234,9 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
   - Request: `{ refresh_token: string }`.
   - Response 200: `TokenOut = { access_token, token_type: "bearer", refresh_token }`
     (par nuevo; el `refresh_token` siempre viene poblado).
+  - El par nuevo copia el claim `auth_time`: cuándo se entró de verdad, con `/token` o `/google`.
+    Un refresh sin el claim (emitido antes de que existiera) deja su propio `iat`. Contra él mide
+    `/v1/admin` la antigüedad de la sesión.
   - **Rotación single-use con reuse-detection a nivel familia (claim `sid`)** —
     el handler tiene 6 ramas:
     0. El `sid` del refresh ya pertenece a una familia revocada, **o** su `sub`
@@ -295,17 +312,21 @@ seguridad en el docstring de [`../app/api/v1/auth.py`](../app/api/v1/auth.py).
     (`AUTH_PASSWORD_RESET_MAX_ATTEMPTS` 10), y por IP
     (`AUTH_PASSWORD_RESET_IP_MAX_ATTEMPTS` 30), en `AUTH_PASSWORD_RESET_WINDOW_SECONDS`
     (3600s). Cada POST suma en los dos, exista o no la cuenta.
-  - `POST /auth/password/change` y `POST /auth/password/set`: un bucket compartido por
-    `user_id`, 5 cada 900s, que cuenta cada intento, acertado o no (los 422 de Pydantic no
-    llegan). `POST /auth/sessions/revoke-others`: bucket propio por `user_id`, 10 cada 3600s.
-    Son constantes de `app/core/ratelimit.py`, no variables de entorno.
+  - `POST /auth/password/change` y `POST /auth/password/set`: comparten 5 intentos cada 900s
+    por sesión (`user_id` + `sid`) y 15 por cuenta, acertados o no (los 422 de Pydantic no
+    llegan). `POST /auth/sessions/revoke-others`: aparte, 10 cada 3600s por sesión y 30 por
+    cuenta. Una sesión que pasó su tope no suma en el de la cuenta: quien robó una no bloquea a
+    la dueña en otra. Son constantes de `app/core/ratelimit.py`, no variables de entorno.
   - `POST /auth/refresh`: por `(ip, sub)` (`AUTH_REFRESH_MAX_ATTEMPTS` 30,
     `AUTH_REFRESH_WINDOW_SECONDS` 900s) — más permisivo que el login (rotación
     legítima frecuente). El 429 va DESPUÉS de validar firma + `sub`, así no
     introduce oráculo.
   - Al pasar el umbral responde **429** con header `Retry-After`.
   - **fail-open**: si Redis cae, el rate-limit se desactiva (auth sigue
-    funcionando, sin throttling aplicativo).
+    funcionando, sin throttling aplicativo). La excepción son `password/change`,
+    `password/set` y `sessions/revoke-others`, que dan **503**.
+- **Log**: cambiar, crear o recuperar la contraseña, unir la cuenta con Google y cerrar las otras
+  sesiones dejan una línea `security_event: type=… user_id=…`, sin mail, IP ni dispositivo.
 
 ## /v1/onboarding
 
@@ -1357,7 +1378,8 @@ Invariantes transversales:
 - **Gate de admin** (`get_current_admin`, `app/core/deps.py`): firma/exp/type/blocklist
   del JWT + flag `users.is_admin` **o** bootstrap (`str(user_id) in
   ADMIN_BOOTSTRAP_IDS`). Sin admin → **401 estático** (mismo `detail` que credenciales
-  inválidas; sin oráculo de "existe pero no es admin", regla #4).
+  inválidas; sin oráculo de "existe pero no es admin", regla #4). También 401 pasados
+  `ADMIN_SESSION_MAX_MINUTES` desde que se entró (`auth_time`): renovar el token no lo estira.
 - **Solo lectura** (salvo los códigos de invitación y el plan de una cuenta, abajo): las métricas no mutan ni
   encolan. Un solo GET escribe: `/admin/people` anota cada lectura en `admin_audit`. Todo es COUNT/GROUP BY on-the-fly (sin agregados precalculados). No hay rate-limit aplicativo (acceso de operador).
 - **Privacidad (regla #4)**: NUNCA se descifra contenido de memoria; el audit del panel

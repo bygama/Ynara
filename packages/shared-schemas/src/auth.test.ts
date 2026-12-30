@@ -5,6 +5,7 @@ import {
   PasswordForgotRequestSchema,
   PasswordResetRequestSchema,
   PasswordSetRequestSchema,
+  RevokeOtherSessionsRequestSchema,
   SignupRequestSchema,
 } from "./auth";
 
@@ -81,5 +82,15 @@ describe("PasswordResetRequestSchema — código", () => {
   it("rechaza 7 y 9 caracteres", () => {
     expect(parse("ABCD234")).toBe(false);
     expect(parse("ABCD23456")).toBe(false);
+  });
+});
+
+describe("RevokeOtherSessionsRequestSchema", () => {
+  it("pide el refresh de esta sesión, con el tope del backend", () => {
+    const parse = (body: object) => RevokeOtherSessionsRequestSchema.safeParse(body).success;
+    expect(parse({ refreshToken: "a".repeat(8192) })).toBe(true);
+    expect(parse({ refreshToken: "a".repeat(8193) })).toBe(false);
+    expect(parse({ refreshToken: "" })).toBe(false);
+    expect(parse({})).toBe(false);
   });
 });

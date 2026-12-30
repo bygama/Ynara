@@ -26,8 +26,10 @@ señales sin payload sensible.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Collection
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
@@ -38,9 +40,14 @@ from sqlalchemy.orm.util import identity_key
 
 from app.core.google_id_token import GoogleIdentity
 from app.core.security import hash_password, verify_password
-from app.core.token_store import TokenStore
+from app.core.token_store import EpochCopy, TokenStore
 from app.models.device_token import DeviceToken
 from app.models.user import User
+
+logger = logging.getLogger(__name__)
+
+# Cuánto se espera para saber si un commit que dio error entró igual.
+_EPOCH_RECHECK_SECONDS = 5.0
 
 # Hash dummy precomputado UNA vez a import-time (no por request): el password en
 # claro es irrelevante, solo importa tener un hash bcrypt válido contra el que
@@ -177,6 +184,16 @@ async def authenticate_user(
     return user
 
 
+def log_security_event(
+    event: Literal[
+        "password_changed", "password_set", "password_reset", "sessions_cut", "google_linked"
+    ],
+    user_id: UUID,
+) -> None:
+    """Deja en el log que la cuenta cambió cómo se entra o cortó sesiones: tipo e id opaco."""
+    logger.info("security_event: type=%s user_id=%s", event, user_id)
+
+
 async def bump_session_epoch(
     session: AsyncSession, store: TokenStore, user_id: UUID, *, ttl_seconds: int
 ) -> int:
@@ -195,10 +212,9 @@ async def bump_session_epoch(
     2. Sube la copia en Redis (``raise_user_epoch``) para que ``get_current_claims``
        rechace los access viejos sin leer la base. Falla cerrado: si Redis no responde,
        levanta ``TokenStoreUnavailableError`` sin commitear y el caller hace rollback (503).
-    3. Commit. Si falla, se deshace la copia (``drop_user_epoch``, solo si todavía vale esta
-       época) y se re-levanta: sin eso la copia quedaría por delante de la base y ningún
-       access nuevo de la cuenta valdría hasta que venza (hasta ``ttl_seconds``). Si la
-       compensación tampoco llega a Redis, ese es el costo, y es un caso doble raro.
+    3. Commit. Si falla, se repone la copia que había (``_undo_epoch_copy``) y se re-levanta:
+       sin eso la copia quedaría por delante de la base y ningún access nuevo de la cuenta
+       valdría hasta que venza (hasta ``ttl_seconds``).
 
     Raises:
         UserNotFoundError: no hay fila para ``user_id`` (no se tocó Redis).
@@ -219,13 +235,44 @@ async def bump_session_epoch(
     loaded = session.identity_map.get(identity_key(User, user_id))
     if isinstance(loaded, User):
         set_committed_value(loaded, "session_epoch", epoch)
-    await store.raise_user_epoch(str(user_id), epoch, ttl_seconds=ttl_seconds)
+    previous = await store.raise_user_epoch(str(user_id), epoch, ttl_seconds=ttl_seconds)
     try:
         await session.commit()
     except Exception:
-        await store.drop_user_epoch(str(user_id), epoch)
+        await _undo_epoch_copy(session, store, user_id, epoch, previous)
         raise
     return epoch
+
+
+async def _undo_epoch_copy(
+    session: AsyncSession,
+    store: TokenStore,
+    user_id: UUID,
+    epoch: int,
+    previous: EpochCopy | None,
+) -> None:
+    """Repone la copia anterior de la época, solo si el commit que falló no entró de verdad.
+
+    Un commit puede entrar y perderse la respuesta: por eso se relee la época de la base, con
+    la fila bloqueada para esperar a un commit todavía en curso y para que otro corte no se
+    meta antes de reponer. Si no se puede saber, la copia queda alta: la cuenta puede tener que
+    esperar a que venza, pero no revive ningún token cortado.
+    """
+    try:
+        async with asyncio.timeout(_EPOCH_RECHECK_SECONDS):
+            await session.rollback()
+            current = await session.scalar(
+                select(User.session_epoch).where(User.id == user_id).with_for_update(key_share=True)
+            )
+            if current is not None and current < epoch:
+                await store.restore_user_epoch(str(user_id), epoch, previous)
+            await session.rollback()
+    except Exception as exc:
+        logger.error(
+            "bump_session_epoch: no se pudo confirmar el corte: %s user_id=%s",
+            type(exc).__name__,
+            user_id,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -376,5 +423,6 @@ async def sign_in_with_google(
             continue
         await store.drop_password_reset_code(str(user_id))
         await bump_session_epoch(session, store, user_id, ttl_seconds=epoch_ttl_seconds)
+        log_security_event("google_linked", user_id)
         return GoogleSignIn(user=user, linked=True, created=False)
     raise GoogleSignInRaceError

@@ -19,6 +19,7 @@ excepción (``__cause__``), NUNCA en el string del error ni en una respuesta.
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
@@ -29,6 +30,7 @@ import jwt
 from app.core.config import Settings, get_settings
 
 __all__ = [
+    "AUTH_TIME_CLAIM",
     "SEP_CLAIM",
     "SESSION_EPOCH_MARGIN_SECONDS",
     "SID_CLAIM",
@@ -38,6 +40,7 @@ __all__ = [
     "hash_password",
     "refresh_ttl_seconds",
     "session_epoch_ttl_seconds",
+    "token_auth_time",
     "token_epoch",
     "ttl_from_exp",
     "verify_access_token",
@@ -58,6 +61,11 @@ SID_CLAIM = "sid"
 # token sin el claim (emitido antes de ADR-032) cuenta como época 0. Mismo criterio que
 # ``SID_CLAIM``: va en ``extra_claims`` y se comparte como constante.
 SEP_CLAIM = "sep"
+
+# Cuándo se entró de verdad (contraseña o Google), en segundos Unix. ``iat`` es cuándo se emitió
+# ESTE token, y se renueva solo con rotar; este se copia de token en token. El panel de admin
+# mide contra este la antigüedad de la sesión.
+AUTH_TIME_CLAIM = "auth_time"
 
 # Margen de la copia de la época en Redis por encima de la vida del access. Cubre un
 # refresh que leyó la fila justo antes de que subiera la época y emitió su access después:
@@ -252,6 +260,18 @@ def token_epoch(payload: dict[str, Any]) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
     return value
+
+
+def token_auth_time(payload: dict[str, Any]) -> int | None:
+    """Cuándo se entró (claim ``auth_time``); ``None`` si no es un número.
+
+    Un token sin el claim (emitido antes de que existiera) cuenta desde su ``iat``: es lo más
+    viejo que se sabe de esa sesión sin cerrársela a nadie.
+    """
+    value = payload.get(AUTH_TIME_CLAIM, payload.get("iat"))
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return int(value)
 
 
 def session_epoch_ttl_seconds(settings: Settings) -> int:
