@@ -102,7 +102,9 @@ async def test_une_una_cuenta_de_gmail(db_session: AsyncSession) -> None:
     await db_session.commit()
     store = InMemoryTokenStore()
     # Un código de recuperación pendiente: unir la cuenta lo borra (ADR-034 D3).
-    await store.put_password_reset_code(str(user.id), "ABCD2345", ttl_seconds=600)
+    await store.put_password_reset_code(
+        str(user.id), "ABCD2345", ttl_seconds=600, requested_at_ms=0
+    )
     identity = _identity("UNIR@gmail.com")
 
     result = await _sign_in(db_session, store, identity)

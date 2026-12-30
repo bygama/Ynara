@@ -18,7 +18,7 @@ import {
   type UserUpdate,
   UserUpdateSchema,
 } from "@ynara/shared-schemas";
-import { api } from "../../api";
+import { ApiError, api } from "../../api";
 import { qk } from "../../query-keys";
 import {
   changePassword,
@@ -248,12 +248,30 @@ export function usePasswordChallenge(options: { enabled: boolean }) {
   });
 }
 
-/** Cierra la sesión en los otros dispositivos y guarda los tokens nuevos de esta. */
-export function useRevokeOtherSessions({ saveTokens }: SessionTokensOptions) {
+/**
+ * Cierra la sesión en los otros dispositivos y guarda los tokens nuevos de esta.
+ * `getRefreshToken` lee del store el refresh de ahora, no el del render: el backend lo pide para
+ * confirmar que es esta sesión. Sin uno, o si el que hay no sirve, `ApiError` 403.
+ */
+export function useRevokeOtherSessions({
+  saveTokens,
+  getRefreshToken,
+}: SessionTokensOptions & { getRefreshToken: () => string | null }) {
   return useMutation({
     gcTime: 0,
     mutationFn: async (): Promise<void> => {
-      saveTokens(await revokeOtherSessions());
+      const sent = getRefreshToken();
+      if (!sent) throw new ApiError(403, null);
+      try {
+        saveTokens(await revokeOtherSessions(sent));
+      } catch (error) {
+        // El cliente pudo renovar la sesión en el medio (access vencido): el que se mandó quedó
+        // gastado y el store ya tiene otro. Un solo intento más.
+        const current = getRefreshToken();
+        const rotated = current !== null && current !== sent;
+        if (!(error instanceof ApiError && error.status === 403 && rotated)) throw error;
+        saveTokens(await revokeOtherSessions(current));
+      }
     },
   });
 }

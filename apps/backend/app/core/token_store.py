@@ -17,6 +17,8 @@ implementaciones:
 
   Excepciones, que fallan **cerrado** y levantan ``TokenStoreUnavailableError``:
 
+  - El límite de intentos de contraseña (``app/core/ratelimit.py``) también falla cerrado:
+    ``incr_with_ttl`` devuelve 0 solo cuando Redis no respondió.
   - ``raise_user_epoch`` (la copia de la época de sesión, ADR-032 D5): si no se puede
     escribir, quien corta las sesiones cancela su transacción en vez de dejar vivos los
     access viejos.
@@ -91,27 +93,43 @@ _PASSWORD_CHALLENGE_PREFIX = "auth:password_challenge:"  # noqa: S105 (prefijo d
 # en la key). Es un hash con el SHA-256 del código (``h``) y los intentos fallidos (``n``);
 # pedir uno nuevo reemplaza al anterior y reinicia los intentos.
 _PASSWORD_RESET_PREFIX = "auth:password_reset:"  # noqa: S105 (prefijo de key, no una credencial)
+# Cuándo se cortaron los códigos del usuario (cambió la contraseña), en milisegundos Unix. El
+# código lo genera el worker: uno pedido antes del corte puede llegar a guardarse después.
+_PASSWORD_RESET_CUT_PREFIX = "auth:password_reset_cut:"  # noqa: S105 (prefijo de key)
+# Más que lo que un pedido puede esperar en la cola (vence a los 30 minutos).
+PASSWORD_RESET_CUT_TTL_SECONDS = 3600
 
 # Sube la copia de la época solo si la nueva no es menor (SET con EX). Dos cortes
 # concurrentes pueden escribir en desorden; sin el "solo si no es menor", una escritura
 # tardía de una época vieja revivía los access que el corte más nuevo había matado. Con
 # una época igual se reescribe para renovar el TTL (un corte que se deshizo y se repitió
 # tiene que cubrir los access desde el segundo). Un valor que no es número cuenta como -1.
+# Devuelve lo que había (época y milisegundos de vida; -1 si nada), para poder reponerlo.
 _RAISE_EPOCH_LUA = (
     'local cur = tonumber(redis.call("GET", KEYS[1])) or -1\n'
+    'local ttl = redis.call("PTTL", KEYS[1])\n'
     "if tonumber(ARGV[1]) >= cur then\n"
     '  redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[2])\n'
-    "  return 1\n"
     "end\n"
-    "return 0"
+    "return {cur, ttl}"
 )
 
-# Borra la key solo si todavía tiene ese valor; devuelve 1 si la borró. Lo usan:
-# - ``drop_user_epoch``: deshace la copia de una época que no llegó a la base (el commit
-#   del corte falló), sin pisar un corte posterior;
-# - ``consume_delete_challenge`` y ``consume_password_challenge``: consumen el desafío una
-#   sola vez, comparando y borrando en un solo paso (dos pedidos con el mismo nonce: uno
-#   solo recibe 1).
+# Deshace la copia de una época que no llegó a la base: solo si todavía vale esa, repone la
+# anterior con la vida que le quedaba, o borra la key si no había. Borrarla siempre revivía los
+# access que un corte anterior ya había matado.
+_RESTORE_EPOCH_LUA = (
+    'if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end\n'
+    "if tonumber(ARGV[3]) > 0 then\n"
+    '  redis.call("SET", KEYS[1], ARGV[2], "PX", ARGV[3])\n'
+    "else\n"
+    '  redis.call("DEL", KEYS[1])\n'
+    "end\n"
+    "return 1"
+)
+
+# Borra la key solo si todavía tiene ese valor; devuelve 1 si la borró. Lo usan
+# ``consume_delete_challenge`` y ``consume_password_challenge``: consumen el desafío una sola
+# vez, comparando y borrando en un solo paso (dos pedidos con el mismo nonce: uno solo recibe 1).
 _DEL_IF_EQUALS_LUA = (
     'if redis.call("GET", KEYS[1]) == ARGV[1] then\n'
     '  return redis.call("DEL", KEYS[1])\n'
@@ -120,12 +138,19 @@ _DEL_IF_EQUALS_LUA = (
 )
 
 # Guarda el código de recuperación: borra el anterior, escribe hash e intentos en cero y
-# pone la TTL, todo en un paso.
+# pone la TTL, todo en un paso. Si se pidió antes del último corte (KEYS[2]), no lo guarda.
 _PUT_RESET_CODE_LUA = (
+    'local cut = tonumber(redis.call("GET", KEYS[2]))\n'
+    "if cut and tonumber(ARGV[3]) <= cut then return 0 end\n"
     'redis.call("DEL", KEYS[1])\n'
     'redis.call("HSET", KEYS[1], "h", ARGV[1], "n", 0)\n'
     'redis.call("EXPIRE", KEYS[1], ARGV[2])\n'
     "return 1"
+)
+
+# Borra el código pendiente y deja la marca del corte, en un paso.
+_CUT_RESET_CODES_LUA = (
+    'redis.call("DEL", KEYS[1])\nredis.call("SET", KEYS[2], ARGV[1], "EX", ARGV[2])\nreturn 1'
 )
 
 # Consume el código de recuperación: si el hash coincide lo borra y devuelve 1. Si no,
@@ -190,6 +215,13 @@ class SessionStatus(NamedTuple):
     family_revoked: bool
     user_revoked: bool
     user_epoch: int | None
+
+
+class EpochCopy(NamedTuple):
+    """La copia de la época que había antes de subirla, con la vida que le quedaba."""
+
+    epoch: int
+    ttl_ms: int
 
 
 @runtime_checkable
@@ -278,8 +310,10 @@ class TokenStore(Protocol):
         """
         ...
 
-    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
+    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> EpochCopy | None:
         """Sube la copia de la época del ``sub`` a ``epoch`` si es mayor que la guardada.
+
+        Devuelve la que había (``None`` si ninguna), para ``restore_user_epoch``.
 
         Falla **cerrado**: si Redis no responde, levanta ``TokenStoreUnavailableError``.
         Con una época igual a la guardada renueva el TTL. ``ttl_seconds <= 0`` levanta
@@ -287,11 +321,12 @@ class TokenStore(Protocol):
         """
         ...
 
-    async def drop_user_epoch(self, sub: str, epoch: int) -> None:
-        """Borra la copia de la época del ``sub`` solo si todavía vale ``epoch``.
+    async def restore_user_epoch(self, sub: str, epoch: int, previous: EpochCopy | None) -> None:
+        """Repone la copia ``previous`` del ``sub`` solo si todavía vale ``epoch``.
 
         Compensación de un corte cuyo commit falló: sin esto la copia quedaría por delante
-        de la base y la cuenta no podría entrar hasta que venza. Best-effort (fail-open).
+        de la base y la cuenta no podría entrar hasta que venza. Sin ``previous`` la borra.
+        Best-effort (fail-open).
         """
         ...
 
@@ -335,11 +370,15 @@ class TokenStore(Protocol):
         ...
 
     # --- Recuperación de la contraseña (ADR-034) ---
-    async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
+    async def put_password_reset_code(
+        self, user_id: str, code: str, *, ttl_seconds: int, requested_at_ms: int
+    ) -> bool:
         """Guarda el código de recuperación del usuario: reemplaza al anterior y sus intentos.
 
-        Se guarda solo el SHA-256 del código. Falla **cerrado**: sin Redis levanta
-        ``TokenStoreUnavailableError``. ``ttl_seconds <= 0`` levanta ``ValueError``.
+        ``False``, sin guardarlo, si se pidió (``requested_at_ms``) antes del último
+        ``drop_password_reset_code``. Se guarda solo el SHA-256 del código. Falla
+        **cerrado**: sin Redis levanta ``TokenStoreUnavailableError``. ``ttl_seconds <= 0``
+        levanta ``ValueError``.
         """
         ...
 
@@ -354,8 +393,9 @@ class TokenStore(Protocol):
         ...
 
     async def drop_password_reset_code(self, user_id: str) -> None:
-        """Borra el código pendiente del usuario, si hay (unir la cuenta con Google, D2).
+        """Borra el código pendiente del usuario y descarta los que se pidieron hasta ahora.
 
+        Lo llama todo lo que cambia la contraseña: uno pedido antes no puede pisar la nueva.
         Falla **cerrado**: sin Redis levanta ``TokenStoreUnavailableError``.
         """
         ...
@@ -367,7 +407,8 @@ class TokenStore(Protocol):
         ``amount`` (default 1) permite cargar varios "puntos" de presupuesto en una sola
         operación (p.ej. la amplificación de escrituras de un turno de chat con tools). El
         EXPIRE se setea SOLO cuando la key nace (el contador devuelto == ``amount``), igual
-        que con el incr de a 1: la ventana fija no se renueva en cada carga.
+        que con el incr de a 1: la ventana fija no se renueva en cada carga. fail-open: 0
+        (que ningún contador vivo vale) si Redis no respondió.
         """
         ...
 
@@ -433,6 +474,14 @@ def _challenge_digest(nonce: str) -> str:
 
 def _password_reset_key(user_id: str) -> str:
     return f"{_PASSWORD_RESET_PREFIX}{user_id}"
+
+
+def _password_reset_cut_key(user_id: str) -> str:
+    return f"{_PASSWORD_RESET_CUT_PREFIX}{user_id}"
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
 
 
 def _require_positive_ttl(ttl_seconds: int) -> None:
@@ -608,19 +657,23 @@ class RedisTokenStore:
             user_epoch=_parse_epoch(vals[epoch_idx]) if epoch_idx is not None else None,
         )
 
-    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
+    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> EpochCopy | None:
         _require_positive_ttl(ttl_seconds)
         try:
-            await self._redis.eval(_RAISE_EPOCH_LUA, 1, _epoch_key(sub), epoch, ttl_seconds)
+            before, ttl_ms = await self._redis.eval(
+                _RAISE_EPOCH_LUA, 1, _epoch_key(sub), epoch, ttl_seconds
+            )
         except Exception as exc:  # fail-CLOSED: el caller cancela el corte.
             _report_degraded("raise_user_epoch", exc, fail_closed=True)
             raise TokenStoreUnavailableError("token store no disponible") from exc
+        return EpochCopy(int(before), int(ttl_ms)) if int(before) >= 0 and int(ttl_ms) > 0 else None
 
-    async def drop_user_epoch(self, sub: str, epoch: int) -> None:
+    async def restore_user_epoch(self, sub: str, epoch: int, previous: EpochCopy | None) -> None:
+        before, ttl_ms = previous or (0, 0)
         try:
-            await self._redis.eval(_DEL_IF_EQUALS_LUA, 1, _epoch_key(sub), epoch)
+            await self._redis.eval(_RESTORE_EPOCH_LUA, 1, _epoch_key(sub), epoch, before, ttl_ms)
         except Exception as exc:  # best-effort: la copia vence sola con su TTL.
-            _report_degraded("drop_user_epoch", exc)
+            _report_degraded("restore_user_epoch", exc)
 
     async def claim_google_token(self, jti: str, *, ttl_seconds: int) -> bool:
         _require_positive_ttl(ttl_seconds)
@@ -671,19 +724,24 @@ class RedisTokenStore:
             raise TokenStoreUnavailableError("token store no disponible") from exc
         return int(res) == 1
 
-    async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
+    async def put_password_reset_code(
+        self, user_id: str, code: str, *, ttl_seconds: int, requested_at_ms: int
+    ) -> bool:
         _require_positive_ttl(ttl_seconds)
         try:
-            await self._redis.eval(
+            res = await self._redis.eval(
                 _PUT_RESET_CODE_LUA,
-                1,
+                2,
                 _password_reset_key(user_id),
+                _password_reset_cut_key(user_id),
                 _challenge_digest(code),
                 ttl_seconds,
+                requested_at_ms,
             )
         except Exception as exc:  # fail-CLOSED: sin guardarlo, el código no sirve.
             _report_degraded("put_password_reset_code", exc, fail_closed=True)
             raise TokenStoreUnavailableError("token store no disponible") from exc
+        return int(res) == 1
 
     async def consume_password_reset_code(
         self, user_id: str, code: str, *, max_attempts: int
@@ -703,7 +761,14 @@ class RedisTokenStore:
 
     async def drop_password_reset_code(self, user_id: str) -> None:
         try:
-            await self._redis.delete(_password_reset_key(user_id))
+            await self._redis.eval(
+                _CUT_RESET_CODES_LUA,
+                2,
+                _password_reset_key(user_id),
+                _password_reset_cut_key(user_id),
+                _now_ms(),
+                PASSWORD_RESET_CUT_TTL_SECONDS,
+            )
         except Exception as exc:  # fail-CLOSED: un código vivo después de unir la cuenta.
             _report_degraded("drop_password_reset_code", exc, fail_closed=True)
             raise TokenStoreUnavailableError("token store no disponible") from exc
@@ -778,6 +843,8 @@ class InMemoryTokenStore:
         self._challenges: dict[str, tuple[str, float]] = {}
         # Código de recuperación (ADR-034): key -> [sha256 del código, intentos, expiry].
         self._reset_codes: dict[str, list[str | int | float]] = {}
+        # Corte de los códigos: key -> (milisegundos Unix, expiry).
+        self._reset_cuts: dict[str, tuple[int, float]] = {}
         self._offset: float = 0.0  # segundos avanzados artificialmente
 
     def _now(self) -> float:
@@ -802,6 +869,8 @@ class InMemoryTokenStore:
             del self._challenges[key]
         for key in [k for k, entry in self._reset_codes.items() if float(entry[2]) <= now]:
             del self._reset_codes[key]
+        for key in [k for k, (_cut, exp) in self._reset_cuts.items() if exp <= now]:
+            del self._reset_cuts[key]
 
     # --- Blocklist (delegan en las primitivas de flag) ---
     async def revoke(self, jti: str, *, ttl_seconds: int) -> None:
@@ -863,20 +932,27 @@ class InMemoryTokenStore:
             user_epoch = entry[0] if entry is not None else None
         return SessionStatus(jti_revoked, family_revoked, user_revoked, user_epoch)
 
-    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> None:
+    async def raise_user_epoch(self, sub: str, epoch: int, *, ttl_seconds: int) -> EpochCopy | None:
         _require_positive_ttl(ttl_seconds)
         self._purge_expired()
         key = _epoch_key(sub)
         current = self._epochs.get(key)
         if current is None or epoch >= current[0]:
             self._epochs[key] = (epoch, self._now() + ttl_seconds)
+        if current is None:
+            return None
+        return EpochCopy(current[0], int((current[1] - self._now()) * 1000))
 
-    async def drop_user_epoch(self, sub: str, epoch: int) -> None:
+    async def restore_user_epoch(self, sub: str, epoch: int, previous: EpochCopy | None) -> None:
         self._purge_expired()
         key = _epoch_key(sub)
         current = self._epochs.get(key)
-        if current is not None and current[0] == epoch:
+        if current is None or current[0] != epoch:
+            return
+        if previous is None:
             del self._epochs[key]
+        else:
+            self._epochs[key] = (previous.epoch, self._now() + previous.ttl_ms / 1000)
 
     async def claim_google_token(self, jti: str, *, ttl_seconds: int) -> bool:
         _require_positive_ttl(ttl_seconds)
@@ -911,13 +987,20 @@ class InMemoryTokenStore:
         del self._challenges[key]
         return True
 
-    async def put_password_reset_code(self, user_id: str, code: str, *, ttl_seconds: int) -> None:
+    async def put_password_reset_code(
+        self, user_id: str, code: str, *, ttl_seconds: int, requested_at_ms: int
+    ) -> bool:
         _require_positive_ttl(ttl_seconds)
+        self._purge_expired()
+        cut = self._reset_cuts.get(_password_reset_cut_key(user_id))
+        if cut is not None and requested_at_ms <= cut[0]:
+            return False
         self._reset_codes[_password_reset_key(user_id)] = [
             _challenge_digest(code),
             0,
             self._now() + ttl_seconds,
         ]
+        return True
 
     async def consume_password_reset_code(
         self, user_id: str, code: str, *, max_attempts: int
@@ -937,6 +1020,10 @@ class InMemoryTokenStore:
 
     async def drop_password_reset_code(self, user_id: str) -> None:
         self._reset_codes.pop(_password_reset_key(user_id), None)
+        self._reset_cuts[_password_reset_cut_key(user_id)] = (
+            _now_ms(),
+            self._now() + PASSWORD_RESET_CUT_TTL_SECONDS,
+        )
 
     # --- Primitivas genéricas ---
     async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:

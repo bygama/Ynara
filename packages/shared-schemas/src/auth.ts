@@ -103,6 +103,16 @@ export const PasswordSetRequestSchema = z.object({
 });
 export type PasswordSetRequest = z.infer<typeof PasswordSetRequestSchema>;
 
+/**
+ * Cerrar la sesión en los otros dispositivos (`POST /v1/auth/sessions/revoke-others`). Mirror de
+ * `RevokeOtherSessionsRequest`: `refreshToken` (viaja como `refresh_token`) es el vigente de esta
+ * sesión. Un access robado solo no alcanza.
+ */
+export const RevokeOtherSessionsRequestSchema = z.object({
+  refreshToken: z.string().min(1).max(8192),
+});
+export type RevokeOtherSessionsRequest = z.infer<typeof RevokeOtherSessionsRequestSchema>;
+
 // ============================================================
 // Response shapes
 // ============================================================

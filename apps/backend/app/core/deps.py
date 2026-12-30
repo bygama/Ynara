@@ -6,7 +6,6 @@ reranker leídos desde ``app.state`` (singletons construidos en el lifespan).
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import AsyncIterator
 from functools import lru_cache
@@ -34,7 +33,7 @@ from app.core.llm_protocol import (
     SpeechToTextProtocol,
     TextToSpeechProtocol,
 )
-from app.core.security import InvalidTokenError, token_epoch, verify_access_token
+from app.core.security import InvalidTokenError, token_auth_time, token_epoch, verify_access_token
 from app.core.token_store import TokenStore
 from app.integrations.google_calendar import GoogleCalendarClient
 from app.integrations.mercadopago import MercadoPagoClient
@@ -281,9 +280,10 @@ async def get_current_admin(
     """Gate de admin del panel interno (/v1/admin/*). Devuelve el ``user_id`` admin.
 
     Valida identidad admin (``user.is_admin`` o ``admin_bootstrap_ids``), vigencia
-    acotada de sesión admin (``admin_session_max_minutes`` sobre ``iat``) y, si está
-    configurada, la allowlist ``admin_allowed_ips``. Cualquier rechazo devuelve el mismo
-    401 estático (``UNAUTHORIZED_DETAIL``) sin oráculo (regla #4).
+    acotada de sesión admin (``admin_session_max_minutes`` desde que se entró, ``auth_time``:
+    rotar el refresh no la estira) y, si está configurada, la allowlist
+    ``admin_allowed_ips``. Cualquier rechazo devuelve el mismo 401 estático
+    (``UNAUTHORIZED_DETAIL``) sin oráculo (regla #4).
     """
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -291,12 +291,10 @@ async def get_current_admin(
         headers={"WWW-Authenticate": "Bearer"},
     )
     settings = get_settings()
-    iat = claims.get("iat")
+    signed_in_at = token_auth_time(claims)
     if (
-        isinstance(iat, bool)
-        or not isinstance(iat, (int, float))
-        or not math.isfinite(iat)
-        or (time.time() - float(iat)) > (settings.admin_session_max_minutes * 60)
+        signed_in_at is None
+        or (time.time() - signed_in_at) > settings.admin_session_max_minutes * 60
     ):
         raise unauthorized
     if not _admin_ip_allowed(request, allowed_cidrs=settings.admin_allowed_ips):

@@ -93,7 +93,9 @@ def _body(**overrides: str) -> dict[str, str]:
 
 async def _store_with_code(user_id: uuid.UUID) -> InMemoryTokenStore:
     store = InMemoryTokenStore()
-    await store.put_password_reset_code(str(user_id), _CODE, ttl_seconds=RESET_CODE_TTL_SECONDS)
+    await store.put_password_reset_code(
+        str(user_id), _CODE, ttl_seconds=RESET_CODE_TTL_SECONDS, requested_at_ms=0
+    )
     return store
 
 

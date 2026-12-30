@@ -2,16 +2,19 @@
 
 Cubre ``POST /v1/auth/password/change``, ``/auth/password/set`` (con su desafío) y
 ``/auth/sessions/revoke-others``: qué se confirma, qué sesiones se cortan, los tokens nuevos
-que deja vivos, los límites de intentos y que sin Redis no cambia nada. La base es un doble
+que deja vivos, los límites de intentos y que sin Redis no cambia nada. También que ninguno
+cuenta como volver a entrar. La base es un doble
 con una sola cuenta: el lock de la fila no corre de verdad, solo se fija que la consulta lo
 pida. Datos sintéticos.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -29,7 +32,12 @@ from app.core.google_id_token import (
     GoogleKeysUnavailableError,
     InvalidGoogleTokenError,
 )
-from app.core.ratelimit import PASSWORD_CHANGE_MAX_REQUESTS, REVOKE_SESSIONS_MAX_REQUESTS
+from app.core.ratelimit import (
+    PASSWORD_CHANGE_MAX_PER_USER,
+    PASSWORD_CHANGE_MAX_REQUESTS,
+    REVOKE_SESSIONS_MAX_PER_USER,
+    REVOKE_SESSIONS_MAX_REQUESTS,
+)
 from app.core.security import (
     SEP_CLAIM,
     SID_CLAIM,
@@ -39,7 +47,12 @@ from app.core.security import (
     verify_password,
     verify_token,
 )
-from app.core.token_store import InMemoryTokenStore, TokenStoreUnavailableError
+from app.core.token_store import (
+    InMemoryTokenStore,
+    RedisTokenStore,
+    TokenStore,
+    TokenStoreUnavailableError,
+)
 from app.main import app
 from app.models.user import User
 
@@ -47,10 +60,12 @@ _CHANGE = "/v1/auth/password/change"
 _SET = "/v1/auth/password/set"
 _CHALLENGE = "/v1/auth/password/set/challenge"
 _REVOKE = "/v1/auth/sessions/revoke-others"
+_ME = "/v1/auth/me"
 _OLD = "vieja-clave-11"
 _NEW = "nueva-clave-77"
 _OLD_HASH = hash_password(_OLD)
 _SUB = "google-sub-sintetico"
+_NOW = datetime(2026, 12, 29, tzinfo=UTC)
 
 
 def _user(*, password_hash: str | None = _OLD_HASH, google_sub: str | None = None) -> User:
@@ -60,6 +75,13 @@ def _user(*, password_hash: str | None = _OLD_HASH, google_sub: str | None = Non
         password_hash=password_hash,
         google_sub=google_sub,
         session_epoch=3,
+        is_ephemeral=False,
+        time_zone="America/Argentina/Buenos_Aires",
+        preferences={},
+        retention_sensitive_days=90,
+        onboarding_completed=True,
+        created_at=_NOW,
+        updated_at=_NOW,
     )
 
 
@@ -84,12 +106,28 @@ def _db(user: User | None) -> MagicMock:
     return db
 
 
-def _access(user: User, *, epoch: int | None = None) -> dict[str, str]:
-    claims = {
-        SID_CLAIM: uuid.uuid4().hex,
-        SEP_CLAIM: user.session_epoch if epoch is None else epoch,
-    }
-    return {"Authorization": f"Bearer {create_access_token(str(user.id), claims)}"}
+def _login(user: User, **claims: object) -> tuple[dict[str, str], str]:
+    """Una sesión: el header con su access, y su refresh."""
+    claims = {SID_CLAIM: uuid.uuid4().hex, SEP_CLAIM: user.session_epoch, **claims}
+    access = create_access_token(str(user.id), claims)
+    return {"Authorization": f"Bearer {access}"}, create_refresh_token(str(user.id), claims)
+
+
+def _access(user: User) -> dict[str, str]:
+    return _login(user)[0]
+
+
+async def _alive(db: MagicMock, store: InMemoryTokenStore, headers: dict[str, str]) -> bool:
+    res = await _send(db, store, _ME, headers, method="GET")
+    assert res.status_code in (200, 401)
+    return res.status_code == 200
+
+
+async def _revoke(
+    db: MagicMock, store: InMemoryTokenStore, session: tuple[dict[str, str], str]
+) -> httpx.Response:
+    headers, refresh = session
+    return await _send(db, store, _REVOKE, headers, {"refresh_token": refresh})
 
 
 class _Verifier:
@@ -115,7 +153,7 @@ def _identity(*, sub: str = _SUB, nonce: str | None = "nonce-1") -> GoogleIdenti
 
 async def _send(
     db: MagicMock,
-    store: InMemoryTokenStore,
+    store: TokenStore,
     path: str,
     headers: dict[str, str],
     body: Any = None,
@@ -163,7 +201,9 @@ async def test_cambia_corta_las_otras_sesiones_y_deja_viva_esta() -> None:
     db, store = _db(user), InMemoryTokenStore()
     mine, other = _access(user), _access(user)
     other_refresh = create_refresh_token(str(user.id), {SID_CLAIM: "otra", SEP_CLAIM: 3})
-    await store.put_password_reset_code(str(user.id), "ABCD2345", ttl_seconds=1800)
+    await store.put_password_reset_code(
+        str(user.id), "ABCD2345", ttl_seconds=1800, requested_at_ms=0
+    )
 
     res = await _send(db, store, _CHANGE, mine, _change_body())
 
@@ -173,14 +213,14 @@ async def test_cambia_corta_las_otras_sesiones_y_deja_viva_esta() -> None:
     db.commit.assert_awaited_once()
     # La otra sesión deja de andar (access y refresh), y también los tokens viejos de esta.
     for old in (other, mine):
-        assert (await _send(db, store, _REVOKE, old)).status_code == 401
+        assert not await _alive(db, store, old)
     refreshed = await _send(db, store, "/v1/auth/refresh", {}, {"refresh_token": other_refresh})
     assert refreshed.status_code == 401
     # Los que devolvió valen, los dos con la época nueva.
     body = res.json()
     assert verify_token(body["access_token"], expected_type="access")[SEP_CLAIM] == 4
     assert verify_token(body["refresh_token"], expected_type="refresh")[SEP_CLAIM] == 4
-    assert (await _send(db, store, _REVOKE, _bearer(res))).status_code == 200
+    assert await _alive(db, store, _bearer(res))
     # Un código de recuperación pedido antes ya no sirve.
     assert not await store.consume_password_reset_code(str(user.id), "ABCD2345", max_attempts=5)
 
@@ -215,7 +255,7 @@ async def test_la_actual_mal_o_una_cuenta_sin_contrasena_dan_el_mismo_403(
     assert res.json() == {"detail": "contrasena incorrecta"}
     _assert_unchanged(db, user, password_hash)
     # La sesión sigue viva: un error de tipeo no la corta.
-    assert (await _send(db, store, _REVOKE, _access(user))).status_code == 200
+    assert await _alive(db, store, _access(user))
 
 
 @pytest.mark.asyncio
@@ -241,17 +281,95 @@ async def test_la_nueva_sigue_las_reglas_del_alta_sin_eco(new_password: str) -> 
 async def test_pasado_el_limite_da_429_aunque_la_actual_este_bien() -> None:
     user = _user()
     db, store = _db(user), InMemoryTokenStore()
+    mine = _login(user)
     wrong = _change_body(current_password="otra-clave-99")
     for _ in range(PASSWORD_CHANGE_MAX_REQUESTS):
-        assert (await _send(db, store, _CHANGE, _access(user), wrong)).status_code == 403
+        assert (await _send(db, store, _CHANGE, mine[0], wrong)).status_code == 403
 
-    res = await _send(db, store, _CHANGE, _access(user), _change_body())
+    res = await _send(db, store, _CHANGE, mine[0], _change_body())
 
     assert res.status_code == 429
     assert int(res.headers["Retry-After"]) > 0
     _assert_unchanged(db, user, _OLD_HASH)
     # Sin intentos de contraseña igual puede cortar una sesión ajena.
-    assert (await _send(db, store, _REVOKE, _access(user))).status_code == 200
+    assert (await _revoke(db, store, mine)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_una_sesion_que_insiste_no_le_gasta_los_intentos_a_otra() -> None:
+    user = _user()
+    db, store = _db(user), InMemoryTokenStore()
+    stolen, wrong = _access(user), _change_body(current_password="otra-clave-99")
+    for _ in range(PASSWORD_CHANGE_MAX_PER_USER * 2):
+        last = await _send(db, store, _CHANGE, stolen, wrong)
+    assert last.status_code == 429
+
+    assert (await _send(db, store, _CHANGE, _access(user), _change_body())).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_estrenar_sesiones_no_esquiva_el_tope_de_la_cuenta() -> None:
+    user = _user()
+    db, store = _db(user), InMemoryTokenStore()
+    wrong = _change_body(current_password="otra-clave-99")
+    statuses = [
+        (await _send(db, store, _CHANGE, _access(user), wrong)).status_code
+        for _ in range(PASSWORD_CHANGE_MAX_PER_USER + 1)
+    ]
+    assert statuses == [403] * PASSWORD_CHANGE_MAX_PER_USER + [429]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("current_password", [_OLD, "otra-clave-99"])
+async def test_sin_redis_no_dice_si_la_contrasena_esta_bien(current_password: str) -> None:
+    class _NoCounter(InMemoryTokenStore):
+        async def incr_with_ttl(self, key: str, *, ttl_seconds: int, amount: int = 1) -> int:
+            return 0  # lo que devuelve la de Redis cuando no responde
+
+    user = _user()
+    db, store = _db(user), _NoCounter()
+    await store.put_password_reset_code(
+        str(user.id), "ABCD2345", ttl_seconds=1800, requested_at_ms=0
+    )
+
+    res = await _send(
+        db, store, _CHANGE, _access(user), _change_body(current_password=current_password)
+    )
+
+    assert res.status_code == 503
+    db.scalar.assert_not_awaited()  # ni se leyó la cuenta
+    _assert_unchanged(db, user, _OLD_HASH)
+    assert await store.consume_password_reset_code(str(user.id), "ABCD2345", max_attempts=5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("current_password", [_OLD, "otra-clave-99"])
+async def test_con_el_cliente_de_redis_roto_da_el_mismo_503(current_password: str) -> None:
+    redis = MagicMock()
+    redis.eval = redis.mget = AsyncMock(side_effect=RuntimeError("redis down"))
+    user = _user()
+    db = _db(user)
+    body = _change_body(current_password=current_password)
+
+    res = await _send(db, RedisTokenStore(redis), _CHANGE, _access(user), body)
+
+    assert res.status_code == 503
+    db.scalar.assert_not_awaited()
+    _assert_unchanged(db, user, _OLD_HASH)
+
+
+@pytest.mark.asyncio
+async def test_una_contrasena_errada_no_borra_el_codigo_pendiente() -> None:
+    user = _user()
+    db, store = _db(user), InMemoryTokenStore()
+    await store.put_password_reset_code(
+        str(user.id), "ABCD2345", ttl_seconds=1800, requested_at_ms=0
+    )
+
+    wrong = _change_body(current_password="otra-clave-99")
+    assert (await _send(db, store, _CHANGE, _access(user), wrong)).status_code == 403
+
+    assert await store.consume_password_reset_code(str(user.id), "ABCD2345", max_attempts=5)
 
 
 @pytest.mark.asyncio
@@ -280,7 +398,7 @@ async def test_de_dos_cambios_a_la_vez_el_segundo_no_pasa_aunque_redis_no_avise(
 async def test_sin_token_con_uno_vencido_o_un_refresh_401(path: str) -> None:
     user = _user()
     db, store = _db(user), InMemoryTokenStore()
-    body = {_CHANGE: _change_body(), _SET: _set_body()}.get(path)
+    body = {_CHANGE: _change_body(), _SET: _set_body(), _REVOKE: {"refresh_token": "x"}}.get(path)
     refresh = create_refresh_token(str(user.id), {SEP_CLAIM: 3})
     settings = get_settings()
     expired = jwt.encode(
@@ -304,9 +422,10 @@ async def test_sin_redis_503_con_rollback_y_sin_tokens(path: str) -> None:
     user = _user() if path != _SET else _user(password_hash=None, google_sub=_SUB)
     db, store = _db(user), _NoEpoch()
     await store.put_password_challenge(str(user.id), "nonce-1", ttl_seconds=300)
-    body = {_CHANGE: _change_body(), _SET: _set_body()}.get(path)
+    mine, refresh = _login(user)
+    body = {_CHANGE: _change_body(), _SET: _set_body()}.get(path, {"refresh_token": refresh})
 
-    res = await _send(db, store, path, _access(user), body, verifier=_Verifier(_identity()))
+    res = await _send(db, store, path, mine, body, verifier=_Verifier(_identity()))
 
     assert res.status_code == 503
     assert "access_token" not in res.text
@@ -316,9 +435,10 @@ async def test_sin_redis_503_con_rollback_y_sin_tokens(path: str) -> None:
 
 @pytest.mark.asyncio
 async def test_la_cuenta_que_ya_no_existe_401() -> None:
-    ghost = _user()
-    for path, body in ((_CHANGE, _change_body()), (_SET, _set_body()), (_REVOKE, None)):
-        res = await _send(_db(None), InMemoryTokenStore(), path, _access(ghost), body)
+    mine, refresh = _login(_user())
+    bodies = {_CHANGE: _change_body(), _SET: _set_body(), _REVOKE: {"refresh_token": refresh}}
+    for path, body in bodies.items():
+        res = await _send(_db(None), InMemoryTokenStore(), path, mine, body)
         assert res.status_code == 401
 
 
@@ -340,7 +460,7 @@ async def test_crear_con_el_desafio_y_google() -> None:
     assert user.password_hash is not None
     assert verify_password(_NEW, user.password_hash)
     assert user.google_sub == _SUB  # se sigue entrando también con Google
-    assert (await _send(db, store, _REVOKE, other)).status_code == 401
+    assert not await _alive(db, store, other)
     # Ya tiene contraseña: ni otro desafío ni otra creación.
     again = await _send(db, store, _CHALLENGE, _bearer(res), verifier=verifier)
     assert again.status_code == 403
@@ -463,19 +583,122 @@ async def test_cerrar_las_otras_deja_viva_esta_y_no_toca_la_contrasena() -> None
     db, store = _db(user), InMemoryTokenStore()
     other = _access(user)
 
-    res = await _send(db, store, _REVOKE, _access(user))
+    res = await _revoke(db, store, _login(user))
 
     assert res.status_code == 200
     assert user.password_hash == _OLD_HASH
-    assert (await _send(db, store, _REVOKE, other)).status_code == 401
-    assert (await _send(db, store, _REVOKE, _bearer(res))).status_code == 200
+    assert not await _alive(db, store, other)
+    assert await _alive(db, store, _bearer(res))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "caso",
+    ["basura", "un_access", "otra_sesion", "otra_cuenta", "epoca_vieja", "rotado", "sin_sid"],
+)
+async def test_con_un_access_robado_solo_no_se_cierra_nada(caso: str) -> None:
+    """Sin el refresh vigente de esta misma sesión: 403, sin tokens y sin gastar el cupo."""
+    user = _user()
+    db, store = _db(user), InMemoryTokenStore()
+    sid = uuid.uuid4().hex
+    mine, refresh = _login(user, sid=sid)
+    if caso == "basura":
+        refresh = "no-es-un-token"
+    elif caso == "un_access":
+        refresh = mine["Authorization"].removeprefix("Bearer ")
+    elif caso == "otra_sesion":
+        refresh = _login(user)[1]
+    elif caso == "otra_cuenta":
+        refresh = _login(_user(), sid=sid)[1]
+    elif caso == "epoca_vieja":
+        refresh = _login(user, sid=sid, sep=2)[1]
+    elif caso == "rotado":
+        jti = verify_token(refresh, expected_type="refresh")["jti"]
+        await store.revoke(jti, ttl_seconds=60)
+    else:
+        mine, refresh = _login(user, sid=None)
+    other = _access(user)
+
+    for _ in range(REVOKE_SESSIONS_MAX_REQUESTS + 1):
+        res = await _revoke(db, store, (mine, refresh))
+        assert res.status_code == 403
+        assert res.json() == {"detail": "sesion no confirmada"}
+
+    db.commit.assert_not_awaited()
+    assert await _alive(db, store, other)
+    # La dueña de esa misma sesión, con su refresh, todavía puede.
+    owner = _login(user, sid=sid)
+    assert (await _revoke(db, store, owner)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_si_no_se_pudo_cortar_el_refresh_de_esta_sesion_sigue_valiendo() -> None:
+    user = _user()
+    db, store = _db(user), InMemoryTokenStore()
+    mine = _login(user)
+    store.raise_user_epoch = AsyncMock(  # type: ignore[method-assign]
+        side_effect=TokenStoreUnavailableError("token store no disponible")
+    )
+
+    assert (await _revoke(db, store, mine)).status_code == 503
+
+    jti = verify_token(mine[1], expected_type="refresh")["jti"]
+    assert not await store.is_revoked(jti)
 
 
 @pytest.mark.asyncio
 async def test_cerrar_las_otras_tiene_su_propio_limite() -> None:
+    """Cada vez estrena sesión, así que lo frena el tope de la cuenta."""
     user = _user()
     db, store = _db(user), InMemoryTokenStore()
-    for _ in range(REVOKE_SESSIONS_MAX_REQUESTS):
-        assert (await _send(db, store, _REVOKE, _access(user))).status_code == 200
+    for _ in range(REVOKE_SESSIONS_MAX_PER_USER):
+        assert (await _revoke(db, store, _login(user))).status_code == 200
 
-    assert (await _send(db, store, _REVOKE, _access(user))).status_code == 429
+    assert (await _revoke(db, store, _login(user))).status_code == 429
+
+
+# ---------- la hora del login ----------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [_CHANGE, _SET, _REVOKE])
+async def test_ninguno_cuenta_como_volver_a_entrar(path: str) -> None:
+    """El panel de admin mide ``auth_time``: con tokens nuevos no se puede estirar la sesión."""
+    signed_in = int(time.time()) - 3 * 24 * 3600
+    user = _user() if path != _SET else _user(password_hash=None, google_sub=_SUB)
+    db, store = _db(user), InMemoryTokenStore()
+    await store.put_password_challenge(str(user.id), "nonce-1", ttl_seconds=300)
+    mine, refresh = _login(user, auth_time=signed_in)
+    body = {_CHANGE: _change_body(), _SET: _set_body()}.get(path, {"refresh_token": refresh})
+
+    res = await _send(db, store, path, mine, body, verifier=_Verifier(_identity()))
+
+    assert res.status_code == 200
+    for kind in ("access", "refresh"):
+        payload = verify_token(res.json()[f"{kind}_token"], expected_type=kind)
+        assert payload["auth_time"] == signed_in
+        assert payload["iat"] > signed_in
+
+
+# ---------- lo que queda en el log ----------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "event"),
+    [(_CHANGE, "password_changed"), (_SET, "password_set"), (_REVOKE, "sessions_cut")],
+)
+async def test_deja_el_tipo_y_el_id_en_el_log_y_nada_mas(
+    path: str, event: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = _user() if path != _SET else _user(password_hash=None, google_sub=_SUB)
+    db, store = _db(user), InMemoryTokenStore()
+    await store.put_password_challenge(str(user.id), "nonce-1", ttl_seconds=300)
+    mine, refresh = _login(user)
+    body = {_CHANGE: _change_body(), _SET: _set_body()}.get(path, {"refresh_token": refresh})
+
+    with caplog.at_level(logging.INFO, logger="app.services.auth"):
+        await _send(db, store, path, mine, body, verifier=_Verifier(_identity()))
+
+    logged = [r.getMessage() for r in caplog.records if r.name == "app.services.auth"]
+    assert logged == [f"security_event: type={event} user_id={user.id}"]

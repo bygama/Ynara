@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import hash_password
 from app.core.token_store import TokenStore
 from app.models.user import User
-from app.services.auth import bump_session_epoch, normalize_email
+from app.services.auth import bump_session_epoch, log_security_event, normalize_email
 
 # 31 caracteres sin ambiguos: sin 0, O, 1, I ni L (ADR-034 D3).
 RESET_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -109,5 +109,8 @@ async def reset_password(
     # bcrypt fuera del event loop, como en el registro por invitación.
     user.password_hash = await asyncio.to_thread(hash_password, new_password)
     await session.flush()
+    # Otro código pedido antes y todavía en la cola no puede pisar la contraseña nueva.
+    await store.drop_password_reset_code(str(user_id))
     await bump_session_epoch(session, store, user_id, ttl_seconds=epoch_ttl_seconds)
+    log_security_event("password_reset", user_id)
     return user_id
