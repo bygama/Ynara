@@ -16,7 +16,7 @@ from uuid import UUID
 from pydantic import ConfigDict, Field
 
 from app.enums import DevicePlatform
-from app.schemas.base import YnaraBaseModel
+from app.schemas.base import NO_NUL, YnaraBaseModel
 
 # El ``token`` es un string no vacío y acotado (512, igual que la columna). Las request
 # llegan como JSON: ``platform`` viaja como string (``"ios"``) y debe coercionarse a
@@ -24,7 +24,7 @@ from app.schemas.base import YnaraBaseModel
 # (MISMO patrón que ``TaskCreate`` / ``EventCreate``) manteniendo constraints +
 # ``extra='forbid'``. ``DeviceTokenOut`` (respuesta) hereda strict: se construye desde el
 # ORM (tipos reales) o desde el dict JSON-safe del store con ``strict=False`` puntual.
-_Token = Annotated[str, Field(min_length=1, max_length=512)]
+_Token = Annotated[str, Field(min_length=1, max_length=512), NO_NUL]
 _WIRE_REQUEST_CONFIG = ConfigDict(
     strict=False,
     from_attributes=True,
