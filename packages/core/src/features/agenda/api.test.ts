@@ -30,12 +30,13 @@ beforeEach(() => {
 describe("deleteEventById", () => {
   const ID = "00000000-0000-4000-8000-0000000000e1";
 
-  it("DELETE /v1/events/{id} con keepalive (sale aunque se cierre la pestaña) y plazo", async () => {
+  it("DELETE /v1/events/{id} con keepalive (sale aunque se cierre la pestaña), plazo y repetible", async () => {
     del.mockResolvedValue("");
     await deleteEventById(ID);
     expect(del).toHaveBeenCalledWith(`/v1/events/${ID}`, {
       keepalive: true,
       timeoutMs: EVENT_TIMEOUT_MS,
+      repeatable: true,
     });
   });
 

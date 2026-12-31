@@ -71,6 +71,17 @@ describe("reorderTasks", () => {
   });
 });
 
+it("si se corta la conexión, un cambio y el orden se pueden repetir; un alta no", async () => {
+  patch.mockResolvedValue(TASK);
+  post.mockResolvedValue(TASK);
+  await patchTask(ID, { status: "done" }, { keepalive: true });
+  await reorderTasks([ID]);
+  await createTask({ title: "Algo" }, { keepalive: true });
+  expect(patch.mock.calls[0]?.[2]).toEqual({ keepalive: true, repeatable: expect.any(Function) });
+  expect(post.mock.calls[0]?.[2]).toEqual({ repeatable: expect.any(Function) });
+  expect(post.mock.calls[1]?.[2]).toEqual({ keepalive: true });
+});
+
 describe("withOrder", () => {
   const tasks = ["a", "b", "c", "d"].map((id) => ({ ...TASK, id })) as Parameters<
     typeof withOrder

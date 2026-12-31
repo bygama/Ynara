@@ -173,13 +173,22 @@ export function usePatchEvent(id: string) {
  * Como `usePatchEvent` pero con el `id` en la llamada, no en el hook. Para
  * editar cualquier evento desde un único punto (ej. drag-mover/redimensionar en
  * la grilla, donde el id sale del bloque arrastrado). Con `timeoutMs`, el pedido tiene plazo.
+ * `repeatable` es solo para quien manda los cambios de a uno: sin fila, repetir el primero
+ * pisaría al segundo.
  */
-export function usePatchEventById({ timeoutMs }: { timeoutMs?: number } = {}) {
+export function usePatchEventById({
+  timeoutMs,
+  repeatable,
+}: {
+  timeoutMs?: number;
+  repeatable?: boolean;
+} = {}) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, patch }: { id: string; patch: EventPatch }): Promise<AgendaEvent> => {
       const raw = await api.patch<unknown>(`/v1/events/${encodeURIComponent(id)}`, patch, {
         timeoutMs,
+        repeatable,
       });
       return AgendaEventSchema.parse(raw);
     },
@@ -258,6 +267,7 @@ export async function deleteEventById(id: string): Promise<void> {
     await api.delete<void>(`/v1/events/${encodeURIComponent(id)}`, {
       keepalive: true,
       timeoutMs: EVENT_TIMEOUT_MS,
+      repeatable: true,
     });
   } catch (err) {
     if (!(err instanceof ApiError && err.status === 404)) throw err;

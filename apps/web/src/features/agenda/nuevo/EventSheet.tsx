@@ -215,7 +215,7 @@ export function EventSheet({
   const toast = useToast();
   const queryClient = useQueryClient();
   const { fillField } = useFrameActions();
-  const patchEvent = usePatchEventById({ timeoutMs: EVENT_TIMEOUT_MS });
+  const patchEvent = usePatchEventById({ timeoutMs: EVENT_TIMEOUT_MS, repeatable: true });
   const createEvent = useCreateEvent();
   const removeEvent = useDeleteEventById();
   const moveOccurrence = useMoveOccurrence();

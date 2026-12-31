@@ -66,6 +66,19 @@ describe("useEvent", () => {
     await waitFor(() => expect(result.current.event.data?.title).toBe("Clase de Redes"));
   });
 
+  it("editarlo se repite si se corta solo cuando lo pide quien manda de a uno", async () => {
+    patch.mockResolvedValue(event);
+    const { result } = renderHook(
+      () => ({ queued: usePatchEventById({ repeatable: true }), loose: usePatchEventById() }),
+      { wrapper: wrap() },
+    );
+    const vars = { id: event.id, patch: { title: "Clase" } };
+    await act(() => result.current.queued.mutateAsync(vars));
+    expect(patch.mock.lastCall?.[2]).toMatchObject({ repeatable: true });
+    await act(() => result.current.loose.mutateAsync(vars));
+    expect(patch.mock.lastCall?.[2]?.repeatable).toBeUndefined();
+  });
+
   it("al borrarlo queda en null, sin que la limpieza de las listas lo rompa", async () => {
     const { result } = renderHook(
       () => ({ event: useEvent(event.id), remove: useDeleteEventById() }),

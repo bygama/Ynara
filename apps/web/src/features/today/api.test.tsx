@@ -451,6 +451,22 @@ describe("un cambio espera solo a los suyos", () => {
     state.mockRestore();
     document.dispatchEvent(new Event("visibilitychange"));
     expect(del).toHaveBeenCalledTimes(1);
+    // Salió sin turno: si se corta, repetirlo podría pisar a otro que salió con él.
+    expect(del.mock.lastCall?.[1].repeatable()).toBe(false);
+  });
+
+  it("se puede repetir si se corta, salvo que al ocultarse hayan salido los que esperaban", async () => {
+    const { result } = setupMany();
+    act(() => result.current.toggle.mutate(task));
+    act(() => result.current.remove.mutate(other));
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(1));
+    const canRepeat = [patch.mock.lastCall?.[2], del.mock.lastCall?.[1]].map((i) => i.repeatable);
+    expect(canRepeat.map((can) => can())).toEqual([true, true]);
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    state.mockRestore();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(canRepeat.map((can) => can())).toEqual([false, false]);
   });
 
   it("al volver a una página dormida, el plazo vencido no le gana a la respuesta que ya llegó", async () => {
