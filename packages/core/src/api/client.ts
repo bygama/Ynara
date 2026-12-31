@@ -196,9 +196,21 @@ type FetchInit = Omit<RequestInit, "body"> & {
    * hay plazo; con una `signal` propia, manda esa.
    */
   timeoutMs?: number;
+  /**
+   * Mandarlo dos veces da lo mismo que una: si se corta la conexión, se repite una vez
+   * solo. Nunca en un alta, ni si el primero pudo llegar y el segundo haría otra cosa.
+   * Un `DELETE` repetido puede dar 404: quien lo pide lo tiene que contar como borrado.
+   * Quien lo pide cuida el orden: si en el medio pudo salir otro cambio de lo mismo, el
+   * segundo lo pisaría. Con una función, se mira justo antes de repetir.
+   */
+  repeatable?: boolean | (() => boolean);
 };
 
 const SESSION_CHANGE_TIMEOUT_MS = 30_000;
+/** Un respiro antes de repetir: la conexión cortada ya se descartó. */
+const REPEAT_DELAY_MS = 400;
+/** Pasado esto ya no se repite: al despertar un teléfono, mandaría un cambio viejo. */
+const REPEAT_WITHIN_MS = 10_000;
 
 /** El pedido entero con plazo (`timeoutMs`). `onTimeout` corre al vencer, antes de fallar. */
 function withDeadline<T>(
@@ -217,6 +229,29 @@ function withDeadline<T>(
       .then(resolve, reject)
       .finally(() => clearTimeout(timer));
   });
+}
+
+/**
+ * Manda el pedido y, si se corta la conexión (`fetch` falla con un `TypeError`), lo repite
+ * una vez. Una respuesta que se puede leer, aunque sea un error, no se repite; en la web, un
+ * 502 del proxy viene sin CORS y también es un `TypeError`. `canRepeat` corre justo antes del
+ * segundo: si da `false`, vale la primera falla.
+ */
+async function sendTwice(
+  send: () => Promise<Response>,
+  signal: AbortSignal | null | undefined,
+  canRepeat: () => boolean,
+): Promise<Response> {
+  const sentAt = Date.now();
+  try {
+    return await send();
+  } catch (error) {
+    if (!(error instanceof TypeError) || signal?.aborted) throw error;
+    await new Promise((go) => setTimeout(go, REPEAT_DELAY_MS));
+    // En la espera venció el plazo o lo cancelaron.
+    if (signal?.aborted || Date.now() - sentAt > REPEAT_WITHIN_MS || !canRepeat()) throw error;
+    return send();
+  }
 }
 
 const bearerOf = (headers: Headers): string | null =>
@@ -262,11 +297,20 @@ async function request<T>(
   // Venció mientras se renovaba la sesión: ya no sale ni vuelve a avisar.
   if (timeoutMs !== undefined && init.signal?.aborted) throw init.signal.reason;
   if (init.changesSession) config.onSessionChange?.(true);
-  const response = await config.fetchImpl(url, {
-    ...init,
-    headers,
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
+  const { repeatable, ...rest } = init;
+  const { fetchImpl } = config;
+  const send = () =>
+    fetchImpl(url, {
+      ...rest,
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+  const response = repeatable
+    ? await sendTwice(send, init.signal, () => {
+        if (ownSession) assertOwner(owner);
+        return repeatable === true || repeatable();
+      })
+    : await send();
 
   if (response.status === 401 && ownSession) {
     if (init.changesSession) config.onSessionChange?.(false);
