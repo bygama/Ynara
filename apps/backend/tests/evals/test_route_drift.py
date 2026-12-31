@@ -101,6 +101,10 @@ async def test_runner_sends_what_route_sends(
     turn = build_turn(mode, text, now=_NOW, tz=_TZ, config=config, auto_routed=auto_routed)
     await call_model(from_runner, turn)  # type: ignore[arg-type]
 
+    # El modelo base que sigue si el propio falla: no viaja al proveedor, y el runner mide el
+    # propio sin respaldo.
+    backup = from_route.calls[0].pop("backup_model", None)
+    assert backup == (config.modes[mode].model if own_model and auto_routed else None)
     # Mismos argumentos y mismos valores: ni un ``max_tokens`` ni una ``temperature``
     # que el chat no mande.
     assert from_runner.calls[0] == from_route.calls[0]
