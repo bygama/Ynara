@@ -93,6 +93,9 @@ _NOT_SENSITIVE = _any(
     r"sin embargo|embargo (?:comercial|economico)",
     r"muelas? del? juicio|a (?:tu|su) juicio|juicio (?:de valor|critico|final|a las juntas)",
     r"buen juicio|confi\w+ en el juicio|una causa (?:solidaria|noble|benefica)|gay friendly",
+    r"(?<!por el )cambio (?:(?!y\b)\w+ ){0,3}radical|profesional(?:es)? liberal(?:es)?",
+    r"(?:sin|no|evit\w+) endeud\w+|violacion de (?:datos|contrato|seguridad)",
+    r"(?:perr|gat|cachorr|gatit|perrit|caball)[oa]s? (?:\w+ )?maltratad[oa]s?",
 )
 
 # --- Ley 25.326, art. 2 ---
@@ -150,7 +153,8 @@ _PROTECTED_BY_LAW = (
     r"milit(?:as?|an|aste|abas?|ando|ancia|antes?)|(?:ideas?|opinion(?:es)?|actividad) politicas?",
     r"vot(?:as?|an|aste|aron|abas?|ar|o) (?:a|al|por|en blanco|siempre)"
     r"(?! (?:una?(?! (?:partido|candidat))|tus?|mejor|ir|(?:el|la|los|las) "
-    r"(?:mejor|lugar|viaje|destino|nombre|color|menu|asador|asado|pelicula|cancion|regalo|fecha))\b)",
+    r"(?:mejor|lugar|viaje|destino|opcion \w|nombre|color|menu|"
+    r"asador|asado|pelicula|cancion|regalo|fecha))\b)",
     rf"(?:afili|adher)\w+(?: \w+){{0,3}}? (?:partido|{_PARTY})",
     rf"(?:apoy|banc|simpatiz)\w+(?: \w+){{0,3}}? {_PARTY}",
     r"(?:a favor|en contra) (?:del|de la|de) (?:gobierno|aborto|pena de muerte|eutanasia)",
@@ -199,7 +203,10 @@ _MONEY = (
 _DEBT = (
     r"deudas?|deudor(?:a|es|as)?|(?:sobre)?endeud\w+|acreedores|moros[oa]s?|morosidad|"
     r"(?:en|entrar en|entraste en) mora",
-    rf"deb(?:es?|en|ias?|iste)(?! \w+[aei]r\b)(?: \w+){{0,5}}? {_MONEY}",
+    # «Debés pagarle» es una obligación; «debés devolverle» y «debés parte», una deuda.
+    r"deb(?:es?|en|ias?|iste)"
+    r"(?! (?:ir|(?!(?:parte|fuerte)\b|devolver|reintegrar)\w+[aei]r(?:l[aeo]s?|[mst]e|nos)?)\b)"
+    rf"(?: \w+){{0,5}}? {_MONEY}",
     r"(?:le|les) deb(?:es?|en) (?:al? )(?:todos?|medi[oa]|varias|bancos?|los)",
     r"deb(?:es?|en) a (?:mercado pago|naranja|la afip|afip|arca|la tarjeta)",
     r"embarg(?:o|os|ad[oa]s?|aron|ar)|(?:en el|sali\w+ del) veraz|usurer[oa]s?|bancarrota|"
@@ -228,7 +235,8 @@ _COURT = (
     r"(?:te|le|lo|la|los) denunci(?:o|aron)(?! (?:un|el))",
     rf"denunci(?:o|aste|aron) (?:al? )(?:(?:tu|su|el|la|un|una) )?"
     rf"(?:{_KIN}|empresa|empleador)(?! de)",
-    r"(?:procesad|imputad|condenad|acusad)[oa]s? (?:por|de|en)|una condena|en la justicia",
+    r"(?:procesad|imputad|condenad|acusad)[oa]s? (?:por|de|en)|una condena|"
+    r"(?<!secretaria )(?<!secretario )(?<!empleada )(?<!empleado )en la justicia",
     r"(?:esta|estas|estan|estuvo|estuviste|cayo|fue|fuiste|sigue) pres[oa]s?(?! del?)",
     rf"(?:estas|estuviste|fuiste|{_KIN}(?: \w+){{0,2}} (?:esta|estan|estuvo|fue|sigue)) "
     r"(?:detenid|procesad)[oa]s?",
@@ -282,9 +290,11 @@ _SENSITIVE = _any(*_PROTECTED_BY_LAW, *_DEBT, *_COURT, *_BREAKUP, *_BETRAYAL, *_
 # Una clave que nombra el tema alcanza: «religion: {"valor": "católica"}».
 _TOPIC_KEY = _any(
     r"religion|religios[oa]|creencias?|^fe(?= \.|$)|iglesia|parroquia|templo|sinagoga|mezquita|"
-    r"culto|misa|rezos?|^oracion(?= \.|$)|"
+    r"(?<!registro )(?<!lenguaje )(?<!tono )(?<!estilo )culto|misa|"
+    r"rezos?|^oracion(?= \.|$)|"
     r"oracion (?:diaria|matutina|nocturna|de la (?:manana|noche))",
-    r"ideologia|politic[oa]s?(?! de)|sindicatos?|sindical|gremios?|gremial|"
+    r"ideologia|politic[oa]s?(?! (?:de|cancelacion|privacidad|devolucion)\b)|"
+    r"sindicatos?|sindical|gremios?|gremial|"
     r"etnia|origen etnico|sexualidad|sexual",
 )
 # «Política» como tema que se evita o se sigue no dice qué piensa.
@@ -341,10 +351,8 @@ def preference_names_sensitive_topic(key: str | None, value: object) -> bool:
     while pending:
         inner_key, inner = pending.pop()
         name = _normalized(inner_key)
-        if _ABOUT_TOPICS.search(name):
-            continue
         # «Partido» suele ser el de fútbol: cuenta solo si el valor es uno político.
-        if _TOPIC_KEY.search(name) or (
+        if (_TOPIC_KEY.search(name) and not _ABOUT_TOPICS.search(name)) or (
             _PARTY_KEY.match(name) and _PARTY_VALUE.search(_normalized(str(inner)))
         ):
             return True
