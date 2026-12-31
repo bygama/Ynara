@@ -212,7 +212,14 @@ async def test_list_tasks_latest_done_first(db_session: AsyncSession) -> None:
         )
     store = TaskStore(db_session, user.id)
     # Una pendiente con una fecha vieja no salta al principio.
-    db_session.add(Task(user_id=user.id, title="Sin hora", completed_at=done["De hoy"]))
+    db_session.add(
+        Task(
+            user_id=user.id,
+            title="Sin hora",
+            status=TaskStatus.PENDING,
+            completed_at=done["De hoy"],
+        )
+    )
     await store.create_task(TaskCreate(title="Con hora", scheduled_at=done["De hoy"]))
 
     tasks = await store.list_tasks(latest_done_first=True)
