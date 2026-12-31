@@ -103,7 +103,8 @@ def test_hidden_model_leaves_nothing_that_depends_on_it() -> None:
     assert own == base
     assert own["models"] is None
     assert own["completion_tokens"] is None
-    assert (own["calls"], own["prompt_tokens"]) == (1, 3000)
+    # Una confirmación del backend ahorra una llamada, y solo si el mensaje no es delicado.
+    assert (own["calls"], own["prompt_tokens"], own["llm_attempts"]) == (None, None, None)
 
 
 def test_trace_names_an_unknown_tool_unknown() -> None:
