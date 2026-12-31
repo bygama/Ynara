@@ -59,6 +59,7 @@ class LLMClient(Protocol):
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
         budget_s: float | None = None,
+        backup_model: str | None = None,
     ) -> CompletionResult:
         """Genera una completion no-streaming.
 
@@ -79,6 +80,9 @@ class LLMClient(Protocol):
         ``budget_s`` acorta el tiempo de la llamada entera, con sus reintentos y su
         respaldo; ``timeout_s`` es el de cada request. Lo aplica el ``ResilientClient``
         (los clientes de un proveedor no reintentan y no lo reciben).
+
+        ``backup_model`` es el modelo que el caller va a pedir si este falla (ADR-044 D4):
+        ante un 429, el ``ResilientClient`` lo cuenta como respaldo y no espera de más.
         """
         ...
 
@@ -93,12 +97,13 @@ class LLMClient(Protocol):
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        backup_model: str | None = None,
     ) -> AsyncIterator[CompletionChunk]:
         """Genera una completion en streaming (yield de chunks).
 
         ``timeout_s=None`` -> default de la implementacion (ver ``complete``).
 
-        ``thinking`` y ``tool_choice``: ver ``complete``.
+        ``thinking``, ``tool_choice`` y ``backup_model``: ver ``complete``.
         """
         ...
 

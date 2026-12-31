@@ -161,13 +161,15 @@ async def _call_model(
     thinking: bool | None,
     tool_choice: ToolChoice | None = None,
     budget_s: float | None = None,
+    backup_model: str | None = None,
 ) -> CompletionResult:
     """Una llamada al modelo: ``complete`` sin ``events``, ``stream`` con ellos.
 
     ``tool_choice`` viaja solo si se pide (la confirmación forzada): el resto de las
     llamadas mandan los mismos argumentos que antes del streaming real, que es lo que
     compara el runner de evaluación (``tests/evals/test_route_drift.py``). Lo mismo
-    ``budget_s``, lo que le queda al turno para que el modelo base empiece a contestar.
+    ``budget_s``, lo que le queda al turno para que el modelo base empiece a contestar, y
+    ``backup_model``, el que se pide si este falla.
     """
     request: dict[str, Any] = {
         "model": model,
@@ -177,6 +179,8 @@ async def _call_model(
     }
     if tool_choice is not None:
         request["tool_choice"] = tool_choice
+    if backup_model is not None:
+        request["backup_model"] = backup_model
     if events is None:
         if budget_s is not None:
             request["budget_s"] = budget_s
@@ -199,26 +203,31 @@ async def _call_with_backup(
 ) -> tuple[CompletionResult, str]:
     """La primera llamada del turno con un modelo propio (ADR-044 D4) y el modelo que sigue.
 
-    Si falla, degrada o rechaza sin haber mostrado texto, se pide una sola vez a
-    ``backup_model`` con lo que queda del presupuesto. Por una falla queda un warning con
+    Si falla, degrada, rechaza o termina vacía (sin texto ni tools), y no se mostró texto,
+    se pide una sola vez a ``backup_model`` con lo que queda del presupuesto. Queda un warning con
     la clave y el tipo de error: una clave mal configurada no puede pasar inadvertida. Un
     rechazo no se loguea: depende de lo que escribió la persona (regla #4a).
     """
     started = time.monotonic()
     error: LlmError | None = None
     result: CompletionResult | None = None
+    reason = "vacía"
     try:
-        result = await _call_model(llm_client, events, model=model, **request)
+        result = await _call_model(
+            llm_client, events, model=model, backup_model=backup_model, **request
+        )
     except ModelNotServedError:
         raise
     except LlmError as exc:
         error = exc
-    if result is not None and result.finish_reason not in {"degraded", _REFUSAL_REASON}:
+        reason = type(exc).__name__
+    if result is not None and result.finish_reason in {"degraded", _REFUSAL_REASON}:
+        reason = result.finish_reason
+    elif result is not None and (result.text.strip() or result.tool_calls):
         return result, model
     remaining_s = PROVIDER_TOTAL_BUDGET_S - (time.monotonic() - started)
     if remaining_s > 0 and (events is None or events.restart_text()):
-        if result is None or result.finish_reason == "degraded":
-            reason = "degraded" if error is None else type(error).__name__
+        if reason != _REFUSAL_REASON:
             logger.warning("tool_loop: falló el modelo de %s, sigue el base (%s)", model, reason)
         backup = await _call_model(
             llm_client, events, model=backup_model, budget_s=remaining_s, **request

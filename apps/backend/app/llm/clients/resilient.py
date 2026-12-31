@@ -95,7 +95,7 @@ class ResilientClient:
         ``Retry-After`` de un 429. ``clock`` y ``sleep`` son inyectables para
         tests deterministas; el ``breaker_factory`` construye un
         ``CircuitBreaker`` por cada cliente del pool, que comparten los alias base,
-        y otro por cada modelo propio de una clave opcional (ADR-044; ver
+        y otro por cada clave opcional con modelo propio (ADR-044; ver
         ``_breaker``).
 
         Ante un 429, ``rate_limit_max_wait_with_fallback_s`` es el
@@ -136,13 +136,14 @@ class ResilientClient:
     def _breaker(self, client: LLMClient, model: str) -> CircuitBreaker:
         """El breaker de ``client`` para ``model``.
 
-        Un modelo que solo usan las claves opcionales (ADR-044) tiene el suyo: si se cae,
-        no corta a los demas del mismo proveedor. Los alias base comparten el del cliente.
+        Una clave opcional con un modelo que no usan los alias base (ADR-044) tiene el suyo:
+        si se cae, no corta a los demas del mismo proveedor. Es por clave y no por modelo
+        para que las respuestas cortas del clasificador no tapen las caidas de un modo con
+        el mismo modelo. Los alias base comparten el del cliente.
         """
-        own = own_model_id(client, model)
-        if own is None:
+        if own_model_id(client, model) is None:
             return self._breakers[id(client)]
-        key = (id(client), own)
+        key = (id(client), model)
         if key not in self._own_breakers:
             self._own_breakers[key] = self._breaker_factory()
         return self._own_breakers[key]
@@ -183,6 +184,7 @@ class ResilientClient:
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
         budget_s: float | None = None,
+        backup_model: str | None = None,
     ) -> CompletionResult:
         """Completa con retry + respaldo; degrada si todo falla.
 
@@ -204,6 +206,9 @@ class ResilientClient:
 
         ``thinking`` es passthrough puro hacia el cliente subyacente (ADR-012 D4):
         no hay logica nueva, solo se hila por toda la cadena de candidatos.
+
+        ``backup_model`` es el que el caller va a pedir si este falla (ADR-044 D4): cuenta
+        como respaldo ante un 429.
 
         Con ``degrade=False``, en vez de degradar levanta: el rechazo del proveedor si
         TODOS los candidatos del modelo lo rechazaron (``LlmAuthError`` o
@@ -232,6 +237,7 @@ class ResilientClient:
                     thinking=thinking,
                     tool_choice=tool_choice,
                     timeout_s=timeout_s,
+                    backup_model=backup_model,
                 )
         except TimeoutError:
             # Budget global agotado: misma ruta que agotar la cadena.
@@ -275,6 +281,7 @@ class ResilientClient:
         thinking: bool | None,
         tool_choice: ToolChoice,
         timeout_s: float | None,
+        backup_model: str | None,
     ) -> CompletionResult | None:
         """Recorre los candidatos (principal -> respaldo).
 
@@ -304,6 +311,7 @@ class ResilientClient:
                 thinking=thinking,
                 tool_choice=tool_choice,
                 timeout_s=timeout_s,
+                backup_model=backup_model,
             )
             if result is not None:
                 return result
@@ -327,6 +335,7 @@ class ResilientClient:
         thinking: bool | None,
         tool_choice: ToolChoice,
         timeout_s: float | None,
+        backup_model: str | None,
     ) -> CompletionResult | None:
         """Reintenta un candidato; ``None`` si se agota (toca el respaldo).
 
@@ -371,7 +380,8 @@ class ResilientClient:
                     exc,
                     attempt,
                     deadline - self._clock(),
-                    has_fallback=self._any_available(fallbacks, model),
+                    has_fallback=self._any_available(fallbacks, model)
+                    or self._backup_available(backup_model),
                 )
                 if delay is None:
                     break
@@ -399,6 +409,10 @@ class ResilientClient:
         """
         return any(self._breaker(client, model).would_allow() for client in clients)
 
+    def _backup_available(self, model: str | None) -> bool:
+        """``True`` si el caller tiene otro ``model`` para pedir y alguien puede atenderlo."""
+        return model is not None and self._any_available(self._pool.candidates(model), model)
+
     def stream(
         self,
         *,
@@ -410,6 +424,7 @@ class ResilientClient:
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        backup_model: str | None = None,
     ) -> AsyncIterator[CompletionChunk]:
         """Streamea desde el primer candidato que responda.
 
@@ -445,6 +460,7 @@ class ResilientClient:
             thinking=thinking,
             tool_choice=tool_choice,
             timeout_s=timeout_s,
+            backup_model=backup_model,
         )
 
     async def _stream(
@@ -458,6 +474,7 @@ class ResilientClient:
         thinking: bool | None,
         tool_choice: ToolChoice,
         timeout_s: float | None,
+        backup_model: str | None,
     ) -> AsyncIterator[CompletionChunk]:
         candidates = self._pool.candidates(model)
         if not candidates:
@@ -507,7 +524,8 @@ class ResilientClient:
                             exc,
                             attempt,
                             deadline - self._clock(),
-                            has_fallback=self._any_available(candidates[index + 1 :], model),
+                            has_fallback=self._any_available(candidates[index + 1 :], model)
+                            or self._backup_available(backup_model),
                         )
                         if delay is None:
                             break

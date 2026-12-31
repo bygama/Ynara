@@ -167,6 +167,7 @@ class FakeLlmClient:
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
         budget_s: float | None = None,
+        backup_model: str | None = None,
     ) -> CompletionResult:
         # ``thinking`` se registra para que los tests de routing por rol (ADR-012
         # D4) puedan afirmar que el router lo deriva correcto (False conversacional,
@@ -203,6 +204,7 @@ class FakeLlmClient:
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        backup_model: str | None = None,
     ) -> AsyncIterator[CompletionChunk]:
         if self._record_calls:
             self.stream_calls.append(

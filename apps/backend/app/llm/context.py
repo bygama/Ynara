@@ -394,6 +394,9 @@ class MemoryContext:
             bloque de memoria del turno, en el orden del bloque. La llena
             ``render_context_block`` (vacia hasta entonces o si no hubo memoria); el router
             la pasa al ``ChatResponse`` (B8). Solo capa + id/key, nunca el texto.
+        sensitive_recall: Los de ``recalled`` que son episodios sensibles (de Bienestar o de
+            una crisis). Es solo para que el router elija el modelo (ADR-044 D2): no va al
+            modelo ni sale en la respuesta.
     """
 
     semantic_store: SemanticMemoryStore | None
@@ -404,6 +407,7 @@ class MemoryContext:
     _query_embedder: _TurnQueryEmbedder | None = field(default=None, repr=False)
     skip_sensitive_episodes: bool = False
     recalled: list[MemoryRef] = field(default_factory=list, repr=False)
+    sensitive_recall: list[MemoryRef] = field(default_factory=list, repr=False)
 
     def tool_specs(self, tools_enabled: list[str]) -> list[ToolSpec]:
         """ToolSpec para el modelo, segun los namespaces habilitados.
@@ -677,7 +681,8 @@ async def render_context_block(
     NUNCA expone EpisodicMemoryOut.is_sensitive al modelo.
 
     Deja en ``ctx.recalled`` las referencias de los recuerdos que quedaron en el bloque
-    (despues del recorte), para la linea «Tenia a mano N recuerdos» del chat (B8).
+    (despues del recorte), para la linea «Tenia a mano N recuerdos» del chat (B8), y en
+    ``ctx.sensitive_recall`` las de los episodios sensibles.
 
     Args:
         ctx: MemoryContext con los stores activos para el modo.
@@ -746,6 +751,12 @@ async def render_context_block(
             MemoryRef(layer=MemoryLayer.PROCEDURAL, ref=e.key)
             for e in procedural_entries[: len(proc_lines)]
         ),
+    ]
+
+    ctx.sensitive_recall[:] = [
+        MemoryRef(layer=MemoryLayer.EPISODIC, ref=str(e.id))
+        for e in episodic_entries[: len(epi_lines)]
+        if e.is_sensitive
     ]
 
     return _build_block(sem_lines, epi_lines, proc_lines)
