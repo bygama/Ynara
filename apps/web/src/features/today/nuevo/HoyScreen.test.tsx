@@ -777,7 +777,13 @@ describe("Hoy (diseño nuevo)", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^Llamar a Sofi/ })).toHaveFocus(),
     );
-    await user.click(screen.getByRole("button", { name: "Deshacer" }));
+    // El aviso nace en la hoja que se cierra y pasa a la página: antes, el clic se pierde.
+    const undo = await waitFor(() => {
+      const button = screen.getByRole("button", { name: "Deshacer" });
+      expect(button.closest("dialog")).toBeNull();
+      return button;
+    });
+    await user.click(undo);
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: "POST",
