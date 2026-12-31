@@ -111,7 +111,7 @@ async def test_active_memory_consolidates_as_always() -> None:
 
 @pytest.mark.parametrize(
     ("own_key", "hidden"),
-    [(None, False), ("estudio", False), ("productividad", True), ("clasificador", False)],
+    [(None, False), ("estudio", True), ("productividad", True), ("clasificador", False)],
 )
 async def test_trace_hides_the_model_when_it_would_tell_a_health_turn(
     own_key: str | None, hidden: bool
@@ -123,9 +123,9 @@ async def test_trace_hides_the_model_when_it_would_tell_a_health_turn(
     assert trace.call_args.kwargs["hide_model"] is hidden
 
 
-@pytest.mark.parametrize(("chosen", "hidden"), [("memoria", True), ("vida", False)])
-async def test_trace_in_automatic_follows_the_chosen_mode(chosen: str, hidden: bool) -> None:
-    """Con ``mode: "auto"`` cuenta el modo que eligió el clasificador, no «auto»."""
+@pytest.mark.parametrize("chosen", ["memoria", "vida"])
+async def test_trace_in_automatic_names_the_chosen_mode_and_hides_the_model(chosen: str) -> None:
+    """Con ``mode: "auto"`` va el modo que eligió el clasificador, no «auto»."""
     llm = FakeLlmClient(models=frozenset({"agente", "conversacional", "memoria", "clasificador"}))
     llm.queue_result(
         CompletionResult(
@@ -165,7 +165,7 @@ async def test_trace_in_automatic_follows_the_chosen_mode(chosen: str, hidden: b
         )
     assert llm.complete_calls[0]["model"] == "clasificador"
     assert trace.call_args.kwargs["mode"] == chosen
-    assert trace.call_args.kwargs["hide_model"] is hidden
+    assert trace.call_args.kwargs["hide_model"] is True
 
 
 @pytest.mark.parametrize(

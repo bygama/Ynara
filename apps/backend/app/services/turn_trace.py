@@ -33,9 +33,11 @@ argumentos, ni el resultado de una tool.
 
 Con un modelo propio para el modo (ADR-044), el modelo que respondió, su costo, su salida
 (cada modelo razona con su esfuerzo), su caché y el recorte del historial dirían qué turnos
-eran delicados. Con ``hide_model`` esos campos van en ``None`` en todos los turnos de ese
-modo. El costo real sigue en ``llm_usage_daily``. El modelo del clasificador no delata nada:
-es siempre el mismo, y su salida se anota con un mínimo que tapa la diferencia.
+eran delicados. También la cantidad de llamadas: una acción simple se confirma con una sola si
+el mensaje no es delicado (``app.llm.confirmations``), en cualquier modo. Con ``hide_model``,
+que vale si algún modo tiene modelo propio, esos campos van en ``None`` en todos los turnos.
+El costo real sigue en ``llm_usage_daily``. El modelo del clasificador no delata nada: es
+siempre el mismo, y su salida se anota con un mínimo que tapa la diferencia.
 """
 
 from __future__ import annotations
@@ -59,6 +61,10 @@ _CODE_MAX = 64
 # Lo que depende del modelo elegido (ver ``hide_model`` en la docstring del módulo).
 _MODEL_FIELDS = (
     "models",
+    "calls",
+    "prompt_tokens",
+    "llm_first_chunk_ms",
+    "llm_attempts",
     "cost_micros",
     "completion_tokens",
     "cache_read_tokens",
