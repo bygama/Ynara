@@ -482,6 +482,116 @@ describe("api client — la renovación falla sin rechazar la sesión", () => {
   });
 });
 
+describe("api client — un cambio que se corta y se puede repetir", () => {
+  let owner: string | null = "u1";
+  const cut = () => Promise.reject(new TypeError("Failed to fetch"));
+  const setup = (...answers: (() => Promise<Response>)[]) => {
+    const fetchImpl = vi.fn((_url: string, _init?: RequestInit) => {
+      const next = answers.shift();
+      return next ? next() : cut();
+    });
+    configureApi({ getToken: () => "a1", getSessionOwner: () => owner, fetchImpl });
+    return fetchImpl;
+  };
+  const send = (init: Parameters<typeof api.patch>[2]) =>
+    api.patch("/v1/tasks/1", { status: "done" }, init).catch((e: unknown) => e);
+
+  beforeEach(() => {
+    owner = "u1";
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    configureApi({
+      getToken: () => null,
+      getSessionOwner: undefined,
+      fetchImpl: (input, init) => fetch(input, init),
+    });
+  });
+
+  it("lo repite una vez, igual, y entrega la respuesta del segundo", async () => {
+    const fetchImpl = setup(cut, async () => jsonResponse(200, { ok: 1 }));
+    const result = send({ repeatable: true });
+    await vi.advanceTimersByTimeAsync(399);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toEqual({ ok: 1 });
+    expect(fetchImpl.mock.calls[1]).toEqual(fetchImpl.mock.calls[0]);
+    expect(fetchImpl.mock.calls[0]?.[1]).not.toHaveProperty("repeatable");
+  });
+
+  it("si se vuelve a cortar, falla: no insiste", async () => {
+    const fetchImpl = setup(cut, cut, async () => jsonResponse(200, {}));
+    const result = send({ repeatable: true });
+    await vi.runAllTimersAsync();
+    expect(await result).toBeInstanceOf(TypeError);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("sin pedirlo no se repite, y una respuesta con error tampoco", async () => {
+    const plain = setup(cut);
+    const failed = send({});
+    await vi.runAllTimersAsync();
+    expect(await failed).toBeInstanceOf(TypeError);
+    expect(plain).toHaveBeenCalledTimes(1);
+
+    const answered = setup(async () => jsonResponse(503, {}));
+    const error = send({ repeatable: true });
+    await vi.runAllTimersAsync();
+    expect(await error).toMatchObject({ status: 503 });
+    expect(answered).toHaveBeenCalledTimes(1);
+  });
+
+  it("si en la espera lo cancelan o vence el plazo, no sale el segundo", async () => {
+    const control = new AbortController();
+    const cancelled = setup(cut);
+    const result = send({ repeatable: true, signal: control.signal });
+    await vi.advanceTimersByTimeAsync(100);
+    control.abort();
+    await vi.runAllTimersAsync();
+    expect(await result).toBeInstanceOf(TypeError);
+    expect(cancelled).toHaveBeenCalledTimes(1);
+
+    const late = setup(cut);
+    const expired = send({ repeatable: true, timeoutMs: 200 });
+    await vi.runAllTimersAsync();
+    expect(await expired).toBeInstanceOf(TypeError);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
+  it("con una función, lo decide quien lo pidió justo antes de repetir", async () => {
+    let alone = true;
+    const fetchImpl = setup(cut);
+    const result = send({ repeatable: () => alone });
+    await vi.advanceTimersByTimeAsync(100);
+    alone = false;
+    await vi.runAllTimersAsync();
+    expect(await result).toBeInstanceOf(TypeError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el corte llega mucho después, no manda un cambio viejo", async () => {
+    let fail: (error: Error) => void = () => {};
+    const fetchImpl = setup(() => new Promise<Response>((_, reject) => (fail = reject)));
+    const result = send({ repeatable: true });
+    await vi.advanceTimersByTimeAsync(10_000);
+    fail(new TypeError("Failed to fetch"));
+    await vi.runAllTimersAsync();
+    expect(await result).toBeInstanceOf(TypeError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("si en la espera cambió la cuenta, no sale con la de antes", async () => {
+    const fetchImpl = setup(cut);
+    const result = send({ repeatable: true });
+    await vi.advanceTimersByTimeAsync(100);
+    owner = "u2";
+    await vi.runAllTimersAsync();
+    expect(await result).toBeInstanceOf(SessionChangedError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("api client — headers del error y Retry-After", () => {
   afterEach(() => {
     configureApi({
