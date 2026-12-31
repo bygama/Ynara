@@ -311,7 +311,7 @@ ignora.
   base; el texto y las tools no se repiten.
 - Un mensaje delicado en medio de una charla cambia de modelo, y ese turno no aprovecha la caché
   del anterior.
-- Si se cae el proveedor entero, cada modelo propio lo descubre por su cuenta: su breaker se abre
+- Si se cae el proveedor entero, cada clave propia lo descubre por su cuenta: su breaker se abre
   después de sus propias fallas.
 
 ## Alternativas descartadas
