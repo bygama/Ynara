@@ -151,7 +151,9 @@ describe("cada cuánto se repite", () => {
   });
 
   it("las próximas fechas, sin las sacadas, y vacío si la regla está mal escrita", () => {
-    const e = series(["RRULE:FREQ=WEEKLY;BYDAY=WE", `EXDATE;TZID=${tz}:20261223T090000`]);
+    // El miércoles 23 a la misma hora, en la zona en que corra el test.
+    const skipped = new Date(2026, 11, 23, 9, 0).toISOString().replace(/[-:]|\.\d+/g, "");
+    const e = series(["RRULE:FREQ=WEEKLY;BYDAY=WE", `EXDATE:${skipped}`]);
     expect(nextDates(e, NOW, 2).map((d) => d.getDate())).toEqual([16, 30]);
     expect(nextDates(series(["RRULE:FREQ=NUNCA"]), NOW)).toEqual([]);
     expect(nextDates(ev(16, 9, 0, 60), NOW)).toEqual([]);
