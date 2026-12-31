@@ -62,6 +62,8 @@ class LLMClientProtocol(Protocol):
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        budget_s: float | None = None,
+        backup_model: str | None = None,
     ) -> CompletionResult:
         """Genera una completion no-streaming (ver ``app.llm.clients.base``)."""
         ...
@@ -77,6 +79,7 @@ class LLMClientProtocol(Protocol):
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        backup_model: str | None = None,
     ) -> AsyncIterator[CompletionChunk]:
         """Genera una completion en streaming (yield de chunks)."""
         ...
