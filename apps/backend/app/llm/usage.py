@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from typing import Any
 
 from app.llm.clients.base import LLMClient
 from app.llm.schemas import (
@@ -149,10 +150,13 @@ class MeteredClient:
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
         budget_s: float | None = None,
+        backup_model: str | None = None,
     ) -> CompletionResult:
         self._tally.note_request(messages)
-        # Solo si viene: un cliente de proveedor no lo recibe.
-        extra = {} if budget_s is None else {"budget_s": budget_s}
+        # Solo si vienen: un cliente de proveedor no los recibe.
+        extra: dict[str, Any] = {} if budget_s is None else {"budget_s": budget_s}
+        if backup_model is not None:
+            extra["backup_model"] = backup_model
         result = await self._inner.complete(
             model=model,
             messages=messages,
@@ -178,8 +182,10 @@ class MeteredClient:
         thinking: bool | None = None,
         tool_choice: ToolChoice = "auto",
         timeout_s: float | None = None,
+        backup_model: str | None = None,
     ) -> AsyncIterator[CompletionChunk]:
         self._tally.note_request(messages)
+        extra = {} if backup_model is None else {"backup_model": backup_model}
         return self._stream(
             self._inner.stream(
                 model=model,
@@ -190,6 +196,7 @@ class MeteredClient:
                 thinking=thinking,
                 tool_choice=tool_choice,
                 timeout_s=timeout_s,
+                **extra,
             ),
             model=model,
         )

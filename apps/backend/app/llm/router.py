@@ -396,10 +396,11 @@ async def route(
 
     # El modelo del turno (ADR-044 D2): se elige acá y es el mismo en todas las vueltas del
     # tool loop. El propio del modo solo con la marca «común» del clasificador y sin salud en
-    # el mensaje, el pedido de un botón ni los recuerdos (un renglón cada uno). No se
-    # loguea: delataría un mensaje delicado (regla #4a).
+    # el mensaje, el pedido de un botón ni los recuerdos (un renglón cada uno), y sin un
+    # episodio de Bienestar o de una crisis entre ellos. No se loguea: delataría un mensaje
+    # delicado (regla #4a).
     model = model_cfg.alias
-    if not request.sensitive:
+    if not request.sensitive and not mem_ctx.sensitive_recall:
         model = resolve_model(
             llm_client,
             key=mode_key,

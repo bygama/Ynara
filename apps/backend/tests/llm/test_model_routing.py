@@ -38,13 +38,15 @@ from app.llm.clients.pool import ClientPool, FirstHealthy
 from app.llm.clients.reranker import FakeReranker
 from app.llm.clients.resilient import ResilientClient
 from app.llm.config import load_llm_config
-from app.llm.context import _build_block
+from app.llm.context import MemoryContext, _build_block, render_context_block
 from app.llm.errors import LlmAuthError, LlmUnavailableError
 from app.llm.memory_engine import AgentMemoryEngine
 from app.llm.mode_classifier import classify_mode
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse, CompletionChunk
+from app.llm.tools.registry import ToolRegistry
 from app.llm.turn_events import TurnEvents
+from app.schemas.memory import EpisodicMemoryOut
 from app.workflows import agent_pass
 from tests.memory_control import control_ok
 
@@ -112,6 +114,8 @@ class _Wire:
         self.down: set[str] = set()
         self.refuses: set[str] = set()
         self.rejects: set[str] = set()
+        self.empty: set[str] = set()
+        self.limited: set[str] = set()
         # Modelos que arrancan el stream y se cortan: con texto o antes de escribir.
         self.cuts: dict[str, dict[str, Any]] = {}
         self.backup_status = 200
@@ -129,10 +133,11 @@ class _Wire:
             return httpx.Response(200, json={"model": body["model"], "choices": [choice]})
         if body["model"] in self.down:
             raise httpx.ConnectError("caído", request=request)
-        if self.claude_status != 200:
+        if self.claude_status != 200 or body["model"] in self.limited:
             headers = {"retry-after": self.retry_after} if self.retry_after else {}
             body_error = {"error": {"type": "x"}}
-            return httpx.Response(self.claude_status, json=body_error, headers=headers)
+            status = 429 if body["model"] in self.limited else self.claude_status
+            return httpx.Response(status, json=body_error, headers=headers)
         if body["model"] in self.rejects:
             return httpx.Response(400, json={"error": {"type": "invalid_request_error"}})
         if body["model"] in self.cuts:
@@ -143,6 +148,8 @@ class _Wire:
         stop = "tool_use" if block["type"] == "tool_use" else "end_turn"
         if body["model"] in self.refuses:
             stop, block = "refusal", _text_block("")
+        if body["model"] in self.empty:
+            block = _text_block("")
         if body.get("stream"):
             return httpx.Response(200, text=_sse(body["model"], block, stop))
         return httpx.Response(
@@ -332,6 +339,43 @@ async def test_the_mode_model_needs_every_condition(
     assert wire.models == [model]
 
 
+@pytest.mark.parametrize(
+    ("is_sensitive", "model"), [(True, "base-conversacional"), (False, "propio-estudio")]
+)
+async def test_a_sensitive_episode_goes_to_the_base_model(
+    wire: _Wire, monkeypatch: pytest.MonkeyPatch, is_sensitive: bool, model: str
+) -> None:
+    """La lista de palabras no lo reconoce: lo dice la marca de la base."""
+    summary = "Contaste que la estabas pasando mal y te pasé líneas de ayuda."
+    episode = EpisodicMemoryOut(
+        id=uuid.UUID(int=2),
+        user_id=uuid.UUID(int=1),
+        session_id=uuid.UUID(int=3),
+        summary=summary,
+        is_sensitive=is_sensitive,
+        retention_days=30,
+        occurred_at=_NOW,
+        topics={},
+        created_at=_NOW,
+        updated_at=_NOW,
+    )
+    ctx = MemoryContext(
+        semantic_store=None,
+        episodic_store=MagicMock(search=AsyncMock(return_value=[episode])),
+        procedural_store=None,
+        _default_reg=ToolRegistry([]),
+        _memory_reg=None,
+    )
+    monkeypatch.setattr(router_mod, "build_memory_context", lambda **_k: ctx)
+    monkeypatch.setattr(router_mod, "render_context_block", render_context_block)
+
+    await _route(_client(_claude("estudio")), Mode.ESTUDIO, _PLAIN)
+
+    assert wire.models == [model]
+    assert summary in json.dumps(wire.sent[0][1], ensure_ascii=False)
+    assert "sensitive" not in json.dumps(wire.sent[0][1])
+
+
 async def test_a_request_without_the_mark_is_sensitive(wire: _Wire) -> None:
     request = ChatRequest(text=_PLAIN, mode=Mode.VIDA, session_id="s")
     assert request.sensitive is True
@@ -438,6 +482,25 @@ async def test_a_model_down_does_not_cut_the_others(wire: _Wire, no_wait: None, 
         assert wire.models[-1] == model
 
 
+async def test_the_classifier_does_not_keep_the_breaker_of_a_mode_closed(
+    wire: _Wire, no_wait: None
+) -> None:
+    """Con el mismo modelo, que ande para elegir el modo no dice que ande para contestar."""
+    entry = _claude("clasificador", "vida")
+    entry["models"]["clasificador"] = "propio-vida"
+    client = _client(entry)
+    for _ in range(5):
+        wire.down = {"propio-vida"}
+        await _route(client, Mode.VIDA, _PLAIN)
+        wire.down = set()
+        wire.answers = [_text_block("vida comun")]
+        await classify_mode(_PLAIN, llm_client=client, previous_mode=None)
+    wire.sent.clear()
+
+    await _route(client, Mode.VIDA, _PLAIN)
+    assert wire.models == ["base-conversacional"]
+
+
 async def test_the_base_model_down_does_not_cut_a_mode_with_its_own(
     wire: _Wire, no_wait: None
 ) -> None:
@@ -493,7 +556,7 @@ async def _live(client: LLMClient, mode: Mode, text: str) -> tuple[ChatResponse,
 
 
 @pytest.mark.parametrize("live", [False, True])
-@pytest.mark.parametrize("failure", ["down", "refuses"])
+@pytest.mark.parametrize("failure", ["down", "refuses", "empty"])
 async def test_the_base_model_answers_if_the_own_one_fails(
     wire: _Wire, no_wait: None, failure: str, live: bool
 ) -> None:
@@ -504,6 +567,34 @@ async def test_the_base_model_answers_if_the_own_one_fails(
 
     assert (response.text, response.finish_reason) == ("vida", "stop")
     assert wire.models == ["propio-vida", "base-conversacional"]
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize("base_open", [False, True])
+async def test_a_429_of_the_own_model_goes_to_the_base_one_without_waiting(
+    wire: _Wire, live: bool, base_open: bool
+) -> None:
+    """Con el base también caído, esperar es lo único que queda."""
+    wire.limited, wire.retry_after = {"propio-vida"}, "10"
+    client = _client(_claude("vida"))
+    if base_open:
+        breaker = client._breaker(  # type: ignore[attr-defined]
+            client._pool.clients[0],  # type: ignore[attr-defined]
+            "conversacional",
+        )
+        for _ in range(5):
+            breaker.record_failure()
+    waits: list[float] = []
+
+    async def _sleep(delay: float) -> None:
+        waits.append(delay)
+        wire.limited = set()
+
+    client._sleep = _sleep  # type: ignore[attr-defined]
+
+    assert (await _route(client, Mode.VIDA, _PLAIN, live=live)).finish_reason == "stop"
+    assert waits == ([10.0] if base_open else [])
+    assert wire.models == ["propio-vida", "propio-vida" if base_open else "base-conversacional"]
 
 
 @pytest.mark.parametrize("live", [False, True])
@@ -718,7 +809,9 @@ async def test_a_429_waits_if_the_backup_has_that_model_down(
     client._sleep = _sleep  # type: ignore[attr-defined]
     wire.claude_status, wire.retry_after = 429, "10"
 
-    assert (await _route(client, Mode.VIDA, _PLAIN)).finish_reason == "stop"
+    # Sin ``backup_model``: el base también es un respaldo, y ahí no esperaría.
+    result = await client.complete(model="vida", messages=[ChatMessage(role="user", content="a")])
+    assert result.finish_reason == "stop"
     assert waits == ([10.0] if backup_open else [])
     assert wire.models == ["propio-vida", "propio-vida" if backup_open else "respaldo-vida"]
 
