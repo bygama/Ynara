@@ -101,6 +101,7 @@ from __future__ import annotations
 
 import logging
 import re
+from functools import partial
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -109,6 +110,7 @@ from app.llm.clients.base import LLMClient
 from app.llm.clients.embedding import EmbeddingClient
 from app.llm.clients.reranker import Reranker
 from app.llm.config import LlmRuntimeConfig, load_llm_config
+from app.llm.confirmations import confirmation
 from app.llm.context import (
     _MEMORY_TAG_PATTERN,
     build_memory_context,
@@ -117,8 +119,9 @@ from app.llm.context import (
     render_context_block,
     trim_history_to_budget,
 )
+from app.llm.crisis import is_crisis_reply
 from app.llm.errors import LlmError, ModelNotServedError
-from app.llm.model_routing import resolve_model
+from app.llm.model_routing import resolve_model, serves_own_mode_model
 from app.llm.prompts.datetime_context import APP_TIMEZONE, build_now_preamble, current_now
 from app.llm.prompts.loader import load_prompt
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -368,7 +371,8 @@ async def route(
     # quedaba sobre-asignado y final_system podia excederse de context_tokens). ``tz`` baja
     # del huso del usuario (``users.time_zone``, resuelto en ``ChatService.run_turn``);
     # default ``APP_TIMEZONE`` para callers directos / tests.
-    now_preamble = build_now_preamble(current_now(tz), tz_label=tz)
+    now = current_now(tz)
+    now_preamble = build_now_preamble(now, tz_label=tz)
 
     # El bloque de memoria se dimensiona reservando el prompt del modo y el preambulo, que
     # viajan en el mismo request (el preambulo, en el mensaje actual: ver
@@ -438,6 +442,16 @@ async def route(
     )
     messages = build_turn_messages(system_prompt, budgeted_history, turn_text)
 
+    # Una acción simple la confirma el backend, sin otra llamada. No si el clasificador marcó
+    # el mensaje como delicado (la marca existe solo con un modelo propio), si en la charla hubo
+    # una crisis, si lo mandó un botón o si reemplaza algo que ya se había hecho.
+    delicate = (request.sensitive and serves_own_mode_model(llm_client)) or any(
+        turn.role == "assistant" and is_crisis_reply(turn.content or "") for turn in history or ()
+    )
+    confirm = None
+    if not (delicate or request.instruction or request.replaced_actions):
+        confirm = partial(confirmation, request=request.text, now=now, tz=tz)
+
     # Envolver el tool loop capturando la familia LlmError, con UNA excepcion: un
     # ModelNotServedError NO es degradacion del modelo sino misconfiguracion de
     # deploy (ningun backend del pool sirve el modelo del modo) -> debe propagar
@@ -463,6 +477,7 @@ async def route(
             # Si el modelo propio falla antes de mostrar algo, contesta el base. El historial
             # ya entra: la clave de un modo reserva al menos lo que su alias.
             backup_model=model_cfg.alias if model != model_cfg.alias else None,
+            confirm=confirm,
         )
     except ModelNotServedError:
         # Config/deploy roto: alertar, NO degradar en silencio.
