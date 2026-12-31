@@ -183,7 +183,7 @@ abre **a una lista cerrada**; todo lo que no está en la lista sigue plano:
 |---|---|---|
 | `--grad-brand` | `linear-gradient(135deg, var(--tint) 0%, color-mix(in srgb, var(--tint) 62%, var(--c-profundo)) 100%)` | Superficie de marca, carta de adelante de la pila, chip primario/presionado, marcador del riel, ícono de acción del chat, filete de 3 px de la paleta, la esfera de la voz (solo la esfera: el fondo de la voz es liso) |
 | `--grad-isotipo` | `linear-gradient(140deg, var(--c-azul) 15%, var(--c-violeta) 100%)` | La insignia del isotipo en el riel y el logo |
-| `--grad-noche` | `radial-gradient(120% 90% at 85% 10%, rgb(92 111 179 / .32), transparent 60%), radial-gradient(90% 80% at 10% 100%, rgb(129 101 163 / .26), transparent 60%), #1D2335` | El panel de Memoria en escritorio, la banda de la red en móvil, la bienvenida en Noche |
+| `--grad-noche` | `radial-gradient(120% 90% at 85% 10%, rgb(92 111 179 / .32), transparent 60%), radial-gradient(90% 80% at 10% 100%, rgb(129 101 163 / .26), transparent 60%), #1D2335` | El panel de Memoria en escritorio, la banda de la red en móvil, la portada de la hoja de un recuerdo (§7.7.3), la bienvenida en Noche |
 | (halo) | `radial-gradient(closest-side, color-mix(in srgb, var(--mode-vis) 30%, transparent), transparent)` | El halo del diamante |
 | (velo) | ver §4.6 | El velo bajo los campos flotantes |
 | (abanico) | `linear-gradient(150deg, color-mix(in srgb, var(--tint) calc(18% + k × 14%), var(--soft)), color-mix(in srgb, var(--tint) calc(8% + k × 12%), var(--soft)))` | Las cartas de atrás del abanico clásico (sin texto). En el escalón y en la lista son planas |
@@ -443,7 +443,7 @@ Antes de dar por terminada una pantalla, contar. Si se pasa, sacar, no achicar.
 | Momentos de marca por pantalla | 1 (§8.1); el cromo del marco no cuenta |
 | Bloques por pantalla sin scroll | 5 como mucho (el título cuenta) |
 | Niveles de revelado | 2: lo frecuente a la vista, el resto en una hoja |
-| Fila de lista | marca + título + un dato. Lo demás va en la hoja |
+| Fila de lista | marca + título + un dato, y hasta dos botones discretos si se usan seguido. Lo demás va en la hoja |
 | Bloque de grilla (Agenda) | nodo + título + hora; si no entra, el título solo. Lo demás va en la hoja |
 | Cartas en la pila / en el abanico | 3 / 4 |
 | Zona de toque | 44 px en móvil y en puntero grueso, 24 px mínimo en escritorio, sin huecos muertos |
@@ -533,12 +533,15 @@ adelante entran juntos. `--rise-y` = 8 px: el único «aparece desde abajo»
 - **Entradas** desde escala ≥ .96, con origen en lo que las disparó. Nunca
   desde 0. Los íconos que cambian en el lugar entran desde `.25` con fundido.
 - **No se anima**: lo que se dispara con teclado, la paleta de comandos,
-  agregar o tachar en una lista (más allá del propio tilde), lo que se usa
-  decenas de veces por día. El cambio de tema es un fundido de pantalla y nada
-  más.
+  lo que se usa decenas de veces por día. El cambio de tema es un fundido de
+  pantalla y nada más.
+- **En una lista** se anima solo lo que cambia de lugar, para que se entienda qué
+  pasó: la fila que entra aparece, la que sale se desvanece y el resto se acomoda
+  (`AnimatedList`, §7.7.11). Al abrir la pantalla, nada.
 - **Loops**: solo el diamante (respira en reposo, gira pensando, late
-  hablando) y, en la voz, la marea de la esfera (gira lenta, unos 14°/s, mientras piensa, con el diamante quieto adentro, y con el volumen de la respuesta mientras habla). Ningún
-  otro elemento late, parpadea ni gira sin fin. Con menos movimiento, la marea
+  hablando) y, en la voz, la marea de la esfera (gira lenta, unos 14°/s, mientras piensa, con el diamante quieto adentro, y con el volumen de la respuesta mientras habla). Además, mientras se
+  espera: la silueta de carga y la marca en el cierre de la bienvenida. Ningún otro
+  elemento late, parpadea ni gira sin fin. Con menos movimiento, la marea
   queda quieta.
 - **Nada de saltos de layout**: reservar el alto de lo que va a aparecer.
 - Hover solo dentro de `@media (hover: hover) and (pointer: fine)`.
@@ -580,11 +583,11 @@ Más dos ajustes de medida (no de estructura):
 | | Móvil |
 |---|---|
 | Navegación | Barra inferior de vidrio, flotante (`--bar-h` 64 px, radio 22 px, a `--s3` de los bordes y a `max(12px, safe-area)` del pie): **Hoy, Chat, ◆, Agenda, Memoria**. El marcador de la pestaña activa es una pastilla que se desliza con smooth |
-| Diamante | Al centro de la barra; respira en reposo. Al tocarlo viaja hasta el botón de voz del campo y la barra se vuelve el campo (un botón que se vuelve campo de texto) |
-| Campo de escritura | Aparece al pedirlo, en el lugar de la barra; selector de modo corto adentro |
-| **Vos** | Avatar en la cabecera |
-| Buscar | La lupa de la cabecera abre la paleta |
-| Hojas | Suben desde abajo con asa; se cierran arrastrando hacia abajo, con resistencia |
+| Diamante | Al centro de la barra; respira en reposo. Al tocarlo abre la voz |
+| Campo de escritura | El compositor de Chat, con el selector de modo corto adentro. No hay campo global |
+| Cabecera | La marca, la lupa y el avatar de **Vos** |
+| Buscar | La lupa abre la paleta |
+| Hojas | Hasta 640 px suben desde abajo con asa y se cierran arrastrando hacia abajo, con resistencia; más anchas, entran por la derecha (§7.7.3) |
 
 ### 7.3 El marco de escritorio (≥ 900 px)
 
@@ -615,20 +618,21 @@ panel, no el documento.**
   el avatar de **Vos** (52 px).
 - **Accesos de la sección** (debajo de la píldora del riel, `RailActions`): una
   segunda píldora del mismo material con uno o dos verbos de la pantalla en
-  íconos de 44 px. Chat: «Nueva conversación» y «Conversaciones»; Agenda: «Nuevo
-  evento»; Memoria: «Recordar algo» (deja «Recordá que » en el campo global);
-  Hoy: «Sumar un pendiente». Sin marcador ni relleno de marca, para no competir
-  con la sección activa ni con la insignia; la píldora de secciones no se mueve.
-  Si el acceso es el lugar donde ya estás (el inicio del chat), lleva
-  `aria-current` y solo la tinta plena, sin disco. Existe desde 900 px y con al
-  menos 40rem (640 px) de alto; con menos, o en el celular, la pantalla conserva
-  esos accesos en su lugar. Nada vive solo en el riel, y el riel no repite lo que
-  la pantalla ya muestra: un control de la pantalla pasa al riel solo si la
-  pantalla lo esconde (la cabecera del chat en el marco).
+  íconos de 44 px. Chat: «Nueva charla» y «Charlas»; Agenda: «Nuevo evento» y
+  «Nuevo recordatorio»; Memoria: «Recordar algo» (deja «Recordá que » en el
+  campo global); Hoy: «Sumar un pendiente». Sin marcador ni relleno de marca,
+  para no competir con la sección activa ni con la insignia; la píldora de
+  secciones no se mueve. Si el acceso es el lugar donde ya estás (el inicio del
+  chat), lleva `aria-current` y solo la tinta plena, sin disco. Existe desde 900
+  px y con al menos 40rem (640 px) de alto; con menos, o en el celular, la
+  pantalla conserva esos accesos en su lugar. Nada vive solo en el riel, y el
+  riel no repite lo que la pantalla ya muestra: un control de la pantalla pasa
+  al riel solo si la pantalla lo esconde (la cabecera del chat en el marco).
 - **Etiqueta del riel** (`.y-rail-tip`): cada control del riel (secciones, lupa,
   Vos y accesos) muestra su nombre a la derecha del ícono, a `--s2`, sobre el
   canal y sin correr nada: píldora `--panel-2` con `--elev-1`, texto `--fs-small`
-  en `--ink-deep`. Con el puntero entra con fundido (`--d-fast`, solo con puntero
+  en `--ink-deep`. Si el control tiene atajo de teclado, va al lado del nombre,
+  como en «Nueva charla». Con el puntero entra con fundido (`--d-fast`, solo con puntero
   fino); con el foco del teclado aparece sin animar. Es `aria-hidden`, porque el
   nombre ya está en el `aria-label`; por eso el riel no lleva `title`.
 - **Panel principal**: el contenido de la sección. Abajo a la izquierda, flotando
@@ -647,7 +651,9 @@ panel, no el documento.**
   búsqueda (52 px, abre la paleta, ⌘K), la **pila** pegada debajo y el
   **abanico** ocupando el alto que sobra, con el mismo canal entre los tres. La
   columna nunca queda en blanco: en Hoy, sin nada para después, el abanico muestra
-  los recordatorios que vienen y, sin ninguno, ideas para hacer con Ynara.
+  los recordatorios que vienen y, sin ninguno, ideas para hacer con Ynara. Una
+  pantalla sin pila o abanico propios muestra los del marco («Para empezar»,
+  «Atajos»).
   **Por debajo de 1320 px la pila y el abanico no existen**: nada importante
   vive solo ahí.
 
@@ -692,13 +698,19 @@ Para que el panel use el ancho: `.duo` con `.duo-main` y `.duo-side` (y
 - La sección personal se llama **«Vos»** — coherente con el voseo de la marca.
 - **Nunca** una fila de palabras arriba como navegación: eso es un sitio web.
 - **El modo se elige donde se escribe**: el selector vive dentro del campo
-  global y del compositor del chat, como el selector de modelo de los
-  asistentes actuales; el menú nace del selector. Nunca dos selectores a la
-  vez. «Auto» aparece solo si el backend lo habilita y se dibuja con el
-  diamante hueco. Al cambiar de modo, el tinte hace un fundido y una onda del
-  color nuevo sale del diamante; sin meta-relato.
-- El campo global está en todas las pantallas; al enviar abre un chat con ese
-  texto. «Nueva conversación» es eso.
+  global y del compositor del chat, como el selector de modelo de los asistentes
+  actuales. Nunca dos selectores a la vez. «Auto» aparece solo si el backend lo
+  habilita, va primero y se dibuja con el diamante hueco. Al cambiar de modo, el
+  tinte hace un fundido y una onda del color nuevo sale del diamante; sin
+  meta-relato.
+  - Desde 900 px es un menú (§7.7.9) que nace del selector: cada modo con su
+    diamante y un renglón que dice para qué sirve, y la tilde en el elegido.
+  - Por debajo de 900 px es una hoja, «¿Cómo te acompaño?», y el selector del
+    compositor muestra solo el diamante.
+  - En una charla ya empezada, el modo se cambia solo si hay «Auto»; si no, el
+    compositor dice con cuál va.
+- El campo global está, desde 900 px, en todas las secciones menos Chat, que
+  tiene su compositor; al enviar abre una charla con ese texto.
 - Buscar es la **paleta** (⌘K / Ctrl+K), no una página.
 - Hojas con `overscroll-behavior: contain`; botones con
   `touch-action: manipulation`. El navegador también se tematiza: selección,
@@ -706,6 +718,15 @@ Para que el panel use el ancho: `.duo` con `.duo-main` y `.duo-side` (y
 - Foco visible siempre: contorno de 2 px en `--accent-text` con 2 px de
   separación; sobre la superficie de marca, blanco; en alto contraste de
   Windows (`forced-colors`), `Highlight`. Ninguna sombra lo pisa.
+- **Sin conexión**, una franja (§7.7.11) va arriba del contenido y lo empuja, no
+  lo tapa: «Sin conexión. Ves lo último que traje.». En Chat no va: lo dice el
+  compositor.
+- **La barra del navegador** toma el color del tema puesto en la app, también si
+  no es el del sistema.
+- **Instalar** se ofrece una sola vez, después del primer recordatorio cargado a
+  mano: «¿Me querés más a mano?», con «Instalar» y «Ahora no». En iPhone, donde
+  se instala a mano, explica cómo. También está, discreto, en el primer paso de
+  la bienvenida y en Vos, grupo «Avisos».
 
 ### 7.7 Componentes compartidos
 
@@ -734,13 +755,21 @@ de cada carta va en `--ink`, no en `--ink-soft` (§2.8).
 
 #### 7.7.3 Hojas y diálogos
 
-- Escritorio: entran por la derecha (440 px) con smooth; salen con la inversa
+- Desde 640 px: entran por la derecha (440 px) con smooth; salen con la inversa
   al 60 % del tiempo. Fondo `--overlay` con fundido; lo de atrás se achica.
-- Móvil: suben desde abajo hasta el 92 % del alto, radio 20 arriba, asa de 36 ×
+- Hasta 640 px: suben desde abajo hasta el 92 % del alto, radio 20 arriba, asa de 36 ×
   5 px; se cierran arrastrando desde la cabecera.
 - Modal: 400 px, radio 20, entra desde .96 con snappy.
-- Mientras una hoja se va no recibe clics (nada de «Guardar» doble).
+- Mientras una hoja se va no recibe clics (nada de «Guardar» doble), y con un
+  pedido en curso no se cierra.
+- Una confirmación (`ConfirmModal`) nombra lo que va a pasar en el botón; en
+  rojo si destruye.
 - Las hojas de un evento o un recuerdo abren **en lectura**; editar es un toque.
+- **Portada** (`cover` en `DragSheet`): solo esas dos hojas, y solo en lectura. La
+  cabecera es una superficie con 8 px de aire alrededor y radio `--r-brand`: la de
+  marca en el tinte del modo (un evento; sin modo, el de Memoria) o Noche profunda
+  (un recuerdo). Arriba, un renglón chico con «Cerrar»; abajo, lo que se lee en
+  `--fs-sub`. Al editar vuelve la cabecera de siempre. No lleva textura.
 
 #### 7.7.4 Rincón (`CornerChips`)
 
@@ -754,18 +783,112 @@ queda entero.
 Píldora en `--ink-deep` con texto `--bg`, `--elev-3`. Entran desde abajo con
 snappy; se apilan hasta 3 (los de atrás 10 px más arriba, 5 % más chicos, sin
 texto que asome e `inert`). El filete de deshacer se consume en 6 s y se pausa
-con el puntero. Nunca para un error de formulario (va inline).
+con el puntero o el foco. Con una hoja abierta, salen adentro de ella. Uno de
+error va en `--error` y se anuncia enseguida. Nunca para un error de formulario
+(va inline).
 
 #### 7.7.6 Paleta
 
 Ancho `--col`, a 14 vh del techo, radio `--panel-r`, `--elev-3`, un filete de 3
 px en `--grad-brand` arriba. No se anima. Busca eventos, pendientes, charlas y
-recuerdos.
+recuerdos, y también lleva a una sección, cambia el modo o el tema, abre la voz y
+le pregunta a Ynara lo escrito. Un recuerdo sensible sale con su fecha, sin el
+texto.
 
 #### 7.7.7 Segmentado, switch, chips
 
-Segmentado sobre suave con el elegido en superficie; switch de 44 × 26 px con
-la perilla que se desliza con snappy; chips de pastilla con filete marcado.
+- **Segmentado** (`Segmented`): sobre suave con el elegido en superficie. De dos
+  a cuatro opciones cortas que se excluyen, como las vistas de Agenda.
+- **Switch**: de 44 × 26 px, con la perilla que se desliza con snappy. Para un
+  ajuste que cambia en el momento, sin «Guardar». Mientras guarda no responde y
+  conserva el foco.
+- **Chips**: de pastilla con filete marcado; prendido, en `--ink-deep`. Para una
+  acción corta, un filtro o elegir entre pocas cosas. Si se pueden elegir
+  varias, la elegida lleva una tilde.
+
+#### 7.7.8 Campos y casillas
+
+- **Campo** (`Field`): la etiqueta arriba, siempre a la vista, y la ayuda
+  debajo. El error toma el lugar de la ayuda y dice cómo arreglarlo. El contador
+  va en el renglón de la etiqueta; avisa, no corta. Al enviar con errores, el
+  foco va al primero.
+- **Contraseña** (`PasswordField`): se puede ver, avisa si están activadas las
+  mayúsculas y, si es nueva, muestra los requisitos, que se marcan al escribir.
+- **Casilla** (`Checkbox`): para elegir varias. Se toca toda la fila, con su
+  ayuda, como los modos en la bienvenida.
+- **Radio** (`RadioGroup`): para elegir una cuando cada opción necesita
+  explicarse; si son cortas, segmentado. Sin pantalla que lo use hoy; queda en
+  el kit.
+- **Botón** (`Button`): principal, contorno, discreto y peligro. Mientras
+  trabaja muestra el diamante pensando y al terminar una tilde, sin cambiar de
+  ancho ni perder el foco.
+
+#### 7.7.9 Menús, desplegables y ayudas
+
+Nacen del control que los abre. Hasta 640 px, el menú, el desplegable y el panel
+son una hoja que sube. Escape cierra solo lo de adelante y devuelve el foco.
+
+- **Menú** (`Menu`): acciones sobre algo. Cada opción puede llevar ícono, ayuda,
+  atajo o tilde; la que borra, en rojo. Una apagada no hace nada, pero se
+  alcanza con el teclado y dice por qué.
+- **Menú de acciones** (`ActionMenu`): el mismo menú con clic derecho, la tecla
+  de menú o apretar largo, en eventos, pendientes, charlas y recuerdos. Es un
+  atajo: lo que ofrece también está a la vista. Con texto seleccionado queda el
+  del navegador.
+- **Desplegable** (`Select`): elegir una de una lista cerrada, como la
+  anticipación de los avisos.
+- **Lista con búsqueda** (`Combobox`): para una lista larga. Sin pantalla que la
+  use hoy; queda en el kit.
+- **Panel** (`Popover`): algo chico que se abre al lado de su botón sin tapar la
+  pantalla, como un calendario.
+- **Etiqueta** (`Tooltip`): el nombre de un control que es solo ícono, con su
+  atajo si tiene. Reemplaza al `title`. Sale con el puntero quieto o al llegar
+  con el teclado; en táctil no aparece, así que nada importante vive solo ahí.
+
+#### 7.7.10 Fecha, hora y repetición
+
+- **Cuándo** (`WhenField`): se escribe («el jueves a las 10») y dice qué
+  entendió, o se elige con chips de día y la hora.
+- **Calendario** (`CalendarPicker`): un mes chico, con un punto en los días que
+  ya tienen algo. Una parada de Tab y flechas adentro.
+- **Hora** (`TimePicker`): se escribe de corrido («930», «9 pm») o se elige de a
+  15 minutos. Si no la entiende, dice cómo escribirla.
+- **Duración** (`DurationField`): 30 minutos, 1 hora, 2 horas u otra; dice a qué
+  hora termina.
+- **Repetición** (`RepeatField`): nunca, todos los días, de lunes a viernes o
+  los días que se elijan, y hasta cuándo. Una regla que no sabe editar la
+  muestra en palabras y no la pisa.
+
+#### 7.7.11 Filas, listas y estados
+
+- **Fila** (`Row`, dentro de `RowList`): título, un renglón chico y lo que va a
+  los costados. Es un enlace, un botón, una casilla o un dato quieto, una sola
+  cosa; sus otros botones van fuera de la zona que se toca.
+- **Lista animada** (`AnimatedList`): lo nuevo aparece, lo que se saca se
+  desvanece y el resto se acomoda; al abrir no se anima. Si se borra la fila con
+  foco, pasa a la vecina. En pendientes, charlas y recuerdos.
+- **Deslizar** (`SwipeRow`): en un pendiente, con el dedo, lo da por hecho.
+  Siempre hay un botón que hace lo mismo.
+- **Franja** (`Banner`): algo que dura y vale para toda la pantalla, como estar
+  sin conexión. Una sola a la vez, montada siempre para que el lector la oiga.
+  Lo que pasa y se va es un aviso (§7.7.5).
+- **Vacío** (`EmptyState`): dice qué falta y siempre ofrece una acción.
+- **Error de carga** (`LoadError`): dice qué no se pudo traer, con «Reintentar»,
+  en el lugar de lo que falta.
+- **Cargando** (`Skeleton`): una silueta con el alto de lo que viene, para que
+  nada salte.
+
+#### 7.7.12 Plegado, pestañas y números
+
+- **Plegado** (`Disclosure`): lo que se usa poco, a un toque y en el lugar. El
+  renglón dice qué hay adentro; si ahí hay un error, se abre solo.
+- **Pestañas** (`Tabs`): secciones de una misma pantalla. Sin pantalla que las
+  use hoy; quedan en el kit.
+- **Número** (`AnimatedNumber`): el que cambia a la vista, como la cuenta
+  regresiva de «Lo próximo»; el nuevo entra desde abajo si sube y desde arriba
+  si baja.
+- **Medidor** (`Meter`): cuánto se usó de un tope, siempre con el número en
+  texto. En el uso del plan.
 
 ---
 
@@ -773,123 +896,363 @@ la perilla que se desliza con snappy; chips de pastilla con filete marcado.
 
 - **Hoy — el día es finito.** Saludo, «Lo próximo», el hilo del día con eventos
   y recordatorios, como mucho **cinco** pendientes, y cierra con una línea. No
-  es un feed. Con `.duo`, hilo y pendientes lado a lado. La sugerencia de Ynara, con su «por qué», va en el «Ahora» del hilo. Los avisos se ofrecen ahí mismo, en el lugar de la sugerencia, una sola vez por dispositivo: cuando hay un recordatorio o un evento por delante y el navegador nunca pidió el permiso, «¿Te aviso a la hora?» con «Prender avisos» (pide el permiso en el mismo toque) y «Ahora no». Cualquier respuesta lo cierra para siempre; sin respuesta, se cae solo a los tres días. Al irse, el foco pasa al título del «Ahora» que entra. **Primeros pasos:** una cuenta nueva los encuentra en el «Ahora» durante sus primeras dos semanas, contadas desde `created_at` (el dato es del servidor: una cuenta vieja no los ve), uno por vez y en orden: charlar con Ynara y agendar algo (abren el chat vacío, agendar en Productividad: nada sale a nombre de la persona), traer Google Calendar (con el flujo de Vos, si está disponible y no conectado; si Google no carga, se saltea) y prender los avisos (la misma propuesta, «¿Te aviso a la hora?», si este dispositivo puede, nunca pidió el permiso y ya hay algo de qué avisar). Cada paso lleva su porqué en un renglón, una acción y «Ahora no», y mientras se decide el «Ahora» reserva su alto. Se da por hecho solo con el dato real (una charla en el servidor o una respuesta en este dispositivo, un evento o un recordatorio, el calendario conectado, la suscripción activa), y lo hecho y el «Ahora no» quedan guardados en el dispositivo, por cuenta; si el dato falla, el paso se saltea. Después de un «Ahora no», el «Ahora» no propone nada más ese día, y un paso cede si algo está pasando o empieza dentro de una hora (el «Ahora» marca el presente). Nunca una lista, una barra de progreso ni «2 de 4». **Consejos:** la sugerencia ligada a un pendiente con hora («Preparate para…», sin modo) es la única que bloquea un rato (sin hueco, deja escrito «Ayudame a prepararme para…»); el consejo del día por modo va solo si al día no le queda nada con hora (ni eventos ni recordatorios) y abre el chat en su modo con el pedido escrito, sin mandarlo (el de Bienestar abre la charla vacía; el de Memoria lleva a la red). La frase del «Ahora» siempre es verdad sobre el hilo, recordatorios incluidos. Con el día vacío, «Hoy no tenés nada agendado.» con «Agendar algo», y el rincón cambia sus chips en lugar de sacarlos: «¿Qué tengo mañana?» y «Cómo usar Ynara» (la guía) en vez de «¿Qué tengo hoy?» y «Recordame algo» (también con el paso de agendar a la vista). Rincón: atajos para pedirle a Ynara («¿Qué tengo hoy?», Hablar, «Recordame algo»); no repite lo que ya está en pantalla. Pila: lo próximo y los dos eventos siguientes; desde las 20 hs, «Cómo te fue hoy» va adelante y el panel no lo repite desde 1320 px (sin pila, es un enlace al cierre).
-  Abanico: pendientes.
-- **Agenda — el mismo calendario en tres escalas.** Un segmentado en la
-  cabecera elige **Día · Semana · Mes** (`?vista=semana|mes`; sin parámetro,
-  Día, que es la de entrada); las flechas mueven una semana (Día y Semana) o un
-  mes (Mes), «Hoy» vuelve a hoy y el día elegido se conserva al cambiar de
-  vista. **Día**: la tira de días y el hilo del día elegido (toda secuencia en
-  el tiempo es un vínculo vertical con nodos), con el resumen «Tu día» al
-  costado. **Semana** (desde el marco): grilla de lunes a domingo con el eje de
-  horas, una fila «Todo el día» arriba y el diamante en la hora actual; cada
-  evento es un bloque en el tinte de su modo mezclado con la superficie (texto
-  en tinta, sin borde lateral ni gradiente), los que se pisan se reparten el
-  ancho y tocar un hueco propone un evento a esa hora. El bloque es un solo texto, la hora y después el título, recortado a lo que entra; si los que se pisan dejan el carril por debajo de 4 rem, el bloque muestra solo la hora (el título queda en su nombre accesible y en la hoja); la grilla
-  scrollea en su caja con un velo arriba y al pie cuando hay más. En el celular, la semana
-  es una lista por día con la gramática del hilo; en la semana de hoy, la lista
-  arranca en hoy (los días que pasaron se abren desde su cabecera). **Mes**: las semanas que tocan el
-  mes (cuatro a seis), lunes primero, con filetes finos; el título de Semana va con los meses cortos cuando la semana cruza de mes o lleva el año («28 dic al 3 ene 2027»; el lector de pantalla lo oye entero), y la tira queda a la misma altura en las tres vistas (en el celular, en Día, «Hoy» va en el renglón de la fecha para no quitarle ancho al título); en la pila, un evento de varios días es una sola carta; las filas se reparten
-  el alto hasta el velo del campo global y cada día muestra los renglones «nodo
-  + título» que entran (lo de días enteros primero) y «+N más» (o «N eventos»
-  si no entra ninguno); al abrir, la semana de hoy queda a la vista; en el
-  celular, puntos.
-  Tocar un día lo abre en Día. Lo de días enteros (día completo o 24 h o más)
-  va en la fila de arriba (Semana), primero (Mes) y al tope del hilo como «Todo
-  el día» (Día). Semana y Mes ocupan las dos columnas (`.duo-full`) y no llevan
-  rincón; el alta en lenguaje natural («Dentista mañana 19 hs», con vista
-  previa antes de crear) está en Día; Semana y Mes no llevan campo propio
-  (tocar un hueco de la semana propone un evento; para escribir está el campo
-  global). No hay Lista ni arrastrar
-  para mover (cambiar un evento se le pide a Ynara). Rincón (solo en Día): alta
-  rápida y atajos. Pila: los próximos días con eventos. Abanico: recordatorios.
-  Un recordatorio que se repite dice cada cuánto en el renglón de abajo («Todos
-  los días», «De lunes a viernes») en lugar de «Recordatorio», acá y en Hoy.
-  Un recordatorio son dos botones pegados, sin hueco muerto: la hora y el círculo (el
-  `.y-check` de los pendientes, opaco sobre el vínculo) lo dan por hecho, solo ese día si
-  se repite («Hecho por hoy.», con «Deshacer»); el texto abre su hoja, con «Posponer»
-  (10 minutos, 1 hora o al otro día, cada una con la hora que resulta), «Borrar» y
-  «Hecho». Si ya sonó, cuenta desde ahora («En 10 minutos»); si falta, desde su hora
-  («10 minutos más tarde»). Posponer mueve solo ese día y borrar, la serie entera
-  («Borrar la serie»); los dos se deshacen. No ofrece un día en que ya le toca repetirse.
-  La repetición de un día futuro lleva un nodo gris en lugar del círculo: su hoja solo
-  deja borrar la serie. Cambiar cada cuánto se repite se le pide a Ynara.
-  Vacía, invita a escribir el evento en el campo; si no hay nada en lo que se ve y
-  Google Calendar está disponible y sin conectar, la misma frase ofrece «traé tu
-  Google Calendar» como enlace (secundario al campo, igual en las tres vistas); con
-  el día vacío, Día no suma el resumen («Un día libre» repetiría el vacío). Lo que
-  se le pide a Ynara desde acá sale en Productividad (o en Automático).
+  es un feed. Con `.duo`, hilo y pendientes lado a lado.
+  - **El «Ahora».** La sugerencia de Ynara, con su «por qué», va en el «Ahora»
+    del hilo, una sola propuesta por vez. Su frase siempre es verdad sobre el
+    hilo, recordatorios incluidos.
+  - **Los avisos** se ofrecen ahí mismo, en el lugar de la sugerencia, una sola
+    vez por dispositivo: cuando hay un recordatorio o un evento por delante y el
+    navegador nunca pidió el permiso, «¿Te aviso a la hora?» con «Prender
+    avisos» (pide el permiso en el mismo toque) y «Ahora no». Cualquier
+    respuesta lo cierra para siempre; sin respuesta, se cae solo a los tres
+    días. Al irse, el foco pasa al título del «Ahora» que entra.
+  - **Primeros pasos:** una cuenta nueva los encuentra en el «Ahora» durante sus
+    primeras dos semanas, contadas desde `created_at` (el dato es del servidor:
+    una cuenta vieja no los ve), uno por vez y en orden: charlar con Ynara y
+    agendar algo (abren el chat vacío, agendar en Productividad: nada sale a
+    nombre de la persona), traer Google Calendar (con el flujo de Vos, si está
+    disponible y no conectado; si Google no carga, se saltea) y prender los
+    avisos (la misma propuesta, «¿Te aviso a la hora?», si este dispositivo
+    puede, nunca pidió el permiso y ya hay algo de qué avisar). Cada paso lleva
+    su porqué en un renglón, una acción y «Ahora no», y mientras se decide el
+    «Ahora» reserva su alto.
+  - **Cuándo se dan por hechos:** solo con el dato real (una charla en el
+    servidor o una respuesta en este dispositivo, un evento o un recordatorio,
+    el calendario conectado, la suscripción activa); lo hecho y el «Ahora no»
+    quedan guardados en el dispositivo, por cuenta; si el dato falla, el paso se
+    saltea. Después de un «Ahora no», ni pasos ni avisos hasta mañana; la ayuda
+    concreta del día sigue. Un paso cede si algo está pasando o empieza dentro
+    de una hora (el «Ahora» marca el presente). Nunca una lista, una barra de
+    progreso ni «2 de 4».
+  - **Consejos:** la sugerencia ligada a un pendiente con hora («Preparate
+    para…», sin modo) es la única que bloquea un rato (sin hueco, deja escrito
+    «Ayudame a prepararme para…»); el consejo del día por modo va solo si al día
+    no le queda nada con hora (ni eventos ni recordatorios) y abre el chat en su
+    modo con el pedido escrito, sin mandarlo (el de Bienestar abre la charla
+    vacía; el de Memoria lleva a la red).
+  - **Pendientes.** Con más de cinco, «Y 3 más» los despliega ahí mismo. Tocar
+    la fila lo da por hecho, con «Deshacer»; el lápiz abre su hoja. El tirador
+    lo cambia de lugar, arrastrando o con las flechas, y ese orden manda; sin
+    él, va primero lo importante, después lo atrasado, lo que tiene hora y el
+    resto. Lápiz y tirador aparecen con el puntero o el foco; en táctil,
+    siempre. Se suma al pie, en «Sumar un pendiente», que entiende el día
+    escrito.
+  - **Lo hecho.** Lo que se cierra en la visita queda tachado en su lugar; lo de
+    antes pasa a «Hechos hoy», plegado y con su cuenta, y tocarlo lo reabre. Sin
+    nada pendiente, «Eso es todo por hoy.».
+  - **Para después.** Lo que no es de hoy va al costado, debajo de los
+    pendientes; desde 1320 px, en el abanico. Al final, «Contame de vos»
+    mientras falte.
+  - **Con el día vacío,** «Hoy no tenés nada agendado.» con «Agendar algo», y el
+    rincón cambia sus chips en lugar de sacarlos: «¿Qué tengo mañana?» y «Cómo
+    usar Ynara» (la guía) en vez de «¿Qué tengo hoy?» y «Recordame algo» (la
+    guía, también con el paso de agendar a la vista).
+  - **Rincón:** atajos para pedirle a Ynara («¿Qué tengo hoy?», Hablar,
+    «Recordame algo»); no repite lo que ya está en pantalla. **Pila:** lo
+    próximo y los dos eventos siguientes; desde las 20 hs, «Cómo te fue hoy» va
+    adelante y el panel no lo repite desde 1320 px (sin pila, es un enlace al
+    cierre). **Abanico:** «Para después»; sin nada ahí, los recordatorios que
+    vienen y, sin ninguno, ideas para hoy.
+- **Agenda — el mismo calendario en tres escalas.** Un segmentado en la cabecera
+  elige **Día · Semana · Mes** (`?vista=semana|mes`; sin parámetro, Día, que es
+  la de entrada); las flechas mueven una semana (Día y Semana) o un mes (Mes),
+  «Hoy» vuelve a hoy y el día elegido se conserva al cambiar de vista. En el
+  celular, el «+» («Nuevo evento») va junto al segmentado; en el marco está en
+  el riel.
+  - **Día**: la tira de días y el hilo del día elegido (toda secuencia en el
+    tiempo es un vínculo vertical con nodos), con el resumen «Tu día» al
+    costado. El alta en lenguaje natural («Dentista mañana 19 hs») va al pie del
+    hilo.
+  - **Semana** (desde el marco): grilla de lunes a domingo con el eje de horas,
+    una fila «Todo el día» arriba y el diamante en la hora actual; cada evento
+    es un bloque en el tinte de su modo mezclado con la superficie (texto en
+    tinta, sin borde lateral ni gradiente), los que se pisan se reparten el
+    ancho y tocar un hueco propone un evento a esa hora. Los recordatorios van
+    en la misma grilla, a su hora, sobre fondo liso y con contorno. El bloque es
+    un solo texto, la hora y después el título, recortado a lo que entra; si los
+    que se pisan dejan el carril por debajo de 4 rem, el bloque muestra solo la
+    hora (el título queda en su nombre accesible y en la hoja); la grilla
+    scrollea en su caja con un velo arriba y al pie cuando hay más. Tocar la
+    cabecera de un día lo abre en Día.
+  - **Semana en el celular**: una lista por día con la gramática del hilo; en la
+    semana de hoy, la lista arranca en hoy (los días que pasaron se abren desde
+    su cabecera).
+  - **Mes**: las semanas que tocan el mes (cuatro a seis), lunes primero, con
+    filetes finos; las filas se reparten el alto hasta el velo del campo global
+    y cada día muestra los renglones «nodo + título» que entran (lo de días
+    enteros primero) y «+N más» (o «N eventos» si no entra ninguno); al abrir,
+    la semana de hoy queda a la vista. Tocar un día lo abre en Día. En el
+    celular, puntos: tocar un día lo elige y su hilo aparece debajo, sin salir
+    del mes.
+  - **Títulos y tira**: el título de Semana va con los meses cortos cuando la
+    semana cruza de mes o lleva el año («28 dic al 3 ene 2027»; el lector de
+    pantalla lo oye entero), y la tira queda a la misma altura en las tres
+    vistas (en el celular, en Día, «Hoy» va en el renglón de la fecha para no
+    quitarle ancho al título).
+  - **Días enteros** (día completo o 24 h o más): en la fila de arriba (Semana),
+    primero (Mes) y al tope del hilo como «Todo el día» (Día). En la pila, un
+    evento de varios días es una sola carta.
+  - Semana y Mes ocupan las dos columnas (`.duo-full`) y no llevan rincón ni
+    campo propio (tocar un hueco de la semana propone un evento; para escribir
+    está el campo global). No hay Lista ni arrastrar para mover.
+  - **Alta.** Lo escrito y el «+» llegan a la misma hoja, «Revisá antes de
+    agendar»: muestra cómo queda, avisa si se pisa con otro o si ya pasó, y deja
+    pasarlo a recordatorio. El formulario pide qué, cuándo, cuánto dura y el
+    modo; todo el día, repetir, dónde, el enlace de la reunión y las notas van
+    en «Más opciones», plegado hasta que tiene algo.
+  - **La hoja de un evento.** Un evento se cambia desde su hoja o pidiéndoselo a
+    Ynara. La hoja: en la portada, cuándo es y cuánto falta, el título, y el
+    modo, el lugar y lo que dura; «Entrar a la reunión», si tiene enlace;
+    «Mover», «Duplicar» y «Prepararme» (deja el pedido escrito en el campo
+    global, sin mandarlo); «Copiar o descargar»; las notas; «Ese día», con lo de
+    antes, este evento (el diamante) y lo de después, los ratos libres desde 30
+    minutos y con quién se pisa; cada cuánto se repite, con sus fechas, y si
+    avisa, con la anticipación elegida en Vos. «Editar» es la acción principal.
+    Uno de Google es de solo lectura.
+  - **Una serie** se edita entera, sin tocar la fecha: ahí también cambia o deja
+    de repetirse. «Mover» cambia solo la fecha que se ve, que queda como un evento suelto; si es la única que le queda, explica cómo hacerlo. No lleva «Duplicar». Borrar pregunta «Solo esta
+    fecha» o «Toda la serie». Guardar, mover una fecha y borrar se deshacen.
+  - **Recordatorios.** Se cargan a mano desde el riel o el abanico, o
+    pidiéndoselos a Ynara. Uno que se repite dice cada cuánto en el renglón de
+    abajo («Todos los días», «De lunes a viernes») en lugar de «Recordatorio»,
+    acá y en Hoy. Un recordatorio son dos botones pegados, sin hueco muerto: la
+    hora y el círculo (el `.y-check` de los pendientes, opaco sobre el vínculo)
+    lo dan por hecho, solo ese día si se repite («Hecho por hoy.», con
+    «Deshacer»); el texto abre su hoja, con «Posponer» (10 minutos, 1 hora o al
+    otro día, cada una con la hora que resulta), «Borrar», «Editar» y «Hecho».
+    Si ya sonó, cuenta desde ahora («En 10 minutos»); si falta, desde su hora
+    («10 minutos más tarde»).
+  - **Recordatorios que se repiten.** Posponer mueve solo ese día, y no ofrece
+    uno en que ya le toca repetirse. Editar y borrar van a la serie entera
+    («Borrar la serie»); cada cuánto se repite se cambia al editar. Todo se
+    deshace. La repetición de un día futuro lleva un nodo gris en lugar del
+    círculo: su hoja solo deja editar y borrar la serie.
+  - **Vacía**, dice que no hay nada, ofrece «Agendar algo» e invita a escribir
+    el evento en el campo; si no hay nada en lo que se ve y Google Calendar está
+    disponible y sin conectar, la misma frase ofrece «traé tu Google Calendar»
+    como enlace (secundario al campo, igual en las tres vistas); con el día
+    vacío, Día no suma el resumen («Un día libre» repetiría el vacío). Sin nada
+    ese día ni por venir, al costado va «Para empezar»: tres filas con cosas
+    para pedir o cargar. Lo que se le pide a Ynara desde acá sale en
+    Productividad (o en Automático).
+  - **Rincón** (solo en Día): «Agenda rápida», con atajos a un día y pedidos a
+    Ynara. **Pila:** los próximos días con eventos. **Abanico:** recordatorios.
 - **Chat — editorial, no mensajería.** La respuesta sin burbuja, a medida de
   lectura; lo de la persona en una burbuja con el tinte. Columna `--col-chat`,
   velo bajo el compositor. Streaming interrumpible. El chat se queda pegado
   abajo; el botón para bajar aparece solo si la persona subió. Región
-  `aria-live="polite"` sobre el mensaje en curso. Pila: charlas recientes (la
-  activa adelante). Abanico: recuerdos usados en la charla. Rincón: casos de
-  uso por modo. La primera vez (sin charlas en el dispositivo ni en la cuenta),
-  Ynara saluda en lugar de «¿De qué hablamos?»: «Hola, {nombre}.» y una línea
-  que propone por dónde arrancar con lo que eligió en la bienvenida («Para ordenar
-  tu día o estudiar, arrancá por acá o escribime lo que quieras.»), sin preguntas
-  de sí o no; las sugerencias de esos modos van primero. Es texto fijo del front:
-  no pasa por un modelo ni se guarda. Entra con `--rise` una sola vez por
-  dispositivo. Mientras no se sabe si es la primera vez (hasta 1,5 s), el inicio de
-  siempre ocupa su lugar sin verse.
-- **Voz — la esfera.** Pantalla completa sobre fondo liso (`--surface` en Marfil;
-  en Noche, el lienzo `--bg`), sin textura. Al centro, una esfera en el tinte del
-  modo (`--grad-brand`, con volumen de sombras internas y una sombra de color
-  debajo), con la marea adentro (las ondas del territorio, recortadas por el
-  círculo) y el diamante blanco al centro; afuera, el aura (un anillo fino en el
-  tinte). Se mueve con el volumen **real**: el del micrófono al escuchar y el del
-  audio de la respuesta al hablar. El diamante **viaja desde la muesca**
-  (escritorio) o la barra (móvil) con el color de su origen; la esfera aparece
-  detrás al llegar y recién ahí el diamante se aclara. Al salir, la esfera se va
-  primero. Debajo, el estado, lo que dijiste y la respuesta (`--fs-sub`).
-  Controles: la esfera, una salida y el teclado como secundario.
+  `aria-live="polite"` sobre el mensaje en curso.
+  - **Cada mensaje dice su hora:** debajo de la pregunta y al final del pie de
+    la respuesta (en el celular, la de la respuesta queda para el lector). Sobre
+    la pregunta, «Copiar» y «Editar»; una larga se pliega con «Ver todo».
+  - **El pie de la respuesta:** «Copiar», «Escuchar» (lee solo esa) y «Repetir»,
+    que en la última es un menú con «Más corta» y «Más detallada». Lo que Ynara
+    hizo va en una tarjeta, con «Ver» y «Deshacer». Lo que falla se dice en una
+    línea calma, con «Reintentar» o «Seguir».
+  - **El compositor:** Enter manda y Shift + Enter baja de renglón; en táctil,
+    Enter baja de renglón y se manda con el botón. Con el campo vacío, la flecha
+    arriba edita la última pregunta. Lo escrito y no mandado queda como borrador
+    de esa charla. Sin conexión, lo dice ahí.
+  - **El inicio:** «¿De qué hablamos?», las sugerencias y «Seguir una charla».
+    Tocar una sugerencia la manda en su modo; la que agenda completa el campo y
+    espera. No se guarda una charla hasta el primer mensaje.
+  - **La primera vez** (sin charlas en el dispositivo ni en la cuenta), Ynara
+    saluda en lugar de «¿De qué hablamos?»: «Hola, {nombre}.» y una línea que
+    propone por dónde arrancar con lo que eligió en la bienvenida («Para ordenar
+    tu día o estudiar, arrancá por acá o escribime lo que quieras.»), sin
+    preguntas de sí o no; las sugerencias de esos modos van primero. Es texto
+    fijo del front: no pasa por un modelo ni se guarda. Entra con `--rise` una
+    sola vez por dispositivo. Mientras no se sabe si es la primera vez (hasta
+    1,5 s), el inicio de siempre ocupa su lugar sin verse.
+  - **«Charlas»**, en una hoja: buscador por título y por lo que se dijo (tocar
+    un resultado lleva al mensaje), las fijadas arriba y el resto por fecha. El
+    «⋯» de cada una, el clic derecho o apretar largo llevan a cambiarle el
+    nombre, fijarla, compartirla o borrarla. Borrar es al toque, con «Deshacer»,
+    y avisa que lo guardado queda en Memoria. Las charlas viven en el
+    dispositivo y tienen un tope: cerca de él, la hoja lo dice; las fijadas no
+    se van.
+  - **Atajos:** una hoja los lista; se abre con `?` o desde la cabecera, solo
+    con puntero fino en el marco.
+  - **Rincón:** no lleva, el compositor ocupa ese lugar. **Pila:** charlas
+    recientes (la activa adelante). **Abanico:** recuerdos usados en la charla.
+    Sin charlas o sin recuerdos, el ejemplo del marco.
+- **Voz — la esfera.** Pantalla completa sobre fondo liso (`--surface` en
+  Marfil; en Noche, el lienzo `--bg`), sin textura. Al centro, una esfera en el
+  tinte del modo (`--grad-brand`, con volumen de sombras internas y una sombra
+  de color debajo), con la marea adentro (las ondas del territorio, recortadas
+  por el círculo) y el diamante blanco al centro; afuera, el aura (un anillo
+  fino en el tinte). Se mueve con el volumen **real**: el del micrófono al
+  escuchar y el del audio de la respuesta al hablar. El diamante **viaja desde
+  la muesca** (escritorio) o la barra (móvil) con el color de su origen; la
+  esfera aparece detrás al llegar y recién ahí el diamante se aclara. Al salir,
+  la esfera se va primero. Debajo, el estado, lo que dijiste, la respuesta
+  (`--fs-sub`) y lo que Ynara hizo. Controles: la esfera, una salida y el
+  teclado como secundario. Sin permiso del micrófono, dice cómo darlo y ofrece
+  «Reintentar». Lo hablado queda en el chat.
 - **Memoria — la red al frente.** Sobre Noche profunda. Cada nodo es un recuerdo
-  real; el elegido se vuelve diamante. Con `.duo`, el titular, la red ancha y la lista a la izquierda; la tarjeta del recuerdo arriba a la derecha, quieta y nunca más alta que el aire sobre el rincón (los vinculados se recorren adentro). La cita del recuerdo va hasta seis renglones; si no entra, «Leer más» la abre entera, y en el marco se recorre adentro de la tarjeta. Una frase va como título (600); un resumen de más de 100 caracteres, en peso de lectura (400). Debajo, en un renglón, qué es, cuándo y si es sensible; de dónde salió va en la hoja. La hoja del recuerdo: el diamante de la capa en la bajada, junto a qué es y cuándo; la cita a todo el ancho (una frase en `--fs-sub`, un resumen en `--fs-body`); los temas, como datos (fondo `--soft`, sin contorno ni el alto de un chip que se toca); y al final, en chico, de dónde salió (con el modo de la charla, si se sabe) y lo sensible. El tono y el ánimo que el resumen infiere no se muestran. Rincón: filtros (Todo, Hechos,
-  Momentos, Costumbres). Pila: recuerdos recientes, salvo lo que ya está en la tarjeta (el elegido y sus vinculados); tocar una carta abre su hoja sin cambiar el elegido. En la franja de atrás, solo el cuándo. La carta de adelante no lleva bajada. Abanico: temas.
-  La red es un lienzo que se recorre, como un grafo: arrastrar el fondo lo
-  mueve, Ctrl/⌘ + rueda o el pellizco acercan hacia el cursor (la rueda sola es
-  de la página; en el celular un dedo scrollea y, con zoom, mueve el lienzo) y una barra abajo a la izquierda lleva el buscador y tres controles que acercan, alejan y encuadran (doble click
-  en el fondo, o `0`, también encuadra). Los puntos y los rótulos no crecen con
-  el zoom: crece el espacio entre ellos. Pasar el cursor por un punto (o
-  enfocarlo) deja pleno su vecindario, enciende sus vínculos, baja el resto a .3
-  y muestra su rótulo (las primeras palabras del recuerdo); desde zoom 1,6 se
-  leen todos, y el que pisaría a otro, a un punto encendido o a la barra, o no entra entero en la ventana, no se dibuja (con la vista movida, el borde se desvanece en `--s3`). El de lo que se mira va siempre: si a los costados no entra, prueba arriba y abajo (centrado o corrido, adentro de la ventana) y, sin lugar libre, va donde menos tapa. Lo que se mira y lo buscado evitan también los puntos bajados si hay otro lugar. Los nombres de isla tampoco pisan puntos ni se pegan entre sí; contra el borde de la ventana se corren hacia adentro, y si igual no entran, no se dibujan. Solo puede quedar sin nombre, por debajo de 900 px, una isla de dos puntos o menos; una de tres o más lleva siempre su nombre. Un punto se arrastra (4 px
-  separan arrastre de click) y queda donde lo dejaste durante la visita;
-  encuadrar lo devuelve. El tamaño del punto crece con sus vínculos. Un solo buscador, en la barra de la red: baja lo que no coincide sin reordenar y filtra la lista; Enter elige y centra el primero. La red
-  se teje la primera vez de la sesión; tocar un punto lo lleva como diamante a
-  su hoja (View Transitions). Teclado: una parada de Tab, flechas, Inicio/Fin,
-  Enter, `+`/`-`/`0`, Escape suelta el vecindario. Los vínculos son derivados
-  (tema y misma charla), no enlaces entre notas.
-  Vacía, dice qué pasa («Lo que me contás en Productividad o en Memoria lo voy
-  guardando…») y ofrece tres comienzos de frase como botones chicos («Cumplo años
-  el…»; nunca filas ni comillas, que son de los recuerdos) que abren una charla
-  fija en Productividad con el comienzo escrito: no se manda hasta completarlo. El
-  abanico vacío va sin acción. Con menos de seis recuerdos, los comienzos van
-  debajo de la lista, fuera de ella. En pausa, no invita.
-- **Vos — cuenta y preferencias.** Cabecera de marca; grupos de cuenta,
-  apariencia (tema Marfil / Noche / sistema, tamaño de texto, movimiento), voz,
-  memoria (pausar), tus datos (exportar, borrar) e instalar. Con `.duo`, en dos
-  columnas. Grupo «Avisos» (`/tu#avisos`): «Avisos en este dispositivo» lee el
-  permiso y la suscripción reales del navegador, nunca un valor guardado;
-  prenderlo pide el permiso en el mismo toque y, mientras pide, el interruptor no
-  responde pero conserva el foco. Su bajada dice el estado («Para que te lleguen
-  aunque Ynara esté cerrada.» apagado, «Te llegan aunque Ynara esté cerrada.»
-  prendido) y, prendido, lleva debajo «Mandar uno de prueba». Recordatorios (a la
-  hora), Eventos (10 minutos antes) y Resumen de la mañana (8:30) son de la cuenta
-  y aparecen solo con el general prendido. Si el navegador no puede, en iPhone sin
-  instalar (con «Cómo», que abre los pasos), con el permiso bloqueado («Se
-  permiten desde los ajustes del sitio.») o con el servidor sin claves, la fila
-  general dice por qué y no hay interruptores. Un aviso se promete («te aviso»)
-  solo si este dispositivo lo va a recibir. El aviso de un recordatorio
-  lleva de título el texto del recordatorio y de cuerpo «Recordatorio · 19:34»,
-  con dos botones, «Hecho» y «En 10 minutos», que se resuelven sin abrir la app
-  (si no se puede, el toque abre Ynara). El de un evento no lleva botones: «En 10
-  minutos · 16:00 · Aula 3». Ícono: `icon-192`; insignia: `/icons/badge-96.png`,
-  el isotipo en blanco sobre transparente, que Android pinta en la barra de estado.
-- **Bienvenida — el póster del territorio.** Ondas detrás, del lado opuesto al texto. En el celular, la tarjeta abajo. En el marco, una columna medida del ancho del botón de Google (`min(25rem, 400px)`) en la mitad izquierda, con la marca y el paso arriba; todos los pasos arrancan a la misma altura (la del alta, centrada) y el cierre va al pie. Orden: titular → título → campos → acción de ancho completo → «o» y Google → aviso de privacidad → cambio a iniciar sesión. Titulares de los pósters de la guía: «Pensar mejor, recordar
-  siempre.» en Marfil y «Orden que te acompaña.» en Noche.
-- **Guía de uso — cuatro pantallas, una idea cada una, y la prueba al lado.** Al final de la bienvenida, con el perfil ya guardado y antes del cierre, en el póster y sin «Paso N de N»: «Hablame como quieras», «Ordeno tu día», «Me acuerdo de vos» y «Tenés modos». Cada una lleva una frase como título, una bajada y una miniatura: el momento real de la app que la frase promete, hecho con las clases de esa pantalla (la burbuja propia del chat y la respuesta sin burbuja, con la esfera de la voz como quien contesta, y el campo con la voz a un toque; el hilo de Agenda en orden y el aviso «Recordatorio · 18:00» con «Hecho» y «En 10 minutos»; las filas de Memoria sobre Noche con «Corregir» y «Olvidar»; el selector de modo con un ejemplo por modo), nunca una captura: sigue a Marfil, a Noche y al tamaño de letra. La miniatura es ilustración (`aria-hidden`); el ejemplo se dice en el texto para el lector. Solo promete lo que la app hace hoy: los avisos «si los prendés», nunca «te aviso»; agenda y recordatorios son de Productividad, y la última pantalla lo dice. En el celular, la miniatura va arriba, corta (lo esencial: sin el aviso, una sola fila de Memoria, el selector sin los ejemplos salvo el elegido), y reemplaza a las ondas; desde 900 px, dos columnas en el póster (el texto a la izquierda, centrado en el alto, con las rayitas y la acción debajo, siempre en el mismo lugar; la miniatura contra el borde derecho, con su pieza extra), con tope de 75rem para que a 1920 no quede perdido, y debajo de la bajada dos citas más («Más para decirme»), en texto: sin relleno ni marca de modo, porque no se tocan (no hay chat acá). Las cuatro van apiladas en la misma celda (el alto es el de la más larga y nada salta); la que se va se funde y, recién entonces, llega la otra: el texto se funde y la miniatura se arma de a una pieza con `--rise-y`, a dos escalones de `--stagger` (primero lo que dijiste, después lo que pasa), también la primera al aparecer; con teclado o con menos movimiento, quieta. Debajo, rayitas (pestañas: una parada de Tab, flechas adentro; la inactiva en la tinta al 55 %, ≥ 3:1, y 44 × 44 con el dedo) y el pie de los pasos: «Saltar» discreto y la acción de lado a lado («Siguiente», «Empezar» en la última). Flechas para moverse y Escape para saltar; saltar o terminar lleva al cierre de siempre. Quien recupera la cuenta al iniciar sesión no la ve: la encuentra en Vos, grupo «Ayuda» (antes de tus datos), «Cómo usar Ynara», que abre la misma guía sin «Saltar» y con «Listo» al final: en la compu, en un **diálogo ancho** (el modal del kit a 64rem, con la cruz arriba y las mismas dos columnas; la hoja lateral de 440 px no le deja lugar a la miniatura) y el título de cada pantalla en subtítulo; en el celular, en la hoja que sube, con el título de cada pantalla al tamaño del texto.
+  real; el elegido se vuelve diamante. Con `.duo`, el titular, la red ancha y la
+  lista a la izquierda; la tarjeta del recuerdo arriba a la derecha, quieta y
+  nunca más alta que el aire sobre el rincón (los vinculados se recorren
+  adentro).
+  - **La tarjeta.** La cita del recuerdo va hasta seis renglones; si no entra,
+    «Leer más» la abre entera, y en el marco se recorre adentro de la tarjeta.
+    Una frase va como título (600); un resumen de más de 100 caracteres, en peso
+    de lectura (400). Debajo, en un renglón, qué es, cuándo y si es sensible; de
+    dónde salió va en la hoja. El enlace que la abre dice lo que se puede:
+    «Corregir u olvidar», o «Ver u olvidar» si no se corrige.
+  - **La hoja del recuerdo** lleva portada (§7.7.3): arriba, el diamante de la
+    capa con qué es y cuándo, y en grande, según la capa. Un hecho, su frase,
+    con el dibujo de sus vecinos y el diamante en el centro. Un momento, su día;
+    lo que pasó va abajo. Una costumbre, qué notó Ynara («Foco horario: mañana»)
+    y qué tan presente la tiene: cinco diamantes y una frase, nunca un
+    porcentaje. Un texto de más de 100 caracteres va abajo, en `--fs-body`.
+    Después, los temas, como datos (fondo `--soft`, sin contorno ni el alto de
+    un chip que se toca); «Recuerdos cercanos», hasta cuatro, con su porqué,
+    para pasar de uno a otro; y al final, en chico, de dónde salió, con
+    «Abrirla» si la charla está en el dispositivo. El tono y el ánimo que el
+    resumen infiere no se muestran.
+  - **La red** es un lienzo que se recorre, como un grafo: arrastrar el fondo lo
+    mueve, Ctrl/⌘ + rueda o el pellizco acercan hacia el cursor (la rueda sola
+    es de la página; en el celular un dedo scrollea y, con zoom, mueve el
+    lienzo) y una barra abajo a la izquierda lleva el buscador y tres controles
+    que acercan, alejan y encuadran (doble click en el fondo, o `0`, también
+    encuadra). Dibuja hasta 60 recuerdos, los más nuevos; con más, una nota lo
+    dice («La red dibuja 60 de 84 recuerdos.»).
+  - **Puntos y rótulos.** No crecen con el zoom: crece el espacio entre ellos.
+    Pasar el cursor por un punto (o enfocarlo) deja pleno su vecindario,
+    enciende sus vínculos, baja el resto a .3 y muestra su rótulo (las primeras
+    palabras del recuerdo; uno sensible dice «Sensible», nunca su texto); desde
+    zoom 1,6 se leen todos, y el que pisaría a otro, a un punto encendido o a la
+    barra, o no entra entero en la ventana, no se dibuja (con la vista movida,
+    el borde se desvanece en `--s3`). El de lo que se mira va siempre: si a los
+    costados no entra, prueba arriba y abajo (centrado o corrido, adentro de la
+    ventana) y, sin lugar libre, va donde menos tapa. Lo que se mira y lo
+    buscado evitan también los puntos bajados si hay otro lugar. El tamaño del
+    punto crece con sus vínculos, que son derivados (tema y misma charla), no
+    enlaces entre notas.
+  - **Nombres de isla.** Tampoco pisan puntos ni se pegan entre sí; contra el
+    borde de la ventana se corren hacia adentro, y si igual no entran, no se
+    dibujan. Solo puede quedar sin nombre, por debajo de 900 px, una isla de dos
+    puntos o menos; una de tres o más lleva siempre su nombre.
+  - **Tocar y buscar.** Un punto se arrastra (4 px separan arrastre de click) y
+    queda donde lo dejaste durante la visita; encuadrar lo devuelve. Un solo
+    buscador, en la barra de la red: baja lo que no coincide sin reordenar y
+    filtra la lista; Enter elige y centra el primero. La red se teje la primera
+    vez de la sesión; tocar un punto lo lleva como diamante a su hoja (View
+    Transitions). Teclado: una parada de Tab, flechas, Inicio/Fin, Enter,
+    `+`/`-`/`0`, Escape suelta el vecindario.
+  - **La lista, «Todos tus recuerdos».** Por fecha o por tema, a elección; los
+    temas llevan títulos fijos y siempre en el mismo orden. La cuenta es la
+    real; mientras falten páginas dice cuántos se ven de cuántos («Viendo 60 de
+    84»), los grupos y los temas no llevan número, y «Ver más» trae los que
+    siguen. Al buscar, lo que todavía no se trajo aparece aparte, en «De más
+    atrás, lo que más se parece».
+  - **Vacía**, dice qué pasa («Lo que me contás en Productividad o en Memoria lo
+    voy guardando…») y ofrece tres comienzos de frase como botones chicos
+    («Cumplo años el…»; nunca filas ni comillas, que son de los recuerdos) que
+    abren una charla fija en Productividad con el comienzo escrito: no se manda
+    hasta completarlo. El abanico vacío va sin acción. Con menos de seis
+    recuerdos, los comienzos van debajo de la lista, fuera de ella. En pausa, no
+    invita.
+  - **Rincón:** filtros (Todo, Hechos, Momentos, Costumbres); en el celular van
+    sobre la red. **Pila:** recuerdos recientes, salvo lo que ya está en la
+    tarjeta (el elegido y sus vinculados); tocar una carta abre su hoja sin
+    cambiar el elegido. En la franja de atrás, solo el cuándo. La carta de
+    adelante no lleva bajada. **Abanico:** temas.
+- **Vos — cuenta y preferencias.** Cabecera de marca. Con `.duo`, en dos
+  columnas: a la izquierda, Cuenta y seguridad, Preferencias y Avisos; al
+  costado, Datos y privacidad, Plan y Ayuda. En una columna van en ese mismo
+  orden.
+  - **Cuenta y seguridad:** cómo te llamo, mail y contraseña (cambiarla cierra
+    las otras sesiones) y tu sesión, con cerrar esta o las de otros
+    dispositivos.
+  - **Preferencias:** tema Marfil / Noche / sistema, tamaño de texto, leer las
+    respuestas y manos libres. Lo que se toca poco (contraste, movimiento,
+    velocidad de la voz y razonamiento) va plegado. Se aplican en el momento y
+    quedan en la cuenta.
+  - **Avisos** (`/tu#avisos`): «Avisos en este dispositivo» lee el permiso y la
+    suscripción reales del navegador, nunca un valor guardado; prenderlo pide el
+    permiso en el mismo toque y, mientras pide, el interruptor no responde pero
+    conserva el foco. Su bajada dice el estado («Para que te lleguen aunque
+    Ynara esté cerrada.» apagado, «Te llegan aunque Ynara esté cerrada.»
+    prendido) y, prendido, lleva debajo «Mandar uno de prueba». Recordatorios (a
+    la hora), Eventos (cuánto antes se elige; de fábrica, 10 minutos) y Resumen
+    de la mañana (la hora se elige; de fábrica, 8:30) son de la cuenta y
+    aparecen solo con el general prendido. La opción de instalar la app también
+    va en este grupo.
+  - **Sin avisos posibles.** Si el navegador no puede, en iPhone sin instalar
+    (con «Cómo», que abre los pasos), con el permiso bloqueado («Se permiten
+    desde los ajustes del sitio.») o con el servidor sin claves, la fila general
+    dice por qué y no hay interruptores. Un aviso se promete («te aviso») solo
+    si este dispositivo lo va a recibir.
+  - **El aviso** de un recordatorio lleva de título el texto del recordatorio y
+    de cuerpo «Recordatorio · 19:34», con dos botones, «Hecho» y «En 10
+    minutos», que se resuelven sin abrir la app (si no se puede, el toque abre
+    Ynara). El de un evento no lleva botones: «En 10 minutos · 16:00 · Aula 3».
+    Ícono: `icon-192`; insignia: `/icons/badge-96.png`, el isotipo en blanco
+    sobre transparente, que Android pinta en la barra de estado.
+  - **Datos y privacidad:** pausar la memoria, cuánto se guarda lo sensible,
+    Google Calendar, exportar y la política, todo a la vista. **Plan**
+    (`/tu#plan`): el plan y el uso del día. **Ayuda:** la guía de uso y las
+    preguntas.
+  - **Lo que borra va al final**, a todo el ancho y lejos del resto: «Borrar tu
+    memoria o tu cuenta».
+  - **Rincón:** no lleva. **Pila:** lo tuyo en Ynara. **Abanico:** el del marco,
+    «Lo que guardo».
+- **Bienvenida — el póster del territorio.** Ondas detrás, del lado opuesto al
+  texto; en el celular, solo en los pasos cortos, con la tarjeta abajo. En el
+  marco, una columna medida del ancho del botón de Google (`min(25rem, 400px)`)
+  en la mitad izquierda, con la marca y el paso arriba; todos los pasos arrancan
+  a la misma altura (la del alta, centrada) y el cierre va al pie. Titulares de
+  los pósters de la guía: «Pensar mejor, recordar siempre.» en Marfil y «Orden
+  que te acompaña.» en Noche.
+  - **Tres pasos**, con «Paso 1 de 3» arriba: la cuenta, «¿Cómo te llamo?» y
+    «¿Con qué te puedo ayudar?» (los modos, en casillas; al menos una). Orden
+    del primero: titular → título → campos → acción de ancho completo → «o» y
+    Google → aviso de privacidad → cambio a iniciar sesión.
+  - **Lo primero.** Con la cuenta ya guardada y sin contador, «¿Qué no te podés
+    olvidar esta semana?»: un campo con ejemplos que lo completan. Antes de
+    aceptar dice qué va a anotar: un recordatorio si hay día u hora, un
+    pendiente si no. «Anotarlo» o «Ahora no».
+  - **El cierre:** «Listo, te estoy esperando.» Si algo quedó anotado, lo dice y
+    ofrece «Ir a Hoy»; si no, pasa solo.
+  - Lo demás se pregunta después, en «Contame de vos», que se abre desde Hoy o
+    desde Vos. La guía de uso no va acá.
+- **Guía de uso — cuatro pantallas, una idea cada una, y la prueba al lado.** Se
+  abre desde Vos, grupo «Ayuda», y desde el rincón de Hoy, siempre con «Cómo
+  usar Ynara»: «Hablame como quieras», «Ordeno tu día», «Me acuerdo de vos» y
+  «Tenés modos».
+  - **Dónde.** Desde 900 px, en un **diálogo ancho** (el modal del kit a 64rem,
+    con la cruz arriba; la hoja lateral de 440 px no le deja lugar a la
+    miniatura), a dos columnas: a la izquierda el texto, con las rayitas y la
+    acción debajo, siempre en el mismo lugar; a la derecha la miniatura, con su
+    pieza extra. El título de cada pantalla va en subtítulo y, debajo de la
+    bajada, dos citas más («Más para decirme»), en texto: sin relleno ni marca
+    de modo, porque no se tocan (no hay chat acá). En el celular, en la hoja que
+    sube, con el título de cada pantalla al tamaño del texto y la miniatura
+    arriba, corta (lo esencial: sin el aviso, una sola fila de Memoria, el
+    selector sin los ejemplos salvo el elegido).
+  - **La miniatura.** Cada pantalla lleva una frase como título, una bajada y
+    una miniatura: el momento real de la app que la frase promete, hecho con las
+    clases de esa pantalla (la burbuja propia del chat y la respuesta sin
+    burbuja, con la esfera de la voz como quien contesta, y el campo con la voz
+    a un toque; el hilo de Agenda en orden y el aviso «Recordatorio · 18:00» con
+    «Hecho» y «En 10 minutos»; las filas de Memoria sobre Noche con «Corregir» y
+    «Olvidar»; el selector de modo con un ejemplo por modo), nunca una captura:
+    sigue a Marfil, a Noche y al tamaño de letra. La miniatura es ilustración
+    (`aria-hidden`); el ejemplo se dice en el texto para el lector.
+  - **Qué promete.** Solo lo que la app hace hoy: los avisos «si los prendés»,
+    nunca «te aviso»; agenda y recordatorios son de Productividad, y la última
+    pantalla lo dice.
+  - **Movimiento.** Las cuatro van apiladas en la misma celda (el alto es el de
+    la más larga y nada salta); la que se va se funde y, recién entonces, llega
+    la otra: el texto se funde y la miniatura se arma de a una pieza con
+    `--rise-y`, a dos escalones de `--stagger` (primero lo que dijiste, después
+    lo que pasa), también la primera al aparecer; con teclado o con menos
+    movimiento, quieta.
+  - **Controles.** Rayitas (pestañas: una parada de Tab, flechas adentro; la
+    inactiva en la tinta al 55 %, ≥ 3:1, y 44 × 44 con el dedo) y una acción:
+    «Siguiente», «Listo» en la última. Escape o la cruz la cierran.
 
 Cada pantalla diseña su vacío (cuenta nueva), cargando, error y deshabilitado.
 
@@ -909,6 +1272,9 @@ momento:
 | Memoria | La red sobre Noche profunda (§9.5) |
 | Vos | La cabecera como superficie de marca, con la insignia del póster (el isotipo dentro de un cuadrado redondeado de contorno blanco) |
 | Bienvenida | El póster del territorio |
+
+Las hojas de un evento y de un recuerdo suman su portada (§7.7.3): es un momento
+más, encima de una pantalla que quedó atrás del velo.
 
 La **bifurcación** (la Y) marca lo que se ramifica: una charla que salió de
 otra, un recuerdo vinculado.
@@ -947,6 +1313,10 @@ con el nivel fijo en 0, sin anillos que crecen ni núcleo que late. El volumen
 real (el del micrófono de la toma, con un analizador sobre el mismo stream, y el
 de la envolvente del audio de la respuesta) lo llevan el aura al escuchar y la
 esfera al hablar.
+
+Como marca quieta, sin halo ni estados, sirve en dos lugares más: señala el evento
+abierto en «Ese día» y, de a cinco, dice qué tan presente tiene Ynara una costumbre
+(los llenos), siempre con la frase al lado.
 
 ### 9.2 El fondo vivo
 
@@ -1020,7 +1390,8 @@ Set propio con el ADN de la marca: **trazo uniforme de 1.5 px** reales junto a
 texto regular, a cualquier tamaño (`vector-effect: non-scaling-stroke`), con el
 diamante como acento. Contorno por defecto, relleno suave en la sección
 activa. Fallback Lucide solo para utilitarios que el set no cubra, mismo grosor.
-❌ Nunca emojis ni flechas como íconos; sin flechas pegadas a los enlaces.
+❌ Nunca emojis. La flecha del set es para mandar y para abrir algo desde el chat;
+sin flechas pegadas a los demás enlaces.
 
 ---
 
@@ -1068,7 +1439,10 @@ activa. Fallback Lucide solo para utilitarios que el set no cubra, mismo grosor.
   sin grabación, la esfera queda apagada (desaturada, sin aura) y el texto dice qué pasa en una línea, con una salida concreta abajo que no repite el botón «Escribir en el chat».
 - **Guardar algo es un momento raro**: la primera vez de la sesión, el dato
   viaja como diamante hasta Memoria. Después, silencio.
-- **Lo sensible se rotula**: «Sensible · se borra a los N días».
+- **Lo sensible se rotula**: «Sensible · se borra a los N días»; en su hoja, «Sensible»
+  y la fecha: «Se borra solo después del 26 de enero» (cuenta desde que se guardó). Ahí
+  va solo: sin temas, sin recuerdos cercanos y sin «Charlar», y tampoco aparece entre
+  los cercanos de otro ni entre los vinculados de la tarjeta.
 - **Lo que Ynara infiere de la persona no se rotula.** Los temas de un recuerdo se muestran; el tono, la emoción o el ánimo que el resumen le atribuye, no. En un recuerdo sensible, tampoco los temas.
 - Siempre diseñados: vacío, cargando, error y deshabilitado. El texto muy
   largo no rompe nada (`min-width: 0`).
@@ -1080,7 +1454,7 @@ activa. Fallback Lucide solo para utilitarios que el set no cubra, mismo grosor.
 ❌ hex hardcodeado (siempre token) · ❌ Space Grotesk en body · ❌ animar
 `width/height/top/left` · ❌ `transition: all` · ❌ `outline: none` sin
 reemplazo · ❌ sombra + borde a la vez · ❌ disabled sin explicación · ❌ toast
-para error de form (va inline) · ❌ loops fuera del diamante (y de la marea de la voz, §6.2) · ❌ texto blanco
+para error de form (va inline) · ❌ loops fuera de los que nombra §6.2 · ❌ texto blanco
 sobre `--m-*` · ❌ curvas o duraciones fuera de los pares del §6.1 · ❌ texto
 encima de las ondas.
 
