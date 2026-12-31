@@ -54,7 +54,8 @@ describe("ShareSheet", () => {
     expect(screen.queryByText(/No pude compartirla/)).not.toBeInTheDocument();
     share.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
     fireEvent.click(screen.getByRole("button", { name: "Compartir" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/No pude compartirla/);
+    // La región del aviso aparece vacía y se llena después.
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/No pude compartirla/));
   });
 
   it("sin hoja del sistema queda «Descargar»: un archivo sin el título en el nombre", async () => {

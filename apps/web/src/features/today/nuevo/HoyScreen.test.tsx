@@ -597,6 +597,8 @@ describe("Hoy (diseño nuevo)", () => {
     await waitFor(() =>
       expect(calls).toContainEqual({ method: "DELETE", path: `/v1/reminders/${series}` }),
     );
+    // El foco sigue en la pantalla. Se espera acá: si no, salta en el medio de otro test.
+    await waitFor(() => expect(document.body).not.toHaveFocus());
   });
 
   it("uno que se repite: cierra el de hoy y deshace con el id de esa fila", async () => {

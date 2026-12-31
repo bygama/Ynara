@@ -17,6 +17,8 @@ async function loadWithNewDesign() {
   vi.doMock("@/lib/features", () => ({
     FEATURES: { avisos: false, checkin: false, paidPlan: false, newDesign: true },
   }));
+  // Primero solo: con los tres pedidos a la vez, alguno puede tomar el de verdad.
+  await import("@/lib/features");
   const [{ StepShell }, { StepFooter }, { PosterFrame }] = await Promise.all([
     import("./StepShell"),
     import("./StepFooter"),
