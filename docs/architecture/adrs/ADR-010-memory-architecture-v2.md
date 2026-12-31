@@ -50,8 +50,9 @@ Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (D2, D
 >   política, religión y convicciones, sindicato, vida sexual), las deudas, las causas
 >   judiciales y la separación, la infidelidad o la violencia en la vida de otra persona.
 > - Los marca el control en la misma llamada, con un campo más, `reservado`. Se trata como la
->   salud: segunda lectura, y lo que una de las dos marcó vale para las dos. Si la respuesta
->   no trae los tres campos, no se guarda nada.
+>   salud: segunda lectura, y lo que una de las dos marcó vale para las dos. El permiso, en
+>   cambio, lo tienen que ver las dos. Si la respuesta no trae los tres campos, no se guarda
+>   nada.
 > - Como segunda red, el código busca palabras en el texto del recuerdo
 >   (`app/llm/sensitive_topics.py`). Lo que solo ve esa lista no pide la segunda lectura.
 > - En una preferencia alcanza con que la clave nombre el tema (`religion`, `sindicato`).
