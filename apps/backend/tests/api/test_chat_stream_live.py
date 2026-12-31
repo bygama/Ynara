@@ -80,7 +80,7 @@ async def test_tool_steps_and_the_final_text_are_saved_as_shown(db_session: Asyn
             async with client:
                 resp = await client.post(
                     "/v1/chat/stream",
-                    json={"text": "anotame comprar pan", "mode": "productividad"},
+                    json={"text": "¿me anotás comprar pan?", "mode": "productividad"},
                     headers=_bearer(user_id),
                 )
 
@@ -127,6 +127,49 @@ async def test_tool_steps_and_the_final_text_are_saved_as_shown(db_session: Asyn
         await _delete_user(db_session, user_id)
 
 
+async def test_a_plain_request_is_confirmed_without_another_call(db_session: AsyncSession) -> None:
+    """Pedido simple: el texto lo escribe el backend, y se ve y se guarda el mismo."""
+    user = await _seed_user(db_session)
+    user_id = user.id
+    fake = FakeLlmClient(models=frozenset({"agente"}))
+    fake.queue_result(
+        _completion(
+            finish_reason="tool_calls", tool_calls=[_create_task_call()], model_name="org/agent"
+        )
+    )
+
+    client = await _client(db_session, llm_client=fake)
+    try:
+        with patch("app.services.chat.consolidate_turn") as mock_task:
+            mock_task.delay = MagicMock()
+            async with client:
+                resp = await client.post(
+                    "/v1/chat/stream",
+                    json={"text": "anotame comprar pan", "mode": "productividad"},
+                    headers=_bearer(user_id),
+                )
+
+        events = _parse_sse(resp.text)
+        # Lo que el modelo escribió antes de la tool se retira.
+        names = [name for (name, _) in events]
+        shown = "".join(_deltas(events[names.index("discard") + 1 :]))
+        assert shown == "Listo, anoté «Comprar pan integral»."
+        done = _done(events)
+        assert done["finish_reason"] == "stop"
+        assert [a["name"] for a in done["actions"]] == [_TOOL]
+        assert await _count(db_session, "tasks", user_id) == 1
+        turns = await ConversationTurnStore(db_session, user_id).list_for_session(
+            uuid.UUID(done["session_id"])
+        )
+        assert [t.role for t in turns] == [TurnRole.USER, TurnRole.MODEL]
+        assert turns[1].content == shown
+        assert len(fake.stream_calls) == 1
+        assert fake.complete_calls == []
+    finally:
+        app.dependency_overrides.clear()
+        await _delete_user(db_session, user_id)
+
+
 async def test_provider_cut_mid_stream_degrades_and_saves_nothing(
     db_session: AsyncSession,
 ) -> None:
@@ -148,7 +191,7 @@ async def test_provider_cut_mid_stream_degrades_and_saves_nothing(
             async with client:
                 resp = await client.post(
                     "/v1/chat/stream",
-                    json={"text": "anotame comprar pan", "mode": "productividad"},
+                    json={"text": "¿me anotás comprar pan?", "mode": "productividad"},
                     headers=_bearer(user_id),
                 )
 
@@ -188,7 +231,7 @@ async def test_off_switch_goes_back_to_the_cosmetic_stream(
             async with client:
                 resp = await client.post(
                     "/v1/chat/stream",
-                    json={"text": "anotame comprar pan", "mode": "productividad"},
+                    json={"text": "¿me anotás comprar pan?", "mode": "productividad"},
                     headers=_bearer(user_id),
                 )
 
