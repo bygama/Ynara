@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -488,6 +488,7 @@ async def run_tool_loop(
     fallback_text: str,
     events: TurnEvents | None = None,
     backup_model: str | None = None,
+    confirm: Callable[[Sequence[Mapping[str, object]]], str | None] | None = None,
 ) -> ToolLoopResult:
     """Loop principal de inferencia + ejecucion de tools.
 
@@ -536,6 +537,8 @@ async def run_tool_loop(
         backup_model: El alias base, si ``model`` es el propio del modo (ADR-044 D4):
             contesta si la primera llamada falla sin haber mostrado texto, y sigue hasta el
             final del turno. Despues de una tool no se cambia de modelo.
+        confirm: Con las acciones del turno, el texto que lo cierra sin otra llamada al
+            modelo (``app.llm.confirmations``), o ``None`` si contesta el modelo.
 
     Returns:
         Un ``ToolLoopResult`` (inmutable) con ``text``, ``actions``, ``finish_reason``
@@ -637,6 +640,16 @@ async def run_tool_loop(
             # Cap de bytes ANTES de inyectar al historial del LLM (defensa en profundidad):
             # un resultado anormalmente grande NO inunda el context window.
             messages.append(_tool_message(tool_call, tool_result))
+
+        if confirm is not None and (confirmed := confirm(actions)) is not None:
+            if events is not None:
+                await events.text_block(confirmed)
+            return ToolLoopResult(
+                text=confirmed,
+                actions=actions,
+                finish_reason="stop",
+                reasoning="".join(reasoning_parts) or None,
+            )
 
         if remaining_calls == 0 or remaining_runs == 0:
             # Tope agotado: UNA respuesta final con ``tool_choice="none"``. Pasar de ``auto``

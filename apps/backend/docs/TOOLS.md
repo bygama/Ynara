@@ -116,6 +116,16 @@ entera no vuelven a preguntar.
 Ningún freno gasta el tope de 8 llamadas por turno, pero hay un tope duro de 16 con ellos
 incluidos (`MAX_TOOL_RUNS_PER_TURN`).
 
+### Quién escribe la confirmación
+
+Si el pedido es una sola acción simple, el chat la confirma con una frase armada por el
+backend con lo que quedó guardado, sin otra llamada al modelo
+(`app/llm/confirmations.py`): «Listo, agendé «Reunión con Ana» para mañana de 15:00 a
+16:00.» Lo hace solo si entiende cada palabra del pedido: si sobra una, escribe el modelo.
+También si hay una pregunta, algo que se repite, algo de salud o de un momento difícil, un
+mensaje marcado como delicado, una hora que la persona no dijo, más de una acción, un freno o
+un error, y en las tools de memoria.
+
 ### calendar.create_event
 
 - **Descripción**: agendar un evento en el calendario del usuario.

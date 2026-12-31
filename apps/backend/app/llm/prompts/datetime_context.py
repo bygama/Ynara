@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 
 from app.core.constants import APP_TIMEZONE
 
-__all__ = ["APP_TIMEZONE", "build_now_preamble", "current_now"]
+__all__ = ["APP_TIMEZONE", "MONTHS_ES", "WEEKDAYS_ES", "build_now_preamble", "current_now"]
 
 # ``APP_TIMEZONE`` (de ``app/core/constants.py``) es el huso de la app, el mismo que Celery.
 # Las fechas relativas que el usuario dice ("mañana", "el lunes") se interpretan en
@@ -42,7 +42,7 @@ __all__ = ["APP_TIMEZONE", "build_now_preamble", "current_now"]
 # Nombres en español, indexados por el resultado de ``datetime`` (determinista, sin
 # depender del locale del sistema). ``weekday()``: lunes=0 .. domingo=6. ``month``:
 # enero=1 .. diciembre=12 (índice 0 sin usar para alinear con el número de mes).
-_WEEKDAYS_ES: tuple[str, ...] = (
+WEEKDAYS_ES: tuple[str, ...] = (
     "lunes",
     "martes",
     "miércoles",
@@ -51,7 +51,7 @@ _WEEKDAYS_ES: tuple[str, ...] = (
     "sábado",
     "domingo",
 )
-_MONTHS_ES: tuple[str, ...] = (
+MONTHS_ES: tuple[str, ...] = (
     "",  # índice 0 sin usar: los meses van 1..12
     "enero",
     "febrero",
@@ -117,8 +117,8 @@ def build_now_preamble(now: datetime, *, tz_label: str | None = None) -> str:
             UTC-03:00). Usala para resolver fechas relativas como 'mañana', 'el lunes',
             'en 2 horas'.
     """
-    weekday = _WEEKDAYS_ES[now.weekday()]
-    month = _MONTHS_ES[now.month]
+    weekday = WEEKDAYS_ES[now.weekday()]
+    month = MONTHS_ES[now.month]
     offset = _format_utc_offset(now)
     label = f"hora de {tz_label}" if tz_label else "hora local"
     # Nudge de huso (gotcha MEDIDO en E2E con el modelo local de antes de ADR-028: el
