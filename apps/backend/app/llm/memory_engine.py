@@ -969,9 +969,11 @@ class AgentMemoryEngine:
         ]
         if any(keep and verdict.sensitive for keep, verdict in zip(kept, verdicts, strict=True)):
             second = await self._control(turn, len(proposed), model=model)
-            # Lo que una lectura marcó de salud o reservado lo es para las dos.
+            # Alcanza con una lectura para que sea sensible; el permiso lo tienen que ver las dos.
             merged = [
-                _Verdict(a.health or b.health, a.reserved or b.reserved, b.permission)
+                _Verdict(
+                    a.health or b.health, a.reserved or b.reserved, a.permission and b.permission
+                )
                 for a, b in zip(verdicts, second, strict=True)
             ]
             again = [

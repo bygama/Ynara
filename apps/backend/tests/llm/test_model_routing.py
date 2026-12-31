@@ -857,6 +857,7 @@ _SUMMARY = json.dumps({"summary": "Charlaron de su semana.", "topics": {}})
     [
         ((), "Vivo en Salta", "base-agente", "base-agente"),
         ((), _HEALTH, "base-agente", "base-agente"),
+        (("clasificador", "vida"), "Vivo en Salta", "base-agente", "base-agente"),
         ((MODEL_KEY_CONSOLIDATION,), "Vivo en Salta", "propio-consolidacion", "consolidacion"),
         # Lo auditado es igual en los dos: el id diría que el recuerdo es de salud.
         ((MODEL_KEY_CONSOLIDATION,), _HEALTH, "base-agente", "consolidacion"),
