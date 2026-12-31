@@ -78,8 +78,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # beneficio: el techo lo ponen la cuota y la latencia del proveedor, no los
 # workers HTTP async. El worker de Celery tiene su propia cota
 # (CELERY_CONCURRENCY, en infra/docker/docker-compose.yml).
+# --keep-alive 100: más que los 90 s que Traefik guarda por defecto una conexión
+# quieta. Con los 2 s de gunicorn, el proxy puede mandar un pedido por una que se
+# está cerrando: un GET lo repite solo, un POST o un PATCH termina en 502.
 CMD ["uv", "run", "gunicorn", "app.main:app", \
      "--worker-class", "uvicorn.workers.UvicornWorker", \
      "--workers", "2", \
      "--bind", "0.0.0.0:8080", \
+     "--keep-alive", "100", \
      "--access-logfile", "-"]
