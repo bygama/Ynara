@@ -43,7 +43,8 @@ En el chat, un modo usa su clave solo si se cumplen todas. Si falla una, contest
 1. algún proveedor sirve la clave del modo;
 2. el clasificador de «Automático» marcó el mensaje como **común** (D3);
 3. la lista de palabras de salud no encuentra nada en el mensaje ni en el pedido de un botón;
-4. tampoco en la memoria guardada que se recuperó para este turno.
+4. tampoco en la memoria guardada que se recuperó para este turno, y entre los episodios no hay
+   ninguno marcado sensible (de Bienestar o de una crisis). La marca no se le muestra al modelo.
 
 Todo lo que no trae la marca «común» cuenta como delicado: el modo elegido a mano, el clasificador
 apagado, reescribir un mensaje, el botón «Seguir», una conversación retenida por una crisis, una
@@ -130,8 +131,8 @@ Si un proveedor declara una clave, los que no la declaran la sirven con el model
 razonamiento de su alias base (`_with_optional_keys` en la factory). Así ninguno sale de la
 cadena, y el orden de prioridad es el de siempre.
 
-**Si el modelo propio de un modo falla, contesta el base.** Vale si agotó sus reintentos o rechazó
-responder (`content_filter`), y solo antes de mostrar texto y de ejecutar una tool. Se prueba una
+**Si el modelo propio de un modo falla, contesta el base.** Vale si agotó sus reintentos, rechazó
+responder (`content_filter`) o terminó sin texto ni tools, y solo antes de mostrar texto y de ejecutar una tool. Se prueba una
 vez, con lo que queda de los 90 s del turno, y el modelo base sigue hasta el final. En un stream,
 ese tiempo es para que empiece a contestar. Si ya se vio texto o corrió una tool, el turno degrada
 como antes. El historial no se vuelve a recortar: la clave reserva al menos lo que su alias (D5).
@@ -176,9 +177,9 @@ clave, la latencia y los tokens de entrada. Un turno que pasó del modelo propio
 mostrar una llamada de más: dice que el mensaje era común, no que era delicado. Quien pueda ver el
 panel, esa tabla o los logs tiene que saberlo.
 
-### D7. Un circuit breaker por modelo propio
+### D7. Un circuit breaker por clave
 
-El modelo de una clave opcional tiene su propio breaker en cada proveedor: si se cae Haiku, no corta
+Una clave opcional tiene su propio breaker en cada proveedor: si se cae Haiku, no corta
 a Sonnet. Los alias base comparten el del proveedor, como antes, y también una clave que usa el
 mismo modelo que un alias base.
 
@@ -186,8 +187,12 @@ El clasificador corta a los 3 s, antes que el timeout de un request. Ese corte c
 el breaker de un modelo propio: con Haiku colgado, a la quinta se abre y nadie más espera. En el
 breaker de los alias base no cuenta, como antes: abrirlo por un tope tan corto cortaría el chat.
 Por eso conviene la clave `clasificador`: sin ella, con el modelo base colgado, la espera de 3 s
-sigue hasta que el propio chat abre ese breaker. Si `clasificador` y `vida` usan el mismo modelo,
-comparten el breaker, y mientras está abierto Vida contesta con el modelo base (D4).
+sigue hasta que el propio chat abre ese breaker. `clasificador` y `vida` no
+comparten el breaker aunque usen el mismo modelo: las respuestas cortas del clasificador taparían las
+caídas de Vida. Con cualquiera de los dos abierto, contesta el modelo base (D4).
+
+Un 429 del modelo propio no se espera si el modelo base puede atender: con más de unos segundos de
+`Retry-After`, o sin ese dato, se pasa directo al base.
 
 ## Configuración recomendada
 
@@ -302,6 +307,8 @@ ignora.
 - El uso del clasificador se anota con 24 tokens de salida como mínimo, apenas más de lo real.
 - Con el modelo propio colgado, un turno puede esperar más de un minuto antes de pasar al base,
   hasta que se abre su breaker. Un rechazo paga las dos llamadas.
+- Si el modelo propio se corta después de mostrar su razonamiento, en pantalla queda ese y el del
+  base; el texto y las tools no se repiten.
 - Un mensaje delicado en medio de una charla cambia de modelo, y ese turno no aprovecha la caché
   del anterior.
 - Si se cae el proveedor entero, cada modelo propio lo descubre por su cuenta: su breaker se abre
