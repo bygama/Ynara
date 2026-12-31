@@ -43,7 +43,7 @@ Aceptado — **enmendado por [ADR-028](./ADR-028-inferencia-por-api.md)** (D2, D
 >   hay un dato de salud con permiso. Las dos marcas las pone un modelo, así que puede
 >   equivocarse: la suite de extracción lo mide.
 
-**Enmienda a D4, propuesta el 2026-12-30 (sin aprobar):** los datos sensibles que no son de salud
+**Enmienda a D4, aprobada el 2026-12-31:** los datos sensibles que no son de salud
 
 > - Un recuerdo que toca otro dato sensible pide lo mismo que uno de salud: el permiso que ya
 >   marca el control, y la capa semántica. Son los de la Ley 25.326, art. 2 (origen étnico,
