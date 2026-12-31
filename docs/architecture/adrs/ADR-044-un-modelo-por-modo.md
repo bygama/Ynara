@@ -164,6 +164,9 @@ ya la delata. Por eso:
   error, sin contenido ni ids: una clave mal configurada gastaría el modelo caro sin que se note. De
   ese log se deduce que el mensaje era común, y se acepta. Un rechazo (`content_filter`) no se
   loguea ahí, porque depende de lo que escribió la persona.
+- **La confirmación que escribe el backend** (`app/llm/confirmations.py`) ahorra una llamada, y no
+  se usa si el mensaje está marcado como delicado. Por eso la traza oculta el modelo, el costo, los
+  tokens y las llamadas en todos los modos apenas uno tiene clave propia, no solo en ese modo.
 - **Un stream cortado sin `usage`:** se anota con el alias base del modo, haya sido delicado o no.
   La clave pedida lo delataría.
 
@@ -172,9 +175,8 @@ salen el costo y los topes, y la página de gasto del panel usa esas filas: `GET
 devuelve el modelo por usuario y día. No guarda modo ni sesión. Un día con uso del modelo base ya
 no señala un mensaje de salud: también lo usan los demás modos, el modo elegido a mano, un respaldo
 del clasificador, un modelo propio que falló o un recuerdo guardado. Sigue siendo un indicio débil,
-sobre todo en alguien que usa siempre el modelo base. También lo son, en la traza de un modo con
-clave, la latencia y los tokens de entrada. Un turno que pasó del modelo propio al base (D4) puede
-mostrar una llamada de más: dice que el mensaje era común, no que era delicado. Quien pueda ver el
+sobre todo en alguien que usa siempre el modelo base. También lo es, en
+la traza, la latencia. Quien pueda ver el
 panel, esa tabla o los logs tiene que saberlo.
 
 ### D7. Un circuit breaker por clave
@@ -297,8 +299,8 @@ ignora.
 
 ### Negativas
 
-- La traza pierde el modelo, el costo y la salida por turno en los modos con clave propia; queda el
-  acumulado diario.
+- La traza pierde el modelo, el costo y la salida por turno en todos los modos si alguno tiene
+  clave propia; queda el acumulado diario.
 - **Se escapa cerca de 1 de cada 10 mensajes delicados**, y los contesta el modelo del modo.
 - Con una clave de modo, el clasificador recibe los últimos cuatro mensajes, no solo el último, y su
   pedido es más largo.

@@ -86,7 +86,7 @@ from app.llm.mode_classifier import (
     ModeChoice,
     classify_mode,
 )
-from app.llm.model_routing import has_own_model, serves_own_mode_model
+from app.llm.model_routing import serves_own_mode_model
 from app.llm.prompts.instructions import instruction_text
 from app.llm.router import route
 from app.llm.schemas import ChatMessage, ChatRequest, ChatResponse
@@ -691,7 +691,7 @@ class ChatService:
                 tool_ms=events.tool_ms if events else (),
             ),
             # Con un modelo propio, el que respondió diría si el turno era de salud.
-            hide_model=has_own_model(self._llm_client, body.mode.value),
+            hide_model=serves_own_mode_model(self._llm_client),
         )
         return resp
 
