@@ -17,6 +17,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.token_store import EpochCopy, InMemoryTokenStore
+from app.enums import TaskStatus
 from app.models.task import Task
 from app.models.user import User
 from app.services.auth import bump_session_epoch, heal_epoch_copy
@@ -118,7 +119,10 @@ async def test_healing_after_a_cut_that_was_not_saved(
 async def test_reorder_while_a_task_is_deleted(db_engine: AsyncEngine, user_id: UUID) -> None:
     """El orden espera al borrado y ve que la tarea ya no está: no cambia nada."""
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
-        tasks = [Task(user_id=user_id, title=title) for title in ("Una", "Otra")]
+        tasks = [
+            Task(user_id=user_id, title=title, status=TaskStatus.PENDING)
+            for title in ("Una", "Otra")
+        ]
         session.add_all(tasks)
         await session.commit()
     gone, kept = (task.id for task in tasks)
