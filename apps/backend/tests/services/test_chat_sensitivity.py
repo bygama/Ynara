@@ -72,6 +72,7 @@ async def _run(
     crisis: bool = False,
     enabled: bool = True,
     said: tuple[str, str] | BaseException = ("mañana lo operan", "¿Cómo estás vos?"),
+    stopped: bool = False,
     **body: Any,
 ) -> _Turn:
     turn = _Turn()
@@ -121,6 +122,7 @@ async def _run(
         patch(f"{chat}.route", _route),
         patch(f"{chat}.LlmUsageStore", return_value=MagicMock(record=turn.usage)),
         patch(f"{chat}.ConversationTurnStore", return_value=store),
+        patch.object(ChatService, "has_stopped_question", AsyncMock(return_value=stopped)),
         patch.object(ChatService, "_session_had_crisis", turn.had_crisis),
         patch.object(ChatService, "_carried_history", AsyncMock(return_value=[])),
         patch.object(ChatService, "_persist_turns", AsyncMock(return_value=3)),
@@ -146,7 +148,9 @@ async def test_the_common_mark_reaches_the_router(previous: Mode | None) -> None
         pytest.param({"mode": Mode.VIDA}, id="a_mano"),
         pytest.param({"enabled": False}, id="clasificador_apagado"),
         pytest.param({"previous": Mode.VIDA, "drop_last_turns": 1}, id="reescribir"),
-        pytest.param({"previous": Mode.VIDA, "replace_stopped": True}, id="mandar_de_nuevo"),
+        pytest.param(
+            {"previous": Mode.VIDA, "replace_stopped": True, "stopped": True}, id="mandar_de_nuevo"
+        ),
         pytest.param({"previous": Mode.VIDA, "crisis": True}, id="retenida_por_crisis"),
         pytest.param({"answer": LlmTimeoutError("lento")}, id="timeout"),
         pytest.param({"answer": degraded_response(text="", model_name="m")}, id="degradada"),
