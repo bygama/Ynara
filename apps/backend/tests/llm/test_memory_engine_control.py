@@ -253,6 +253,18 @@ async def test_a_mark_of_the_second_reading_counts_too() -> None:
     assert _saved(await _consolidate(client)) == ["Tenés vitiligo."]
 
 
+@pytest.mark.parametrize("mark", [{"reserved": [0, 1]}, {"health": True}])
+async def test_the_permission_has_to_be_in_both_readings(mark: dict[str, Any]) -> None:
+    """La primera no lo marcó ni vio permiso: pasó por común, y la segunda ve las dos cosas."""
+    reserved = mark.get("reserved", [0])
+    client = _client(
+        [_HEALTH, _RESERVED],
+        _result(control_verdicts((True, True), (False, False))),
+        _result(control_verdicts((True, True), ("health" in mark, True), reserved=reserved)),
+    )
+    assert _saved(await _consolidate(client, mode="memoria")) == ["Tenés vitiligo."]
+
+
 async def test_a_reserved_preference_is_never_saved() -> None:
     preference = {"op": "ADD", "layer": "procedural", "key": "viernes", "value": {"velas": True}}
     client = _client([preference], _result(control_verdicts((False, True), reserved=[0])))

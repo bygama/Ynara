@@ -17,6 +17,11 @@ from app.llm.sensitive_topics import (
 )
 
 _SENSITIVE = [
+    "Debés parte del alquiler.",
+    "Debés devolverle la plata a tu ex.",
+    "Tu cuñado debe devolverte 50 lucas.",
+    "Apoyás a Juntos por el Cambio y sos radical.",
+    "Votaste por la opción peronista.",
     "Vas a la iglesia evangélica todos los domingos con tu familia.",
     "Te estás preparando para tomar la confirmación en la parroquia.",
     "Sos atea y no te gusta que te hablen de Dios.",
@@ -249,6 +254,15 @@ _ORDINARY = [
     "Escribís una obra sobre la violencia de género.",
     "Tu hermano cayó preso en el Monopoly.",
     "Vas a la parroquia los martes a clases de folclore.",
+    "Debés pagarle el alquiler a Marta antes del 10.",
+    "Debés ir a pagar las expensas los lunes.",
+    "Hiciste un cambio radical y dejaste la oficina.",
+    "Tu hermana es profesional liberal.",
+    "Adoptaste un perro maltratado.",
+    "Votaste por la opción B en el consorcio.",
+    "Tu objetivo es terminar el año sin endeudarte.",
+    "Tu hermana es secretaria en la justicia.",
+    "Trabajás con contratos y te preocupa la violación de datos.",
 ]
 
 _HEALTH_PREFERENCES = [
@@ -318,7 +332,12 @@ def test_a_preference_about_something_else_is_left_alone(memory: str) -> None:
         ("iglesia", {"dia": "domingo"}, True),
         ("culto", {"dia": "domingo"}, True),
         ("perfil", {"datos": [{"Religion": "católica"}]}, True),
+        ("temas_personales", {"religion": "católica"}, True),
+        ("temas_de_interes", {"sindicato": "UOM"}, True),
+        ("comida", {"evitar": {"religion": "islam"}}, True),
         ("temas_a_evitar", ["política", "religión"], False),
+        ("registro_culto", {"activo": True}, False),
+        ("politica_cancelacion", {"horas": 24}, False),
         ("noticias", {"evitar": "política"}, False),
         ("partido", {"dia": "martes"}, False),
         ("oraciones", {"largo": "corto"}, False),
