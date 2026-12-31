@@ -164,6 +164,8 @@ async def test_list_events_only_own_ordered(db_session: AsyncSession) -> None:
             "all_day",
             "recurrence",
             "source",
+            "notes",
+            "meeting_url",
         }
     finally:
         app.dependency_overrides.clear()
