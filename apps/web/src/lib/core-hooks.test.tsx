@@ -276,6 +276,7 @@ describe("useDeleteEventById", () => {
     expect(del).toHaveBeenCalledWith(`/v1/events/${event.id}`, {
       keepalive: true,
       timeoutMs: EVENT_TIMEOUT_MS,
+      repeatable: true,
     });
     expect(client.getQueryData(qk.agenda.all())).toEqual([other]);
     expect(client.getQueryData(qk.agenda.range(WEEK.from, WEEK.to))).toEqual([]);

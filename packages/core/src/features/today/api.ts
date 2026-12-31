@@ -153,13 +153,14 @@ function endWrite(queryClient: QueryClient, mine: TaskWrites | undefined): void 
 }
 
 /** Con la página cerrándose u oculta no hay turno que esperar: lo que falta sale ya. */
-const page = { watched: false, leaving: false, waiting: new Set<() => void>() };
+const page = { watched: false, leaving: false, leaves: 0, waiting: new Set<() => void>() };
 function watchPage(): void {
   // React Native tiene `window`, sin estos eventos.
   if (page.watched || typeof window === "undefined" || !window.addEventListener) return;
   page.watched = true;
   const leave = () => {
     page.leaving = true;
+    page.leaves++;
     for (const go of page.waiting) go();
   };
   const stay = () => {
@@ -174,6 +175,14 @@ function watchPage(): void {
 }
 
 type WriteInit = { signal?: AbortSignal; keepalive?: boolean };
+/**
+ * Los cambios mandan cómo queda, no qué sumar: repetir uno da lo mismo (un alta, no). Salvo
+ * que la página esté o se haya ocultado: ahí salen todos juntos, sin turno, y pisaría a otro.
+ */
+function again(init?: WriteInit) {
+  const { leaves, leaving } = page;
+  return { ...init, repeatable: () => !leaving && page.leaves === leaves };
+}
 
 /**
  * Manda un cambio cuando contestó lo que ya salió sobre lo mismo (`after`): dos toques al
@@ -344,7 +353,7 @@ export function useDeleteTask() {
       try {
         // También después del orden que salió con ella: sin ella, el backend lo rechaza.
         await sendInTurn(queryClient, { after: [task.id, ORDER], as: task.id }, (init) =>
-          api.delete<void>(`/v1/tasks/${encodeURIComponent(task.id)}`, init),
+          api.delete<void>(`/v1/tasks/${encodeURIComponent(task.id)}`, again(init)),
         );
       } catch (err) {
         if (!isTaskGone(err)) throw err;
@@ -424,7 +433,7 @@ function definedOnly(patch: TaskUpdate): Partial<Task> {
  */
 export async function patchTask(id: string, patch: TaskUpdate, init?: WriteInit): Promise<Task> {
   const body = TaskUpdateSchema.parse(patch);
-  const raw = await api.patch<unknown>(`/v1/tasks/${encodeURIComponent(id)}`, body, init);
+  const raw = await api.patch<unknown>(`/v1/tasks/${encodeURIComponent(id)}`, body, again(init));
   return TaskSchema.parse(raw);
 }
 
@@ -454,7 +463,7 @@ export function usePatchTask() {
 
 /** Guarda el orden a mano de los pendientes (`POST /v1/tasks/reorder`, 204). */
 export async function reorderTasks(ids: string[], init?: WriteInit): Promise<void> {
-  await api.post<void>("/v1/tasks/reorder", TaskReorderSchema.parse({ ids }), init);
+  await api.post<void>("/v1/tasks/reorder", TaskReorderSchema.parse({ ids }), again(init));
 }
 
 /**
